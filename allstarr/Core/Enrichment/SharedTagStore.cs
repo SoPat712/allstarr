@@ -8,9 +8,24 @@ namespace allstarr.Core.Enrichment;
 
 internal sealed record SharedTagDocument(IReadOnlyList<SharedTagEvidence> Evidence, IReadOnlyList<string> ArtistKeys, bool HistoryCaptured = false);
 
+// Counts tag saves. The app shares one count across the process. A store can be given its own count so that saves
+// against another database in the same process, such as tests running side by side, do not expire its caches.
+internal sealed class SharedTagChangeCounter
+{
+    internal static readonly SharedTagChangeCounter Process = new();
+    private long count;
+    internal long Value => Interlocked.Read(ref count);
+    internal void Increment() => Interlocked.Increment(ref count);
+}
+
 public sealed class SharedTagStore(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock)
 {
     private readonly SemaphoreSlim writes = new(1, 1);
+    private readonly SharedTagChangeCounter changes = SharedTagChangeCounter.Process;
+
+    internal SharedTagStore(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock, SharedTagChangeCounter changes)
+        : this(factory, clock) => this.changes = changes;
+
     public static string RecordingKey(Guid id) => $"recording:{id:D}";
     public static string ArtistKey(string id) => "artist:" + (id.StartsWith("musicbrainz:", StringComparison.OrdinalIgnoreCase) &&
         Guid.TryParse(id[12..], out var mbid) ? $"musicbrainz:{mbid:D}" : id);
@@ -56,14 +71,13 @@ public sealed class SharedTagStore(IDbContextFactory<AllstarrDbContext> factory,
             if (capturedAt != null) row.CapturedAt = capturedAt.Value;
             if (refreshed) row.RefreshedAt = clock.UtcNow;
             await db.SaveChangesAsync(token);
-            Interlocked.Increment(ref changes);
+            changes.Increment();
         }
         finally { writes.Release(); }
     }
 
     // Anything that keeps results built from tags can compare this to know when they changed.
-    private static long changes;
-    internal static long Changes => Interlocked.Read(ref changes);
+    internal long Changes => changes.Value;
 
     public async Task<SharedSongTags> GetTags(Guid recording, CancellationToken token = default) =>
         (await GetTags([recording], token))[recording];

@@ -64,7 +64,7 @@ public sealed partial class PersonalMixServiceTests
             [new("provider", [new("rock", IsGenre: true)], clock.UtcNow)], [], true, default);
         var probe = new MixReadProbe();
         factory = new(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(probe).Options);
-        tags = new(factory, clock);
+        tags = new(factory, clock, tagChanges);
         taste = new(factory, tags, clock);
         var reading = false;
         var tagReads = 0;
@@ -95,7 +95,7 @@ public sealed partial class PersonalMixServiceTests
         await Seed(count: 40, plays: 1);
         var probe = new MixReadProbe();
         factory = new(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(probe).Options);
-        tags = new(factory, clock);
+        tags = new(factory, clock, tagChanges);
         taste = new(factory, tags, clock);
         var added = false;
         gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "0", It.IsAny<int>()))
@@ -137,9 +137,13 @@ public sealed partial class PersonalMixServiceTests
         await Seed(count: count + 1, plays: 0);
         var probe = new MixReadProbe();
         factory = new(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(probe).Options);
-        tags = new(factory, clock);
+        tags = new(factory, clock, tagChanges);
         taste = new(factory, tags, clock);
         await taste.GetAsync(owner);
+        // A tag saved in another database, as by a test running alongside, must not expire this listener's cached taste.
+        await using (var elsewhere = await SqliteTestDatabase.CreateAsync())
+            await new SharedTagStore(new Factory(elsewhere.Options), clock).SaveAsync(SharedTagStore.RecordingKey(Guid.NewGuid()),
+                [new("provider", [new("rock")], clock.UtcNow)], [], false, default);
         var reading = false;
         var tagReads = 0;
         var tasteReads = 0;

@@ -69,6 +69,8 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     private readonly Mock<IBackendLibraryAccessResolver> access = new();
     private TasteService taste = null!;
     private SharedTagStore tags = null!;
+    // Tag saves in tests running alongside would otherwise expire this test's cached taste and change its read counts.
+    private readonly SharedTagChangeCounter tagChanges = new();
     private PersonalMixService service = null!;
     private SharedTagSources? tagSources;
     private bool publish;
@@ -106,7 +108,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
             .Returns((ProtocolExecutionContext _, string _, string id) => Task.FromResult(songs.GetValueOrDefault(id) is { Title: not "Unavailable" } song ? song : null));
         gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(["deezer"]);
-        tags = new(factory, clock);
+        tags = new(factory, clock, tagChanges);
         taste = new(factory, tags, clock);
         service = NewService();
     }

@@ -87,7 +87,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         TasteDocument? Known()
         {
             var now = clock.UtcNow;
-            return loaded.TryGetValue(user, out var known) && known.Revision == revision && known.Plays == plays && known.Tags == SharedTagStore.Changes && now - known.At < LoadedFor &&
+            return loaded.TryGetValue(user, out var known) && known.Revision == revision && known.Plays == plays && known.Tags == tags.Changes && now - known.At < LoadedFor &&
                 !known.Document.Nudges.Any(item => item.ExpiresAt <= now) ? known.Document : null;
         }
         if (Known() is { } current) { RequestTiming.Current?.NoteCache(true); return current; }
@@ -98,7 +98,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         try
         {
             if (Known() is { } finished) return finished;
-            var tagChanges = SharedTagStore.Changes;
+            var tagChanges = tags.Changes;
             var document = Read(row);
             await RememberPlaybackAsync(db, user, document, token);
             Prune(document);

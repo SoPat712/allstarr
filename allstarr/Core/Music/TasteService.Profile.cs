@@ -26,7 +26,7 @@ public sealed partial class TasteService
         var plays = snapshot == null ? 0 : await db.ListeningEvents.AsNoTracking().CountAsync(item => item.OwnerUserId == user &&
             (item.State == ListeningEventState.Completed || item.State == ListeningEventState.Skipped), token);
         if (snapshot == null || !loaded.ContainsKey(user) || snapshot.Revision != row!.Revision || snapshot.Plays != plays ||
-            snapshot.Tags != SharedTagStore.Changes || clock.UtcNow - snapshot.At >= LoadedFor ||
+            snapshot.Tags != tags.Changes || clock.UtcNow - snapshot.At >= LoadedFor ||
             snapshot.Profile.Nudges.Any(item => item.ExpiresAt <= clock.UtcNow))
             _ = RefreshProfileAsync(user);
         document.Nudges.RemoveAll(item => item.ExpiresAt <= clock.UtcNow);
