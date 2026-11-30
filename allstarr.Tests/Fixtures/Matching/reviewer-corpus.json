@@ -1389,5 +1389,209 @@
     ],
     "expectedState": "Accepted",
     "expectedCandidate": 0
+  },
+  {
+    "name": "mona-lisa-soundtrack-and-edition-notes",
+    "priority": [
+      "deezer"
+    ],
+    "source": {
+      "title": "Mona Lisa - Spider-Man: Across the Spider-Verse (Deluxe Edition)",
+      "artist": "Dominic Fike",
+      "album": "Spider-Man: Across the Spider-Verse (Soundtrack From and Inspired by the Motion Picture) [Deluxe Edition]",
+      "provider": "spotify",
+      "durationMilliseconds": 186100,
+      "isExplicit": null
+    },
+    "candidates": [
+      {
+        "title": "Mona Lisa",
+        "artist": "Charli XCX",
+        "album": "Mona Lisa",
+        "provider": "local",
+        "durationMilliseconds": 186000,
+        "isExplicit": null
+      },
+      {
+        "title": "Mona Lisa",
+        "artist": "Dominic Fike",
+        "album": "Sunburn",
+        "provider": "local",
+        "durationMilliseconds": 186066,
+        "isExplicit": null
+      },
+      {
+        "title": "Mona Lisa - Spider-Man: Across the Spider-Verse (Deluxe Edition)",
+        "artist": "Dominic Fike",
+        "album": "Spider-Man: Across the Spider-Verse (Soundtrack From and Inspired by the Motion Picture) [Deluxe Edition]",
+        "provider": "deezer",
+        "durationMilliseconds": 186100,
+        "isExplicit": null
+      }
+    ],
+    "expectedState": "Accepted",
+    "expectedCandidate": 1
+  },
+  {
+    "name": "sunroof-guest-under-another-name",
+    "priority": [
+      "deezer"
+    ],
+    "source": {
+      "title": "Sunroof",
+      "artist": "Nicky Youre, hey daisy",
+      "album": "Sunroof - Single",
+      "provider": "spotify",
+      "durationMilliseconds": 163000,
+      "isExplicit": null
+    },
+    "candidates": [
+      {
+        "title": "Sunroof",
+        "artist": "Nicky Youre, dazy",
+        "album": "Sunroof",
+        "provider": "local",
+        "durationMilliseconds": 163025,
+        "isExplicit": null
+      },
+      {
+        "title": "Sunroof",
+        "artist": "Nicky Youre, hey daisy",
+        "album": "Sunroof - Single",
+        "provider": "deezer",
+        "durationMilliseconds": 163000,
+        "isExplicit": null
+      }
+    ],
+    "expectedState": "Accepted",
+    "expectedCandidate": 0
+  },
+  {
+    "name": "kamikaze-library-spelling",
+    "priority": [
+      "deezer"
+    ],
+    "source": {
+      "title": "Kamikaze",
+      "artist": "Lil Mosey",
+      "album": "Northsbest (Extended)",
+      "provider": "spotify",
+      "durationMilliseconds": 139400,
+      "isExplicit": null
+    },
+    "candidates": [
+      {
+        "title": "Kamakazi",
+        "artist": "Lil Mosey",
+        "album": "Northsbest",
+        "provider": "local",
+        "durationMilliseconds": 139200,
+        "isExplicit": null
+      },
+      {
+        "title": "Kamikaze",
+        "artist": "Lil Mosey",
+        "album": "Northsbest (Extended)",
+        "provider": "deezer",
+        "durationMilliseconds": 139400,
+        "isExplicit": null
+      }
+    ],
+    "expectedState": "Accepted",
+    "expectedCandidate": 0
+  },
+  {
+    "name": "dip-solo-and-duet-recordings",
+    "priority": [
+      "deezer"
+    ],
+    "source": {
+      "title": "Dip",
+      "artist": "Tyga",
+      "album": null,
+      "provider": "spotify",
+      "durationMilliseconds": 127000,
+      "isExplicit": null
+    },
+    "candidates": [
+      {
+        "title": "Dip",
+        "artist": "Tyga, Nicki Minaj",
+        "album": null,
+        "provider": "local",
+        "durationMilliseconds": 195000,
+        "isExplicit": null
+      },
+      {
+        "title": "Dip",
+        "artist": "Tyga",
+        "album": null,
+        "provider": "deezer",
+        "durationMilliseconds": 127000,
+        "isExplicit": null
+      }
+    ],
+    "expectedState": "Accepted",
+    "expectedCandidate": 1
+  },
+  {
+    "name": "nine-to-five-different-length",
+    "priority": [
+      "deezer"
+    ],
+    "source": {
+      "title": "9 to 5",
+      "artist": "Dolly Parton",
+      "album": null,
+      "provider": "spotify",
+      "durationMilliseconds": 180000,
+      "isExplicit": null
+    },
+    "candidates": [
+      {
+        "title": "9 to 5",
+        "artist": "Dolly Parton",
+        "album": null,
+        "provider": "local",
+        "durationMilliseconds": 166000,
+        "isExplicit": null
+      }
+    ],
+    "expectedState": "Unresolved",
+    "expectedCandidate": null
+  },
+  {
+    "name": "state-of-grace-taylors-version-over-original-file",
+    "priority": [
+      "deezer"
+    ],
+    "source": {
+      "title": "State Of Grace (Taylor's Version)",
+      "artist": "Taylor Swift",
+      "album": "Red (Taylor's Version)",
+      "provider": "spotify",
+      "durationMilliseconds": 295000,
+      "isExplicit": null
+    },
+    "candidates": [
+      {
+        "title": "State of Grace",
+        "artist": "Taylor Swift",
+        "album": "Red",
+        "provider": "local",
+        "durationMilliseconds": 295000,
+        "isExplicit": null
+      },
+      {
+        "title": "State Of Grace (Taylor's Version)",
+        "artist": "Taylor Swift",
+        "album": "Red (Taylor's Version)",
+        "provider": "deezer",
+        "durationMilliseconds": 295000,
+        "isExplicit": null
+      }
+    ],
+    "expectedState": "Accepted",
+    "expectedCandidate": 1
   }
 ]

@@ -162,7 +162,7 @@ public sealed class TrackMatchPolicy
 
 public sealed class TrackMatchDecisionEngine
 {
-    public const string AlgorithmVersion = "library-primary-v33";
+    public const string AlgorithmVersion = "library-primary-v34";
     private const double ScoreEpsilon = 0.0000001;
 
     private readonly TrackMatchPolicy _policy;
@@ -1087,6 +1087,11 @@ public sealed class TrackMatchCandidateIndex
     private readonly IReadOnlyDictionary<string, IReadOnlyList<LocalTrackMatchCandidate>> _byIsrc;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<LocalTrackMatchCandidate>> _byMatchKey;
     private readonly IReadOnlyDictionary<(string Provider, string Id), IReadOnlyList<LocalTrackMatchCandidate>> _byProviderTrack;
+    private readonly IReadOnlyDictionary<Guid, string> _libraryLeadArtists;
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<LocalTrackMatchCandidate>> _libraryByLeadArtist;
+
+    // Two rips of one song differ by a second or two; the rules still decide whether a song found this way matches.
+    private const long SameArtistLengthToleranceMilliseconds = 3_000;
 
     public TrackMatchCandidateIndex(IEnumerable<LocalTrackMatchCandidate> candidates)
     {
@@ -1125,6 +1130,15 @@ public sealed class TrackMatchCandidateIndex
                     .DistinctBy(item => item.LibraryTrackId)
                     .ToArray(),
                 StringComparer.Ordinal);
+        var leads = new Dictionary<Guid, string>();
+        foreach (var item in items.Where(item => item.IsLocal)) leads.TryAdd(item.LibraryTrackId, LeadArtist(item.Artist));
+        _libraryLeadArtists = leads;
+        _libraryByLeadArtist = items
+            .Where(item => item.IsLocal && item.DurationMilliseconds is > 0)
+            .DistinctBy(item => item.LibraryTrackId)
+            .GroupBy(item => leads[item.LibraryTrackId], StringComparer.Ordinal)
+            .Where(group => group.Key.Length > 0)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<LocalTrackMatchCandidate>)group.ToArray(), StringComparer.Ordinal);
     }
 
     public IReadOnlyList<LocalTrackMatchCandidate> Select(ExternalTrackMatchSnapshot source)
@@ -1151,6 +1165,11 @@ public sealed class TrackMatchCandidateIndex
 
         var keys = BuildMatchKeys(source.Title, source.Artist).ToArray();
         if (keys.Length == 0) return [];
+        return WithSameArtistSpellings(source, TitleMatches(keys));
+    }
+
+    private IReadOnlyList<LocalTrackMatchCandidate> TitleMatches(string[] keys)
+    {
         var exactPair = keys.FirstOrDefault(key => key.StartsWith("title-artist:", StringComparison.Ordinal));
         if (exactPair != null && _byMatchKey.TryGetValue(exactPair, out var pairCandidates))
             return pairCandidates;
@@ -1173,6 +1192,33 @@ public sealed class TrackMatchCandidateIndex
         }
         return selected.Values.ToArray();
     }
+
+    // A library file the uploader spelled differently ("Kamakazi" for "Kamikaze") shares no title key with the song,
+    // so when the title finds no library file by the song's main artist, that artist's files of the same length with
+    // a near spelling (at most one letter in three differs) are looked at too. The whole library is already in memory
+    // here, so this is one dictionary lookup per song and no query.
+    private IReadOnlyList<LocalTrackMatchCandidate> WithSameArtistSpellings(
+        ExternalTrackMatchSnapshot source, IReadOnlyList<LocalTrackMatchCandidate> found)
+    {
+        var lead = LeadArtist(source.Artist);
+        if (source.DurationMilliseconds is not { } length || length <= 0 || lead.Length == 0 ||
+            !_libraryByLeadArtist.TryGetValue(lead, out var songs) ||
+            found.Any(item => item.IsLocal && _libraryLeadArtists.GetValueOrDefault(item.LibraryTrackId) == lead))
+            return found;
+        var title = FuzzyMatcher.NormalizeTitleForMatching(source.Title, source.Artist);
+        var spellings = songs.Where(item =>
+                Math.Abs(item.DurationMilliseconds!.Value - length) <= SameArtistLengthToleranceMilliseconds &&
+                NearSpelling(title, FuzzyMatcher.NormalizeTitleForMatching(item.Title, item.Artist)))
+            .ToArray();
+        return spellings.Length == 0 ? found : found.Concat(spellings).DistinctBy(item => item.LibraryTrackId).ToArray();
+    }
+
+    // Short titles ("Hit", "Hot") stay strict, as one letter there is often another song.
+    private static bool NearSpelling(string left, string right) =>
+        Math.Min(left.Length, right.Length) >= 5 && FuzzyMatcher.EditDistance(left, right) * 3 <= Math.Max(left.Length, right.Length);
+
+    private static string LeadArtist(string? artist) =>
+        FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SplitCredits(artist).FirstOrDefault() ?? string.Empty);
 
     private IReadOnlyList<LocalTrackMatchCandidate> WithLibraryCopies(IReadOnlyList<LocalTrackMatchCandidate> matches) =>
         matches.Concat(matches.Where(item => item.IsLocal).SelectMany(item =>

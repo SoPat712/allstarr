@@ -380,7 +380,8 @@ internal sealed class FieldScoreRule : ITrackMatchRule
         TrackMatchSignals.AddReason(reasons, "title", title);
         if (TrackMatchSignals.TitleComparisonReason(source.Title, candidate.Title, source.Artist, candidate.Artist) is { } titleReason)
             reasons.Add(titleReason);
-        if (TrackMatchSignals.LibraryCopyArtistFloor(source, candidate, sourceTitle == candidateTitle) is { } artistFloor &&
+        if ((TrackMatchSignals.LibraryCopyArtistFloor(source, candidate, sourceTitle == candidateTitle) ??
+             TrackMatchSignals.GuestAliasArtistFloor(source, candidate, sourceTitle == candidateTitle)) is { } artistFloor &&
             artist < artistFloor.Score)
         {
             artist = artistFloor.Score;
@@ -684,6 +685,63 @@ internal static class TrackMatchSignals
                sourceLatin != candidateLatin
             ? (0.88, "artist_script_differs")
             : null;
+    }
+
+    // A library file with the exact title and length by the same main artist is held back only by a guest the two
+    // copies name differently ("hey daisy" and "dazy"): when each such guest's name contains, sounds like or is
+    // spelled within one letter of a guest name on the other copy, it is the same person.
+    public static (double Score, string Reason)? GuestAliasArtistFloor(
+        ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate candidate, bool exactTitle)
+    {
+        if (!candidate.IsLocal || !exactTitle || !DurationsMatch(source, candidate, 2) ||
+            string.IsNullOrWhiteSpace(source.Artist) || string.IsNullOrWhiteSpace(candidate.Artist))
+            return null;
+        var sourceNames = CreditNames(source.Artist, candidate.Artist);
+        var candidateNames = CreditNames(candidate.Artist, source.Artist);
+        if (sourceNames.Count < 2 || candidateNames.Count < 2 || !SameName(sourceNames[0], candidateNames[0])) return null;
+        var sourceGuests = sourceNames.Skip(1).Where(name => !candidateNames.Any(other => SameName(name, other))).ToArray();
+        var candidateGuests = candidateNames.Skip(1).Where(name => !sourceNames.Any(other => SameName(name, other))).ToArray();
+        if (sourceGuests.Length == 0 || candidateGuests.Length == 0) return null;
+        var (fewer, more) = sourceGuests.Length <= candidateGuests.Length ? (sourceGuests, candidateGuests) : (candidateGuests, sourceGuests);
+        return fewer.All(name => more.Any(other => GuestAlias(name, other))) ? (0.88, "artist_guest_alias") : null;
+    }
+
+    private static bool GuestAlias(string left, string right)
+    {
+        var (a, b) = (FuzzyMatcher.NormalizeForMatching(left), FuzzyMatcher.NormalizeForMatching(right));
+        var (shorter, longer) = a.Length <= b.Length ? (a, b) : (b, a);
+        if (shorter.Count(char.IsLetterOrDigit) < 3) return false;
+        if ((" " + longer + " ").Contains(" " + shorter + " ", StringComparison.Ordinal)) return true;
+        return shorter.Length >= 4 && longer.Split(' ', StringSplitOptions.RemoveEmptyEntries).Append(longer).Any(word =>
+            word.Length >= 4 && (FuzzyMatcher.EditDistance(shorter, word) <= 1 || Soundex(shorter) is { } code && code == Soundex(word)));
+    }
+
+    // American Soundex: names that sound alike ("dazy", "daisy") share a first letter and three digits.
+    private static string? Soundex(string word)
+    {
+        if (word.Length == 0 || !word.All(character => character is >= 'a' and <= 'z')) return null;
+        static char Digit(char character) => character switch
+        {
+            'b' or 'f' or 'p' or 'v' => '1',
+            'c' or 'g' or 'j' or 'k' or 'q' or 's' or 'x' or 'z' => '2',
+            'd' or 't' => '3',
+            'l' => '4',
+            'm' or 'n' => '5',
+            'r' => '6',
+            'h' or 'w' => '-',
+            _ => '0'
+        };
+        var code = new System.Text.StringBuilder().Append(word[0]);
+        var last = Digit(word[0]);
+        foreach (var character in word.Skip(1))
+        {
+            var digit = Digit(character);
+            if (digit == '-') continue;
+            if (digit != '0' && digit != last) code.Append(digit);
+            last = digit;
+            if (code.Length == 4) break;
+        }
+        return code.ToString().PadRight(4, '0');
     }
 
     private static bool? IsLatinScript(string? value)

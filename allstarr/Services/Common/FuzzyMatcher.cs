@@ -204,6 +204,9 @@ public static partial class FuzzyMatcher
     [System.Text.RegularExpressions.GeneratedRegex(@"(?:\s+[-–—]\s+(?<note>[^\(\)\[\]]+?)|\s*[\(\[](?<note>[^\(\)\[\]]+)[\)\]])\s*$")]
     private static partial System.Text.RegularExpressions.Regex TrailingNoteRegex();
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:super\s+)?(?:(?:\d+(?:st|nd|rd|th)\s+)?anniversary|expanded|deluxe)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex AlbumEditionNoteRegex();
+
     // "(feat. A & B)", "[with C]" and "(Prod. D)" credit people; "(with instrumental by E)" credits a part, not a version.
     private static bool IsCreditNote(System.Text.RegularExpressions.Match match) =>
         RecordingVersionTags(RoleByRegex().Replace(match.Groups["names"].Value, " ")).Count == 0;
@@ -227,6 +230,10 @@ public static partial class FuzzyMatcher
         var match = TrailingNoteRegex().Match(title);
         if (!match.Success || match.Index == 0) return null;
         var note = match.Groups["note"].Value;
+        // "(Deluxe Edition)" names a release of the album, not a version of the song, so the note before it decides:
+        // "Mona Lisa - Spider-Man: Across the Spider-Verse (Deluxe Edition)".
+        if (AlbumEditionNoteRegex().IsMatch(note) && RecordingVersionTags(note).Count == 0 && RemasterTag(note).Length == 0)
+            return WithoutTrailingNote(title[..match.Index].Trim(), albums);
         var normalized = " " + NormalizeForMatching(note) + " ";
         var bracketed = match.Value.TrimEnd().EndsWith(')') || match.Value.TrimEnd().EndsWith(']');
         return RecordingVersionTags(note).Count > 0 || VersionLikeNoteRegex().IsMatch(note) || RemasterTag(note).Length > 0 ||

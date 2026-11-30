@@ -1424,11 +1424,14 @@ public sealed class TrackMatchDecisionEngineTests(ITestOutputHelper output)
         var decision = new TrackMatchDecisionEngine().Decide(scope, source, [external, local],
             providerPriority: ["apple-download", "deezer"]);
 
-        Assert.InRange(decision.Candidates.Single(candidate => candidate.IsLocal).Confidence, 0.88, 0.90);
+        // "dazy" and "hey daisy" are one guest, so the file keeps its artist score.
+        var localScore = decision.Candidates.Single(candidate => candidate.IsLocal);
+        Assert.InRange(localScore.Confidence, 0.95, 0.97);
+        Assert.Contains("artist_guest_alias", localScore.Reasons);
         Assert.Equal(TrackMatchReviewState.Accepted, decision.State);
         Assert.Equal(local.LibraryTrackId, decision.SelectedLibraryTrackId);
-        Assert.InRange(decision.Confidence, 0.88, 0.90);
-        Assert.True(decision.Candidates[1].Confidence - decision.Confidence > 0.07);
+        Assert.InRange(decision.Confidence, 0.95, 0.97);
+        Assert.True(decision.Candidates[1].Confidence > decision.Confidence);
         Assert.Contains("accepted_route_priority_selected", decision.Reasons);
     }
 

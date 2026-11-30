@@ -38,7 +38,17 @@ public sealed class TrackMatchLibraryFirstTests
         // A guest one copy names under another alias must not undo the match the artists alone make.
         { "America's Most Blunted (feat. Quasimoto)", "Madvillain", "Madvillainy", 234_040,
           "America’s Most Blunted", "Madvillain, Lord Quas", "Madvillainy", 234_106 },
-        { "Rover (feat. Lil Tecca)", "S1mba", "Rover (feat. Lil Tecca) - Single", 166_806, "Rover", "S1MBA, DTG", "Rover", 167_916 }
+        { "Rover (feat. Lil Tecca)", "S1mba", "Rover (feat. Lil Tecca) - Single", 166_806, "Rover", "S1MBA, DTG", "Rover", 167_916 },
+        // A film after a dash and the album's edition in brackets both describe the release, not the recording.
+        { "Mona Lisa - Spider-Man: Across the Spider-Verse (Deluxe Edition)", "Dominic Fike", null, 186_100,
+          "Mona Lisa", "Dominic Fike", "Sunburn", 186_066 },
+        { "Mona Lisa - Spider-Man: Across the Spider-Verse (Deluxe Edition)", "Dominic Fike",
+          "Spider-Man: Across the Spider-Verse (Soundtrack From and Inspired by the Motion Picture) [Deluxe Edition]", 186_100,
+          "Mona Lisa", "Dominic Fike", "Sunburn", 186_066 },
+        // A guest one copy names by a longer or differently spelled name, in either direction.
+        { "Sunroof", "Nicky Youre & hey daisy", "Sunroof - Single", 163_000, "Sunroof", "Nicky Youre, dazy", "Sunroof", 163_025 },
+        { "Sunroof", "Nicky Youre & dazy", null, 163_025, "Sunroof", "Nicky Youre, hey daisy", "Sunroof", 163_000 },
+        { "Kamikaze", "Lil Mosey", "Northsbest (Extended)", 139_400, "Kamakazi", "Lil Mosey", "Northsbest", 139_200 }
     };
 
     [Theory]
@@ -93,6 +103,93 @@ public sealed class TrackMatchLibraryFirstTests
         Assert.NotEqual(library.LibraryTrackId, result.SelectedLibraryTrackId);
         var alone = new TrackMatchDecisionEngine().Decide(Scope(), source, [library]);
         Assert.NotEqual(TrackMatchReviewState.Accepted, alone.State);
+        var engine = new TrackMatchDecisionEngine();
+        Assert.NotEqual(TrackMatchReviewState.Accepted, engine.Decide(Scope(), source, engine.PrepareCandidates([library])).State);
+    }
+
+    [Theory]
+    [InlineData("Mona Lisa - Spider-Man: Across the Spider-Verse (Sped Up)", "Mona Lisa")]
+    [InlineData("Mona Lisa - Live (Deluxe Edition)", "Mona Lisa")]
+    [InlineData("Mona Lisa - Spider-Man: Across the Spider-Verse (Remix) (Deluxe Edition)", "Mona Lisa")]
+    [InlineData("Mona Lisa", "Mona Lisa - Acoustic (Deluxe Edition)")]
+    [InlineData("Mona Lisa", "Mona Lisa (Instrumental) (Deluxe Edition)")]
+    [InlineData("State of Grace (Taylor's Version) (Deluxe Edition)", "State of Grace")]
+    [InlineData("State of Grace", "State of Grace (Taylor's Version) (Deluxe Edition)")]
+    public void VersionNotesStillBlockBehindAnEditionNote(string title, string libraryTitle)
+    {
+        var source = Source(title, "Dominic Fike", null, 186_100);
+        var library = Library(libraryTitle, "Dominic Fike", null, 186_066);
+        var result = new TrackMatchDecisionEngine().Decide(Scope(), source, [library]);
+        Assert.NotEqual(TrackMatchReviewState.Accepted, result.State);
+    }
+
+    [Fact]
+    public void SoundtrackTitleMatchesOnlyTheSameArtistsFile()
+    {
+        var source = Source("Mona Lisa - Spider-Man: Across the Spider-Verse (Deluxe Edition)", "Dominic Fike", null, 186_100);
+        var fike = Library("Mona Lisa", "Dominic Fike", "Sunburn", 186_066);
+        var charli = Library("Mona Lisa", "Charli XCX", "Mona Lisa", 186_000);
+        var engine = new TrackMatchDecisionEngine();
+        var result = engine.Decide(Scope(), source, engine.PrepareCandidates([charli, fike]));
+        Assert.Equal(TrackMatchReviewState.Accepted, result.State);
+        Assert.Equal(fike.LibraryTrackId, result.SelectedLibraryTrackId);
+        Assert.NotEqual(TrackMatchReviewState.Accepted, engine.Decide(Scope(), source, [charli]).State);
+    }
+
+    [Theory]
+    [InlineData("Nicky Youre, hey daisy", "Nicky Youre, dazy", true)]
+    [InlineData("Nicky Youre, dazy", "Nicky Youre, hey daisy", true)]
+    [InlineData("Nicky Youre, hey daisy", "Nicky Youre, Daisey", true)]
+    [InlineData("Nicky Youre, hey daisy", "Nicky Youre, Lauv", false)]
+    [InlineData("Nicky Youre, hey daisy", "Lauv, dazy", false)]
+    public void GuestUnderAnotherNameKeepsTheArtistScore(string artist, string libraryArtist, bool alias)
+    {
+        var source = Source("Sunroof", artist, null, 163_025);
+        var outcome = TrackMatchRuleSet.Evaluate(source, Library("Sunroof", libraryArtist, null, 163_000), new TrackMatchPolicy());
+        Assert.Equal(alias, outcome.Reasons.Contains("artist_guest_alias"));
+        // A different length is another recording, so the guest's other name is not assumed.
+        var longer = TrackMatchRuleSet.Evaluate(source, Library("Sunroof", libraryArtist, null, 168_000), new TrackMatchPolicy());
+        Assert.DoesNotContain("artist_guest_alias", longer.Reasons);
+    }
+
+    [Fact]
+    public void MisspelledLibraryTitleIsFoundByArtistAndLength()
+    {
+        var source = Source("Kamikaze", "Lil Mosey", "Northsbest (Extended)", 139_400);
+        var library = Library("Kamakazi", "Lil Mosey", "Northsbest", 139_200);
+        var otherArtist = Library("Kamikaze", "Eminem", "Kamikaze", 216_000);
+        var otherSong = Library("Noticed", "Lil Mosey", "Northsbest", 139_900);
+        var engine = new TrackMatchDecisionEngine();
+        var result = engine.Decide(Scope(), source, engine.PrepareCandidates([otherArtist, otherSong, library]));
+        Assert.Equal(TrackMatchReviewState.Accepted, result.State);
+        Assert.Equal(library.LibraryTrackId, result.SelectedLibraryTrackId);
+        Assert.DoesNotContain(result.Candidates, candidate => candidate.LibraryTrackId == otherSong.LibraryTrackId);
+    }
+
+    [Fact]
+    public void MisspelledLibraryTitleOutsideTheSpellingRuleIsOnlySuggested()
+    {
+        var source = Source("Kamikaze", "Lil Mosey", "Northsbest (Extended)", 139_400);
+        var library = Library("Kamakazi", "Lil Mosey", "Northsbest", 141_900);
+        var engine = new TrackMatchDecisionEngine();
+        var result = engine.Decide(Scope(), source, engine.PrepareCandidates([library]));
+        Assert.Equal(TrackMatchReviewState.Suggested, result.State);
+        Assert.Contains(result.Candidates, candidate => candidate.LibraryTrackId == library.LibraryTrackId);
+    }
+
+    [Theory]
+    [InlineData("Noticed", 139_400L)]
+    [InlineData("Kamakazi", 143_000L)]
+    [InlineData("Kamakazi", null)]
+    public void ArtistSongsOfAnotherTitleOrLengthAreNotGathered(string libraryTitle, long? sourceDuration)
+    {
+        var source = new ExternalTrackMatchSnapshot("snapshot", "apple", "source", "Kamikaze", "Lil Mosey", null, null,
+            sourceDuration, null, null, null);
+        var library = Library(libraryTitle, "Lil Mosey", "Northsbest", 139_200);
+        var engine = new TrackMatchDecisionEngine();
+        var result = engine.Decide(Scope(), source, engine.PrepareCandidates([library]));
+        Assert.Empty(result.Candidates);
+        Assert.Contains("no_indexed_candidate", result.Warnings);
     }
 
     [Theory]
