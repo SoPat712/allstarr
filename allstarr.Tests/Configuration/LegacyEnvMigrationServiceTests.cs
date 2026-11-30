@@ -198,6 +198,8 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         var schedule = Assert.Single(await db.JobSchedules.ToListAsync());
         Assert.True(schedule.Enabled);
         Assert.True(schedule.NextRunAt > DateTimeOffset.UtcNow.AddMinutes(-1));
+        // The first sync follows the import; it does not wait for the old schedule's next day.
+        Assert.True(schedule.NextRunAt < DateTimeOffset.UtcNow.AddMinutes(20));
         Assert.Equal("0 8 * * *", schedule.CronExpression);
         var link = Assert.Single(await db.PlaylistLinks.ToListAsync());
         Assert.True(link.Enabled);

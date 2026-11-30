@@ -108,6 +108,8 @@ public sealed partial class LegacyEnvMigrationService
 {
     private static readonly TimeSpan PreviewLifetime = TimeSpan.FromMinutes(15);
     private const int MaximumPreviewCount = 64;
+    internal static readonly TimeSpan FirstSyncDelay = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan FirstSyncSpacing = TimeSpan.FromMinutes(2);
     internal const string MigrationSchemaVersion = "legacy-env-import-v5";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -758,10 +760,14 @@ public sealed partial class LegacyEnvMigrationService
                         RetryPolicyJson = """{"policy":"standard"}""",
                         PayloadTemplateJson = "{}",
                         Enabled = true,
-                        NextRunAt = DurableScheduleEngine.GetNextOccurrence(
-                            playlist.SyncSchedule,
-                            "UTC",
-                            _clock.UtcNow),
+                        // A newly imported playlist syncs shortly after the import, one after another, so it does not
+                        // stay without its streamed songs until the old schedule next comes round.
+                        NextRunAt = playlist.Action == "import_playlist_link"
+                            ? _clock.UtcNow + FirstSyncDelay + FirstSyncSpacing * createdPlaylistLinks.Count
+                            : DurableScheduleEngine.GetNextOccurrence(
+                                playlist.SyncSchedule,
+                                "UTC",
+                                _clock.UtcNow),
                         CreatedAt = _clock.UtcNow,
                         UpdatedAt = _clock.UtcNow,
                         Revision = 1
