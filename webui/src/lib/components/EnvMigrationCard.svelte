@@ -19,7 +19,7 @@
   let failed = $state(false);
   let result = $state<EnvMigrationResult | null>(null);
 
-  const groups = $derived(preview ? importGroups(preview.items) : null);
+  const groups = $derived(preview ? importGroups(preview.items, preview.playlistHandoffs ?? []) : null);
   const playlists = $derived(preview ? playlistGroups(preview.playlistHandoffs ?? []) : null);
   const accounts = $derived(preview ? importAccounts(preview) : []);
   const needsCount = $derived((groups?.needs.length ?? 0) + (playlists?.needs.length ?? 0));
@@ -135,7 +135,7 @@
       </section>
     {/if}
 
-    {#if groups.kept.length || groups.unused.length || groups.empty}
+    {#if groups.kept.length || groups.unused.length || groups.empty || playlists?.linked.length}
       <section aria-labelledby="migration-rest">
         <h4 id="migration-rest">Not imported</h4>
         <ul class="migration-items">
@@ -144,6 +144,7 @@
           {#if groups.unused.length}<li><span>{countLabel(groups.unused.length, "setting is", "settings are")} no longer used</span><small>Version 3 does not need them. You can leave them in the old file.</small>
             <details class="migration-details"><summary>Show them</summary><ul class="migration-keys">{#each groups.unused as item}<li><code>{item.key}</code></li>{/each}</ul></details></li>{/if}
           {#if groups.empty}<li><span>{countLabel(groups.empty, "setting was", "settings were")} empty</span><small>Nothing to bring over.</small></li>{/if}
+          {#if playlists?.linked.length}<li><span>{countLabel(playlists.linked.length, "playlist is", "playlists are")} already linked</span><small>{playlists.linked.map(item => item.name).join(", ")}. Nothing changes for {playlists.linked.length === 1 ? "it" : "them"}.</small></li>{/if}
         </ul>
       </section>
     {/if}

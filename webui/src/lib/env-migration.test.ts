@@ -31,6 +31,14 @@ describe("old settings import groups", () => {
     expect(importGroups(items).needs.map(entry => entry.key)).toEqual(["MUSIC_SERVICE", "APPLE_MUSIC_AIO_URL"]);
   });
 
+  it("does not repeat the playlist setting when each waiting playlist is listed by name", () => {
+    const setting = item("SPOTIFY_IMPORT_PLAYLISTS", "requires_target_selection");
+    const waiting = { name: "Discover Weekly", action: "requires_target_selection" } as Parameters<typeof playlistGroups>[0][number];
+    expect(importGroups([setting]).needs.map(entry => entry.key)).toEqual(["SPOTIFY_IMPORT_PLAYLISTS"]);
+    expect(importGroups([setting], [waiting]).needs).toEqual([]);
+    expect(importGroups([setting], [{ ...waiting, action: "import_playlist_link" }]).needs).toHaveLength(1);
+  });
+
   it("separates what stays in the compose file, what is no longer used and what was empty", () => {
     const groups = importGroups(items);
     expect(groups.kept.map(entry => entry.key)).toEqual(["ADMIN_BIND_ANY_IP"]);
@@ -46,8 +54,10 @@ describe("old settings import groups", () => {
     const playlists = [
       { name: "Ready", sourcePlaylistId: "1", action: "import_playlist_link", reason: "" },
       { name: "No account", sourcePlaylistId: "2", action: "requires_source_account", reason: "Connect Spotify first." },
+      { name: "Linked before", sourcePlaylistId: "3", action: "conflict_existing", reason: "Already linked, with its schedule." },
     ];
     expect(playlistGroups(playlists).ready.map(entry => entry.name)).toEqual(["Ready"]);
     expect(playlistGroups(playlists).needs.map(entry => entry.name)).toEqual(["No account"]);
+    expect(playlistGroups(playlists).linked.map(entry => entry.name)).toEqual(["Linked before"]);
   });
 });
