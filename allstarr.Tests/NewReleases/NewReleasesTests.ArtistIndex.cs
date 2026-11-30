@@ -140,6 +140,18 @@ public sealed partial class NewReleasesTests
         Assert.Null(await spellings.RespellAsync(context, "nothing like it", default));
     }
 
+    [Theory]
+    [InlineData("Wait...", "Wait…")]
+    [InlineData("Don't", "Don‘t")]
+    [InlineData("Don't", "Don’t")]
+    [InlineData("\"Heroes\"", "“Heroes”")]
+    public void LibrarySpellings_typographic_punctuation_compares_like_the_typed_kind(string typed, string stored)
+    {
+        Assert.Equal(allstarr.Core.Music.LibrarySpellings.Compact(typed), allstarr.Core.Music.LibrarySpellings.Compact(stored));
+        Assert.Equal(allstarr.Core.Music.LibrarySpellings.Compact(stored),
+            allstarr.Core.Music.LibrarySpellings.Compact(new string(stored.Where(char.IsLetterOrDigit).ToArray())));
+    }
+
     [Fact]
     public async Task LibraryIndex_artist_ignores_placeholder_credit_ids_that_name_no_real_artist()
     {

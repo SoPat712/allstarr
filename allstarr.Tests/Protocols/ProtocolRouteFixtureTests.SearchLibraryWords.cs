@@ -139,8 +139,9 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.DoesNotContain("ext-squidwtf-song-vertigo", vertigo);
         Assert.Contains("ext-squidwtf-song-vertigo-2", vertigo);
 
-        // Library songs found by their words are read from the media server in one batch per search.
-        Assert.Contains(fetched, ids => ids.Split(',').Contains(WordsLibShh));
+        // Library songs found by their words are read from the media server in one batch per search. ("SHH…DON’T SAY IT"
+        // is found by asking the media server again with the library's own spelling instead.)
+        Assert.Contains(fetched, ids => ids.Split(',').Contains(WordsLibMona));
     }
 
     [Fact]

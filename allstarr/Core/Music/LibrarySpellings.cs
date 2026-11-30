@@ -49,8 +49,10 @@ public sealed class LibrarySpellings(IDbContextFactory<AllstarrDbContext> factor
         return spelled;
     }
 
+    // Typographic forms go with their typed ones, so "Wait…" and "Wait..." or “Heroes” and "Heroes" compare the same.
     internal static string Compact(string value) => new(value.ToLowerInvariant().Where(character =>
-        character is not (' ' or '/' or '\'' or '’' or '-' or '.' or ',' or '!' or '?' or '&' or ':')).ToArray());
+        character is not (' ' or '/' or '\'' or '‘' or '’' or '"' or '“' or '”' or '-' or '.' or '…' or ',' or '!' or '?' or '&' or ':'))
+            .ToArray());
 
     // The part of the library's name that the query covers, so "cyberse" asks for "Cyber Se" and not a longer title.
     internal static string Spelling(string found, string compact)
