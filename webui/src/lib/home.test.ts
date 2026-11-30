@@ -155,6 +155,12 @@ it("surfaces blocked playback sources once per provider", () => {
     providerName: "Apple Music – GAMDL",
     reason: "login_required",
   }]);
+  // An add-on whose address was never saved was not set up; it did not stop playing.
+  expect(playbackSourceIssues([{
+    id: "apple-download",
+    name: "Apple Music",
+    runtimeCapabilities: [{ id: "streaming", ready: false, canAttempt: false, reasonCode: "invalid_or_missing_endpoint" }],
+  }])).toEqual([]);
 });
 
 it("uses managed check summaries instead of public account requirements", () => {

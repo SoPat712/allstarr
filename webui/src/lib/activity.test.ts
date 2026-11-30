@@ -22,7 +22,9 @@ import {
   groupOutcome,
   humanize,
   mergeActivity,
-  relativeTime, activitySummary, listenTitle
+  relativeTime,
+  activitySummary,
+  listenTitle,
 } from "./activity";
 import type { ActivityItem } from "./api";
 
@@ -440,4 +442,13 @@ it("uses retained covers and existing artwork routes for play receipts", () => {
   expect(playArtwork({ ...play, request: { presented: { artwork: "available" } } })).toBe("/api/admin/track-matches/snapshot/artwork");
   expect(playArtwork({ request: { presented: { artwork: "/cover.jpg" } }, resolution: {} })).toBe("/cover.jpg");
   expect(playArtwork({ request: { presented: { artwork: "available" } }, resolution: {} })).toBeNull();
+});
+
+it("names the version 2 import in plain words", () => {
+  const entry = { id: "import", kind: "administration", label: "Legacy Env Apply", action: "legacy-env.apply", state: "succeeded",
+    detail: "Configuration Migration", occurredAt: "2026-11-30T15:07:22Z",
+    technicalDetails: { settingsImported: "37", playlistLinksCreated: "1", schedulesCreated: "1" } } as unknown as ActivityItem;
+  expect(activityHeadline(entry)).toBe("Allstarr 2 settings imported");
+  expect(activitySummary(entry)).toBe("37 settings, 1 playlist");
+  expect(activitySummary({ ...entry, technicalDetails: null })).toBe("");
 });

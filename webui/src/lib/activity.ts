@@ -371,7 +371,10 @@ export function activityHeadline(item: ActivityItem) {
   const name = baseHeadline(item);
   return activityTone(item.state) === "success" ? doneNames[name] ?? name : name;
 }
+// The version 2 import is recorded under its internal name.
+const settingsImport = (item: ActivityItem) => item.action === "legacy-env.apply";
 function baseHeadline(item: ActivityItem) {
+  if (settingsImport(item)) return "Allstarr 2 settings imported";
   if (item.kind === "job") {
     if (item.displayName?.trim()) return activityText(jobName(item.action || item.label, item.displayName));
     if (jobNames[item.label] || /^[a-z0-9-]+\.[a-z0-9.-]+$/.test(item.label)) return jobName(item.label);
@@ -381,6 +384,11 @@ function baseHeadline(item: ActivityItem) {
 }
 // The short detail under a title: what the icon and title already say is left out.
 export function activitySummary(item: ActivityItem) {
+  if (settingsImport(item)) {
+    const count = (key: string) => Number(item.technicalDetails?.[key] ?? 0) || 0;
+    return [[count("settingsImported"), "setting"], [count("playlistLinksCreated"), "playlist"]]
+      .filter(([value]) => value).map(([value, unit]) => countLabel(value as number, unit as string)).join(", ");
+  }
   const text = activityText(item.detail).trim();
   if (/^(?:Completed \(succeeded\)|Running|Waiting|Queued|Pending|Started)\.?$/i.test(text) ||
     activityTone(item.state) === "success" && /^[^:]{1,80}: completed\.?$/i.test(text)) return "";

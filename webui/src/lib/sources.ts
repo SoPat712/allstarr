@@ -83,7 +83,19 @@ export const checkGuide = (reasonCode?: string | null): CheckGuide | null =>
   reasonCode ? checkGuides[reasonCode] ?? null : null;
 
 /** The plain reason a source is failing, for its status badge instead of a generic "Degraded". */
+/**
+ * An optional add-on nobody set up: every failing check says its address is missing, and no account is connected.
+ * It is not failing; it is simply not in use yet.
+ */
+export function sourceNotSetUp(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
+  if (accounts.some((item) => item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled)) return false;
+  const failing = sourceChecks(provider, health).filter(isChecked)
+    .filter((item) => item.health === "degraded" || item.health === "unavailable");
+  return failing.length > 0 && failing.every((item) => item.reasonCode === "invalid_or_missing_endpoint");
+}
+
 export function sourceProblemLabel(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
+  if (sourceNotSetUp(provider, accounts, health)) return null;
   const ids = new Set(accounts.filter((item) =>
     item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled).map((item) => item.id));
   const failing = health.filter((item) => isChecked(item) && item.health === "degraded" &&
@@ -238,6 +250,7 @@ export function sourceStatus(
   health: ProviderHealth[],
 ) {
   if (provider.status === "disabled") return "disabled";
+  if (sourceNotSetUp(provider, accounts, health)) return "needs_config";
   const connected = accounts.filter((item) =>
     item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled);
   const checks = sourceChecks(provider, health).filter(isChecked);
@@ -258,7 +271,7 @@ export function sourceStatus(
 export function sourceIsInUse(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
   return provider.implementationOrigin === "extension" ||
     accounts.some(account => account.providerId.toLowerCase() === provider.id.toLowerCase()) ||
-    provider.status !== "needs_config" && (["partial_config", "degraded"].includes(provider.status ?? "") ||
+    !sourceNotSetUp(provider, accounts, health) && provider.status !== "needs_config" && (["partial_config", "degraded"].includes(provider.status ?? "") ||
       sourceStatus(provider, accounts, health) !== "needs_config");
 }
 

@@ -223,10 +223,10 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await page.goto("#/settings/storage");
     await page.getByText("Advanced: cache times, file checks and cleanup", { exact: true }).click();
     const files = page.getByRole("article", { name: "Saved-file verification" });
-    await expect(files.getByRole("status")).toContainText("need review");
+    await expect(files.getByRole("status")).toContainText("changed or went missing");
     await files.getByRole("button", { name: "Verify saved files" }).click();
     await expect(files.getByRole("button", { name: "Verify saved files" })).toBeDisabled();
-    await expect(files.getByText(/Verifying saved files/)).toBeVisible();
+    await expect(files.getByText(/Checking saved files/)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }

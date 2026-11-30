@@ -1,37 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderAccount, ProviderDefinition, ProviderHealth, ProviderScore } from "./api";
-import {
-  sourceHasChecks,
-  supportedAudiences,
-  sharingDescription,
-  accountSettings,
-  accountSubtitle,
-  accountDisplayLabel,
-  accountOwnershipLabel,
-  providerDisplayName,
-  lyricsSourceDisplayName,
-  audienceLabel,
-  ctsMeasurementLabel,
-  sourceMetrics,
-  sourceNeedsAccount,
-  sourceOriginLabel,
-  sourceStatus,
-  sourceIsInUse,
-  sourceUpdateNeedsRefresh,
-  supportsPlaybackDiagnostic,
-  humanize,
-  providerReadinessLabel,
-  checkGuide,
-  checkStatusLabel,
-  checkStatusState,
-  sourceProblemLabel,
-  sourceStatusLabel,
-  groupSourceChecks,
-  settingDefault,
-  sourceTimingLabel,
-  sourceStartTimeLabel,
-  sourceServerFields,
-} from "./sources";
+import { sourceHasChecks, supportedAudiences, sharingDescription, accountSettings, accountSubtitle, accountDisplayLabel, accountOwnershipLabel, providerDisplayName, lyricsSourceDisplayName, audienceLabel, ctsMeasurementLabel, sourceMetrics, sourceNeedsAccount, sourceOriginLabel, sourceStatus, sourceIsInUse, sourceUpdateNeedsRefresh, supportsPlaybackDiagnostic, humanize, providerReadinessLabel, checkGuide, checkStatusLabel, checkStatusState, sourceProblemLabel, sourceStatusLabel, groupSourceChecks, settingDefault, sourceTimingLabel, sourceStartTimeLabel, sourceServerFields, sourceNotSetUp } from "./sources";
 
 const account = (scope: ProviderAccount["scope"] = "Personal"): ProviderAccount => ({
   id: "account-1",
@@ -112,6 +81,23 @@ describe("source presentation", () => {
     expect(sourceMetrics(catalog, [...checks, disabled])).toMatchObject({ total: 2, passing: 2, failed: 0 });
     expect(sourceStatus(catalog, [account()], [...checks, disabled])).toBe("healthy");
     expect(sourceProblemLabel(catalog, [account()], [disabled])).toBeNull();
+  });
+
+  it("treats an add-on nobody set up as not in use, never as failing", () => {
+    const addOn = { ...provider, status: "degraded", runtimeCapabilities: [] };
+    const missing = (capability: string) => ({
+      provider: provider.id, capability, supported: true, enabled: true, canTest: true,
+      health: "degraded", reasonCode: "invalid_or_missing_endpoint", testedAt: "2026-11-30T12:00:00Z", ready: false,
+    }) as ProviderHealth;
+    const checks = [missing("streaming"), missing("download")];
+    expect(sourceNotSetUp(addOn, [], checks)).toBe(true);
+    expect(sourceStatus(addOn, [], checks)).toBe("needs_config");
+    expect(sourceIsInUse(addOn, [], checks)).toBe(false);
+    expect(sourceProblemLabel(addOn, [], checks)).toBeNull();
+    // Once an account is connected, or anything else fails, it is a real problem again.
+    expect(sourceNotSetUp(addOn, [account()], checks)).toBe(false);
+    expect(sourceStatus(addOn, [account()], checks)).toBe("degraded");
+    expect(sourceNotSetUp(addOn, [], [...checks, { ...missing("lyrics"), reasonCode: "timeout" }])).toBe(false);
   });
 
   it("excludes unchecked capabilities and labels neutral outcomes", () => {

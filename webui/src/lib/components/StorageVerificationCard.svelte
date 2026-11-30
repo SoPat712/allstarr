@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { setupAccess, type FileVerification } from "$lib/api";
   import { Button } from "$lib/components/ui/button";
+  import { countLabel } from "$lib/count-label";
   let status = $state<FileVerification | null>(null), csrf = $state(""), error = $state(""), busy = $state(false), message = $state("");
   async function load() {
     try { const response = await setupAccess.files(); status = response.settings; csrf = response.csrfToken; error = ""; }
@@ -18,7 +19,7 @@
 <article class="settings-card verification-card" aria-label="Saved-file verification">
   <header><h3>Saved-file verification</h3></header>
   <p class="settings-impact">Kept and downloaded songs are checked where they are. Nothing is moved, retagged or deleted.</p>
-  {#if status}<p class="settings-impact" role="status">{status.pending ? "Verifying saved files. Follow progress in Activity." : status.needsReview ? "Some saved files need review. Restore the original bytes at their existing paths, then verify again." : status.verifiedAt ? "Saved files verified." : "No copied-folder verification is pending."} {status.files} owned files.</p>{/if}
+  {#if status}<p class="settings-impact" role="status">{status.pending ? "Checking saved files. Follow progress in Activity." : status.needsReview ? "Some saved files changed or went missing. Put the original files back where they were, then verify again." : status.verifiedAt ? "Saved files checked." : status.files ? "No check is waiting." : ""} {status.files ? `${countLabel(status.files, "saved song")} recorded.` : "No kept or downloaded songs are recorded yet."}</p>{/if}
   {#if message}<p class="settings-impact" role="status">{message}</p>{/if}
   {#if error}<p role="alert" class="notice-error">{error}</p>{/if}
   <footer><Button variant="secondary" disabled={busy || status?.pending || !status?.available} onclick={() => void verify()}>{busy ? "Queuing…" : "Verify saved files"}</Button><Button variant="secondary" href="#/activity">Open Activity</Button>{#if error}<Button variant="secondary" onclick={() => void load()}>Try again</Button>{/if}</footer>

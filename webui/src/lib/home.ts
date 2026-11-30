@@ -112,6 +112,8 @@ export function playbackSourceIssues(providers: ProviderDefinition[], summaries:
     const capability = provider.runtimeCapabilities?.find((item) =>
       item.supported !== false &&
       ["streaming", "download"].includes(item.id.toLowerCase()) &&
+      // An add-on with no address saved was never set up; that is not a source that stopped playing.
+      item.reasonCode !== "invalid_or_missing_endpoint" &&
       !item.canAttempt);
     return capability ? [{
       providerId: provider.id,
