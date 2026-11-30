@@ -33,7 +33,7 @@
   }
   const segment = (label: string, value: number, tone: StatusSegment["tone"]): StatusSegment => ({ label, value, tone });
   const tiles = $derived([
-    { title: "Library", pending: !loaded.indexedSongs, state: !stats ? "Not available" : total ? summary.unresolved ? "Some need matches" : "All playable" : "No playlists yet", tone: !stats ? "neutral" : summary.unresolved ? "warn" : "ok",
+    { title: "Library", pending: !loaded.indexedSongs, state: !stats ? "Not available" : total ? summary.unresolved ? "Some need matches" : "All playable" : summary.managed ? "Waiting for first sync" : "No playlists yet", tone: !stats || !total ? "neutral" : summary.unresolved ? "warn" : "ok",
       number: stats ? summary.playable.toLocaleString() : null, label: stats ? `${countNoun(summary.playable, "song")} in ${countLabel(summary.managed, "playlist")}` : null,
       detail: indexedSongs !== null && snapshot.status?.backendType ? `${countLabel(indexedSongs, "song")} indexed in ${snapshot.status.backendType}` : null,
       href: "#/library/playlists", link: "Open playlists", gauge: stats ? [segment("Playable", summary.playable, "good"), segment("Needs a match", summary.unresolved, "warn")] : [] },

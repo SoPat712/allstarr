@@ -3541,13 +3541,38 @@
     overflow: hidden;
   }
 
-  .migration-items {
+  .migration-items,
+  .migration-keys {
     display: grid;
-    max-height: 14rem;
-    overflow: auto;
     margin: 0.5rem 0 0;
     padding: 0;
     list-style: none;
+  }
+
+  .migration-keys {
+    max-height: 14rem;
+    overflow: auto;
+    gap: 0.25rem;
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+
+  .migration-notes h4,
+  .migration-lead {
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .migration-notes .migration-items > li > span {
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+  }
+
+  .migration-items .migration-keys li {
+    display: block;
+    border: 0;
+    padding: 0;
+    color: var(--color-ink-muted);
   }
 
   .migration-items li {
@@ -5220,7 +5245,7 @@
     border-top: 1px solid var(--color-edge);
   }
 
-  .settings-card :is(.cache-tier-grid, .cache-activity, .cache-preview-grid, .migration-summary) > div {
+  .settings-card :is(.cache-tier-grid, .cache-activity, .cache-preview-grid) > div {
     display: grid;
     min-width: 0;
     align-content: start;
@@ -5365,31 +5390,6 @@
     border-top: 1px solid var(--color-edge);
   }
 
-  .migration-summary {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: var(--space-4);
-    margin: 0;
-    padding: var(--space-4) var(--space-6);
-  }
-
-  .migration-summary > div {
-    display: grid;
-    gap: 0.125rem;
-  }
-
-  .migration-summary dt {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-  }
-
-  .migration-summary dd {
-    margin: 0;
-    color: var(--color-ink);
-    font-size: 1.125rem;
-    font-weight: 600;
-  }
-
   .migration-notes {
     display: grid;
     gap: var(--space-3);
@@ -5447,11 +5447,6 @@
   .settings-card > footer.cache-actions > [data-slot="button"]:last-child {
     grid-column: 1 / -1;
     grid-row: 1;
-  }
-
-  .migration-summary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    padding: var(--space-4);
   }
 
   .migration-notes {

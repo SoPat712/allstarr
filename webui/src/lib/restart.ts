@@ -17,7 +17,7 @@ export async function waitForRestart(signal?: AbortSignal): Promise<void> {
       if (!session.restartPending && session.backendConfigured !== false) return;
     } catch { if (signal?.aborted) throw new Error("Restart check cancelled."); }
   }
-  throw new Error("Settings are saved. Allstarr has not returned yet. Check its status and reload when it is ready.");
+  throw new Error("Settings are saved, but Allstarr has not come back after a minute. If its container has stopped, start it again, then reload this page. It only restarts by itself when its restart policy is \"unless-stopped\" or \"always\".");
 }
 
 // Allstarr restarts as soon as access is saved, so a dropped connection here usually means the save landed.

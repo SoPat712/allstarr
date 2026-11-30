@@ -60,7 +60,7 @@ test("Fresh setup keeps verification errors recoverable and refuses unavailable 
 const guideSteps = [
   { id: "backend-identity", title: "Your media server", explanation: "Your verified account owns library access.", required: true, href: null },
   { id: "legacy-environment", title: "Review previous settings", explanation: "Preview first. Original files stay read-only.", required: false, href: "#/settings/setup" },
-  { id: "sources", title: "Choose your sources", explanation: "SquidWTF is retired. Choose your services; no replacement is selected automatically.", required: false, href: "#/integrations/services" },
+  { id: "sources", title: "Choose your sources", explanation: "SquidWTF is no longer available, and nothing is chosen in its place. To search and play music you do not own, connect a Deezer or Qobuz account or install an extension. Accounts brought over from version 2 are switched on only if their sign-in still works.", required: false, href: "#/sources/services" },
   { id: "apple", title: "Optional Apple downloads", explanation: "Apple downloads are off by default. Run the displayed host command only when you want downloads.", required: false, href: "#/integrations/services/apple-musickit" },
 ];
 async function guideFixture(page: import("@playwright/test").Page, finished = false) {
@@ -105,7 +105,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
     await guide.getByRole("button", { name: "Skip for now" }).click();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
-    await expect(guide.getByText(/no replacement is selected automatically/)).toBeVisible();
+    await expect(guide.getByText(/nothing is chosen in its place/)).toBeVisible();
     await page.reload();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /Review previous settings Skipped/ })).toBeVisible();
@@ -127,24 +127,46 @@ test("Mounted import explains changes and queues originals only after review", a
     previewToken: "preview", revision: "r1", canApply: true, importedSettingCount: 1, providerAccountCount: 1,
     playlistLinkCount: 0, scheduleCount: 0, manualCount: 1,
     media: { files: 2, identified: 1, needsIdentification: 1, notices: [] }, conflicts: [], warnings: [],
+    providerAccounts: [{ providerId: "deezer", reason: "Import encrypted credentials.", enabledAfterImport: false }],
+    playlistHandoffs: [{ name: "Road Trip", sourcePlaylistId: "source-1", action: "import_playlist_link", reason: "", syncSchedule: "0 8 * * 1" }],
+    backend: { backend: "Jellyfin", endpoint: "http://jellyfin:8096", savesConnection: true, serviceAccessAction: "verify_then_encrypt", explanation: "" },
     items: [
-      { key: "AUDIO_QUALITY", action: "import_setting", reason: "Save your quality preference.", sensitive: false, valuePreview: "flac" },
-      { key: "MUSIC_SERVICE", action: "choose_source", reason: "Choose a replacement for the retired service.", sensitive: false },
-      { key: "DEEZER_ARL", action: "deprecated", reason: "Credential values stay hidden.", sensitive: true, valuePreview: "must-never-display" },
+      { key: "DEEZER_QUALITY", action: "import_if_absent", reason: "Import into household durable runtime settings.", sensitive: false, valuePreview: "FLAC" },
+      { key: "MUSIC_SERVICE", action: "choose_source", reason: "SquidWTF is no longer available. Choose a source in Sources.", sensitive: false, valuePreview: "SquidWTF" },
+      { key: "DEEZER_ARL", action: "create_disabled_if_missing", reason: "Import the account.", sensitive: true, providerId: "deezer", valuePreview: "must-never-display" },
+      { key: "REDIS_ENABLED", action: "deprecated_manual_review", reason: "No longer used.", sensitive: false, valuePreview: "true" },
+      { key: "ADMIN_BIND_ANY_IP", action: "retain_in_deployment", reason: "Stays in the compose file.", sensitive: false, valuePreview: "true" },
+      { key: "QOBUZ_USER_ID", action: "ignore_empty", reason: "Empty.", sensitive: false },
     ],
   } }));
-  await page.route("**/api/admin/config/migration/apply", (route) => { applied = true; return route.fulfill({ json: { success: true, mediaFilesQueued: 2 } }); });
+  await page.route("**/api/admin/config/migration/apply", (route) => { applied = true; return route.fulfill({ json: {
+    success: true, mediaFilesQueued: 2, playlistLinksCreated: 1,
+    accountChecks: [{ providerId: "deezer", enabled: false, reason: "Deezer rejected the saved sign-in. Sign in again in Sources." }] } }); });
   await page.goto("#/settings/setup");
   await page.getByRole("button", { name: /Review previous settings Optional/ }).click();
-  await page.getByRole("button", { name: "Preview mounted settings" }).click();
-  await expect(page.getByRole("heading", { name: "Ready to import (1)" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Needs your choice (1)" })).toBeVisible();
+  const card = page.locator(".env-migration-card");
+  await card.getByRole("button", { name: "Show what will be imported" }).click();
+  // Plain groups: what comes over, what needs the person, what stays behind.
+  const coming = card.getByRole("region", { name: "Will be imported" });
+  await expect(coming.getByText("Your Jellyfin connection")).toBeVisible();
+  await expect(coming.getByText("Deezer account")).toBeVisible();
+  await expect(coming.getByText("1 playlist", { exact: true })).toBeVisible();
+  await expect(coming.getByText(/Road Trip\. Each one syncs into the playlist you already have/)).toBeVisible();
+  await expect(coming.getByText("1 setting", { exact: true })).toBeVisible();
+  await expect(coming.getByText("2 kept or downloaded songs")).toBeVisible();
+  await expect(card.getByRole("region", { name: "Needs you after the import" }).getByText(/SquidWTF is no longer available/)).toBeVisible();
+  const rest = card.getByRole("region", { name: "Not imported" });
+  await expect(rest.getByText("1 setting stays where it is")).toBeVisible();
+  await expect(rest.getByText("1 setting is no longer used")).toBeVisible();
+  await expect(rest.getByText("1 setting was empty")).toBeVisible();
   await expect(page.getByText("must-never-display")).toHaveCount(0);
+  await expect(card.getByText("DEEZER_ARL")).toHaveCount(0);
   expect(applied).toBe(false);
-  await expect(page.getByRole("button", { name: "Import preview" })).toBeDisabled();
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Import preview" }).click();
-  await expect(page.getByText(/2 original files queued/)).toBeVisible();
+  await card.getByRole("button", { name: "Import", exact: true }).click();
+  const done = card.getByRole("region", { name: "What was imported" });
+  await expect(done.getByText("Deezer: left off")).toBeVisible();
+  await expect(done.getByText(/first sync starts in about 15 minutes/)).toBeVisible();
+  await expect(done.getByText("2 kept or downloaded songs")).toBeVisible();
   expect(applied).toBe(true);
 });
 

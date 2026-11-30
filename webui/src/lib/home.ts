@@ -74,7 +74,10 @@ export function nextScheduledWork(tasks: ActivityTask[]) {
 
 export function homeSourceHealth(snapshot: HomeSnapshot) {
   const checked = (snapshot.providers ?? []).filter(source => source.capabilityTotal > 0);
-  const failing = checked.filter(source => source.failedCapabilityCount > 0);
+  // An optional add-on nobody set up (no address saved, no account) is not a failing source.
+  const notSetUp = (source: (typeof checked)[number]) =>
+    source.lastFailureCode === "invalid_or_missing_endpoint" && !source.enabledAccountCount;
+  const failing = checked.filter(source => source.failedCapabilityCount > 0 && !notSetUp(source));
   const slow = failing.filter(source => /(?:^|[_-])slow(?:$|[_-])/.test(source.lastFailureCode ?? ""));
   const down = failing.filter(source => !slow.includes(source));
   return { checked, failing, slow, down };

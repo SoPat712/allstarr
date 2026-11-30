@@ -372,28 +372,27 @@ test("Maintenance previews, retries, and applies a legacy import on mobile", asy
   await mockApi(page);
   await page.goto("#/settings/setup");
   await page.getByRole("button", { name: "Review previous settings", exact: true }).click();
-  const card = page.locator(".maintenance-card").filter({ hasText: "Import from Allstarr v2" });
+  const card = page.locator(".maintenance-card").filter({ hasText: "Bring your Allstarr 2 setup over" });
   const legacyFile = {
     name: "allstarr.env",
     mimeType: "text/plain",
     buffer: Buffer.from("CACHE_LYRICS_DAYS=21"),
   };
 
-  await card.getByLabel("Legacy environment file").setInputFiles(legacyFile);
-  await card.getByRole("button", { name: "Preview import" }).click();
-  await expect(card.getByText("Imported accounts remain disabled until reviewed.")).toBeVisible();
-  await card.getByText("Review 1 parsed setting", { exact: true }).click();
-  await expect(card.getByText("CACHE_LYRICS_DAYS", { exact: true }).last()).toBeVisible();
+  await card.getByLabel("Old .env file").setInputFiles(legacyFile);
+  await card.getByRole("button", { name: "Show what will be imported" }).click();
+  await expect(card.getByText("1 setting", { exact: true })).toBeVisible();
+  await card.getByText("Show the settings", { exact: true }).click();
+  await expect(card.getByText("CACHE_LYRICS_DAYS", { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() =>
     document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  await card.getByRole("button", { name: "Discard and retry" }).click();
-  await expect(card.getByRole("button", { name: "Preview import" })).toBeVisible();
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect(card.getByLabel("Old .env file")).toBeVisible();
 
-  await card.getByLabel("Legacy environment file").setInputFiles(legacyFile);
-  await card.getByRole("button", { name: "Preview import" }).click();
-  await card.getByRole("checkbox").check();
-  await card.getByRole("button", { name: "Import preview" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Legacy settings imported." })).toBeVisible();
+  await card.getByLabel("Old .env file").setInputFiles(legacyFile);
+  await card.getByRole("button", { name: "Show what will be imported" }).click();
+  await card.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Your old settings are imported." })).toBeVisible();
 });
 
 test("Maintenance reports cache budgets and confirms category purge", async ({ page }) => {

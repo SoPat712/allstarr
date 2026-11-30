@@ -419,14 +419,27 @@ export type EnvMigrationPreview = {
     action: string;
     reason: string;
     sensitive: boolean;
+    providerId?: string | null;
     valuePreview?: string | null;
     warning?: string | null;
   }>;
+  playlistHandoffs?: Array<{ name: string; sourcePlaylistId: string; action: string; reason: string; syncSchedule?: string | null }>;
   media?: { files: number; identified: number; needsIdentification: number; notices: string[] };
   backend?: { backend: string; endpoint: string; savesConnection: boolean; serviceAccessAction?: string; explanation: string };
   providerAccounts?: Array<{ providerId: string; reason: string; enabledAfterImport: boolean }>;
   conflicts: string[];
   warnings: string[];
+};
+
+export type EnvMigrationResult = {
+  success: boolean;
+  alreadyApplied?: boolean;
+  backendServiceAccess?: string;
+  requiresRestart?: boolean;
+  playlistLinksCreated?: number;
+  mediaFilesQueued?: number;
+  mediaJobId?: string;
+  accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean }>;
 };
 
 export type CacheTierUsage = {
@@ -2106,7 +2119,7 @@ export const settings = {
     });
   },
   applyMigration: (preview: EnvMigrationPreview) =>
-    json<{ success: boolean; alreadyApplied: boolean; backendServiceAccess?: string; requiresRestart?: boolean; mediaFilesQueued?: number; mediaJobId?: string; accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean }> }>("/api/admin/config/migration/apply", {
+    json<EnvMigrationResult>("/api/admin/config/migration/apply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

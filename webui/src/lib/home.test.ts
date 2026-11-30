@@ -102,6 +102,12 @@ describe("Home wording", () => {
     expect(health.slow.map(item => item.providerId)).toEqual(["slow"]);
     expect(health.checked).toHaveLength(3);
   });
+
+  it("does not call an add-on that was never set up a failing source", () => {
+    const addOn = { providerId: "apple-musickit", capabilityTotal: 5, enabledAccountCount: 0, healthyCapabilityCount: 2, failedCapabilityCount: 3, lastFailureCode: "invalid_or_missing_endpoint" };
+    expect(homeSourceHealth({ failures: [], providers: [addOn] } as unknown as HomeSnapshot).failing).toEqual([]);
+    expect(homeSourceHealth({ failures: [], providers: [{ ...addOn, enabledAccountCount: 1 }] } as unknown as HomeSnapshot).failing).toHaveLength(1);
+  });
 });
 
 describe("reported playback progress", () => {

@@ -38,7 +38,7 @@
   }
 </script>
 <section class="setup-guide" aria-labelledby="setup-title" class:embedded>
-  {#if !embedded}<header><h2 id="setup-title">Set up Allstarr</h2><p class="settings-muted">Your progress is saved. You can leave and come back.</p>{#await import("./patterns/PageStatus.svelte") then { default: PageStatus }}<PageStatus items={[{ label: `${steps.filter(step => step.state !== "pending").length} of ${countLabel(steps.length, "step")} reviewed or skipped` }]} />{/await}</header>{:else}<h3 id="setup-title" class="sr-only">Set up Allstarr</h3>{/if}
+  <h3 id="setup-title" class="sr-only">Set up Allstarr</h3>
   {#if embedded && !selected}
     <ol class="setup-overview settings-card" aria-label="Setup steps">
       {#each (showAll ? steps : steps.slice(0, 7)) as step, index (step.id)}
@@ -72,8 +72,7 @@
 </section>
 <style>
   .setup-guide { display: grid; min-width: 0; gap: var(--space-4); }
-  .setup-guide > header { display: grid; gap: var(--space-3); }
-  .setup-guide h2, .setup-content h3 { margin: 0; color: var(--color-ink); font-size: var(--text-xl); font-weight: 600; }
+  .setup-content h3 { margin: 0; color: var(--color-ink); font-size: var(--text-xl); font-weight: 600; }
   .setup-overview { margin: 0; padding: 0; list-style: none; }
   .setup-overview li { display: flex; min-width: 0; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-edge); }
   .setup-overview li:last-child { border-bottom: 0; }

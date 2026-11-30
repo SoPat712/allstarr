@@ -5,8 +5,8 @@
   import { humanize } from "$lib/sources";
   import { toast } from "$lib/toasts";
   import { onMount } from "svelte";
-  import { settings, type EnvMigrationPreview } from "$lib/api";
-  import { Checkbox } from "$lib/components/ui/checkbox";
+  import { settings, type EnvMigrationPreview, type EnvMigrationResult } from "$lib/api";
+  import { importAccounts, importGroups, playlistGroups } from "$lib/env-migration";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import FilePicker from "$lib/components/FilePicker.svelte";
@@ -14,53 +14,54 @@
   let status = $state<Awaited<ReturnType<typeof settings.migrationStatus>> | null>(null);
   let preview = $state<EnvMigrationPreview | null>(null);
   let file = $state<File | null>(null);
-  let confirmed = $state(false);
   let action = $state("");
   let feedback = $state("");
   let failed = $state(false);
-  let checks = $state<Array<{ providerId: string; reason: string; enabled: boolean }>>([]);
-  let mediaQueued = $state(false);
+  let result = $state<EnvMigrationResult | null>(null);
+
+  const groups = $derived(preview ? importGroups(preview.items) : null);
+  const playlists = $derived(preview ? playlistGroups(preview.playlistHandoffs ?? []) : null);
+  const accounts = $derived(preview ? importAccounts(preview) : []);
+  const needsCount = $derived((groups?.needs.length ?? 0) + (playlists?.needs.length ?? 0));
 
   async function loadStatus() {
     try {
       status = await settings.migrationStatus();
     } catch (cause) {
       failed = true;
-      feedback = cause instanceof Error ? cause.message : "Migration status is unavailable.";
+      feedback = cause instanceof Error ? cause.message : "Allstarr could not check for old settings. Reload the page and try again.";
     }
   }
 
   async function inspect(mounted = false) {
     if ((!mounted && !file) || action) return;
-    action = "preview";
+    action = mounted ? "preview-mounted" : "preview";
     feedback = "";
     failed = false;
+    result = null;
     try {
       preview = mounted ? await settings.previewMountedMigration() : await settings.previewMigration(file!);
-      confirmed = false;
     } catch (cause) {
       failed = true;
-      feedback = cause instanceof Error ? cause.message : "The legacy environment could not be inspected.";
+      feedback = cause instanceof Error ? cause.message : "The old settings could not be read. Check the file and try again.";
     } finally {
       action = "";
     }
   }
 
   async function apply() {
-    if (!preview || !confirmed || action) return;
+    if (!preview || !preview.canApply || action) return;
     action = "apply";
     feedback = "";
     failed = false;
     try {
-      const result = await settings.applyMigration(preview);
-      checks = result.accountChecks ?? [];
-      mediaQueued = Boolean(result.mediaFilesQueued);
-      toast.success(result.alreadyApplied ? "This migration was already applied." : "Legacy settings imported.");
-      feedback = `${countLabel(result.mediaFilesQueued ?? 0, "original file")} queued for verification. Accounts that passed their connection check are ready; review unavailable accounts in Sources.`;
+      const applied = await settings.applyMigration(preview);
+      result = applied;
+      toast.success(applied.alreadyApplied ? "These settings were already imported. Nothing changed." : "Your old settings are imported.");
       preview = null;
       file = null;
-      if (result.requiresRestart) {
-        feedback += " Settings saved. Waiting for restart…";
+      if (applied.requiresRestart) {
+        feedback = "Allstarr is restarting to use the imported media-server connection. This page reloads by itself.";
         await waitForRestart();
         window.location.reload();
         return;
@@ -68,7 +69,7 @@
       await loadStatus();
     } catch (cause) {
       failed = true;
-      feedback = cause instanceof Error ? cause.message : "The legacy import could not be applied.";
+      feedback = cause instanceof Error ? cause.message : "The import did not finish, and nothing was saved. Show the preview again and retry.";
     } finally {
       action = "";
     }
@@ -82,20 +83,13 @@
       await settings.resetMigration(preview.previewToken);
       preview = null;
       file = null;
-      confirmed = false;
-      toast.info("Preview discarded. Choose the corrected file to retry.");
+      toast.info("Nothing was imported.");
     } catch (cause) {
       failed = true;
-      feedback = cause instanceof Error ? cause.message : "The preview could not be reset.";
+      feedback = cause instanceof Error ? cause.message : "The preview could not be closed. Reload the page.";
     } finally {
       action = "";
     }
-  }
-
-  function category(action: string) {
-    if (/choose|setup_|review_|manual|target/.test(action)) return "Needs your choice";
-    if (/import|create|save|adopt/.test(action)) return "Ready to import";
-    return "Left unchanged";
   }
   onMount(() => void loadStatus());
 </script>
@@ -103,57 +97,86 @@
 <ServiceAccessRestore />
 <article class="settings-card maintenance-card env-migration-card">
   <header>
-    <div><strong>Import from Allstarr v2</strong> <small>Bring settings, accounts, playlists and schedules over from an old <code>.env</code> file. Secrets are never shown.</small></div>
+    <div><strong>Bring your Allstarr 2 setup over</strong> <small>Allstarr reads your old settings and shows what it would do with them. Nothing changes until you press Import, and your old files are never changed.</small></div>
     <Badge state={status?.completed ? "healthy" : "suggested"}>
       {status?.completed ? "Imported" : "Optional"}
     </Badge>
   </header>
 
-  {#if preview}
-    <dl class="migration-summary">
-      <div><dt>Settings</dt><dd>{preview.importedSettingCount}</dd></div>
-      <div><dt>Accounts</dt><dd>{preview.providerAccountCount}</dd></div>
-      <div><dt>Playlists</dt><dd>{preview.playlistLinkCount}</dd></div>
-      <div><dt>Schedules</dt><dd>{preview.scheduleCount}</dd></div>
-      <div><dt>Needs review</dt><dd>{preview.manualCount}</dd></div>
-    </dl>
+  {#if preview && groups && playlists}
     <div class="migration-notes">
-      {#each preview.providerAccounts ?? [] as account}<p><strong>{humanize(account.providerId)}:</strong> {account.reason}</p>{/each}
-      {#if preview.backend}<p>{preview.backend.explanation}</p>{/if}
-      {#if preview.media}<p>{preview.media.files} original audio files found; {preview.media.identified} have recognized source identities. Files stay in place. {preview.media.needsIdentification} remain available as read-only originals without an invented match.</p>{#each preview.media.notices as notice}<p>{notice}</p>{/each}{/if}
-      {#each ["Ready to import", "Needs your choice", "Left unchanged"] as label}
-        {@const items = preview.items.filter((item) => category(item.action) === label)}
-        {#if items.length}<section><h4>{label} ({items.length})</h4><ul class="migration-items">{#each items as item}<li><span>{item.reason}</span><small>{item.key}{#if !item.sensitive && item.valuePreview} · {item.valuePreview}{/if}</small></li>{/each}</ul></section>{/if}
-      {/each}
-      {#each preview.conflicts as item}<p class="notice-error">{item}</p>{/each}
-      {#each preview.warnings as item}<p class="credential-safety">{item}</p>{/each}
-      <details class="migration-details">
-        <summary>Review {countLabel(preview.items.length, "parsed setting")}</summary>
+    <p class="migration-lead" role="status">{needsCount ? `Ready to import. ${countLabel(needsCount, "thing needs", "things need")} you afterwards.` : "Ready to import. Nothing here needs you."} Nothing has been changed yet.</p>
+    {#each preview.conflicts as item}<p class="notice-error">{item}</p>{/each}
+
+    <section aria-labelledby="migration-import">
+      <h4 id="migration-import">Will be imported</h4>
+      <ul class="migration-items">
+        {#if preview.backend}<li><span>Your {humanize(preview.backend.backend)} connection</span><small>{preview.backend.savesConnection ? "Saved, so Allstarr keeps using the same media server." : "Already saved. It stays as it is."}{preview.backend.serviceAccessAction === "verify_then_encrypt" ? " The media-server key from your old settings is checked and then stored encrypted." : ""}</small></li>{/if}
+        {#each accounts as account}<li><span>{humanize(account)} account</span><small>The saved sign-in is tested. The account is switched on only if it still works.</small></li>{/each}
+        {#if playlists.ready.length}<li><span>{countLabel(playlists.ready.length, "playlist")}</span><small>{playlists.ready.map(item => item.name).join(", ")}. Each one syncs into the playlist you already have. The first sync starts about 15 minutes after the import.</small></li>{/if}
+        {#if groups.imported.length}<li><span>{countLabel(groups.imported.length, "setting")}</span><small>Quality, filters, cache times and similar choices.</small>
+          <details class="migration-details"><summary>Show the settings</summary><ul class="migration-keys">{#each groups.imported as item}<li><code>{item.key}</code>{item.valuePreview ? ` · ${item.valuePreview}` : ""}</li>{/each}</ul></details></li>{/if}
+        {#if preview.media}<li><span>{preview.media.files ? countLabel(preview.media.files, "kept or downloaded song") : "No kept or downloaded songs found"}</span><small>{[preview.media.files ? "They stay where they are. Allstarr records them so they keep playing." : "Nothing to bring over from the old kept and downloads folders.", ...preview.media.notices].join(" ")}</small></li>{/if}
+      </ul>
+    </section>
+
+    {#if needsCount}
+      <section aria-labelledby="migration-needs">
+        <h4 id="migration-needs">Needs you after the import</h4>
         <ul class="migration-items">
-          {#each preview.items as item}
-            <li><strong>{item.key}</strong> <small>Line {item.sourceLine} · {item.action}</small><span>{item.reason}</span></li>
-          {/each}
+          {#each playlists.needs as item}<li><span>Playlist “{item.name}”</span><small>{item.reason}</small></li>{/each}
+          {#each groups.needs as item}<li><span>{item.reason}</span><small><code>{item.key}</code>{!item.sensitive && item.valuePreview ? ` · ${item.valuePreview}` : ""}</small></li>{/each}
         </ul>
-      </details>
-      <label class="permission-confirm">
-        <Checkbox bind:checked={confirmed} />
-        <span>I reviewed these changes. Accounts are enabled only after a successful connection check. Existing saved settings win, and original files stay read-only.</span>
-      </label>
+      </section>
+    {/if}
+
+    {#if groups.kept.length || groups.unused.length || groups.empty}
+      <section aria-labelledby="migration-rest">
+        <h4 id="migration-rest">Not imported</h4>
+        <ul class="migration-items">
+          {#if groups.kept.length}<li><span>{countLabel(groups.kept.length, "setting stays where it is", "settings stay where they are")}</span><small>Network and folder settings stay in your compose file, and values already saved in Allstarr are kept.</small>
+            <details class="migration-details"><summary>Show them</summary><ul class="migration-keys">{#each groups.kept as item}<li><code>{item.key}</code>{!item.sensitive && item.valuePreview ? ` · ${item.valuePreview}` : ""}</li>{/each}</ul></details></li>{/if}
+          {#if groups.unused.length}<li><span>{countLabel(groups.unused.length, "setting is", "settings are")} no longer used</span><small>Version 3 does not need them. You can leave them in the old file.</small>
+            <details class="migration-details"><summary>Show them</summary><ul class="migration-keys">{#each groups.unused as item}<li><code>{item.key}</code></li>{/each}</ul></details></li>{/if}
+          {#if groups.empty}<li><span>{countLabel(groups.empty, "setting was", "settings were")} empty</span><small>Nothing to bring over.</small></li>{/if}
+        </ul>
+      </section>
+    {/if}
+
+    {#if preview.warnings.length}
+      <details class="migration-details"><summary>{countLabel(preview.warnings.length, "note")} about your file</summary><ul class="migration-keys">{#each preview.warnings as item}<li><span>{item}</span></li>{/each}</ul></details>
+    {/if}
+    {#if !preview.canApply}<p class="notice-error">This file cannot be imported as it is. Fix the problem shown above, then show the preview again.</p>{/if}
     </div>
     <footer>
-      <Button variant="secondary" disabled={Boolean(action)} onclick={() => void reset()}>{action === "reset" ? "Discarding…" : "Discard and retry"}</Button>
-      <Button disabled={!confirmed || !preview.canApply || Boolean(action)} onclick={() => void apply()}>{action === "apply" ? "Importing…" : "Import preview"}</Button>
+      <Button variant="secondary" disabled={Boolean(action)} onclick={() => void reset()}>{action === "reset" ? "Closing…" : "Cancel"}</Button>
+      <Button disabled={!preview.canApply || Boolean(action)} onclick={() => void apply()}>{action === "apply" ? "Importing…" : "Import"}</Button>
     </footer>
   {:else}
+    {#if result}
+    <section class="migration-notes" aria-labelledby="migration-result">
+      <h4 id="migration-result">What was imported</h4>
+      <ul class="migration-items">
+        {#each result.accountChecks ?? [] as check}<li><span>{humanize(check.providerId)}: {check.enabled ? "switched on" : "left off"}</span><small>{check.reason}</small></li>{/each}
+        {#if result.playlistLinksCreated}<li><span>{countLabel(result.playlistLinksCreated, "playlist")}</span><small>The first sync starts in about 15 minutes. Until then each playlist shows only the songs already in it.</small></li>{/if}
+        {#if result.mediaFilesQueued}<li><span>{countLabel(result.mediaFilesQueued, "kept or downloaded song")}</span><small>Being recorded now. <a href="#/activity">Follow it in Activity</a>.</small></li>{/if}
+      </ul>
+    </section>
+    {/if}
+    {#if status?.sourcePresent}
+      <div class="settings-row">
+        <div><strong>{status.completed ? "Your old settings were imported" : "Your old settings were found"}</strong> <small>{status.completed ? "You can look at them again. Importing twice changes nothing." : "See what Allstarr would bring over before anything is imported."}</small></div>
+        <Button variant={status.completed ? "secondary" : "default"} disabled={Boolean(action)} onclick={() => void inspect(true)}>{action === "preview-mounted" ? "Reading…" : "Show what will be imported"}</Button>
+      </div>
+    {/if}
     <form onsubmit={(event) => { event.preventDefault(); void inspect(); }}>
       <div class="settings-row">
-        <div><strong>Legacy environment file</strong> <small>Nothing is imported until you review a preview.</small></div>
-        <FilePicker label="Legacy environment file" onselect={(files) => { file = files[0] ?? null; }} />
+        <div><strong>{status?.sourcePresent ? "Or use another file" : "Choose your old .env file"}</strong> <small>The <code>.env</code> file from your Allstarr 2 folder. It is read once and not stored.</small></div>
+        <FilePicker label="Old .env file" onselect={(files) => { file = files[0] ?? null; }} />
       </div>
-      <footer><Button variant="secondary" disabled={Boolean(action) || !status?.sourcePresent} onclick={() => void inspect(true)}>Preview mounted settings</Button><Button variant="secondary" type="submit" disabled={!file || Boolean(action)}>{action === "preview" ? "Inspecting…" : status?.completed ? "Preview revision" : "Preview import"}</Button></footer>
+      {#if file}<footer><Button variant="secondary" type="submit" disabled={Boolean(action)}>{action === "preview" ? "Reading…" : "Show what will be imported"}</Button></footer>{/if}
     </form>
   {/if}
-  {#each checks as check}<p><strong>{humanize(check.providerId)} · {check.enabled ? "Enabled" : "Needs review"}</strong> {check.reason}</p>{/each}
-  {#if mediaQueued}<Button variant="secondary" href="#/activity">Follow file import in Activity</Button>{/if}
+
   {#if feedback}<p class:notice-error={failed} class="migration-feedback" role={failed ? "alert" : "status"}>{feedback}</p>{/if}
 </article>
