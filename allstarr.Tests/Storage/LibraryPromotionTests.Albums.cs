@@ -425,7 +425,7 @@ public sealed partial class LibraryPromotionTests
         });
         var catalog = new Mock<IPromotionCatalog>();
         catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), recordingId, "song", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { new Song { CanonicalRecordingId = recordingId, Title = "Song", Duration = 200 } });
+            .ReturnsAsync(new[] { new Song { CanonicalRecordingId = recordingId, Title = "Song", Duration = 200, ExternalProvider = "deezer", ExternalId = "1" } });
         var source = await WaveSourceAsync();
         var acquisition = new Mock<IPromotionAcquisition>();
         acquisition.Setup(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(), It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()))
@@ -490,7 +490,7 @@ public sealed partial class LibraryPromotionTests
         });
         var catalog = new Mock<IPromotionCatalog>();
         catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), recordingId, "song", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { new Song { CanonicalRecordingId = recordingId, Title = "Song", Duration = 200 } });
+            .ReturnsAsync(new[] { new Song { CanonicalRecordingId = recordingId, Title = "Song", Duration = 200, ExternalProvider = "deezer", ExternalId = "1" } });
         var source = await WaveSourceAsync();
         var acquisition = new Mock<IPromotionAcquisition>();
         acquisition.Setup(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(), It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()))
@@ -648,7 +648,7 @@ public sealed partial class LibraryPromotionTests
     private LibraryPromotionService BatchService(IPromotionCatalog catalog, IPromotionAcquisition acquisition, IManagedMetadataWriter? writer = null,
         IProtocolLyricsResolver? lyricsResolver = null, ITrackIdentityService? identityService = null, PromotionRoots? promotionRoots = null,
         allstarr.Core.ClientEvents.IClientEventPublisher? clientEvents = null, BackendLibraryCatalogScannerResolver? catalogScanners = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, IProtocolProviderGateway? gateway = null)
     {
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(directory, "workspaces") };
         var resolver = new ProviderDownloadArtifactResolver(new EfProviderDownloadArtifactStore(factory), options);
@@ -657,6 +657,6 @@ public sealed partial class LibraryPromotionTests
         return new(factory, queue, promotionRoots ?? roots, resolver, options, services.GetRequiredService<IServiceScopeFactory>(),
             writer ?? new TagLibManagedMetadataWriter(new TagLibManagedTagFileMutator(), new PhysicalManagedFileOperations()), new allstarr.Core.Playback.AudioQualityAnalyzer(cache), new TestBackendLibraryAccess(factory, "music"),
             identities: identityService, promotionCatalog: catalog, promotionAcquisition: acquisition, lyrics: lyricsResolver, events: clientEvents,
-            scanners: catalogScanners, time: clock);
+            scanners: catalogScanners, time: clock, providers: gateway);
     }
 }

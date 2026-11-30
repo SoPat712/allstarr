@@ -360,13 +360,24 @@ public sealed partial class LibraryPromotionService
                     if (result.Artifact is not { } source)
                     {
                         track.Outcome = "Needs review";
-                        await Step(track, "Acquire", "Needs review", result.Reason);
+                        await Step(track, "Acquire", "Needs review", PromotionAudioFit.NoneFits(track) ?? result.Reason);
                         continue;
                     }
                     if (!PromotionQuality.Accepts(album.Profile, source.Codec, source.BitDepth, source.SampleRate))
                     {
                         track.Outcome = "Needs review";
                         await Step(track, "Acquire", "Needs review", "The acquired file is below the quality floor and cannot be approved.");
+                        continue;
+                    }
+                    // Another version than the one the tags describe is passed over like a source that failed.
+                    if (await DifferentVersionAsync(access.Context, track, source, token) is { } different)
+                    {
+                        track.Provider = source.ProviderId;
+                        track.ArtifactId = source.Id;
+                        track.Outcome = PromotionAudioFit.DifferentVersion;
+                        track.Reason = different;
+                        NextSource(track);
+                        await Step(track, "Acquire", "Running", different + " Trying the next source.");
                         continue;
                     }
                     track.Extension = Path.GetExtension(source.SourcePath).ToLowerInvariant();
@@ -719,6 +730,42 @@ public sealed partial class LibraryPromotionService
         PromotionRoots.RejectLinks(temporary);
         await File.WriteAllBytesAsync(temporary, content, token);
         File.Move(temporary, path, true);
+    }
+
+    // Why a copy from another service than the add's song is another version of it, or null when it fits. Costs one
+    // read of that service's catalog, skipped when the measured length already tells.
+    private async Task<string?> DifferentVersionAsync(ProtocolExecutionContext context, PromotionTrack track,
+        VerifiedProviderDownloadArtifact source, CancellationToken token)
+    {
+        if (PromotionAudioFit.SameService(source.ProviderId, track.Song.ExternalProvider)) return null;
+        TimeSpan? measured = null;
+        try
+        {
+            using var file = TagLib.File.Create(source.SourcePath);
+            measured = file.Properties.Duration;
+        }
+        // A file that cannot be measured here fails at the lyrics step, which passes it to the next source.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
+        {
+        }
+        if (PromotionAudioFit.FarOff(track.Song, measured) is { } length) return PromotionAudioFit.Rejected(source.ProviderId, length);
+        var copy = await DownloadedSongAsync(context, source, token);
+        return PromotionAudioFit.Mismatch(track.Song, copy, measured) is { } why ? PromotionAudioFit.Rejected(source.ProviderId, why) : null;
+    }
+
+    // The downloaded song as its own service lists it. A service that cannot say, fails or does not answer in time
+    // gives nothing, and the copy is judged by its length.
+    private async Task<Song?> DownloadedSongAsync(ProtocolExecutionContext context, VerifiedProviderDownloadArtifact source, CancellationToken token)
+    {
+        if (providers == null || string.IsNullOrWhiteSpace(source.SourceExternalTrackId)) return null;
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limited.CancelAfter(PromotionAudioFit.LookupTime);
+        var lookup = new ProtocolExecutionContext(context.Protocol, context.BackendInstanceId, context.VerifiedBackendPrincipalId,
+            context.Principal, context.CorrelationId, DateTimeOffset.UtcNow.Add(PromotionAudioFit.LookupTime), limited.Token)
+        { Policy = context.Policy };
+        try { return await providers.GetExactSongAsync(lookup, source.ProviderId, source.SourceExternalTrackId); }
+        catch (Exception) when (!token.IsCancellationRequested) { return null; }
     }
 
     private async Task<string?> PromotionLyricsAsync(ProtocolExecutionContext context, PromotionTrack track, PromotionProfile profile, CancellationToken token)
