@@ -29,7 +29,9 @@ public sealed class OnboardingStateException(string code, string message) : Exce
 
 public sealed partial class OnboardingStateService(
     IDbContextFactory<AllstarrDbContext> factory,
-    IPlatformClock clock)
+    IPlatformClock clock,
+    IConfiguration? configuration = null,
+    MountedLegacyEnvironment? legacyEnvironment = null)
 {
     public const string SchemaVersion = "onboarding-v2";
     public const string BackendIdentityStep = "backend-identity";
@@ -45,7 +47,7 @@ public sealed partial class OnboardingStateService(
             item => item.UserId == userId,
             cancellationToken);
         var identityPresent = await HasIdentityAsync(db, userId, cancellationToken);
-        return Snapshot(state, identityPresent);
+        return await SnapshotAsync(db, state, identityPresent, cancellationToken);
     }
 
     public async Task<OnboardingStateSnapshot> CompleteAsync(
@@ -69,11 +71,13 @@ public sealed partial class OnboardingStateService(
         if (state.CompletedAt.HasValue && !state.ReopenedAt.HasValue)
         {
             await transaction.CommitAsync(cancellationToken);
-            return Snapshot(state, identityPresent: true);
+            return await SnapshotAsync(db, state, identityPresent: true, cancellationToken);
         }
         var reviewed = ReadSteps(state).ToHashSet(StringComparer.Ordinal);
         reviewed.Add(BackendIdentityStep);
-        foreach (var step in SetupGuide.Steps.Where(item => !item.Required))
+        // Only the steps this installation shows are skipped, so finishing never brings hidden steps back.
+        var guide = SetupGuide.For(await IsUpgradeAsync(db, state, cancellationToken));
+        foreach (var step in guide.Where(item => !item.Required))
             if (!reviewed.Contains(step.Id)) reviewed.Add("skip:" + step.Id);
         SetSteps(state, reviewed);
         state.SchemaVersion = SchemaVersion;
@@ -86,7 +90,7 @@ public sealed partial class OnboardingStateService(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return Snapshot(state, identityPresent: true);
+        return await SnapshotAsync(db, state, identityPresent: true, cancellationToken);
     }
 
     public async Task<OnboardingStateSnapshot> ReopenAsync(
@@ -112,9 +116,11 @@ public sealed partial class OnboardingStateService(
         }
         await transaction.CommitAsync(cancellationToken);
 
-        return Snapshot(
+        return await SnapshotAsync(
+            db,
             state,
-            await HasIdentityAsync(db, userId, cancellationToken));
+            await HasIdentityAsync(db, userId, cancellationToken),
+            cancellationToken);
     }
 
     internal static async Task<OnboardingStateRecord> MarkLegacyImportAsync(
@@ -227,10 +233,25 @@ public sealed partial class OnboardingStateService(
             item => item.Id == userId && item.Enabled && item.IsAdmin,
             cancellationToken);
 
-    private static OnboardingStateSnapshot Snapshot(
+    // An installation counts as upgraded from version 2 while it runs on version 2's mounts, while old settings can be
+    // read, once an import was applied, or once someone recorded progress on a step only upgrades show.
+    private async Task<bool> IsUpgradeAsync(
+        AllstarrDbContext db,
         OnboardingStateRecord? state,
-        bool identityPresent)
+        CancellationToken cancellationToken) =>
+        configuration?["Storage:LegacyLayout"] == "true" ||
+        (state != null && ReadSteps(state).Any(item => SetupGuide.UpgradeOnlySteps.Contains(
+            item.StartsWith("skip:", StringComparison.Ordinal) ? item[5..] : item))) ||
+        legacyEnvironment?.IsAvailable == true ||
+        await db.LegacyEnvImports.AnyAsync(cancellationToken);
+
+    private async Task<OnboardingStateSnapshot> SnapshotAsync(
+        AllstarrDbContext db,
+        OnboardingStateRecord? state,
+        bool identityPresent,
+        CancellationToken cancellationToken)
     {
+        var guide = SetupGuide.For(await IsUpgradeAsync(db, state, cancellationToken));
         var steps = state == null ? [] : ReadSteps(state);
         var identityCompleted = steps.Contains(BackendIdentityStep, StringComparer.Ordinal);
         var setupOpen = state?.ReopenedAt.HasValue == true;
@@ -246,7 +267,7 @@ public sealed partial class OnboardingStateService(
             state?.Revision ?? 0,
             identityCompleted && !identityPresent ? ["backend_identity_missing"] : [])
         {
-            Steps = SetupGuide.Steps.Select(step => step with
+            Steps = guide.Select(step => step with
             {
                 State = steps.Contains(step.Id, StringComparer.Ordinal) ? "reviewed" :
                     steps.Contains("skip:" + step.Id, StringComparer.Ordinal) ? "skipped" : "pending"

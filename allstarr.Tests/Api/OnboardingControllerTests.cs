@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Moq;
 
 namespace allstarr.Tests;
 
@@ -99,31 +101,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
     [Fact]
     public async Task Status_UsesDeploymentMigrationReceiptAsAuthority()
     {
-        await using (var db = await _factory.CreateDbContextAsync())
-        {
-            var auditId = Guid.CreateVersion7();
-            db.AuditEvents.Add(new AuditEventRecord
-            {
-                Id = auditId,
-                ActorUserId = _firstUserId,
-                Category = "configuration",
-                Action = "legacy-env.apply",
-                Outcome = "succeeded",
-                CorrelationId = "onboarding-test",
-                DetailsJson = "{}",
-                CreatedAt = DateTimeOffset.Parse("2026-07-14T12:30:00Z")
-            });
-            db.LegacyEnvImports.Add(new LegacyEnvImportRecord
-            {
-                Id = Guid.CreateVersion7(),
-                ActorUserId = _firstUserId,
-                AuditEventId = auditId,
-                SourceSha256 = new string('a', 64),
-                ResultJson = "{}",
-                AppliedAt = DateTimeOffset.Parse("2026-07-14T12:30:00Z")
-            });
-            await db.SaveChangesAsync();
-        }
+        await AddImportReceipt();
 
         var first = Payload(Assert.IsType<OkObjectResult>(
             await Controller(Session(_firstUserId)).GetStatus()).Value);
@@ -193,7 +171,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
                 .ToListAsync());
     }
 
-    private OnboardingController Controller(AdminAuthSession? session)
+    private OnboardingController Controller(AdminAuthSession? session, OnboardingStateService? onboarding = null)
     {
         var context = new DefaultHttpContext();
         if (session != null)
@@ -201,7 +179,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
             context.Items[AdminAuthSessionService.HttpContextSessionItemKey] = session;
         }
 
-        return new OnboardingController(_onboarding, _migration)
+        return new OnboardingController(onboarding ?? _onboarding, _migration)
         {
             ControllerContext = new ControllerContext { HttpContext = context }
         };
@@ -277,9 +255,156 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
         var result = Assert.IsType<OkObjectResult>(await Controller(Session(_firstUserId)).SetStep(request));
         var state = Payload(result.Value);
         Assert.Contains(state.GetProperty("skippedSteps").EnumerateArray(), item => item.GetString() == "apple");
-        Assert.Equal(SetupGuide.Steps.Count, state.GetProperty("steps").GetArrayLength());
+        Assert.Equal(SetupGuide.NewInstallSteps.Count, state.GetProperty("steps").GetArrayLength());
         var stale = Assert.IsType<ConflictObjectResult>(await Controller(Session(_firstUserId)).SetStep(request));
         Assert.Equal("setup_changed", Payload(stale.Value).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task NewInstall_ShowsNoUpgradeStepsAndFinishesWithTheShorterList()
+    {
+        await EnableIdentity(_firstUserId);
+        var status = Payload(Assert.IsType<OkObjectResult>(await Controller(Session(_firstUserId)).GetStatus()).Value);
+        var steps = status.GetProperty("steps").EnumerateArray().ToArray();
+        var ids = steps.Select(step => step.GetProperty("Id").GetString()).ToArray();
+        Assert.Equal(10, ids.Length);
+        Assert.DoesNotContain("original-media", ids);
+        Assert.DoesNotContain("deployment", ids);
+        Assert.DoesNotContain(steps, step => step.GetProperty("Explanation").GetString()!.Contains("SquidWTF"));
+        Assert.Equal(
+            "Connect a streaming account or install an extension to search and play music you do not own. Your own library works without one.",
+            steps.Single(step => step.GetProperty("Id").GetString() == "sources").GetProperty("Explanation").GetString());
+        // The import card lives in this step, so it stays, worded for anyone who still has an old file.
+        var import = steps.Single(step => step.GetProperty("Id").GetString() == OnboardingStateService.LegacyEnvironmentStep);
+        Assert.Equal("Coming from Allstarr 2?", import.GetProperty("Title").GetString());
+        foreach (var step in steps.Where(step => step.GetProperty("Id").GetString() != OnboardingStateService.LegacyEnvironmentStep))
+            Assert.Equal(
+                SetupGuide.Steps.Single(item => item.Id == step.GetProperty("Id").GetString()).Title,
+                step.GetProperty("Title").GetString());
+
+        foreach (var hidden in SetupGuide.UpgradeOnlySteps)
+        {
+            var refused = await Assert.ThrowsAsync<OnboardingStateException>(() =>
+                _onboarding.SetStepAsync(_firstUserId, hidden, "skip", 0, "hidden-step"));
+            Assert.Equal("unknown_step", refused.Code);
+        }
+        Assert.Equal(0, (await _onboarding.GetAsync(_firstUserId)).Revision);
+
+        var skipped = await _onboarding.SetStepAsync(_firstUserId, OnboardingStateService.LegacyEnvironmentStep, "skip", 0, "skip-import");
+        Assert.Equal(10, skipped.Steps.Count);
+        var completed = await _onboarding.CompleteAsync(_firstUserId, "finish");
+        Assert.True(completed.Completed);
+        Assert.Equal(10, completed.Steps.Count);
+        Assert.All(completed.Steps, step => Assert.NotEqual("pending", step.State));
+        Assert.DoesNotContain("deployment", completed.SkippedSteps);
+        Assert.DoesNotContain("original-media", completed.SkippedSteps);
+        Assert.Equal(10, (await _onboarding.GetAsync(_firstUserId)).Steps.Count);
+    }
+
+    [Fact]
+    public async Task VersionTwoLayout_ShowsTheFullUpgradeGuide()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:LegacyLayout"] = "true" })
+            .Build();
+        var onboarding = new OnboardingStateService(_factory, new FixedClock(DateTimeOffset.UtcNow), configuration);
+        await AssertUpgradeGuide(onboarding);
+
+        await EnableIdentity(_firstUserId);
+        var completed = await onboarding.CompleteAsync(_firstUserId, "finish");
+        Assert.Equal(SetupGuide.Steps.Count, completed.Steps.Count);
+        Assert.Contains("deployment", completed.SkippedSteps);
+        Assert.Contains("original-media", completed.SkippedSteps);
+    }
+
+    [Fact]
+    public async Task ReadableOldSettings_ShowTheFullUpgradeGuide()
+    {
+        var host = Mock.Of<IHostEnvironment>(environment =>
+            environment.EnvironmentName == "Development" && environment.ContentRootPath == Path.Combine(_root, "app"));
+        var readable = new MountedLegacyEnvironment(host, null, () => new Dictionary<string, string> { ["Cache__LyricsDays"] = "21" });
+        Assert.True(readable.IsAvailable);
+        await AssertUpgradeGuide(new OnboardingStateService(_factory, new FixedClock(DateTimeOffset.UtcNow), null, readable));
+
+        var nothing = new MountedLegacyEnvironment(host, null, () => new Dictionary<string, string>());
+        var fresh = await new OnboardingStateService(_factory, new FixedClock(DateTimeOffset.UtcNow), null, nothing).GetAsync(_firstUserId);
+        Assert.Equal(SetupGuide.NewInstallSteps.Count, fresh.Steps.Count);
+    }
+
+    [Fact]
+    public async Task EarlierImport_ShowsTheFullUpgradeGuide()
+    {
+        await AddImportReceipt();
+        await AssertUpgradeGuide(_onboarding);
+    }
+
+    [Fact]
+    public async Task SavedProgressOnAnUpgradeStep_KeepsItVisible()
+    {
+        await EnableIdentity(_firstUserId);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var now = DateTimeOffset.Parse("2026-07-14T12:00:00Z");
+            db.OnboardingStates.Add(new OnboardingStateRecord
+            {
+                Id = Guid.CreateVersion7(),
+                UserId = _firstUserId,
+                SchemaVersion = OnboardingStateService.SchemaVersion,
+                CompletedStepsJson = """["skip:deployment"]""",
+                CompletionSource = "setup-guide",
+                CreatedAt = now,
+                UpdatedAt = now,
+                Revision = 3
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var state = await AssertUpgradeGuide(_onboarding);
+        Assert.Equal("skipped", state.Steps.Single(step => step.Id == "deployment").State);
+        var reviewed = await _onboarding.SetStepAsync(_firstUserId, "deployment", "review", state.Revision, "review-deployment");
+        Assert.Equal("reviewed", reviewed.Steps.Single(step => step.Id == "deployment").State);
+        Assert.Equal(SetupGuide.Steps.Count, reviewed.Steps.Count);
+    }
+
+    // Every step, title and explanation exactly as before for an upgraded installation, in the service and the response.
+    private async Task<OnboardingStateSnapshot> AssertUpgradeGuide(OnboardingStateService onboarding)
+    {
+        var state = await onboarding.GetAsync(_firstUserId);
+        Assert.Equal(
+            SetupGuide.Steps.Select(step => (step.Id, step.Title, step.Explanation)),
+            state.Steps.Select(step => (step.Id, step.Title, step.Explanation)));
+        Assert.StartsWith("SquidWTF is no longer available", state.Steps.Single(step => step.Id == "sources").Explanation);
+        var payload = Payload(Assert.IsType<OkObjectResult>(
+            await Controller(Session(_firstUserId), onboarding).GetStatus()).Value);
+        Assert.Equal(SetupGuide.Steps.Count, payload.GetProperty("steps").GetArrayLength());
+        return state;
+    }
+
+    private async Task AddImportReceipt()
+    {
+        await using var db = await _factory.CreateDbContextAsync();
+        var auditId = Guid.CreateVersion7();
+        db.AuditEvents.Add(new AuditEventRecord
+        {
+            Id = auditId,
+            ActorUserId = _firstUserId,
+            Category = "configuration",
+            Action = "legacy-env.apply",
+            Outcome = "succeeded",
+            CorrelationId = "onboarding-test",
+            DetailsJson = "{}",
+            CreatedAt = DateTimeOffset.Parse("2026-07-14T12:30:00Z")
+        });
+        db.LegacyEnvImports.Add(new LegacyEnvImportRecord
+        {
+            Id = Guid.CreateVersion7(),
+            ActorUserId = _firstUserId,
+            AuditEventId = auditId,
+            SourceSha256 = new string('a', 64),
+            ResultJson = "{}",
+            AppliedAt = DateTimeOffset.Parse("2026-07-14T12:30:00Z")
+        });
+        await db.SaveChangesAsync();
     }
 
     private AdminAuthSession Session(

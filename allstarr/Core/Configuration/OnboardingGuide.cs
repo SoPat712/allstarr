@@ -22,6 +22,30 @@ public static class SetupGuide
         new("apple", "Optional Apple downloads", "Apple downloads are off unless you turn them on, and an Apple account works without them. To turn them on, check the add-on in Sources, run the command shown there on the server, then finish the connection checks.", "#/sources/services/apple-musickit", false),
         new("deployment", "Finish the upgrade", "Download a backup and keep your original folders. When everything works, you can remove the old Valkey and lyrics containers from your compose file. Keep the previous image and a matching backup in case you want to go back.", "#/settings/backups", false)
     ]);
+
+    // Steps about version 2's files and containers; an installation that never ran version 2 has nothing to do there.
+    public static IReadOnlySet<string> UpgradeOnlySteps { get; } =
+        new HashSet<string>(["original-media", "deployment"], StringComparer.Ordinal);
+
+    // A new installation keeps the import step, worded for anyone who still has an old .env file to bring over: the
+    // import card is shown only inside this step.
+    public static IReadOnlyList<SetupGuideStep> NewInstallSteps { get; } = Array.AsReadOnly(Steps
+        .Where(step => !UpgradeOnlySteps.Contains(step.Id))
+        .Select(step => step.Id switch
+        {
+            OnboardingStateService.LegacyEnvironmentStep => step with
+            {
+                Title = "Coming from Allstarr 2?",
+                Explanation = "Bring your settings over. Choose the .env file from your Allstarr 2 folder to carry its settings, accounts and playlists across. You see a preview first, and nothing is imported until you confirm. On a new installation, skip this step."
+            },
+            "sources" => step with
+            {
+                Explanation = "Connect a streaming account or install an extension to search and play music you do not own. Your own library works without one."
+            },
+            _ => step
+        }).ToArray());
+
+    public static IReadOnlyList<SetupGuideStep> For(bool upgrade) => upgrade ? Steps : NewInstallSteps;
 }
 
 public sealed partial class OnboardingStateService
@@ -30,7 +54,7 @@ public sealed partial class OnboardingStateService
         long expectedRevision, string correlationId, CancellationToken cancellationToken = default)
     {
         var step = SetupGuide.Steps.SingleOrDefault(item => item.Id == stepId)
-            ?? throw new OnboardingStateException("unknown_step", "Choose a step from the current setup guide.");
+            ?? throw UnknownStep();
         if (action is not ("review" or "skip" or "reset"))
             throw new OnboardingStateException("invalid_step_action", "Choose Review, Skip or Reset for this step.");
         if (step.Required && action != "review")
@@ -40,6 +64,9 @@ public sealed partial class OnboardingStateService
         if (!await HasIdentityAsync(db, userId, cancellationToken))
             throw new OnboardingStateException("backend_identity_required", "Sign in with an active media-server administrator before saving setup.");
         var current = await db.OnboardingStates.SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        // A step this installation does not show is refused like an unknown one; recorded progress keeps it shown.
+        if (!SetupGuide.For(await IsUpgradeAsync(db, current, cancellationToken)).Any(item => item.Id == stepId))
+            throw UnknownStep();
         if ((current?.Revision ?? 0) != expectedRevision)
             throw new OnboardingStateException("setup_changed", "Setup changed in another tab. Reload the guide and try again.");
         var state = current ?? await GetOrCreateAsync(db, userId, "setup-guide", clock.UtcNow, cancellationToken);
@@ -52,6 +79,9 @@ public sealed partial class OnboardingStateService
         AddAudit(db, state, userId, correlationId, "onboarding.step");
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return Snapshot(state, identityPresent: true);
+        return await SnapshotAsync(db, state, identityPresent: true, cancellationToken);
     }
+
+    private static OnboardingStateException UnknownStep() =>
+        new("unknown_step", "Choose a step from the current setup guide.");
 }
