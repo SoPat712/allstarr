@@ -78,9 +78,11 @@ public sealed class ManagedTrackDownloadService(
             ? null
             : await effectivePolicies.ResolveForUserAsync(command.OwnerUserId, cancellationToken);
         var cleanOnly = effectivePolicy?.Preferences.ExplicitFilter == "CleanOnly";
+        // A recording names no service song, so its rating is checked on each service's own song once the router finds it.
+        var recordingRoute = command.ProviderId == "allstarr";
         var actor = new ProviderActorContext(ProviderActorKind.SystemJob, null,
             durableJobId: command.DurableJobId, actingForUserId: command.OwnerUserId);
-        if (cleanOnly)
+        if (cleanOnly && !recordingRoute)
         {
             var stored = identities == null ? [] : await identities.GetStoredSongsAsync(actor,
                 $"ext-{command.ProviderId}-song-{command.ExternalTrackId}", cancellationToken);
@@ -131,7 +133,7 @@ public sealed class ManagedTrackDownloadService(
                 clock.UtcNow.AddMinutes(30),
                 priority,
                 priority.Select(id => new ProviderRouteProviderState(id, availableQualities: quality,
-                    isExplicit: cleanOnly && id == command.ProviderId ? false : null)),
+                    isExplicit: cleanOnly && (recordingRoute || id == command.ProviderId) ? false : null)),
                 track,
                 command.IdempotencyKey,
                 cancellationToken));
@@ -169,6 +171,7 @@ public sealed class ManagedTrackDownloadService(
                 "No authorized managed download route is available.");
         }
 
+        var withheld = 0;
         for (var index = 0; index < plan.Candidates.Count; index++)
         {
             var candidate = plan.Candidates[index];
@@ -178,6 +181,21 @@ public sealed class ManagedTrackDownloadService(
                 command.ExternalTrackId);
             var candidateAccountId = candidate.Context.Account?.AccountId;
             var candidateAccountRevision = candidate.Context.Account?.Revision;
+            // Nothing is reused or downloaded from a service whose song is not verified clean for this listener.
+            if (cleanOnly && recordingRoute &&
+                !await IsVerifiedCleanAsync(actor, candidateTrack, command.CorrelationId, cancellationToken))
+            {
+                withheld++;
+                LogOutcome(
+                    index,
+                    "clean-evidence",
+                    candidate.Provider.Id,
+                    candidateAccountId,
+                    ProviderRouteOutcomeStatus.FallbackAdvanced,
+                    "clean-evidence-missing",
+                    index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
+                continue;
+            }
             await artifacts.DiscardSupersededWorkspacesAsync(command.OwnerUserId, command.DurableJobId,
                 candidate.Provider.Id, cancellationToken,
                 new(command.OwnerUserId, command.DurableJobId, candidate.Provider.Id, candidateAccountId, command.IdempotencyKey));
@@ -356,9 +374,54 @@ public sealed class ManagedTrackDownloadService(
             }
         }
 
+        if (withheld == plan.Candidates.Count)
+            return ManagedTrackDownloadResult.Failure("managed_download_clean_required",
+                "Only verified clean recordings can be downloaded for this listener.");
         return ManagedTrackDownloadResult.Failure(
             "managed_download_route_exhausted",
             "Authorized download providers were exhausted.");
+    }
+
+    // The rating comes from what is stored for that exact service song, or else from the service's own catalog entry,
+    // read before anything is fetched. A song the service does not rate counts as not clean.
+    private async Task<bool> IsVerifiedCleanAsync(ProviderActorContext actor, ProviderExternalResourceId track,
+        string correlationId, CancellationToken cancellationToken)
+    {
+        var stored = identities == null ? [] : (await identities.GetStoredSongsAsync(actor,
+                $"ext-{track.ProviderId}-song-{track.Value}", cancellationToken))
+            .Where(song => song.ExternalProvider == track.ProviderId && song.ExternalId == track.Value).ToArray();
+        if (stored.Length > 0) return stored.All(Core.Music.CleanRecordingPolicy.IsVerifiedClean);
+        try
+        {
+            var plan = await router.PlanAsync<IProviderMetadataCapability>(new ProviderRouteRequest(
+                ProviderCapabilityKind.Metadata,
+                actor,
+                new ProviderExecutionPolicy(
+                    new ProviderQualityPolicy(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, allowTranscode: false),
+                    ProviderExplicitContentPolicy.Allow,
+                    allowFallback: false,
+                    allowSharedAccount: true,
+                    allowManagedDownloads: false),
+                "clean-download-evidence",
+                correlationId,
+                clock.UtcNow.AddMinutes(5),
+                [track.ProviderId],
+                [new ProviderRouteProviderState(track.ProviderId)],
+                track,
+                cancellationToken: cancellationToken));
+            var candidate = plan.Candidates.FirstOrDefault(item => item.Provider.Id == track.ProviderId);
+            if (candidate == null) return false;
+            var outcome = await candidate.Implementation.GetTrackAsync(candidate.Context, new ProviderTrackLookupRequest(track));
+            if (!outcome.IsSuccess || outcome.RequireValue().Id != track) return false;
+            var song = outcome.RequireValue();
+            return (song.ExplicitContentLyrics ?? song.IsExplicit switch { true => 1, false => 0, null => (int?)null }) is 0 or 3;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("The catalog rating for a {ProviderId} song could not be read; it is not downloaded for a clean-only listener.",
+                track.ProviderId);
+            return false;
+        }
     }
 
     private static bool CanReusePriorArtifact(

@@ -42,6 +42,54 @@ public sealed class PromotionSourceOrderTests
     }
 
     [Fact]
+    public void ACleanOnlyListenerIsSentOnlyToServicesThatRateTheirSongsInTheListenersOrder()
+    {
+        var recording = Guid.NewGuid();
+        var track = Track(recording);
+        string[] order = ["deezer", "unrated-service", "apple-musickit", "spotiflac-deezer"];
+        var rated = new HashSet<string> { "deezer", "apple-musickit", "spotiflac-deezer" };
+
+        var sources = PromotionAcquisition.Sources(Profile, track, [track.Song], order, rated);
+
+        Assert.Equal(new[] { "apple-musickit", "spotiflac-deezer", "deezer" }, sources.Select(item => item.ProviderId));
+        Assert.Equal(new[] { true, true, false }, sources.Select(item => item.Recording));
+        Assert.All(sources[..2], item => Assert.Equal(recording.ToString("D"), item.ExternalId));
+        Assert.DoesNotContain(PromotionAcquisition.Sources(Profile, track, [track.Song], order, new HashSet<string>()),
+            item => item.Recording);
+    }
+
+    [Fact]
+    public void AListenerWithoutCleanOnlyIsSentToEveryServiceInTheirOrder()
+    {
+        var track = Track(Guid.NewGuid());
+        string[] order = ["deezer", "unrated-service", "apple-musickit", "spotiflac-deezer"];
+
+        var sources = PromotionAcquisition.Sources(Profile, track, [track.Song], order);
+
+        Assert.Equal(new[] { "unrated-service", "apple-musickit", "spotiflac-deezer", "deezer" }, sources.Select(item => item.ProviderId));
+        Assert.Equal(new[] { true, true, true, false }, sources.Select(item => item.Recording));
+    }
+
+    [Fact]
+    public async Task ACleanOnlyAddMovesPastAServiceWhoseSongIsNotVerifiedClean()
+    {
+        var recording = Guid.NewGuid();
+        var sources = PromotionAcquisition.Sources(Profile, Track(recording), [], ["apple-musickit", "spotiflac-deezer"],
+            new HashSet<string> { "apple-musickit", "spotiflac-deezer" });
+        var tried = new List<string>();
+        var completion = await PromotionDownloadJobHandler.RunAsync(new(Guid.NewGuid(), recording, sources, Profile), source =>
+        {
+            tried.Add(source.ProviderId);
+            return Task.FromResult(source.ProviderId == "apple-musickit"
+                ? ManagedTrackDownloadResult.Failure("managed_download_clean_required", "Not verified clean.")
+                : ManagedTrackDownloadResult.Success(Artifact("spotiflac-deezer", "flac", 16, 44100)));
+        });
+
+        Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
+        Assert.Equal(new[] { "apple-musickit", "spotiflac-deezer" }, tried);
+    }
+
+    [Fact]
     public void ACopyThatSaysNothingOfItsQualityKeepsTheListenersOrder()
     {
         var track = Track(Guid.NewGuid());

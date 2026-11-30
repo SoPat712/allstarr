@@ -42,9 +42,12 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
             var songs = await identities.GetStoredSongsAsync(actor, track.RecordingId.ToString("D"), token);
             var available = registry?.FindByCapability(ProviderCapabilityKind.Download, includeNonOperational: true)
                 .Select(item => item.Id).ToArray() ?? [];
-            var order = policies == null ? available
-                : (await policies.ResolveForUserAsync(owner, token)).ApplyProviderAvailability(ProviderCapabilityKind.Download, available);
-            var sources = Sources(profile, track, songs, order);
+            var policy = policies == null ? null : await policies.ResolveForUserAsync(owner, token);
+            var order = policy?.ApplyProviderAvailability(ProviderCapabilityKind.Download, available) ?? available;
+            var rated = policy?.Preferences.ExplicitFilter == "CleanOnly"
+                ? registry?.FindByCapability(ProviderCapabilityKind.Metadata, includeNonOperational: true).Select(item => item.Id).ToHashSet() ?? []
+                : null;
+            var sources = Sources(profile, track, songs, order, rated);
             if (sources.Length == 0) return new(null, false, "No authorized download identity remains for this recording.");
             var queued = await jobs.EnqueueAsync(new DurableJobEnqueueRequest<PromotionDownloadPayload>(JobType,
                 $"promotion:{runId:N}:{track.RecordingId:N}:{track.SourceAttempt}", new(runId, track.RecordingId, sources, profile), owner,
@@ -69,9 +72,11 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
 
     // Every download service the listener uses is tried, not only the copies whose song is stored: a recording can hold
     // one stored service copy while playback finds it on others. Copies said to meet the floor go first, then those that
-    // say nothing of their quality in the listener's order, and copies said to fall short last.
+    // say nothing of their quality in the listener's order, and copies said to fall short last. For a clean-only listener
+    // (ratedServices is set) a service is asked for the recording only when its catalog can rate its song before download;
+    // the download itself still refuses any song not verified clean.
     internal static PromotionDownloadSource[] Sources(PromotionProfile profile, PromotionTrack track, IEnumerable<Song> stored,
-        IReadOnlyList<string> downloadOrder)
+        IReadOnlyList<string> downloadOrder, IReadOnlySet<string>? ratedServices = null)
     {
         var copies = PromotionQuality.Order(profile, stored.Append(track.Song)
                 .Where(song => !song.IsLocal && !string.IsNullOrWhiteSpace(song.ExternalProvider) && !string.IsNullOrWhiteSpace(song.ExternalId) &&
@@ -81,7 +86,7 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
         var ranks = downloadOrder.Select((provider, index) => (provider, index)).DistinctBy(item => item.provider)
             .ToDictionary(item => item.provider, item => item.index);
         var routes = downloadOrder.Distinct().Where(provider => provider != "allstarr" && !track.RejectedProviders.Contains(provider) &&
-                copies.All(copy => copy.ProviderId != provider))
+                copies.All(copy => copy.ProviderId != provider) && ratedServices?.Contains(provider) != false)
             .Select(provider => new PromotionDownloadSource(provider, track.RecordingId.ToString("D"), null, null, null, null, Recording: true));
         bool Known(PromotionDownloadSource copy) => !string.IsNullOrWhiteSpace(copy.Codec);
         bool Meets(PromotionDownloadSource copy) => PromotionQuality.Accepts(profile, copy.Codec, copy.BitDepth, copy.SampleRate);

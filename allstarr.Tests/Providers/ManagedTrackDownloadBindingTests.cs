@@ -58,6 +58,112 @@ public sealed class ManagedTrackDownloadBindingTests
         router.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(3, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(null, false)]
+    public async Task CleanOnlyRecordingRouteDownloadsTheServicesStoredSongOnlyWhenItIsVerifiedClean(int? rating, bool downloads)
+    {
+        await using var fixture = await ProviderDownloadArtifactBindingTests.BindingFixture.CreateAsync(accountBound: true);
+        var capability = new RecordingDownloadCapability(fixture.Resolver);
+        var song = Track(fixture.ProviderId, "service-song");
+        var identities = new Mock<ITrackIdentityService>(MockBehavior.Strict);
+        identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), $"ext-{fixture.ProviderId}-song-service-song",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new allstarr.Models.Domain.Song { ExternalProvider = fixture.ProviderId, ExternalId = "service-song", ExplicitContentLyrics = rating }]);
+        var catalogReads = 0;
+        var service = Service(fixture, capability, Plan(fixture, capability, song, song, Account(fixture, 0)), CleanOnly(fixture),
+            identities.Object, request =>
+            {
+                catalogReads++;
+                return Catalog(fixture, request, null);
+            });
+
+        var result = await service.ExecuteAsync(RecordingCommand(fixture));
+
+        Assert.Equal(downloads, result.Succeeded);
+        Assert.Equal(0, catalogReads);
+        Assert.Equal(downloads ? 1 : 0, capability.DownloadCalls);
+        if (!downloads)
+        {
+            Assert.Equal("managed_download_clean_required", result.ErrorCode);
+            Assert.Equal(0, capability.CheckAvailabilityCalls);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, null, true)]
+    [InlineData(null, 0, true)]
+    [InlineData(null, 3, true)]
+    [InlineData(true, null, false)]
+    [InlineData(false, 1, false)]
+    [InlineData(null, 2, false)]
+    [InlineData(null, null, false)]
+    public async Task CleanOnlyRecordingRouteReadsTheServicesCatalogRatingBeforeDownloading(bool? isExplicit, int? rating, bool downloads)
+    {
+        await using var fixture = await ProviderDownloadArtifactBindingTests.BindingFixture.CreateAsync(accountBound: true);
+        var capability = new RecordingDownloadCapability(fixture.Resolver);
+        var song = Track(fixture.ProviderId, "service-song");
+        var identities = new Mock<ITrackIdentityService>(MockBehavior.Strict);
+        identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), $"ext-{fixture.ProviderId}-song-service-song",
+            It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
+        metadata.Setup(item => item.GetTrackAsync(It.IsAny<ProviderExecutionContext>(), It.Is<ProviderTrackLookupRequest>(request => request.Id == song)))
+            .ReturnsAsync(ProviderOutcome<ProviderTrackMetadata>.Success(new ProviderTrackMetadata(song, "Song", [new("Artist")],
+                isExplicit: isExplicit, explicitContentLyrics: rating)));
+        var service = Service(fixture, capability, Plan(fixture, capability, song, song, Account(fixture, 0)), CleanOnly(fixture),
+            identities.Object, request => Catalog(fixture, request, metadata.Object));
+
+        var result = await service.ExecuteAsync(RecordingCommand(fixture));
+
+        Assert.Equal(downloads, result.Succeeded);
+        metadata.Verify(item => item.GetTrackAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderTrackLookupRequest>()), Times.Once);
+        Assert.Equal(downloads ? 1 : 0, capability.DownloadCalls);
+        if (!downloads)
+        {
+            Assert.Equal("managed_download_clean_required", result.ErrorCode);
+            Assert.Equal(0, capability.CheckAvailabilityCalls);
+        }
+    }
+
+    [Fact]
+    public async Task CleanOnlyRecordingRouteSkipsAServiceWhoseCatalogCannotRateTheSong()
+    {
+        await using var fixture = await ProviderDownloadArtifactBindingTests.BindingFixture.CreateAsync(accountBound: true);
+        var capability = new RecordingDownloadCapability(fixture.Resolver);
+        var song = Track(fixture.ProviderId, "service-song");
+        var identities = new Mock<ITrackIdentityService>();
+        identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var service = Service(fixture, capability, Plan(fixture, capability, song, song, Account(fixture, 0)), CleanOnly(fixture),
+            identities.Object, request => Catalog(fixture, request, null));
+
+        var result = await service.ExecuteAsync(RecordingCommand(fixture));
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("managed_download_clean_required", result.ErrorCode);
+        Assert.Equal(0, capability.CheckAvailabilityCalls);
+        Assert.Equal(0, capability.DownloadCalls);
+    }
+
+    [Fact]
+    public async Task RecordingRouteForAListenerWithoutCleanOnlyDownloadsWithoutReadingARating()
+    {
+        await using var fixture = await ProviderDownloadArtifactBindingTests.BindingFixture.CreateAsync(accountBound: true);
+        var capability = new RecordingDownloadCapability(fixture.Resolver);
+        var song = Track(fixture.ProviderId, "service-song");
+        var identities = new Mock<ITrackIdentityService>(MockBehavior.Strict);
+        var service = Service(fixture, capability, Plan(fixture, capability, song, song, Account(fixture, 0)), identities: identities.Object);
+
+        var result = await service.ExecuteAsync(RecordingCommand(fixture));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(1, capability.DownloadCalls);
+        identities.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task Promotion_RejectsVerifiedArtifactBelowItsRequestedFloor()
     {
@@ -285,9 +391,13 @@ public sealed class ManagedTrackDownloadBindingTests
     private static ManagedTrackDownloadService Service(
         ProviderDownloadArtifactBindingTests.BindingFixture fixture,
         RecordingDownloadCapability capability,
-        ProviderRoutePlan<IProviderDownloadCapability> plan, IEffectiveProviderPolicyResolver? policies = null, ITrackIdentityService? identities = null)
+        ProviderRoutePlan<IProviderDownloadCapability> plan, IEffectiveProviderPolicyResolver? policies = null, ITrackIdentityService? identities = null,
+        Func<ProviderRouteRequest, ProviderRoutePlan<IProviderMetadataCapability>>? catalog = null)
     {
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        if (catalog != null)
+            router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
+                .ReturnsAsync((ProviderRouteRequest request) => catalog(request));
         router.Setup(item => item.PlanAsync<IProviderDownloadCapability>(It.IsAny<ProviderRouteRequest>()))
             .ReturnsAsync((ProviderRouteRequest request) =>
             {
@@ -308,6 +418,42 @@ public sealed class ManagedTrackDownloadBindingTests
             fixture.Resolver,
             TestClock.Instance,
             NullLogger<ManagedTrackDownloadService>.Instance, policies, identities: identities);
+    }
+
+    private static IEffectiveProviderPolicyResolver CleanOnly(ProviderDownloadArtifactBindingTests.BindingFixture fixture)
+    {
+        var policies = new Mock<IEffectiveProviderPolicyResolver>();
+        policies.Setup(item => item.ResolveForUserAsync(fixture.UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EffectiveProviderPolicySnapshot(ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty,
+                ImmutableHashSet<string>.Empty, AudioQualityPolicy.DefaultStep, .07)
+            { Preferences = new("CleanOnly") });
+        return policies.Object;
+    }
+
+    // An add asks the router for the recording's own song on one service.
+    private static ManagedTrackDownloadCommand RecordingCommand(ProviderDownloadArtifactBindingTests.BindingFixture fixture) =>
+        Command(fixture, "library-promotion", Guid.NewGuid().ToString("D")) with
+        {
+            ProviderId = "allstarr",
+            ProviderPriority = [fixture.ProviderId]
+        };
+
+    private static ProviderRoutePlan<IProviderMetadataCapability> Catalog(ProviderDownloadArtifactBindingTests.BindingFixture fixture,
+        ProviderRouteRequest request, IProviderMetadataCapability? metadata)
+    {
+        Assert.Equal(ProviderCapabilityKind.Metadata, request.Capability);
+        Assert.Equal(new[] { fixture.ProviderId }, request.ProviderPriority);
+        var descriptor = new ProviderDescriptor(fixture.ProviderId, "Binding test provider", "Provider used to verify clean download ratings.",
+            ProviderOrigin.BuiltIn, "1", "1.0",
+            [new ProviderCapabilityDescriptor(ProviderCapabilityKind.Metadata, ProviderCapabilitySupportState.Supported,
+                ProviderAccountRequirement.None, "1.0", ["getTrack"])],
+            new ProviderPermissionDescriptor());
+        var context = new ProviderExecutionContext(request.Actor, fixture.ProviderId, null, request.Policy, request.OperationId,
+            request.CorrelationId, request.Deadline, CancellationToken.None);
+        ProviderRouteCandidate<IProviderMetadataCapability>[] candidates = metadata == null ? [] :
+            [new(0, descriptor, descriptor.Capabilities.Single(), metadata, context, request.SourceTrackId)];
+        return new(request, candidates, new ProviderRouteDecisionRecord(request.CorrelationId, request.Capability,
+            metadata == null ? null : fixture.ProviderId, null, []));
     }
 
     private static ProviderExecutionPolicy Policy() => new(
