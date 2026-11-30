@@ -379,11 +379,12 @@ public class AdminUiController : ControllerBase
             var downloadRoot = Path.GetFullPath(_configuration["Library:DownloadPath"] ?? "./downloads");
             var keptRoot = services.GetService<allstarr.Core.Downloads.ManagedTrackPlacementOptions>()?.RootPath ??
                 _configuration["Library:KeptPath"] ?? Path.Combine(downloadRoot, "kept");
+            var cacheRoot = ContainerStorageLayout.AudioCacheRoot(_configuration);
             (cacheTracks, keptTracks) = await ReadRecentHomeValueAsync(services, $"home-storage:{downloadRoot}:{keptRoot}", TimeSpan.FromMinutes(1),
                 async token =>
                 {
                     await using var db = await contextFactory.CreateDbContextAsync(token);
-                    return await ReadExistingStorageCountsAsync(db, downloadRoot, keptRoot, token);
+                    return await ReadExistingStorageCountsAsync(db, downloadRoot, keptRoot, cacheRoot, token);
                 }, cancellationToken);
         }
         timings.Add(("storage", Stopwatch.GetTimestamp()));
@@ -526,12 +527,13 @@ public class AdminUiController : ControllerBase
     }
 
     internal static async Task<(int CacheTracks, int KeptTracks)> ReadExistingStorageCountsAsync(
-        AllstarrDbContext context, string downloadRoot, string keptRoot, CancellationToken cancellationToken = default)
+        AllstarrDbContext context, string downloadRoot, string keptRoot, string? cacheRoot = null,
+        CancellationToken cancellationToken = default)
     {
         var paths = await context.DownloadedSongMappings.AsNoTracking().Select(item => item.LocalPath).ToArrayAsync(cancellationToken);
         var managed = await context.ManagedFiles.AsNoTracking().Where(item => item.RemovedAt == null)
             .Select(item => item.CanonicalPath).ToArrayAsync(cancellationToken);
-        return CountExistingStorageMappings(paths.Concat(managed), downloadRoot, keptRoot);
+        return CountExistingStorageMappings(paths.Concat(managed), downloadRoot, keptRoot, cacheRoot);
     }
 
     private static bool IsStoredUnder(string path, string root)
@@ -551,7 +553,8 @@ public class AdminUiController : ControllerBase
     internal static (int CacheTracks, int KeptTracks) CountExistingStorageMappings(
         IEnumerable<string> paths,
         string downloadRoot,
-        string? keptRoot = null)
+        string? keptRoot = null,
+        string? cacheRoot = null)
     {
         var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var cacheTracks = 0;
@@ -559,7 +562,7 @@ public class AdminUiController : ControllerBase
         foreach (var path in paths)
         {
             if (!System.IO.File.Exists(path) || !seen.Add(Path.GetFullPath(path))) continue;
-            if (IsStoredUnder(path, Path.Combine(downloadRoot, "cache")) ||
+            if (IsStoredUnder(path, cacheRoot ?? Path.Combine(downloadRoot, "cache")) ||
                 IsStoredUnder(path, Path.Combine(downloadRoot, "transcoded")))
             {
                 cacheTracks++;

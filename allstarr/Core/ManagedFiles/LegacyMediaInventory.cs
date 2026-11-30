@@ -108,7 +108,7 @@ public sealed partial class LegacyMediaInventory(IConfiguration configuration, I
         return allowed.Any(mount => root == Path.GetFullPath(mount) || root.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(mount)) + Path.DirectorySeparatorChar, StringComparison.Ordinal));
     }
 
-    private static readonly HashSet<string> AudioExtensions = new([".flac", ".mp3", ".m4a", ".mp4", ".aac", ".ogg", ".opus", ".wav", ".aiff"], StringComparer.OrdinalIgnoreCase);
+    internal static readonly HashSet<string> AudioExtensions = new([".flac", ".mp3", ".m4a", ".mp4", ".aac", ".ogg", ".opus", ".wav", ".aiff"], StringComparer.OrdinalIgnoreCase);
     [GeneratedRegex(@"\s+\[(?<provider>deezer|qobuz|spotify|applemusic|apple-musickit|apple-download|squidwtf)-(?<id>[a-zA-Z0-9.\-]{1,100})\](?: \(\d+\))?$", RegexOptions.IgnoreCase)]
     private static partial Regex SourceSuffix();
     [GeneratedRegex(@"^\d+\s*-\s*")]

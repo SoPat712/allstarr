@@ -318,8 +318,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         }
         var temporaryOriginal = protocol.IsOriginalDownload && !retainedOriginal;
         if (temporaryOriginal) ValidateOriginalRoot(true);
-        var cacheRoot = temporaryOriginal ? OriginalAudioRoot
-            : Path.Combine(configuration["Library:DownloadPath"] ?? "./downloads", "cache");
+        var cacheRoot = temporaryOriginal ? OriginalAudioRoot : AudioCacheRoot;
         var partial = temporaryOriginal ? Path.Combine(cacheRoot, $"allstarr-original-{Guid.NewGuid():N}.partial")
             : Path.Combine(cacheRoot, ".incoming", $"provider-{Guid.NewGuid():N}.partial");
         FileStream output;
@@ -1047,8 +1046,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
 
     private bool IsOwnedCachePath(string path)
     {
-        var cacheRoot = Path.GetFullPath(Path.Combine(
-            configuration["Library:DownloadPath"] ?? "./downloads", "cache"));
+        var cacheRoot = AudioCacheRoot;
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return Path.GetFullPath(path).StartsWith(cacheRoot + Path.DirectorySeparatorChar, comparison);
     }

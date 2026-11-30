@@ -492,9 +492,12 @@ public partial class DownloadsController : ControllerBase
             "legacy" => "kept",
             _ => throw new ArgumentException("Unsupported storage root")
         };
-        return new(key, Path.GetFullPath(key == "legacy"
-            ? _placement?.RootPath ?? _configuration["Library:KeptPath"] ?? Path.Combine(basePath, directory)
-            : Path.Combine(basePath, directory)));
+        return new(key, Path.GetFullPath(key switch
+        {
+            "legacy" => _placement?.RootPath ?? _configuration["Library:KeptPath"] ?? Path.Combine(basePath, directory),
+            "cache" => ContainerStorageLayout.AudioCacheRoot(_configuration),
+            _ => Path.Combine(basePath, directory)
+        }));
     }
 
     private static string NormalizeStorage(string? storage) =>

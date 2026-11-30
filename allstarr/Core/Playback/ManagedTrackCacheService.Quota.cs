@@ -20,7 +20,7 @@ public sealed partial class ManagedTrackCacheService
     internal string OriginalAudioRoot => Path.Combine(Path.GetTempPath(), "allstarr-original-" +
         Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(AudioCacheRoot))));
     private long AudioMaximum => audioMaximumOverride?.Invoke() ?? mediaLimits.AudioMaximumBytes;
-    private string AudioCacheRoot => Path.GetFullPath(Path.Combine(configuration["Library:DownloadPath"] ?? "./downloads", "cache"));
+    private string AudioCacheRoot => allstarr.Core.Storage.ContainerStorageLayout.AudioCacheRoot(configuration);
 
     private void ValidateOriginalRoot(bool create)
     {
