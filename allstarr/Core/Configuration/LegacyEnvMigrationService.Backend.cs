@@ -99,6 +99,6 @@ public sealed partial class LegacyEnvMigrationService
         var hasKey = document.Entries.Any(item => item.Key.Equals("JELLYFIN_API_KEY", StringComparison.OrdinalIgnoreCase) && item.Value.Length > 0);
         return new(backend.Type, backend.Endpoint, backend.SavesConnection,
             backend.ExistingServiceAccess ? "kept_existing" : hasKey && backend.Type == "Jellyfin" ? "verify_then_encrypt" : "not_provided",
-            "Save the active verified media-server connection without switching servers. Existing saved values win. Service access is encrypted only after its administrator permissions are verified; the importing administrator anchors its identity. Allstarr restarts after saving new connection or service-access values.");
+            "The media-server connection in use is saved as it is. The import never switches servers, and values already saved are kept. The media-server key is stored encrypted, and only after it is confirmed to belong to an administrator. Allstarr restarts once when the connection or the key is saved.");
     }
 }
