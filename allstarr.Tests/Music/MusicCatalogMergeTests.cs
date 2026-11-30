@@ -253,6 +253,30 @@ public sealed class MusicCatalogMergeTests
         gateway.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task AdditionsLeaveOutAServiceThatNeverAnswers()
+    {
+        var hang = new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.SearchAsync(_context, It.IsAny<string>(), 0, It.IsAny<int>(), It.IsAny<int>(), null))
+            .Returns(hang.Task);
+        var merge = new MusicCatalogMerge(gateway.Object);
+        try
+        {
+            // The limits only guard against a merge that waits for the service; the answer comes long before them.
+            var songs = await merge.MissingAlbumSongsAsync(_context, "Visions", "Grimes", ["Oblivion"]).WaitAsync(TimeSpan.FromSeconds(20));
+            var albums = await merge.MissingArtistAlbumsAsync(_context, "Grimes", [NativeAlbum("Visions")]).WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.Empty(songs);
+            Assert.Empty(albums);
+            Assert.False(hang.Task.IsCompleted);
+        }
+        finally
+        {
+            hang.TrySetException(new HttpRequestException("fixture"));
+        }
+    }
+
     [Theory]
     [InlineData("Visions", "Visions", true)]
     [InlineData("Visions (Deluxe Edition)", "Visions", true)]

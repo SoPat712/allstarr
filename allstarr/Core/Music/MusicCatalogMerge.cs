@@ -16,7 +16,48 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
 {
     private const int CandidateArtists = 5;
 
-    public async Task<IReadOnlyList<Album>> MissingArtistAlbumsAsync(
+    /// <summary>
+    /// How long a library page waits for service additions, the same bound a service artist's page gives other
+    /// services. The library's own items never wait longer on a service: what is not ready by then is left out, and
+    /// the services' answers still fill their caches for the next visit.
+    /// </summary>
+    internal static readonly TimeSpan AdditionsWait = TimeSpan.FromSeconds(2.5);
+
+    public Task<IReadOnlyList<Album>> MissingArtistAlbumsAsync(
+        ProtocolExecutionContext context,
+        string artistName,
+        IReadOnlyCollection<Album> libraryAlbums) =>
+        WithinWaitAsync(context, () => FindMissingArtistAlbumsAsync(context, artistName, libraryAlbums));
+
+    /// <summary>
+    /// Provider songs missing from a library album: the provider album must have the same
+    /// title, or the same title with an edition suffix, and be led by the same artist.
+    /// </summary>
+    public Task<IReadOnlyList<Song>> MissingAlbumSongsAsync(
+        ProtocolExecutionContext context,
+        string albumTitle,
+        string artistName,
+        IReadOnlyCollection<string> librarySongTitles) =>
+        WithinWaitAsync(context, () => FindMissingAlbumSongsAsync(context, albumTitle, artistName, librarySongTitles));
+
+    private static async Task<IReadOnlyList<T>> WithinWaitAsync<T>(ProtocolExecutionContext context, Func<Task<IReadOnlyList<T>>> find)
+    {
+        // Some sources do real work before their first await, so this runs off the request to keep the wait honest.
+        var work = Task.Run(find);
+        // A late failure belongs to the service alone; observing it keeps it out of the unobserved-task log.
+        _ = work.ContinueWith(late => _ = late.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        try
+        {
+            return await work.WaitAsync(AdditionsWait, context.CancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            return work.IsCompletedSuccessfully ? work.Result : Array.Empty<T>();
+        }
+    }
+
+    private async Task<IReadOnlyList<Album>> FindMissingArtistAlbumsAsync(
         ProtocolExecutionContext context,
         string artistName,
         IReadOnlyCollection<Album> libraryAlbums)
@@ -78,11 +119,7 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
 
     private static string Service(string provider) => ServiceCatalog.Of(provider);
 
-    /// <summary>
-    /// Provider songs missing from a library album: the provider album must have the same
-    /// title, or the same title with an edition suffix, and be led by the same artist.
-    /// </summary>
-    public async Task<IReadOnlyList<Song>> MissingAlbumSongsAsync(
+    private async Task<IReadOnlyList<Song>> FindMissingAlbumSongsAsync(
         ProtocolExecutionContext context,
         string albumTitle,
         string artistName,
