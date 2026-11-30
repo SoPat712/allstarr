@@ -293,11 +293,11 @@ public sealed partial class LegacyEnvMigrationService
                     item.ProviderId == "spotify" && item.Action == "create_disabled_if_missing"),
                 existingPlaylistTargets)
         };
+        var backend = await BuildBackendSnapshotAsync(actor.ActorUserId, cancellationToken);
         document = document with
         {
-            Playlists = await CompletePlaylistPlanAsync(document, identityPlan, cancellationToken)
+            Playlists = await CompletePlaylistPlanAsync(document, identityPlan, backend, cancellationToken)
         };
-        var backend = await BuildBackendSnapshotAsync(actor.ActorUserId, cancellationToken);
         var previewItems = new List<LegacyEnvPreviewItem>(document.Entries.Count);
         foreach (var entry in document.Entries)
         {
@@ -327,8 +327,8 @@ public sealed partial class LegacyEnvMigrationService
                     ? "import_playlist_links"
                     : "requires_target_selection";
                 reason = action == "import_playlist_links"
-                    ? "Create or restore active durable playlist schedules."
-                    : "At least one playlist still needs an explicit source account, backend target, or behavior review.";
+                    ? "Each playlist is linked with its schedule."
+                    : "At least one playlist could not be linked yet. Each one is listed with what it needs.";
             }
             if (entry.Disposition == LegacyEnvDisposition.DurableSetting)
             {
@@ -341,7 +341,7 @@ public sealed partial class LegacyEnvMigrationService
                 else if (entry.Value.Length == 0)
                 {
                     action = "ignore_empty";
-                    reason = entry.ExamplePlaceholder ? LegacyEnvParser.PlaceholderReason : "Empty values are not imported into durable settings.";
+                    reason = entry.ExamplePlaceholder ? LegacyEnvParser.PlaceholderReason : "Empty values are not imported.";
                 }
                 else if (!actor.ActorUserId.HasValue)
                 {
@@ -358,7 +358,7 @@ public sealed partial class LegacyEnvMigrationService
                 {
                     action = "conflict_existing";
                     existingRevision = current.Revision;
-                    conflicts.Add($"{entry.Key} already has a durable value and will not be overwritten.");
+                    conflicts.Add($"{entry.Key} already has a saved value, which is kept.");
                 }
             }
             else if (entry.Disposition == LegacyEnvDisposition.PerUserManual &&
@@ -1256,7 +1256,7 @@ public sealed partial class LegacyEnvMigrationService
                 return item with
                 {
                     Action = "requires_target_selection",
-                    Reason = "An explicit durable backend identity is required before this playlist can become a durable link."
+                    Reason = "This playlist cannot be linked until Allstarr knows which media-server account it belongs to. Sign in with your media-server account, then import again."
                 };
             }
             if (existingTargets.TryGetValue(PlaylistTargetKey(
@@ -1268,8 +1268,8 @@ public sealed partial class LegacyEnvMigrationService
                 {
                     Action = hasSchedule ? "conflict_existing" : "attach_schedule",
                     Reason = hasSchedule
-                        ? "The matching durable playlist link and schedule already exist."
-                        : "Attach the imported schedule to the matching durable playlist link.",
+                        ? "Already linked, with its schedule."
+                        : "Already linked; its schedule is added.",
                     TargetProtocol = identity.BackendType,
                     TargetBackendInstanceId = identity.BackendInstanceId
                 };
@@ -1279,13 +1279,13 @@ public sealed partial class LegacyEnvMigrationService
                 return item with
                 {
                     Action = "requires_source_account",
-                    Reason = "A Spotify provider account must be imported or selected before this playlist can become a durable link."
+                    Reason = "This playlist needs a Spotify account. Connect Spotify in Sources → Accounts, then import again."
                 };
             }
             return item with
             {
                 Action = "import_playlist_link",
-                Reason = "Create a durable playlist link and schedule using source order; the old first/last ordering is retired.",
+                Reason = "Linked with its schedule, in the order Spotify has it. The old first or last placement of your own songs is no longer used.",
                 TargetProtocol = identity.BackendType,
                 TargetBackendInstanceId = identity.BackendInstanceId
             };
@@ -1491,7 +1491,7 @@ public sealed partial class LegacyEnvMigrationService
         }
         catch (Exception exception) when (exception is ArgumentException or JsonException)
         {
-            error = $"The value is not valid for durable setting {key}.";
+            error = $"The value is not valid for {key}.";
             return false;
         }
     }

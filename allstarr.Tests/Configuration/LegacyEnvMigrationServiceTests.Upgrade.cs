@@ -62,7 +62,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
             SPOTIFY_IMPORT_PLAYLISTS=[["Playlist","source-id","target-id","last","0 8 * * *"]]
             """), Actor());
         Assert.Equal("import_playlist_link", Assert.Single(preview.PlaylistHandoffs).Action);
-        Assert.Contains("source order", Assert.Single(preview.PlaylistHandoffs).Reason);
+        Assert.Contains("in the order Spotify has it", Assert.Single(preview.PlaylistHandoffs).Reason);
         var result = await service.ApplyAsync(preview.PreviewToken, preview.Revision, true, Actor());
         Assert.Equal(1, result.PlaylistLinksCreated);
         await using var db = await _factory.CreateDbContextAsync();

@@ -35,6 +35,7 @@ public sealed partial class LegacyEnvMigrationService
     private async Task<IReadOnlyList<LegacyPlaylistHandoff>> CompletePlaylistPlanAsync(
         LegacyEnvDocument document,
         LegacyBackendIdentityPlan identity,
+        BackendSnapshot? backend,
         CancellationToken cancellationToken)
     {
         var syncWasOff = OldPlaylistSyncWasOff(document);
@@ -48,7 +49,9 @@ public sealed partial class LegacyEnvMigrationService
             {
                 if (!lookups.TryGetValue(planned.Name, out var found))
                 {
-                    found = listingFailed ? null : await FindPlaylistsByNameAsync(planned.Name, identity, cancellationToken);
+                    found = listingFailed ? null
+                        : await FindPlaylistsByNameAsync(planned.Name, identity, cancellationToken)
+                          ?? await FindPlaylistsWithImportedKeyAsync(planned.Name, document, backend, cancellationToken);
                     listingFailed |= found == null;
                     lookups[planned.Name] = found;
                 }
@@ -76,6 +79,31 @@ public sealed partial class LegacyEnvMigrationService
                 new BackendPlaylistTargetContext(identity.BackendInstanceId, identity.PrincipalId),
                 name, 0, 200, deadline.Token);
             return listed.IsSuccess ? listed.Value ?? Array.Empty<BackendPlaylistSummary>() : null;
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    // The first import is what gives Allstarr its access to the media server, so the saved access cannot list anything
+    // yet. The media-server key in the old settings can; it is stored only later, after it is confirmed to belong to an
+    // administrator, and here it only reads the importing administrator's own playlists.
+    private async Task<IReadOnlyList<BackendPlaylistSummary>?> FindPlaylistsWithImportedKeyAsync(
+        string name,
+        LegacyEnvDocument document,
+        BackendSnapshot? backend,
+        CancellationToken cancellationToken)
+    {
+        var key = document.Entries.FirstOrDefault(item => item.Key.Equals("JELLYFIN_API_KEY", StringComparison.OrdinalIgnoreCase))?.Value;
+        if (_backendVerifier == null || string.IsNullOrWhiteSpace(key) ||
+            backend is not { Type: "Jellyfin", ExistingServiceAccess: false } || string.IsNullOrWhiteSpace(backend.PrincipalId))
+            return null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        try
+        {
+            return await _backendVerifier.FindPlaylistsAsync(backend.Endpoint, backend.PrincipalId, key, name, deadline.Token);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is not OutOfMemoryException)
         {

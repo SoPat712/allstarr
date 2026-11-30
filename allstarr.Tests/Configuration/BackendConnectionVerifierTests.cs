@@ -76,6 +76,46 @@ public sealed class BackendConnectionVerifierTests
     }
 
     [Fact]
+    public async Task Playlists_AreReadWithTheGivenKeyAndOnlyTheExactNameIsAskedAboutWriteAccess()
+    {
+        object[] playlists =
+        [
+            new { Id = "jf-exact", Name = "Discover Weekly" },
+            new { Id = "jf-near", Name = "Discover Weekly (old)" },
+            new { Id = "", Name = "Discover Weekly" }
+        ];
+        var handler = new Handler(request => request.Method == HttpMethod.Post
+            ? new(HttpStatusCode.NoContent)
+            : Json(new { Items = playlists }));
+        var found = await new BackendConnectionVerifier(new Clients(handler)).FindPlaylistsAsync(
+            "http://backend.test", "admin-fixture", "private-service-key", "Discover Weekly", default);
+        Assert.NotNull(found);
+        Assert.Equal(new[] { ("jf-exact", true), ("jf-near", false) }, found.Select(item => (item.BackendPlaylistId, item.Writable)).ToArray());
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.StartsWith("http://backend.test/Users/admin-fixture/Items?IncludeItemTypes=Playlist", handler.Requests[0].Address, StringComparison.Ordinal);
+        Assert.Contains("SearchTerm=Discover", handler.Requests[0].Address, StringComparison.Ordinal);
+        Assert.Equal(("POST", "http://backend.test/Playlists/jf-exact/Items?UserId=admin-fixture"),
+            (handler.Requests[1].Method, handler.Requests[1].Address));
+        Assert.Equal("", handler.Requests[1].Body);
+        Assert.All(handler.Requests, request =>
+        {
+            Assert.Contains("private-service-key", request.Authorization, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-service-key", request.Address, StringComparison.Ordinal);
+        });
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task Playlists_ThatCannotBeReadAreNotGuessed(HttpStatusCode status)
+    {
+        var handler = new Handler(_ => new(status));
+        Assert.Null(await new BackendConnectionVerifier(new Clients(handler)).FindPlaylistsAsync(
+            "http://backend.test", "admin-fixture", "private-service-key", "Discover Weekly", default));
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
     public async Task AuthenticationFailureNeverAttemptsTheIdentityRead()
     {
         var handler = new Handler(_ => new(HttpStatusCode.Unauthorized));

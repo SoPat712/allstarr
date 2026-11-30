@@ -239,6 +239,45 @@ public sealed partial class LegacyEnvMigrationServiceTests
         verifier.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Backend_TheFirstImportFindsAPlaylistByItsNameWithTheKeyItBrings(bool readable)
+    {
+        var configuration = BackendConfiguration();
+        var verifier = new Mock<IBackendConnectionVerifier>();
+        verifier.Setup(item => item.VerifyServiceAsync("http://backend-fixture:8096", "jellyfin-user-id", "import-key-fixture", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        verifier.Setup(item => item.FindPlaylistsAsync("http://backend-fixture:8096", "jellyfin-user-id", "import-key-fixture", "Discover Weekly",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(readable
+                ? [new allstarr.Core.Playlists.Targets.BackendPlaylistSummary("jf-discover", "Discover Weekly"),
+                   new allstarr.Core.Playlists.Targets.BackendPlaylistSummary("jf-old", "Discover Weekly (old)")]
+                : null);
+        // No saved access exists yet, so nothing but the key in the old settings can list the playlists.
+        var service = BackendImporter(configuration, verifier.Object);
+
+        var preview = await service.PreviewAsync(Source("""
+            JELLYFIN_API_KEY=import-key-fixture
+            SPOTIFY_API_SESSION_COOKIE=fixture-cookie
+            SPOTIFY_IMPORT_PLAYLISTS=[["Discover Weekly","source-id"]]
+            """), Actor());
+
+        var planned = Assert.Single(preview.PlaylistHandoffs);
+        Assert.DoesNotContain("import-key-fixture", System.Text.Json.JsonSerializer.Serialize(preview), StringComparison.Ordinal);
+        if (!readable)
+        {
+            Assert.Equal("requires_target_selection", planned.Action);
+            Assert.Contains("could not be read", planned.Reason, StringComparison.Ordinal);
+            return;
+        }
+        Assert.Equal(("import_playlist_link", "jf-discover"), (planned.Action, planned.JellyfinTargetPlaylistId));
+        var result = await service.ApplyAsync(preview.PreviewToken, preview.Revision, true, Actor());
+        Assert.Equal(1, result.PlaylistLinksCreated);
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Equal("jf-discover", (await db.PlaylistLinks.SingleAsync()).TargetPlaylistId);
+    }
+
     private ConfigurationManager BackendConfiguration() => new()
     {
         ["Backend:Type"] = "Jellyfin",

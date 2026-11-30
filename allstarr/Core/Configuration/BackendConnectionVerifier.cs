@@ -1,6 +1,7 @@
 using allstarr.Core.Identity;
 using System.Text;
 using System.Text.Json;
+using allstarr.Core.Playlists.Targets;
 using allstarr.Models.Settings;
 using allstarr.Services.Admin;
 
@@ -11,6 +12,13 @@ public interface IBackendConnectionVerifier
     Task<AdminOidcBackendUser?> VerifyAsync(BackendType backend, string endpoint, string username, string password, CancellationToken token);
     Task<bool> VerifyUserTokenAsync(string endpoint, string principalId, string credential, CancellationToken token);
     Task<bool> VerifyServiceAsync(string endpoint, string principalId, string credential, CancellationToken token);
+
+    /// <summary>
+    /// The person's playlists on a Jellyfin server whose name contains the text, read with the given key, or null when
+    /// they cannot be read. Only a playlist with exactly that name is asked whether the person may change it.
+    /// </summary>
+    Task<IReadOnlyList<BackendPlaylistSummary>?> FindPlaylistsAsync(string endpoint, string principalId, string credential,
+        string name, CancellationToken token) => Task.FromResult<IReadOnlyList<BackendPlaylistSummary>?>(null);
 }
 
 public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBackendConnectionVerifier
@@ -28,6 +36,42 @@ public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBac
         if (!response.IsSuccessStatusCode) return false;
         using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
         return AdminBackendIdentity.TryReadJellyfin(document.RootElement, principalId, credential, out var user) && user.IsAdministrator;
+    }
+
+    public async Task<IReadOnlyList<BackendPlaylistSummary>?> FindPlaylistsAsync(string endpoint, string principalId, string credential,
+        string name, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(principalId) || string.IsNullOrWhiteSpace(credential)) return null;
+        using var client = clients.CreateClient(HttpClientName);
+        client.Timeout = TimeSpan.FromSeconds(15);
+        client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+        var user = Uri.EscapeDataString(principalId);
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint + "/Users/" + user +
+            "/Items?IncludeItemTypes=Playlist&Recursive=true&Fields=ChildCount&StartIndex=0&Limit=200&SearchTerm=" + Uri.EscapeDataString(name));
+        request.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(credential));
+        using var response = await client.SendAsync(request, token);
+        if (!response.IsSuccessStatusCode) return null;
+        using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+        if (!document.RootElement.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array) return null;
+        var found = new List<BackendPlaylistSummary>();
+        foreach (var item in items.EnumerateArray())
+        {
+            var id = item.TryGetProperty("Id", out var idValue) && idValue.ValueKind == JsonValueKind.String ? idValue.GetString() : null;
+            var title = item.TryGetProperty("Name", out var nameValue) && nameValue.ValueKind == JsonValueKind.String ? nameValue.GetString() : null;
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title)) continue;
+            var writable = false;
+            if (string.Equals(title.Trim(), name, StringComparison.Ordinal))
+            {
+                // An empty add asks the server whether this person may change the playlist, without changing it.
+                using var probe = new HttpRequestMessage(HttpMethod.Post,
+                    endpoint + "/Playlists/" + Uri.EscapeDataString(id) + "/Items?UserId=" + user);
+                probe.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(credential));
+                using var answer = await client.SendAsync(probe, token);
+                writable = answer.StatusCode == System.Net.HttpStatusCode.NoContent;
+            }
+            found.Add(new BackendPlaylistSummary(id, title, Writable: writable));
+        }
+        return found;
     }
 
     public async Task<bool> VerifyUserTokenAsync(string endpoint, string principalId, string credential, CancellationToken token)
