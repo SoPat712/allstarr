@@ -227,6 +227,18 @@ public class LocalLibraryServiceTests : IDisposable
     [InlineData("ext-apple-musickit-song-i-song-1", true, "apple-musickit", "song", "i-song-1")]
     [InlineData("ext-deezer-123", true, "deezer", "song", "123")]  // Legacy format defaults to song
     [InlineData("ext-tidal-999", true, "tidal", "song", "999")]    // Legacy format defaults to song
+    // Every id shape version 2 handed out for its sources keeps its source and number.
+    [InlineData("ext-squidwtf-song-77646169", true, "squidwtf", "song", "77646169")]
+    [InlineData("ext-squidwtf-album-77646168", true, "squidwtf", "album", "77646168")]
+    [InlineData("ext-squidwtf-artist-3346", true, "squidwtf", "artist", "3346")]
+    [InlineData("ext-squidwtf-playlist-0d2bd1a0-7f0a-4b6c-9a51-0c1e2b3c4d5e", true, "squidwtf", "playlist", "0d2bd1a0-7f0a-4b6c-9a51-0c1e2b3c4d5e")]
+    [InlineData("ext-squidwtf-77646169", true, "squidwtf", "song", "77646169")]
+    [InlineData("ext-qobuz-song-64868955", true, "qobuz", "song", "64868955")]
+    [InlineData("ext-qobuz-album-0060253780968", true, "qobuz", "album", "0060253780968")]
+    [InlineData("ext-qobuz-artist-36819", true, "qobuz", "artist", "36819")]
+    [InlineData("ext-qobuz-playlist-1141084", true, "qobuz", "playlist", "1141084")]
+    [InlineData("ext-qobuz-64868955", true, "qobuz", "song", "64868955")]
+    [InlineData("ext-deezer-playlist-908622995", true, "deezer", "playlist", "908622995")]
     [InlineData("123456", false, null, null, null)]
     [InlineData("", false, null, null, null)]
     [InlineData("ext-", false, null, null, null)]
