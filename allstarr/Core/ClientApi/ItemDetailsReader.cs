@@ -59,7 +59,7 @@ public sealed class ItemDetailsReader(
 
     internal async Task<(ItemDetailsResponse Response, IReadOnlyDictionary<string, Song> Songs)> ReadWithSongsAsync(
         HttpContext http, ProtocolExecutionContext execution, string[] ids, bool resolveServingProvider = false,
-        IReadOnlyDictionary<string, Song>? observedSongs = null)
+        IReadOnlyDictionary<string, Song>? observedSongs = null, IReadOnlyDictionary<string, JsonElement>? libraryItems = null)
     {
         using var building = RequestTiming.Current?.Stage("build");
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -93,7 +93,7 @@ public sealed class ItemDetailsReader(
         var nativeIds = requested.Where(id => !id.StartsWith("ext-", StringComparison.Ordinal) &&
             id.Length is > 0 and <= 500 && !id.Contains(',')).Concat(localIds.Values).Distinct(StringComparer.Ordinal).ToArray();
         var policy = execution.Policy ?? await policies.ResolveForUserAsync(owner, token);
-        var native = await ReadNativeAsync(http, execution, nativeIds, policy);
+        var native = await ReadNativeAsync(http, execution, nativeIds, policy, libraryItems);
         foreach (var pair in localIds)
             if (native.TryGetValue(pair.Value, out var nativeSaved)) native[pair.Key] = nativeSaved;
         Step("media server");
@@ -135,6 +135,12 @@ public sealed class ItemDetailsReader(
             found.AddRange(await Visible(db.ExternalMetadataSnapshots.AsNoTracking().Where(item => decidedSnapshots.Contains(item.Id))).Select(WithoutPayload).ToArrayAsync(token));
         var snapshots = found.DistinctBy(item => item.Id).ToArray();
         Step("snapshots");
+        // Match summaries need only what is known by now, so they load on their own connection beside the stored reads below.
+        var libraryMemo = new TrackMatchLibraryMemo();
+        var summaries = snapshots.Length == 0 ? null : matches.LoadSummariesAsync(execution, requested.Select(id => (Id: id,
+            Recording: resolved.GetValueOrDefault(id)?.Id ?? library.FirstOrDefault(item => SameNativeId(item.BackendItemId, localIds.GetValueOrDefault(id) ?? id))?.CanonicalRecordingId))
+            .SelectMany(item => item.Recording.HasValue ? new[] { item, (Id: CanonicalRecordingRecord.DefaultPublicId(item.Recording.Value), item.Recording) } : new[] { item })
+            .DistinctBy(item => item.Id).ToDictionary(item => item.Id, item => item.Recording, StringComparer.Ordinal), libraryMemo);
         var snapshotIds = snapshots.Select(item => item.Id).ToArray();
         // Facts read only these few fields; a decision's candidate list is by far its largest column.
         var decisions = snapshotIds.Length == 0 ? [] : await db.TrackMatches.AsNoTracking().Where(item => item.OwnerUserId == owner && snapshotIds.Contains(item.ExternalSnapshotId))
@@ -180,6 +186,9 @@ public sealed class ItemDetailsReader(
         var identifiers = recordingIds.Length == 0 ? [] : await db.RecordingIdentifiers.AsNoTracking().Where(item => recordingIds.Contains(item.RecordingId) && item.Kind == RecordingIdentifierKinds.Isrc)
             .ToArrayAsync(token);
         Step("stored records");
+        // The request's own items change from here on, so the summaries finish first.
+        if (summaries != null) ItemMatchReader.UseSummaries(http, await summaries);
+        Step("match summaries");
         IReadOnlyList<FavoriteViewItem> view = external.Length == 0 ? [] : await favorites.ReadForRequestAsync(http);
         Step("favourites");
         var saved = view.Select(item => item.ItemId).ToHashSet(FavoriteViewReader.ItemComparer(view));
@@ -297,11 +306,6 @@ public sealed class ItemDetailsReader(
         var libraryProvider = native.Count > 0 ? await http.RequestServices.GetRequiredService<LibraryProviderResolver>().ResolveAsync(http, execution) : null;
         // Each song's match and lyrics reads stand alone, so a batch reads a few songs at once instead of one after another.
         using var gate = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
-        var libraryMemo = new TrackMatchLibraryMemo();
-        if (snapshots.Length > 0) await matches.PrepareSummariesAsync(http, execution, requested.Select(id => (Id: id,
-            Recording: resolved.GetValueOrDefault(id)?.Id ?? library.FirstOrDefault(item => SameNativeId(item.BackendItemId, localIds.GetValueOrDefault(id) ?? id))?.CanonicalRecordingId))
-            .SelectMany(item => item.Recording.HasValue ? new[] { item, (Id: CanonicalRecordingRecord.DefaultPublicId(item.Recording.Value), item.Recording) } : new[] { item })
-            .DistinctBy(item => item.Id).ToDictionary(item => item.Id, item => item.Recording, StringComparer.Ordinal), libraryMemo);
         var matchTiming = new ItemMatchTiming();
         http.Items[typeof(ItemMatchTiming)] = matchTiming;
         // Each song finds its snapshot and decision through these instead of scanning every snapshot against every
@@ -424,12 +428,29 @@ public sealed class ItemDetailsReader(
     }
 
     private async Task<Dictionary<string, NativeDetails>> ReadNativeAsync(HttpContext http, ProtocolExecutionContext execution, string[] ids,
-        EffectiveProviderPolicySnapshot policy)
+        EffectiveProviderPolicySnapshot policy, IReadOnlyDictionary<string, JsonElement>? libraryItems)
     {
         var result = new Dictionary<string, NativeDetails>(StringComparer.Ordinal);
         if (ids.Length == 0) return result;
+        void Use(JsonElement item, IEnumerable<string> requested)
+        {
+            if (!item.TryGetProperty("Id", out var value) || value.GetString() is not { } id) return;
+            var rating = item.TryGetProperty("OfficialRating", out var field) && field.ValueKind == JsonValueKind.String
+                ? CleanOnlyProtocolContent.Rating(field.GetString()) : null;
+            if (policy.Preferences.ExplicitFilter == "CleanOnly" && rating is not (0 or 3)) return;
+            foreach (var requestedId in requested.Where(requestedId => SameNativeId(id, requestedId)))
+                result[requestedId] = new(item.TryGetProperty("UserData", out var data) && data.TryGetProperty("IsFavorite", out var favorite) && favorite.ValueKind == JsonValueKind.True, rating,
+                    item.TryGetProperty("Type", out var type) && type.GetString() == "Audio");
+        }
+        // Songs the caller already read from the media server, with their user data, are not asked for again.
+        var unread = new List<string>();
+        foreach (var id in ids)
+        {
+            if (libraryItems != null && FindNative(libraryItems, id) is { } known) Use(known, [id]);
+            else unread.Add(id);
+        }
         // The media server answers at most 100 items a request, so longer lists are asked for 100 at a time.
-        foreach (var batch in ids.GroupBy(id => Guid.TryParse(id, out _)).SelectMany(group => group.Chunk(100)))
+        foreach (var batch in unread.GroupBy(id => Guid.TryParse(id, out _)).SelectMany(group => group.Chunk(100)))
         {
             var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
                 new() { ["ids"] = string.Join(',', batch), ["limit"] = "100", ["enableUserData"] = "true" }, http.Request.Headers, execution.CancellationToken);
@@ -437,19 +458,16 @@ public sealed class ItemDetailsReader(
             if (status is 400 or 401 or 403 or 404) continue;
             if (status != 200 || body == null) throw new HttpRequestException("Library details are unavailable.");
             if (!body.RootElement.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array) continue;
-            foreach (var item in items.EnumerateArray())
-            {
-                if (!item.TryGetProperty("Id", out var value) || value.GetString() is not { } id) continue;
-                var rating = item.TryGetProperty("OfficialRating", out var field) && field.ValueKind == JsonValueKind.String
-                    ? CleanOnlyProtocolContent.Rating(field.GetString()) : null;
-                if (policy.Preferences.ExplicitFilter == "CleanOnly" && rating is not (0 or 3)) continue;
-                foreach (var requestedId in batch.Where(requestedId => SameNativeId(id, requestedId)))
-                    result[requestedId] = new(item.TryGetProperty("UserData", out var data) && data.TryGetProperty("IsFavorite", out var favorite) && favorite.ValueKind == JsonValueKind.True, rating,
-                        item.TryGetProperty("Type", out var type) && type.GetString() == "Audio");
-            }
+            foreach (var item in items.EnumerateArray()) Use(item, batch);
         }
         return result;
     }
+
+    /// <summary>The media server item read earlier for this id, by the same id or the same GUID spelled another way.</summary>
+    internal static JsonElement? FindNative(IReadOnlyDictionary<string, JsonElement> items, string id) =>
+        items.TryGetValue(id, out var exact) ? exact :
+        Guid.TryParse(id, out var wanted) ? items.Where(pair => Guid.TryParse(pair.Key, out var key) && key == wanted)
+            .Select(pair => (JsonElement?)pair.Value).FirstOrDefault() : null;
 
     private sealed record Source(string Id, string Provider, string ExternalId);
     private sealed record NativeDetails(bool Saved, int? Rating, bool IsSong);

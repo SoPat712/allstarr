@@ -117,7 +117,9 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
         var rows = await db.RecordingLyricsRefreshes.AsNoTracking().Where(item =>
             item.OwnerUserId == owner && ids.Contains(item.CanonicalRecordingId)).ToArrayAsync(context.CancellationToken);
         if (rows.Length == 0) return result;
-        var policy = policies == null ? null : await policies.ResolveForUserAsync(owner, context.CancellationToken);
+        // A request that already resolved this listener's policy passes it along.
+        var policy = policies == null ? null : context.Policy is { } known && known.UserId == owner
+            ? known : await policies.ResolveForUserAsync(owner, context.CancellationToken);
         var bindings = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var row in rows)
         {

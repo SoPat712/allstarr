@@ -25,7 +25,7 @@ public sealed class V2TrackReader(
     V2LibraryArtists? libraryArtists = null,
     V2RowIds? rowIds = null)
 {
-    private const string LibraryFields = "MediaSources,ProviderIds";
+    internal const string LibraryFields = "MediaSources,ProviderIds";
     private static readonly HashSet<string> LosslessCodecs = new(StringComparer.OrdinalIgnoreCase)
         { "flac", "alac", "wav", "aiff", "ape", "wavpack", "pcm_s16le", "pcm_s24le", "pcm_s32le" };
 
@@ -34,12 +34,14 @@ public sealed class V2TrackReader(
 
     /// <summary>
     /// Also returns, for each returned track id, the library or service item it was read from. A service song reads as
-    /// a library copy only when <paramref name="keepCopies"/>, when given, keeps that copy.
+    /// a library copy only when <paramref name="keepCopies"/>, when given, keeps that copy. Library songs found in
+    /// <paramref name="libraryItems"/>, read by the caller with user data and <see cref="LibraryFields"/>, are not read again.
     /// </summary>
     internal async Task<(V2TracksResponse Response, IReadOnlyDictionary<string, string> Sources)> ReadWithSourcesAsync(HttpContext http,
         ProtocolExecutionContext execution, IReadOnlyList<string> ids, bool includeAlbums,
         IReadOnlyDictionary<string, Song>? searchSongs = null,
-        Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>>>? keepCopies = null)
+        Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>>>? keepCopies = null,
+        IReadOnlyDictionary<string, JsonElement>? libraryItems = null)
     {
         var token = execution.CancellationToken;
         var requested = ids.Distinct(StringComparer.Ordinal).ToArray();
@@ -75,7 +77,7 @@ public sealed class V2TrackReader(
         var targetIds = targets.Values.Distinct(StringComparer.Ordinal).ToArray();
 
         // Facts also decide what this listener may see: anything they leave out is reported missing.
-        var (read, detailSongs) = await details.ReadWithSongsAsync(http, execution, targetIds, observedSongs: searchSongs);
+        var (read, detailSongs) = await details.ReadWithSongsAsync(http, execution, targetIds, observedSongs: searchSongs, libraryItems: libraryItems);
         var facts = read.Items.ToDictionary(item => item.Id, StringComparer.Ordinal);
         // A service song not played or saved yet has no recording to find its library copy by; its ISRC still names one.
         var unowned = targetIds.Where(id => IsExternal(id) && !copies.ContainsValue(id) &&
@@ -108,7 +110,7 @@ public sealed class V2TrackReader(
                 await mediaFacts.ApplyStoredMediaFactsAsync(execution.RequireActor(), observed.Select(pair => pair.Value).ToArray(), execution.CancellationToken);
         Dictionary<string, LibraryItem> library;
         using (RequestTiming.Current?.Stage("library"))
-            library = await ReadLibraryAsync(http, execution, targetIds.Where(id => !IsExternal(id) && facts.ContainsKey(id)).ToArray());
+            library = await ReadLibraryAsync(http, execution, targetIds.Where(id => !IsExternal(id) && facts.ContainsKey(id)).ToArray(), libraryItems);
 
         var tracks = new List<V2Track>();
         var albums = includeAlbums ? new Dictionary<string, V2AlbumSummary>(StringComparer.Ordinal) : null;
@@ -300,10 +302,20 @@ public sealed class V2TrackReader(
         local.AlbumId is { } albumId && V2Ids.IsValidSource(albumId, V2IdKind.Album) && local.Album is { } albumName
             ? new V2AlbumRef(V2Ids.Album(albumId), albumName) : null;
 
-    private async Task<Dictionary<string, LibraryItem>> ReadLibraryAsync(HttpContext http, ProtocolExecutionContext execution, string[] ids)
+    private async Task<Dictionary<string, LibraryItem>> ReadLibraryAsync(HttpContext http, ProtocolExecutionContext execution, string[] ids,
+        IReadOnlyDictionary<string, JsonElement>? known = null)
     {
         var result = new Dictionary<string, LibraryItem>(StringComparer.Ordinal);
-        foreach (var batch in ids.Chunk(V2Contract.MaximumIdsPerRequest))
+        var unread = new List<string>();
+        foreach (var id in ids)
+        {
+            if (known != null && ItemDetailsReader.FindNative(known, id) is { } element && String(element, "Id") is { } found)
+            {
+                if (String(element, "Type") == "Audio") result[id] = LibraryItem.Read(found, element);
+            }
+            else unread.Add(id);
+        }
+        foreach (var batch in unread.Chunk(V2Contract.MaximumIdsPerRequest))
         {
             var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
                 new() { ["ids"] = string.Join(',', batch), ["limit"] = "100", ["fields"] = LibraryFields, ["enableUserData"] = "false" },

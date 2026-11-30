@@ -81,8 +81,11 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
         var query = q?.Trim() ?? "";
         if (query.Length is < 2 or > 200 || limit is < 1 or > 50 ||
             new[] { "q", "limit" }.Any(key => http.Request.Query[key].Count > 1)) return new(400, null);
-        var result = await lyrics.ReadAsync(http, execution, query, limit);
-        var found = await tracks.ReadAsync(http, execution, result.Results.Select(hit => hit.ItemId).ToArray(), false);
+        // The read that checks library hits are visible also brings what their tracks need, so they are not read twice more.
+        var library = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var result = await lyrics.ReadAsync(http, execution, query, limit, V2TrackReader.LibraryFields, library);
+        var found = (await tracks.ReadWithSourcesAsync(http, execution, result.Results.Select(hit => hit.ItemId).ToArray(), false,
+            libraryItems: library)).Response;
         var byId = Index(found.Tracks);
         // A service song whose lyrics were found before anyone played it has no stored details yet; its hit names it.
         var named = result.Results.Where(hit => hit.IsExternal && !byId.ContainsKey(hit.ItemId))

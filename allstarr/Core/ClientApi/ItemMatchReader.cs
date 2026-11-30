@@ -33,6 +33,12 @@ public sealed partial class ItemMatchReader(
         (await LoadAsync(http, execution, itemId, libraryMemo, summary: true))?.Value;
 
     internal async Task PrepareSummariesAsync(HttpContext http, ProtocolExecutionContext execution,
+        IReadOnlyDictionary<string, Guid?> recordings, TrackMatchLibraryMemo libraryMemo) =>
+        UseSummaries(http, await LoadSummariesAsync(execution, recordings, libraryMemo));
+
+    /// <summary>The summaries later reads of these songs use, once <see cref="UseSummaries"/> hands them to the request.
+    /// Reads nothing from the request itself, so it can run beside the caller's other reads.</summary>
+    internal async Task<SummaryBatch> LoadSummariesAsync(ProtocolExecutionContext execution,
         IReadOnlyDictionary<string, Guid?> recordings, TrackMatchLibraryMemo libraryMemo)
     {
         var owner = Actor(execution).UserId;
@@ -88,12 +94,14 @@ public sealed partial class ItemMatchReader(
             .Where(item => chosen.Contains(item.Id)).ToDictionaryAsync(item => item.Id, item => item.PayloadJson, token);
         foreach (var snapshot in selected.Values) snapshot.PayloadJson = payloads.GetValueOrDefault(snapshot.Id) ?? "{}";
         var reviews = await commands.GetClientReviewsAsync(Actor(execution), chosen, token, libraryMemo);
-        http.Items[typeof(SummaryBatch)] = new SummaryBatch(selected.Where(item => reviews.ContainsKey(item.Value.Id))
+        return new SummaryBatch(selected.Where(item => reviews.ContainsKey(item.Value.Id))
             .ToDictionary(item => item.Key, item => new SummaryEntry(item.Value, reviews[item.Value.Id]), StringComparer.Ordinal));
     }
 
-    private sealed record SummaryEntry(ExternalMetadataSnapshotRecord Snapshot, TrackMatchReviewData Review);
-    private sealed record SummaryBatch(IReadOnlyDictionary<string, SummaryEntry> Items);
+    internal static void UseSummaries(HttpContext http, SummaryBatch batch) => http.Items[typeof(SummaryBatch)] = batch;
+
+    internal sealed record SummaryEntry(ExternalMetadataSnapshotRecord Snapshot, TrackMatchReviewData Review);
+    internal sealed record SummaryBatch(IReadOnlyDictionary<string, SummaryEntry> Items);
 
     public async Task<ClientItemMatch?> SetAsync(HttpContext http, ProtocolExecutionContext execution, string itemId, SetClientMatchRequest request)
     {
@@ -208,7 +216,9 @@ public sealed partial class ItemMatchReader(
             review.ProviderIdentities.FirstOrDefault(identity => identity.ProviderId == snapshot.ProviderId && identity.ExternalIdHash == snapshot.ExternalIdHash);
         // The order and policy are the same for every song a request reads, so they are read once per request.
         var order = await PerRequest(http, "match-provider-order", () => providers.GetPlayableProviderOrderAsync(execution.RequireActor(), token));
-        var policy = await PerRequest(http, "match-policy", () => policies.ResolveForUserAsync(actor.UserId, token));
+        // The request already resolved this listener's policy; only another listener's is read again.
+        var policy = await PerRequest(http, "match-policy", () => execution.Policy is { } known && known.UserId == actor.UserId
+            ? Task.FromResult(known) : policies.ResolveForUserAsync(actor.UserId, token));
         timing?.Add(ref timing.Policy, ref mark);
         var sourceSong = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, snapshot.ProviderId, externalId ?? "stored");
         if (policy.Preferences.ExplicitFilter == "CleanOnly" && (sourceSong == null || !policy.Includes(sourceSong))) return null;

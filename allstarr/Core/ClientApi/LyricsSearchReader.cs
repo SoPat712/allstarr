@@ -23,11 +23,20 @@ public sealed class LyricsSearchReader(LyricsSearchIndex index, IDbContextFactor
     private static readonly TimeSpan OrderWait = TimeSpan.FromMilliseconds(300);
 
     public Task<LyricsSearchResponse> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string query, int limit)
-        => ReadAsync(http, execution, query, limit, false);
+        => ReadAsync(http, execution, query, limit, false, null);
 
-    internal Task WarmAsync(ProtocolExecutionContext execution) => ReadAsync(new DefaultHttpContext(), execution, "", 1, true);
+    /// <summary>
+    /// Also asks the media server for <paramref name="fields"/> in the same read that checks the hits are visible, and
+    /// hands each library song it returned to <paramref name="libraryItems"/> by its id, so a caller needs no second read.
+    /// </summary>
+    internal Task<LyricsSearchResponse> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string query, int limit,
+        string fields, IDictionary<string, JsonElement> libraryItems)
+        => ReadAsync(http, execution, query, limit, false, (fields, libraryItems));
 
-    private async Task<LyricsSearchResponse> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string query, int limit, bool warmOnly)
+    internal Task WarmAsync(ProtocolExecutionContext execution) => ReadAsync(new DefaultHttpContext(), execution, "", 1, true, null);
+
+    private async Task<LyricsSearchResponse> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string query, int limit, bool warmOnly,
+        (string Fields, IDictionary<string, JsonElement> Items)? library)
     {
         using var matching = RequestTiming.Current?.Stage("match");
         var total = Stopwatch.StartNew();
@@ -121,13 +130,19 @@ public sealed class LyricsSearchReader(LyricsSearchIndex index, IDbContextFactor
             var items = new List<JsonElement>();
             foreach (var batch in nativeHits.Chunk(100))
             {
-                var (body, status) = await jellyfin.GetJsonAsync("Items", new()
+                var parameters = new Dictionary<string, string>
                 {
                     ["ids"] = string.Join(',', batch.Select(hit => hit.ItemId)),
                     ["UserId"] = execution.VerifiedBackendPrincipalId,
                     ["Fields"] = "Album,AlbumId,AlbumArtist,Artists",
                     ["IncludeItemTypes"] = "Audio"
-                }, http.Request.Headers, token);
+                };
+                if (library is { } wanted)
+                {
+                    parameters["Fields"] += "," + wanted.Fields;
+                    parameters["enableUserData"] = "true";
+                }
+                var (body, status) = await jellyfin.GetJsonAsync("Items", parameters, http.Request.Headers, token);
                 using (body)
                 {
                     if (status is 400 or 401 or 403 or 404) continue;
@@ -136,6 +151,9 @@ public sealed class LyricsSearchReader(LyricsSearchIndex index, IDbContextFactor
                         items.AddRange(values.EnumerateArray().Where(item => item.TryGetProperty("Type", out var type) && type.GetString() == "Audio").Select(item => item.Clone()));
                 }
             }
+            if (library is { } read)
+                foreach (var item in items)
+                    if (item.TryGetProperty("Id", out var id) && id.GetString() is { } itemId) read.Items[itemId] = item;
             Timed("backend-items");
             var needed = result.Results.Where(hit => hit.IsExternal)
                 .Select(hit => visibleByItem[hit.ItemId]).Where(document => document.Song.ExternalProvider == "allstarr" &&
