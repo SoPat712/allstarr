@@ -23,14 +23,52 @@ public sealed class FavoriteViewReader(IDbContextFactory<AllstarrDbContext> fact
         public int GetHashCode(string value) => FavoriteLinkScope.Key(value)?.GetHashCode() ?? StringComparer.Ordinal.GetHashCode(value);
     }
 
-    public Task<IReadOnlyList<FavoriteViewItem>> ReadForRequestAsync(HttpContext http)
+    private static ProtocolExecutionContext? RequestExecution(HttpContext http)
     {
         var execution = http.GetProtocolExecutionContext();
-        if (execution == null) return Task.FromResult<IReadOnlyList<FavoriteViewItem>>([]);
+        if (execution == null) return null;
         var requestedUsers = new[] { http.Request.RouteValues.GetValueOrDefault("userId")?.ToString(),
             http.Request.Query["UserId"].ToString() };
-        if (requestedUsers.Any(user => !string.IsNullOrEmpty(user) && user != execution.VerifiedBackendPrincipalId))
-            return Task.FromResult<IReadOnlyList<FavoriteViewItem>>([]);
+        return requestedUsers.Any(user => !string.IsNullOrEmpty(user) && user != execution.VerifiedBackendPrincipalId)
+            ? null : execution;
+    }
+
+    public Task<IReadOnlyDictionary<string, DateTimeOffset>> ReadHeartTimesForRequestAsync(HttpContext http,
+        IReadOnlyCollection<string> itemIds) =>
+        RequestExecution(http) is { } execution
+            ? ReadHeartTimesAsync(execution, itemIds, http.RequestAborted)
+            : Task.FromResult<IReadOnlyDictionary<string, DateTimeOffset>>(new Dictionary<string, DateTimeOffset>());
+
+    // When the listener's current heart on each item was set through Allstarr. Items whose heart
+    // came from elsewhere, or whose last recorded action was an unheart, have no time.
+    public async Task<IReadOnlyDictionary<string, DateTimeOffset>> ReadHeartTimesAsync(ProtocolExecutionContext execution,
+        IReadOnlyCollection<string> itemIds, CancellationToken cancellationToken = default)
+    {
+        var ids = itemIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Length == 0 || execution.Principal is not { } principal || execution.Actor?.EffectiveUserId is not { } userId)
+            return new Dictionary<string, DateTimeOffset>();
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var rows = await (from user in db.Users.AsNoTracking()
+                          join state in db.Set<FavoriteStateRecord>().AsNoTracking() on user.Id equals state.OwnerUserId
+                          join accepted in db.Set<FavoriteEventRecord>().AsNoTracking() on state.LastEventId equals accepted.Id
+                          where user.Id == userId && user.Enabled && user.BackendType == principal.BackendType &&
+                                user.BackendInstanceId == execution.BackendInstanceId &&
+                                user.BackendPrincipalId == execution.VerifiedBackendPrincipalId &&
+                                state.Protocol == principal.BackendType && state.BackendInstanceId == execution.BackendInstanceId &&
+                                state.IsFavorite && ids.Contains(state.ItemId) &&
+                                accepted.OwnerUserId == userId && accepted.Protocol == state.Protocol &&
+                                accepted.BackendInstanceId == state.BackendInstanceId && accepted.ItemId == state.ItemId &&
+                                accepted.BackendPrincipalId == execution.VerifiedBackendPrincipalId &&
+                                accepted.Operation == FavoriteOperation.Favorite
+                          select new { state.ItemId, accepted.CreatedAt })
+            .ToArrayAsync(cancellationToken);
+        return rows.GroupBy(row => row.ItemId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Max(row => row.CreatedAt), StringComparer.Ordinal);
+    }
+
+    public Task<IReadOnlyList<FavoriteViewItem>> ReadForRequestAsync(HttpContext http)
+    {
+        if (RequestExecution(http) is not { } execution) return Task.FromResult<IReadOnlyList<FavoriteViewItem>>([]);
         if (http.Items[typeof(FavoriteViewReader)] is Task<IReadOnlyList<FavoriteViewItem>> cached) return cached;
         var read = ReadAsync(execution, http.RequestAborted);
         http.Items[typeof(FavoriteViewReader)] = read;
