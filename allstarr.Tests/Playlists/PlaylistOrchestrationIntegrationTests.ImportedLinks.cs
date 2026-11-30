@@ -58,6 +58,32 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         Assert.Null(_target.LastWrite!.Metadata.Artwork);
     }
 
+    [Fact]
+    public async Task A_link_into_an_existing_playlist_keeps_its_name_description_and_cover_on_the_first_sync()
+    {
+        await SetSpotifyArtworkLinkAsync(false);
+        await using (var setup = await _factory.CreateDbContextAsync())
+        {
+            var link = await setup.PlaylistLinks.SingleAsync();
+            link.TargetPlaylistId = "listener-playlist";
+            link.DestinationMode = PlaylistDestinationMode.Existing;
+            link.SyncName = link.SyncDescription = false;
+            await setup.SaveChangesAsync();
+        }
+        _target.SeedMetadata("listener-playlist", "My Radar", "Kept by me", []);
+        UsePersonalizedSpotifySource();
+
+        await _service.RunAsync(Context(), new(_link, 1407));
+
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.False((await db.PlaylistLinks.SingleAsync()).SyncArtwork);
+        Assert.Equal(0, _source.ArtworkCalls);
+        var write = _target.LastWrite!;
+        Assert.Equal("listener-playlist", write.BackendPlaylistId);
+        Assert.Null(write.Metadata.Artwork);
+        Assert.Equal(("My Radar", "Kept by me"), (write.Metadata.Name, write.Metadata.Description));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

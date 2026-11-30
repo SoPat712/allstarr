@@ -97,8 +97,9 @@ public sealed partial class PlaylistOrchestrationService
             cancellationToken);
         if (!checkedBefore)
         {
-            // Links brought over from version 2 keep the cover of the listener's own playlist.
+            // Links into a playlist the listener already had, and links brought over from version 2, keep that playlist's cover.
             if (!current.SyncArtwork && IsSpotifyPersonalizedPlaylist(source) &&
+                current.DestinationMode != PlaylistDestinationMode.Existing &&
                 !current.RuleVersion.StartsWith(ImportedFromVersionTwo, StringComparison.Ordinal))
             {
                 current.SyncArtwork = true;

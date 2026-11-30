@@ -196,6 +196,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         link.SourceProviderId = "spotify";
         link.ProviderAccountId = _spotifyArtworkAccount;
         link.SyncArtwork = enabled;
+        // A link without a target playlist yet is one that makes its own playlist.
+        link.DestinationMode = PlaylistDestinationMode.New;
         db.ProviderAccounts.Add(new ProviderAccountRecord
         {
             Id = _spotifyArtworkAccount,
