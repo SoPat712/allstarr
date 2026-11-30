@@ -170,6 +170,35 @@ test("Mounted import explains changes and queues originals only after review", a
   expect(applied).toBe(true);
 });
 
+test("The import step still says what was imported on a later visit", async ({ page }) => {
+  await guideFixture(page);
+  // Registered after the fixture, so it answers first: an import was applied and its result was kept.
+  await page.route("**/api/admin/config/migration/status", (route) => route.fulfill({ json: {
+    available: true, sourcePresent: true, completed: true, lastAppliedAt: "2026-11-30T15:43:23Z",
+    lastResult: {
+      settingsImported: 42, providerAccountsCreated: 2, playlistLinksCreated: 2, playlistLinksPaused: 1, schedulesCreated: 2,
+      mediaFilesQueued: 0, mediaMoreThanOnePass: false, mediaNotices: [], source: "file", appliedAt: "2026-11-30T15:43:23Z",
+      accountChecks: [
+        { providerId: "deezer", enabled: false, code: "sign_in_rejected", reason: "Deezer rejected the saved sign-in; it has probably expired." },
+        { providerId: "spotify", enabled: true, code: "verified", reason: "Connection verified; account enabled." }],
+      playlistResults: [
+        { name: "On Repeat", outcome: "linked", enabled: true },
+        { name: "Road Trip", outcome: "linked_paused", enabled: false, reason: "Spotify playlist sync was off in version 2." },
+        { name: "Old Mix", outcome: "conflict_existing", enabled: false, reason: "Already linked, with its schedule." }],
+    } } }));
+  await page.goto("#/settings/setup");
+  await page.getByRole("button", { name: /Review previous settings Optional/ }).click();
+  const done = page.locator(".env-migration-card").getByRole("region", { name: /What was imported on / });
+  await expect(done.getByText("42 settings")).toBeVisible();
+  await expect(done.getByText("Deezer: left off")).toBeVisible();
+  await expect(done.getByText(/it has probably expired/)).toBeVisible();
+  await expect(done.getByText("Spotify: switched on")).toBeVisible();
+  await expect(done.getByText("1 playlist", { exact: true })).toBeVisible();
+  await expect(done.getByText("Playlist “Road Trip”: paused")).toBeVisible();
+  await expect(done.getByText(/Old Mix/)).toHaveCount(0);
+  await expect(done.getByText(/first sync starts in about 15 minutes/)).toHaveCount(0);
+});
+
 test("Guide revision conflict preserves the step and supports reload", async ({ page }) => {
   await guideFixture(page);
   await page.route("**/api/admin/onboarding/step", (route) => route.fulfill({ status: 409, json: { error: "Setup changed in another tab. Reload the guide and try again." } }));

@@ -71,7 +71,8 @@ public sealed class LegacyConfigurationController : ControllerBase
                 var preview = await service.PreviewAsync(
                     bytes,
                     CreateMigrationActor(),
-                    cancellationToken);
+                    cancellationToken,
+                    sourceKind: LegacyEnvMigrationService.UploadSource);
                 return Ok(preview with
                 {
                     Source = MountedLegacyEnvironment.FileSource
@@ -215,7 +216,7 @@ public sealed class LegacyConfigurationController : ControllerBase
             try
             {
                 var preview = await HttpContext.RequestServices.GetRequiredService<LegacyEnvMigrationService>()
-                    .PreviewAsync(bytes, CreateMigrationActor(), cancellationToken);
+                    .PreviewAsync(bytes, CreateMigrationActor(), cancellationToken, sourceKind: kind);
                 return Ok(preview with
                 {
                     Source = kind,

@@ -24,7 +24,11 @@
   const accounts = $derived(preview ? importAccounts(preview) : []);
   const needsCount = $derived((groups?.needs.length ?? 0) + (playlists?.needs.length ?? 0));
   // Playlists that will sync: the server's own per-playlist results when it sends them, else the plain count.
-  const syncing = $derived(result?.playlistResults ? result.playlistResults.filter(item => item.enabled && item.outcome === "linked").length : result?.playlistLinksCreated ?? 0);
+  // After the restart, or on a later visit, the last import's result comes back with the status.
+  const earlier = $derived(!result && !preview && status?.completed ? status.lastResult ?? null : null);
+  const shown = $derived(result ?? earlier);
+  const syncing = $derived(shown?.playlistResults ? shown.playlistResults.filter(item => item.enabled && item.outcome === "linked").length : shown?.playlistLinksCreated ?? 0);
+  const importedOn = $derived(earlier ? new Date(earlier.appliedAt).toLocaleDateString(undefined, { day: "numeric", month: "long" }) : "");
 
   async function loadStatus() {
     try {
@@ -159,20 +163,22 @@
       <Button disabled={!preview.canApply || Boolean(action)} onclick={() => void apply()}>{action === "apply" ? "Importing…" : "Import"}</Button>
     </footer>
   {:else}
-    {#if result}
+    {#if shown}
     <section class="migration-notes" aria-labelledby="migration-result">
-      <h4 id="migration-result">What was imported</h4>
+      <h4 id="migration-result">What was imported{importedOn ? ` on ${importedOn}` : ""}</h4>
       <ul class="migration-items">
-        {#each result.accountChecks ?? [] as check}<li><span>{humanize(check.providerId)}: {check.enabled ? "switched on" : "left off"}</span><small>{check.reason}</small></li>{/each}
-        {#if syncing}<li><span>{countLabel(syncing, "playlist")}</span><small>The first sync starts in about 15 minutes. Until then each playlist shows only the songs already in it.</small></li>{/if}
-        {#each (result.playlistResults ?? []).filter(item => !item.enabled && item.reason) as item}<li><span>Playlist “{item.name}”: {item.outcome === "linked_paused" ? "paused" : "not imported"}</span><small>{item.reason}</small></li>{/each}
-        {#if result.mediaFilesQueued || result.mediaMoreThanOnePass || result.mediaResumed}<li><span>{result.mediaFilesQueued && !result.mediaMoreThanOnePass ? countLabel(result.mediaFilesQueued, "kept or downloaded song") : "Your kept and downloaded songs"}</span><small>Being recorded now. <a href="#/activity">Follow it in Activity</a>.</small></li>{/if}
+        {#if earlier && earlier.settingsImported}<li><span>{countLabel(earlier.settingsImported, "setting")}</span><small>Change them in Settings from now on.</small></li>{/if}
+        {#each shown.accountChecks ?? [] as check}<li><span>{humanize(check.providerId)}: {check.enabled ? "switched on" : "left off"}</span><small>{check.reason}</small></li>{/each}
+        {#if syncing}<li><span>{countLabel(syncing, "playlist")}</span><small>{earlier ? "Linked, each with its schedule. See them in Library → Playlists." : "The first sync starts in about 15 minutes. Until then each playlist shows only the songs already in it."}</small></li>{/if}
+        {#each (shown.playlistResults ?? []).filter(item => !item.enabled && item.reason && item.outcome !== "conflict_existing") as item}<li><span>Playlist “{item.name}”: {item.outcome === "linked_paused" ? "paused" : "not imported"}</span><small>{item.reason}</small></li>{/each}
+        {#if result && (result.mediaFilesQueued || result.mediaMoreThanOnePass || result.mediaResumed)}<li><span>{result.mediaFilesQueued && !result.mediaMoreThanOnePass ? countLabel(result.mediaFilesQueued, "kept or downloaded song") : "Your kept and downloaded songs"}</span><small>Being recorded now. <a href="#/activity">Follow it in Activity</a>.</small></li>{/if}
+        {#if earlier && (earlier.mediaFilesQueued || earlier.mediaMoreThanOnePass)}<li><span>{earlier.mediaFilesQueued && !earlier.mediaMoreThanOnePass ? countLabel(earlier.mediaFilesQueued, "kept or downloaded song") : "Your kept and downloaded songs"}</span><small>Recorded where {earlier.mediaFilesQueued === 1 && !earlier.mediaMoreThanOnePass ? "it is" : "they are"}. {(earlier.mediaNotices ?? []).join(" ")}</small></li>{/if}
       </ul>
     </section>
     {/if}
     {#if status?.sourcePresent}
       <div class="settings-row">
-        <div><strong>{status.completed ? "Your old settings were imported" : "Your old settings were found"}</strong> <small>{status.completed ? "You can look at them again. Importing twice changes nothing." : status.source === "environment" ? "No .env file is mounted, so they were read from the container's settings. See what Allstarr would bring over before anything is imported." : "See what Allstarr would bring over before anything is imported."}</small></div>
+        <div><strong>{status.completed ? "Your old settings were imported" : "Your old settings were found"}</strong> <small>{status.completed ? "You can look at them again. Importing again adds only what is still missing." : status.source === "environment" ? "No .env file is mounted, so they were read from the container's settings. See what Allstarr would bring over before anything is imported." : "See what Allstarr would bring over before anything is imported."}</small></div>
         <Button variant={status.completed ? "secondary" : "default"} disabled={Boolean(action)} onclick={() => void inspect(true)}>{action === "preview-mounted" ? "Reading…" : "Show what will be imported"}</Button>
       </div>
     {/if}

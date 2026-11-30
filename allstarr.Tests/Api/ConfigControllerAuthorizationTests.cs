@@ -453,6 +453,37 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task MigrationStatus_ReturnsTheLastResultWithTheApplyResponseFieldNames()
+    {
+        var controller = CreateMigrationController(CreateHttpContextWithSession(isAdmin: true));
+        var before = Assert.IsType<LegacyEnvMigrationStatus>(Assert.IsType<OkObjectResult>(await controller.GetEnvMigrationStatus()).Value);
+        Assert.Null(before.LastResult);
+        var bytes = Encoding.UTF8.GetBytes("CACHE_LYRICS_DAYS=33\nSPOTIFY_API_SESSION_COOKIE=controller-secret");
+        var preview = Assert.IsType<LegacyEnvMigrationPreview>(Assert.IsType<OkObjectResult>(await controller.PreviewEnvMigration(
+            new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", "legacy.env"))).Value);
+        var applied = Assert.IsType<OkObjectResult>(await controller.ApplyEnvMigration(new()
+        { PreviewToken = preview.PreviewToken, Revision = preview.Revision, Confirmed = true })).Value;
+
+        // The dashboard reads both answers with the names the running app writes.
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = null };
+        var statusJson = JsonSerializer.Serialize(
+            Assert.IsType<OkObjectResult>(await controller.GetEnvMigrationStatus()).Value, options);
+        Assert.DoesNotContain("controller-secret", statusJson, StringComparison.Ordinal);
+        using var status = JsonDocument.Parse(statusJson);
+        using var apply = JsonDocument.Parse(JsonSerializer.Serialize(applied, options));
+        var last = status.RootElement.GetProperty("LastResult");
+        Assert.Equal("upload", last.GetProperty("Source").GetString());
+        foreach (var name in new[] { "SettingsImported", "ProviderAccountsCreated", "PlaylistLinksCreated", "PlaylistLinksPaused",
+                     "SchedulesCreated", "MediaFilesQueued", "MediaMoreThanOnePass", "AppliedAt" })
+            Assert.Equal(apply.RootElement.GetProperty(name).GetRawText(), last.GetProperty(name).GetRawText());
+        Assert.Equal(apply.RootElement.GetProperty("AccountChecks").GetRawText(), last.GetProperty("AccountChecks").GetRawText());
+        var check = Assert.Single(last.GetProperty("AccountChecks").EnumerateArray());
+        Assert.Equal(["Code", "Enabled", "ProviderId", "Reason"], check.EnumerateObject().Select(item => item.Name).Order().ToArray());
+        Assert.Equal(0, last.GetProperty("PlaylistResults").GetArrayLength());
+        Assert.Equal(0, last.GetProperty("MediaNotices").GetArrayLength());
+    }
+
+    [Fact]
     public async Task MountedMigration_UsesTheSameReadOnlyPreviewAndExplicitApplyBoundary()
     {
         var path = Path.Combine(_root, ".env");

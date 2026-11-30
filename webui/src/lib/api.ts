@@ -444,12 +444,23 @@ export type EnvMigrationResult = {
   requiresRestart?: boolean;
   playlistLinksCreated?: number;
   playlistLinksPaused?: number;
-  playlistResults?: Array<{ name: string; sourcePlaylistId: string; outcome: string; enabled: boolean; reason?: string | null }>;
+  playlistResults?: Array<{ name: string; sourcePlaylistId?: string; outcome: string; enabled: boolean; reason?: string | null }>;
   mediaMoreThanOnePass?: boolean;
   mediaResumed?: boolean;
   mediaFilesQueued?: number;
   mediaJobId?: string;
   accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean; code?: string | null }>;
+};
+
+// What the last import that changed anything did, kept so it can be read again after the restart.
+export type EnvMigrationLastResult = Pick<EnvMigrationResult,
+  "playlistLinksCreated" | "playlistLinksPaused" | "playlistResults" | "mediaMoreThanOnePass" | "mediaFilesQueued" | "accountChecks"> & {
+  settingsImported: number;
+  providerAccountsCreated: number;
+  schedulesCreated: number;
+  mediaNotices?: string[];
+  source?: "upload" | "file" | "environment" | null;
+  appliedAt: string;
 };
 
 export type CacheTierUsage = {
@@ -2123,6 +2134,7 @@ export const settings = {
     serviceAccessAvailable?: boolean;
     firstRun: boolean;
     lastAppliedAt?: string | null;
+    lastResult?: EnvMigrationLastResult | null;
   }>("/api/admin/config/migration/status"),
   previewServiceAccess: () => json<EnvMigrationPreview>("/api/admin/config/migration/preview-service-access", { method: "POST" }),
   previewMountedMigration: () => json<EnvMigrationPreview>("/api/admin/config/migration/preview-mounted", { method: "POST" }),

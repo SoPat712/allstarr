@@ -111,6 +111,8 @@ public sealed record LegacyEnvMigrationStatus(
     public bool ServiceAccessAvailable { get; init; }
     // "file" or "environment" when SourcePresent; the mounted file wins over the container environment.
     public string? Source { get; init; }
+    // What the most recent import that changed anything did (or the newest import, when none did), kept across restarts.
+    public LegacyEnvMigrationLastResult? LastResult { get; init; }
 }
 
 public sealed class LegacyEnvMigrationException(string code, string message) : Exception(message)
@@ -182,13 +184,16 @@ public sealed partial class LegacyEnvMigrationService
             completedAt.HasValue,
             SourcePresent: false,
             FirstRun: !completedAt.HasValue,
-            completedAt);
+            completedAt)
+        {
+            LastResult = completedAt.HasValue ? await ReadLastResultAsync(db, cancellationToken) : null
+        };
     }
 
     public async Task<LegacyEnvMigrationPreview> PreviewAsync(
         ReadOnlyMemory<byte> source,
         LegacyEnvMigrationActor actor,
-        CancellationToken cancellationToken = default, bool serviceAccessOnly = false)
+        CancellationToken cancellationToken = default, bool serviceAccessOnly = false, string? sourceKind = null)
     {
         ValidateActor(actor);
         PurgeExpired();
@@ -453,7 +458,8 @@ public sealed partial class LegacyEnvMigrationService
             media,
             backend)
         {
-            PreviouslyImported = rerun.PreviouslyImported
+            PreviouslyImported = rerun.PreviouslyImported,
+            SourceKind = KnownSourceKind(sourceKind)
         };
         StorePreview(tokenHash, state);
 
@@ -867,10 +873,12 @@ public sealed partial class LegacyEnvMigrationService
                     createdSchedules.Add(schedule);
                 }
 
+                var registriesAdded = 0;
                 foreach (var entry in state.Document.Entries.Where(item => item.Action == "import_registry"))
                     foreach (var url in LegacyEnvParser.RegistryUrls(entry.Value))
                     {
                         if (await db.ExtensionRegistries.AnyAsync(item => item.RegistryUrl == url, cancellationToken)) continue;
+                        registriesAdded++;
                         db.ExtensionRegistries.Add(new ExtensionRegistryRecord
                         {
                             Id = Guid.CreateVersion7(),
@@ -961,7 +969,9 @@ public sealed partial class LegacyEnvMigrationService
                     SchemaVersion = MigrationSchemaVersion,
                     ActorUserId = state.ActorUserId,
                     AuditEventId = audit.Id,
-                    ResultJson = JsonSerializer.Serialize(appliedResult, JsonOptions),
+                    ResultJson = ReceiptJson(appliedResult, Summarize(appliedResult, state, rerun),
+                        changed: settingWrites.Length > 0 || createdProviders.Count > 0 || createdPlaylistLinks.Count > 0 ||
+                                 createdSchedules.Count > 0 || mediaJobId != null || registriesAdded > 0),
                     ProvenanceJson = JsonSerializer.Serialize(new
                     {
                         media = state.Media,
@@ -1550,6 +1560,7 @@ public sealed partial class LegacyEnvMigrationService
         public LegacyEnvMigrationApplyResult? Result { get; set; }
         public bool Reset { get; set; }
         public bool PreviouslyImported { get; init; }
+        public string? SourceKind { get; init; }
 
         public void ClearPlaintext() =>
             Document = new LegacyEnvDocument(Document.SourceSha256, [], []);
