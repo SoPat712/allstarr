@@ -816,9 +816,13 @@ public sealed partial class PlaylistLinksController(
                 if (schedule != null)
                 {
                     schedule.Enabled = request.Enabled;
-                    schedule.NextRunAt = request.Enabled
-                        ? DurableScheduleEngine.GetNextOccurrence(schedule.CronExpression, schedule.TimeZoneId, clock.UtcNow)
-                        : null;
+                    // A playlist that has never synced, such as one imported paused, runs now instead of waiting
+                    // for its schedule to come round.
+                    schedule.NextRunAt = !request.Enabled
+                        ? null
+                        : !await db.PlaylistSyncRuns.AnyAsync(item => item.PlaylistLinkId == tracked.Id, cancellationToken)
+                            ? clock.UtcNow
+                            : DurableScheduleEngine.GetNextOccurrence(schedule.CronExpression, schedule.TimeZoneId, clock.UtcNow);
                     schedule.UpdatedAt = clock.UtcNow;
                     schedule.Revision++;
                 }

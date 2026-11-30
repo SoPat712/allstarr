@@ -12,7 +12,10 @@
   let showAll = $state(false);
   let heading: HTMLHeadingElement | undefined = $state();
   const steps = $derived(guideState.steps ?? []);
-  const current = $derived(steps.find((step) => step.id === selected) ?? steps.find((step) => step.state === "pending") ?? steps[0]);
+  // Someone upgrading from version 2 starts on the import: it also saves the media-server connection.
+  const upgrade = $derived(guideState.migration?.sourcePresent && !guideState.migration.completed
+    ? steps.find((step) => step.id === "legacy-environment" && step.state === "pending") : undefined);
+  const current = $derived(steps.find((step) => step.id === selected) ?? upgrade ?? steps.find((step) => step.state === "pending") ?? steps[0]);
   async function save(action: string) {
     if (!current || busy) return;
     const previous = current;

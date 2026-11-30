@@ -23,6 +23,8 @@
   const playlists = $derived(preview ? playlistGroups(preview.playlistHandoffs ?? []) : null);
   const accounts = $derived(preview ? importAccounts(preview) : []);
   const needsCount = $derived((groups?.needs.length ?? 0) + (playlists?.needs.length ?? 0));
+  // Playlists that will sync: the server's own per-playlist results when it sends them, else the plain count.
+  const syncing = $derived(result?.playlistResults ? result.playlistResults.filter(item => item.enabled && item.outcome === "linked").length : result?.playlistLinksCreated ?? 0);
 
   async function loadStatus() {
     try {
@@ -105,7 +107,9 @@
 
   {#if preview && groups && playlists}
     <div class="migration-notes">
-    <p class="migration-lead" role="status">{needsCount ? `Ready to import. ${countLabel(needsCount, "thing needs", "things need")} you afterwards.` : "Ready to import. Nothing here needs you."} Nothing has been changed yet.</p>
+    <p class="migration-lead" role="status">{preview.nothingMissing ? "These settings were already imported, and nothing is missing." : needsCount ? `Ready to import. ${countLabel(needsCount, "thing needs", "things need")} you afterwards.` : "Ready to import. Nothing here needs you."} Nothing has been changed yet.</p>
+    {#each preview.notices ?? [] as notice}<p class="credential-safety">{notice}</p>{/each}
+    {#if preview.sourceNotice}<p class="credential-safety">{preview.sourceNotice}</p>{/if}
     {#each preview.conflicts as item}<p class="notice-error">{item}</p>{/each}
 
     <section aria-labelledby="migration-import">
@@ -116,7 +120,8 @@
         {#if playlists.ready.length}<li><span>{countLabel(playlists.ready.length, "playlist")}</span><small>{playlists.ready.map(item => item.name).join(", ")}. Each one syncs into the playlist you already have. The first sync starts about 15 minutes after the import.</small></li>{/if}
         {#if groups.imported.length}<li><span>{countLabel(groups.imported.length, "setting")}</span><small>Quality, filters, cache times and similar choices.</small>
           <details class="migration-details"><summary>Show the settings</summary><ul class="migration-keys">{#each groups.imported as item}<li><code>{item.key}</code>{item.valuePreview ? ` · ${item.valuePreview}` : ""}</li>{/each}</ul></details></li>{/if}
-        {#if preview.media}<li><span>{preview.media.files ? countLabel(preview.media.files, "kept or downloaded song") : "No kept or downloaded songs found"}</span><small>{[preview.media.files ? "They stay where they are. Allstarr records them so they keep playing." : "Nothing to bring over from the old kept and downloads folders.", ...preview.media.notices].join(" ")}</small></li>{/if}
+        {#if preview.media}<li><span>{preview.media.files ? `${preview.media.moreThanOnePass ? "More than " : ""}${countLabel(preview.media.files, "kept or downloaded song")}` : "No kept or downloaded songs found"}</span><small>{[preview.media.files ? "They stay where they are. Allstarr records them so they keep playing." : "Nothing to bring over from the old kept and downloads folders.", ...preview.media.notices].join(" ")}</small>
+          {#if preview.media.problems?.length}<details class="migration-details"><summary>{countLabel(preview.media.problemCount ?? preview.media.problems.length, "file or folder", "files or folders")} could not be read</summary><ul class="migration-keys">{#each preview.media.problems as problem}<li><code>{problem.mount}/{problem.path}</code> · {problem.reason}</li>{/each}</ul></details>{/if}</li>{/if}
       </ul>
     </section>
 
@@ -158,14 +163,15 @@
       <h4 id="migration-result">What was imported</h4>
       <ul class="migration-items">
         {#each result.accountChecks ?? [] as check}<li><span>{humanize(check.providerId)}: {check.enabled ? "switched on" : "left off"}</span><small>{check.reason}</small></li>{/each}
-        {#if result.playlistLinksCreated}<li><span>{countLabel(result.playlistLinksCreated, "playlist")}</span><small>The first sync starts in about 15 minutes. Until then each playlist shows only the songs already in it.</small></li>{/if}
-        {#if result.mediaFilesQueued}<li><span>{countLabel(result.mediaFilesQueued, "kept or downloaded song")}</span><small>Being recorded now. <a href="#/activity">Follow it in Activity</a>.</small></li>{/if}
+        {#if syncing}<li><span>{countLabel(syncing, "playlist")}</span><small>The first sync starts in about 15 minutes. Until then each playlist shows only the songs already in it.</small></li>{/if}
+        {#each (result.playlistResults ?? []).filter(item => !item.enabled && item.reason) as item}<li><span>Playlist “{item.name}”: {item.outcome === "linked_paused" ? "paused" : "not imported"}</span><small>{item.reason}</small></li>{/each}
+        {#if result.mediaFilesQueued || result.mediaMoreThanOnePass || result.mediaResumed}<li><span>{result.mediaFilesQueued && !result.mediaMoreThanOnePass ? countLabel(result.mediaFilesQueued, "kept or downloaded song") : "Your kept and downloaded songs"}</span><small>Being recorded now. <a href="#/activity">Follow it in Activity</a>.</small></li>{/if}
       </ul>
     </section>
     {/if}
     {#if status?.sourcePresent}
       <div class="settings-row">
-        <div><strong>{status.completed ? "Your old settings were imported" : "Your old settings were found"}</strong> <small>{status.completed ? "You can look at them again. Importing twice changes nothing." : "See what Allstarr would bring over before anything is imported."}</small></div>
+        <div><strong>{status.completed ? "Your old settings were imported" : "Your old settings were found"}</strong> <small>{status.completed ? "You can look at them again. Importing twice changes nothing." : status.source === "environment" ? "No .env file is mounted, so they were read from the container's settings. See what Allstarr would bring over before anything is imported." : "See what Allstarr would bring over before anything is imported."}</small></div>
         <Button variant={status.completed ? "secondary" : "default"} disabled={Boolean(action)} onclick={() => void inspect(true)}>{action === "preview-mounted" ? "Reading…" : "Show what will be imported"}</Button>
       </div>
     {/if}

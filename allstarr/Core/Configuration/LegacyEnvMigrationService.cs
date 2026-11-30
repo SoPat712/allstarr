@@ -61,8 +61,15 @@ public sealed record LegacyEnvMigrationPreview(
     public int BackendIdentityCount { get; init; }
     public int PlaylistLinkCount { get; init; }
     public int ScheduleCount { get; init; }
+    public bool PreviouslyImported { get; init; }
+    public bool NothingMissing { get; init; }
+    public IReadOnlyList<string> Notices { get; init; } = [];
     public LegacyMediaPreview? Media { get; init; }
     public LegacyBackendPreview? Backend { get; init; }
+    // "file" or "environment": where the previewed settings were read from.
+    public string? Source { get; init; }
+    // Plain-language limit of the chosen source, shown with the preview; null when there is none.
+    public string? SourceNotice { get; init; }
 }
 
 public sealed record LegacyEnvMigrationApplyResult(
@@ -81,9 +88,13 @@ public sealed record LegacyEnvMigrationApplyResult(
     public int BackendIdentitiesCreated { get; init; }
     public int PlaylistLinksCreated { get; init; }
     public int SchedulesCreated { get; init; }
+    public int PlaylistLinksPaused { get; init; }
+    public IReadOnlyList<LegacyPlaylistResult> PlaylistResults { get; init; } = [];
     public IReadOnlyList<LegacyAccountCheck> AccountChecks { get; init; } = [];
     public Guid? MediaJobId { get; init; }
     public int MediaFilesQueued { get; init; }
+    public bool MediaMoreThanOnePass { get; init; }
+    public bool MediaResumed { get; init; }
     public bool BackendConnectionSaved { get; init; }
     public string BackendServiceAccess { get; init; } = "not_provided";
     public bool RequiresRestart { get; init; }
@@ -97,6 +108,8 @@ public sealed record LegacyEnvMigrationStatus(
     DateTimeOffset? LastAppliedAt)
 {
     public bool ServiceAccessAvailable { get; init; }
+    // "file" or "environment" when SourcePresent; the mounted file wins over the container environment.
+    public string? Source { get; init; }
 }
 
 public sealed class LegacyEnvMigrationException(string code, string message) : Exception(message)
@@ -138,8 +151,9 @@ public sealed partial class LegacyEnvMigrationService
         IConfiguration? configuration = null,
         LegacyMediaInventory? mediaInventory = null,
         LegacyMediaImport? mediaImport = null,
-        IBackendConnectionVerifier? backendVerifier = null) =>
-        (_factory, _settings, _secrets, _clock, _backendSelection, _registry, _accountVerifier, _configuration, _mediaInventory, _mediaImport, _backendVerifier) = (
+        IBackendConnectionVerifier? backendVerifier = null,
+        allstarr.Core.Playlists.IBackendPlaylistTargetResolver? playlistTargets = null) =>
+        (_factory, _settings, _secrets, _clock, _backendSelection, _registry, _accountVerifier, _configuration, _mediaInventory, _mediaImport, _backendVerifier, _playlistTargets) = (
             factory,
             settings,
             secrets,
@@ -150,7 +164,7 @@ public sealed partial class LegacyEnvMigrationService
                 "test-default",
                 false,
                 false,
-                null), registry, accountVerifier, configuration, mediaInventory, mediaImport, backendVerifier);
+                null), registry, accountVerifier, configuration, mediaInventory, mediaImport, backendVerifier, playlistTargets);
 
     public async Task<LegacyEnvMigrationStatus> GetStatusAsync(
         CancellationToken cancellationToken = default)
@@ -271,10 +285,14 @@ public sealed partial class LegacyEnvMigrationService
             Playlists = PlanPlaylists(
                 document.Playlists,
                 identityPlan,
-                existingProviders.Contains("spotify") ||
+                existingProviders.Contains("spotify") || existingUserProviders.Contains("spotify") ||
                 accountPreviews.Any(item =>
                     item.ProviderId == "spotify" && item.Action == "create_disabled_if_missing"),
                 existingPlaylistTargets)
+        };
+        document = document with
+        {
+            Playlists = await CompletePlaylistPlanAsync(document, identityPlan, cancellationToken)
         };
         var backend = await BuildBackendSnapshotAsync(actor.ActorUserId, cancellationToken);
         var previewItems = new List<LegacyEnvPreviewItem>(document.Entries.Count);
@@ -357,7 +375,7 @@ public sealed partial class LegacyEnvMigrationService
                 else if (existingUserProviders.Contains(personalProviderId))
                 {
                     action = "conflict_existing";
-                    reason = $"Your {personalProviderId} account already exists and will not be overwritten.";
+                    reason = SavedAccountKept(personalProviderId);
                 }
                 else
                 {
@@ -409,6 +427,7 @@ public sealed partial class LegacyEnvMigrationService
             conflicts.Add(error.Message);
         }
 
+        var rerun = await ReviewRerunAsync(document, previewItems, accountPreviews, backend, cancellationToken);
         var revision = await ComputeRevisionAsync(document.SourceSha256, actor.ActorUserId, cancellationToken);
         var rawToken = Base64Url(RandomNumberGenerator.GetBytes(32));
         var tokenHash = HashToken(rawToken);
@@ -427,7 +446,10 @@ public sealed partial class LegacyEnvMigrationService
             previewItems,
             accountPreviews,
             media,
-            backend);
+            backend)
+        {
+            PreviouslyImported = rerun.PreviouslyImported
+        };
         StorePreview(tokenHash, state);
 
         return new(
@@ -451,12 +473,14 @@ public sealed partial class LegacyEnvMigrationService
             DuplicateAssignmentWarnings(document))
         {
             Backend = BackendPreview(backend, document),
-            Media = new(media.Files.Count, media.Files.Count(item => item.ProviderId != null),
-                media.Files.Count(item => item.ProviderId == null), media.Notices),
+            Media = LegacyMediaPreview.From(media),
             BackendIdentityCount = 0,
             PlaylistLinkCount = document.Playlists.Count(item => item.Action == "import_playlist_link"),
             ScheduleCount = document.Playlists.Count(item =>
-                item.Action is "import_playlist_link" or "attach_schedule")
+                item.Action is "import_playlist_link" or "attach_schedule"),
+            PreviouslyImported = rerun.PreviouslyImported,
+            NothingMissing = rerun.NothingMissing,
+            Notices = PreviewNotices(document, rerun)
         };
     }
 
@@ -528,21 +552,21 @@ public sealed partial class LegacyEnvMigrationService
             }
             if (state.Result != null)
             {
+                state.Result = await ResumeMediaAsync(state, state.Result, false, cancellationToken);
                 return state.Result with { AlreadyApplied = true, RequiresRestart = false };
             }
 
             await ApplyGate.WaitAsync(cancellationToken);
+            var receiptKey = state.Document.SourceSha256;
             try
             {
                 await using (var replayDb = await _factory.CreateDbContextAsync(cancellationToken))
                 {
-                    var replay = await FindPriorResultAsync(
-                        replayDb,
-                        state.Document.SourceSha256,
-                        cancellationToken);
+                    (receiptKey, var replay) = await FindReceiptAsync(replayDb, state, cancellationToken);
                     if (replay != null)
                     {
-                        state.Result = replay with { AlreadyApplied = true, RequiresRestart = false };
+                        state.Result = await ResumeMediaAsync(state, replay with { AlreadyApplied = true, RequiresRestart = false },
+                            true, cancellationToken);
                         state.ClearPlaintext();
                         return state.Result;
                     }
@@ -566,10 +590,7 @@ public sealed partial class LegacyEnvMigrationService
                     IsolationLevel.Serializable,
                     cancellationToken);
 
-                var prior = await FindPriorResultAsync(
-                    db,
-                    state.Document.SourceSha256,
-                    cancellationToken);
+                (receiptKey, var prior) = await FindReceiptAsync(db, state, cancellationToken);
                 if (prior != null)
                 {
                     state.Result = prior with { AlreadyApplied = true, RequiresRestart = false };
@@ -713,12 +734,20 @@ public sealed partial class LegacyEnvMigrationService
                 var spotifyAccount = createdProviderRecords.SingleOrDefault(item => item.ProviderId == "spotify") ??
                                      await db.ProviderAccounts.SingleOrDefaultAsync(item =>
                                          item.OwnerUserId == null &&
-                                         item.ProviderId == "spotify", cancellationToken);
+                                         item.ProviderId == "spotify", cancellationToken) ??
+                                     await OwnSpotifyAccountAsync(db, state.ActorUserId.Value, cancellationToken);
+                var pausedReason = PausedPlaylistReason(state.Document, spotifyAccount);
                 var createdSchedules = new List<JobScheduleRecord>();
                 var createdPlaylistLinks = new List<PlaylistLinkRecord>();
-                foreach (var playlist in state.Document.Playlists.Where(item =>
-                             item.Action is "import_playlist_link" or "attach_schedule"))
+                var playlistResults = new List<LegacyPlaylistResult>();
+                var firstSyncs = 0;
+                foreach (var playlist in state.Document.Playlists)
                 {
+                    if (playlist.Action is not ("import_playlist_link" or "attach_schedule"))
+                    {
+                        playlistResults.Add(new(playlist.Name, playlist.SourcePlaylistId, playlist.Action, false, playlist.Reason));
+                        continue;
+                    }
                     if (!state.ActorUserId.HasValue ||
                         (playlist.Action == "import_playlist_link" && spotifyAccount == null))
                     {
@@ -744,9 +773,14 @@ public sealed partial class LegacyEnvMigrationService
                     if ((playlist.Action == "import_playlist_link" && existingLink != null) ||
                         (playlist.Action == "attach_schedule" && existingLink?.ScheduleId != null))
                     {
+                        playlistResults.Add(new(playlist.Name, playlist.SourcePlaylistId, "already_linked", existingLink!.Enabled,
+                            "The playlist link and schedule already exist."));
                         continue;
                     }
 
+                    // A link the import creates starts only when Spotify answered and the old playlist sync was on;
+                    // otherwise it waits, paused, for the listener to resume it.
+                    var enabled = existingLink != null || pausedReason == null;
                     var schedule = new JobScheduleRecord
                     {
                         Id = Guid.CreateVersion7(),
@@ -759,11 +793,13 @@ public sealed partial class LegacyEnvMigrationService
                         MisfirePolicy = ScheduleMisfirePolicy.RunOnce,
                         RetryPolicyJson = """{"policy":"standard"}""",
                         PayloadTemplateJson = "{}",
-                        Enabled = true,
+                        Enabled = enabled,
                         // A newly imported playlist syncs shortly after the import, one after another, so it does not
                         // stay without its streamed songs until the old schedule next comes round.
-                        NextRunAt = playlist.Action == "import_playlist_link"
-                            ? _clock.UtcNow + FirstSyncDelay + FirstSyncSpacing * createdPlaylistLinks.Count
+                        NextRunAt = !enabled
+                            ? null
+                            : playlist.Action == "import_playlist_link"
+                            ? _clock.UtcNow + FirstSyncDelay + FirstSyncSpacing * firstSyncs++
                             : DurableScheduleEngine.GetNextOccurrence(
                                 playlist.SyncSchedule,
                                 "UTC",
@@ -779,6 +815,7 @@ public sealed partial class LegacyEnvMigrationService
                         link.ScheduleId = schedule.Id;
                         link.UpdatedAt = _clock.UtcNow;
                         link.Revision++;
+                        playlistResults.Add(new(playlist.Name, playlist.SourcePlaylistId, "schedule_attached", link.Enabled, null));
                     }
                     else
                     {
@@ -788,7 +825,7 @@ public sealed partial class LegacyEnvMigrationService
                             OwnerUserId = state.ActorUserId.Value,
                             ProviderAccountId = spotifyAccount!.Id,
                             ScheduleId = schedule.Id,
-                            Enabled = true,
+                            Enabled = enabled,
 
                             SourceProviderId = "spotify",
                             SourcePlaylistId = playlist.SourcePlaylistId,
@@ -798,12 +835,15 @@ public sealed partial class LegacyEnvMigrationService
                             TargetPlaylistId = string.IsNullOrWhiteSpace(playlist.JellyfinTargetPlaylistId)
                                 ? null
                                 : playlist.JellyfinTargetPlaylistId,
+                            DestinationMode = PlaylistDestinationMode.Existing,
                             Mode = PlaylistLinkMode.Materialized,
                             MaterializationMode = PlaylistMaterializationMode.Reconcile,
                             PreserveManualEntries = true,
-                            SyncName = true,
-                            SyncDescription = true,
-                            SyncArtwork = true,
+                            // Version 2 only added songs to the listener's own playlist; its name, description and
+                            // cover stay theirs, as for any link into an existing playlist.
+                            SyncName = false,
+                            SyncDescription = false,
+                            SyncArtwork = false,
                             RuleVersion = MigrationSchemaVersion,
                             PolicyVersion = MigrationSchemaVersion,
                             CreatedAt = _clock.UtcNow,
@@ -812,6 +852,8 @@ public sealed partial class LegacyEnvMigrationService
                         };
                         db.PlaylistLinks.Add(link);
                         createdPlaylistLinks.Add(link);
+                        playlistResults.Add(new(playlist.Name, playlist.SourcePlaylistId,
+                            enabled ? "linked" : "linked_paused", enabled, pausedReason));
                     }
                     db.JobSchedules.Add(schedule);
                     createdSchedules.Add(schedule);
@@ -868,7 +910,9 @@ public sealed partial class LegacyEnvMigrationService
                 };
                 var importId = Guid.CreateVersion7();
                 Guid? mediaJobId = null;
-                if (state.Media.Files.Count > 0)
+                // Files are adopted by the first import of this file; a later run only adds what is missing.
+                var rerun = receiptKey != state.Document.SourceSha256;
+                if ((state.Media.Files.Count > 0 || state.Media.MoreThanOnePass) && !rerun)
                 {
                     if (_mediaImport == null) throw new LegacyEnvMigrationException("media_import_unavailable", "The file import worker is unavailable.");
                     mediaJobId = (await _mediaImport.StageAsync(db, importId, state.ActorUserId!.Value, state.CorrelationId, cancellationToken)).JobId;
@@ -893,16 +937,19 @@ public sealed partial class LegacyEnvMigrationService
                     RequiresRestart = backendWrites.Writes.Count > 0 || settingWrites.Any(item => RuntimeSettingCatalog.Require(item.Key).RequiresRestart),
                     PlaylistLinksCreated = createdPlaylistLinks.Count,
                     SchedulesCreated = createdSchedules.Count,
+                    PlaylistLinksPaused = createdPlaylistLinks.Count(item => !item.Enabled),
+                    PlaylistResults = playlistResults,
                     AccountChecks = checkedAccounts.Values.Select(item => item.Check).ToArray(),
                     MediaJobId = mediaJobId,
-                    MediaFilesQueued = state.Media.Files.Count
+                    MediaFilesQueued = rerun ? 0 : state.Media.Files.Count,
+                    MediaMoreThanOnePass = !rerun && state.Media.MoreThanOnePass
                 };
                 db.AuditEvents.Add(audit);
                 db.LegacyEnvImports.Add(new LegacyEnvImportRecord
                 {
                     Id = importId,
 
-                    SourceSha256 = state.Document.SourceSha256,
+                    SourceSha256 = receiptKey,
                     SchemaVersion = MigrationSchemaVersion,
                     ActorUserId = state.ActorUserId,
                     AuditEventId = audit.Id,
@@ -957,6 +1004,7 @@ public sealed partial class LegacyEnvMigrationService
             catch (Exception ex) when (IsPotentialIdempotencyRace(ex, cancellationToken))
             {
                 var replay = await WaitForPriorResultAsync(
+                    receiptKey,
                     state.Document.SourceSha256,
                     cancellationToken);
                 if (replay != null)
@@ -1021,6 +1069,23 @@ public sealed partial class LegacyEnvMigrationService
         }
     }
 
+    // Running the import again queues the version 2 files an earlier run could not record; recorded ones stay as they are.
+    private async Task<LegacyEnvMigrationApplyResult> ResumeMediaAsync(PreviewState state,
+        LegacyEnvMigrationApplyResult result, bool freshPreview, CancellationToken cancellationToken)
+    {
+        if (_mediaImport == null || (state.Media.Files.Count == 0 && !state.Media.MoreThanOnePass)) return result;
+        var unrecorded = state.Media.MoreThanOnePass || state.Media.Files.Count > state.Media.AlreadyRecorded;
+        if (await _mediaImport.ResumeAsync(result.SourceFingerprint, freshPreview && unrecorded, state.CorrelationId,
+                cancellationToken) is not { } run) return result;
+        return !run.Queued ? result with { MediaJobId = run.JobId } : result with
+        {
+            MediaJobId = run.JobId,
+            MediaFilesQueued = Math.Max(0, state.Media.Files.Count - state.Media.AlreadyRecorded),
+            MediaMoreThanOnePass = state.Media.MoreThanOnePass,
+            MediaResumed = true
+        };
+    }
+
     private string ImportedAccountName(string providerId) =>
         ProviderAccountNames.DefaultName(providerId, _registry) ?? "Unknown source";
 
@@ -1050,7 +1115,7 @@ public sealed partial class LegacyEnvMigrationService
                 (item.ProviderId == "deezer" || item.ProviderId == "qobuz" || item.ProviderId == "spotify") ||
                 actorUserId.HasValue && item.OwnerUserId != null &&
                 item.OwnerUserId == actorUserId.Value &&
-                (item.ProviderId == "lastfm" || item.ProviderId == "listenbrainz"))
+                (item.ProviderId == "lastfm" || item.ProviderId == "listenbrainz" || item.ProviderId == "spotify"))
             .OrderBy(item => item.ProviderId).ThenBy(item => item.Id)
             .Select(item => new { item.ProviderId, item.Id, item.Revision })
             .ToListAsync(cancellationToken);
@@ -1127,7 +1192,7 @@ public sealed partial class LegacyEnvMigrationService
                     : "create_disabled_if_missing";
             var reason = action switch
             {
-                "conflict_existing" => "A global account already exists; migration will not overwrite or duplicate it.",
+                "conflict_existing" => SavedAccountKept(group.Key),
                 "conflict_invalid_value" => populated.First(item => item.Action == "conflict_invalid_value").Reason,
                 "conflict_incomplete" => populated[0].Reason,
                 _ => "Import encrypted credentials, test the connection and enable the account only when verification succeeds."
@@ -1276,7 +1341,8 @@ public sealed partial class LegacyEnvMigrationService
     private static async Task<LegacyEnvMigrationApplyResult?> FindPriorResultAsync(
         AllstarrDbContext db,
         string sourceSha256,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? sourceFingerprint = null)
     {
         var receipt = await db.LegacyEnvImports.AsNoTracking()
             .SingleOrDefaultAsync(
@@ -1301,7 +1367,7 @@ public sealed partial class LegacyEnvMigrationService
             }
             var result = JsonSerializer.Deserialize<LegacyEnvMigrationApplyResult>(receipt.ResultJson, JsonOptions)
                          ?? throw new JsonException();
-            if (!result.Success || !FixedEquals(result.SourceFingerprint, sourceSha256))
+            if (!result.Success || !FixedEquals(result.SourceFingerprint, sourceFingerprint ?? sourceSha256))
             {
                 throw new JsonException();
             }
@@ -1316,12 +1382,13 @@ public sealed partial class LegacyEnvMigrationService
 
     private async Task<LegacyEnvMigrationApplyResult?> WaitForPriorResultAsync(
         string sourceSha256,
+        string sourceFingerprint,
         CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < 40; attempt++)
         {
             await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-            var prior = await FindPriorResultAsync(db, sourceSha256, cancellationToken);
+            var prior = await FindPriorResultAsync(db, sourceSha256, cancellationToken, sourceFingerprint);
             if (prior != null)
             {
                 return prior;
@@ -1474,6 +1541,7 @@ public sealed partial class LegacyEnvMigrationService
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public LegacyEnvMigrationApplyResult? Result { get; set; }
         public bool Reset { get; set; }
+        public bool PreviouslyImported { get; init; }
 
         public void ClearPlaintext() =>
             Document = new LegacyEnvDocument(Document.SourceSha256, [], []);

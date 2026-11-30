@@ -115,7 +115,9 @@ public sealed class OnboardingController(
                 migration.Available,
                 migration.Completed,
                 migration.FirstRun,
-                migration.LastAppliedAt
+                migration.LastAppliedAt,
+                // Old settings are within reach (a mounted file or the container environment): the guide opens on them.
+                SourcePresent = HttpContext?.RequestServices?.GetService<MountedLegacyEnvironment>()?.IsAvailable == true
             }
         };
     }

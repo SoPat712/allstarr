@@ -175,6 +175,47 @@ public sealed class LegacyEnvParserTests
             });
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("SPOTIFY_IMPORT_PLAYLISTS=[]")]
+    public void Parse_ConvertsTheOlderIdAndNameListsLikeVersionTwoWhenThePlaylistListIsEmpty(string newerList)
+    {
+        var document = Parse($"""
+            {newerList}
+            SPOTIFY_IMPORT_PLAYLIST_IDS=source-a, source-b,,source-c
+            SPOTIFY_IMPORT_PLAYLIST_NAMES=Discover Weekly,Release Radar
+            SPOTIFY_IMPORT_PLAYLIST_LOCAL_TRACKS_POSITIONS=last,first
+            """);
+
+        Assert.Equal(
+            new[] { ("Discover Weekly", "source-a", "last"), ("Release Radar", "source-b", "first"), ("source-c", "source-c", "first") },
+            document.Playlists.Select(item => (item.Name, item.SourcePlaylistId, item.LocalTracksPosition)).ToArray());
+        Assert.All(document.Playlists, item =>
+        {
+            Assert.Equal(string.Empty, item.JellyfinTargetPlaylistId);
+            Assert.Equal("0 8 * * *", item.SyncSchedule);
+            Assert.False(item.HasLegacyOwner);
+        });
+        AssertEntry(document, "SPOTIFY_IMPORT_PLAYLIST_IDS", LegacyEnvDisposition.PlaylistHandoff, "requires_target_selection", false);
+        AssertEntry(document, "SPOTIFY_IMPORT_PLAYLIST_NAMES", LegacyEnvDisposition.IgnoredDeprecated, "read_with_playlist_ids", false);
+        AssertEntry(document, "SPOTIFY_IMPORT_PLAYLIST_LOCAL_TRACKS_POSITIONS", LegacyEnvDisposition.IgnoredDeprecated,
+            "read_with_playlist_ids", false);
+    }
+
+    [Fact]
+    public void Parse_IgnoresTheOlderListsWhenThePlaylistListHasEntries()
+    {
+        var document = Parse("""
+            SPOTIFY_IMPORT_PLAYLISTS=[["Current","current-source"]]
+            SPOTIFY_IMPORT_PLAYLIST_IDS=old-source
+            SPOTIFY_IMPORT_PLAYLIST_NAMES=Old
+            """);
+
+        Assert.Equal("current-source", Assert.Single(document.Playlists).SourcePlaylistId);
+        AssertEntry(document, "SPOTIFY_IMPORT_PLAYLIST_IDS", LegacyEnvDisposition.IgnoredDeprecated, "deprecated_manual_review", false);
+        AssertEntry(document, "SPOTIFY_IMPORT_PLAYLIST_NAMES", LegacyEnvDisposition.IgnoredDeprecated, "deprecated_manual_review", false);
+    }
+
     [Fact]
     public void Parse_UsesEveryDocumentedClassificationBucket()
     {
@@ -185,7 +226,7 @@ public sealed class LegacyEnvParserTests
             VALKEY_MAX_MEMORY=512mb
             SPOTIFY_API_SESSION_COOKIES={"legacy-user":"secret"}
             EXTENSION_REPOSITORIES=https://example.test/registry.json
-            SPOTIFY_IMPORT_PLAYLIST_IDS=one,two
+            SPOTIFY_IMPORT_SYNC_WINDOW_HOURS=2
             REDIS_DATA_PATH=./redis-data
             UNKNOWN_SETTING=value
             """);
@@ -194,7 +235,7 @@ public sealed class LegacyEnvParserTests
             AssertEntry(document, key, LegacyEnvDisposition.DeploymentChecklist, "retain_in_deployment", false);
         AssertEntry(document, "CORS__ALLOWED_ORIGINS", LegacyEnvDisposition.DurableSetting, "import_if_absent", false);
         AssertEntry(document, "SPOTIFY_API_SESSION_COOKIES", LegacyEnvDisposition.PerUserManual, "per_user_manual", true);
-        foreach (var key in new[] { "SPOTIFY_IMPORT_PLAYLIST_IDS", "VALKEY_MAX_MEMORY", "REDIS_DATA_PATH" })
+        foreach (var key in new[] { "SPOTIFY_IMPORT_SYNC_WINDOW_HOURS", "VALKEY_MAX_MEMORY", "REDIS_DATA_PATH" })
             AssertEntry(document, key, LegacyEnvDisposition.IgnoredDeprecated, "deprecated_manual_review", false);
         AssertEntry(document, "EXTENSION_REPOSITORIES", LegacyEnvDisposition.ExtensionRegistry, "import_registry", true);
         AssertEntry(document, "UNKNOWN_SETTING", LegacyEnvDisposition.Unknown, "manual_review", false);

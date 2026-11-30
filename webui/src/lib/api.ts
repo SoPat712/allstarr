@@ -50,6 +50,7 @@ export type OnboardingState = {
     completed: boolean;
     firstRun: boolean;
     lastAppliedAt?: string | null;
+    sourcePresent?: boolean;
   };
 };
 
@@ -424,7 +425,12 @@ export type EnvMigrationPreview = {
     warning?: string | null;
   }>;
   playlistHandoffs?: Array<{ name: string; sourcePlaylistId: string; action: string; reason: string; syncSchedule?: string | null }>;
-  media?: { files: number; identified: number; needsIdentification: number; notices: string[] };
+  source?: "file" | "environment" | null;
+  sourceNotice?: string | null;
+  media?: { files: number; identified: number; needsIdentification: number; notices: string[]; moreThanOnePass?: boolean; alreadyRecorded?: number; problemCount?: number; problems?: Array<{ mount: string; path: string; reason: string }> };
+  previouslyImported?: boolean;
+  nothingMissing?: boolean;
+  notices?: string[];
   backend?: { backend: string; endpoint: string; savesConnection: boolean; serviceAccessAction?: string; explanation: string };
   providerAccounts?: Array<{ providerId: string; reason: string; enabledAfterImport: boolean }>;
   conflicts: string[];
@@ -437,6 +443,10 @@ export type EnvMigrationResult = {
   backendServiceAccess?: string;
   requiresRestart?: boolean;
   playlistLinksCreated?: number;
+  playlistLinksPaused?: number;
+  playlistResults?: Array<{ name: string; sourcePlaylistId: string; outcome: string; enabled: boolean; reason?: string | null }>;
+  mediaMoreThanOnePass?: boolean;
+  mediaResumed?: boolean;
   mediaFilesQueued?: number;
   mediaJobId?: string;
   accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean }>;
@@ -2104,6 +2114,7 @@ export const settings = {
     available: boolean;
     completed: boolean;
     sourcePresent: boolean;
+    source?: "file" | "environment" | null;
     serviceAccessAvailable?: boolean;
     firstRun: boolean;
     lastAppliedAt?: string | null;

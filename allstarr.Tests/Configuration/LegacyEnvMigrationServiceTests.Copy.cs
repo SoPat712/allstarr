@@ -490,7 +490,8 @@ public sealed partial class LegacyEnvMigrationServiceTests
             var resumed = (await media.Queue.ClaimNextAsync("interrupted-import-after-copy", [LegacyMediaImport.JobType]))!;
             var result = await media.Import.ExecuteAsync(new(resumed, media.Services), default);
             Assert.Equal("legacy_media_needs_review", result.ErrorCode);
-            Assert.StartsWith("2 files", result.SafeMessage, StringComparison.Ordinal);
+            Assert.StartsWith("1 original file recorded where it is", result.SafeMessage, StringComparison.Ordinal);
+            Assert.Contains("2 could not be recorded", result.SafeMessage, StringComparison.Ordinal);
             await using var db = await _factory.CreateDbContextAsync();
             Assert.Single(await db.ManagedFiles.ToArrayAsync());
             Assert.Single(await db.ManagedFileReferences.Where(item => item.ReleasedAt == null).ToArrayAsync());

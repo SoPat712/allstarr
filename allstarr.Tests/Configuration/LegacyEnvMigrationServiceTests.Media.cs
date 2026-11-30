@@ -90,6 +90,35 @@ public sealed partial class LegacyEnvMigrationServiceTests
     }
 
     [Fact]
+    public async Task Media_OriginalsFromTheRetiredDefaultSourceKeepAnsweringTheirOldIds()
+    {
+        using var media = MediaFixture();
+        var path = media.File("kept/Artist/Album/01 - Song [squidwtf-123456].flac");
+        await QueueMediaAsync(media);
+        var claim = (await media.Queue.ClaimNextAsync("retired-source"))!;
+        Assert.Equal(DurableJobCompletionKind.Succeeded, (await media.Import.ExecuteAsync(new(claim, media.Services), default)).Kind);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var row = await db.Set<LegacyMediaAdoptionRecord>().SingleAsync();
+            Assert.Equal("squidwtf", row.ProviderId);
+            Assert.Equal("123456", row.ExternalId);
+            Assert.NotNull(row.CanonicalRecordingId);
+        }
+        var reader = media.Reader();
+        var actor = MediaActor(_userId, "jellyfin-user-id");
+        var read = await reader.OpenForPlaybackAsync(actor, new("squidwtf", ProviderResourceKind.Track, "123456"), false);
+        using (var stream = read!.Content!) using (var text = new StreamReader(stream))
+            Assert.Equal("original fixture bytes", await text.ReadToEndAsync());
+        Assert.Equal(path, read.File.Path);
+        Assert.Equal("Song", (await reader.FindSongAsync(actor, "ext-squidwtf-song-123456"))!.Title);
+        Assert.Equal("Song", (await reader.FindSongAsync(actor, "ext-squidwtf-123456"))!.Title);
+        Assert.Equal(path, (await reader.FindForLyricsAsync(actor, "ext-squidwtf-song-123456", default))!.Path);
+        // Another number from the same old source is a different song and must never open this file.
+        Assert.Null(await reader.FindSongAsync(actor, "ext-squidwtf-song-654321"));
+        Assert.Null(await reader.OpenForPlaybackAsync(actor, new("squidwtf", ProviderResourceKind.Track, "654321"), false));
+    }
+
+    [Fact]
     public async Task Media_InterruptedJobResumesWithOneOwnershipAndReferencePerOriginal()
     {
         using var media = MediaFixture();
@@ -356,6 +385,150 @@ public sealed partial class LegacyEnvMigrationServiceTests
             new("deezer", ProviderResourceKind.Track, "123")))!.Path);
     }
 
+    [Fact]
+    public async Task Media_LibraryLargerThanOnePreviewIsImportedInBatchesAndTheResultCountsEveryFile()
+    {
+        using var media = MediaFixture(fileLimit: 2, batchFiles: 2);
+        media.File("kept/A/Album/1 [deezer-1].flac");
+        media.File("kept/A/Album/2 [deezer-2].flac");
+        media.File("kept/B/Album/3 [deezer-3].flac");
+        media.File("kept/C/Album/4.flac");
+        media.File("downloads/D/Album/5 [qobuz-5].mp3");
+        var migration = CreateService(mediaInventory: media.Inventory, mediaImport: media.Import);
+        var preview = await migration.PreviewAsync(Source("STORAGE_MODE=Permanent"), Actor());
+        Assert.True(preview.CanApply);
+        Assert.Equal(2, preview.Media!.Files);
+        Assert.True(preview.Media.MoreThanOnePass);
+        Assert.Contains(preview.Media.Notices, notice => notice.Contains("every folder", StringComparison.Ordinal));
+        var applied = await migration.ApplyAsync(preview.PreviewToken, preview.Revision, true, Actor());
+        Assert.True(applied.MediaMoreThanOnePass);
+        Assert.NotNull(applied.MediaJobId);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            using var provenance = JsonDocument.Parse((await db.LegacyEnvImports.SingleAsync()).ProvenanceJson);
+            Assert.Equal(2, provenance.RootElement.GetProperty("media").GetProperty("files").GetArrayLength());
+        }
+        var (result, message, batches) = await RunMediaJobAsync(media);
+        Assert.Equal(DurableJobCompletionKind.Succeeded, result.Kind);
+        Assert.True(batches > 1);
+        Assert.StartsWith("5 original files recorded", message);
+        Assert.Contains("0 skipped", message);
+        await using var saved = await _factory.CreateDbContextAsync();
+        Assert.Equal(5, await saved.ManagedFiles.CountAsync());
+        Assert.Equal(5, await saved.Set<LegacyMediaAdoptionRecord>().CountAsync());
+        Assert.Single(await saved.Jobs.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Media_UnreadableFileIsNamedTheRestAreRecordedAndRunningAgainPicksItUp()
+    {
+        var operations = new RefusingManagedFileOperations();
+        using var media = MediaFixture(operations: operations);
+        media.File("kept/Artist/Album/A [deezer-1].flac");
+        var unreadable = media.File("kept/Artist/Album/B [deezer-2].flac");
+        media.File("kept/Artist/Album/C [deezer-3].flac");
+        operations.Unreadable.Add(unreadable);
+        var source = Source("STORAGE_MODE=Permanent");
+        var migration = CreateService(mediaInventory: media.Inventory, mediaImport: media.Import);
+        var preview = await migration.PreviewAsync(source, Actor());
+        Assert.Equal(3, preview.Media!.Files);
+        var applied = await migration.ApplyAsync(preview.PreviewToken, preview.Revision, true, Actor());
+        var (result, message, _) = await RunMediaJobAsync(media);
+        Assert.Equal("legacy_media_needs_review", result.ErrorCode);
+        Assert.Contains("2 original files recorded", message);
+        Assert.Contains("1 could not be recorded", message);
+        Assert.Contains(Path.Combine("kept", "Artist", "Album", "B [deezer-2].flac") + " (Allstarr is not allowed to read it", message);
+        await using (var db = await _factory.CreateDbContextAsync())
+            Assert.Equal(2, await db.ManagedFiles.CountAsync());
+
+        operations.Unreadable.Clear();
+        var again = await migration.PreviewAsync(source, Actor());
+        Assert.Equal(preview.SourceSha256, again.SourceSha256);
+        Assert.Equal(2, again.Media!.AlreadyRecorded);
+        var resumed = await migration.ApplyAsync(again.PreviewToken, again.Revision, true, Actor());
+        Assert.True(resumed.AlreadyApplied);
+        Assert.True(resumed.MediaResumed);
+        Assert.Equal(1, resumed.MediaFilesQueued);
+        Assert.NotEqual(applied.MediaJobId, resumed.MediaJobId);
+        (result, message, _) = await RunMediaJobAsync(media);
+        Assert.Equal(DurableJobCompletionKind.Succeeded, result.Kind);
+        Assert.StartsWith("3 original files recorded", message);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            Assert.Equal(3, await db.ManagedFiles.CountAsync());
+            Assert.Equal(3, await db.Set<LegacyMediaAdoptionRecord>().CountAsync());
+            Assert.Equal(3, await db.ManagedFileReferences.CountAsync());
+        }
+
+        var finished = await migration.PreviewAsync(source, Actor());
+        var replay = await migration.ApplyAsync(finished.PreviewToken, finished.Revision, true, Actor());
+        Assert.False(replay.MediaResumed);
+        Assert.Equal(resumed.MediaJobId, replay.MediaJobId);
+        await using (var db = await _factory.CreateDbContextAsync())
+            Assert.Equal(2, await db.Jobs.CountAsync());
+        Assert.Equal("original fixture bytes", await System.IO.File.ReadAllTextAsync(unreadable));
+    }
+
+    [Fact]
+    public async Task Media_FileThatDisappearsBeforeTheJobIsNamedAndTheFilesAfterItAreRecorded()
+    {
+        using var media = MediaFixture();
+        media.File("kept/Artist/Album/A [deezer-1].flac");
+        var vanished = media.File("kept/Artist/Album/B [deezer-2].flac");
+        media.File("kept/Artist/Album/C [deezer-3].flac");
+        await QueueMediaAsync(media);
+        System.IO.File.Delete(vanished);
+        var (result, message, _) = await RunMediaJobAsync(media);
+        Assert.Equal("legacy_media_needs_review", result.ErrorCode);
+        Assert.Contains(Path.Combine("kept", "Artist", "Album", "B [deezer-2].flac") + " (It is no longer there)", message);
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Equal(2, await db.ManagedFiles.CountAsync());
+        Assert.DoesNotContain(await db.ManagedFiles.Select(item => item.CanonicalPath).ToListAsync(), path => path == vanished);
+    }
+
+    [Fact]
+    [Trait("Lane", "ReleaseCritical")]
+    public async Task Media_JobNeverFollowsALinkOutOfTheMounts()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var media = MediaFixture();
+        var outside = Path.Combine(_root, "outside-media");
+        Directory.CreateDirectory(outside);
+        var secret = Path.Combine(outside, "private.flac");
+        await System.IO.File.WriteAllTextAsync(secret, "outside fixture bytes");
+        var replaced = media.File("kept/Artist/Album/A [deezer-1].flac");
+        Directory.CreateSymbolicLink(Path.Combine(media.Root, "kept", "Artist", "escape"), outside);
+        System.IO.File.CreateSymbolicLink(Path.Combine(media.Root, "kept", "Artist", "Album", "linked.flac"), secret);
+        await QueueMediaAsync(media);
+        System.IO.File.Move(replaced, replaced + ".original");
+        System.IO.File.CreateSymbolicLink(replaced, secret);
+        var (result, message, _) = await RunMediaJobAsync(media);
+        Assert.Equal("legacy_media_needs_review", result.ErrorCode);
+        Assert.Contains("2 skipped", message);
+        Assert.Contains("symbolic link", message);
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Empty(await db.ManagedFiles.ToListAsync());
+        Assert.Equal("outside fixture bytes", await System.IO.File.ReadAllTextAsync(secret));
+    }
+
+    private async Task<(DurableJobCompletion Result, string? Message, int Batches)> RunMediaJobAsync(MediaImportFixture media)
+    {
+        string? message = null;
+        for (var batch = 1; batch <= 50; batch++)
+        {
+            var claim = await media.Queue.ClaimNextAsync("media-batches", [LegacyMediaImport.JobType]);
+            Assert.NotNull(claim);
+            var execution = new DurableJobExecutionContext(claim!, media.Services)
+            {
+                ReportProgressAsync = (update, _) => { message = update.Message; return Task.FromResult(true); }
+            };
+            var result = await media.Import.ExecuteAsync(execution, default);
+            await media.Queue.CompleteAsync(claim!, result);
+            if (!result.IsContinuation) return (result, message, batch);
+        }
+        throw new InvalidOperationException("The file import did not finish.");
+    }
+
     private async Task QueueMediaAsync(MediaImportFixture media, string source = "STORAGE_MODE=Permanent")
     {
         var migration = CreateService(mediaInventory: media.Inventory, mediaImport: media.Import);
@@ -364,7 +537,8 @@ public sealed partial class LegacyEnvMigrationServiceTests
         await migration.ApplyAsync(preview.PreviewToken, preview.Revision, true, Actor());
     }
 
-    private MediaImportFixture MediaFixture(string? sourceRoot = null, IManagedFileOperations? operations = null)
+    private MediaImportFixture MediaFixture(string? sourceRoot = null, IManagedFileOperations? operations = null,
+        int fileLimit = 1000, int batchFiles = 250)
     {
         var root = sourceRoot ?? Path.Combine(_root, "legacy");
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -383,8 +557,10 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var state = new DurableStorageState(_database.StorageOptions);
         state.Set(DurableStorageReadiness.Ready);
         var identities = new TrackIdentityService(_factory, state, clock);
-        var inventory = new LegacyMediaInventory(configuration, services.GetRequiredService<IServiceScopeFactory>());
-        var import = new LegacyMediaImport(_factory, services.GetRequiredService<IServiceScopeFactory>(), queue, identities, clock, inventory);
+        var inventory = new LegacyMediaInventory(configuration, services.GetRequiredService<IServiceScopeFactory>(), _factory)
+        { FileLimit = fileLimit };
+        var import = new LegacyMediaImport(_factory, services.GetRequiredService<IServiceScopeFactory>(), queue, identities, clock, inventory)
+        { BatchFiles = batchFiles, BatchPause = TimeSpan.Zero };
         var artifacts = new ProviderDownloadArtifactResolver(new EfProviderDownloadArtifactStore(_factory), new() { RootPath = Path.Combine(root, "workspaces") }, audioVerifier: FixtureAudioVerifier.Instance);
         RecordingKeptFiles Reader() => new(_factory, artifacts, services.GetRequiredService<IServiceScopeFactory>(),
             new() { RootId = Guid.CreateVersion7(), RootPath = Path.Combine(root, "owned") }, identities, clock, jobs: queue, audioVerifier: FixtureAudioVerifier.Instance);

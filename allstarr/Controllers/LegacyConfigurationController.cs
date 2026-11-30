@@ -24,9 +24,11 @@ public sealed class LegacyConfigurationController : ControllerBase
         var service = HttpContext.RequestServices.GetRequiredService<LegacyEnvMigrationService>();
         var status = await service.GetStatusAsync(cancellationToken);
         var source = HttpContext.RequestServices.GetService<MountedLegacyEnvironment>();
+        var available = source?.AvailableSource;
         return Ok(status with
         {
-            SourcePresent = source?.IsAvailable == true,
+            SourcePresent = available != null,
+            Source = available,
             ServiceAccessAvailable = source != null && await source.HasServiceAccessAsync(cancellationToken)
         });
     }
@@ -66,10 +68,14 @@ public sealed class LegacyConfigurationController : ControllerBase
             try
             {
                 var service = HttpContext.RequestServices.GetRequiredService<LegacyEnvMigrationService>();
-                return Ok(await service.PreviewAsync(
+                var preview = await service.PreviewAsync(
                     bytes,
                     CreateMigrationActor(),
-                    cancellationToken));
+                    cancellationToken);
+                return Ok(preview with
+                {
+                    Source = MountedLegacyEnvironment.FileSource
+                });
             }
             finally
             {
@@ -205,11 +211,16 @@ public sealed class LegacyConfigurationController : ControllerBase
         try
         {
             var source = HttpContext.RequestServices.GetRequiredService<MountedLegacyEnvironment>();
-            var bytes = await source.ReadAsync(cancellationToken);
+            var (bytes, kind) = await source.ReadWithSourceAsync(cancellationToken);
             try
             {
-                return Ok(await HttpContext.RequestServices.GetRequiredService<LegacyEnvMigrationService>()
-                    .PreviewAsync(bytes, CreateMigrationActor(), cancellationToken));
+                var preview = await HttpContext.RequestServices.GetRequiredService<LegacyEnvMigrationService>()
+                    .PreviewAsync(bytes, CreateMigrationActor(), cancellationToken);
+                return Ok(preview with
+                {
+                    Source = kind,
+                    SourceNotice = kind == MountedLegacyEnvironment.EnvironmentSource ? MountedLegacyEnvironment.EnvironmentNotice : null
+                });
             }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
         }

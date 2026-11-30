@@ -2,21 +2,61 @@ using System.Security.Cryptography;
 
 namespace allstarr.Core.Configuration;
 
-public sealed class MountedLegacyEnvironment(IHostEnvironment environment, Func<string?>? serviceKeySource = null)
+public sealed class MountedLegacyEnvironment(IHostEnvironment environment, Func<string?>? serviceKeySource = null,
+    Func<IReadOnlyDictionary<string, string>>? processEnvironment = null)
 {
-    public bool IsAvailable
+    public const string FileSource = "file";
+    public const string EnvironmentSource = "environment";
+    public const string EnvironmentNotice =
+        "No .env file is mounted, so these settings were read from the container environment. " +
+        "Settings that version 2 did not pass to the container cannot be imported this way. " +
+        "Upload your old .env file to import everything.";
+
+    public bool IsAvailable => AvailableSource != null;
+
+    /// <summary>
+    /// "file" when a bounded .env file is mounted; "environment" when no file is mounted but the container
+    /// environment carries version 2 settings; otherwise null. A mounted, non-empty file always wins.
+    /// </summary>
+    public string? AvailableSource
     {
         get
         {
-            try { return Inspect().Length is > 0 and <= LegacyEnvParser.MaxBytes; }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+            try
+            {
+                var info = Inspect();
+                if (info.Exists && info.Length > 0) return info.Length <= LegacyEnvParser.MaxBytes ? FileSource : null;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+
+            byte[]? bytes = null;
+            try
+            {
+                bytes = LegacyComposeEnvironment.BuildDocument(ProcessEnvironment());
+                return bytes != null && LegacyComposeEnvironment.HasImportableValues(bytes) ? EnvironmentSource : null;
+            }
+            catch (LegacyEnvMigrationException) { return null; }
+            finally { if (bytes != null) CryptographicOperations.ZeroMemory(bytes); }
         }
     }
 
-    public async Task<byte[]> ReadAsync(CancellationToken token = default)
+    public async Task<byte[]> ReadAsync(CancellationToken token = default) => (await ReadWithSourceAsync(token)).Bytes;
+
+    public async Task<(byte[] Bytes, string Source)> ReadWithSourceAsync(CancellationToken token = default)
     {
         var info = Inspect();
-        if (!info.Exists || info.Length is <= 0 or > LegacyEnvParser.MaxBytes)
+        if (info.Exists && info.Length > 0) return (await ReadFileAsync(info, token), FileSource);
+
+        var bytes = LegacyComposeEnvironment.BuildDocument(ProcessEnvironment());
+        if (bytes != null && LegacyComposeEnvironment.HasImportableValues(bytes)) return (bytes, EnvironmentSource);
+        if (bytes != null) CryptographicOperations.ZeroMemory(bytes);
+        throw new LegacyEnvMigrationException("mounted_env_unavailable",
+            "No .env file is mounted and the container environment has no version 2 settings. Upload your saved .env file instead.");
+    }
+
+    private async Task<byte[]> ReadFileAsync(FileInfo info, CancellationToken token)
+    {
+        if (info.Length > LegacyEnvParser.MaxBytes)
             throw new LegacyEnvMigrationException("mounted_env_unavailable", "No bounded legacy environment file is mounted. Upload your saved .env file instead.");
         var bytes = new byte[LegacyEnvParser.MaxBytes + 1];
         try
@@ -40,10 +80,9 @@ public sealed class MountedLegacyEnvironment(IHostEnvironment environment, Func<
 
     public async Task<byte[]> ReadServiceAccessAsync(CancellationToken token = default)
     {
-        var key = serviceKeySource != null ? serviceKeySource() : Environment.GetEnvironmentVariable("JELLYFIN_API_KEY");
+        var key = serviceKeySource != null ? serviceKeySource() : ServiceKeyFromEnvironment();
         if (!string.IsNullOrWhiteSpace(key))
-            return System.Text.Encoding.UTF8.GetBytes("JELLYFIN_API_KEY=" + "\"" + key.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
-                    .Replace("\n", "\\n", StringComparison.Ordinal).Replace("\r", "\\r", StringComparison.Ordinal) + "\"");
+            return LegacyComposeEnvironment.Write([("JELLYFIN_API_KEY", key!)]);
         return await ReadAsync(token);
     }
 
@@ -58,6 +97,24 @@ public sealed class MountedLegacyEnvironment(IHostEnvironment environment, Func<
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or LegacyEnvMigrationException or LegacyEnvParseException) { return false; }
         finally { if (bytes != null) CryptographicOperations.ZeroMemory(bytes); }
     }
+
+    private static readonly string[] ServiceKeyNames = ["JELLYFIN_API_KEY", "Jellyfin__ApiKey"];
+
+    // Version 2 compose passed the media-server key only as Jellyfin__ApiKey; the plain name still wins when set.
+    private string? ServiceKeyFromEnvironment()
+    {
+        var values = ProcessEnvironment();
+        foreach (var name in ServiceKeyNames)
+        {
+            var match = values.Where(item => item.Key.Equals(name, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(item.Value))
+                .OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => item.Value).FirstOrDefault();
+            if (match != null) return match;
+        }
+        return null;
+    }
+
+    private IReadOnlyDictionary<string, string> ProcessEnvironment() =>
+        processEnvironment?.Invoke() ?? LegacyComposeEnvironment.ReadProcessEnvironment();
 
     private FileInfo Inspect()
     {

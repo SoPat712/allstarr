@@ -162,7 +162,7 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
     [Fact]
     public async Task Apply_UsesVerifiedAdminIdentityForPlaylistLinkAndActiveScheduleWhenExplicit()
     {
-        var service = CreateService();
+        var service = CreateService(verifier: new UpgradeVerifier(() => Task.FromResult(true)));
         var preview = await service.PreviewAsync(Source("""
             BACKEND_TYPE=Jellyfin
             ALLSTARR_BACKEND_INSTANCE_ID=primary
@@ -203,6 +203,14 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         Assert.Equal("0 8 * * *", schedule.CronExpression);
         var link = Assert.Single(await db.PlaylistLinks.ToListAsync());
         Assert.True(link.Enabled);
+        // The listener's own playlist keeps its name, description and cover.
+        Assert.False(link.SyncName);
+        Assert.False(link.SyncDescription);
+        Assert.False(link.SyncArtwork);
+        Assert.Equal(PlaylistDestinationMode.Existing, link.DestinationMode);
+        var outcome = Assert.Single(result.PlaylistResults);
+        Assert.Equal(("Discover Weekly", "linked", true), (outcome.Name, outcome.Outcome, outcome.Enabled));
+        Assert.Equal(0, result.PlaylistLinksPaused);
         Assert.Equal(schedule.Id, link.ScheduleId);
         Assert.Equal("source-id", link.SourcePlaylistId);
         Assert.Equal("target-id", link.TargetPlaylistId);
@@ -777,7 +785,8 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         BackendType backend = BackendType.Jellyfin,
         ILegacyAccountVerifier? verifier = null,
         allstarr.Core.ManagedFiles.LegacyMediaInventory? mediaInventory = null,
-        allstarr.Core.ManagedFiles.LegacyMediaImport? mediaImport = null)
+        allstarr.Core.ManagedFiles.LegacyMediaImport? mediaImport = null,
+        allstarr.Core.Playlists.IBackendPlaylistTargetResolver? playlistTargets = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -804,7 +813,8 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
                 "test-deployment",
                 true,
                 false,
-                null), accountVerifier: verifier, mediaInventory: mediaInventory, mediaImport: mediaImport);
+                null), accountVerifier: verifier, mediaInventory: mediaInventory, mediaImport: mediaImport,
+            playlistTargets: playlistTargets);
     }
 
     private EncryptedSecretStore CreateSecretStore(int maxSecretBytes = 65536)

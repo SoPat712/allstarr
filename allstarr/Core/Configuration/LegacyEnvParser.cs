@@ -227,6 +227,10 @@ public static class LegacyEnvParser
 
     internal static IEnumerable<string> DurableAliasKeys => DurableAliases.Keys;
 
+    // True for any name the import knows how to classify, so unrelated process variables are never copied.
+    internal static bool Recognizes(string key) =>
+        IsValidKey(key) && Classify(key, string.Empty, 0).Disposition != LegacyEnvDisposition.Unknown;
+
     public static IReadOnlyCollection<string> DurableAliasTargets { get; } =
         DurableAliases.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -324,6 +328,10 @@ public static class LegacyEnvParser
             if (playlistEntry is { Value.Length: > 0 })
             {
                 playlists.AddRange(ParsePlaylists(playlistEntry.Value));
+            }
+            if (playlists.Count == 0)
+            {
+                playlists.AddRange(ConvertOlderPlaylistLists(entries));
             }
             return new LegacyEnvDocument(hash, entries, playlists);
         }
@@ -538,6 +546,58 @@ public static class LegacyEnvParser
         {
             throw new LegacyEnvParseException("SPOTIFY_IMPORT_PLAYLISTS contains invalid JSON.");
         }
+    }
+
+    // Version 2 still read the older comma-separated lists when SPOTIFY_IMPORT_PLAYLISTS was empty: each id is a
+    // Spotify playlist, named by the same position in the names list (or by its id) and placed first unless "last".
+    private static IReadOnlyList<LegacyPlaylistHandoff> ConvertOlderPlaylistLists(List<LegacyEnvEntry> entries)
+    {
+        int Find(string key) => entries.FindIndex(entry => entry.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+        string[] Values(int index) => index < 0
+            ? []
+            : entries[index].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var idsIndex = Find("SPOTIFY_IMPORT_PLAYLIST_IDS");
+        var namesIndex = Find("SPOTIFY_IMPORT_PLAYLIST_NAMES");
+        var positionsIndex = Find("SPOTIFY_IMPORT_PLAYLIST_LOCAL_TRACKS_POSITIONS");
+        var ids = Values(idsIndex);
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+        if (ids.Length > 500)
+        {
+            throw new LegacyEnvParseException("The legacy playlist list contains more than 500 entries.");
+        }
+
+        var names = Values(namesIndex);
+        var positions = Values(positionsIndex);
+        var result = ids.Select((id, position) =>
+        {
+            var name = position < names.Length ? names[position] : id;
+            return new LegacyPlaylistHandoff(
+                name.Length <= 200 ? name : name[..200],
+                id,
+                string.Empty,
+                position < positions.Length && positions[position].Equals("last", StringComparison.OrdinalIgnoreCase) ? "last" : "first",
+                "0 8 * * *",
+                false);
+        }).ToArray();
+
+        entries[idsIndex] = entries[idsIndex] with
+        {
+            Disposition = LegacyEnvDisposition.PlaylistHandoff,
+            Action = "requires_target_selection",
+            Reason = "Convert each playlist in the older list into a durable playlist link, as version 2 did when SPOTIFY_IMPORT_PLAYLISTS was empty."
+        };
+        foreach (var index in new[] { namesIndex, positionsIndex }.Where(found => found >= 0))
+        {
+            entries[index] = entries[index] with
+            {
+                Action = "read_with_playlist_ids",
+                Reason = "Read together with SPOTIFY_IMPORT_PLAYLIST_IDS to name and order the converted playlists."
+            };
+        }
+        return result;
     }
 
     private static void ApplyProviderBundleCompleteness(List<LegacyEnvEntry> entries)

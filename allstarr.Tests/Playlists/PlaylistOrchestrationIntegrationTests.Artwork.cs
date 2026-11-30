@@ -15,7 +15,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     [Fact]
     public async Task Artwork_repair_is_queued_once_and_runs_without_collecting_membership_or_waiting_for_a_schedule()
     {
-        await SetSpotifyArtworkLinkAsync(false);
+        await SetSpotifyArtworkLinkAsync(true);
         await using (var setup = await _factory.CreateDbContextAsync())
         {
             (await setup.PlaylistLinks.SingleAsync()).TargetPlaylistId = "native-playlist";
@@ -167,7 +167,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     [Fact]
     public async Task Failed_artwork_fetch_keeps_the_current_image_and_waits_for_the_short_cache_to_expire()
     {
-        await SetSpotifyArtworkLinkAsync(false);
+        await SetSpotifyArtworkLinkAsync(true);
         await using (var setup = await _factory.CreateDbContextAsync())
         {
             (await setup.PlaylistLinks.SingleAsync()).TargetPlaylistId = "native-playlist";

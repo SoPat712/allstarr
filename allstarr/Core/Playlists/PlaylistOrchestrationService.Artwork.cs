@@ -17,7 +17,8 @@ public sealed partial class PlaylistOrchestrationService
         var keys = await db.Jobs.AsNoTracking().Where(item => item.Type == "playlist.materialize" &&
             item.IdempotencyKey.StartsWith(prefix)).Select(item => item.IdempotencyKey).ToListAsync(cancellationToken);
         var queued = keys.Select(key => Guid.TryParse(key[prefix.Length..], out var id) ? id : Guid.Empty).ToArray();
-        var links = await db.PlaylistLinks.AsNoTracking().Where(item => item.Enabled && item.SourceProviderId == "spotify" &&
+        // A link whose cover switch is off has no cover to repair.
+        var links = await db.PlaylistLinks.AsNoTracking().Where(item => item.Enabled && item.SyncArtwork && item.SourceProviderId == "spotify" &&
             item.ImportMode == PlaylistImportMode.Linked && item.Mode != PlaylistLinkMode.Virtual &&
             item.TargetProtocol == "jellyfin" && item.TargetPlaylistId != null && !queued.Contains(item.Id))
             .OrderBy(item => item.Id).Take(25).ToListAsync(cancellationToken);
@@ -35,7 +36,7 @@ public sealed partial class PlaylistOrchestrationService
         var actor = execution.RequireActor();
         PersistenceGuard.RequireOwner(actor, link.OwnerUserId);
         RequireLinkExecutionContext(execution, actor, link);
-        if (!link.Enabled || link.SourceProviderId != "spotify" || link.ImportMode != PlaylistImportMode.Linked ||
+        if (!link.Enabled || !link.SyncArtwork || link.SourceProviderId != "spotify" || link.ImportMode != PlaylistImportMode.Linked ||
             link.Mode == PlaylistLinkMode.Virtual || link.TargetProtocol != "jellyfin" || link.TargetPlaylistId == null)
             return DurableJobCompletion.Success();
         await using var accountLock = await _locks.AcquireAsync(
@@ -63,6 +64,8 @@ public sealed partial class PlaylistOrchestrationService
         return result.IsSuccess ? DurableJobCompletion.Success() :
             DurableJobCompletion.Retry(result.ErrorCode ?? "playlist_artwork_write_failed", "The playlist cover could not be updated.");
     }
+
+    private const string ImportedFromVersionTwo = "legacy-env-import-";
 
     private static bool IsSpotifyPersonalizedPlaylist(CollectedPlaylistSourceSnapshot source)
     {
@@ -94,7 +97,9 @@ public sealed partial class PlaylistOrchestrationService
             cancellationToken);
         if (!checkedBefore)
         {
-            if (!current.SyncArtwork && IsSpotifyPersonalizedPlaylist(source))
+            // Links brought over from version 2 keep the cover of the listener's own playlist.
+            if (!current.SyncArtwork && IsSpotifyPersonalizedPlaylist(source) &&
+                !current.RuleVersion.StartsWith(ImportedFromVersionTwo, StringComparison.Ordinal))
             {
                 current.SyncArtwork = true;
                 current.Revision++;

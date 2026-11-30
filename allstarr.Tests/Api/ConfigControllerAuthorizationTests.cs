@@ -464,7 +464,10 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         var controller = CreateMigrationController(CreateHttpContextWithSession(true), new MountedLegacyEnvironment(environment));
         var status = Assert.IsType<LegacyEnvMigrationStatus>(Assert.IsType<OkObjectResult>(await controller.GetEnvMigrationStatus()).Value);
         Assert.True(status.SourcePresent);
+        Assert.Equal(MountedLegacyEnvironment.FileSource, status.Source);
         var preview = Assert.IsType<LegacyEnvMigrationPreview>(Assert.IsType<OkObjectResult>(await controller.PreviewMountedEnvironment()).Value);
+        Assert.Equal(MountedLegacyEnvironment.FileSource, preview.Source);
+        Assert.Null(preview.SourceNotice);
         Assert.DoesNotContain("mounted-private-fixture", JsonSerializer.Serialize(preview), StringComparison.Ordinal);
         Assert.Equal("no-store", controller.Response.Headers.CacheControl);
         await using var db = await _factory.CreateDbContextAsync();
@@ -479,6 +482,41 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         { PreviewToken = preview.PreviewToken, Revision = preview.Revision, Confirmed = true }));
         Assert.Single(await db.LegacyEnvImports.ToListAsync());
         Assert.Equal(source, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
+    public async Task MountedMigration_WithoutAFileReadsTheContainerEnvironmentAndSaysSo()
+    {
+        var environment = Mock.Of<Microsoft.Extensions.Hosting.IHostEnvironment>(item =>
+            item.EnvironmentName == "Development" && item.ContentRootPath == Path.Combine(_root, "app"));
+        var variables = new Dictionary<string, string>
+        {
+            ["Cache__LyricsDays"] = "35",
+            ["Deezer__Arl"] = "environment-private-fixture",
+            ["Jellyfin__ApiKey"] = "environment-private-key"
+        };
+        var controller = CreateMigrationController(CreateHttpContextWithSession(true),
+            new MountedLegacyEnvironment(environment, null, () => variables));
+        var status = Assert.IsType<LegacyEnvMigrationStatus>(Assert.IsType<OkObjectResult>(await controller.GetEnvMigrationStatus()).Value);
+        Assert.True(status.SourcePresent);
+        Assert.Equal(MountedLegacyEnvironment.EnvironmentSource, status.Source);
+        Assert.True(status.ServiceAccessAvailable);
+
+        var preview = Assert.IsType<LegacyEnvMigrationPreview>(Assert.IsType<OkObjectResult>(await controller.PreviewMountedEnvironment()).Value);
+        var json = JsonSerializer.Serialize(preview, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.DoesNotContain("environment-private", json, StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal("environment", document.RootElement.GetProperty("source").GetString());
+        Assert.Equal(MountedLegacyEnvironment.EnvironmentNotice, document.RootElement.GetProperty("sourceNotice").GetString());
+        Assert.Equal("no-store", controller.Response.Headers.CacheControl);
+
+        Assert.IsType<OkObjectResult>(await controller.ApplyEnvMigration(new()
+        { PreviewToken = preview.PreviewToken, Revision = preview.Revision, Confirmed = true }));
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Single(await db.LegacyEnvImports.ToListAsync());
+        Assert.Contains(await db.RuntimeSettings.ToListAsync(), item => item.Key == "Cache:LyricsDays");
+        Assert.Single(await db.ProviderAccounts.Where(item => item.ProviderId == "deezer").ToListAsync());
+        Assert.False(File.Exists(Path.Combine(_root, ".env")));
     }
 
     [Fact]
