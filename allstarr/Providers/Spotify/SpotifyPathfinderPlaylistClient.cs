@@ -699,8 +699,18 @@ public sealed partial class SpotifyPathfinderPlaylistClient
             isExplicit: explicitValue,
             artwork: artwork == null ? null : new ProviderArtworkReference(publicUri: artwork));
         reasonCode = "ok";
-        return new ProviderPlaylistTrack(position, trackId, metadata: metadata);
+        return new ProviderPlaylistTrack(position, trackId, metadata: metadata, addedAt: AddedAt(item));
     }
+
+    // Playlist and Liked Songs items say when they were added. Some service-made playlists send the Unix epoch, which
+    // means unknown, and an unreadable value is unknown too rather than a reason to fail the page.
+    private static DateTimeOffset? AddedAt(JsonElement item) =>
+        TryPath(item, out var added, "addedAt") &&
+        DateTimeOffset.TryParse(String(added, "isoString"), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var value) &&
+        value > DateTimeOffset.UnixEpoch
+            ? value
+            : null;
 
     private static bool TryPlaylistEntry(
         JsonElement entry,

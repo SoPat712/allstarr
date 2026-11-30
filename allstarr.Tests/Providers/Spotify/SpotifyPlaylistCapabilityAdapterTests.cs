@@ -48,6 +48,7 @@ public sealed partial class SpotifyPlaylistCapabilityAdapterTests
         Assert.Equal(TimeSpan.FromMilliseconds(181000), track.Metadata.Duration);
         Assert.Equal("liked-album", track.Metadata.AlbumId!.Value);
         Assert.True(track.Metadata.IsExplicit);
+        Assert.Equal(new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero), track.AddedAt);
     }
 
     [Fact]
@@ -282,6 +283,8 @@ public sealed partial class SpotifyPlaylistCapabilityAdapterTests
         Assert.Equal(["track-a", "track-a"], page.Tracks.Items.Select(track => track.TrackId.Value));
         Assert.All(page.Tracks.Items, track =>
             Assert.Equal("https://i.scdn.co/album.jpg", track.Metadata?.Artwork?.PublicUri?.AbsoluteUri));
+        Assert.All(page.Tracks.Items, track =>
+            Assert.Equal(new DateTimeOffset(2026, 2, 16, 5, 0, 0, TimeSpan.Zero), track.AddedAt));
         Assert.Equal("4", page.Tracks.NextCursor);
         Assert.Equal("snapshot-9", page.Tracks.SnapshotVersion);
         Assert.Equal(context.Account!.AccountId, secrets.AccountIds.Single());

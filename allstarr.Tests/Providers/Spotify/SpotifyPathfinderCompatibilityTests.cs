@@ -222,6 +222,44 @@ public sealed class SpotifyPathfinderCompatibilityTests
     }
 
     [Fact]
+    public async Task PlaylistEntriesKeepWhenTheyWereAddedAndTreatTheEpochAsUnknown()
+    {
+        var handler = new JsonHandler("""
+            {"data":{"playlistV2":{"name":"Mix","revisionId":"revision","content":{"totalCount":4,"items":[
+              {"addedAt":{"isoString":"2026-02-16T05:00:00Z"},"itemV2":{"data":{"uri":"spotify:track:first","name":"First","artists":{"items":[{"profile":{"name":"Artist"}}]}}}},
+              {"addedAt":{"isoString":"1970-01-01T00:00:00Z"},"itemV2":{"data":{"uri":"spotify:track:second","name":"Second","artists":{"items":[{"profile":{"name":"Artist"}}]}}}},
+              {"itemV2":{"data":{"uri":"spotify:track:third","name":"Third","artists":{"items":[{"profile":{"name":"Artist"}}]}}}},
+              {"addedAt":{"isoString":"not a time"},"itemV2":{"data":{"uri":"spotify:track:fourth","name":"Fourth","artists":{"items":[{"profile":{"name":"Artist"}}]}}}}
+            ]}}}}
+            """);
+        using var http = new HttpClient(handler);
+        var outcome = await new SpotifyPathfinderPlaylistClient(http).GetPlaylistTracksAsync("token", new(
+            new("spotify", ProviderResourceKind.Playlist, "3fCEBvwpzqBGeSiRq7yTs3"), new ProviderPageRequest()), default);
+
+        var tracks = outcome.RequireValue().Tracks.Items;
+        Assert.Equal(["first", "second", "third", "fourth"], tracks.Select(item => item.TrackId.Value));
+        Assert.Equal(new DateTimeOffset?[] { new DateTimeOffset(2026, 2, 16, 5, 0, 0, TimeSpan.Zero), null, null, null },
+            tracks.Select(item => item.AddedAt));
+    }
+
+    [Fact]
+    public async Task LikedSongsKeepWhenEachSongWasLiked()
+    {
+        var handler = new JsonHandler("""
+            {"data":{"me":{"library":{"tracks":{"totalCount":1,"items":[
+              {"addedAt":{"isoString":"2026-11-01T12:30:00+01:00"},"track":{"_uri":"spotify:track:liked","data":{"name":"Liked","artists":{"items":[{"profile":{"name":"Artist"}}]}}}}
+            ]}}}}}
+            """);
+        using var http = new HttpClient(handler);
+        var outcome = await new SpotifyPathfinderPlaylistClient(http).GetPlaylistTracksAsync("token", new(
+            new("spotify", ProviderResourceKind.Playlist, "liked-songs"), new ProviderPageRequest()), default, "account-fingerprint");
+
+        var added = Assert.Single(outcome.RequireValue().Tracks.Items).AddedAt;
+        Assert.Equal(new DateTimeOffset(2026, 11, 1, 11, 30, 0, TimeSpan.Zero), added);
+        Assert.Equal(TimeSpan.Zero, added!.Value.Offset);
+    }
+
+    [Fact]
     public async Task ConfiguredQueriesUseTheSelectedEndpointAndObserveLiveHashChanges()
     {
         var handler = new JsonHandler("""{"data":{"me":{"libraryV3":{"items":[],"totalCount":0}}}}""");

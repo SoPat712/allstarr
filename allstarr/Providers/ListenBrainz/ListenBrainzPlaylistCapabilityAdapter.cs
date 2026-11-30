@@ -17,6 +17,7 @@ public sealed class ListenBrainzPlaylistCapabilityAdapter(HttpClient http, IProv
     public const string StableProviderId = "listenbrainz";
     public const string HttpClientName = "ListenBrainzPlaylists";
     private const string ExtensionKey = "https://musicbrainz.org/doc/jspf#playlist";
+    private const string TrackExtensionKey = "https://musicbrainz.org/doc/jspf#track";
     private const int MaximumResponseBytes = 4 * 1024 * 1024;
     private const int ListCount = 100;
     private static readonly Uri PublicBaseUri = new("https://api.listenbrainz.org/1/");
@@ -332,8 +333,18 @@ public sealed class ListenBrainzPlaylistCapabilityAdapter(HttpClient http, IProv
         var metadata = new ProviderTrackMetadata(id, Clip(Text(track, "title") ?? "Unknown", 500)!,
             [new(Clip(Text(track, "creator") ?? "Unknown", 300)!)], albumTitle: Clip(Text(track, "album"), 500), duration: duration,
             providerIds: recording == null ? null : new Dictionary<string, string> { ["musicbrainzrecording"] = recording });
-        return new(position, id, metadata: metadata);
+        return new(position, id, metadata: metadata, addedAt: AddedAt(track));
     }
+
+    // JSPF tracks can say when they joined the playlist; a missing or unreadable value is unknown, never a failure.
+    private static DateTimeOffset? AddedAt(JsonElement track) =>
+        track.TryGetProperty("extension", out var extension) && extension.ValueKind == JsonValueKind.Object &&
+        extension.TryGetProperty(TrackExtensionKey, out var details) && details.ValueKind == JsonValueKind.Object &&
+        details.TryGetProperty("added_at", out var added) && added.ValueKind == JsonValueKind.String &&
+        DateTimeOffset.TryParse(added.GetString(), CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var value) && value > DateTimeOffset.UnixEpoch
+            ? value
+            : null;
 
     private async Task<ProviderOutcome<T>> ExecuteAsync<T>(ProviderExecutionContext context, bool allowPublic,
         Func<Uri, string?, CancellationToken, Task<T>> operation)

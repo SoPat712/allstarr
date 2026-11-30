@@ -485,7 +485,8 @@ public sealed partial class CollectionMigrationService(IDbContextFactory<Allstar
                 PlaylistSourceSnapshotId = collection.SnapshotId!.Value,
                 ExternalMetadataSnapshotId = external.Id,
                 SourcePosition = entry.SourcePosition,
-                SourceEntryIdHash = entry.SourceEntryIdHash
+                SourceEntryIdHash = entry.SourceEntryIdHash,
+                SourceAddedAt = entry.SourceAddedAt
             });
         }
         collection.Read += page.Snapshot.Entries.Count;

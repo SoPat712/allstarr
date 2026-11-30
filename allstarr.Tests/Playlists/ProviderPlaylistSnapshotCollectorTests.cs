@@ -73,6 +73,21 @@ public sealed class ProviderPlaylistSnapshotCollectorTests
     }
 
     [Fact]
+    public async Task EntriesKeepWhenTheServiceSaysTheyWereAdded()
+    {
+        var playlist = PlaylistId("dated-playlist");
+        var added = new DateTimeOffset(2026, 2, 16, 6, 0, 0, TimeSpan.FromHours(1));
+        var dated = Track(0, "dated-track");
+        var capability = new FakePlaylistCapability("spotify", Page(Summary(playlist, 2),
+            [new ProviderPlaylistTrack(0, dated.TrackId, metadata: dated.Metadata, addedAt: added), Track(1, "undated-track")]));
+        var result = await new ProviderPlaylistSnapshotCollector().CollectAsync(capability, Context("spotify"), new(playlist));
+        var entries = result.Snapshot!.Entries;
+        Assert.Equal(added, entries[0].SourceAddedAt);
+        Assert.Equal(TimeSpan.Zero, entries[0].SourceAddedAt!.Value.Offset);
+        Assert.Null(entries[1].SourceAddedAt);
+    }
+
+    [Fact]
     public async Task Row_identity_does_not_change_when_only_provider_revision_changes()
     {
         var playlist = PlaylistId("playlist");

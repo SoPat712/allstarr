@@ -816,13 +816,24 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
             collected.Name,
             collected.Description,
             collected.ArtworkReferenceKey,
-            entries = collected.Entries.Select(item => new
-            {
-                item.SourcePosition,
-                item.SourceEntryIdHash,
-                item.ProviderTrackIdHash,
-                metadataSha256 = payloads[item.SourceEntryIdHash].PayloadHash
-            })
+            // When an entry was added is part of this playlist's content, so a playlist first read with those times
+            // publishes once to store them. Entries without one keep their earlier shape, and with it their fingerprint.
+            entries = collected.Entries.Select(item => item.SourceAddedAt is { } addedAt
+                ? (object)new
+                {
+                    item.SourcePosition,
+                    item.SourceEntryIdHash,
+                    item.ProviderTrackIdHash,
+                    metadataSha256 = payloads[item.SourceEntryIdHash].PayloadHash,
+                    sourceAddedAt = addedAt.UtcTicks
+                }
+                : new
+                {
+                    item.SourcePosition,
+                    item.SourceEntryIdHash,
+                    item.ProviderTrackIdHash,
+                    metadataSha256 = payloads[item.SourceEntryIdHash].PayloadHash
+                })
         });
         var playlistPayloadHash = Hash(playlistPayload);
         var existing = await db.PlaylistSourceSnapshots.AsNoTracking().Where(item =>
@@ -976,7 +987,8 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                 PlaylistSourceSnapshotId = snapshot.Id,
                 ExternalMetadataSnapshotId = externalBySourceEntry[entry.SourceEntryIdHash].Id,
                 SourcePosition = entry.SourcePosition,
-                SourceEntryIdHash = entry.SourceEntryIdHash
+                SourceEntryIdHash = entry.SourceEntryIdHash,
+                SourceAddedAt = entry.SourceAddedAt
             }));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

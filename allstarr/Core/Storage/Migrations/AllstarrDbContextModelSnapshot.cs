@@ -3611,6 +3611,9 @@ namespace allstarr.Core.Storage.Migrations
                     b.Property<Guid?>("PublishedTrackMatchId")
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("SourceAddedAt")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("SourceEntryIdHash")
                         .IsRequired()
                         .HasMaxLength(64)

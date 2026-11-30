@@ -682,6 +682,8 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
             }
             if (track.OriginalItemId != null) item["OriginalItemId"] = track.OriginalItemId;
             if (track.Reason != null) item["AllstarrReason"] = track.Reason;
+            // DateCreated stays the file's or link's date; this is when the song joined the playlist at its service.
+            if (track.SourceAddedAt is { } addedAt) item["AllstarrPlaylistAddedAt"] = addedAt.UtcDateTime.ToString("O");
             if (!native && track.RouteKind != TrackRouteKind.Local && ExternalTrackPresentation.Explicitness(track) is { } rating)
                 item["OfficialRating"] = rating ? "Explicit" : "Clean";
             item["PlaylistItemId"] = track.NativePlaylistEntryId ??

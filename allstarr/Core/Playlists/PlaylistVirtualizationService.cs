@@ -31,6 +31,8 @@ public sealed record VirtualPlaylistTrack(
     public int? PlaybackExplicitContentLyrics { get; init; }
     // Why a mix picked this song ("Played 12 times lately").
     public string? Reason { get; init; }
+    // When the service says this entry joined the synced playlist; unknown for songs added on the media server.
+    public DateTimeOffset? SourceAddedAt { get; init; }
 }
 
 public sealed record VirtualPlaylistReadModel(
@@ -562,7 +564,8 @@ public sealed class PlaylistVirtualizationService(
                 sourceProviderId, sourceExternalId, TrackRouteKind.Local,
                 SourceMetadata: sourceMetadata,
                 NativeEntryJson: nativeItems?.GetValueOrDefault(local.BackendItemId)?.NativeEntryJson,
-                SourceEntryId: entry.SourceEntryId);
+                SourceEntryId: entry.SourceEntryId)
+            { SourceAddedAt = entry.SourceAddedAt };
         var artist = entry.Artists.FirstOrDefault();
         if (entry.RouteKind == "external" && entry.RouteProviderId != null)
         {
@@ -572,14 +575,16 @@ public sealed class PlaylistVirtualizationService(
                 ResolvedDurationMilliseconds(entry), null,
                 entry.MatchState ?? TrackMatchState.Unresolved,
                 sourceProviderId, sourceExternalId, TrackRouteKind.External,
-                entry.RouteProviderId, entry.ExternalId, SourceMetadata: sourceMetadata, SourceEntryId: entry.SourceEntryId);
+                entry.RouteProviderId, entry.ExternalId, SourceMetadata: sourceMetadata, SourceEntryId: entry.SourceEntryId)
+            { SourceAddedAt = entry.SourceAddedAt };
         }
 
         return new(entry.Position, $"{UnresolvedItemPrefix}{entry.ExternalId}",
             entry.Title, string.IsNullOrWhiteSpace(artist) ? "Unknown Artist" : artist,
             entry.Album, null,
             entry.DurationMilliseconds, null, entry.MatchState ?? TrackMatchState.Unresolved,
-            sourceProviderId, null, TrackRouteKind.Unresolved, SourceMetadata: sourceMetadata, SourceEntryId: entry.SourceEntryId);
+            sourceProviderId, null, TrackRouteKind.Unresolved, SourceMetadata: sourceMetadata, SourceEntryId: entry.SourceEntryId)
+        { SourceAddedAt = entry.SourceAddedAt };
     }
 
     private static long? ResolvedDurationMilliseconds(DurablePlaylistEntryProjection entry) =>
@@ -639,6 +644,7 @@ public sealed class PlaylistVirtualizationService(
             routeKind == TrackRouteKind.External ? resolved!.RouteExternalId : null,
             identity,
             metadata,
-            SourceEntryId: source.SourceEntryId);
+            SourceEntryId: source.SourceEntryId)
+        { SourceAddedAt = source.SourceAddedAt };
     }
 }

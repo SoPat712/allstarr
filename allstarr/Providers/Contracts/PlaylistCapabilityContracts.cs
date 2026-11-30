@@ -84,7 +84,8 @@ public sealed record ProviderPlaylistTrack
         int position,
         ProviderExternalResourceId trackId,
         Guid? canonicalRecordingId = null,
-        ProviderTrackMetadata? metadata = null)
+        ProviderTrackMetadata? metadata = null,
+        DateTimeOffset? addedAt = null)
     {
         ArgumentNullException.ThrowIfNull(trackId);
         trackId.RequireOwner(trackId.ProviderId, ProviderResourceKind.Track);
@@ -107,6 +108,7 @@ public sealed record ProviderPlaylistTrack
         TrackId = trackId;
         CanonicalRecordingId = canonicalRecordingId;
         Metadata = metadata;
+        AddedAt = addedAt?.ToUniversalTime();
     }
 
     public int Position { get; }
@@ -116,6 +118,9 @@ public sealed record ProviderPlaylistTrack
     public Guid? CanonicalRecordingId { get; }
 
     public ProviderTrackMetadata? Metadata { get; }
+
+    // When this entry joined the playlist at the service, if the service says.
+    public DateTimeOffset? AddedAt { get; }
 }
 
 public sealed record ProviderPlaylistTrackPage

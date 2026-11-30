@@ -30,6 +30,7 @@ public sealed record DurablePlaylistEntryProjection(
 {
     public Guid? SourceEntryId { get; init; }
     internal Guid? CanonicalRecordingId { get; init; }
+    public DateTimeOffset? SourceAddedAt { get; init; }
 }
 
 public sealed record DurablePlaylistSourceEntryProjection(
@@ -39,6 +40,7 @@ public sealed record DurablePlaylistSourceEntryProjection(
     PlaylistSourceMetadata Metadata)
 {
     public Guid? SourceEntryId { get; init; }
+    public DateTimeOffset? SourceAddedAt { get; init; }
 }
 
 public sealed record DurablePlaylistReconciliation(
@@ -1033,7 +1035,7 @@ public sealed class DurablePlaylistProjectionReader(
                 external.SnapshotVersion,
                 sourceExternalId),
             ReadSourceMetadata(external.PayloadJson))
-        { SourceEntryId = entry.Id };
+        { SourceEntryId = entry.Id, SourceAddedAt = entry.SourceAddedAt };
     }
 
     private static DurablePlaylistEntryProjection ProjectEntry(
@@ -1092,7 +1094,7 @@ public sealed class DurablePlaylistProjectionReader(
             routeKind,
             routeKind == "local" ? local!.Protocol : primaryRoute?.ProviderId,
             classification.ProviderRoutes)
-        { SourceEntryId = entry.Id, CanonicalRecordingId = route.CanonicalRecordingId };
+        { SourceEntryId = entry.Id, CanonicalRecordingId = route.CanonicalRecordingId, SourceAddedAt = entry.SourceAddedAt };
     }
 
     private static EntryMetadata ReadMetadata(string payload)

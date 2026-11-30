@@ -196,6 +196,8 @@ public sealed class PlaylistSourceEntryRecord
     public Guid? PublishedTrackMatchId { get; set; }
     public int SourcePosition { get; set; }
     public string SourceEntryIdHash { get; set; } = string.Empty;
+    // When the service says this entry joined the playlist; kept per entry because one song's record is shared.
+    public DateTimeOffset? SourceAddedAt { get; set; }
 }
 
 public sealed class PlaylistSyncRunRecord

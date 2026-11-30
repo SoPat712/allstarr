@@ -38,6 +38,9 @@ public sealed record CollectedPlaylistSourceEntry(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MusicBrainzRecordingId { get; init; }
     public IReadOnlyList<string> Genres { get; init; } = [];
+    // Belongs to this playlist entry, not to the song, so it stays out of the shared song record.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? SourceAddedAt { get; init; }
 }
 
 public sealed record CollectedPlaylistSourceSnapshot(
@@ -265,7 +268,8 @@ public sealed class ProviderPlaylistSnapshotCollector
             MusicBrainzRecordingId = metadata != null && (metadata.ProviderIds.TryGetValue("musicbrainzrecording", out var mbid) ||
                 metadata.ProviderIds.TryGetValue("musicbrainz", out mbid)) &&
                 Guid.TryParse(mbid, out var recording) && recording != Guid.Empty ? recording.ToString("D") : null,
-            Genres = metadata?.Genres ?? []
+            Genres = metadata?.Genres ?? [],
+            SourceAddedAt = track.AddedAt
         };
     }
 

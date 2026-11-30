@@ -43,6 +43,22 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     }
 
     [Fact]
+    public async Task JspfTracksKeepWhenTheyWereAddedWhenListenBrainzSays()
+    {
+        var root = JsonNode.Parse(Fixture())!;
+        var tracks = root["playlist"]!["track"]!.AsArray();
+        tracks[0]!["extension"] = new JsonObject
+        {
+            ["https://musicbrainz.org/doc/jspf#track"] = new JsonObject { ["added_at"] = "2026-10-19T08:15:00.123456+00:00", ["added_by"] = "listener" }
+        };
+        tracks[1]!["extension"] = new JsonObject { ["https://musicbrainz.org/doc/jspf#track"] = new JsonObject { ["added_at"] = 12 } };
+        var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(new Handler(_ => Json(root.ToJsonString()))), new Secrets());
+        var items = (await adapter.GetPlaylistTracksAsync(Context(), new(Resource(PlaylistId), new()))).RequireValue().Tracks.Items;
+        Assert.Equal(new DateTimeOffset(2026, 10, 19, 8, 15, 0, TimeSpan.Zero).AddTicks(1_234_560), items[0].AddedAt);
+        Assert.All(items.Skip(1), item => Assert.Null(item.AddedAt));
+    }
+
+    [Fact]
     public async Task PublicJspfPreservesOrderRepeatsMissingFieldsAndRecordingEvidence()
     {
         var handler = new Handler(_ => Json(Fixture()));
