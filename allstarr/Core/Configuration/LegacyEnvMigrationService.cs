@@ -736,10 +736,8 @@ public sealed partial class LegacyEnvMigrationService
                     createdProviderRecords.Add(account);
                 }
 
-                var spotifyAccount = createdProviderRecords.SingleOrDefault(item => item.ProviderId == "spotify") ??
-                                     await db.ProviderAccounts.SingleOrDefaultAsync(item =>
-                                         item.OwnerUserId == null &&
-                                         item.ProviderId == "spotify", cancellationToken) ??
+                var spotifyAccount = createdProviderRecords.FirstOrDefault(item => item.ProviderId == "spotify") ??
+                                     await SharedSpotifyAccountAsync(db, cancellationToken) ??
                                      await OwnSpotifyAccountAsync(db, state.ActorUserId.Value, cancellationToken);
                 var pausedReason = PausedPlaylistReason(state.Document, spotifyAccount);
                 var createdSchedules = new List<JobScheduleRecord>();

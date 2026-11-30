@@ -119,6 +119,44 @@ public sealed partial class LegacyEnvMigrationServiceTests
     }
 
     [Fact]
+    public async Task Playlists_WithSeveralSharedSpotifyAccountsGoToTheOldestEnabledOne()
+    {
+        var start = DateTimeOffset.UtcNow.AddDays(-10);
+        var oldestOff = Guid.CreateVersion7();
+        var olderOn = Guid.CreateVersion7();
+        var newerOn = Guid.CreateVersion7();
+        await using (var seed = await _factory.CreateDbContextAsync())
+        {
+            foreach (var (id, enabled, age) in new[] { (newerOn, true, 2), (oldestOff, false, 0), (olderOn, true, 1) })
+            {
+                seed.ProviderAccounts.Add(new ProviderAccountRecord
+                {
+                    Id = id,
+                    ProviderId = "spotify",
+                    DisplayName = "Spotify",
+                    Enabled = enabled,
+                    CreatedAt = start.AddDays(age),
+                    UpdatedAt = start.AddDays(age),
+                    Revision = 1
+                });
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var service = CreateService();
+        var preview = await service.PreviewAsync(Source(OnePlaylist), Actor());
+        Assert.Equal("import_playlist_link", Assert.Single(preview.PlaylistHandoffs).Action);
+        var result = await service.ApplyAsync(preview.PreviewToken, preview.Revision, true, Actor());
+
+        Assert.Equal(1, result.PlaylistLinksCreated);
+        Assert.Equal("linked", Assert.Single(result.PlaylistResults).Outcome);
+        await using var db = await _factory.CreateDbContextAsync();
+        var link = await db.PlaylistLinks.SingleAsync();
+        Assert.Equal(olderOn, link.ProviderAccountId);
+        Assert.True(link.Enabled);
+    }
+
+    [Fact]
     public async Task Playlists_ImportingTheSameFileTwiceWithNothingMissingChangesNothingAndSaysSo()
     {
         var verifier = new UpgradeVerifier(() => Task.FromResult(true));

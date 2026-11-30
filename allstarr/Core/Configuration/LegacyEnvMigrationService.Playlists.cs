@@ -125,6 +125,17 @@ public sealed partial class LegacyEnvMigrationService
         };
     }
 
+    // An install can hold more than one shared Spotify account; the links go to a working one, and to the same one each time.
+    private static Task<ProviderAccountRecord?> SharedSpotifyAccountAsync(
+        AllstarrDbContext db,
+        CancellationToken cancellationToken) =>
+        db.ProviderAccounts
+            .Where(item => item.OwnerUserId == null && item.ProviderId == "spotify")
+            .OrderByDescending(item => item.Enabled)
+            .ThenBy(item => item.CreatedAt)
+            .ThenBy(item => item.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
     // A Spotify account the importing administrator connected themselves serves when no shared one exists.
     private static Task<ProviderAccountRecord?> OwnSpotifyAccountAsync(
         AllstarrDbContext db,
