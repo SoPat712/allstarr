@@ -842,6 +842,14 @@ builder.Services.AddCors(options =>
 builder.Services.AddSingleton<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPolicyProvider, AllstarrCorsPolicyProvider>();
 
 var app = builder.Build();
+if (!listenAdminAnyIp && Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true")
+{
+    // A published port cannot reach a listener bound inside the container, and setup happens in the dashboard.
+    app.Logger.LogWarning(
+        "The dashboard on port 5275 only answers inside this container. To open it, set ADMIN_BIND_ANY_IP=true and " +
+        "ADMIN_TRUSTED_SUBNETS to your network (for example 192.168.1.0/24) in the .env file beside your compose file, " +
+        "then restart the container. Music apps are not affected.");
+}
 app.Services.GetRequiredService<ProviderTryMediaStore>();
 app.Services.GetRequiredService<ProviderDownloadArtifactResolver>().DeleteAbandonedTryWorkspaces();
 
