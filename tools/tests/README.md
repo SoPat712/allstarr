@@ -18,7 +18,9 @@ fake servers. A blocked live check is not a pass.
 | `ScrobbleCrashProbe/` | Process-crash helper referenced by the backend test project. |
 | `backend_test_shards.py` | CI's six regular backend filters and offline `--self-test`. |
 | `timing_report.py` | CI wrapper for elapsed time, deadlines and test-count checks. |
-| `v2_image_upgrade.sh` | CI image/layout qualification using an isolated legacy fixture and fake backend. |
+| `v2_image_upgrade.sh` | CI upgrade qualification: the public version 2 image, then this build on the same folders with the unchanged legacy compose file, a dashboard import of the old `.env`, a repeat import, a return to version 2 and back. Runs only when `CI=true`. |
+| `fake_jellyfin.py` | Fake Jellyfin used by `v2_image_upgrade.sh`; answers only the sign-in, import and library calls, lists every other call as a gap and records writes. |
+| `v2_upgrade_checks.py` | Fake `.env` values and the import and database assertions used by `v2_image_upgrade.sh`. |
 | `fixtures/jellyfin-smoke.json` | Recorded input for `test_live_jellyfin_smoke.py`. |
 
 Offline Python checks beside the tools are `test_live_jellyfin_smoke.py`,

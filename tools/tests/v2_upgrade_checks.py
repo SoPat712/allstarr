@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Fixture values and assertions for tools/tests/v2_image_upgrade.sh.
+
+    prepare EXAMPLE_ENV WORK            write WORK/.env and WORK/fixture.json with new fake values
+    login-body FIXTURE OUT              write the dashboard sign-in request body
+    login FIXTURE RESPONSE              check the sign-in answer
+    status RESPONSE first|done          check the import status
+    preview FIXTURE RESPONSE first|again OUT   check a preview; write the matching apply request
+    apply FIXTURE RESPONSE first|again  check an apply answer
+    database FIXTURE WORK APPLY         check the imported state in the SQLite database (needs root)
+    snapshot WORK OUT                   write the imported state that must never change (needs root)
+    same BEFORE AFTER                   fail when two snapshots differ
+"""
+import datetime
+import json
+import pathlib
+import secrets
+import sqlite3
+import sys
+import time
+import uuid
+
+ENV_URL = "http://host.docker.internal:18096"
+FIRST_SYNC_DELAY = 15 * 60
+FIRST_SYNC_SPACING = 2 * 60
+UNIX_EPOCH_TICKS = 621355968000000000
+
+
+def fail(message):
+    raise SystemExit("FAILED: " + message)
+
+
+def check(condition, message):
+    if not condition:
+        fail(message)
+
+
+def load(path):
+    with open(path, "rb") as source:
+        return source.read()
+
+
+def fixture_of(path):
+    return json.loads(load(path))
+
+
+def no_secrets(fixture, path):
+    body = load(path)
+    leaked = [value for value in fixture["secrets"] if value.encode("utf-8") in body]
+    check(not leaked, f"{pathlib.Path(path).name} contains {len(leaked)} credential value(s) from the old .env")
+
+
+def prepare(example_env, work):
+    work = pathlib.Path(work)
+
+    def fake(name):
+        return f"fixture-{name}-{secrets.token_hex(12)}"
+
+    user_id = uuid.uuid4().hex
+    playlists = [
+        {"name": "Fixture Mix One", "spotify_id": "fixtureplaylist0000001", "id": uuid.uuid4().hex, "cron": "0 8 * * *"},
+        {"name": "Fixture Mix Two", "spotify_id": "fixtureplaylist0000002", "id": uuid.uuid4().hex, "cron": "30 9 * * 1"},
+        {"name": "Fixture Mix Three", "spotify_id": "fixtureplaylist0000003", "id": uuid.uuid4().hex, "cron": "15 6 * * *"},
+    ]
+    credentials = {
+        "JELLYFIN_API_KEY": fake("jellyfin-api-key"),
+        "DEEZER_ARL": fake("deezer-arl"),
+        "SPOTIFY_API_SESSION_COOKIE": fake("spotify-sp-dc"),
+        "SCROBBLING_LASTFM_API_KEY": fake("lastfm-api-key"),
+        "SCROBBLING_LASTFM_SHARED_SECRET": fake("lastfm-shared-secret"),
+        "SCROBBLING_LASTFM_USERNAME": fake("lastfm-user"),
+        "SCROBBLING_LASTFM_PASSWORD": fake("lastfm-password"),
+        "SCROBBLING_LASTFM_SESSION_KEY": fake("lastfm-session-key"),
+        "SCROBBLING_LISTENBRAINZ_USER_TOKEN": fake("listenbrainz-token"),
+    }
+    values = {
+        "BACKEND_TYPE": "Jellyfin",
+        "JELLYFIN_URL": ENV_URL,
+        "JELLYFIN_USER_ID": user_id,
+        # The admin port must answer the harness through Docker's port mapping, as in the original check.
+        "ADMIN_BIND_ANY_IP": "true",
+        "ADMIN_TRUSTED_SUBNETS": "127.0.0.1/32,172.16.0.0/12,192.168.0.0/16",
+        "SPOTIFY_API_ENABLED": "true",
+        "SPOTIFY_API_SESSION_COOKIE_SET_DATE": "2026-01-15T00:00:00Z",
+        "SPOTIFY_IMPORT_ENABLED": "true",
+        "SPOTIFY_IMPORT_PLAYLISTS": json.dumps(
+            [[item["name"], item["spotify_id"], item["id"], "first", item["cron"]] for item in playlists],
+            separators=(",", ":")),
+        "SCROBBLING_ENABLED": "true",
+        "SCROBBLING_LASTFM_ENABLED": "true",
+        "SCROBBLING_LISTENBRAINZ_ENABLED": "true",
+        **credentials,
+    }
+    lines, replaced = [], set()
+    for line in pathlib.Path(example_env).read_text(encoding="utf-8").splitlines():
+        key = line.split("=", 1)[0].strip()
+        if "=" in line and not line.lstrip().startswith("#") and key in values:
+            lines.append(f"{key}={values[key]}")
+            replaced.add(key)
+        else:
+            lines.append(line)
+    lines += [f"{key}={value}" for key, value in values.items() if key not in replaced]
+    (work / ".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    password = fake("admin-password")
+    (work / "fake").mkdir(exist_ok=True)
+    config = {
+        "port": 18096,
+        "log": str(work / "fake" / "requests.jsonl"),
+        "server": {"id": uuid.uuid4().hex, "name": "native-fixture", "version": "10.11.0"},
+        "user": {"id": user_id, "name": "fixture-admin", "password": password},
+        "api_key": credentials["JELLYFIN_API_KEY"],
+        "library": {"id": uuid.uuid4().hex, "name": "Music"},
+        "playlists": playlists,
+        "secrets": sorted(set(credentials.values()) | {password}),
+    }
+    (work / "fixture.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+
+def login_body(fixture, out):
+    pathlib.Path(out).write_text(json.dumps(
+        {"Username": fixture["user"]["name"], "Password": fixture["user"]["password"], "RememberMe": False}))
+
+
+def login(fixture, response):
+    answer = json.loads(load(response))
+    check(answer.get("authenticated") is True, "the dashboard sign-in did not create a session")
+    user = answer.get("user") or {}
+    check(user.get("id") == fixture["user"]["id"], "the session belongs to another media-server user")
+    check(user.get("isAdministrator") is True, "the media-server administrator was not signed in as an administrator")
+
+
+def status(response, expected):
+    answer = json.loads(load(response))
+    print("Import status:", json.dumps(answer, sort_keys=True))
+    check(answer.get("Available") is True, "the import is not available")
+    check(answer.get("SourcePresent") is True, "the mounted .env was not found")
+    check(answer.get("ServiceAccessAvailable") is True, "the old media-server key was not offered")
+    if expected == "first":
+        check(answer.get("Completed") is False and answer.get("FirstRun") is True,
+              "the import reports an earlier run before anything was imported")
+    else:
+        check(answer.get("Completed") is True and answer.get("FirstRun") is False and answer.get("LastAppliedAt"),
+              "the finished import is not remembered, so the dashboard would ask to import again")
+
+
+def preview(fixture, response, round_name, out):
+    no_secrets(fixture, response)
+    answer = json.loads(load(response))
+    accounts = {item["ProviderId"]: item for item in answer.get("ProviderAccounts", [])}
+    personal = {item["Key"]: item for item in answer.get("Items", []) if item.get("ProviderId") in ("lastfm", "listenbrainz")}
+    handoffs = answer.get("PlaylistHandoffs", [])
+    print("Preview:", json.dumps({
+        "CanApply": answer.get("CanApply"),
+        "Conflicts": answer.get("Conflicts"),
+        "Warnings": answer.get("Warnings"),
+        "ProviderAccounts": {key: value["Action"] for key, value in accounts.items()},
+        "PersonalAccounts": {key: value["Action"] for key, value in personal.items()},
+        "Playlists": [[item["Name"], item["Action"]] for item in handoffs],
+        "PlaylistLinkCount": answer.get("PlaylistLinkCount"),
+        "ScheduleCount": answer.get("ScheduleCount"),
+        "Backend": answer.get("Backend"),
+        "Media": answer.get("Media"),
+    }, sort_keys=True))
+    check(answer.get("CanApply") is True, "the preview cannot be applied")
+    check(answer.get("PreviewToken") and len(answer.get("Revision") or "") == 64, "the preview has no token or revision")
+    expected = {item["spotify_id"]: item for item in fixture["playlists"]}
+    check(sorted(item["SourcePlaylistId"] for item in handoffs) == sorted(expected),
+          "the preview does not list the three playlists from SPOTIFY_IMPORT_PLAYLISTS")
+    for item in handoffs:
+        source = expected[item["SourcePlaylistId"]]
+        check(item["JellyfinTargetPlaylistId"] == source["id"] and item["SyncSchedule"] == source["cron"],
+              f"playlist {item['Name']} lost its media-server target or schedule")
+    if round_name == "first":
+        check(answer.get("Conflicts") == [], "the first preview has conflicts")
+        check({key: value["Action"] for key, value in accounts.items()} ==
+              {"deezer": "create_disabled_if_missing", "spotify": "create_disabled_if_missing"},
+              "the preview does not plan the Deezer and Spotify accounts")
+        check({item["Action"] for item in personal.values()} == {"import_for_current_user"} and
+              {item["ProviderId"] for item in personal.values()} == {"lastfm", "listenbrainz"},
+              "the preview does not plan the Last.fm and ListenBrainz accounts for the administrator")
+        check(answer.get("ProviderAccountCount") == 4, "the preview does not count four accounts")
+        check([item["Action"] for item in handoffs] == ["import_playlist_link"] * 3 and
+              answer.get("PlaylistLinkCount") == 3 and answer.get("ScheduleCount") == 3,
+              "the preview does not plan three playlist links with schedules")
+        backend = answer.get("Backend") or {}
+        check(backend.get("SavesConnection") is True and backend.get("ServiceAccessAction") == "verify_then_encrypt",
+              "the preview does not plan to save the media-server connection and verify its key")
+    else:
+        check(all(value["Action"] == "conflict_existing" for value in accounts.values()) and len(accounts) == 2,
+              "a repeated preview plans new shared accounts")
+        check(all(item["Action"] == "conflict_existing" for item in personal.values()),
+              "a repeated preview plans new personal accounts")
+        check([item["Action"] for item in handoffs] == ["conflict_existing"] * 3 and answer.get("PlaylistLinkCount") == 0,
+              "a repeated preview plans new playlist links")
+    pathlib.Path(out).write_text(json.dumps(
+        {"PreviewToken": answer["PreviewToken"], "Revision": answer["Revision"], "Confirmed": True}))
+
+
+def apply(fixture, response, round_name):
+    no_secrets(fixture, response)
+    answer = json.loads(load(response))
+    summary = {key: answer.get(key) for key in (
+        "Success", "AlreadyApplied", "RequiresRestart", "SettingsImported", "ProviderAccountsCreated", "CreatedProviders",
+        "PlaylistLinksCreated", "SchedulesCreated", "AccountChecks", "BackendConnectionSaved", "BackendServiceAccess",
+        "MediaFilesQueued")}
+    print("Apply:", json.dumps(summary, sort_keys=True))
+    check(answer.get("Success") is True, "the import did not succeed")
+    if round_name == "first":
+        check(answer.get("AlreadyApplied") is False, "the first import reports that it was already applied")
+        check(answer.get("RequiresRestart") is True, "the import did not ask for the restart that loads the saved connection")
+        check(sorted(answer.get("CreatedProviders") or []) == ["deezer", "lastfm", "listenbrainz", "spotify"],
+              "the import did not create the four accounts")
+        checks = answer.get("AccountChecks") or []
+        check(sorted(item["ProviderId"] for item in checks) == ["deezer", "lastfm", "listenbrainz", "spotify"],
+              "the import did not report a check for every account")
+        check(all(item["Enabled"] is False and item.get("Reason") for item in checks),
+              "an account whose check could not succeed was enabled or has no reason")
+        check(answer.get("PlaylistLinksCreated") == 3 and answer.get("SchedulesCreated") == 3,
+              "the import did not create three playlist links with schedules")
+        check(answer.get("BackendConnectionSaved") is True and answer.get("BackendServiceAccess") == "verified",
+              "the import did not save the connection with a verified media-server key")
+    else:
+        check(answer.get("AlreadyApplied") is True and answer.get("RequiresRestart") is False,
+              "a repeated import of the same file did not say it was already applied")
+
+
+def connect(work):
+    path = pathlib.Path(work) / "cache/allstarr-v3/allstarr.db"
+    check(path.is_file(), "the database is missing")
+    return sqlite3.connect(path)
+
+
+def unix(ticks):
+    return (ticks - UNIX_EPOCH_TICKS) / 10_000_000
+
+
+def database(fixture, work, apply_response):
+    db = connect(work)
+    imports = db.execute("select AppliedAt from legacy_env_imports").fetchall()
+    check(len(imports) == 1, f"expected one import record, found {len(imports)}")
+    applied = unix(imports[0][0])
+    users = db.execute("select Id, IsAdmin from users where BackendType = 'jellyfin' and BackendPrincipalId = ?",
+                       (fixture["user"]["id"],)).fetchall()
+    check(len(users) == 1 and users[0][1] == 1, "the importing administrator is not a single administrator user")
+    owner = users[0][0]
+    accounts = db.execute("select Id, ProviderId, OwnerUserId, Enabled from provider_accounts").fetchall()
+    print("Accounts:", json.dumps([[provider, "personal" if account_owner else "shared", bool(enabled)]
+                                   for _, provider, account_owner, enabled in sorted(accounts, key=lambda row: row[1])]))
+    by_provider = {provider: (account_id, account_owner, enabled) for account_id, provider, account_owner, enabled in accounts}
+    check(sorted(by_provider) == ["deezer", "lastfm", "listenbrainz", "spotify"] and len(accounts) == 4,
+          "the database does not hold exactly the four imported accounts")
+    check(by_provider["deezer"][1] is None and by_provider["spotify"][1] is None,
+          "the Deezer and Spotify accounts are not shared accounts")
+    check(by_provider["lastfm"][1] == owner and by_provider["listenbrainz"][1] == owner,
+          "the Last.fm and ListenBrainz accounts do not belong to the importing administrator")
+    check(all(enabled == 0 for _, _, enabled in by_provider.values()), "an account that failed its check is enabled")
+    links = db.execute(
+        "select l.SourcePlaylistId, l.TargetPlaylistId, l.TargetProtocol, l.TargetBackendInstanceId, l.OwnerUserId, "
+        "l.ProviderAccountId, l.Enabled, s.JobType, s.CronExpression, s.Enabled, s.NextRunAt "
+        "from playlist_links l join job_schedules s on s.Id = l.ScheduleId").fetchall()
+    total_links = db.execute("select count(*) from playlist_links").fetchone()[0]
+    check(total_links == 3 and len(links) == 3, f"expected three playlist links with schedules, found {total_links}")
+    rows = {row[0]: row for row in links}
+    now = time.time()
+    for index, playlist in enumerate(fixture["playlists"]):
+        check(playlist["spotify_id"] in rows, f"playlist {playlist['name']} was not linked")
+        (_, target, protocol, instance, link_owner, account, link_enabled,
+         job_type, cron, schedule_enabled, next_run) = rows[playlist["spotify_id"]]
+        print(f"Playlist link {playlist['name']}: link enabled={bool(link_enabled)}, schedule enabled={bool(schedule_enabled)}, "
+              f"first run {datetime.datetime.fromtimestamp(unix(next_run), datetime.timezone.utc).isoformat()}")
+        check(target == playlist["id"] and protocol == "jellyfin" and instance == "primary",
+              f"playlist {playlist['name']} does not target its media-server playlist")
+        check(link_owner == owner and account == by_provider["spotify"][0],
+              f"playlist {playlist['name']} is not owned by the administrator with the imported Spotify account")
+        # Enabled states are printed, not asserted: whether a link starts enabled when its Spotify account failed its
+        # check is decided separately.
+        check(job_type == "playlist.materialize" and cron == playlist["cron"],
+              f"playlist {playlist['name']} has no playlist schedule with its old timing")
+        expected = FIRST_SYNC_DELAY + FIRST_SYNC_SPACING * index
+        check(abs(unix(next_run) - applied - expected) <= 60 and unix(next_run) > now,
+              f"playlist {playlist['name']} does not first run {expected // 60} minutes after the import")
+    settings = {row[0] for row in db.execute(
+        "select Key from runtime_settings where OwnerUserId is null and Source = 'legacy-env-import'")}
+    check({"Backend:Type", "Backend:Url", "Backend:ServiceCredentialReference"} <= settings,
+          "the media-server connection and key were not saved")
+    reported = json.loads(load(apply_response)).get("SettingsImported")
+    print(f"Imported settings: {reported} reported, {len(settings)} stored")
+
+
+def snapshot(work, out):
+    db = connect(work)
+
+    def rows(sql):
+        return [list(row) for row in db.execute(sql)]
+
+    state = {
+        "imports": rows("select Id, SourceSha256, AppliedAt from legacy_env_imports order by Id"),
+        "applyAudits": rows("select count(*) from audit_events where Action = 'legacy-env.apply'"),
+        "users": rows("select Id, BackendType, BackendInstanceId, BackendPrincipalId, IsAdmin from users "
+                      "where IsSynthetic = 0 order by Id"),
+        "accounts": rows("select Id, ProviderId, OwnerUserId, SecretReferenceId from provider_accounts order by Id"),
+        "links": rows("select Id, OwnerUserId, ProviderAccountId, ScheduleId, SourceProviderId, SourcePlaylistId, "
+                      "TargetProtocol, TargetBackendInstanceId, TargetPlaylistId from playlist_links order by Id"),
+        "schedules": rows("select s.Id, s.JobType, s.CronExpression, s.NextRunAt from job_schedules s "
+                          "join playlist_links l on l.ScheduleId = s.Id order by s.Id"),
+        "importedSettings": rows("select Key, Revision from runtime_settings "
+                                 "where OwnerUserId is null and Source = 'legacy-env-import' order by Key"),
+    }
+    pathlib.Path(out).write_text(json.dumps(state, indent=1, sort_keys=True))
+
+
+def same(before, after):
+    first, second = json.loads(load(before)), json.loads(load(after))
+    changed = sorted(key for key in set(first) | set(second) if first.get(key) != second.get(key))
+    check(not changed, "the imported state changed: " + ", ".join(changed))
+
+
+def main(arguments):
+    command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
+    commands = {
+        "prepare": (2, lambda a: prepare(a[0], a[1])),
+        "login-body": (2, lambda a: login_body(fixture_of(a[0]), a[1])),
+        "login": (2, lambda a: login(fixture_of(a[0]), a[1])),
+        "status": (2, lambda a: status(a[0], a[1])),
+        "preview": (4, lambda a: preview(fixture_of(a[0]), a[1], a[2], a[3])),
+        "apply": (3, lambda a: apply(fixture_of(a[0]), a[1], a[2])),
+        "database": (3, lambda a: database(fixture_of(a[0]), a[1], a[2])),
+        "snapshot": (2, lambda a: snapshot(a[0], a[1])),
+        "same": (2, lambda a: same(a[0], a[1])),
+    }
+    if command not in commands or len(rest) != commands[command][0]:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    commands[command][1](rest)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
