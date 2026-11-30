@@ -216,6 +216,12 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         Assert.Equal("target-id", link.TargetPlaylistId);
         Assert.Equal("jellyfin", link.TargetProtocol);
         Assert.Equal("primary", link.TargetBackendInstanceId);
+        // Before its first sync the imported link shows its version 2 name and when that sync is due.
+        var firstSync = (await allstarr.Core.Playlists.PlaylistFirstSync.ReadAsync(db, [link], default))[link.Id];
+        Assert.Equal("Discover Weekly", firstSync.Name);
+        Assert.Equal(allstarr.Core.Playlists.PlaylistFirstSyncStates.Queued, firstSync.State);
+        Assert.Equal(schedule.NextRunAt, firstSync.ScheduledAt);
+        Assert.Null(firstSync.FailureCode);
         Assert.Equal("spotify", (await db.ProviderAccounts.SingleAsync()).ProviderId);
         Assert.Equal("[\"spotify\",\"deezer\"]",
             (await db.RuntimeSettings.SingleAsync()).ValueJson);
@@ -786,7 +792,8 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         ILegacyAccountVerifier? verifier = null,
         allstarr.Core.ManagedFiles.LegacyMediaInventory? mediaInventory = null,
         allstarr.Core.ManagedFiles.LegacyMediaImport? mediaImport = null,
-        allstarr.Core.Playlists.IBackendPlaylistTargetResolver? playlistTargets = null)
+        allstarr.Core.Playlists.IBackendPlaylistTargetResolver? playlistTargets = null,
+        Microsoft.Extensions.Logging.ILogger<LegacyEnvMigrationService>? logger = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -814,7 +821,7 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
                 true,
                 false,
                 null), accountVerifier: verifier, mediaInventory: mediaInventory, mediaImport: mediaImport,
-            playlistTargets: playlistTargets);
+            playlistTargets: playlistTargets, logger: logger);
     }
 
     private EncryptedSecretStore CreateSecretStore(int maxSecretBytes = 65536)

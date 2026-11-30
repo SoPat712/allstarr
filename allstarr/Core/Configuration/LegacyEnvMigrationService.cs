@@ -12,6 +12,7 @@ using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Core.ManagedFiles;
+using allstarr.Core.Playlists;
 using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
 
@@ -137,6 +138,7 @@ public sealed partial class LegacyEnvMigrationService
     private readonly LegacyMediaInventory? _mediaInventory;
     private readonly LegacyMediaImport? _mediaImport;
     private readonly IBackendConnectionVerifier? _backendVerifier;
+    private readonly ILogger<LegacyEnvMigrationService>? _logger;
     private readonly ConcurrentDictionary<string, PreviewState> _previews = new(StringComparer.Ordinal);
     private static readonly SemaphoreSlim ApplyGate = new(1, 1);
 
@@ -152,8 +154,9 @@ public sealed partial class LegacyEnvMigrationService
         LegacyMediaInventory? mediaInventory = null,
         LegacyMediaImport? mediaImport = null,
         IBackendConnectionVerifier? backendVerifier = null,
-        allstarr.Core.Playlists.IBackendPlaylistTargetResolver? playlistTargets = null) =>
-        (_factory, _settings, _secrets, _clock, _backendSelection, _registry, _accountVerifier, _configuration, _mediaInventory, _mediaImport, _backendVerifier, _playlistTargets) = (
+        allstarr.Core.Playlists.IBackendPlaylistTargetResolver? playlistTargets = null,
+        ILogger<LegacyEnvMigrationService>? logger = null) =>
+        (_factory, _settings, _secrets, _clock, _backendSelection, _registry, _accountVerifier, _configuration, _mediaInventory, _mediaImport, _backendVerifier, _playlistTargets, _logger) = (
             factory,
             settings,
             secrets,
@@ -164,7 +167,7 @@ public sealed partial class LegacyEnvMigrationService
                 "test-default",
                 false,
                 false,
-                null), registry, accountVerifier, configuration, mediaInventory, mediaImport, backendVerifier, playlistTargets);
+                null), registry, accountVerifier, configuration, mediaInventory, mediaImport, backendVerifier, playlistTargets, logger);
 
     public async Task<LegacyEnvMigrationStatus> GetStatusAsync(
         CancellationToken cancellationToken = default)
@@ -338,7 +341,7 @@ public sealed partial class LegacyEnvMigrationService
                 else if (entry.Value.Length == 0)
                 {
                     action = "ignore_empty";
-                    reason = "Empty values are not imported into durable settings.";
+                    reason = entry.ExamplePlaceholder ? LegacyEnvParser.PlaceholderReason : "Empty values are not imported into durable settings.";
                 }
                 else if (!actor.ActorUserId.HasValue)
                 {
@@ -364,7 +367,9 @@ public sealed partial class LegacyEnvMigrationService
                 if (entry.Value.Length == 0)
                 {
                     action = "ignore_empty";
-                    reason = "Empty personal credentials are not imported.";
+                    reason = entry.ExamplePlaceholder
+                        ? LegacyEnvParser.PlaceholderReason + " Personal credentials are imported only when set."
+                        : "Empty personal credentials are not imported.";
                 }
                 else if (!actor.ActorUserId.HasValue)
                 {
@@ -854,6 +859,11 @@ public sealed partial class LegacyEnvMigrationService
                         createdPlaylistLinks.Add(link);
                         playlistResults.Add(new(playlist.Name, playlist.SourcePlaylistId,
                             enabled ? "linked" : "linked_paused", enabled, pausedReason));
+                        // The dashboard shows the version 2 name until the first sync reads the source.
+                        if (PlaylistFirstSync.NameMarker(link, playlist.Name,
+                                existingIdentities.FirstOrDefault()?.BackendPrincipalId ?? string.Empty,
+                                state.CorrelationId, _clock.UtcNow) is { } pendingName)
+                            db.ExternalMetadataSnapshots.Add(pendingName);
                     }
                     db.JobSchedules.Add(schedule);
                     createdSchedules.Add(schedule);

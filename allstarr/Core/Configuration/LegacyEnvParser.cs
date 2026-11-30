@@ -28,7 +28,8 @@ public sealed record LegacyEnvEntry(
     bool Sensitive,
     string? DurableKey = null,
     string? ProviderId = null,
-    IReadOnlyList<int>? OverriddenLineNumbers = null);
+    IReadOnlyList<int>? OverriddenLineNumbers = null,
+    bool ExamplePlaceholder = false);
 
 public sealed record LegacyPlaylistHandoff(
     string Name,
@@ -55,6 +56,25 @@ public static class LegacyEnvParser
     public const int MaxBytes = 1024 * 1024;
     private const int MaxEntries = 1000;
     private const int MaxValueCharacters = 64 * 1024;
+    public const string PlaceholderReason = "Not set: this is the example text from the version 2 setup files, not a real value.";
+
+    // Exact example values that version 2's .env.example and setup guide shipped. A copied example is not a
+    // credential, so it is treated like an empty value and never creates an account or a setting.
+    private static readonly IReadOnlyDictionary<string, string> ExamplePlaceholders =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["DEEZER_ARL"] = "your-deezer-arl-token",
+            ["JELLYFIN_API_KEY"] = "your-api-key-here",
+            ["JELLYFIN_USER_ID"] = "your-user-id-here",
+            ["SCROBBLING_LASTFM_API_KEY"] = "your-api-key",
+            ["SCROBBLING_LASTFM_SHARED_SECRET"] = "your-shared-secret",
+            ["SCROBBLING_LASTFM_USERNAME"] = "your-username",
+            ["SCROBBLING_LASTFM_PASSWORD"] = "your-password",
+            ["SCROBBLING_LISTENBRAINZ_USER_TOKEN"] = "your-token-here"
+        };
+
+    internal static bool IsExamplePlaceholder(string key, string value) =>
+        ExamplePlaceholders.TryGetValue(key, out var placeholder) && value.Equals(placeholder, StringComparison.Ordinal);
 
     private static readonly IReadOnlyDictionary<string, string> DurableAliases =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -282,6 +302,8 @@ public static class LegacyEnvParser
                 {
                     throw new LegacyEnvParseException($"The value on line {index + 1} is too large.");
                 }
+                var placeholder = IsExamplePlaceholder(key, value);
+                if (placeholder) value = "";
 
                 assignmentCount++;
                 if (assignmentCount > MaxEntries)
@@ -290,6 +312,8 @@ public static class LegacyEnvParser
                 }
 
                 var entry = Classify(key, value, index + 1);
+                if (placeholder)
+                    entry = entry with { Reason = PlaceholderReason + " " + entry.Reason, ExamplePlaceholder = true };
                 if (entryIndexes.TryGetValue(key, out var priorIndex))
                 {
                     var prior = entries[priorIndex];
@@ -375,7 +399,7 @@ public static class LegacyEnvParser
                 "Sensitive request values are always redacted. The old switch cannot disable protection.", false);
         if (key.StartsWith("ADMIN_OIDC_", StringComparison.OrdinalIgnoreCase))
             return new(key, value, line, LegacyEnvDisposition.IgnoredDeprecated, "review_single_sign_on",
-                "Review single sign-on in Settings. Client secrets are encrypted for the selected identity service; old environment values never enable it automatically.", true);
+                "Single sign-on is not brought over. Set it up again in Settings → People and sign-in.", true);
         if (key.Equals("MUSICBRAINZ_USERNAME", StringComparison.OrdinalIgnoreCase) ||
             key.Equals("MUSICBRAINZ_PASSWORD", StringComparison.OrdinalIgnoreCase) ||
             key.Equals("JELLYFIN_CLIENT_USERNAME", StringComparison.OrdinalIgnoreCase))
@@ -387,7 +411,7 @@ public static class LegacyEnvParser
             {
                 RegistryUrls(value);
                 return new(key, value, line, LegacyEnvDisposition.ExtensionRegistry, "import_registry",
-                    "Import reviewed registry addresses disabled. Enable each registry in Integrations before installing an extension.", true);
+                    "Brought over switched off. Turn the registry on in Sources → Services before you install an extension from it.", true);
             }
             catch (ArgumentException)
             {
@@ -397,13 +421,13 @@ public static class LegacyEnvParser
         }
         if (key.Equals("APPLE_MUSIC_AIO_URL", StringComparison.OrdinalIgnoreCase))
             return new(key, value, line, LegacyEnvDisposition.IgnoredDeprecated, "setup_apple",
-                "The old Apple service is retired. Enable optional Apple downloads from the setup guide.", true);
+                "The old Apple service is no longer used. To download from Apple Music, turn on Apple downloads in the setup guide.", true);
         if (key.Equals("MUSIC_SERVICE", StringComparison.OrdinalIgnoreCase) && value.Equals("SquidWTF", StringComparison.OrdinalIgnoreCase))
             return new(key, value, line, LegacyEnvDisposition.IgnoredDeprecated, "choose_source",
-                "SquidWTF is no longer available. Choose a source in Integrations; no replacement is selected automatically.", false);
+                "SquidWTF is no longer available, and nothing is chosen in its place. Connect a Deezer or Qobuz account or install an extension in Sources.", false);
         if (key.Equals("MUSIC_SERVICE", StringComparison.OrdinalIgnoreCase) && value.ToLowerInvariant() is "deezer" or "qobuz")
             return new(key, value.ToLowerInvariant(), line, LegacyEnvDisposition.DurableSetting, "import_if_absent",
-                "Use the previous music source first in streaming order. Review other capabilities in Routing.", false, "Providers:StreamingOrder");
+                "Your old music source is tried first for streaming. Check the order for the rest in Settings → Music sources.", false, "Providers:StreamingOrder");
         if (key.StartsWith("MULTI_PROVIDER_", StringComparison.OrdinalIgnoreCase))
             value = string.Join(',', value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(item => !item.Equals("squidwtf", StringComparison.OrdinalIgnoreCase) &&

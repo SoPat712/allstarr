@@ -36,7 +36,7 @@ public sealed class ExtensionSessionVerificationJobHandler(ExtensionRuntimeCoord
         catch (Exception)
         {
             return DurableJobCompletion.Retry("session_verification_unavailable",
-                "Automatic sign-in verification is unavailable. Reconnect remains available in Integrations.", TimeSpan.FromMinutes(5));
+                "The sign-in could not be checked automatically. You can still reconnect the account in Sources → Accounts.", TimeSpan.FromMinutes(5));
         }
     }
 }

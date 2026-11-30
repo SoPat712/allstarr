@@ -32,6 +32,9 @@ public sealed record ProviderRuntimeEvidenceSnapshot(
     public static ProviderRuntimeEvidenceSnapshot Empty { get; } = new(false, null, null, null);
 }
 
+// SignInProven: at least one capability that needs the account passed, so the credential itself was accepted.
+public sealed record ProviderConnectionTestResult(bool Healthy, IReadOnlyList<ProviderRuntimeStatus> Statuses, bool SignInProven = false);
+
 /// <summary>
 /// Current status for built-in providers. Reads are side-effect free. Explicit
 /// probes and normal activity share account, revision and capability observations.
@@ -667,6 +670,19 @@ public class ProviderStatusManager
         Guid providerAccountId,
         IReadOnlyDictionary<string, string> accountSecrets,
         CancellationToken cancellationToken = default,
+        long? accountRevision = null) =>
+        (await TestManagedProviderConnectionDetailsAsync(
+            provider, providerAccountId, accountSecrets, cancellationToken, accountRevision)).Healthy;
+
+    /// <summary>
+    /// Same check as <see cref="TestManagedProviderConnectionAsync"/>, also returning each capability's
+    /// status (skipped ones as their untested baseline) so callers can explain a failure.
+    /// </summary>
+    public async Task<ProviderConnectionTestResult> TestManagedProviderConnectionDetailsAsync(
+        string provider,
+        Guid providerAccountId,
+        IReadOnlyDictionary<string, string> accountSecrets,
+        CancellationToken cancellationToken = default,
         long? accountRevision = null)
     {
         var normalized = Normalize(provider);
@@ -677,17 +693,20 @@ public class ProviderStatusManager
             .ToArray();
         if (capabilities.Length == 0)
         {
-            return false;
+            return new(false, []);
         }
 
         var attempted = false;
         var healthy = true;
+        var signInProven = false;
+        var statuses = new List<ProviderRuntimeStatus>(capabilities.Length);
         foreach (var capability in capabilities)
         {
             var baseline = GetManagedStatus(normalized, capability, providerAccountId, accountSecrets, accountRevision);
             if (!baseline.IsSupported || !baseline.IsEnabled ||
                 baseline.Configuration == ProviderConfigurationState.NeedsConfiguration)
             {
+                statuses.Add(baseline);
                 continue;
             }
 
@@ -697,11 +716,14 @@ public class ProviderStatusManager
                 providerAccountId,
                 accountSecrets,
                 cancellationToken, accountRevision);
+            statuses.Add(result);
             attempted |= result.HasCheckResult;
             healthy &= result.Health != ProviderHealthState.Degraded;
+            signInProven |= result.Health == ProviderHealthState.Healthy &&
+                CanProveAccountAuthentication(ProviderRuntimeStatusKey.CreateManaged(normalized, capability, providerAccountId));
         }
 
-        return attempted && healthy;
+        return new(attempted && healthy, statuses, signInProven);
     }
 
     private ProviderRuntimeStatus BuildBaselineStatus(ProviderRuntimeStatusKey key)

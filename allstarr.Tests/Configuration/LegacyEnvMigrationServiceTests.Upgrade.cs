@@ -37,10 +37,10 @@ public sealed partial class LegacyEnvMigrationServiceTests
     private sealed class UpgradeVerifier(Func<Task<bool>> verify) : ILegacyAccountVerifier
     {
         public int Calls;
-        public Task<bool> VerifyAsync(string providerId, Guid accountId, ReadOnlyMemory<byte> credential, CancellationToken token)
+        public async Task<LegacyAccountVerification> VerifyAsync(string providerId, Guid accountId, ReadOnlyMemory<byte> credential, CancellationToken token)
         {
             Calls++;
-            return verify();
+            return new(await verify() ? LegacyAccountCheckOutcome.Verified : LegacyAccountCheckOutcome.NotConfirmed);
         }
     }
 
@@ -138,10 +138,56 @@ public sealed partial class LegacyEnvMigrationServiceTests
     [Fact]
     public void Upgrade_PublicExampleHasNoUnclassifiedKeys()
     {
+        var document = LegacyEnvParser.Parse(PublicExample());
+        Assert.Empty(document.Entries.Where(item => item.Disposition == LegacyEnvDisposition.Unknown).Select(item => item.Key));
+    }
+
+    [Fact]
+    public async Task Upgrade_UntouchedPublicExamplePlansNoAccount()
+    {
+        var service = CreateService();
+        var preview = await service.PreviewAsync(PublicExample(), Actor());
+        Assert.Empty(preview.ProviderAccounts);
+        Assert.Equal(0, preview.ProviderAccountCount);
+        Assert.DoesNotContain(preview.Items, item => item.Action is "create_disabled_if_missing" or "import_for_current_user");
+        var arl = preview.Items.Single(item => item.Key == "DEEZER_ARL");
+        Assert.Equal("ignore_empty", arl.Action);
+        Assert.StartsWith(LegacyEnvParser.PlaceholderReason, arl.Reason);
+        Assert.DoesNotContain(preview.Items, item => item.ValuePreview?.Contains("your-", StringComparison.Ordinal) == true);
+    }
+
+    [Theory]
+    [InlineData("DEEZER_ARL", "your-deezer-arl-token")]
+    [InlineData("JELLYFIN_API_KEY", "your-api-key-here")]
+    [InlineData("SCROBBLING_LASTFM_API_KEY", "your-api-key")]
+    [InlineData("SCROBBLING_LASTFM_SHARED_SECRET", "your-shared-secret")]
+    [InlineData("SCROBBLING_LASTFM_PASSWORD", "your-password")]
+    [InlineData("SCROBBLING_LISTENBRAINZ_USER_TOKEN", "your-token-here")]
+    public void Upgrade_ExamplePlaceholderCountsAsNotSet(string key, string placeholder)
+    {
+        var entry = Assert.Single(LegacyEnvParser.Parse(Source($"{key}=\"{placeholder}\"")).Entries);
+        Assert.Equal("", entry.Value);
+        Assert.True(entry.ExamplePlaceholder);
+        Assert.StartsWith(LegacyEnvParser.PlaceholderReason, entry.Reason);
+    }
+
+    [Fact]
+    public async Task Upgrade_PlaceholderNeitherCreatesAnAccountNorHidesAnEarlierRealValue()
+    {
+        var service = CreateService();
+        var placeholderOnly = await service.PreviewAsync(Source("DEEZER_ARL=your-deezer-arl-token\nSCROBBLING_LISTENBRAINZ_USER_TOKEN=your-token-here"), Actor());
+        Assert.Empty(placeholderOnly.ProviderAccounts);
+        Assert.Equal("ignore_empty", placeholderOnly.Items.Single(item => item.Key == "SCROBBLING_LISTENBRAINZ_USER_TOKEN").Action);
+
+        var document = LegacyEnvParser.Parse(Source("DEEZER_ARL=fixture-private-arl\nDEEZER_ARL=your-deezer-arl-token\n"));
+        Assert.Equal("fixture-private-arl", Assert.Single(document.Entries).Value);
+        Assert.Equal("your-deezer-arl-token-2", Assert.Single(LegacyEnvParser.Parse(Source("DEEZER_ARL=your-deezer-arl-token-2")).Entries).Value);
+    }
+
+    private static byte[] PublicExample()
+    {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !File.Exists(Path.Combine(root.FullName, "allstarr.sln"))) root = root.Parent;
-        var source = File.ReadAllBytes(Path.Combine(root!.FullName, "allstarr.Tests/Fixtures/LegacyV2/example.env"));
-        var document = LegacyEnvParser.Parse(source);
-        Assert.Empty(document.Entries.Where(item => item.Disposition == LegacyEnvDisposition.Unknown).Select(item => item.Key));
+        return File.ReadAllBytes(Path.Combine(root!.FullName, "allstarr.Tests/Fixtures/LegacyV2/example.env"));
     }
 }
