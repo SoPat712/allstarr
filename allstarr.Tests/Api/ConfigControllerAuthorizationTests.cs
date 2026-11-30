@@ -1020,6 +1020,36 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         streaming.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task ProviderConnectionTest_PassingOnlyTheCatalogSearchDoesNotSayTheDeezerSignInWorks()
+    {
+        var secretStore = CreateSecretStore();
+        var secret = await secretStore.StoreAsync(
+            userId: null,
+            purpose: $"provider-account:deezer:{_providerAccountId:N}",
+            plaintext: Encoding.UTF8.GetBytes("{\"arl\":\"your-deezer-arl-token\"}"));
+        await using (var context = await _factory.CreateDbContextAsync())
+        {
+            (await context.ProviderAccounts.SingleAsync(item => item.Id == _providerAccountId)).SecretReferenceId = secret.Id;
+            await context.SaveChangesAsync();
+        }
+        var handler = new FixtureJsonHandler("""{"data":[{"id":3135556}]}""");
+        var controller = CreateController(CreateHttpContextWithSession(isAdmin: true),
+            httpClientFactory: new HandlerHttpClientFactory(handler), healthStore: CreateHealthStore(), secretStore: secretStore);
+
+        var result = Assert.IsType<OkObjectResult>(await Diagnostics(controller).TestProvider("deezer", null, _providerAccountId));
+
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
+        Assert.True(document.RootElement.GetProperty("success").GetBoolean());
+        Assert.False(document.RootElement.GetProperty("healthy").GetBoolean());
+        Assert.Equal("missing_provider_account_secret", document.RootElement.GetProperty("reasonCode").GetString());
+        Assert.Equal(0, document.RootElement.GetProperty("bars").GetInt32());
+        Assert.Empty(document.RootElement.GetProperty("failedCapabilities").EnumerateArray());
+        // Only the public catalog was asked; telling the truth costs no extra call.
+        Assert.NotEmpty(handler.Requests);
+        Assert.All(handler.Requests, uri => Assert.Equal("api.deezer.com", uri.Host));
+    }
+
     private HttpContext CreateHttpContextWithSession(bool isAdmin)
     {
         var context = new DefaultHttpContext();
@@ -1221,13 +1251,18 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
 
     private sealed class FixtureJsonHandler(string json) : HttpMessageHandler
     {
+        public System.Collections.Concurrent.ConcurrentQueue<Uri> Requests { get; } = new();
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            CancellationToken cancellationToken)
+        {
+            Requests.Enqueue(request.RequestUri!);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json")
             });
+        }
     }
 
     private sealed class CapturingHandler(HttpResponseMessage response) : HttpMessageHandler

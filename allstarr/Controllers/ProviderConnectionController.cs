@@ -432,11 +432,21 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
         if (string.IsNullOrWhiteSpace(capability))
         {
             var connectionTimer = System.Diagnostics.Stopwatch.StartNew();
-            var healthy = await statusManager.TestManagedProviderConnectionAsync(
+            var connection = await statusManager.TestManagedProviderConnectionDetailsAsync(
                 normalizedProvider,
                 account.Id,
                 accountSecrets,
                 HttpContext.RequestAborted, account.Revision);
+            var healthy = connection.Healthy;
+            string? signInReason = null;
+            // Checks that work without the account (such as Deezer catalog search) say nothing about its sign-in.
+            if (healthy && !connection.SignInProven && connection.Statuses.Any(item => item.IsSupported &&
+                    statusManager.CanProveAccountAuthentication(
+                        ProviderRuntimeStatusKey.CreateManaged(normalizedProvider, item.Capability, account.Id))))
+            {
+                healthy = false;
+                signInReason = allstarr.Core.Configuration.LegacyAccountVerifier.Classify(connection).Detail;
+            }
             await RecordAccountChecksAsync(account, statusManager.GetAllManagedStatuses(
                 normalizedProvider, account.Id, accountSecrets, account.Revision));
             connectionTimer.Stop();
@@ -469,7 +479,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 latencyMs = connectionLatencyMs,
                 bars = ConnectivityQuality.Bars(connectionLatencyMs, healthy, ConnectivityMetric.ApiLatency),
                 metric = "api-latency",
-                reasonCode = failedCapabilities.FirstOrDefault()?.ReasonCode ?? mediaReason,
+                reasonCode = failedCapabilities.FirstOrDefault()?.ReasonCode ?? signInReason ?? mediaReason,
                 failedCapabilities
             });
         }

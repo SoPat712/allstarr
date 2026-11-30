@@ -143,6 +143,8 @@ describe("source presentation", () => {
     expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "sign_in_needed" })).toBe("Needs sign-in");
     expect(checkStatusState({ ready: false, health: "degraded", reasonCode: "sign_in_needed" })).toBe("needs_verification");
     expect(checkGuide("sign_in_needed")?.signIn).toBe(true);
+    expect(checkGuide("missing_provider_account_secret")).toMatchObject({ label: "Sign-in missing", signIn: true });
+    expect(checkGuide("account-needs-configuration")?.label).toBe("Sign-in missing");
     expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "track-selection" })).toBe("No test song found");
     expect(checkGuide("resolve")?.step).toContain("checked again every 6 hours");
     expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "service_unavailable" })).toBe("Source service unavailable");

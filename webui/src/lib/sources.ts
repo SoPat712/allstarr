@@ -75,6 +75,9 @@ checkGuides.NotFound = { label: "Test song unavailable", step: "The service coul
 checkGuides.RateLimited = { label: "Rate limited", step: "The service is limiting requests. Wait a few minutes, then use Test." };
 checkGuides["rate-limited"] = checkGuides.RateLimited;
 checkGuides["account-needs-reauthentication"] = checkGuides["verification-required"] = checkGuides.sign_in_needed;
+// An account test that passed only on checks that work without the account: nothing usable is saved for its sign-in.
+checkGuides.missing_provider_account_secret = { label: "Sign-in missing", step: "No working sign-in is saved for this account. Sign in again.", signIn: true };
+checkGuides.account_needs_configuration = checkGuides["account-needs-configuration"] = checkGuides.missing_provider_account_secret;
 
 export const checkGuide = (reasonCode?: string | null): CheckGuide | null =>
   reasonCode ? checkGuides[reasonCode] ?? null : null;
