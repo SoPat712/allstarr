@@ -10,8 +10,18 @@
     database FIXTURE WORK APPLY         check the imported state in the SQLite database (needs root)
     snapshot WORK OUT                   write the imported state that must never change (needs root)
     same BEFORE AFTER                   fail when two snapshots differ
+
+For a Subsonic installation (fake_subsonic.py):
+    subsonic-prepare EXAMPLE_ENV WORK   write WORK/.env and WORK/fixture.json with new fake values
+    subsonic-ping-query FIXTURE         print the query of a music app's signed ping
+    subsonic-ping FIXTURE RESPONSE      check that the ping answer came from the fake server
+    subsonic-status RESPONSE first|done check the import status
+    subsonic-preview FIXTURE RESPONSE first|again OUT   check a preview; write the matching apply request
+    subsonic-apply FIXTURE RESPONSE first|again         check an apply answer
+    subsonic-database FIXTURE WORK      check the imported state in the SQLite database (needs root)
 """
 import datetime
+import hashlib
 import json
 import pathlib
 import secrets
@@ -21,6 +31,8 @@ import time
 import uuid
 
 ENV_URL = "http://host.docker.internal:18096"
+SUBSONIC_PORT = 14533
+SUBSONIC_URL = f"http://host.docker.internal:{SUBSONIC_PORT}"
 FIRST_SYNC_DELAY = 15 * 60
 FIRST_SYNC_SPACING = 2 * 60
 UNIX_EPOCH_TICKS = 621355968000000000
@@ -217,6 +229,11 @@ def apply(fixture, response, round_name):
               "an account whose check could not succeed was enabled or has no reason")
         check(answer.get("PlaylistLinksCreated") == 3 and answer.get("SchedulesCreated") == 3,
               "the import did not create three playlist links with schedules")
+        results = answer.get("PlaylistResults") or []
+        print("Playlist results:", json.dumps([[item.get("Name"), item.get("Outcome"), item.get("Enabled")] for item in results]))
+        check(answer.get("PlaylistLinksPaused") == 3 and len(results) == 3
+              and all(item.get("Enabled") is False and item.get("Reason") for item in results),
+              "a playlist whose Spotify account failed its check was not imported paused with a reason")
         check(answer.get("BackendConnectionSaved") is True and answer.get("BackendServiceAccess") == "verified",
               "the import did not save the connection with a verified media-server key")
     else:
@@ -266,19 +283,28 @@ def database(fixture, work, apply_response):
         check(playlist["spotify_id"] in rows, f"playlist {playlist['name']} was not linked")
         (_, target, protocol, instance, link_owner, account, link_enabled,
          job_type, cron, schedule_enabled, next_run) = rows[playlist["spotify_id"]]
+        first_run = ("none" if next_run is None
+                     else datetime.datetime.fromtimestamp(unix(next_run), datetime.timezone.utc).isoformat())
         print(f"Playlist link {playlist['name']}: link enabled={bool(link_enabled)}, schedule enabled={bool(schedule_enabled)}, "
-              f"first run {datetime.datetime.fromtimestamp(unix(next_run), datetime.timezone.utc).isoformat()}")
+              f"first run {first_run}")
         check(target == playlist["id"] and protocol == "jellyfin" and instance == "primary",
               f"playlist {playlist['name']} does not target its media-server playlist")
         check(link_owner == owner and account == by_provider["spotify"][0],
               f"playlist {playlist['name']} is not owned by the administrator with the imported Spotify account")
-        # Enabled states are printed, not asserted: whether a link starts enabled when its Spotify account failed its
-        # check is decided separately.
         check(job_type == "playlist.materialize" and cron == playlist["cron"],
               f"playlist {playlist['name']} has no playlist schedule with its old timing")
-        expected = FIRST_SYNC_DELAY + FIRST_SYNC_SPACING * index
-        check(abs(unix(next_run) - applied - expected) <= 60 and unix(next_run) > now,
-              f"playlist {playlist['name']} does not first run {expected // 60} minutes after the import")
+        # The Spotify account cannot pass its check here (its sign-in is not real and the container cannot resolve
+        # names), so every playlist is imported paused: nothing is scheduled until the person resumes it. A link that
+        # is on must have its first sync shortly after the import, one playlist after another.
+        if link_enabled:
+            expected = FIRST_SYNC_DELAY + FIRST_SYNC_SPACING * index
+            check(schedule_enabled and next_run is not None
+                  and abs(unix(next_run) - applied - expected) <= 60 and unix(next_run) > now,
+                  f"playlist {playlist['name']} does not first run {expected // 60} minutes after the import")
+        else:
+            check(not schedule_enabled and next_run is None,
+                  f"playlist {playlist['name']} is paused but still has a sync scheduled")
+        check(not link_enabled, f"playlist {playlist['name']} is switched on although its Spotify account failed its check")
     settings = {row[0] for row in db.execute(
         "select Key from runtime_settings where OwnerUserId is null and Source = 'legacy-env-import'")}
     check({"Backend:Type", "Backend:Url", "Backend:ServiceCredentialReference"} <= settings,
@@ -315,6 +341,151 @@ def same(before, after):
     check(not changed, "the imported state changed: " + ", ".join(changed))
 
 
+def subsonic_prepare(example_env, work):
+    work = pathlib.Path(work)
+
+    def fake(name):
+        return f"fixture-{name}-{secrets.token_hex(12)}"
+
+    credentials = {
+        "DEEZER_ARL": fake("deezer-arl"),
+        "SPOTIFY_API_SESSION_COOKIE": fake("spotify-sp-dc"),
+        "SCROBBLING_LASTFM_API_KEY": fake("lastfm-api-key"),
+        "SCROBBLING_LASTFM_SHARED_SECRET": fake("lastfm-shared-secret"),
+        "SCROBBLING_LASTFM_USERNAME": fake("lastfm-user"),
+        "SCROBBLING_LASTFM_PASSWORD": fake("lastfm-password"),
+        "SCROBBLING_LASTFM_SESSION_KEY": fake("lastfm-session-key"),
+        "SCROBBLING_LISTENBRAINZ_USER_TOKEN": fake("listenbrainz-token"),
+    }
+    # Playlist injection was Jellyfin-only in version 2, so the example's empty playlist list stays.
+    values = {
+        "BACKEND_TYPE": "Subsonic",
+        "SUBSONIC_URL": SUBSONIC_URL,
+        "ADMIN_BIND_ANY_IP": "true",
+        "ADMIN_TRUSTED_SUBNETS": "127.0.0.1/32,172.16.0.0/12,192.168.0.0/16",
+        "SPOTIFY_API_ENABLED": "true",
+        "SPOTIFY_API_SESSION_COOKIE_SET_DATE": "2026-01-15T00:00:00Z",
+        "SCROBBLING_ENABLED": "true",
+        "SCROBBLING_LASTFM_ENABLED": "true",
+        "SCROBBLING_LISTENBRAINZ_ENABLED": "true",
+        **credentials,
+    }
+    lines, replaced = [], set()
+    for line in pathlib.Path(example_env).read_text(encoding="utf-8").splitlines():
+        key = line.split("=", 1)[0].strip()
+        if "=" in line and not line.lstrip().startswith("#") and key in values:
+            lines.append(f"{key}={values[key]}")
+            replaced.add(key)
+        else:
+            lines.append(line)
+    lines += [f"{key}={value}" for key, value in values.items() if key not in replaced]
+    (work / ".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    password = fake("admin-password")
+    (work / "fake").mkdir(exist_ok=True)
+    name = "fixture-admin"
+    config = {
+        "port": SUBSONIC_PORT,
+        "url": SUBSONIC_URL,
+        "log": str(work / "fake" / "requests.jsonl"),
+        "server": {"type": "fixture-subsonic", "version": "0.1.0 (fixture)"},
+        # A Subsonic account is known by its name; the dashboard session reports the name as the user id.
+        "user": {"id": name, "name": name, "password": password},
+        "folder": {"id": 1, "name": "Music"},
+        "secrets": sorted(set(credentials.values()) | {password}),
+    }
+    (work / "fixture.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+
+def subsonic_ping_query(fixture):
+    salt = secrets.token_hex(8)
+    token = hashlib.md5((fixture["user"]["password"] + salt).encode("utf-8")).hexdigest()
+    print(f"u={fixture['user']['name']}&t={token}&s={salt}&v=1.16.1&c=v2-qualification&f=json")
+
+
+def subsonic_ping(fixture, response):
+    envelope = json.loads(load(response)).get("subsonic-response") or {}
+    check(envelope.get("status") == "ok", "the relayed ping did not succeed")
+    check(envelope.get("type") == fixture["server"]["type"] and
+          envelope.get("serverVersion") == fixture["server"]["version"],
+          "the ping answer did not come from the Subsonic server")
+
+
+def subsonic_status(response, expected):
+    answer = json.loads(load(response))
+    print("Import status:", json.dumps(answer, sort_keys=True))
+    check(answer.get("Available") is True, "the import is not available")
+    check(answer.get("SourcePresent") is True, "the mounted .env was not found")
+    if expected == "first":
+        check(answer.get("Completed") is False and answer.get("FirstRun") is True,
+              "the import reports an earlier run before anything was imported")
+    else:
+        check(answer.get("Completed") is True and answer.get("FirstRun") is False and answer.get("LastAppliedAt"),
+              "the finished import is not remembered, so the dashboard would ask to import again")
+
+
+def subsonic_preview(fixture, response, round_name, out):
+    no_secrets(fixture, response)
+    answer = json.loads(load(response))
+    print("Preview:", json.dumps({
+        "CanApply": answer.get("CanApply"),
+        "Conflicts": answer.get("Conflicts"),
+        "Warnings": answer.get("Warnings"),
+        "ProviderAccounts": {item["ProviderId"]: item["Action"] for item in answer.get("ProviderAccounts", [])},
+        "Playlists": [[item["Name"], item["Action"]] for item in answer.get("PlaylistHandoffs", [])],
+        "Backend": answer.get("Backend"),
+        "Media": answer.get("Media"),
+    }, sort_keys=True))
+    check(answer.get("CanApply") is True, "the preview cannot be applied")
+    check(answer.get("PreviewToken") and len(answer.get("Revision") or "") == 64, "the preview has no token or revision")
+    backend = answer.get("Backend") or {}
+    check(backend.get("Backend") == "Subsonic" and backend.get("Endpoint") == fixture["url"],
+          "the preview does not show the Subsonic server as the media server")
+    check(backend.get("ServiceAccessAction") == "not_provided",
+          "the preview plans a media-server key, which a Subsonic installation does not have")
+    if round_name == "first":
+        check(answer.get("Conflicts") == [], "the first preview has conflicts")
+        check(backend.get("SavesConnection") is True, "the preview does not plan to save the Subsonic connection")
+    else:
+        check(backend.get("SavesConnection") is False, "a repeated preview plans to save the connection again")
+    pathlib.Path(out).write_text(json.dumps(
+        {"PreviewToken": answer["PreviewToken"], "Revision": answer["Revision"], "Confirmed": True}))
+
+
+def subsonic_apply(fixture, response, round_name):
+    no_secrets(fixture, response)
+    answer = json.loads(load(response))
+    summary = {key: answer.get(key) for key in (
+        "Success", "AlreadyApplied", "RequiresRestart", "SettingsImported", "ProviderAccountsCreated", "CreatedProviders",
+        "AccountChecks", "BackendConnectionSaved", "BackendServiceAccess", "MediaFilesQueued")}
+    print("Apply:", json.dumps(summary, sort_keys=True))
+    check(answer.get("Success") is True, "the import did not succeed")
+    if round_name == "first":
+        check(answer.get("AlreadyApplied") is False, "the first import reports that it was already applied")
+        check(answer.get("RequiresRestart") is True, "the import did not ask for the restart that loads the saved connection")
+        check(answer.get("BackendConnectionSaved") is True and answer.get("BackendServiceAccess") == "not_provided",
+              "the import did not save the Subsonic connection")
+    else:
+        check(answer.get("AlreadyApplied") is True and answer.get("RequiresRestart") is False,
+              "a repeated import of the same file did not say it was already applied")
+
+
+def subsonic_database(fixture, work):
+    db = connect(work)
+    imports = db.execute("select count(*) from legacy_env_imports").fetchone()[0]
+    check(imports == 1, f"expected one import record, found {imports}")
+    users = db.execute("select IsAdmin from users where lower(BackendType) = 'subsonic' and BackendPrincipalId = ?",
+                       (fixture["user"]["name"],)).fetchall()
+    check(len(users) == 1 and users[0][0] == 1, "the importing administrator is not a single administrator user")
+    accounts = db.execute("select ProviderId, OwnerUserId, Enabled from provider_accounts order by ProviderId").fetchall()
+    print("Accounts:", json.dumps([[provider, "personal" if owner else "shared", bool(enabled)]
+                                   for provider, owner, enabled in accounts]))
+    settings = {row[0] for row in db.execute(
+        "select Key from runtime_settings where OwnerUserId is null and Source = 'legacy-env-import'")}
+    print(f"Imported settings: {len(settings)} stored")
+    check({"Backend:Type", "Backend:Url"} <= settings, "the Subsonic connection was not saved")
+    check("Backend:ServiceCredentialReference" not in settings, "a media-server key was saved for a Subsonic server")
+
+
 def main(arguments):
     command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
     commands = {
@@ -327,6 +498,13 @@ def main(arguments):
         "database": (3, lambda a: database(fixture_of(a[0]), a[1], a[2])),
         "snapshot": (2, lambda a: snapshot(a[0], a[1])),
         "same": (2, lambda a: same(a[0], a[1])),
+        "subsonic-prepare": (2, lambda a: subsonic_prepare(a[0], a[1])),
+        "subsonic-ping-query": (1, lambda a: subsonic_ping_query(fixture_of(a[0]))),
+        "subsonic-ping": (2, lambda a: subsonic_ping(fixture_of(a[0]), a[1])),
+        "subsonic-status": (2, lambda a: subsonic_status(a[0], a[1])),
+        "subsonic-preview": (4, lambda a: subsonic_preview(fixture_of(a[0]), a[1], a[2], a[3])),
+        "subsonic-apply": (3, lambda a: subsonic_apply(fixture_of(a[0]), a[1], a[2])),
+        "subsonic-database": (2, lambda a: subsonic_database(fixture_of(a[0]), a[1])),
     }
     if command not in commands or len(rest) != commands[command][0]:
         print(__doc__.strip(), file=sys.stderr)

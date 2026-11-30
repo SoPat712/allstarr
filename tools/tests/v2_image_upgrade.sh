@@ -6,25 +6,32 @@ ROOT="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 FIXTURE="$ROOT/allstarr.Tests/Fixtures/LegacyV2"
 FAKE="$ROOT/tools/tests/fake_jellyfin.py"
 CHECKS="$ROOT/tools/tests/v2_upgrade_checks.py"
+FAKE_SUBSONIC="$ROOT/tools/tests/fake_subsonic.py"
 # The compose file names this image; each phase points the tag at the release under test.
 COMPOSE_IMAGE=ghcr.io/sopat712/allstarr:latest
 V2_IMAGE=ghcr.io/sopat712/allstarr:2.0.4
 V3_IMAGE=allstarr-v2-qualification:current
 WORK="$(mktemp -d)"
+# The Subsonic installation's folders; the same compose project, so every cleanup below also removes its container.
+SWORK="$WORK/subsonic"
 PROJECT="v2-qualification-${GITHUB_RUN_ID:-$$}"
 MOCK_PID=""
+SUBSONIC_PID=""
 [[ -z "$(docker ps -aq --filter name='^allstarr$')" ]] || { echo 'An allstarr container already exists; refusing.' >&2; exit 2; }
 compose() { docker compose --project-name "$PROJECT" --project-directory "$WORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" "$@"; }
+compose_subsonic() { docker compose --project-name "$PROJECT" --project-directory "$SWORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" "$@"; }
 cleanup() {
   local result=$?
   trap - EXIT
   if [[ "$result" != 0 ]]; then
     [[ ! -f "$WORK/harness.yml" ]] || compose logs --no-color --tail=150 allstarr || true
     [[ ! -f "$WORK/fixture.json" ]] || python3 "$FAKE" report "$WORK/fixture.json" || true
+    [[ ! -f "$SWORK/fixture.json" ]] || python3 "$FAKE_SUBSONIC" report "$SWORK/fixture.json" || true
   fi
   [[ ! -f "$WORK/harness.yml" ]] || compose down --remove-orphans >/dev/null 2>&1 || true
   docker compose --project-name "$PROJECT" --project-directory "$WORK" -f "$FIXTURE/docker-compose.yml" down --remove-orphans >/dev/null 2>&1 || true
   [[ -z "$MOCK_PID" ]] || kill "$MOCK_PID" 2>/dev/null || true
+  [[ -z "$SUBSONIC_PID" ]] || kill "$SUBSONIC_PID" 2>/dev/null || true
   # The containers write their folders as root.
   sudo rm -rf -- "$WORK" 2>/dev/null || rm -rf -- "$WORK" 2>/dev/null || true
   exit "$result"
@@ -69,6 +76,31 @@ sign_in() {
   python3 "$CHECKS" login-body "$WORK/fixture.json" "$WORK/login-request.json"
   admin "$1" POST /api/admin/auth/login "$WORK/login-request.json" "$WORK/login.json"
   python3 "$CHECKS" login "$WORK/fixture.json" "$WORK/login.json"
+}
+subsonic_phase() { curl --fail --silent --show-error --max-time 5 -X POST "http://127.0.0.1:14533/__harness/phase?name=$1"; echo "== $1"; }
+# A music app's ping with token credentials, relayed through the music port to the Subsonic server.
+check_subsonic_relay() {
+  curl --fail --silent --show-error --max-time 10 \
+    "http://127.0.0.1:5274/rest/ping.view?$(python3 "$CHECKS" subsonic-ping-query "$SWORK/fixture.json")" > "$SWORK/ping.json"
+  python3 "$CHECKS" subsonic-ping "$SWORK/fixture.json" "$SWORK/ping.json"
+}
+sign_in_subsonic() {
+  python3 "$CHECKS" login-body "$SWORK/fixture.json" "$SWORK/login-request.json"
+  admin "$1" POST /api/admin/auth/login "$SWORK/login-request.json" "$SWORK/login.json"
+  python3 "$CHECKS" login "$SWORK/fixture.json" "$SWORK/login.json"
+}
+subsonic_owned_checksums() {
+  (cd "$SWORK" && sudo find .env cache downloads kept -type f ! -path 'cache/allstarr-v3/*' -print0 | sort -z | xargs -0 -r sudo sha256sum)
+}
+# The import ends the process on purpose; restart: unless-stopped brings it back without help.
+wait_restart() {
+  for _ in $(seq 1 90); do
+    current="$(started_at 2>/dev/null || true)"
+    if [[ -n "$current" && "$current" != "$1" ]]; then return 0; fi
+    sleep 2
+  done
+  echo 'The container did not restart after the import.' >&2
+  return 1
 }
 sha256sum "$FIXTURE/docker-compose.yml" "$FIXTURE/example.env" > "$WORK/fixture-sha256"
 mkdir -p "$WORK/cache" "$WORK/downloads" "$WORK/kept"
@@ -213,5 +245,111 @@ admin "$WORK/return.jar" GET /api/admin/config/migration/status "" "$WORK/status
 python3 "$CHECKS" status "$WORK/status-return.json" done
 sudo python3 "$CHECKS" snapshot "$WORK" "$WORK/state-after-return.json"
 python3 "$CHECKS" same "$WORK/state-after-import.json" "$WORK/state-after-return.json"
+
+# A /app/data mount added after the upgrade must stop the start instead of opening a new, empty installation beside
+# the upgraded one in cache/allstarr-v3.
+compose down --remove-orphans
+mkdir -p "$WORK/data"
+cat > "$WORK/data-mount.yml" <<'YAML'
+services:
+  allstarr:
+    volumes:
+      - ./data:/app/data
+YAML
+phase v3-data-mount
+compose -f "$WORK/data-mount.yml" up -d --no-deps allstarr
+refused=""
+for _ in $(seq 1 60); do
+  # Read the log into a file: grep -q ending a pipe early would fail the pipe under pipefail.
+  docker logs allstarr > "$WORK/data-mount.log" 2>&1 || true
+  if grep -q 'has no Allstarr database' "$WORK/data-mount.log"; then refused=yes; break; fi
+  sleep 2
+done
+[[ -n "$refused" ]] || { echo 'A data mount added after the upgrade did not stop the start.' >&2; exit 1; }
+grep -q 'Remove the /app/data mount' "$WORK/data-mount.log"
+for _ in 1 2 3; do
+  if curl --silent --max-time 5 http://127.0.0.1:5274/health >/dev/null; then
+    echo 'Allstarr answered with a data mount that holds no database.' >&2
+    exit 1
+  fi
+  sleep 2
+done
+[[ -z "$(sudo find "$WORK/data" -mindepth 1 -print -quit)" ]] || { echo 'The refused start wrote to the new data folder.' >&2; exit 1; }
+compose -f "$WORK/data-mount.yml" down --remove-orphans
+rm -f "$WORK/data-mount.yml"
+phase v3-after-data-mount
+compose up -d --no-deps allstarr
+wait_health
+check_relay
+sign_in "$WORK/after-mount.jar"
+admin "$WORK/after-mount.jar" GET /api/admin/config/migration/status "" "$WORK/status-after-mount.json"
+python3 "$CHECKS" status "$WORK/status-after-mount.json" done
+sudo python3 "$CHECKS" snapshot "$WORK" "$WORK/state-after-mount.json"
+python3 "$CHECKS" same "$WORK/state-after-import.json" "$WORK/state-after-mount.json"
+echo 'Data mount added later: start refused with its message, data folder untouched, installation unchanged without it.'
 python3 "$FAKE" report "$WORK/fixture.json"
 echo 'Upgrade from version 2 passed: import, repeat, rollback to version 2 and return to version 3.'
+
+# A Subsonic installation. The public version 2 image stops at start in Subsonic mode (it cannot resolve
+# JellyfinProxyService for SpotifyMappingValidationService), so it cannot run first here. The folders it would have
+# left are made by hand instead: the .env, a cache folder with one entry, and the download and kept folders.
+compose down --remove-orphans
+mkdir -p "$SWORK/cache" "$SWORK/downloads" "$SWORK/kept"
+python3 "$CHECKS" subsonic-prepare "$FIXTURE/example.env" "$SWORK"
+printf 'legacy kept bytes\n' > "$SWORK/kept/unidentified.flac"
+printf 'legacy download bytes\n' > "$SWORK/downloads/unidentified.flac"
+printf 'legacy cache bytes\n' > "$SWORK/cache/legacy-entry"
+cp "$SWORK/.env" "$SWORK/input.env"
+subsonic_owned_checksums > "$SWORK/v2-owned.sha256"
+test -s "$SWORK/v2-owned.sha256"
+python3 -u "$FAKE_SUBSONIC" serve "$SWORK/fixture.json" > "$SWORK/fake/server.log" 2>&1 &
+SUBSONIC_PID=$!
+for _ in $(seq 1 50); do
+  if curl --fail --silent --max-time 2 -X POST 'http://127.0.0.1:14533/__harness/phase?name=setup' 2>/dev/null; then break; fi
+  sleep 0.2
+done
+subsonic_phase subsonic-start
+compose_subsonic up -d --no-deps allstarr
+wait_health
+check_subsonic_relay
+curl --fail --silent http://127.0.0.1:5275/ > "$SWORK/admin.html"
+test -s "$SWORK/admin.html"
+sudo test -s "$SWORK/cache/allstarr-v3/allstarr.db"
+sudo test -s "$SWORK/cache/allstarr-v3/keyring.json"
+echo 'Subsonic layout: health, relayed ping, dashboard and persistent database/key ring passed.'
+
+subsonic_phase subsonic-import
+sign_in_subsonic "$SWORK/import.jar"
+admin "$SWORK/import.jar" GET /api/admin/config/migration/status "" "$SWORK/status-before.json"
+python3 "$CHECKS" subsonic-status "$SWORK/status-before.json" first
+admin "$SWORK/import.jar" POST /api/admin/config/migration/preview-mounted "" "$SWORK/preview.json"
+python3 "$CHECKS" subsonic-preview "$SWORK/fixture.json" "$SWORK/preview.json" first "$SWORK/apply-request.json"
+before_apply="$(started_at)"
+admin "$SWORK/import.jar" POST /api/admin/config/migration/apply "$SWORK/apply-request.json" "$SWORK/apply.json"
+python3 "$CHECKS" subsonic-apply "$SWORK/fixture.json" "$SWORK/apply.json" first
+wait_restart "$before_apply"
+wait_health
+check_subsonic_relay
+
+subsonic_phase subsonic-after-import
+sudo python3 "$CHECKS" subsonic-database "$SWORK/fixture.json" "$SWORK"
+sudo python3 "$CHECKS" snapshot "$SWORK" "$SWORK/state-after-import.json"
+sign_in_subsonic "$SWORK/again.jar"
+admin "$SWORK/again.jar" GET /api/admin/config/migration/status "" "$SWORK/status-after.json"
+python3 "$CHECKS" subsonic-status "$SWORK/status-after.json" done
+admin "$SWORK/again.jar" POST /api/admin/config/migration/preview-mounted "" "$SWORK/preview-again.json"
+python3 "$CHECKS" subsonic-preview "$SWORK/fixture.json" "$SWORK/preview-again.json" again "$SWORK/apply-again-request.json"
+before_again="$(started_at)"
+admin "$SWORK/again.jar" POST /api/admin/config/migration/apply "$SWORK/apply-again-request.json" "$SWORK/apply-again.json"
+python3 "$CHECKS" subsonic-apply "$SWORK/fixture.json" "$SWORK/apply-again.json" again
+sleep 5
+[[ "$(started_at)" == "$before_again" ]] || { echo 'A repeated import restarted the container.' >&2; exit 1; }
+wait_health
+sudo python3 "$CHECKS" snapshot "$SWORK" "$SWORK/state-after-repeat.json"
+python3 "$CHECKS" same "$SWORK/state-after-import.json" "$SWORK/state-after-repeat.json"
+(cd "$SWORK" && sudo sha256sum --quiet --check v2-owned.sha256)
+cmp "$SWORK/.env" "$SWORK/input.env"
+sha256sum --check "$WORK/fixture-sha256"
+compose_subsonic down --remove-orphans
+python3 "$FAKE_SUBSONIC" report "$SWORK/fixture.json"
+echo 'Upgrade of a Subsonic installation passed: import, restart, repeat and unchanged version 2 files.'
