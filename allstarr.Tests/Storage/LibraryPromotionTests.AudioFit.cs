@@ -107,10 +107,50 @@ public sealed partial class LibraryPromotionTests
         Assert.Empty(await db.ManagedFiles.ToArrayAsync());
     }
 
+    // A kept copy is offered with the service and song it was downloaded from, so it is checked like a fresh copy.
+    [Fact]
+    public async Task AKeptCopyFromTheSongsOwnServiceIsAddedWithoutAskingTheService()
+    {
+        var add = await AddFromAnotherServiceAsync(new Song { Title = "Song", Duration = 15 }, null, firstFromQobuz: false, kept: true);
+
+        Assert.Equal("Placed", add.Run.Outcome);
+        Assert.Equal("deezer", add.Run.Tracks[0].Provider);
+        Assert.Empty(add.Run.Tracks[0].SourceAttempts);
+        add.Gateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AKeptCopyFromAnotherServiceThatIsALiveVersionIsPassedOverForTheNextSource()
+    {
+        var add = await AddFromAnotherServiceAsync(new Song { Title = "Song", Duration = 1 },
+            new Song { Title = "Song (Live)", Duration = 1 }, kept: true);
+
+        var track = Assert.Single(add.Run.Tracks);
+        Assert.Equal("Placed", add.Run.Outcome);
+        Assert.Equal("deezer", track.Provider);
+        var attempt = Assert.Single(track.SourceAttempts);
+        Assert.Equal("qobuz", attempt.Provider);
+        Assert.Equal(PromotionAudioFit.DifferentVersion, attempt.Outcome);
+        Assert.Equal("Qobuz's copy is a different version (its title says \"live\").", attempt.Reason);
+        add.Gateway.Verify(item => item.GetExactSongAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "q1"), Times.Once);
+    }
+
+    [Fact]
+    public async Task AKeptCopyFromAnotherServiceThatFitsIsAdded()
+    {
+        var add = await AddFromAnotherServiceAsync(new Song { Title = "Song", Duration = 1, ExplicitContentLyrics = 1 },
+            new Song { Title = "Song", Duration = 1, ExplicitContentLyrics = 1 }, kept: true);
+
+        Assert.Equal("Placed", add.Run.Outcome);
+        Assert.Equal("qobuz", add.Run.Tracks[0].Provider);
+        Assert.Empty(add.Run.Tracks[0].SourceAttempts);
+        add.Gateway.Verify(item => item.GetExactSongAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "q1"), Times.Once);
+    }
+
     private sealed record FitAdd(PromotionRunRecord Run, PromotionTrackStep FirstStep, Mock<IProtocolProviderGateway> Gateway);
 
     private async Task<FitAdd> AddFromAnotherServiceAsync(Song song, Song? copy, bool firstFromQobuz = true, bool otherSourceLeft = true,
-        Action<Moq.Language.Flow.ISetup<IProtocolProviderGateway, Task<Song?>>>? lookup = null)
+        Action<Moq.Language.Flow.ISetup<IProtocolProviderGateway, Task<Song?>>>? lookup = null, bool kept = false)
     {
         await SaveBatchProfileAsync();
         song.CanonicalRecordingId = recordingId;
@@ -121,10 +161,12 @@ public sealed partial class LibraryPromotionTests
             .ReturnsAsync(new[] { song });
         var deezer = await WaveSourceAsync();
         var qobuz = deezer with { Id = Guid.NewGuid(), ProviderId = "qobuz", SourceExternalTrackId = "q1" };
+        // The first source is then the listener's kept copy, as the kept files offer it for the add.
+        var firstSource = kept ? (firstFromQobuz ? qobuz : deezer) with { ManagedFileId = Guid.NewGuid() } : firstFromQobuz ? qobuz : deezer;
         var acquisition = new Mock<IPromotionAcquisition>();
         acquisition.Setup(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(), It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()))
             .Returns<Guid, Guid, PromotionTrack, PromotionProfile, CancellationToken>((_, _, track, _, _) => Task.FromResult(
-                track.SourceAttempt == 0 && firstFromQobuz ? new PromotionAcquisitionResult(qobuz, false, "Verified source.") :
+                track.SourceAttempt == 0 && (firstFromQobuz || kept) ? new PromotionAcquisitionResult(firstSource, false, "Verified source.") :
                 otherSourceLeft ? new PromotionAcquisitionResult(deezer, false, "Verified source.") :
                 new PromotionAcquisitionResult(null, false, "No authorized download identity remains for this recording.")));
         var gateway = new Mock<IProtocolProviderGateway>();

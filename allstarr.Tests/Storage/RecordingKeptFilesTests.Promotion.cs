@@ -76,6 +76,9 @@ public sealed partial class RecordingKeptFilesTests
         Assert.Equal("flac", result.Codec);
         Assert.Equal(16, result.BitDepth);
         Assert.Equal(44100, result.SampleRate);
+        // The service and song the copy came from, so a copy from another service than the add's song can be checked.
+        Assert.Equal("deezer", result.ProviderId);
+        Assert.Equal("source-track", result.SourceExternalTrackId);
         await using var verify = factory.CreateDbContext();
         Assert.Empty(await verify.Jobs.Where(item => item.Type == PromotionAcquisition.JobType).ToArrayAsync());
     }

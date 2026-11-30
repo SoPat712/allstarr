@@ -47,6 +47,8 @@ public sealed partial class RecordingKeptFiles
             return new(artifact.Id, artifact.WorkspaceRecordId, file.CanonicalPath, file.ContentSha256, file.Length,
                 artifact.OwnerUserId, artifact.DurableJobId, artifact.ProviderId, artifact.ProviderAccountId, artifact.State, file.Id)
             {
+                // The service's own song for the copy, so a copy from another service than the add's song is checked against it.
+                SourceExternalTrackId = artifact.SourceExternalTrackId,
                 Codec = media?.Codec ?? artifact.Codec,
                 Container = media?.Container ?? artifact.Container,
                 MimeType = media?.MimeType ?? artifact.MimeType,
@@ -74,6 +76,7 @@ public sealed partial class RecordingKeptFiles
                 return new(file.Id, Guid.Empty, file.CanonicalPath, file.ContentSha256, file.Length, actor.EffectiveUserId,
                     file.SourceJobId ?? actor.DurableJobId ?? Guid.Empty, adoption.ProviderId ?? "kept", null, ProviderDownloadArtifactState.Verified, file.Id)
                 {
+                    SourceExternalTrackId = adoption.ProviderId == null ? null : adoption.ExternalId,
                     Codec = media.Codec,
                     Container = media.Container,
                     MimeType = media.MimeType,
