@@ -1,5 +1,8 @@
 using Moq;
 using System.Data.Common;
+using allstarr.Core.ClientApiV2;
+using allstarr.Core.Identity;
+using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +51,169 @@ public sealed partial class ProtocolRouteFixtureTests
         second.EnsureSuccessStatusCode();
         Assert.Equal(await first.Content.ReadAsStringAsync(), await second.Content.ReadAsStringAsync());
         Assert.Equal(1, reads.Count);
+    }
+
+    [Fact]
+    public async Task ClientApiV2_StatsReadsNoMoreThanTheOlderRouteWhenWarmAndAfterAPlay()
+    {
+        var reads = new DatabaseReads();
+        var libraryReads = 0;
+        using var factory = ClientDetailsFactory(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (path != "/Users/listener/Items") return Json(200, """{"Items":[]}""");
+            Interlocked.Increment(ref libraryReads);
+            // Songs moved or removed since they were played are no longer returned.
+            var ids = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query)["ids"].ToString()
+                .Split(',', StringSplitOptions.RemoveEmptyEntries).Where(id => id.StartsWith("native", StringComparison.Ordinal));
+            return Json(200, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Items = ids.Select(id => new
+                {
+                    Id = id,
+                    Type = "Audio",
+                    Name = "Library " + id,
+                    Album = "Library album",
+                    AlbumId = "album1",
+                    ArtistItems = new[] { new { Name = "Library artist", Id = "artist1" } }
+                })
+            }));
+        }, services =>
+        {
+            services.RemoveAll<IDbContextFactory<AllstarrDbContext>>();
+            services.AddSingleton<IDbContextFactory<AllstarrDbContext>>(provider => new AdminAuthTestDbContextFactory(
+                new DbContextOptionsBuilder<AllstarrDbContext>(provider.GetRequiredService<DbContextOptions<AllstarrDbContext>>())
+                    .AddInterceptors(reads).Options));
+        });
+        using var client = CreateClientApiClient(factory);
+        var owner = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
+        // 3,000 plays of 250 songs: the top 50 hold library songs, songs the media server no longer returns and
+        // service songs that cannot be read.
+        static string Reference(int song) => song < 5 ? "gone" + song : song < 10 ? "ext-deezer-song-" + song : "native" + song;
+        var started = DateTimeOffset.UtcNow.AddDays(-20);
+        var plays = 0;
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        {
+            for (var song = 0; song < 250; song++)
+                for (var play = 0; play < (song < 10 ? 60 : song < 50 ? 40 : 4); play++)
+                    db.ListeningEvents.Add(SeededPlay(owner, Reference(song), song, started.AddMinutes(plays++ * 7)));
+            await db.SaveChangesAsync();
+        }
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        const string v1 = "/allstarr/v1/me/stats?period=all&timeZoneId=UTC", v2 = "/allstarr/v2/me/stats?period=all&timeZoneId=UTC";
+        var cold = await ReadAsync(v2);
+        await ReadAsync(v1);
+
+        var older = await CountAsync(v1);
+        var warm = await CountAsync(v2);
+        Assert.Equal(cold, warm.Body);
+        Assert.True(warm.Reads <= older.Reads, $"The warm v2 read made {warm.Reads} database reads; v1 made {older.Reads}.");
+        Assert.Equal(0, warm.LibraryReads);
+        using (var body = System.Text.Json.JsonDocument.Parse(warm.Body))
+        {
+            var songs = body.RootElement.GetProperty("topSongs").EnumerateArray().ToArray();
+            Assert.Equal(50, songs.Length);
+            var library = songs.Single(song => song.GetProperty("title").GetString() == "Song 10");
+            Assert.Equal("native10", library.GetProperty("libraryItemId").GetString());
+            Assert.Equal("Library artist", Assert.Single(library.GetProperty("artists").EnumerateArray()).GetProperty("name").GetString());
+            Assert.All(songs.Where(song => song.GetProperty("title").GetString() is "Song 0" or "Song 5"),
+                song => Assert.Equal(System.Text.Json.JsonValueKind.Null, song.GetProperty("trackId").ValueKind));
+        }
+
+        // A new play makes a new recap; its rows come from what the last one worked out.
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        {
+            db.ListeningEvents.Add(SeededPlay(owner, Reference(10), 10, DateTimeOffset.UtcNow.AddMinutes(-1)));
+            await db.SaveChangesAsync();
+        }
+        for (var attempt = 0; attempt < 200 && !(await ReadAsync(v1)).Contains("\"playCount\":3001,", StringComparison.Ordinal); attempt++)
+            await Task.Delay(25);
+        older = await CountAsync(v1);
+        var played = await CountAsync(v2);
+        Assert.Contains("\"playCount\":3001,", played.Body, StringComparison.Ordinal);
+        Assert.True(played.Reads <= older.Reads, $"The v2 read after a play made {played.Reads} database reads; v1 made {older.Reads}.");
+        Assert.Equal(0, played.LibraryReads);
+        using (var body = System.Text.Json.JsonDocument.Parse(played.Body))
+        {
+            var library = body.RootElement.GetProperty("topSongs").EnumerateArray().Single(song => song.GetProperty("title").GetString() == "Song 10");
+            Assert.Equal(41, library.GetProperty("playCount").GetInt64());
+            Assert.Equal("native10", library.GetProperty("libraryItemId").GetString());
+        }
+
+        async Task<(string Body, int Reads, int LibraryReads)> CountAsync(string path)
+        {
+            reads.Count = 0;
+            Volatile.Write(ref libraryReads, 0);
+            var body = await ReadAsync(path);
+            return (body, Volatile.Read(ref reads.Count), Volatile.Read(ref libraryReads));
+        }
+
+        async Task<string> ReadAsync(string path)
+        {
+            using var response = await client.GetAsync(path);
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.IsSuccessStatusCode, text);
+            return text;
+        }
+    }
+
+    private static ListeningEventRecord SeededPlay(Guid owner, string reference, int song, DateTimeOffset at) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        OwnerUserId = owner,
+        Protocol = "jellyfin",
+        BackendInstanceId = "primary",
+        OccurrenceKey = Guid.NewGuid().ToString("N"),
+        State = ListeningEventState.Completed,
+        ListenedAt = at,
+        UpdatedAt = at,
+        SourceKind = "protocol",
+        TrackReference = reference,
+        Title = "Song " + song,
+        Artist = "Artist " + song % 20,
+        Album = "Album " + song % 30,
+        DurationMilliseconds = 180000
+    };
+
+    [Fact]
+    public void ClientApiV2_RecapRowMemosServeOldIdsAndForgetMissingSongsSooner()
+    {
+        var clock = new RowMemoClock();
+        var owner = Guid.NewGuid();
+        var ids = new V2RowIdMemo(clock);
+        ids.Set(owner, "native1", new(V2Ids.TrackSource("native1"), [], "native1"));
+        Assert.NotNull(ids.Get(owner, "native1", out var due));
+        Assert.False(due);
+        clock.Now += TimeSpan.FromMinutes(31);
+        Assert.NotNull(ids.Get(owner, "native1", out due));
+        Assert.True(due);
+        clock.Now += TimeSpan.FromHours(12);
+        Assert.Null(ids.Get(owner, "native1", out _));
+
+        var refs = new V2RowRefs(clock);
+        refs.Set(owner, "gone1", V2RowRefs.Missing);
+        Assert.Null(refs.Get(owner, "gone1"));
+        Assert.Same(V2RowRefs.Missing, refs.Get(owner, "gone1", missing: true));
+        clock.Now += TimeSpan.FromMinutes(11);
+        Assert.Null(refs.Get(owner, "gone1", missing: true));
+    }
+
+    private sealed class RowMemoClock : TimeProvider
+    {
+        public DateTimeOffset Now = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class DatabaseReads : DbCommandInterceptor
+    {
+        internal int Count;
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)) Interlocked.Increment(ref Count);
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class StatsStampReads : DbCommandInterceptor

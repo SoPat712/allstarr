@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
@@ -11,7 +12,7 @@ namespace allstarr.Core.ClientApiV2;
 public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHistoryImportService imports,
     ListeningHistoryResolution resolution, ListeningStatsService stats, TasteService taste, SoundProfileService sound,
     IDurableRuntimeSettings settings, V2TrackReader tracks, ListeningLibraries libraries, V2RowIds rowIds, V2RowRefs? rowRefs = null,
-    V2RowIdMemo? rowIdMemo = null)
+    V2RowIdMemo? rowIdMemo = null, V2StatsSongMemo? songMemo = null, V2StatsRowsWarmer? warmer = null)
 {
     /// <summary>Set on a warm-up's own request: its rows are worked out afresh, for listeners' reads to answer from.</summary>
     internal static readonly object FreshRows = new();
@@ -66,20 +67,7 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
                         year = parsed;
                     }
                     var listening = await stats.GetAsync(execution, Value("period"), year, token, Value("timeZoneId"));
-                    // Top songs are light rows, as history is: a recap reads them on every open, so their ids are remembered.
-                    var songRows = await RowsAsync(http, execution, listening.TopSongs.Select(song => song.ItemId), remembered: true);
-                    return new(200, new V2ListeningStats(listening, listening.TopSongs.Select(song =>
-                    {
-                        var byName = V2ListeningStats.Artwork(song.Artist, title: song.Title);
-                        IReadOnlyList<V2Ref> counted = string.IsNullOrWhiteSpace(song.Artist) ? [] : [new(null, song.Artist)];
-                        if (song.ItemId == null || !songRows.TryGetValue(song.ItemId, out var row))
-                            return new V2StatsSong(null, [], null, song.Title, song.Artist, counted,
-                                string.IsNullOrWhiteSpace(song.Album) ? null : new(null, song.Album), song.PlayCount, byName);
-                        // Names read as the plays were counted, as v1 shows them; the refs give the ids pages open by.
-                        return new V2StatsSong(row.Id.Id, row.Id.Aliases, row.Id.LibraryItemId, song.Title, song.Artist,
-                            row.Refs.Artists.Count > 0 ? row.Refs.Artists : counted,
-                            string.IsNullOrWhiteSpace(song.Album) ? row.Refs.Album : new(row.Refs.Album?.Id, song.Album), song.PlayCount, row.Refs.Artwork ?? byName);
-                    }).ToArray()));
+                    return new(200, new V2ListeningStats(listening, await StatsSongsAsync(http, execution, listening)));
                 case "sound":
                     var profile = await sound.GetAsync(owner, token);
                     return profile == null ? new(404, null) : new(200, profile);
@@ -146,30 +134,49 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
         }).ToArray(), page.Next);
     }
 
+    // A recap stays the same until the listener plays again, so its rows are worked out once for it, not on every open.
+    // The warm-up works them out afresh after each play, for the app's next open to find.
+    private async Task<IReadOnlyList<V2StatsSong>> StatsSongsAsync(HttpContext http, ProtocolExecutionContext execution, ListeningStats listening)
+    {
+        var owner = execution.RequireActor().EffectiveUserId!.Value;
+        if (!http.Items.ContainsKey(FreshRows) && songMemo?.Get(owner, listening) is { } known) return known;
+        // Top songs are light rows, as history is: a recap reads them on every open, so their ids are remembered.
+        var songRows = await RowsAsync(http, execution, listening.TopSongs.Select(song => song.ItemId), remembered: true);
+        var songs = listening.TopSongs.Select(song =>
+        {
+            var byName = V2ListeningStats.Artwork(song.Artist, title: song.Title);
+            IReadOnlyList<V2Ref> counted = string.IsNullOrWhiteSpace(song.Artist) ? [] : [new(null, song.Artist)];
+            if (song.ItemId == null || !songRows.TryGetValue(song.ItemId, out var row))
+                return new V2StatsSong(null, [], null, song.Title, song.Artist, counted,
+                    string.IsNullOrWhiteSpace(song.Album) ? null : new(null, song.Album), song.PlayCount, byName);
+            // Names read as the plays were counted, as v1 shows them; the refs give the ids pages open by.
+            return new V2StatsSong(row.Id.Id, row.Id.Aliases, row.Id.LibraryItemId, song.Title, song.Artist,
+                row.Refs.Artists.Count > 0 ? row.Refs.Artists : counted,
+                string.IsNullOrWhiteSpace(song.Album) ? row.Refs.Album : new(row.Refs.Album?.Id, song.Album), song.PlayCount, row.Refs.Artwork ?? byName);
+        }).ToArray();
+        songMemo?.Set(owner, listening, songs);
+        return songs;
+    }
+
     // Each song's track ids and refs as a track read gives them, without reading the tracks. Library songs take their
     // artists, album and picture from one media-server read; only the few service songs need a whole track read. Songs
-    // repeat from read to read, so each song's refs are kept for a while. A song neither read returns is left out.
+    // repeat from read to read, so each song's refs are kept for a while. A song neither read returns is left out; a
+    // remembered read also remembers that for a while, so a recap does not ask for it on every open.
     private async Task<Dictionary<string, (V2RowId Id, V2RowRefs.Entry Refs)>> RowsAsync(HttpContext http, ProtocolExecutionContext execution,
         IEnumerable<string?> itemIds, bool remembered = false)
     {
         var owner = execution.RequireActor().EffectiveUserId!.Value;
         var wanted = itemIds.OfType<string>().Where(id => V2Ids.TryDecode(id, V2IdKind.Track, out _)).Distinct(StringComparer.Ordinal).ToArray();
-        IReadOnlyDictionary<string, V2RowId> ids;
-        var memo = remembered && rowIdMemo != null && !http.Items.ContainsKey(FreshRows)
-            ? wanted.Select(id => (Id: id, Row: rowIdMemo.Get(owner, id))).ToArray() : null;
-        if (memo != null && memo.All(item => item.Row != null))
-            ids = memo.ToDictionary(item => item.Id, item => item.Row!, StringComparer.Ordinal);
-        else
-        {
-            ids = await rowIds.ResolveAsync(execution, wanted);
-            if (remembered && rowIdMemo != null)
-                foreach (var (source, id) in ids) rowIdMemo.Set(owner, source, id);
-        }
+        var fresh = http.Items.ContainsKey(FreshRows);
+        var ids = remembered && rowIdMemo != null
+            ? await RememberedIdsAsync(execution, owner, wanted, fresh, rowIdMemo)
+            : await rowIds.ResolveAsync(execution, wanted);
         var refs = new Dictionary<string, V2RowRefs.Entry?>(StringComparer.Ordinal);
         // Kept per song and library copy, so a song added to the library since is read again as that copy.
         string Kept(string source) => source + "\n" + ids[source].LibraryItemId;
+        // The warm-up asks again for songs not found before; a listener's recap answers from what it found.
         foreach (var source in ids.Keys)
-            if (rowRefs?.Get(owner, Kept(source)) is { } known) refs[source] = known;
+            if (rowRefs?.Get(owner, Kept(source), missing: remembered && !fresh) is { } known) refs[source] = known;
         var kept = refs.Keys.ToHashSet(StringComparer.Ordinal);
         var library = ids.Where(pair => pair.Value.LibraryItemId != null && !refs.ContainsKey(pair.Key)).ToArray();
         var read = await tracks.LibraryRefsAsync(http, execution, library.Select(pair => pair.Value.LibraryItemId!).Distinct(StringComparer.Ordinal).ToArray());
@@ -182,12 +189,37 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
         var result = new Dictionary<string, (V2RowId Id, V2RowRefs.Entry Refs)>(StringComparer.Ordinal);
         foreach (var (source, entry) in refs)
         {
-            if (entry == null) continue;
             // Only what was just read is kept, so an entry ages out from when it was read, not from when it was last used.
-            if (!kept.Contains(source)) rowRefs?.Set(owner, Kept(source), entry);
+            if (!kept.Contains(source) && (entry != null || remembered)) rowRefs?.Set(owner, Kept(source), entry ?? V2RowRefs.Missing);
+            if (entry == null || ReferenceEquals(entry, V2RowRefs.Missing)) continue;
             result[source] = (ids[source], entry);
         }
         return result;
+    }
+
+    // Only songs never worked out, or out for too long, are worked out now; each song's ids stand on their own. Ids
+    // past their time still answer while the warm-up works them out again behind this read.
+    private async Task<IReadOnlyDictionary<string, V2RowId>> RememberedIdsAsync(ProtocolExecutionContext execution, Guid owner,
+        string[] wanted, bool fresh, V2RowIdMemo memo)
+    {
+        var ids = new Dictionary<string, V2RowId>(StringComparer.Ordinal);
+        var due = false;
+        if (!fresh)
+            foreach (var source in wanted)
+                if (memo.Get(owner, source, out var old) is { } id)
+                {
+                    ids[source] = id;
+                    due |= old;
+                }
+        var unknown = wanted.Where(source => !ids.ContainsKey(source)).ToArray();
+        if (unknown.Length > 0)
+            foreach (var (source, id) in await rowIds.ResolveAsync(execution, unknown))
+            {
+                ids[source] = id;
+                memo.Set(owner, source, id);
+            }
+        if (due) warmer?.Request(owner);
+        return ids;
     }
 
     private async Task<Dictionary<string, V2Track>> TrackMapAsync(HttpContext http, ProtocolExecutionContext execution, IEnumerable<string?> ids)
@@ -198,4 +230,19 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
         return read.Tracks.SelectMany(track => track.Aliases.Append(track.Id).Select(id => (Id: id, Track: track)))
             .DistinctBy(item => item.Id, StringComparer.Ordinal).ToDictionary(item => item.Id, item => item.Track, StringComparer.Ordinal);
     }
+}
+
+/// <summary>
+/// Each recap's top songs as rows, kept beside the recap they were worked out for and gone with it. The recap service
+/// answers with the same recap until the listener's plays change, so opening it again reads no song.
+/// </summary>
+public sealed class V2StatsSongMemo
+{
+    private sealed record Kept(Guid Owner, IReadOnlyList<V2StatsSong> Songs);
+    private readonly ConditionalWeakTable<ListeningStats, Kept> entries = new();
+
+    public IReadOnlyList<V2StatsSong>? Get(Guid owner, ListeningStats recap) =>
+        entries.TryGetValue(recap, out var kept) && kept.Owner == owner ? kept.Songs : null;
+
+    public void Set(Guid owner, ListeningStats recap, IReadOnlyList<V2StatsSong> songs) => entries.AddOrUpdate(recap, new(owner, songs));
 }

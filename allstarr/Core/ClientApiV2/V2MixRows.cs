@@ -105,15 +105,25 @@ public sealed class V2RowRefs(TimeProvider? clock = null)
 {
     public sealed record Entry(IReadOnlyList<V2Ref> Artists, V2AlbumRef? Album, V2Artwork? Artwork);
 
+    /// <summary>Stands for a song no read found, so a recap does not ask for it again on every open.</summary>
+    public static readonly Entry Missing = new([], null, null);
+
     // A song's artists, album and picture rarely change, and the warm-up reads them again as they age out, so a
     // listener's own read finds them.
     private static readonly TimeSpan Kept = TimeSpan.FromHours(12);
+    // A song that was not found may come back, so it is asked for again sooner; the warm-up always asks again.
+    private static readonly TimeSpan MissingKept = TimeSpan.FromMinutes(10);
     private const int MaximumEntries = 20_000;
     private readonly TimeProvider time = clock ?? TimeProvider.System;
     private readonly ConcurrentDictionary<(Guid, string), (DateTimeOffset At, Entry Entry)> entries = new();
 
-    public Entry? Get(Guid owner, string source) =>
-        entries.TryGetValue((owner, source), out var kept) && time.GetUtcNow() - kept.At < Kept ? kept.Entry : null;
+    /// <summary>The kept refs; <see cref="Missing"/> only when <paramref name="missing"/> asks for songs not found too.</summary>
+    public Entry? Get(Guid owner, string source, bool missing = false)
+    {
+        if (!entries.TryGetValue((owner, source), out var kept)) return null;
+        var notFound = ReferenceEquals(kept.Entry, Missing);
+        return (!notFound || missing) && time.GetUtcNow() - kept.At < (notFound ? MissingKept : Kept) ? kept.Entry : null;
+    }
 
     public void Set(Guid owner, string source, Entry entry)
     {
@@ -130,12 +140,22 @@ public sealed class V2RowRefs(TimeProvider? clock = null)
 public sealed class V2RowIdMemo(TimeProvider? clock = null)
 {
     private static readonly TimeSpan Kept = TimeSpan.FromMinutes(30);
+    // Past that an id still answers a recap, for as long as row refs are kept, while the warm-up works it out again.
+    private static readonly TimeSpan Served = TimeSpan.FromHours(12);
     private const int MaximumEntries = 50_000;
     private readonly TimeProvider time = clock ?? TimeProvider.System;
     private readonly ConcurrentDictionary<(Guid, string), (DateTimeOffset At, V2RowId Id)> entries = new();
 
-    public V2RowId? Get(Guid owner, string source) =>
-        entries.TryGetValue((owner, source), out var kept) && time.GetUtcNow() - kept.At < Kept ? kept.Id : null;
+    /// <summary>The id last worked out; <paramref name="due"/> says it is old enough to be worked out again.</summary>
+    public V2RowId? Get(Guid owner, string source, out bool due)
+    {
+        due = false;
+        if (!entries.TryGetValue((owner, source), out var kept)) return null;
+        var age = time.GetUtcNow() - kept.At;
+        if (age >= Served) return null;
+        due = age >= Kept;
+        return kept.Id;
+    }
 
     public void Set(Guid owner, string source, V2RowId id)
     {

@@ -537,6 +537,7 @@ builder.Services.AddScoped<V2LibraryEndpoints>();
 builder.Services.AddScoped<V2RowIds>();
 builder.Services.AddSingleton<V2RowRefs>();
 builder.Services.AddSingleton<V2RowIdMemo>();
+builder.Services.AddSingleton<V2StatsSongMemo>();
 builder.Services.AddScoped<V2MixRowsReader>();
 builder.Services.AddSingleton<V2ServingStreams>();
 builder.Services.AddScoped<V2PlaybackStatusReader>();
