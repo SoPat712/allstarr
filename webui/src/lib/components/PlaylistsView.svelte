@@ -46,7 +46,7 @@
     type PlaylistTrack,
     type ProviderDefinition,
   } from "$lib/api";
-  import { relativeTime } from "$lib/activity";
+  import { humanize, relativeTime } from "$lib/activity";
   import {
     canFixOrderWithNewCopy,
     canRemovePlaylistFromApps,
@@ -205,11 +205,19 @@
   }
   function needsLook(item: PlaylistLink | PlaylistMix) {
     if (isPlaylistMix(item)) return !item.publication || item.publication.status === "needsLook";
-    return !item.enabled || item.metrics.review > 0 || item.unmatchedCount > 0 || item.metrics.rejected > 0 || Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) || item.lastRunCode === "backend_access_missing";
+    return !item.enabled || item.firstSync?.state === "failed" || item.metrics.review > 0 || item.unmatchedCount > 0 || item.metrics.rejected > 0 || Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) || item.lastRunCode === "backend_access_missing";
+  }
+  // What a playlist that has never finished a sync says where its song count would be.
+  function firstSyncText(sync: NonNullable<PlaylistLink["firstSync"]>) {
+    if (sync.state === "running") return "Syncing for the first time";
+    if (sync.state === "failed") return "First sync failed";
+    if (sync.state === "queued") return sync.scheduledAt ? `First sync at ${new Date(sync.scheduledAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "First sync is queued";
+    return "Not synced yet";
   }
   function rowState(item: PlaylistLink | PlaylistMix) {
     if (isPlaylistMix(item)) return item.publication?.status === "updating" ? "Updating" : needsLook(item) ? "Needs a look" : "Healthy";
     if (!item.enabled) return "Paused";
+    if (item.firstSync) return item.firstSync.state === "failed" ? "First sync failed" : "First sync";
     if (item.lastRunCode === "backend_access_missing") return "Access needed";
     if (jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) return consent?.granted && !consent.needsSignIn && item.lastRunCode?.split(",").some(code => code.trim() === "order") ? "Order fixing" : "Needs a look";
     return needsLook(item) ? "Needs a look" : "Healthy";
@@ -729,9 +737,9 @@
               {#snippet menu()}<DropdownMenu.Root><DropdownMenu.Trigger class={buttonVariants({ variant: "text", size: "icon" })} aria-label={`More options for ${playlist.name}`}><MoreHorizontal size={18} /></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content preventScroll={false} class="bits-menu" align="end"><DropdownMenu.Item class="bits-menu-item library-danger" onSelect={() => { removeError = ""; removingMix = playlist; }}>Remove from apps</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>{/snippet}
             </ItemRow>
           {:else}
-            <ItemRow title={playlist.name} subtitle={`${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${countLabel(playlist.trackCount, "song")}${playlist.routeCoverage.some(route => ["local", playlist.targetProtocol].includes(route.providerId)) ? ` · ${playlist.routeCoverage.filter(route => ["local", playlist.targetProtocol].includes(route.providerId)).reduce((sum, route) => sum + route.count, 0)} from your library` : ""}${hasCopy(playlist) ? " · Your copy" : ""}${libraryNote(playlist)}`} actionLabel={`Open ${playlist.name} playlist details`} selected={playlist.id === selectedId} attention={needsLook(playlist)} onclick={event => void loadDetails(playlist.id, event.currentTarget as HTMLElement)}>
+            <ItemRow title={playlist.name} subtitle={playlist.firstSync ? `${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${firstSyncText(playlist.firstSync)}` : `${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${countLabel(playlist.trackCount, "song")}${playlist.routeCoverage.some(route => ["local", playlist.targetProtocol].includes(route.providerId)) ? ` · ${playlist.routeCoverage.filter(route => ["local", playlist.targetProtocol].includes(route.providerId)).reduce((sum, route) => sum + route.count, 0)} from your library` : ""}${hasCopy(playlist) ? " · Your copy" : ""}${libraryNote(playlist)}`} actionLabel={`Open ${playlist.name} playlist details`} selected={playlist.id === selectedId} attention={needsLook(playlist)} onclick={event => void loadDetails(playlist.id, event.currentTarget as HTMLElement)}>
               {#snippet leading()}<MediaArtwork class="playlist-art" url={playlist.artworkUrl} />{/snippet}
-              {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill tone={needsLook(playlist) ? "warn" : "ok"} text={rowState(playlist)} />{/if}{/snippet}
+              {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill tone={needsLook(playlist) ? "warn" : playlist.firstSync ? "info" : "ok"} text={rowState(playlist)} />{/if}{/snippet}
               {#snippet menu()}{#if isServiceMix(playlist) || canRemovePlaylistFromApps(playlist)}
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger class={buttonVariants({ variant: "text", size: "icon" })} aria-label={`More options for ${playlist.name}`}><MoreHorizontal size={18} /></DropdownMenu.Trigger>
@@ -789,6 +797,11 @@
           <strong>Playlist details are unavailable</strong>
           <p>{detailError}</p>
           <Button variant="secondary" onclick={() => void loadDetails(selectedId)}>Try again</Button>
+        </div>
+      {:else if details?.firstSync && selected}
+        <div class="compact-empty playlist-projection-empty" role="status">
+          <strong>{firstSyncText(details.firstSync)}</strong>
+          <p>{details.firstSync.state === "failed" ? `The first sync did not finish${details.firstSync.failureCode ? ` (${humanize(details.firstSync.failureCode)})` : ""}. ${details.firstSync.scheduledAt ? "It is tried again on its own." : "Press Update now to try again."}` : "Songs and matches appear here when the first sync has finished. Until then your apps show the songs already in the playlist."}</p>
         </div>
       {:else if details && selected}
         <div class="playlist-panel-tools">

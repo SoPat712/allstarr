@@ -503,6 +503,7 @@
           providerAccountId: choice?.account.id ?? linkPreview?.providerAccountId ?? selectedAccount?.id ?? null,
           sourceProviderId: choice?.account.providerId ?? linkPreview?.source.id ?? selectedAccount?.providerId ?? publicProviderId,
           sourcePlaylistId: choice?.playlist.id ?? sourcePlaylistId,
+          name: choice?.playlist.name ?? linkPreview?.title ?? sourcePlaylists.find(item => item.id === sourcePlaylistId)?.name ?? undefined,
           targetProtocol: selectedTarget.protocol,
           targetBackendInstanceId: selectedTarget.backendInstanceId,
           targetCredentialReferenceId: selectedTarget.credentialReferenceId,

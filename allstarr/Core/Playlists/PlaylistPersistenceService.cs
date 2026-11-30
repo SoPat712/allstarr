@@ -70,7 +70,7 @@ public sealed record ManualOverrideInput(
     Guid ExternalSnapshotId, ManualOverrideDecision Decision,
     Guid? LibraryTrackId, string Reason, ManualAuthorityRevision? ExpectedAuthority = null);
 
-public sealed record PlaylistLinkInput(Guid? ProviderAccountId, string SourceProviderId, string SourcePlaylistId, string SourcePlaylistIdHash, string TargetProtocol, string TargetBackendInstanceId, PlaylistLinkMode Mode, PlaylistMaterializationMode MaterializationMode, string RuleVersion, string PolicyVersion, Guid? ScheduleId = null, string? TargetPlaylistId = null, Guid? TargetCredentialReferenceId = null, bool MirrorStaleEntries = false, bool PreserveManualEntries = true, bool SyncName = true, bool SyncDescription = true, bool SyncArtwork = true, PlaylistProjectionMode ProjectionMode = PlaylistProjectionMode.Resolved, PlaylistImportMode ImportMode = PlaylistImportMode.Linked, PlaylistTrackRetention TrackRetention = PlaylistTrackRetention.OnDemand);
+public sealed record PlaylistLinkInput(Guid? ProviderAccountId, string SourceProviderId, string SourcePlaylistId, string SourcePlaylistIdHash, string TargetProtocol, string TargetBackendInstanceId, PlaylistLinkMode Mode, PlaylistMaterializationMode MaterializationMode, string RuleVersion, string PolicyVersion, Guid? ScheduleId = null, string? TargetPlaylistId = null, Guid? TargetCredentialReferenceId = null, bool MirrorStaleEntries = false, bool PreserveManualEntries = true, bool SyncName = true, bool SyncDescription = true, bool SyncArtwork = true, PlaylistProjectionMode ProjectionMode = PlaylistProjectionMode.Resolved, PlaylistImportMode ImportMode = PlaylistImportMode.Linked, PlaylistTrackRetention TrackRetention = PlaylistTrackRetention.OnDemand, string? Name = null);
 public sealed record PlaylistLinkUpdate(long ExpectedRevision, PlaylistLinkMode Mode, PlaylistMaterializationMode MaterializationMode, string RuleVersion, string PolicyVersion, Guid? ScheduleId, string? TargetPlaylistId, bool MirrorStaleEntries, bool PreserveManualEntries, bool SyncName, bool SyncDescription, bool SyncArtwork, Guid? TargetCredentialReferenceId = null, PlaylistProjectionMode ProjectionMode = PlaylistProjectionMode.Resolved, PlaylistImportMode? ImportMode = null, PlaylistTrackRetention? TrackRetention = null);
 public sealed record PlaylistSourceEntryInput(int Position, Guid ExternalMetadataSnapshotId, string SourceEntryIdHash, DateTimeOffset? SourceAddedAt = null);
 public sealed record PlaylistSourceSnapshotInput(int SnapshotVersion, string ProviderRevision, string? ETag, string Name, string? Description, string? ArtworkReferenceKey, string PayloadSha256, IReadOnlyList<PlaylistSourceEntryInput> Entries, Guid? SourceJobId = null);
@@ -223,7 +223,10 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             CreatedAt = _clock.UtcNow,
             UpdatedAt = _clock.UtcNow
         };
-        db.PlaylistLinks.Add(record); await db.SaveChangesAsync(cancellationToken); return record;
+        db.PlaylistLinks.Add(record);
+        if (PlaylistFirstSync.NameMarker(record, input.Name, context.VerifiedBackendPrincipalId, context.CorrelationId, _clock.UtcNow) is { } name)
+            db.ExternalMetadataSnapshots.Add(name);
+        await db.SaveChangesAsync(cancellationToken); return record;
     }
 
     public async Task<IReadOnlyList<PlaylistLinkRecord>> ListLinksAsync(ProtocolExecutionContext context, CancellationToken cancellationToken = default)

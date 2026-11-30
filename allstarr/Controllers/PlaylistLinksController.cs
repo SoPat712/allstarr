@@ -552,13 +552,15 @@ public sealed partial class PlaylistLinksController(
                 links.Select(item => item.Id).ToArray(),
                 cancellationToken, session.AllstarrUserId);
             var kinds = await PlaylistSourceKinds.LatestAsync(db, links.Select(item => item.Id).ToArray(), cancellationToken);
+            var firstSyncs = await PlaylistFirstSync.ReadAsync(db,
+                links.Where(link => !projectionsByLink.ContainsKey(link.Id)).ToArray(), cancellationToken);
             return Ok(new
             {
                 playlistLinks = links.Select(link =>
                     ToListDto(link, projectionsByLink.GetValueOrDefault(link.Id),
                         !removedKeys.Contains(PlaylistAppRemoval.Key(link.Id)),
                         link.OwnerUserId == session.AllstarrUserId && !sharedIds.Contains(link.Id),
-                        kinds.GetValueOrDefault(link.Id)))
+                        kinds.GetValueOrDefault(link.Id), firstSyncs.GetValueOrDefault(link.Id)))
             });
         });
     }
@@ -576,7 +578,6 @@ public sealed partial class PlaylistLinksController(
                 session.IsAdministrator ? null : session.AllstarrUserId,
                 id,
                 cancellationToken, session.AllstarrUserId);
-            if (projection == null) return NotFound();
             var selectedMode = link.ProjectionMode;
             if (!string.IsNullOrWhiteSpace(projectionMode) &&
                 !TryProjectionMode(projectionMode, out selectedMode, out var error))
@@ -587,6 +588,10 @@ public sealed partial class PlaylistLinksController(
                     item => item.Id == scheduleId && item.OwnerUserId == link.OwnerUserId,
                     cancellationToken)
                 : null;
+            // Until the first sync publishes a snapshot the link still answers, with its sync state and unknown counts.
+            if (projection == null)
+                return Ok(ToFirstSyncDetailsDto(link,
+                    (await PlaylistFirstSync.ReadAsync(db, [link], cancellationToken))[link.Id], schedule));
             var execution = await CreateExecutionAsync(session, cancellationToken);
             var clientProjection = await virtualization.ReadAsync(
                 execution,
@@ -613,7 +618,12 @@ public sealed partial class PlaylistLinksController(
         await LoadScopedLink(session, id, cancellationToken);
         var projection = await projections.ReadByLinkIdAsync(session.IsAdministrator ? null : session.AllstarrUserId,
             id, cancellationToken, session.AllstarrUserId);
-        if (projection == null) return NotFound();
+        if (projection == null)
+            return Conflict(new
+            {
+                error = "This playlist has not finished its first sync, so its missing songs are not known yet. Try again after the sync finishes.",
+                code = "playlist_not_synced"
+            });
         var export = PlaylistMissingSongsExport.Create(projection, format);
         Response.Headers.CacheControl = "no-store";
         return File(export.Content, export.ContentType, export.FileName);
@@ -694,7 +704,7 @@ public sealed partial class PlaylistLinksController(
                 "playlist-rules-v1", "playlist-policy-v1", request.ScheduleId, request.TargetPlaylistId,
                 request.TargetCredentialReferenceId, request.MirrorStaleEntries, request.PreserveManualEntries,
                 request.SyncName, request.SyncDescription, request.SyncArtwork, projectionMode, importMode,
-                trackRetention), cancellationToken);
+                trackRetention, Name: request.Name), cancellationToken);
             int relinked;
             await using (var db = await contextFactory.CreateDbContextAsync(cancellationToken))
             {
@@ -1448,7 +1458,7 @@ public sealed partial class PlaylistLinksController(
     private static object ToDto(PlaylistLinkRecord value, Guid? initialJobId = null, int? retentionQueued = null, int skippedItemCount = 0, bool restoredToApps = false) => new { id = value.Id, enabled = value.Enabled, providerAccountId = value.ProviderAccountId, sourceProviderId = value.SourceProviderId, sourcePlaylistId = value.SourcePlaylistId, followNewest = value.SourceProviderId == "listenbrainz" && value.SourcePlaylistId.StartsWith("createdfor:", StringComparison.Ordinal), targetProtocol = value.TargetProtocol, targetBackendInstanceId = value.TargetBackendInstanceId, mode = value.Mode.ToString().ToLowerInvariant(), projectionMode = value.ProjectionMode.ToString().ToLowerInvariant(), materializationMode = value.MaterializationMode.ToString().ToLowerInvariant(), importMode = LowerCamel(value.ImportMode.ToString()), trackRetention = LowerCamel(value.TrackRetention.ToString()), scheduleId = value.ScheduleId, targetPlaylistId = value.TargetPlaylistId, targetCredentialReferenceId = value.TargetCredentialReferenceId, mirrorStaleEntries = value.MirrorStaleEntries, preserveManualEntries = value.PreserveManualEntries, syncName = value.SyncName, syncDescription = value.SyncDescription, syncArtwork = value.SyncArtwork, ruleVersion = value.RuleVersion, policyVersion = value.PolicyVersion, revision = value.Revision, virtualPlaylistId = PlaylistVirtualizationService.CreateProtocolId(value.Id), initialJobId, retentionQueued, skippedItemCount, restoredToApps };
     private static string MixArtworkUrl(Guid id, int generation) => $"/api/admin/mixes/{id}/cover?v={generation}";
 
-    private object ToListDto(PlaylistLinkRecord value, DurablePlaylistProjection? projection, bool inApps, bool ownCopy, string? kind = null) => new
+    private object ToListDto(PlaylistLinkRecord value, DurablePlaylistProjection? projection, bool inApps, bool ownCopy, string? kind = null, PlaylistFirstSyncStatus? firstSync = null) => new
     {
         id = value.Id,
         enabled = value.Enabled,
@@ -1456,7 +1466,7 @@ public sealed partial class PlaylistLinksController(
         countsTowardLibrary = PlaylistSourceKinds.CountsTowardLibrary(value.CountsTowardLibrary, kind),
         inApps,
         canRemoveFromApps = ownCopy && inApps && PlaylistAppRemoval.CanRemove(value),
-        name = PlaylistVirtualizationService.DisplayName(value.SourceProviderId, projection?.Name ?? "Playlist"),
+        name = PlaylistVirtualizationService.DisplayName(value.SourceProviderId, projection?.Name ?? firstSync?.Name ?? "Playlist"),
         description = projection?.Description,
         artworkUrl = PersonalMixService.IsExternalLink(value) ? MixArtworkUrl(value.Id, projection?.SnapshotVersion ?? 0) :
             projection?.ArtworkReferenceKey == null ? null :
@@ -1520,7 +1530,53 @@ public sealed partial class PlaylistLinksController(
             runId = projection?.RunId,
             generation = projection?.Generation
         },
-        virtualPlaylistId = PlaylistVirtualizationService.CreateProtocolId(value.Id)
+        virtualPlaylistId = PlaylistVirtualizationService.CreateProtocolId(value.Id),
+        // Set only while no snapshot is published; the counts above are then unknown, not zero.
+        firstSync = ToFirstSyncDto(projection == null ? firstSync : null)
+    };
+    private static object? ToFirstSyncDto(PlaylistFirstSyncStatus? value) => value == null ? null : new
+    {
+        state = value.State,
+        scheduledAt = value.ScheduledAt,
+        startedAt = value.StartedAt,
+        failureCode = value.FailureCode,
+        failedAt = value.FailedAt
+    };
+    private static object ToFirstSyncDetailsDto(PlaylistLinkRecord link, PlaylistFirstSyncStatus firstSync, JobScheduleRecord? schedule) => new
+    {
+        id = link.Id,
+        snapshotId = (Guid?)null,
+        snapshotVersion = (int?)null,
+        latestSourceSnapshotVersion = (int?)null,
+        hasNewerSourceGeneration = false,
+        name = PlaylistVirtualizationService.DisplayName(link.SourceProviderId, firstSync.Name ?? "Playlist"),
+        sourceProviderId = link.SourceProviderId,
+        projectionMode = link.ProjectionMode.ToString().ToLowerInvariant(),
+        targetProtocol = link.TargetProtocol,
+        targetPlaylistId = link.TargetPlaylistId,
+        artworkUrl = PersonalMixService.IsExternalLink(link) ? MixArtworkUrl(link.Id, 0) : null,
+        retrievedAt = (DateTimeOffset?)null,
+        lastRematchedAt = (DateTimeOffset?)null,
+        completedAt = (DateTimeOffset?)null,
+        syncState = (string?)null,
+        lastRunCode = (string?)null,
+        trackCount = (int?)null,
+        localCount = (int?)null,
+        externalCount = (int?)null,
+        unresolvedCount = (int?)null,
+        matchedCount = (int?)null,
+        reviewCount = (int?)null,
+        rejectedCount = (int?)null,
+        playableCount = (int?)null,
+        routeCoverage = Array.Empty<object>(),
+        durationMs = (long?)null,
+        unknownDurationCount = (int?)null,
+        reconciliation = (object?)null,
+        schedule = schedule == null ? null : ToScheduleDto(schedule),
+        materializationVerification = (object?)null,
+        clientProjection = (object?)null,
+        tracks = Array.Empty<object>(),
+        firstSync = ToFirstSyncDto(firstSync)
     };
     private static object ToProjectionDto(DurablePlaylistProjection value, JobScheduleRecord? schedule = null, VirtualPlaylistReadModel? clientProjection = null, IReadOnlyDictionary<int, PersistedPlaylistPreviewEntry>? previewByPosition = null, string? mixArtworkUrl = null) => new
     {
@@ -1617,7 +1673,8 @@ public sealed partial class PlaylistLinksController(
                 externalId = route.ExternalId,
                 pinned = route.IsManual
             })
-        })
+        }),
+        firstSync = (object?)null
     };
     internal static object? ToClientProjectionDto(VirtualPlaylistReadModel? value) => value == null ? null : new
     {
@@ -1748,7 +1805,7 @@ public sealed record CreatePlaylistLinkRequest(Guid? ProviderAccountId, string S
     Guid? ScheduleId = null, string? TargetPlaylistId = null, Guid? TargetCredentialReferenceId = null,
     bool MirrorStaleEntries = true, bool PreserveManualEntries = true, bool SyncName = true,
     bool SyncDescription = true, bool SyncArtwork = true, string ProjectionMode = "resolved",
-    string ImportMode = "linked", string TrackRetention = "onDemand", bool FollowNewest = false);
+    string ImportMode = "linked", string TrackRetention = "onDemand", bool FollowNewest = false, string? Name = null);
 public sealed record UpdatePlaylistLinkRequest(long ExpectedRevision, string Mode, string MaterializationMode,
     Guid? ScheduleId, string? TargetPlaylistId, Guid? TargetCredentialReferenceId, bool MirrorStaleEntries,
     bool PreserveManualEntries, bool SyncName, bool SyncDescription, bool SyncArtwork,

@@ -449,7 +449,7 @@ export type EnvMigrationResult = {
   mediaResumed?: boolean;
   mediaFilesQueued?: number;
   mediaJobId?: string;
-  accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean }>;
+  accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean; code?: string | null }>;
 };
 
 export type CacheTierUsage = {
@@ -791,7 +791,11 @@ export type PlaylistRemovalPreview = {
   userAddedSongs: { backendItemId: string; name: string; artist: string | null }[];
 };
 
+// Set while a playlist has not finished its first sync; its counts are unknown until then.
+export type PlaylistFirstSync = { state: "running" | "queued" | "failed" | "notSynced"; scheduledAt?: string | null; startedAt?: string | null; failureCode?: string | null; failedAt?: string | null };
+
 export type PlaylistLink = {
+  firstSync?: PlaylistFirstSync | null;
   id: string;
   virtualPlaylistId?: string;
   enabled: boolean;
@@ -945,6 +949,7 @@ export type PlaylistSchedule = {
 };
 
 export type PlaylistDetails = {
+  firstSync?: PlaylistFirstSync | null;
   lastRunCode?: string | null;
   id: string;
   snapshotId: string;
@@ -2706,6 +2711,8 @@ export const playlistLinks = {
     sourceProviderId: string;
     sourcePlaylistId: string;
     followNewest?: boolean;
+    // Shown until the first sync has read the playlist from its service.
+    name?: string;
     targetProtocol: string;
     targetBackendInstanceId: string;
     targetCredentialReferenceId?: string | null;
