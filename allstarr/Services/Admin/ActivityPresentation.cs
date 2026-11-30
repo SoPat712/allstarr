@@ -15,6 +15,8 @@ internal static class ActivityPresentation
             normalized is "failed" or "rejected" or "unhealthy" or "unresolved" or "error" or "blocked" or "unauthorized") return false;
         return normalized is "pending" or "waiting" or "deferred" or "retryscheduled" ||
             action is "track-match.rematch" or "automatic.review" or "recording.odesli.enrich" ||
+            // Upkeep of the library index: each indexed song and each pass that links library songs to recordings.
+            action is "recording.library-link" or "library-recording-link.complete" or "track.create" or "track.update" ||
             System.Text.RegularExpressions.Regex.IsMatch(label,
                 @"background.?task|runtime settings source use|record[\s_-]+(?:a[\s_-]+)?listen|playback\.signal|track.?identity|canonical.?recording|history.?resolution",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);

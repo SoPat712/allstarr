@@ -880,7 +880,8 @@ public class AdminUiController : ControllerBase
                 return projected with
                 {
                     Kind = item.Category.Equals("health-check", StringComparison.OrdinalIgnoreCase) ? "health" : projected.Kind,
-                    Action = item.Category == "job-progress" && boundJob.Type == TrackRematchJobHandler.Type ? boundJob.Type : projected.Action,
+                    Action = item.Category == "job-progress" && boundJob.Type is TrackRematchJobHandler.Type or LibraryRecordingLinkQueue.JobType
+                        ? boundJob.Type : projected.Action,
                     Source = item.Category.Equals("health-check", StringComparison.OrdinalIgnoreCase) ? "Health" : projected.Source,
                     Label = item.Category.Equals("health-check", StringComparison.OrdinalIgnoreCase) ? display.DisplayName : projected.Label,
                     State = item.Category.Equals("health-check", StringComparison.OrdinalIgnoreCase) && item.Action == "completed" ? display.ActivityState : projected.State,

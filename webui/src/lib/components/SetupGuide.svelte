@@ -94,7 +94,8 @@
   .setup-content p { margin: 0; font-size: var(--text-sm); line-height: 1.5; }
   .step-count { color: var(--color-ink-muted); font-size: var(--text-xs) !important; }
   .step-actions, .setup-finish { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
-  .step-actions > div { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .step-actions > span, .setup-finish p { flex: 1; margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); }
+  .step-actions > div { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+  /* The note keeps a readable width; with three buttons beside it, the buttons move to their own line instead. */
+  .step-actions > span, .setup-finish p { flex: 1 1 14rem; margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); }
   @media (max-width: 900px) { .setup-layout { grid-template-columns: minmax(0, 1fr); } .setup-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

@@ -31,7 +31,8 @@ export function isRoutineActivity(item: ActivityItem) {
   if (item.isRoutine !== undefined) return item.isRoutine;
   const routine = /background.?task|runtime settings source use|record[\s_-]+(?:a[\s_-]+)?listen|playback\.signal|track.?identity|canonical.?recording|history.?resolution/i.test(item.label);
   const waiting = ["pending", "waiting", "deferred", "retryscheduled"].includes(item.state.toLowerCase().replaceAll(/[-_ ]/g, ""));
-  const automatic = ["track-match.rematch", "automatic.review", "recording.odesli.enrich"].includes(item.action ?? "");
+  const automatic = ["track-match.rematch", "automatic.review", "recording.odesli.enrich",
+    "recording.library-link", "library-recording-link.complete", "track.create", "track.update"].includes(item.action ?? "");
   return !isProblem(item) && (routine || waiting || automatic);
 }
 
@@ -291,7 +292,7 @@ export const jobNames: Record<string, string> = {
   "playlist.materialize": "Update playlist",
   "playback.signal": "Record a listen", "favorite.process": "Update favorites", "favorite.display-backfill": "Recover favorite details",
   "recording.kept-cleanup": "Remove unused kept copy", "recording.keep": "Keep a song", "playlist.retain-track": "Keep playlist song",
-  "track-match.rematch": "Refresh matches", "library.index": "Refresh library index", "recording.musicbrainz.enrich": "Identify recording", "recording.odesli.enrich": "Find recording links", "library-artist.link": "Match an artist's songs", "library-artist.review": "Look for artists to review",
+  "track-match.rematch": "Refresh matches", "library.index": "Refresh library index", "recording.library-link": "Link library songs to their recordings", "recording.musicbrainz.enrich": "Identify recording", "recording.odesli.enrich": "Find recording links", "library-artist.link": "Match an artist's songs", "library-artist.review": "Look for artists to review",
   "recording.tags.refresh": "Song details updated", "listening.musicbrainz.enrich": "Identify listened song",
   "listening-history.import": "History import", "favorite.link-union": "Merge linked favorites",
   "downloads.quality-check": "Audio quality check", "extension.session.verify": "Verify source sign-in",
@@ -373,8 +374,14 @@ export function activityHeadline(item: ActivityItem) {
 }
 // The version 2 import is recorded under its internal name.
 const settingsImport = (item: ActivityItem) => item.action === "legacy-env.apply";
+// Library upkeep that is recorded under internal names.
+const upkeepNames: Record<string, string> = {
+  "library-recording-link.complete": "Library songs linked to their recordings",
+  "track.create": "Song added to the library index", "track.update": "Song updated in the library index",
+};
 function baseHeadline(item: ActivityItem) {
   if (settingsImport(item)) return "Allstarr 2 settings imported";
+  if (item.kind !== "job" && upkeepNames[item.action ?? ""]) return upkeepNames[item.action!];
   if (item.kind === "job") {
     if (item.displayName?.trim()) return activityText(jobName(item.action || item.label, item.displayName));
     if (jobNames[item.label] || /^[a-z0-9-]+\.[a-z0-9.-]+$/.test(item.label)) return jobName(item.label);

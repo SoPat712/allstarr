@@ -452,3 +452,15 @@ it("names the version 2 import in plain words", () => {
   expect(activitySummary(entry)).toBe("37 settings, 1 playlist");
   expect(activitySummary({ ...entry, technicalDetails: null })).toBe("");
 });
+
+it("names library upkeep in plain words and keeps it out of the list of what happened", () => {
+  const linked = { id: "linked", kind: "administration", label: "Library Recording Link Complete", action: "library-recording-link.complete",
+    state: "completed", detail: "Library Recording Link", occurredAt: "2026-11-30T15:43:00Z" } as unknown as ActivityItem;
+  const indexed = { ...linked, id: "indexed", kind: "library", label: "Track Create", action: "track.create", state: "succeeded", detail: "Library Index" };
+  expect(activityHeadline(linked)).toBe("Library songs linked to their recordings");
+  expect(activityHeadline(indexed)).toBe("Song added to the library index");
+  expect(isRoutineActivity(linked)).toBe(true);
+  expect(isRoutineActivity(indexed)).toBe(true);
+  expect(isRoutineActivity({ ...indexed, severity: "error" })).toBe(false);
+  expect(jobName("recording.library-link")).toBe("Link library songs to their recordings");
+});
