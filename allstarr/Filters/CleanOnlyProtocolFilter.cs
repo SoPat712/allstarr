@@ -11,12 +11,14 @@ using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace allstarr.Filters;
 
-public sealed class CleanOnlyProtocolFilter(CleanOnlyProtocolContent content, IProtocolProviderGateway providers,
+public sealed class CleanOnlyProtocolFilter(CleanOnlyProtocolContent content,
     JellyfinResponseBuilder? jellyfin = null, SubsonicResponseBuilder? subsonic = null) : IAsyncActionFilter, IAsyncResultFilter
 {
     private readonly JellyfinResponseBuilder _jellyfin = jellyfin ?? new();
     private readonly SubsonicResponseBuilder _subsonic = subsonic ?? new();
     private readonly Dictionary<string, allstarr.Models.Domain.Song?> _counterparts = new(StringComparer.Ordinal);
+    // Set while a copy of the page is walked to list the explicit songs whose clean versions are needed.
+    private Dictionary<string, allstarr.Models.Domain.Song>? _wanted;
 
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
@@ -72,6 +74,7 @@ public sealed class CleanOnlyProtocolFilter(CleanOnlyProtocolContent content, IP
                     var root = JsonNode.Parse(text);
                     if (root != null)
                     {
+                        await PrepareCounterpartsAsync(() => ProjectJsonAsync(root.DeepClone(), protocol, http), protocol);
                         if (await ProjectJsonAsync(root, protocol, http))
                         {
                             response.StatusCode = StatusCodes.Status404NotFound;
@@ -83,6 +86,7 @@ public sealed class CleanOnlyProtocolFilter(CleanOnlyProtocolContent content, IP
                 else if (response.ContentType?.Contains("xml", StringComparison.OrdinalIgnoreCase) == true)
                 {
                     var root = XDocument.Parse(text);
+                    await PrepareCounterpartsAsync(() => ProjectXmlAsync(new XDocument(root), protocol, http), protocol);
                     await ProjectXmlAsync(root, protocol, http);
                     bytes = Encoding.UTF8.GetBytes(root.ToString(SaveOptions.DisableFormatting));
                 }
@@ -178,6 +182,19 @@ public sealed class CleanOnlyProtocolFilter(CleanOnlyProtocolContent content, IP
             if (CleanOnlyProtocolContent.Rating(album.Attribute("explicitStatus")?.Value) is not (0 or 3) && !album.Elements().Any(element => element.Name.LocalName == "song")) album.Remove();
     }
 
+    // The clean versions are looked up together before the page is rewritten, so a playlist with many explicit songs
+    // waits one page budget rather than one search per song. A song not answered in time is hidden like a failed lookup.
+    private async Task PrepareCounterpartsAsync(Func<Task> listWanted, ProtocolExecutionContext protocol)
+    {
+        _wanted = new(StringComparer.Ordinal);
+        Dictionary<string, allstarr.Models.Domain.Song>? wanted;
+        try { await listWanted(); }
+        finally { wanted = _wanted; _wanted = null; }
+        if (wanted is not { Count: > 0 }) return;
+        foreach (var (key, replacement) in await content.CounterpartsAsync(protocol, wanted))
+            _counterparts[key] = replacement;
+    }
+
     private async Task<allstarr.Models.Domain.Song?> CounterpartAsync(allstarr.Models.Domain.Song source,
         ProtocolExecutionContext protocol, HttpContext http)
     {
@@ -187,17 +204,14 @@ public sealed class CleanOnlyProtocolFilter(CleanOnlyProtocolContent content, IP
         try
         {
             if (!await content.IsPlaylistAsync(http)) return null;
-            if (_counterparts.TryGetValue(key, out var known)) return known;
-            var result = await providers.SearchAsync(protocol, CleanRecordingPolicy.CounterpartQuery(source), 20, 0, 0);
-            var replacement = result.Songs.FirstOrDefault(candidate => CleanRecordingPolicy.IsCounterpart(source, candidate));
-            _counterparts[key] = replacement;
-            return replacement;
         }
-        catch (Exception) when (!protocol.CancellationToken.IsCancellationRequested)
+        catch (Exception) when (!protocol.CancellationToken.IsCancellationRequested) { return null; }
+        if (_wanted != null)
         {
-            _counterparts[key] = null;
+            _wanted.TryAdd(key, source);
             return null;
         }
+        return _counterparts.GetValueOrDefault(key);
     }
 
     private JsonNode Render(allstarr.Models.Domain.Song song, ProtocolKind protocol) => protocol == ProtocolKind.Jellyfin
