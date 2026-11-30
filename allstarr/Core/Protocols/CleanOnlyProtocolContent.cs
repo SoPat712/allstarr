@@ -15,81 +15,17 @@ public sealed class CleanOnlyProtocolContent(IEffectiveProviderPolicyResolver po
     public const string UnavailableMessage = "Only verified clean recordings are available for this listener.";
 
     // A playlist page waits this long in total for clean versions, the same as one search waits for its sources.
-    internal static readonly TimeSpan CounterpartPageBudget = TimeSpan.FromSeconds(3.5);
-    private const int CounterpartSearches = 8;
-    // A lookup the page stopped waiting for keeps going this long, so the next visit can take its answer.
-    private static readonly TimeSpan CounterpartBackgroundBudget = TimeSpan.FromSeconds(30);
-    // Found clean versions are kept as long as provider search answers are by default.
-    private static readonly TimeSpan CounterpartKept = TimeSpan.FromHours(1);
-    private const int CounterpartEntries = 5000;
-    private readonly ConcurrentDictionary<string, CounterpartLookup> _counterparts = new(StringComparer.Ordinal);
+    internal static readonly TimeSpan CounterpartPageBudget = CleanCounterpartLookups.PageBudget;
 
-    private sealed record CounterpartLookup(Lazy<Task<Song?>> Work, DateTimeOffset Started);
+    // Found clean versions, shared with the synced playlist pages, which search through the same providers.
+    internal CleanCounterpartLookups Counterparts { get; } = new();
 
     /// <summary>
     /// The clean version of each explicit playlist song, looked up a few at a time. Only the songs answered within the
     /// page budget are returned; the rest keep looking in the background and are kept for the next visit.
     /// </summary>
-    internal async Task<IReadOnlyDictionary<string, Song?>> CounterpartsAsync(ProtocolExecutionContext protocol,
-        IReadOnlyDictionary<string, Song> wanted)
-    {
-        if (wanted.Count == 0) return new Dictionary<string, Song?>(StringComparer.Ordinal);
-        var owner = $"{protocol.BackendInstanceId}\u001f{protocol.VerifiedBackendPrincipalId}\u001f{protocol.Actor?.EffectiveUserId}";
-        var stop = new CancellationTokenSource(CounterpartBackgroundBudget);
-        var background = allstarr.Core.ClientApiV2.V2AutoplayReader.Bounded(protocol, DateTimeOffset.UtcNow.Add(CounterpartBackgroundBudget), stop.Token);
-        var slots = new SemaphoreSlim(CounterpartSearches);
-        var work = wanted.ToDictionary(pair => pair.Key,
-            pair => Counterpart(owner + "\u001f" + pair.Key, pair.Value, background, slots), StringComparer.Ordinal);
-        var all = Task.WhenAll(work.Values);
-        _ = all.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
-        try { await all.WaitAsync(CounterpartPageBudget, protocol.CancellationToken); }
-        catch (TimeoutException) { }
-        return work.Where(pair => pair.Value.IsCompletedSuccessfully)
-            .ToDictionary(pair => pair.Key, pair => pair.Value.Result, StringComparer.Ordinal);
-    }
-
-    private Task<Song?> Counterpart(string slot, Song source, ProtocolExecutionContext background, SemaphoreSlim slots)
-    {
-        var now = DateTimeOffset.UtcNow;
-        if (_counterparts.Count >= CounterpartEntries)
-        {
-            foreach (var pair in _counterparts)
-                if (pair.Value.Started.Add(CounterpartKept) <= now) _counterparts.TryRemove(pair);
-            if (_counterparts.Count >= CounterpartEntries)
-                foreach (var pair in _counterparts)
-                    if (pair.Value.Work.IsValueCreated && pair.Value.Work.Value.IsCompleted) _counterparts.TryRemove(pair);
-        }
-        var lookup = _counterparts.GetOrAdd(slot, _ => new(new Lazy<Task<Song?>>(SearchAsync), now));
-        if (lookup.Started.Add(CounterpartKept) <= now)
-        {
-            _counterparts.TryRemove(KeyValuePair.Create(slot, lookup));
-            lookup = _counterparts.GetOrAdd(slot, _ => new(new Lazy<Task<Song?>>(SearchAsync), now));
-        }
-        return Forget(lookup);
-
-        // A failed or empty lookup is not kept, so the next visit asks again.
-        async Task<Song?> Forget(CounterpartLookup lookup)
-        {
-            var replacement = await lookup.Work.Value;
-            if (replacement == null) _counterparts.TryRemove(KeyValuePair.Create(slot, lookup));
-            return replacement;
-        }
-
-        async Task<Song?> SearchAsync()
-        {
-            try
-            {
-                await slots.WaitAsync(background.CancellationToken);
-                try
-                {
-                    var result = await providers.SearchAsync(background, CleanRecordingPolicy.CounterpartQuery(source), 20, 0, 0);
-                    return result.Songs.FirstOrDefault(candidate => CleanRecordingPolicy.IsCounterpart(source, candidate));
-                }
-                finally { slots.Release(); }
-            }
-            catch (Exception) { return null; }
-        }
-    }
+    internal Task<IReadOnlyDictionary<string, Song?>> CounterpartsAsync(ProtocolExecutionContext protocol,
+        IReadOnlyDictionary<string, Song> wanted) => Counterparts.FindAsync(protocol, wanted, providers);
 
     public async Task<bool> IsActiveAsync(ProtocolExecutionContext context) =>
         (context.Actor?.EffectiveUserId is { } user
@@ -188,4 +124,89 @@ public sealed class CleanOnlyProtocolContent(IEffectiveProviderPolicyResolver po
             Duration = row["duration"] is JsonValue seconds && seconds.TryGetValue<int>(out var secondsValue) ? secondsValue : null,
             ExplicitContentLyrics = Rating(row, protocol)
         };
+}
+
+/// <summary>
+/// Clean versions of explicit songs, searched a few at a time within one page budget and kept per listener, so a page
+/// with many explicit songs waits once rather than once per song.
+/// </summary>
+internal sealed class CleanCounterpartLookups
+{
+    // A playlist page waits this long in total for clean versions, the same as one search waits for its sources.
+    internal static readonly TimeSpan PageBudget = TimeSpan.FromSeconds(3.5);
+    private const int CounterpartSearches = 8;
+    // A lookup the page stopped waiting for keeps going this long, so the next visit can take its answer.
+    private static readonly TimeSpan CounterpartBackgroundBudget = TimeSpan.FromSeconds(30);
+    // Found clean versions are kept as long as provider search answers are by default.
+    private static readonly TimeSpan CounterpartKept = TimeSpan.FromHours(1);
+    private const int CounterpartEntries = 5000;
+    private readonly ConcurrentDictionary<string, CounterpartLookup> _counterparts = new(StringComparer.Ordinal);
+
+    private sealed record CounterpartLookup(Lazy<Task<Song?>> Work, DateTimeOffset Started);
+
+    /// <summary>
+    /// The clean version of each explicit playlist song, looked up a few at a time. Only the songs answered within the
+    /// page budget are returned; the rest keep looking in the background and are kept for the next visit.
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<string, Song?>> FindAsync(ProtocolExecutionContext protocol,
+        IReadOnlyDictionary<string, Song> wanted, IProtocolProviderGateway providers)
+    {
+        if (wanted.Count == 0) return new Dictionary<string, Song?>(StringComparer.Ordinal);
+        var owner = $"{protocol.BackendInstanceId}\u001f{protocol.VerifiedBackendPrincipalId}\u001f{protocol.Actor?.EffectiveUserId}";
+        var stop = new CancellationTokenSource(CounterpartBackgroundBudget);
+        var background = allstarr.Core.ClientApiV2.V2AutoplayReader.Bounded(protocol, DateTimeOffset.UtcNow.Add(CounterpartBackgroundBudget), stop.Token);
+        var slots = new SemaphoreSlim(CounterpartSearches);
+        var work = wanted.ToDictionary(pair => pair.Key,
+            pair => Counterpart(owner + "\u001f" + pair.Key, pair.Value, background, slots, providers), StringComparer.Ordinal);
+        var all = Task.WhenAll(work.Values);
+        _ = all.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
+        try { await all.WaitAsync(PageBudget, protocol.CancellationToken); }
+        catch (TimeoutException) { }
+        return work.Where(pair => pair.Value.IsCompletedSuccessfully)
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Result, StringComparer.Ordinal);
+    }
+
+    private Task<Song?> Counterpart(string slot, Song source, ProtocolExecutionContext background, SemaphoreSlim slots,
+        IProtocolProviderGateway providers)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (_counterparts.Count >= CounterpartEntries)
+        {
+            foreach (var pair in _counterparts)
+                if (pair.Value.Started.Add(CounterpartKept) <= now) _counterparts.TryRemove(pair);
+            if (_counterparts.Count >= CounterpartEntries)
+                foreach (var pair in _counterparts)
+                    if (pair.Value.Work.IsValueCreated && pair.Value.Work.Value.IsCompleted) _counterparts.TryRemove(pair);
+        }
+        var lookup = _counterparts.GetOrAdd(slot, _ => new(new Lazy<Task<Song?>>(SearchAsync), now));
+        if (lookup.Started.Add(CounterpartKept) <= now)
+        {
+            _counterparts.TryRemove(KeyValuePair.Create(slot, lookup));
+            lookup = _counterparts.GetOrAdd(slot, _ => new(new Lazy<Task<Song?>>(SearchAsync), now));
+        }
+        return Forget(lookup);
+
+        // A failed or empty lookup is not kept, so the next visit asks again.
+        async Task<Song?> Forget(CounterpartLookup lookup)
+        {
+            var replacement = await lookup.Work.Value;
+            if (replacement == null) _counterparts.TryRemove(KeyValuePair.Create(slot, lookup));
+            return replacement;
+        }
+
+        async Task<Song?> SearchAsync()
+        {
+            try
+            {
+                await slots.WaitAsync(background.CancellationToken);
+                try
+                {
+                    var result = await providers.SearchAsync(background, CleanRecordingPolicy.CounterpartQuery(source), 20, 0, 0);
+                    return result.Songs.FirstOrDefault(candidate => CleanRecordingPolicy.IsCounterpart(source, candidate));
+                }
+                finally { slots.Release(); }
+            }
+            catch (Exception) { return null; }
+        }
+    }
 }

@@ -198,7 +198,8 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
 
     private Task<VirtualPlaylistReadModel> ProjectAsync(VirtualPlaylistReadModel playlist, ProtocolExecutionContext context) =>
         CleanOnlyPlaylistProjection.ApplyAsync(playlist, context, providerGateway,
-            cleanContent != null && httpContexts?.HttpContext is { } http ? id => cleanContent.AllowsAsync(http, id) : null);
+            cleanContent != null && httpContexts?.HttpContext is { } http ? id => cleanContent.AllowsAsync(http, id) : null,
+            cleanContent?.Counterparts);
 
     private static string TrackTitle(VirtualPlaylistTrack track, ListeningPreferences? preferences) =>
         track.RouteKind == TrackRouteKind.Local ? track.Title :

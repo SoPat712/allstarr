@@ -33,38 +33,42 @@ public sealed partial class ProtocolProviderGateway
         return CleanRecordingPolicy.IsVerifiedClean(song);
     }
 
-    private async Task<List<Song>> ProjectCleanPlaylistAsync(ProtocolExecutionContext protocol,
-        IReadOnlyList<Song> songs, EffectiveProviderPolicySnapshot? policy)
+    private readonly CleanCounterpartLookups _cleanCounterparts = new();
+
+    private Task<List<Song>> ProjectCleanPlaylistAsync(ProtocolExecutionContext protocol,
+        IReadOnlyList<Song> songs, EffectiveProviderPolicySnapshot? policy) =>
+        ProjectCleanPlaylistAsync(protocol, songs, policy, this, _cleanCounterparts);
+
+    // The clean versions a playlist needs are looked up together within one page budget. A song whose clean version is
+    // not known by then is left out, exactly as when its lookup fails; the lookup finishes for the next visit.
+    internal static async Task<List<Song>> ProjectCleanPlaylistAsync(ProtocolExecutionContext protocol,
+        IReadOnlyList<Song> songs, EffectiveProviderPolicySnapshot? policy, IProtocolProviderGateway search,
+        CleanCounterpartLookups counterparts)
     {
         if (policy?.Preferences.ExplicitFilter != "CleanOnly")
             return songs.Where(song => policy?.Includes(song) != false).ToList();
-        var projected = new List<Song>();
-        var lookups = new Dictionary<string, Song?>(StringComparer.Ordinal);
+        var kept = new List<(Song Song, Song? Replacement, string? Lookup)>();
+        var wanted = new Dictionary<string, Song>(StringComparer.Ordinal);
         foreach (var song in songs)
         {
-            if (CleanRecordingPolicy.IsVerifiedClean(song)) { projected.Add(song); continue; }
+            if (CleanRecordingPolicy.IsVerifiedClean(song)) { kept.Add((song, null, null)); continue; }
             if (song.ExplicitContentLyrics != 1) continue;
             var replacement = songs.FirstOrDefault(candidate => CleanRecordingPolicy.IsCounterpart(song, candidate));
+            string? key = null;
             if (replacement == null && !string.IsNullOrWhiteSpace(song.Artist) && !string.IsNullOrWhiteSpace(song.Album) && song.Duration is > 0)
-            {
-                var key = $"{song.Title}|{song.Artist}|{song.Album}|{song.Duration}";
-                if (!lookups.TryGetValue(key, out replacement))
-                {
-                    try
-                    {
-                        var result = await SearchAsync(protocol, CleanRecordingPolicy.CounterpartQuery(song), 20, 0, 0);
-                        replacement = result.Songs.FirstOrDefault(candidate => CleanRecordingPolicy.IsCounterpart(song, candidate));
-                    }
-                    catch (Exception) when (!protocol.CancellationToken.IsCancellationRequested) { replacement = null; }
-                    lookups[key] = replacement;
-                }
-            }
-            if (replacement != null)
-            {
-                var copy = System.Text.Json.JsonSerializer.Deserialize<Song>(System.Text.Json.JsonSerializer.Serialize(replacement))!;
-                copy.OriginalItemId = song.Id;
-                projected.Add(copy);
-            }
+                wanted.TryAdd(key = $"{song.Title}|{song.Artist}|{song.Album}|{song.Duration}", song);
+            if (replacement != null || key != null) kept.Add((song, replacement, key));
+        }
+        var found = await counterparts.FindAsync(protocol, wanted, search);
+        var projected = new List<Song>();
+        foreach (var (song, known, key) in kept)
+        {
+            if (known == null && key == null) { projected.Add(song); continue; }
+            var replacement = known ?? found.GetValueOrDefault(key!);
+            if (replacement == null) continue;
+            var copy = System.Text.Json.JsonSerializer.Deserialize<Song>(System.Text.Json.JsonSerializer.Serialize(replacement))!;
+            copy.OriginalItemId = song.Id;
+            projected.Add(copy);
         }
         return projected;
     }

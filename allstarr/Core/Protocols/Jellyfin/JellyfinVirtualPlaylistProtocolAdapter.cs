@@ -839,7 +839,8 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
 
     private Task<VirtualPlaylistReadModel> ProjectAsync(VirtualPlaylistReadModel playlist, ProtocolExecutionContext context) =>
         CleanOnlyPlaylistProjection.ApplyAsync(playlist, context, providerGateway,
-            cleanContent != null && httpContexts?.HttpContext is { } http ? id => cleanContent.AllowsAsync(http, id) : null);
+            cleanContent != null && httpContexts?.HttpContext is { } http ? id => cleanContent.AllowsAsync(http, id) : null,
+            cleanContent?.Counterparts);
 
     private static void AddSourceIdentity(JsonObject item, VirtualPlaylistTrack track)
     {
