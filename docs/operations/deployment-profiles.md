@@ -65,45 +65,163 @@ Spotify lyrics run inside Allstarr with a connected Spotify account and need no 
 
 ## Upgrade from version 2
 
-Keep the existing Compose file, `.env`, mount paths and project name. Do not replace them with the new default layout during the upgrade. Version 3 honours the old backend address and dashboard network settings. When there is no data mount, it keeps the database and key ring in `/app/cache/allstarr-v3` inside the existing persistent cache mount. `/health` and ordinary music-app requests keep working while setup is pending.
+This section is for an installation that runs version 2 with its own Compose file and `.env`. Version 3 starts with both as they are. You then bring the old settings over from the dashboard. Nothing in the version 2 files and folders is changed, so you can go back.
 
-Before upgrading, record the previous image tag and image ID, and keep that image locally or in your registry. Stop Allstarr and copy its configuration, cache, download and kept folders, plus any other persistent paths. Keep old optional-service state too if you may need it for rollback. Never run both versions against the same folders.
+### Your Compose file
 
-When the image in your existing Compose file points to the release you want:
+You don't have to change it. Keep the Compose file, `.env`, folders and Compose project name as they are, and don't switch to the new default layout during the upgrade. Only the image changes, and step 4 below does that in a separate override file.
 
-```bash
-docker compose stop allstarr
-# Make and verify the stopped-folder backup before continuing.
-docker compose pull allstarr
-docker compose up -d --no-deps allstarr
-```
+Version 3 reads what it needs from the old setup:
 
-These commands use the image already named in your Compose file. A pinned v2 tag stays pinned; `latest` moves only when a release is published.
+- The media-server type and address (`BACKEND_TYPE`, `JELLYFIN_URL` or `SUBSONIC_URL`), so music apps keep working before you import anything.
+- The dashboard network settings `ADMIN_BIND_ANY_IP` and `ADMIN_TRUSTED_SUBNETS`, with the same effect as in version 2.
+- The cache, download and kept folders. Version 3 keeps its database and key ring in an `allstarr-v3` folder inside the cache folder (`/app/cache/allstarr-v3` in the container). Songs it saves go into an `Allstarr` subfolder of the kept and download folders. See [imported version 2 media](storage.md#imported-version-2-media).
 
-Sign in and open the setup guide's **Review previous settings** step to preview and import the old `.env`; see [legacy import](legacy-env-import.md). The file itself is not changed. Existing saved settings and accounts take precedence. Original kept and downloaded audio stays in its mounts, and new songs go into those mounts too, so media-server library paths keep working. Valkey cache and old matching state are not imported. Check rejected or unsupported settings and test playback before you remove anything from the old installation. **Finish for now** skips the remaining optional steps without erasing them. Check the import jobs and ordinary playback before you call the upgrade done.
+The old Valkey and Spotify-lyrics containers keep running beside it. Version 3 doesn't use them; see [tidy up afterwards](#tidy-up-afterwards).
 
-Old Valkey and Spotify-lyrics services may stay in an unchanged v2 Compose file; the new runtime does not use them. Leave that tidy-up until the upgrade is verified. Removing a service that is still named in `depends_on` needs a deliberate Compose edit.
+### Step by step
 
-An unchanged v2 Compose file has no Apple services. Finish and verify the core upgrade first; adding Apple is a separate change using the current helper and profile definitions. Keep the original cache, kept and download container paths when you do.
+Run the commands in the folder that holds the version 2 `docker-compose.yml`.
+
+1. Note the image version 2 runs, and give it a second name so a later pull can't replace it:
+
+   ```bash
+   docker compose images allstarr
+   docker tag ghcr.io/sopat712/allstarr:latest allstarr:v2-rollback
+   ```
+
+   Use the repository and tag that the first command shows if they differ from the example.
+2. Stop version 2:
+
+   ```bash
+   docker compose stop allstarr
+   ```
+
+3. Back up the stopped installation. With the default folders, all of them sit next to the Compose file:
+
+   ```bash
+   sudo cp -a . ../allstarr-v2-backup
+   ```
+
+   If `.env` sets `DOWNLOAD_PATH`, `KEPT_PATH`, `CACHE_PATH` or `REDIS_DATA_PATH` to folders elsewhere, copy those too. Check that the copy holds `.env`, `docker-compose.yml` and every folder.
+4. Point Allstarr at version 3. Create `docker-compose.override.yml` next to `docker-compose.yml`:
+
+   ```yaml
+   services:
+     allstarr:
+       image: ghcr.io/sopat712/allstarr:3.1.0-beta.1
+   ```
+
+   Compose reads this file on its own when you run it without `-f`. If you start Allstarr with `-f`, add `-f docker-compose.override.yml` after your own files.
+5. Start version 3:
+
+   ```bash
+   docker compose pull allstarr
+   docker compose up -d --no-deps allstarr
+   ```
+
+   Music apps keep working against your library while you set up, and `/health` on the music port answers.
+6. Open the dashboard at the same address as before and sign in with a media-server administrator account. The setup guide opens at **Review previous settings**. If it doesn't, open **Settings → Backups and health**, then **Open** next to **Walk through setup again**.
+7. In the **Bring your Allstarr 2 setup over** card, choose **Show what will be imported**. This reads the `.env` that the version 2 Compose file mounts into the container. You can instead choose a saved copy under **Or use another file** and then **Show what will be imported**. If no `.env` is mounted, see [no `.env` file mounted](legacy-env-import.md#no-env-file-mounted).
+8. Read the preview. **Will be imported** lists your media-server connection, accounts, playlists, settings and kept songs. **Needs you after the import** lists what you have to choose or set up yourself. **Not imported** counts the settings that stay in your Compose file, the ones version 3 no longer uses and the empty ones. Some notes in red only say that a value you already saved wins. An invalid value, an incomplete service sign-in, or a media-server type or address that doesn't match the running one keeps **Import** unavailable until you fix the file.
+9. Choose **Import**. Do this within 15 minutes of the preview, in the same browser session; after that, show the preview again. **Cancel** closes the preview without importing anything.
+10. When the import saved the media-server connection or a setting that needs a restart, Allstarr restarts itself. It exits, and Docker's restart policy starts it again; the version 2 Compose file has `restart: unless-stopped`. The page reloads when Allstarr is back.
+11. Read **What was imported** in the card. Each imported account shows **switched on** or **left off** with the reason. Then choose **Reviewed, continue** and work through the rest of the guide. **Keep your existing songs** follows the check of your old kept and downloaded files, and **Finish the upgrade** asks for a backup.
+12. Check the upgrade: play a song from your library and a streamed song in a music app, and look in **Activity → Jobs** for **Import existing media** and, from about 15 minutes after the import, **Update playlist**.
+13. In **Settings → Backups and health**, choose **Back up now**, wait until the status shows the new backup, then **Download** it.
+
+**Finish setup** at the bottom of the guide marks the remaining optional steps as skipped. You can reopen the guide later; nothing is reset.
+
+### What comes across
+
+The import brings over:
+
+- The media-server connection, when none is saved yet, and an old Jellyfin API key once it passes an administrator check.
+- Settings that still exist in version 3, such as the explicit filter, download and storage mode, quality, source order, cache times, scrobbling switches, the music-client address and the library named by `JELLYFIN_LIBRARY_ID`. A setting that already has a saved value keeps it.
+- Shared Deezer, Qobuz and Spotify accounts, and your own Last.fm and ListenBrainz accounts. The personal ones belong to the administrator who runs the import.
+- Spotify playlists from `SPOTIFY_IMPORT_PLAYLISTS`, with their schedules.
+- Extension registries, switched off.
+- A record of the kept and downloaded files, which stay where they are.
+
+It leaves behind:
+
+- Hearts and manual match fixes that version 2 kept only in Valkey, the Valkey cache, and old mapping files.
+- SquidWTF and its settings. The service is retired, and no replacement is chosen for you; pick your services in **Sources → Services**.
+- The old Apple all-in-one address; see [Apple downloads](apple-download-provider.md).
+- Single sign-on values, which the preview shows for you to set up again in **Settings → People and sign-in**.
+- Deployment values such as ports, image and folders. They stay in the Compose file and `.env`.
+- Other listeners' accounts. Each listener connects their own in **Sources**.
+
+The full rules are in [legacy `.env` import](legacy-env-import.md#what-is-imported).
+
+### Your playlists
+
+Each Spotify playlist becomes a playlist link owned by the administrator who ran the import. It is linked to the media-server playlist named in the old setting and keeps its old schedule. Times in the schedule are UTC.
+
+- The first sync of each playlist starts about 15 minutes after the import, one playlist every two minutes. After that, each follows its schedule.
+- Until its first sync, a playlist shows only the songs already in the media-server playlist.
+- A sync writes the songs you own into the media-server playlist. Streamed songs appear in the playlist when apps open it through Allstarr. The playlist's name, description and cover stay as they are.
+- Songs you added to the playlist yourself stay. The old "local tracks first or last" rule is gone; songs follow the source order.
+- An old entry without a media-server playlist id is linked to the playlist with exactly that name, when there is exactly one. With none or several, it is listed under **Needs you after the import** and is not imported.
+- A playlist whose Spotify account did not pass its check is imported paused, with the reason. Reconnect Spotify in **Sources → Accounts**, then resume the playlist in **Library → Playlists**; it syncs right away.
+- A playlist that needed something the import couldn't find, such as a Spotify account, is listed under **Needs you after the import** and is not imported. Connect the account and run the import again, or add the playlist with **Import playlist** in **Library → Playlists**.
+
+Imported playlists show in **Library → Playlists**, and their schedules in **Activity → Tasks**.
+
+### Accounts that stayed off
+
+An imported account is turned on only when its saved sign-in works. One whose sign-in has expired stays off, with the reason in the import result. To fix it:
+
+1. Open **Sources → Accounts** and find the account.
+2. In its menu, choose **Reconnect** and enter a current sign-in for that service.
+3. Choose **Test connection**, then **Enable**. In the account's own panel the same switch is **Use this account**.
+
+Keep the imported account rather than removing it: imported playlists are linked to it. Once a Spotify account is on, open each affected playlist in **Library → Playlists** and choose **Actions → Update now** to sync it at once.
+
+### If something goes wrong
+
+- **The container stays stopped after the import.** The import is saved before Allstarr restarts. With a restart policy of `no` or `on-failure`, Docker doesn't start it again; run `docker compose up -d --no-deps allstarr`.
+- **The dashboard doesn't open.** Version 3 uses the same `ADMIN_BIND_ANY_IP` and `ADMIN_TRUSTED_SUBNETS` values as version 2, so use the address and computer that worked before. With `ADMIN_BIND_ANY_IP=false`, the version 2 default, an unchanged version 2 Compose file lets nothing outside the container reach the dashboard. Set `ADMIN_BIND_ANY_IP=true` and `ADMIN_TRUSTED_SUBNETS` to your network, for example `192.168.1.0/24`, in `.env`, then run `docker compose up -d --no-deps allstarr`. See [keep administration private](webui-access.md#keep-administration-private).
+- **An account stayed off.** See [accounts that stayed off](#accounts-that-stayed-off).
+- **A playlist didn't sync.** Wait 15 minutes after the import plus two minutes for each playlist before it. Then look in **Activity → Jobs** for a failed **Update playlist** job and its next step. The usual cause is a Spotify account that stayed off. Once fixed, open the playlist in **Library → Playlists** and choose **Actions → Update now**, or **Run now** on its schedule in **Activity → Tasks**.
+- **You want to run the import again.** Before you import, **Cancel** drops a preview. After an import, importing the same file again changes nothing when nothing is missing; the card says so. Importing again, with the same or a changed file, adds only what is still missing: settings that have no saved value, accounts for services that have none, and playlists that aren't linked yet. To change something already imported, change it in the dashboard.
+- **You want version 2 back.** See [go back to version 2](#go-back-to-version-2).
+
+### Go back to version 2
+
+Version 3 doesn't change the version 2 `.env`, Compose file or folders, so going back needs no restore:
+
+1. Stop version 3:
+
+   ```bash
+   docker compose stop allstarr
+   ```
+
+2. Put the old image back. Change the image in `docker-compose.override.yml` to `allstarr:v2-rollback` (the name from step 1), or delete the override file if the old tag in `docker-compose.yml` still points to version 2.
+3. Start version 2 without pulling:
+
+   ```bash
+   docker compose up -d --no-deps --pull never allstarr
+   ```
+
+Settings, accounts and playlist links made in version 3 live in its own database, which version 2 doesn't read. Songs that version 3 saved stay in the `Allstarr` subfolders. If you tidied up first, restore the backup from step 3 instead. Never run both versions at the same time.
+
+### Tidy up afterwards
+
+Nothing has to be removed for version 3 to work. Tidy up only when playback, accounts and the first playlist syncs have worked for a while, you have downloaded a verified backup, and you are sure you won't go back: version 2 needs everything below.
+
+- Remove the `valkey` and `spotify-lyrics` services, and the `depends_on` entries for them under `allstarr`, from the Compose file. Then delete the Valkey data folder (`redis-data` by default).
+- Remove the `/var/run/docker.sock` mount. Version 3 restarts by exiting and doesn't use it.
+- Remove `.env` lines that the import brought over or left behind. Keep `BACKEND_TYPE`, `JELLYFIN_URL` or `SUBSONIC_URL`, the `ADMIN_` network values and the folder paths; the version 2 Compose file falls back to other defaults without them. If you are unsure about a line, leave it.
+- Keep the cache folder: it now holds the database and key ring.
+
+An unchanged version 2 Compose file has no Apple services. Adding Apple is a separate change with the current helper and profiles; see [optional Apple downloads](#optional-apple-downloads). Keep the cache, kept and download container paths when you do.
 
 ## Backup, restore and rollback
 
 Use **Settings → Backups and health** for verified database-and-key-ring archives. The archive excludes media, extension packages, cache, deployment configuration, and optional provider sessions. Stop Allstarr before you copy the complete data folder, and include external mounts and optional provider volumes separately. [Storage operations](storage.md) has the restore steps and how copied folders are checked.
 
-To roll back, stop the new container, restore the complete pre-upgrade folders to their original mounts, and select the previous image. For a new-layout installation, set `ALLSTARR_IMAGE` to its saved tag or digest in `.env`, then run `docker compose up -d --no-deps --pull never allstarr`. Keep the failed upgrade's folders separately for inspection. Never run an older image against a database a newer version has migrated.
-
-For an unchanged v2 layout, use its untouched deployment files and original folders. If its image was a moving tag, a temporary Compose override can select the saved image without editing the original file:
-
-```yaml
-# rollback.yml
-services:
-  allstarr:
-    image: ghcr.io/sopat712/allstarr@sha256:REPLACE_WITH_SAVED_DIGEST
-```
-
-```bash
-docker compose -f docker-compose.yml -f rollback.yml up -d --no-deps --pull never allstarr
-```
+To roll back, stop the new container, restore the complete pre-upgrade folders to their original mounts, and select the previous image. For a new-layout installation, set `ALLSTARR_IMAGE` to its saved tag or digest in `.env`, then run `docker compose up -d --no-deps --pull never allstarr`. Keep the failed upgrade's folders separately for inspection. Never run an older image against a database a newer version has migrated. To go back from version 3 to version 2, see [go back to version 2](#go-back-to-version-2).
 
 Use the same Compose project name and all original mounts. Check music-app playback, dashboard access and accounts before you let listeners back in. Never use `down -v` during recovery.
 

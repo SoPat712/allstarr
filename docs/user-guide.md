@@ -240,7 +240,7 @@ A report started from a song includes its details, such as the saved match and w
 5. Set the address listeners use in **Settings → Apps → Music-client address**, so each listener's settings can show it.
 6. Test ordinary library playback in a music app before adding playlists or services.
 
-Upgrading from version 2: the setup guide has a step to review your previous settings before anything is imported. See [legacy `.env` import](operations/legacy-env-import.md).
+Upgrading from version 2: keep your Compose file and `.env`, and start the new image. After you sign in, the setup guide opens at **Review previous settings**, where you preview your old settings before anything is imported. See [upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2) and [legacy `.env` import](operations/legacy-env-import.md).
 
 ### Sources
 

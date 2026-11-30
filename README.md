@@ -139,7 +139,9 @@ The complete index is in [docs/README.md](docs/README.md).
 
 ## Upgrading from version 2
 
-Keep your existing Compose file, `.env` and folders, and follow the version 2 upgrade steps in [deployment profiles](docs/operations/deployment-profiles.md) and the [legacy `.env` import](docs/operations/legacy-env-import.md) guide.
+You don't have to change your Compose file. Keep it, your `.env` and your folders as they are, back up, and start the new image. Then sign in to the dashboard as a media-server administrator and import your old settings from the setup guide's **Review previous settings** step. Version 3 doesn't change any version 2 file, so going back means starting the old image again.
+
+The steps, what comes across, what happens to your playlists, and how to go back are in [upgrade from version 2](docs/operations/deployment-profiles.md#upgrade-from-version-2). The import itself is explained in [legacy `.env` import](docs/operations/legacy-env-import.md).
 
 ## Contributing
 

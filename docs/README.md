@@ -9,6 +9,7 @@ Start with the guide for your task. These pages describe the current implementat
 - [Deployment profiles](operations/deployment-profiles.md): install, update, optional services, backup and rollback.
 - [Storage](operations/storage.md): the data folder, backups, restore and moving an installation.
 - [HTTPS, private dashboard access and SSO](operations/webui-access.md): reverse proxies, remote music apps and single sign-on.
+- [Upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2): steps, what comes across, playlists, going back and tidying up.
 - [Legacy `.env` import](operations/legacy-env-import.md): bringing settings over from version 2.
 - [Lyrics sources](operations/lyrics.md): where lyrics come from and how to set their order.
 - [Scrobble delivery and recovery](operations/scrobbling.md): Last.fm and ListenBrainz delivery, retries and repair.

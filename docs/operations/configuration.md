@@ -4,7 +4,7 @@ Allstarr keeps its settings in its database and you change them in the dashboard
 
 ## Deployment values
 
-`.env` is optional. `docker-compose.yml` reads it and passes these values to the container; it does not mount `.env` inside the container. `.env.example` lists the common ones.
+`.env` is optional. `docker-compose.yml` reads it and passes these values to the container; it does not mount `.env` inside the container. `.env.example` lists the common ones. A version 2 Compose file does mount `.env` at `/app/.env`; version 3 reads the same deployment values from it, and the [upgrade from version 2](deployment-profiles.md#upgrade-from-version-2) works with that file unchanged.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ Besides the values above, Allstarr reads a few settings from the container envir
 | `Library__DownloadPath`, `Library__KeptPath` | `/app/data/downloads`, `/app/data/kept` | Put downloads and kept songs in another mounted folder. |
 | `Storage__DatabaseFileName` | `allstarr.db` | Database file name inside the data folder. |
 
-Other product settings from a version 2 `.env` are not read at startup. They come over once through the [legacy import](legacy-env-import.md).
+Other product settings from a version 2 `.env` are not read at startup. They come over once through the [legacy import](legacy-env-import.md), after which you change them in the dashboard.
 
 ## Where settings live
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Version 2 installations upgrade with their existing Compose file and `.env`. After signing in, an administrator previews and imports the old settings, service accounts and Spotify playlists from the setup guide's **Review previous settings** step; the old `.env` is read from its mount, from the container's environment, or from an upload. Imported playlists sync for the first time about 15 minutes after the import, two minutes apart, then follow their old schedule. Version 2 files are never changed.
 - Settings is one list of categories, such as Sound quality, Music sources, Library, Apps, People and sign-in, Storage and speed, and Backups and health. Each says what's set, and **Find a setting** jumps to any setting. Changes save as you make them, usually with Undo. Listeners see their own Listening, Appearance, Adding to the library and Alerts pages. Earlier addresses open the page that now holds those settings.
 - Integrations is now **Sources**, with Services and Accounts tabs. Extensions are added from Services with **Add extension**, and source order for search, downloads, streaming, playlists and lyrics moved to **Settings → Music sources**.
 - A native client API (v2) gives apps built for Allstarr one track shape, batched reads and signed playback links, alongside v1. It runs on the music port with Jellyfin and stays off until an administrator turns on **Settings → Apps → Client API for apps**.

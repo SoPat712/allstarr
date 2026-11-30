@@ -4,7 +4,7 @@ Allstarr keeps its database, encryption key ring and managed music in one data f
 
 ## The data folder
 
-Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DATA_PATH` to use another local folder or a named volume. An unchanged version 2 layout keeps its data elsewhere; see [upgrade from version 2](deployment-profiles.md#upgrade-from-version-2). First startup creates the database and key ring.
+Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DATA_PATH` to use another local folder or a named volume. An unchanged version 2 layout has no `/app/data` mount, so the data folder is `allstarr-v3` inside the old cache folder (`/app/cache/allstarr-v3`); see [imported version 2 media](#imported-version-2-media). Without either mount, Allstarr doesn't start and asks for a persistent folder at `/app/data`. First startup creates the database and key ring.
 
 | In the data folder | Contents |
 | --- | --- |
@@ -161,6 +161,17 @@ Library permissions and approval apply to each request and again while the work 
 
 ## Imported version 2 media
 
-A version 2 upgrade can keep its original kept and downloaded files in place. New files go into an `Allstarr` subfolder of each existing media mount, so a media server already watching the kept folder sees new songs. Originals are never renamed, moved, retagged or deleted, and Allstarr adds no lyrics files beside them. See [legacy import](legacy-env-import.md#original-media).
+A version 2 installation started with its unchanged Compose file uses this layout:
 
-Database backups include the record of which files Allstarr owns, but not the audio. When you move such an installation, copy the stopped data folder and every original media folder, and keep the same container paths. Keep the stopped version 2 folders until the upgrade is verified.
+| What | Where in the container |
+| --- | --- |
+| Database, key ring, backups and song cache | `/app/cache/allstarr-v3` (the data folder) |
+| Original kept and downloaded files | `/app/kept` and `/app/downloads`, left where they are |
+| New kept songs | `/app/downloads/kept/Allstarr` when version 2 already kept songs in `/app/downloads/kept`, otherwise `/app/kept/Allstarr` |
+| New downloads | `/app/downloads/Allstarr` |
+
+Without a kept mount, new kept songs always go into `/app/downloads/kept/Allstarr`. A media server already watching the folder version 2 kept songs in sees new songs. Originals are never renamed, moved, retagged or deleted, and Allstarr adds no lyrics files beside them. See [legacy import](legacy-env-import.md#original-media).
+
+The old cache folder now holds the database and key ring. Don't empty or delete it, and include it in every backup. Keep using it: if you add a `/app/data` mount to an upgraded installation, Allstarr refuses to start and tells you to remove the mount, because moving an upgraded installation to a new data folder is not supported yet.
+
+Database backups include the record of which files Allstarr owns, but not the audio. When you move such an installation, copy the stopped cache folder and every original media folder, and keep the same container paths. Keep the stopped version 2 backup until the upgrade is verified.
