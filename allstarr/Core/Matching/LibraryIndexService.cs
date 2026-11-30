@@ -78,6 +78,10 @@ public interface ILibraryIndexService
         CancellationToken cancellationToken = default);
 
     Task WarmOwnershipAsync(ProtocolExecutionContext context, CancellationToken cancellationToken = default);
+
+    /// <summary>Library songs whose title and artist hold every word of a search, best first.</summary>
+    Task<LibraryWordMatch[]> FindByWordsAsync(ProtocolExecutionContext context, string query, int limit,
+        CancellationToken cancellationToken = default) => Task.FromResult(Array.Empty<LibraryWordMatch>());
 }
 
 public sealed partial class LibraryIndexService : ILibraryIndexService

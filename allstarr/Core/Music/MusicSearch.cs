@@ -38,6 +38,12 @@ public sealed record NativeMusicItem<TPayload>(
     public double? DurationSeconds { get; init; }
     public Album? AlbumMetadata { get; init; }
     public int? ExplicitContentLyrics { get; init; }
+    /// <summary>
+    /// The library's own wording of the search, for a song found by the search's words in another spelling or order
+    /// ("SHH…DON’T SAY IT" for "shh don't say it"); the song ranks by the better of the two.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LibrarySpelling { get; init; }
 }
 
 /// <summary>One merged search row: a native backend payload or a typed provider item.</summary>
@@ -127,6 +133,8 @@ public sealed partial class MusicSearchService(
     EmptyServiceArtists? emptyArtists = null)
 {
     private const int LinkedArtistLookups = 50;
+    // Library songs found by the search's words join the media server's own results; they are read as one batch.
+    private const int LibraryWordMatches = 20;
 
     private readonly Dictionary<string, OwnedSearchLookup> ownedSearchLookups = new(StringComparer.Ordinal);
     private sealed record OwnedSearchLookup(DateTimeOffset ExpiresAt, Lazy<Task<IReadOnlyDictionary<string, string>>> Work);
@@ -177,7 +185,7 @@ public sealed partial class MusicSearchService(
             (left.IsExplicit is not { } explicitContent || right.IsExplicit is not { } otherExplicit || explicitContent == otherExplicit);
     }
 
-    private static bool SameRecordingFacts(Song left, Song right, bool allowSparse)
+    internal static bool SameRecordingFacts(Song left, Song right, bool allowSparse)
     {
         var leftDuration = RecordingDuration(left);
         var rightDuration = RecordingDuration(right);
@@ -278,7 +286,10 @@ public sealed partial class MusicSearchService(
             finally { finished[slot] = Elapsed(); }
         }
         var phases = new long[3];
-        var nativeTask = Timed(native.SearchAsync(cancellationToken), phases, 0, "library");
+        var nativeSearch = native.SearchAsync(cancellationToken);
+        var nativeTask = Timed(request.Songs.Fetch > 0
+            ? WithLibraryWordsAsync(context, request.Query, request.Songs.Fetch, native, nativeSearch, cancellationToken)
+            : nativeSearch, phases, 0, "library");
         var providerTask = request.IncludeProviders
             ? Task.Run(() => providers.SearchAsync(
                 context,
@@ -388,6 +399,51 @@ public sealed partial class MusicSearchService(
                     linkedArtists);
             }
         }
+    }
+
+    /// <summary>
+    /// The backend's own search with the library songs whose title and artist hold every word of the query added. The
+    /// media server matches one field at a time and keeps punctuation, so "vertigo griff" or "shh don't say it" find
+    /// nothing there. Added songs come after the backend's rows, best first, and are read as one batch; songs a
+    /// <paramref name="keep"/> leaves out (a library the listener left out) are not read.
+    /// </summary>
+    public async Task<IReadOnlyList<NativeMusicItem<TPayload>>> WithLibraryWordsAsync<TPayload>(ProtocolExecutionContext context,
+        string query, int limit, INativeMusicSearch<TPayload> native, Task<IReadOnlyList<NativeMusicItem<TPayload>>> searched,
+        CancellationToken cancellationToken,
+        Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>>>? keep = null)
+    {
+        var words = FindLibraryWordsAsync(context, query, Math.Min(limit, LibraryWordMatches), cancellationToken);
+        var found = await searched;
+        var matches = await words;
+        if (matches.Length == 0) return found;
+        var spellings = matches.Where(match => match.Spelling != null).DistinctBy(match => match.BackendItemId, StringComparer.Ordinal)
+            .ToDictionary(match => match.BackendItemId, match => match.Spelling!, StringComparer.Ordinal);
+        NativeMusicItem<TPayload> Spelled(NativeMusicItem<TPayload> item) =>
+            item.Kind == MusicItemKind.Song && spellings.TryGetValue(item.Id, out var spelling) ? item with { LibrarySpelling = spelling } : item;
+        var listed = found.Where(item => item.Kind == MusicItemKind.Song).Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        IReadOnlyList<string> missing = matches.Select(match => match.BackendItemId).Where(id => !listed.Contains(id))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        IReadOnlyList<NativeMusicItem<TPayload>> added = [];
+        try
+        {
+            if (missing.Count > 0 && keep != null) missing = await keep(missing, cancellationToken);
+            if (missing.Count > 0) added = await native.GetSongsAsync(missing, cancellationToken);
+        }
+        // The backend's own results stand without them.
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { added = []; }
+        var order = missing.Select((id, index) => (id, index)).ToDictionary(item => item.id, item => item.index, StringComparer.Ordinal);
+        return found.Select(Spelled).Concat(added.Where(item => item.Kind == MusicItemKind.Song && order.ContainsKey(item.Id))
+                .DistinctBy(item => item.Id, StringComparer.Ordinal).OrderBy(item => order[item.Id]).Select(Spelled))
+            .ToArray();
+    }
+
+    // The library index answers from memory and never waits for its own build; search goes on without it when it fails.
+    private async Task<LibraryWordMatch[]> FindLibraryWordsAsync(ProtocolExecutionContext context, string query, int limit,
+        CancellationToken cancellationToken)
+    {
+        if (libraryIndex == null || limit <= 0 || string.IsNullOrWhiteSpace(query)) return [];
+        try { return await libraryIndex.FindByWordsAsync(context, query, limit, cancellationToken) is { } found ? found : []; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { return []; }
     }
 
     /// <summary>
@@ -549,10 +605,11 @@ public sealed partial class MusicSearchService(
         IReadOnlySet<string> knownDurationTitles)
     {
         var knownDuration = knownDurationTitles.Contains(RecordingTitle(entry));
-        return entry.Native is { } native
-            ? SearchRelevanceRanker.ScoreSong(query, native.Name, native.ArtistText, native.AlbumText,
-                native.AlbumArtistText, native.DurationSeconds, provenRecording: true,
-                hasKnownDurationVersion: knownDuration)
+        double NativeScore(NativeMusicItem<TPayload> native, string text) => SearchRelevanceRanker.ScoreSong(text, native.Name,
+            native.ArtistText, native.AlbumText, native.AlbumArtistText, native.DurationSeconds, provenRecording: true,
+            hasKnownDurationVersion: knownDuration);
+        return entry.Native is { } item
+            ? Math.Max(NativeScore(item, query), item.LibrarySpelling is { } spelling ? NativeScore(item, spelling) : 0)
             : SearchRelevanceRanker.ScoreSong(query, entry.Song!, knownDuration);
     }
 
@@ -629,8 +686,10 @@ public sealed partial class MusicSearchService(
         INativeMusicSearch<TPayload> native, CancellationToken cancellationToken, bool cacheSearch = false)
     {
         if (libraryIndex == null || songs.Count == 0) return new Dictionary<string, NativeMusicItem<TPayload>>();
+        // Search also ties a service song to a library song by title, main artist and length when no identifier does.
         var lookups = songs.Select(song =>
-                new LibraryRecordingLookup(song.Id, song.CanonicalRecordingId, song.Isrc, song.ExternalProvider, song.ExternalId))
+                new LibraryRecordingLookup(song.Id, song.CanonicalRecordingId, song.Isrc, song.ExternalProvider, song.ExternalId,
+                    cacheSearch ? new LibraryRecordingFacts(song.Title, song.Artist, song.Album, RecordingDuration(song)) : null))
             .ToArray();
         var matches = cacheSearch
             ? await FindOwnedSearchTracksAsync(context, lookups, cancellationToken)

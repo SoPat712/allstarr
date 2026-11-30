@@ -8,7 +8,7 @@ namespace allstarr.Core.Matching;
 public sealed partial class LibraryIndexService
 {
     private readonly Dictionary<string, OwnershipEntry> _ownershipCandidates = new(StringComparer.Ordinal);
-    private sealed record OwnershipCandidates(LibraryTrackRecord[] Tracks, TrackMatchCandidateSet Candidates);
+    private sealed record OwnershipCandidates(LibraryTrackRecord[] Tracks, TrackMatchCandidateSet Candidates, LibraryTrackWords Words);
     private sealed record OwnershipEntry(long Revision, Lazy<Task<OwnershipCandidates>> Work);
 
     public async Task WarmOwnershipAsync(ProtocolExecutionContext context, CancellationToken cancellationToken = default)
@@ -22,17 +22,41 @@ public sealed partial class LibraryIndexService
         await OwnershipCandidatesAsync(context, access, cancellationToken);
     }
 
+    /// <summary>
+    /// Library songs whose title and artist hold every word of a search, read from the ownership candidates kept in memory
+    /// for the library's current revision; songs the media server no longer has are not among them. Search is typed live,
+    /// so this never waits for those candidates: until warm-up or a search's own-copy check has built them for the current
+    /// revision, it finds nothing.
+    /// </summary>
+    public async Task<LibraryWordMatch[]> FindByWordsAsync(ProtocolExecutionContext context, string query, int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (context.Principal == null || limit <= 0 || string.IsNullOrWhiteSpace(query)) return [];
+        EnsureStorageReady();
+        var access = await _libraryAccess.ResolveAsync(context, cancellationToken);
+        if (!access.Succeeded || access.LibraryIds.Length == 0) return [];
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        OwnershipEntry? entry;
+        lock (_ownershipCandidates) _ownershipCandidates.TryGetValue(OwnershipKey(context, access), out entry);
+        if (entry == null || entry.Revision != db.LibraryReadRevision || !entry.Work.IsValueCreated ||
+            !entry.Work.Value.IsCompletedSuccessfully) return [];
+        await RequireUserAsync(db, context.Principal, cancellationToken);
+        return entry.Work.Value.Result.Words.Find(query, limit);
+    }
+
+    private static string OwnershipKey(ProtocolExecutionContext context, BackendLibraryAccess access) => JsonSerializer.Serialize(new
+    {
+        context.Protocol,
+        context.BackendInstanceId,
+        Libraries = access.LibraryIds.Order(StringComparer.Ordinal)
+    });
+
     private async Task<OwnershipCandidates> OwnershipCandidatesAsync(ProtocolExecutionContext context,
         BackendLibraryAccess access, CancellationToken cancellationToken)
     {
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var revision = db.LibraryReadRevision;
-        var key = JsonSerializer.Serialize(new
-        {
-            context.Protocol,
-            context.BackendInstanceId,
-            Libraries = access.LibraryIds.Order(StringComparer.Ordinal)
-        });
+        var key = OwnershipKey(context, access);
         OwnershipEntry entry;
         lock (_ownershipCandidates)
         {
@@ -47,7 +71,8 @@ public sealed partial class LibraryIndexService
                     await using var read = await _contextFactory.CreateDbContextAsync();
                     var tracks = OrderOwnershipTracks(await LibraryTrackAccess.Query(read, context, access).ToArrayAsync());
                     return new OwnershipCandidates(tracks,
-                        new TrackMatchDecisionEngine().PrepareCandidates(tracks.Select(LocalCopyPreference.ToCandidate)));
+                        new TrackMatchDecisionEngine().PrepareCandidates(tracks.Select(LocalCopyPreference.ToCandidate)),
+                        new LibraryTrackWords(tracks));
                 })));
                 _ownershipCandidates[key] = entry;
             }

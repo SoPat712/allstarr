@@ -8,8 +8,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
 
+// Facts are given by search only: the song's title, artist and length tie it to a library song with the same ones when no
+// identifier does.
 public sealed record LibraryRecordingLookup(
-    string PublicId, Guid? RecordingId, string? Isrc, string? ProviderId, string? ExternalId);
+    string PublicId, Guid? RecordingId, string? Isrc, string? ProviderId, string? ExternalId, LibraryRecordingFacts? Facts = null);
 
 public sealed partial class LibraryIndexService
 {
@@ -159,6 +161,8 @@ public sealed partial class LibraryIndexService
                     ? ProviderExplicitContentPolicy.CleanOnly : ProviderExplicitContentPolicy.Allow
             });
             var candidates = prepared?.Candidates ?? engine.PrepareCandidates(tracks.Select(LocalCopyPreference.ToCandidate));
+            var words = recordings.Any(item => item.Facts != null)
+                ? (await OwnershipCandidatesAsync(context, access, cancellationToken)).Words : null;
             ProviderUseMode Mode(string providerId) => policy?.GetProviderMode(providerId) ??
                 (_registry?.TryGet(providerId, out var descriptor) == true
                     ? descriptor!.DefaultUseMode : ProviderUseMode.Automatic);
@@ -209,7 +213,10 @@ public sealed partial class LibraryIndexService
                               (policy?.Preferences.ExplicitFilter != "CleanOnly" ||
                                TrackMatchSignals.Explicitness(LocalCopyPreference.ToCandidate(track)) == false) ? track : null;
                     }
-
+                    // Without a shared identifier, search takes the library song with the same title, main artist and
+                    // length. The matcher's own decision on a stored copy of the service song stands.
+                    if (track == null && snapshot == null && recording.Facts is { } facts)
+                        track = words?.SameRecording(facts, recording.RecordingId, isrc);
                 }
                 if (track != null) result.TryAdd(recording.PublicId, track.BackendItemId);
             }
@@ -236,7 +243,7 @@ public sealed partial class LibraryIndexService
         }
     }
 
-    private static string? CleanIsrc(string? value)
+    internal static string? CleanIsrc(string? value)
     {
         var normalized = value?.Trim().Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
         return normalized?.Length == 12 ? normalized : null;

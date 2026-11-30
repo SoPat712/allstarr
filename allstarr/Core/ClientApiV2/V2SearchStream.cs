@@ -44,7 +44,11 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         // Every item names where it came from, so apps can label a library artist and a same-named service artist apart.
         var library = await libraryProvider.ResolveAsync(http, execution);
         var native = new NativeSearch(proxy, headers, execution, spellings, libraries);
-        var nativeTask = Task.Run(() => native.ReadAsync(query, limit, requested, token, includePlaylists: ranked), token);
+        // Library songs found by the query's words join the media server's own results, from the chosen libraries only.
+        var nativeTask = Task.Run(() => requested.Contains("Audio")
+            ? music.WithLibraryWordsAsync(execution, query, limit, native,
+                native.ReadAsync(query, limit, requested, token, includePlaylists: ranked), token, native.KeepChosenAsync)
+            : native.ReadAsync(query, limit, requested, token, includePlaylists: ranked), token);
         var sentIds = new HashSet<string>(StringComparer.Ordinal);
         var sentSongs = new List<Song>();
         var sentAlbums = new HashSet<string>(StringComparer.Ordinal);
@@ -315,12 +319,12 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         double Best(object item, Func<string, double> score) => spelled == null ? Cached(item, query, () => score(query)) :
             Math.Max(Cached(item, query, () => score(query)), Cached(item, spelled, () => score(spelled)));
         var rows = new List<RankedSearchRow>();
-        void AddNative(JsonObject item, string section, NativeMusicItem<Dictionary<string, object?>> native)
+        void AddNative(JsonObject item, string section, NativeMusicItem<Dictionary<string, object?>> native, double? score = null)
         {
             token.ThrowIfCancellationRequested();
             var row = new RankedSearchRow(item, section, Native: AsObjectPayload(native));
-            row.Scores[query] = native.Kind == MusicItemKind.Album && native.AlbumMetadata != null
-                ? SearchRelevanceRanker.Score(query, native.Name, native.ArtistText, cancellationToken: token) : relevance[native][query];
+            row.Scores[query] = score ?? (native.Kind == MusicItemKind.Album && native.AlbumMetadata != null
+                ? SearchRelevanceRanker.Score(query, native.Name, native.ArtistText, cancellationToken: token) : relevance[native][query]);
             if (native.Kind == MusicItemKind.Song && spelled != null) row.Scores[spelled] = relevance[native][spelled];
             rows.Add(row);
         }
@@ -328,7 +332,10 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         {
             var songs = owned.Where(item => item.Kind == MusicItemKind.Song &&
                 execution.Policy?.Includes(item.ExplicitContentLyrics) != false);
-            double SongScore(NativeMusicItem<Dictionary<string, object?>> s) => Best(s, q => SearchRelevanceRanker.ScoreSong(q, s.Name, s.ArtistText, s.AlbumText, s.AlbumArtistText, s.DurationSeconds, provenRecording: true, cancellationToken: token));
+            double Scored(NativeMusicItem<Dictionary<string, object?>> s, string q) => SearchRelevanceRanker.ScoreSong(q, s.Name, s.ArtistText, s.AlbumText, s.AlbumArtistText, s.DurationSeconds, provenRecording: true, cancellationToken: token);
+            // A song found by the query's words in another spelling or order also scores against the library's own wording.
+            double SongScore(NativeMusicItem<Dictionary<string, object?>> s) => Math.Max(Best(s, q => Scored(s, q)),
+                s.LibrarySpelling is { } own ? Cached(s, own, () => Scored(s, own)) : 0);
             foreach (var song in songs.OrderByDescending(SongScore).Take(limit))
             {
                 var score = SongScore(song);
@@ -336,7 +343,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 itemNode["score"] = score;
                 itemNode["source"] = source.Id;
                 itemNode["sourceName"] = source.Name;
-                AddNative(itemNode, "songs", song);
+                AddNative(itemNode, "songs", song, song.LibrarySpelling != null ? score : null);
             }
         }
         if (requested.Contains("MusicAlbum"))
@@ -403,7 +410,8 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             DurationSeconds = item.DurationSeconds,
             ExplicitContentLyrics = item.ExplicitContentLyrics,
             AlbumText = item.AlbumText,
-            AlbumArtistText = item.AlbumArtistText
+            AlbumArtistText = item.AlbumArtistText,
+            LibrarySpelling = item.LibrarySpelling
         };
 
     private sealed class NativeSearch(JellyfinProxyService proxy, IHeaderDictionary headers, ProtocolExecutionContext context,
@@ -419,6 +427,11 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             // Search never fails over the choice; it searches every library instead.
             catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return null; }
         }
+
+        /// <summary>Keeps the library songs in the libraries the listener chose; all of them without a choice.</summary>
+        public async Task<IReadOnlyList<string>> KeepChosenAsync(IReadOnlyList<string> ids, CancellationToken token) =>
+            libraries != null && await (chosen ??= ChosenAsync(token)) is { } selected
+                ? await libraries.KeepInAsync(context, ids, selected, token) : ids;
 
         /// <summary>The library's own spelling of the query, when it differs ("cybersex" → "Cyber Sex").</summary>
         public string? Spelled { get; private set; }
