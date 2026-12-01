@@ -2024,7 +2024,7 @@ public sealed partial class ProtocolProviderGateway(
                 catch { stream.Response.Dispose(); throw; }
             }
             if (!(measuredCache && providerId == "allstarr") && !protocol.IsOriginalDownload && !protocol.IsReadOnly && !headOnly && !protocol.IsPreparation && execution != null && servingTrack != null)
-                await RememberPlayedTrackAsync(execution, servingTrack, itemId);
+                RememberPlayedTrackBesideTheAudio(execution, servingTrack, itemId);
             if (!protocol.IsOriginalDownload && !protocol.IsReadOnly && !headOnly && stream.ServingProviderId == "monochrome" && !stream.Lease.SupportsByteRanges &&
                 execution != null && identities != null)
             {

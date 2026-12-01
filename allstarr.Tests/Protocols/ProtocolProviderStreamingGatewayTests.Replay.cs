@@ -62,6 +62,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             using var response = (await gateway.OpenStreamAsync(ClientContext(), provider, "recording", ProviderAudioQuality.Any, "bytes=44-"))!.Response;
             Assert.Equal("audio/wav", response.Content.Headers.ContentType!.MediaType);
             Assert.Equal(bytes.ToArray(), await response.Content.ReadAsByteArrayAsync());
+            await gateway.WhenPlayedTracksRememberedAsync();
             media.Verify(item => item.ApplyStoredMediaFactsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<IReadOnlyList<allstarr.Models.Domain.Song>>(),
                 It.IsAny<CancellationToken>()), Times.Never);
             media.Verify(item => item.RememberMediaFactsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderExternalResourceId>(),

@@ -99,6 +99,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.NotNull(stream);
         Assert.Equal(HttpStatusCode.OK, stream.Response.StatusCode);
         stream.Response.Dispose();
+        // The song is remembered beside the audio, not before it.
+        await gateway.WhenPlayedTracksRememberedAsync();
         identities.VerifyAll();
         if (headOnly) Assert.Empty(identities.Invocations);
     }

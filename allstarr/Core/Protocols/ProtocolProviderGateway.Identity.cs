@@ -221,6 +221,36 @@ public sealed partial class ProtocolProviderGateway
         return await identities.ResolveRecordingAsync(actor, publicId, protocol.CancellationToken);
     }
 
+    // What a started song is remembered by: its recording, its source and the metadata it was played with. None of it
+    // changes the audio, so it runs beside the audio instead of in front of it: on every start, cached or not, it was
+    // a transaction, a library check and several reads before the first byte.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Task, byte> _remembering = new();
+
+    /// <summary>Completes once every started song has been remembered.</summary>
+    internal Task WhenPlayedTracksRememberedAsync() => Task.WhenAll(_remembering.Keys);
+
+    private void RememberPlayedTrackBesideTheAudio(ProviderExecutionContext execution, ProviderExternalResourceId track,
+        string requestedItemId)
+    {
+        if (identities == null) return;
+        // Its own deadline: the listener's request can end, or be skipped, long before this is done.
+        var clock = timeProvider ?? TimeProvider.System;
+        var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30), clock);
+        var detached = new ProviderExecutionContext(execution.Actor, execution.ProviderId, execution.Account, execution.Policy,
+            execution.OperationId, execution.CorrelationId, clock.GetUtcNow().AddSeconds(30), timeout.Token, execution.IdempotencyKey);
+        Task running;
+        // Nothing of the request travels with it: its timings and caller have moved on by the time it ends.
+        using (ExecutionContext.SuppressFlow())
+            running = Task.Run(async () =>
+            {
+                try { await RememberPlayedTrackAsync(detached, track, requestedItemId); }
+                finally { timeout.Dispose(); }
+            });
+        _remembering.TryAdd(running, 0);
+        _ = running.ContinueWith(done => _remembering.TryRemove(done, out _), CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
     private async Task RememberPlayedTrackAsync(ProviderExecutionContext context,
         ProviderExternalResourceId track, string requestedItemId)
     {

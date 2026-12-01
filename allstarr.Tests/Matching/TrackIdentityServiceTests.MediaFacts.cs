@@ -153,6 +153,8 @@ public sealed partial class TrackIdentityServiceTests
             Assert.Equal("pcm_s24le", stream.Lease.Media.Codec);
             Assert.Equal(bytes, await stream.Response.Content.ReadAsByteArrayAsync());
         }
+        // What the play is remembered by is written beside the audio; it is part of the first play's records.
+        await gateway.WhenPlayedTracksRememberedAsync();
         await using var db = await _factory.CreateDbContextAsync();
         var snapshots = await db.ExternalMetadataSnapshots.CountAsync();
         var later = await gateway.GetSongAsync(protocol, "artistgrid", "wave");
