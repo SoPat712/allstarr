@@ -62,15 +62,20 @@ public sealed partial class ProtocolRouteFixtureTests
         var reads = new SimilarLibraryReads { Delay = 25 };
         var gateway = SimilarPerformanceGateway();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sourceAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sourceCalls = 0;
+        // Each side waits for the other, so the first request completes only when the source lookup and the library
+        // read really overlap; done one after the other, one of them gives up after ten seconds. No timing guess.
         reads.BulkStarted = started;
+        reads.BulkMayFinish = sourceAsked.Task;
         gateway.Setup(service => service.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "performance-seed", It.IsAny<int>()))
             .Returns(async () =>
             {
                 if (Interlocked.Increment(ref sourceCalls) == 1)
                 {
-                    await started.Task.WaitAsync(TimeSpan.FromSeconds(1));
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
                     Assert.False(reads.BulkFinished);
+                    sourceAsked.TrySetResult();
                 }
                 await Task.Delay(30);
                 return SimilarPerformanceArtists();
@@ -481,6 +486,7 @@ public sealed partial class ProtocolRouteFixtureTests
         public bool AlbumLookupUnavailable;
         public string[] VisibleLibraries = ["music"];
         public TaskCompletionSource? BulkStarted;
+        public Task? BulkMayFinish;
         public bool BulkFinished;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -490,6 +496,7 @@ public sealed partial class ProtocolRouteFixtureTests
             var query = QueryHelpers.ParseQuery(uri.Query);
             var bulk = uri.AbsolutePath == "/Users/listener/Items" && query.ContainsKey("includeItemTypes") && !query.ContainsKey("albumArtistIds");
             if (bulk) BulkStarted?.TrySetResult();
+            if (bulk && BulkMayFinish != null) await BulkMayFinish.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             if (Delay > 0) await Task.Delay(Delay, cancellationToken);
             if (bulk) BulkFinished = true;
             if (bulk && AlbumsUnavailable || uri.AbsolutePath == "/Artists/AlbumArtists" && !query.ContainsKey("searchTerm") && ArtistsUnavailable)
