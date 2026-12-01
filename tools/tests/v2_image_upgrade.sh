@@ -287,6 +287,23 @@ python3 "$CHECKS" status "$WORK/status-after-mount.json" done
 sudo python3 "$CHECKS" snapshot "$WORK" "$WORK/state-after-mount.json"
 python3 "$CHECKS" same "$WORK/state-after-import.json" "$WORK/state-after-mount.json"
 echo 'Data mount added later: start refused with its message, data folder untouched, installation unchanged without it.'
+
+# With ADMIN_BIND_ANY_IP=false, version 2's default, no other computer is let into the dashboard. A browser is told
+# which lines to set instead of finding a dead port, and the container itself still gets an answer.
+compose down --remove-orphans
+phase v3-dashboard-closed
+ADMIN_BIND_ANY_IP=false compose up -d --no-deps allstarr
+wait_health
+check_relay
+code="$(curl --silent --max-time 10 --output "$WORK/refused.html" --write-out '%{http_code}' -H 'Accept: text/html' http://127.0.0.1:5275/)"
+[[ "$code" == 403 ]] || { echo "With ADMIN_BIND_ANY_IP=false the dashboard answered $code to another computer." >&2; exit 1; }
+grep -q 'ADMIN_BIND_ANY_IP=true' "$WORK/refused.html"
+grep -q 'ADMIN_TRUSTED_SUBNETS=' "$WORK/refused.html"
+code="$(curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  --data '{}' http://127.0.0.1:5275/api/admin/auth/login)"
+[[ "$code" == 403 ]] || { echo "With ADMIN_BIND_ANY_IP=false the sign-in route answered $code to another computer." >&2; exit 1; }
+docker exec allstarr curl --fail --silent --max-time 10 --output /dev/null http://127.0.0.1:5275/
+echo 'Dashboard with version 2 defaults: refused with instructions from outside, answered inside the container.'
 python3 "$FAKE" report "$WORK/fixture.json"
 echo 'Upgrade from version 2 passed: import, repeat, rollback to version 2 and return to version 3.'
 
