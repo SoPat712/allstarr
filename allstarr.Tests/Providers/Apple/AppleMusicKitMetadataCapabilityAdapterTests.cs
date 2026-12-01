@@ -49,6 +49,32 @@ public sealed class AppleMusicKitMetadataCapabilityAdapterTests
         Assert.Equal("https://is1-ssl.mzstatic.com/cover/3000x2000bb.jpg", track.Artwork!.PublicUri!.AbsoluteUri);
     }
 
+    [Fact]
+    public void A_searched_song_without_an_album_relationship_takes_its_album_from_its_link()
+    {
+        using var payload = JsonDocument.Parse("""
+            {"id":"1440858066","attributes":{"name":"Song","artistName":"Artist","albumName":"Album",
+              "url":"https://music.apple.com/us/album/album/1440857781?i=1440858066"}}
+            """);
+
+        var track = AppleMusicKitMetadataCapabilityAdapter.MapTrack(payload.RootElement, null);
+
+        Assert.Equal("1440857781", track.AlbumId!.Value);
+        Assert.Equal(ProviderResourceKind.Album, track.AlbumId.ResourceKind);
+        Assert.Equal("Album", track.AlbumTitle);
+    }
+
+    [Theory]
+    [InlineData("https://music.apple.com/us/album/levitating-feat-dababy/1538003494?i=1538003843", "1538003494")]
+    [InlineData("https://music.apple.com/gb/album/1538003494?i=1538003843", "1538003494")]
+    [InlineData("https://music.apple.com/us/song/levitating/1538003843", null)]
+    [InlineData("https://example.com/us/album/name/1538003494", null)]
+    [InlineData("https://music.apple.com/us/album/name/not-a-number", null)]
+    [InlineData("not a link", null)]
+    [InlineData(null, null)]
+    public void Album_id_is_read_only_from_an_apple_music_album_link(string? url, string? expected) =>
+        Assert.Equal(expected, AppleMusicKitMetadataCapabilityAdapter.AlbumIdFromUrl(url));
+
     [Theory]
     [InlineData("\"contentRating\":\"explicit\",", true)]
     [InlineData("\"contentRating\":\"clean\",", false)]

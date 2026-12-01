@@ -320,7 +320,8 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
         var genres = Strings(attributes, "genreNames").ToArray();
         var albumArtist = String(attributes, "albumArtistName") ?? String(albumAttributes, "artistName");
         ProviderExternalResourceId? albumId = null;
-        var albumResourceId = RelationshipId(item, "albums") ?? String(attributes, "albumId");
+        // Search results carry no album relationship, but a catalog song's link names its album.
+        var albumResourceId = RelationshipId(item, "albums") ?? String(attributes, "albumId") ?? AlbumIdFromUrl(String(attributes, "url"));
         if (albumResourceId != null)
             albumId = new(AppleMusicKitPlaylistCapabilityAdapter.StableProviderId, ProviderResourceKind.Album, albumResourceId);
         TimeSpan? duration = attributes.TryGetProperty("durationInMillis", out var durationValue) &&
@@ -338,6 +339,16 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
             label: String(attributes, "recordLabel") ?? String(albumAttributes, "recordLabel"),
             albumArtist: albumArtist, albumArtists: albumArtist == null ? [] : ArtistCredits(embeddedAlbum, albumArtist),
             upc: String(attributes, "upc") ?? String(albumAttributes, "upc"), notes: Notes(attributes));
+    }
+
+    /// <summary>The album id in a catalog song's link: https://music.apple.com/us/album/name/1440857781?i=1440858066.</summary>
+    internal static string? AlbumIdFromUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.Host.EndsWith("music.apple.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var album = Array.IndexOf(segments, "album");
+        return album >= 0 && album < segments.Length - 1 && segments[^1].All(char.IsAsciiDigit) ? segments[^1] : null;
     }
 
     private static ProviderAlbumMetadata MapAlbum(JsonElement item, string? revision)
