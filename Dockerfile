@@ -1,7 +1,11 @@
 ARG ALLSTARR_VERSION=development
 
+# The dashboard and the application are built once, on the machine that runs the build. Their output is the same
+# for every architecture (static files and portable .NET assemblies), so only the runtime stage is built per
+# platform. Compiling them again under emulation for ARM took 45 minutes and sometimes never finished.
+
 # Replacement WebUI build stage
-FROM node:22.23.1-alpine3.23@sha256:8516dce0483394d5708d4b2ee6cacb79fb1d617ea4e2787c2120bcca92ce372e AS webui
+FROM --platform=$BUILDPLATFORM node:22.23.1-alpine3.23@sha256:8516dce0483394d5708d4b2ee6cacb79fb1d617ea4e2787c2120bcca92ce372e AS webui
 WORKDIR /src/webui
 
 COPY webui/package.json webui/package-lock.json ./
@@ -12,7 +16,7 @@ COPY allstarr/AppVersion.cs /src/allstarr/AppVersion.cs
 RUN npm run build
 
 # Build stage
-FROM mcr.microsoft.com/dotnet/sdk:10.0.301@sha256:ea8bde36c11b6e7eec2656d0e59101d4462f6bd630730f2c8201ed0572b295d5 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.301@sha256:ea8bde36c11b6e7eec2656d0e59101d4462f6bd630730f2c8201ed0572b295d5 AS build
 WORKDIR /src
 
 COPY allstarr.sln .
@@ -24,7 +28,9 @@ RUN dotnet restore allstarr/allstarr.csproj
 
 COPY allstarr/ allstarr/
 
-RUN dotnet publish allstarr/allstarr.csproj -c Release --no-restore -o /app/publish
+# The container starts with "dotnet allstarr.dll", so the native launcher, the one file tied to the build machine's
+# architecture, is left out.
+RUN dotnet publish allstarr/allstarr.csproj -c Release --no-restore -o /app/publish -p:UseAppHost=false
 COPY .env.example /app/publish/
 
 # Runtime stage
