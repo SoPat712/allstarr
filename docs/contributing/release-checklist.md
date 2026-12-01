@@ -19,7 +19,7 @@ Before tagging, move the shipped entries from **Unreleased** in the [changelog](
 
 ## Tester release channel
 
-The publication workflow requires a version tag matching the application version, such as `v3.1.0`. A successful release publishes the version image and its multi-platform digest. A plain `major.minor.patch` release then updates `ghcr.io/sopat712/allstarr:stable` from that verified digest. Branch builds, manual branch builds and preview tags do not move `stable`. The image health smoke test runs before publication, and the workflow verifies the stable alias after promotion.
+The publication workflow requires a version tag matching the application version, such as `v3.0.0`. A successful release publishes the version image and its multi-platform digest. A plain `major.minor.patch` release then updates `ghcr.io/sopat712/allstarr:stable` from that verified digest. Branch builds, manual branch builds and preview tags do not move `stable`. The image health smoke test runs before publication, and the workflow verifies the stable alias after promotion.
 
 For a test group, pin the announced version or digest in `.env`:
 

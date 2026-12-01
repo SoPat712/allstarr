@@ -16,7 +16,7 @@ music apps ──► Allstarr (port 5274) ──► Jellyfin or Subsonic server
 dashboard: http://localhost:5275
 ```
 
-> **Beta:** `3.1.0-beta.1` is a beta for testing. Back up before you upgrade, and never run two Allstarr versions against the same data or media folders.
+> **Beta:** `3.0.0-beta.1` is a beta for testing. Back up before you upgrade, and never run two Allstarr versions against the same data or media folders.
 
 What it does:
 
@@ -108,7 +108,7 @@ Most settings live in the dashboard. A few values are needed before Allstarr sta
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.1.0-beta.1` | Image to run. |
+| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-beta.1` | Image to run. |
 | `ALLSTARR_DATA_PATH` | `./data` | Host folder or named volume for the data folder. |
 | `ALLSTARR_RELEASE_PROFILE` | `core` | Feature set. Leave it at `core`. |
 | `PROXY_BIND_ADDRESS`, `PROXY_PORT` | `0.0.0.0`, `5274` | Where music apps connect. |
