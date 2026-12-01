@@ -63,6 +63,16 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore -p:NuGetAudit=true
 
+      - name: Name the runner image
+        id: runner-image
+        run: echo "name=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache media test packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/media-tools
+          key: media-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.name }}
+
       - name: Install media test tools
         timeout-minutes: 8
         run: bash tools/ci/install-media-tools.sh
