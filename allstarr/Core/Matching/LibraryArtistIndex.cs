@@ -69,6 +69,21 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         return new(songs, albums, fixes);
     }
 
+    /// <summary>
+    /// People's answers for several names in one read, keyed by the name as given; names nobody answered for are absent.
+    /// Unlike <see cref="ReadProofAsync"/> it works out no song links, so a list of songs can check its artists cheaply.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<LibraryArtistFix>>> ReadFixesAsync(Guid owner,
+        IReadOnlyCollection<string> names, CancellationToken token = default)
+    {
+        var valid = names.Where(ValidName).Distinct(StringComparer.Ordinal).ToArray();
+        if (valid.Length == 0) return new Dictionary<string, IReadOnlyList<LibraryArtistFix>>(StringComparer.Ordinal);
+        var access = await libraryAccess.ResolveUserAsync(owner, token);
+        if (access.Context == null || !access.Access.Succeeded) return new Dictionary<string, IReadOnlyList<LibraryArtistFix>>(StringComparer.Ordinal);
+        await using var db = await factory.CreateDbContextAsync(token);
+        return await FixesAsync(db, owner, access.Context, valid, token);
+    }
+
     // A shared album ties a service artist as matched songs do; one a song already ties is listed once.
     private static IReadOnlyList<LibraryArtistLink> WithAlbums(IReadOnlyList<LibraryArtistLink> songs, IReadOnlyList<LibraryArtistAlbumLink> albums) =>
         albums.Count == 0 ? songs : songs.Concat(albums.Select(link => new LibraryArtistLink(link.ProviderId, link.ArtistId)))

@@ -1,0 +1,118 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using allstarr.Core.ClientApiV2;
+using allstarr.Core.Protocols;
+using allstarr.Models.Search;
+using allstarr.Models.Subsonic;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
+
+namespace allstarr.Tests;
+
+public sealed partial class ProtocolRouteFixtureTests
+{
+    [Fact]
+    public async Task ClientApiV2_SearchReadsListedSongsBeforeTheFirstSnapshotIsDue()
+    {
+        // The snapshot clock never moves, so the first snapshot waits for both services. The services in turn wait until
+        // the library song's details are read: only a read started as the library answered lets them answer at all.
+        var detailsRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readEarly = false;
+        var gateway = SearchV2Gateway();
+        gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(),
+                It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (ProtocolExecutionContext _, string _, int _, bool _, bool _, bool _, bool _,
+                Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task> write, CancellationToken token) =>
+            {
+                try
+                {
+                    await detailsRead.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+                    readEarly = true;
+                }
+                catch (TimeoutException) { }
+                await write("deezer", new() { Songs = [V2BatchSong("known")] }, [], token);
+                await write("qobuz", new(), [], token);
+                return (IReadOnlyList<string>)[];
+            });
+        using var factory = SearchV2Factory(gateway, request =>
+        {
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
+            if (query.ContainsKey("SearchTerm"))
+                return Json(200, """{"Items":[{"Id":"native1","Name":"Library song","Type":"Audio","Artists":["Library artist"],"Album":"Library album","RunTimeTicks":2000000000}]}""");
+            if ((query.GetValueOrDefault("ids").ToString() + query.GetValueOrDefault("Ids").ToString()).Contains("native1", StringComparison.Ordinal))
+                detailsRead.TrySetResult();
+            return Json(200, V2LibrarySong);
+        }, services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(new SimilarClock());
+        });
+        using var icons = new ProviderIconFiles();
+        using var client = CreateClientApiClient(factory);
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        await SeedClientDetailsAsync(factory, "listener", "known", personal: false);
+
+        using var response = await client.GetAsync("/allstarr/v2/search?q=library%20song&limit=10&types=songs");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        Assert.True(readEarly, "The services answered only after their wait for the library song's details ran out.");
+        var first = SearchV2Lines(text)[0];
+        var songs = first["sections"]!["songs"]!.AsArray();
+        Assert.Contains(songs, hit => hit!["track"]!["libraryItemId"]?.GetValue<string>() == "native1");
+        Assert.Contains(songs, hit => hit!["track"]!["isExternal"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task ClientApiV2_AStreamedSongsArtistOpensTheLibraryArtistUntilSomeoneSaysItIsAnother()
+    {
+        var access = new Mock<IBackendLibraryAccessResolver>();
+        access.Setup(item => item.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid owner, CancellationToken _) => new BackendLibraryAccessContext(
+                new(ProtocolKind.Jellyfin, "primary", "listener", new(owner, "jellyfin", "primary", "listener", "Listener", false),
+                    "fixture", DateTimeOffset.UtcNow.AddMinutes(1), default), new(true, ["music"])));
+        var gateway = V2BatchGateway();
+        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"listener"}"""),
+            "/Artists" => Json(200, """{"Items":[{"Id":"artist1","Name":"STORED ARTIST"},{"Id":"artist2","Name":"Someone else"}]}"""),
+            "/Users/listener/Items/artist1" => Json(200, """{"Id":"artist1","Type":"MusicArtist","Name":"STORED ARTIST"}"""),
+            _ => Json(200, """{"Items":[]}""")
+        }, services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+            services.RemoveAll<IBackendLibraryAccessResolver>();
+            services.AddSingleton(access.Object);
+        });
+        using var icons = new ProviderIconFiles();
+        using var client = CreateClientApiClient(factory);
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        await SeedClientDetailsAsync(factory, "listener", "1", personal: false, V2BatchSong("1"));
+        async Task<JsonNode> ArtistAsync()
+        {
+            using var response = await client.GetAsync($"/allstarr/v2/tracks/{V2Ids.TrackSource("ext-deezer-song-1")}");
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+            return JsonNode.Parse(text)!["track"]!["artists"]![0]!;
+        }
+
+        // Same name, nobody said otherwise: Go to Artist opens the library artist.
+        Assert.Equal(V2Ids.Artist("artist1"), (await ArtistAsync())["id"]!.GetValue<string>());
+        // An answer about a different service artist of that name changes nothing for this one.
+        using (var other = await client.PutAsJsonAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-8", new { same = false }))
+            other.EnsureSuccessStatusCode();
+        Assert.Equal(V2Ids.Artist("artist1"), (await ArtistAsync())["id"]!.GetValue<string>());
+        // "Not the same" for this one keeps its own page, named by its service.
+        using (var refuse = await client.PutAsJsonAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-9", new { same = false }))
+            refuse.EnsureSuccessStatusCode();
+        var apart = await ArtistAsync();
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-9"), apart["id"]!.GetValue<string>());
+        Assert.Equal("deezer", apart["provider"]!["id"]!.GetValue<string>());
+    }
+}

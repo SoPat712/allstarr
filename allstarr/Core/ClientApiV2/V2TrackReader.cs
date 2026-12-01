@@ -155,6 +155,10 @@ public sealed class V2TrackReader(
 
     private static bool IsExternal(string id) => id.StartsWith("ext-", StringComparison.Ordinal);
 
+    /// <summary>Reads what linking service songs to library artists needs, for a caller about to read tracks.</summary>
+    internal Task WarmArtistLinksAsync(HttpContext http, ProtocolExecutionContext execution) =>
+        libraryArtists?.WarmAsync(http, execution) ?? Task.CompletedTask;
+
     /// <summary>
     /// Only the listener's facts for each song, read the way the facts themselves are stored: no media-server metadata,
     /// library-copy lookup or artist linking, so a list of rows costs no more than its facts.

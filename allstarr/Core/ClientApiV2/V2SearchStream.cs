@@ -26,7 +26,8 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
 {
     internal async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string query,
         int limit, HashSet<string> requested, bool ranked,
-        Func<RankedSearchBatch, CancellationToken, Task>? publish = null)
+        Func<RankedSearchBatch, CancellationToken, Task>? publish = null,
+        Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null)
     {
         Task WriteAsync(object value, CancellationToken token) => WriteResponseAsync(http, value, token);
         var disconnected = http.RequestAborted;
@@ -79,7 +80,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 await ArtistArtworkCache.PrepareSearchAsync(cache, execution, [], artists, albums, songs).WaitAsync(cancellation);
                 foreach (var row in rows.Where(row => row.Artist != null))
                     row.Item["ImageTags"] = JsonSerializer.SerializeToNode(builder.ConvertArtistToJellyfinItem(row.Artist!).GetValueOrDefault("ImageTags"));
-            }, publish);
+            }, publish, prepare);
             libraryTask = Task.Run(async () =>
             {
                 try

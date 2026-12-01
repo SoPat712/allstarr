@@ -34,58 +34,45 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
         if (!tracks.Any(track => track.IsExternal)) return tracks;
         var library = await ByNameAsync(http, execution);
         var owner = execution.Actor?.EffectiveUserId;
-        var refused = new Dictionary<string, HashSet<string>?>(StringComparer.Ordinal);
-        async Task<V2Ref> Link(V2Ref artist)
+        // A service artist sharing a library artist's name links to it unless someone said it is another artist.
+        string? Answerable(V2Ref artist) => owner != null && links != null &&
+            V2Ids.ServiceSource(artist.Id, V2IdKind.Artist) is { } source &&
+            LocalLibraryService.ParseExternalResource(source) is { isExternal: true, provider: { } provider, externalId: { } external }
+                ? ServiceCatalog.Key(provider, external) : null;
+        var named = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var artist in tracks.Where(track => track.IsExternal).SelectMany(track => track.Artists.Concat(track.AlbumArtists).Concat(track.Featuring)))
+            if (artist.LibraryId == null && Answerable(artist) != null && FuzzyMatcher.NormalizeForMatching(artist.Name) is { Length: > 0 } key &&
+                library.ContainsKey(key)) named.TryAdd(key, artist.Name);
+        // Every such name's answers in one read. Without them the service artists stay, rather than risk a link someone refused.
+        Dictionary<string, HashSet<string>>? refused = null;
+        if (named.Count > 0)
+            try
+            {
+                var fixes = await links!.ReadFixesAsync(owner!.Value, named.Values.ToArray(), execution.CancellationToken);
+                refused = named.ToDictionary(pair => pair.Key, pair => (fixes.GetValueOrDefault(pair.Value) ?? []).Where(fix => !fix.Same)
+                    .Select(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId)).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested) { }
+        V2Ref Link(V2Ref artist)
         {
             if (artist.LibraryId != null) return artist;
             var key = FuzzyMatcher.NormalizeForMatching(artist.Name);
-            if (key.Length == 0 || !library.TryGetValue(key, out var libraryId))
+            if (key.Length == 0 || !library.TryGetValue(key, out var libraryId) ||
+                Answerable(artist) is { } service && (refused == null || refused[key].Contains(service)))
                 return artist with { Provider = ServiceProvider(artist.Id, V2IdKind.Artist) };
-            if (V2Ids.ServiceSource(artist.Id, V2IdKind.Artist) is { } source && owner is { } user && links != null &&
-                LocalLibraryService.ParseExternalResource(source) is { isExternal: true, provider: { } provider, externalId: { } external })
-            {
-                if (!refused.TryGetValue(key, out var others))
-                {
-                    try
-                    {
-                        others = (await links.ReadPartsAsync(user, artist.Name, execution.CancellationToken)).Fixes
-                            .Where(fix => !fix.Same).Select(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId)).ToHashSet(StringComparer.Ordinal);
-                    }
-                    // Without the listener's answers the service artist stays, rather than risk a link they refused.
-                    catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested)
-                    {
-                        others = null;
-                    }
-                    refused[key] = others;
-                }
-                if (others == null || others.Contains(ServiceCatalog.Key(provider, external))) return artist with { Provider = ServiceProvider(artist.Id, V2IdKind.Artist) };
-            }
             return new V2Ref(V2Ids.Artist(libraryId), artist.Name);
         }
-        var result = new List<V2Track>(tracks.Count);
-        foreach (var track in tracks)
+        return tracks.Select(track => !track.IsExternal ? track : track with
         {
-            if (!track.IsExternal)
-            {
-                result.Add(track);
-                continue;
-            }
-            var artists = new List<V2Ref>();
-            foreach (var artist in track.Artists) artists.Add(await Link(artist));
-            var albumArtists = new List<V2Ref>();
-            foreach (var artist in track.AlbumArtists) albumArtists.Add(await Link(artist));
-            var featuring = new List<V2Ref>();
-            foreach (var artist in track.Featuring) featuring.Add(await Link(artist));
-            result.Add(track with
-            {
-                Artists = artists,
-                AlbumArtists = albumArtists,
-                Featuring = featuring,
-                Album = track.Album is { } album ? album with { Provider = ServiceProvider(album.Id, V2IdKind.Album) } : null
-            });
-        }
-        return result;
+            Artists = track.Artists.Select(Link).ToList(),
+            AlbumArtists = track.AlbumArtists.Select(Link).ToList(),
+            Featuring = track.Featuring.Select(Link).ToList(),
+            Album = track.Album is { } album ? album with { Provider = ServiceProvider(album.Id, V2IdKind.Album) } : null
+        }).ToList();
     }
+
+    /// <summary>Reads the listener's library artists ahead of a track read that will need them; kept as usual.</summary>
+    internal Task WarmAsync(HttpContext http, ProtocolExecutionContext execution) => ByNameAsync(http, execution);
 
     internal const string SameNameReason = "Same name. No matched song or shared album yet.";
 

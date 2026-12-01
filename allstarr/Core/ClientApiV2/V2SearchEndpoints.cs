@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using allstarr.Controllers.ClientApi;
@@ -18,6 +19,8 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
 
     // Turning a snapshot's songs into tracks is what this stream adds to the ranked one; a slow first one is worth a line.
     private static readonly TimeSpan SlowFirstRead = TimeSpan.FromMilliseconds(250);
+    // What the first snapshot still waits for once the reads started early; anything above this is worth a line.
+    private static readonly TimeSpan SlowFirstWait = TimeSpan.FromMilliseconds(100);
 
     public async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string? q, int limit, string? types)
     {
@@ -28,9 +31,10 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
         if (types == null) selected = new(Types, StringComparer.Ordinal);
         var requested = selected.Select(type => type switch { "songs" => "Audio", "albums" => "MusicAlbum", "artists" => "MusicArtist", _ => "Playlist" })
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var read = new Dictionary<string, V2Track?>(StringComparer.Ordinal);
+        var read = new ConcurrentDictionary<string, V2Track?>(StringComparer.Ordinal);
         var started = Stopwatch.GetTimestamp();
-        var untimed = true;
+        var reads = 0;
+        var published = false;
         // A service song reads as the listener's own copy only when that copy is in a library they chose.
         Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>>>? keepCopies = libraries == null ? null :
             async (copies, token) =>
@@ -38,28 +42,82 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
                 try { return await libraries.KeepChosenAsync(execution, copies, token); }
                 catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return []; }
             };
-        return await stream.StreamAsync(http, execution, query, limit, requested, true, async (batch, token) =>
+        // Songs are read as the answers that list them arrive, not when a snapshot is due, so a snapshot rarely waits for
+        // them. The reads take turns, since one request's reads share state that is not safe to touch from two at once,
+        // and songs listed while one runs are read together next. Only the snapshot loop queues songs.
+        var pending = new Dictionary<string, Task>(StringComparer.Ordinal);
+        var gate = new object();
+        List<RankedSearchRow>? waiting = null;
+        // Linking service songs to library artists needs the library's artists; they are read while the services answer.
+        var queue = requested.Contains("Audio") ? tracks.WarmArtistLinksAsync(http, execution) : Task.CompletedTask;
+        void Queue(IEnumerable<RankedSearchRow> rows, CancellationToken token)
+        {
+            var songs = rows.Where(row => !read.ContainsKey(Id(row)) && !pending.ContainsKey(Id(row))).DistinctBy(Id).ToArray();
+            if (songs.Length == 0) return;
+            lock (gate)
+            {
+                var next = waiting == null;
+                (waiting ??= []).AddRange(songs);
+                if (next) queue = ReadNextAsync(queue, token);
+                foreach (var row in songs) pending[Id(row)] = queue;
+            }
+        }
+        async Task ReadNextAsync(Task previous, CancellationToken token)
+        {
+            // A read that failed before this one is reported by the snapshot that needs its songs; this one still runs.
+            try { await previous; }
+            catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { }
+            token.ThrowIfCancellationRequested();
+            RankedSearchRow[] songs;
+            lock (gate)
+            {
+                songs = waiting!.ToArray();
+                waiting = null;
+            }
+            var metadata = songs.Where(row => row.Song != null).ToDictionary(Id, row => row.Song!, StringComparer.Ordinal);
+            var current = new ProtocolExecutionContext(execution.Protocol, execution.BackendInstanceId, execution.VerifiedBackendPrincipalId,
+                execution.Principal, execution.CorrelationId, execution.Deadline, token, execution.Client)
+            { Policy = execution.Policy };
+            // The first read is timed on its own, apart from the services still answering beside it.
+            using var timing = Interlocked.Increment(ref reads) == 1 ? RequestTiming.Begin() : null;
+            var result = await tracks.ReadWithSourcesAsync(http, current, songs.Select(Id).ToArray(), false, metadata, keepCopies);
+            var byId = Index(result.Response.Tracks);
+            foreach (var row in songs) read[Id(row)] = byId.GetValueOrDefault(Id(row));
+            if (timing?.Snapshot("search") is { } took)
+                logger?.Log(took.TotalMs >= SlowFirstRead.TotalMilliseconds ? LogLevel.Information : LogLevel.Debug,
+                    "Search read its first {Songs} songs in {ReadMs:0} ms, {WaitedMs:0} ms into the search ({Timing})",
+                    songs.Length, took.TotalMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds - took.TotalMs, took.Header);
+        }
+        try
+        {
+            return await Run();
+        }
+        finally
+        {
+            // A read started for songs no snapshot needed may still run; it uses this request, so it ends first. Each read
+            // waits for the one before it, so the last one queued ends after all of them.
+            Task last;
+            lock (gate) last = queue;
+            try { await last; }
+            catch (Exception) { }
+        }
+
+        Task<IActionResult> Run() => stream.StreamAsync(http, execution, query, limit, requested, true, async (batch, token) =>
         {
             var rows = batch.Sections.Values.SelectMany(rows => rows).Concat(batch.Items)
                 .Concat(batch.Top == null ? [] : new[] { batch.Top }).DistinctBy(row => Id(row)).ToArray();
             var songs = rows.Where(row => row.Section == "songs" && !read.ContainsKey(Id(row))).ToArray();
             if (songs.Length > 0)
             {
-                var metadata = songs.Where(row => row.Song != null).ToDictionary(Id, row => row.Song!, StringComparer.Ordinal);
-                var current = new ProtocolExecutionContext(execution.Protocol, execution.BackendInstanceId, execution.VerifiedBackendPrincipalId,
-                    execution.Principal, execution.CorrelationId, execution.Deadline, token, execution.Client)
-                { Policy = execution.Policy };
-                // The first read is timed on its own, apart from the services still answering beside it.
-                using var timing = untimed ? RequestTiming.Begin() : null;
-                var result = await tracks.ReadWithSourcesAsync(http, current, songs.Select(Id).ToArray(), false, metadata, keepCopies);
-                var byId = Index(result.Response.Tracks);
-                foreach (var row in songs) read[Id(row)] = byId.GetValueOrDefault(Id(row));
-                if (timing?.Snapshot("search") is { } took)
-                    logger?.Log(took.TotalMs >= SlowFirstRead.TotalMilliseconds ? LogLevel.Information : LogLevel.Debug,
-                        "Search read its first {Songs} songs in {ReadMs:0} ms, {WaitedMs:0} ms into the search ({Timing})",
-                        songs.Length, took.TotalMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds - took.TotalMs, took.Header);
-                untimed = false;
+                Queue(songs, token);
+                var waitStarted = Stopwatch.GetTimestamp();
+                await Task.WhenAll(songs.Select(row => pending[Id(row)]).Distinct());
+                if (!published)
+                    logger?.Log(Stopwatch.GetElapsedTime(waitStarted) >= SlowFirstWait ? LogLevel.Information : LogLevel.Debug,
+                        "Search's first snapshot waited {WaitMs:0} ms for {Songs} songs' details, {AtMs:0} ms into the search",
+                        Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds, songs.Length, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             }
+            published = true;
             var hits = rows.Select(row => Project(row, read.GetValueOrDefault(Id(row)))).Where(hit => hit.HasValue)
                 .Select(hit => hit!.Value).ToDictionary(hit => hit.Key, hit => hit.Value);
             V2SearchHit[] Hits(IEnumerable<RankedSearchRow> values) => OneHitPerTrack(values
@@ -73,7 +131,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
                 .FirstOrDefault(hit => hit.Kind == first.Kind && hit.Id == first.Id) ?? first;
             await V2SearchStream.WriteResponseAsync(http, new V2SearchSnapshot(batch.Revision, batch.Late != null, batch.Providers,
                 top, items, sections, batch.Late), token);
-        });
+        }, Queue);
     }
 
     public async Task<V2Result> LyricsAsync(HttpContext http, ProtocolExecutionContext execution, string? q, int limit)

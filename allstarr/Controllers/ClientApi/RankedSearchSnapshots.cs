@@ -75,10 +75,15 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
 internal sealed record RankedSearchBatch(int Revision, IReadOnlyList<string> Providers, RankedSearchRow? Top,
     IReadOnlyList<RankedSearchRow> Items, IReadOnlyDictionary<string, RankedSearchRow[]> Sections, IReadOnlyList<string>? Late);
 
+/// <param name="prepare">
+/// Told, whenever answers arrive, which songs now rank within the limit, so the caller can start on them before the next
+/// snapshot is due. It must return at once; a snapshot may still list songs it was not told about.
+/// </param>
 internal sealed partial class RankedSearchSnapshots(string query, int limit, IReadOnlyList<string> requested,
     string? preferred, TimeProvider clock, Func<object, CancellationToken, Task> write,
     Func<IReadOnlyList<RankedSearchRow>, CancellationToken, Task>? refresh = null,
-    Func<RankedSearchBatch, CancellationToken, Task>? publish = null)
+    Func<RankedSearchBatch, CancellationToken, Task>? publish = null,
+    Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null)
 {
     private sealed record Update(string? Provider, IReadOnlyList<RankedSearchRow> Rows,
         IReadOnlyList<string>? Late, TaskCompletionSource? Accepted = null, IReadOnlySet<string>? Linked = null,
@@ -130,6 +135,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         DateTimeOffset? last = null;
         IReadOnlyList<string>? late = null;
         var dirty = true;
+        var unprepared = false;
         try
         {
             while (true)
@@ -178,8 +184,14 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                         }
                     late = update.Late ?? late;
                     dirty = true;
+                    unprepared |= update.Rows.Count > 0;
                     update.Accepted?.TrySetResult();
                 }
+                if (unprepared && prepare != null && sections.TryGetValue("songs", out var songs) && songs.Count > 0)
+                    prepare(songs.OrderByDescending(row => spelled == null ? row.ScoreFor(query, token)
+                            : Math.Max(row.ScoreFor(query, token), row.ScoreFor(spelled, token)))
+                        .ThenBy(row => row.Native == null).Take(limit).ToArray(), token);
+                unprepared = false;
                 var ready = providers.Count >= 2 && (preferred == null || providers.Contains(preferred, StringComparer.Ordinal));
                 var due = last?.AddMilliseconds(250) ?? (ready ? clock.GetUtcNow() : firstPaint);
                 if (dirty && (late != null || clock.GetUtcNow() >= due))
