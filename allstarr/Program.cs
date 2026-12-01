@@ -492,6 +492,7 @@ dataProtectionKeysDirectory.Create();
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(dataProtectionKeysDirectory)
     .SetApplicationName("allstarr-admin");
+builder.Services.AddSingleton<DashboardAccess>();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -845,11 +846,13 @@ builder.Services.AddSingleton<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPoli
 var app = builder.Build();
 if (AdminNetworkBindingPolicy.AnswersOnlyWithGuidance(builder.Configuration))
 {
-    // Setup happens in the dashboard, so the port answers a browser with the lines to set instead of staying dead.
+    // Setup happens in the dashboard, so the port answers a browser with the ways in instead of staying dead.
     app.Logger.LogWarning(
-        "The dashboard on port 5275 is not open to other computers yet: a browser gets a page with the lines to set. " +
-        "To open it, set ADMIN_BIND_ANY_IP=true and ADMIN_TRUSTED_SUBNETS to your network (for example 192.168.1.0/24) " +
-        "in the .env file beside your compose file, then restart the container. Music apps are not affected.");
+        "The dashboard on port 5275 is not open to other computers yet. Open it in a browser anyway: the page can " +
+        "write a one-time access code to this log that lets that browser in. To open the dashboard to a whole " +
+        "network instead, set ADMIN_BIND_ANY_IP=true and ADMIN_TRUSTED_SUBNETS to your network (for example " +
+        "192.168.1.0/24) in the .env file beside your compose file, then restart the container. Music apps are " +
+        "not affected.");
 }
 else if (!listenAdminAnyIp && Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true")
 {

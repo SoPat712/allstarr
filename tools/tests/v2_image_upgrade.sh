@@ -304,6 +304,33 @@ code="$(curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}
 [[ "$code" == 403 ]] || { echo "With ADMIN_BIND_ANY_IP=false the sign-in route answered $code to another computer." >&2; exit 1; }
 docker exec allstarr curl --fail --silent --max-time 10 --output /dev/null http://127.0.0.1:5275/
 echo 'Dashboard with version 2 defaults: refused with instructions from outside, answered inside the container.'
+
+# The way in without editing .env: the page writes a code to the log, and whoever reads the log enters it once.
+access_form() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "$@" http://127.0.0.1:5275/dashboard-access; }
+dashboard_status() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' -H 'Accept: text/html' "$@" http://127.0.0.1:5275/; }
+grep -q 'Write an access code to the log' "$WORK/refused.html"
+code="$(access_form --data 'step=write')"
+[[ "$code" == 303 ]] || { echo "Asking for an access code answered $code." >&2; exit 1; }
+access_code="$(docker logs allstarr 2>&1 | grep -o '"AccessCode":"[^"]*"' | tail -n 1 | cut -d '"' -f 4)"
+[[ "$access_code" =~ ^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$ ]] || { echo 'No access code was written to the log.' >&2; exit 1; }
+code="$(access_form --data 'code=0000-0000-0000')"
+[[ "$code" == 403 ]] || { echo "A wrong access code answered $code." >&2; exit 1; }
+code="$(access_form --cookie-jar "$WORK/pass.jar" --data-urlencode "code=$access_code")"
+[[ "$code" == 303 ]] || { echo "The access code from the log answered $code." >&2; exit 1; }
+code="$(access_form --data-urlencode "code=$access_code")"
+[[ "$code" == 403 ]] || { echo "The access code worked a second time ($code)." >&2; exit 1; }
+code="$(dashboard_status --cookie "$WORK/pass.jar")"
+[[ "$code" == 200 ]] || { echo "The browser that entered the access code got $code." >&2; exit 1; }
+code="$(dashboard_status)"
+[[ "$code" == 403 ]] || { echo "A browser without the access code got $code." >&2; exit 1; }
+# Allstarr restarts by itself after the import, so the browser must still be let in afterwards.
+docker restart allstarr >/dev/null
+wait_health
+code="$(dashboard_status --cookie "$WORK/pass.jar")"
+[[ "$code" == 200 ]] || { echo "After a restart the browser that entered the access code got $code." >&2; exit 1; }
+code="$(dashboard_status)"
+[[ "$code" == 403 ]] || { echo "After a restart a browser without the access code got $code." >&2; exit 1; }
+echo 'Dashboard access code: written to the log on request, let one browser in once, and survived a restart.'
 python3 "$FAKE" report "$WORK/fixture.json"
 echo 'Upgrade from version 2 passed: import, repeat, rollback to version 2 and return to version 3.'
 
