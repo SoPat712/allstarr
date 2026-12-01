@@ -558,7 +558,7 @@ builder.Services.AddSingleton<ClientLibraryAdditions>();
 builder.Services.AddSingleton<allstarr.Core.Playlists.PlaylistLibraryAdditions>();
 builder.Services.AddSingleton<IDurableJobHandler>(services => services.GetRequiredService<allstarr.Core.Playlists.PlaylistLibraryAdditions>());
 builder.Services.AddScoped<ItemLyricsReader>();
-builder.Services.AddScoped<LyricsSearchOrder>();
+builder.Services.AddSingleton<LyricsSearchOrder>();
 builder.Services.AddScoped<LyricsSearchReader>();
 builder.Services.AddSingleton<LyricsSearchIndex>();
 builder.Services.AddSingleton<LyricsSearchChanges>();

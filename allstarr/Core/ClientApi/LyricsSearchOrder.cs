@@ -34,7 +34,7 @@ public sealed class LyricsSearchOrder(IProtocolProviderGateway providers, IAppli
         try
         {
             var songs = block.Select(item => song(item.Hit)).ToArray();
-            var plays = await PlaysAsync(owner, songs, execution.CancellationToken);
+            var plays = await PlaysAsync(owner, execution.CancellationToken);
             // The most common title in the block is the song itself; one title search covers its covers too, and is only
             // worth asking when at least two equal hits share it.
             var shared = songs.GroupBy(item => TitleKey(item.Title), StringComparer.Ordinal).OrderByDescending(group => group.Count()).First();
@@ -57,15 +57,34 @@ public sealed class LyricsSearchOrder(IProtocolProviderGateway providers, IAppli
         }
     }
 
-    private async Task<Dictionary<string, int>> PlaysAsync(Guid owner, IReadOnlyList<Hit> songs, CancellationToken token)
+    // Asking for the hits' titles read every play the listener ever made (no index covers titles): about 180 ms on
+    // every search for 140,000 plays. Plays are counted once by title and artist and kept a while; an order among equal
+    // hits does not need the last few minutes' plays.
+    private static readonly TimeSpan PlaysKept = TimeSpan.FromMinutes(10);
+    private readonly ConcurrentDictionary<Guid, (DateTimeOffset At, Task<Dictionary<string, int>> Counts)> playCounts = new();
+
+    private async Task<Dictionary<string, int>> PlaysAsync(Guid owner, CancellationToken token)
     {
-        var titles = songs.Select(item => item.Title).Distinct(StringComparer.Ordinal).ToArray();
-        await using var db = await factory.CreateDbContextAsync(token);
-        var played = await db.ListeningEvents.AsNoTracking()
-            .Where(item => item.OwnerUserId == owner && item.Title != null && titles.Contains(item.Title))
-            .Select(item => new { item.Title, item.Artist }).ToArrayAsync(token);
-        return played.GroupBy(item => TitleKey(item.Title!) + "\u001f" + ArtistKey(item.Artist ?? ""), StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var now = DateTimeOffset.UtcNow;
+        var kept = playCounts.AddOrUpdate(owner, _ => (now, CountPlaysAsync(owner)), (_, known) =>
+            now - known.At < PlaysKept && !known.Counts.IsFaulted && !known.Counts.IsCanceled ? known : (now, CountPlaysAsync(owner)));
+        return await kept.Counts.WaitAsync(token);
+    }
+
+    // Shared by every search that waits for it, so one listener leaving does not cancel it for the others.
+    private async Task<Dictionary<string, int>> CountPlaysAsync(Guid owner)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var played = await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == owner && item.Title != null)
+            .GroupBy(item => new { item.Title, item.Artist })
+            .Select(group => new { group.Key.Title, group.Key.Artist, Count = group.Count() }).ToArrayAsync();
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var row in played)
+        {
+            var key = TitleKey(row.Title!) + "\u001f" + ArtistKey(row.Artist ?? "");
+            counts[key] = counts.GetValueOrDefault(key) + row.Count;
+        }
+        return counts;
     }
 
     private async Task<TitleRanks?> RanksAsync(ProtocolExecutionContext execution, Guid owner, string title, TimeSpan wait)

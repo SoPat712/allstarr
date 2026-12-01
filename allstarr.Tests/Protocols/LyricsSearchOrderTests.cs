@@ -1,6 +1,8 @@
 using allstarr.Core.ClientApi;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
+using allstarr.Core.Storage;
+using allstarr.Core.Intelligence;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -64,6 +66,58 @@ public sealed class LyricsSearchOrderTests
 
         Assert.Equal(["Dream Tunes", "Starship"], first);
         Assert.Equal(["Starship", "Dream Tunes"], later);
+    }
+
+    [Fact]
+    public async Task ASongYouPlayedComesFirst_AndYourPlaysAreCountedOnceForAWhile()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var listener = Guid.CreateVersion7();
+        await using (var db = new AllstarrDbContext(database.Options))
+        {
+            db.Users.Add(new UserRecord
+            {
+                Id = listener,
+                BackendType = "jellyfin",
+                BackendInstanceId = "backend",
+                BackendPrincipalId = "listener",
+                DisplayName = "Listener",
+                Enabled = true,
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+            // Played under a decorated title: plays count by the song, not by how a service spells it.
+            foreach (var occurrence in new[] { "first", "second" })
+                db.ListeningEvents.Add(new ListeningEventRecord
+                {
+                    Id = Guid.CreateVersion7(),
+                    OwnerUserId = listener,
+                    Protocol = "jellyfin",
+                    BackendInstanceId = "backend",
+                    OccurrenceKey = occurrence,
+                    Title = Title + " (Remastered)",
+                    Artist = "Dream Tunes",
+                    UpdatedAt = DateTimeOffset.UtcNow
+                });
+            await db.SaveChangesAsync();
+        }
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), Title, 40, 0, 0, null))
+            .ReturnsAsync(new SearchResult { Songs = [Copy("spotiflac-deezer", Title, "Starship"), Copy("spotiflac-deezer", Title, "Dream Tunes")] });
+        var order = new LyricsSearchOrder(gateway.Object, new TestMemoryApplicationCache(),
+            new ProviderCheckServiceTests.Factory(database.Options), NullLogger<LyricsSearchOrder>.Instance);
+        string[] hits = ["Starship", "Dream Tunes"];
+
+        var ordered = await order.OrderAsync(Execution(listener), hits, _ => true, hit => new(Title, hit, false), TimeSpan.FromSeconds(5));
+        await using (var db = new AllstarrDbContext(database.Options))
+        {
+            db.ListeningEvents.RemoveRange(db.ListeningEvents);
+            await db.SaveChangesAsync();
+        }
+        var again = await order.OrderAsync(Execution(listener), hits, _ => true, hit => new(Title, hit, false), TimeSpan.FromSeconds(5));
+
+        Assert.Equal(["Dream Tunes", "Starship"], ordered);
+        // The next line's search within minutes uses the same counts instead of reading every play again.
+        Assert.Equal(["Dream Tunes", "Starship"], again);
     }
 
     private static Song Copy(string provider, string title, string artist) =>
