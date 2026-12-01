@@ -133,7 +133,7 @@ public class CacheWarmingService : IHostedService
             return 0;
         }
 
-        var itemsFiles = Directory.GetFiles(PlaylistCacheDirectory, "*_items.json");
+        var itemsFiles = Directory.GetFiles(PlaylistCacheDirectory, $"*{CacheKeyBuilder.SpotifyPlaylistItemsFileSuffix}");
         var matchedFiles = Directory.GetFiles(PlaylistCacheDirectory, "*_matched.json");
         var warmedCount = 0;
 
@@ -158,8 +158,8 @@ public class CacheWarmingService : IHostedService
                 if (items != null && items.Count > 0)
                 {
                     // Extract playlist name from filename
-                    var fileName = Path.GetFileNameWithoutExtension(file);
-                    var playlistName = fileName.Replace("_items", "");
+                    var fileName = Path.GetFileName(file);
+                    var playlistName = fileName[..^CacheKeyBuilder.SpotifyPlaylistItemsFileSuffix.Length];
 
                     var redisKey = CacheKeyBuilder.BuildSpotifyPlaylistItemsKey(playlistName);
                     await _cache.SetAsync(redisKey, items, CacheExtensions.SpotifyPlaylistItemsTTL);

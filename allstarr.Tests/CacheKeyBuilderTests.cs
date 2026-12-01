@@ -66,7 +66,7 @@ public class CacheKeyBuilderTests
     public void SpotifyKeys_ShouldMatchExpectedFormats()
     {
         Assert.Equal("spotify:playlist:Road Trip", CacheKeyBuilder.BuildSpotifyPlaylistKey("Road Trip"));
-        Assert.Equal("spotify:playlist:items:Road Trip", CacheKeyBuilder.BuildSpotifyPlaylistItemsKey("Road Trip"));
+        Assert.Equal("spotify:playlist:items:v2:Road Trip", CacheKeyBuilder.BuildSpotifyPlaylistItemsKey("Road Trip"));
         Assert.Equal("spotify:playlist:ordered:Road Trip", CacheKeyBuilder.BuildSpotifyPlaylistOrderedKey("Road Trip"));
         Assert.Equal("spotify:matched:ordered:Road Trip", CacheKeyBuilder.BuildSpotifyMatchedTracksKey("Road Trip"));
         Assert.Equal("spotify:matched:Road Trip", CacheKeyBuilder.BuildSpotifyLegacyMatchedTracksKey("Road Trip"));
@@ -75,6 +75,13 @@ public class CacheKeyBuilderTests
         Assert.Equal("spotify:external-map:Road Trip:abc123", CacheKeyBuilder.BuildSpotifyExternalMappingKey("Road Trip", "abc123"));
         Assert.Equal("spotify:global-map:abc123", CacheKeyBuilder.BuildSpotifyGlobalMappingKey("abc123"));
         Assert.Equal("spotify:global-map:all-ids", CacheKeyBuilder.BuildSpotifyGlobalMappingsIndexKey());
+    }
+
+    [Fact]
+    public void PlaylistItemsCaches_DoNotReuseListsSavedByEarlierVersions()
+    {
+        Assert.NotEqual("spotify:playlist:items:Road Trip", CacheKeyBuilder.BuildSpotifyPlaylistItemsKey("Road Trip"));
+        Assert.Equal("Road Trip_items.v2.json", CacheKeyBuilder.BuildSpotifyPlaylistItemsFileName("Road Trip"));
     }
 
     [Fact]

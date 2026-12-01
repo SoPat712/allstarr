@@ -92,22 +92,32 @@ public partial class JellyfinController
 
             if (_spotifySettings.Enabled && _spotifySettings.IsSpotifyPlaylist(playlistId))
             {
-                // Get playlist info from Jellyfin to get the name for matching missing tracks
-                _logger.LogDebug("Fetching playlist info from Jellyfin for ID: {PlaylistId}", playlistId);
-                var (playlistInfo, _) = await _proxyService.GetJsonAsync($"Items/{playlistId}", null, Request.Headers);
+                // The configured name keys the matcher's caches; ask Jellyfin only when the link has none
+                var playlistName = SpotifyPlaylistMergeHelper.GetConfiguredPlaylistName(_spotifySettings, playlistId);
 
-                if (playlistInfo != null && playlistInfo.RootElement.TryGetProperty("Name", out var nameElement))
+                if (playlistName == null)
                 {
-                    var playlistName = nameElement.GetString() ?? "";
+                    _logger.LogDebug("Fetching playlist info from Jellyfin for ID: {PlaylistId}", playlistId);
+                    var lookupQuery = SpotifyPlaylistMergeHelper.BuildPlaylistLookupQuery(_settings.UserId, Request.Query);
+                    var (playlistInfo, _) = await _proxyService.GetJsonAsync($"Items/{playlistId}", lookupQuery, Request.Headers);
+
+                    if (playlistInfo != null &&
+                        playlistInfo.RootElement.TryGetProperty("Name", out var nameElement) &&
+                        !string.IsNullOrEmpty(nameElement.GetString()))
+                    {
+                        playlistName = nameElement.GetString();
+                    }
+                }
+
+                if (playlistName != null)
+                {
                     _logger.LogInformation(
                         "Intercepting Spotify playlist: {PlaylistName} (ID: {PlaylistId})",
                         playlistName, playlistId);
                     return await GetSpotifyPlaylistTracksAsync(playlistName, playlistId);
                 }
-                else
-                {
-                    _logger.LogWarning("Could not get playlist name from Jellyfin for ID: {PlaylistId}", playlistId);
-                }
+
+                _logger.LogWarning("Could not get playlist name from Jellyfin for ID: {PlaylistId}", playlistId);
             }
 
             // Regular Jellyfin playlist - proxy through

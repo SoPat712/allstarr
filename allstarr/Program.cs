@@ -656,17 +656,8 @@ if (musicService == MusicService.SquidWTF)
 }
 builder.Services.AddSingleton<IStartupValidator, LyricsStartupValidator>();
 
-// Register orchestrator as hosted service
-builder.Services.AddHostedService<StartupValidationOrchestrator>();
-
-// Register cache cleanup service (only runs when StorageMode is Cache)
-builder.Services.AddHostedService<CacheCleanupService>();
-
-// Register cache warming service (loads file caches into Redis on startup)
-builder.Services.AddHostedService<CacheWarmingService>();
-
-// Register Redis persistence service (snapshots Redis to files periodically)
-builder.Services.AddHostedService<RedisPersistenceService>();
+// Hosted services and the Spotify services they use (startup validation, caches, Spotify sync)
+builder.Services.AddAllstarrBackgroundServices(backendType);
 
 // Register Spotify API client, lyrics service, and settings for direct API access
 // Configure from environment variables with SPOTIFY_API_ prefix
@@ -726,27 +717,6 @@ builder.Services.AddSingleton<allstarr.Services.Lyrics.LyricsPlusService>();
 // Register Lyrics Orchestrator (manages priority-based lyrics fetching)
 builder.Services.AddSingleton<allstarr.Services.Lyrics.LyricsOrchestrator>();
 builder.Services.AddSingleton<allstarr.Services.Lyrics.IKeptLyricsSidecarService, allstarr.Services.Lyrics.KeptLyricsSidecarService>();
-
-// Register Spotify mapping service (global Spotify ID → Local/External mappings)
-builder.Services.AddSingleton<allstarr.Services.Spotify.SpotifyMappingService>();
-
-// Register Spotify mapping validation service (validates and upgrades mappings)
-builder.Services.AddSingleton<allstarr.Services.Spotify.SpotifyMappingValidationService>();
-
-// Register Spotify mapping migration service (migrates legacy per-playlist mappings to global format)
-builder.Services.AddHostedService<allstarr.Services.Spotify.SpotifyMappingMigrationService>();
-
-// Register Spotify playlist fetcher (uses direct Spotify API when SpotifyApi is enabled)
-builder.Services.AddSingleton<allstarr.Services.Spotify.SpotifyPlaylistFetcher>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<allstarr.Services.Spotify.SpotifyPlaylistFetcher>());
-
-// Register Spotify missing tracks fetcher (legacy - only runs when SpotifyImport is enabled and SpotifyApi is disabled)
-builder.Services.AddHostedService<allstarr.Services.Spotify.SpotifyMissingTracksFetcher>();
-
-// Register Spotify track matching service (pre-matches tracks with rate limiting)
-builder.Services.AddSingleton<allstarr.Services.Spotify.SpotifyTrackMatchingService>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<allstarr.Services.Spotify.SpotifyTrackMatchingService>());
-builder.Services.AddHostedService<VersionUpgradeRebuildService>();
 
 // Register lyrics prefetch service (prefetches lyrics for all playlist tracks)
 // DISABLED - No need to prefetch since Jellyfin and Spotify lyrics are fast
@@ -970,8 +940,12 @@ app.UseWebSockets(new WebSocketOptions
     KeepAliveInterval = TimeSpan.FromSeconds(120)
 });
 
-// Add WebSocket proxy middleware (BEFORE routing)
-app.UseMiddleware<WebSocketProxyMiddleware>();
+// Add WebSocket proxy middleware (BEFORE routing). It proxies to Jellyfin and needs the
+// Jellyfin session manager, which only exists for the Jellyfin backend.
+if (backendType == BackendType.Jellyfin)
+{
+    app.UseMiddleware<WebSocketProxyMiddleware>();
+}
 
 if (app.Environment.IsDevelopment())
 {

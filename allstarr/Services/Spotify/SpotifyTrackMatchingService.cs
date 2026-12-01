@@ -34,7 +34,7 @@ public class SpotifyTrackMatchingService : BackgroundService
     private readonly SpotifyApiSettings _spotifyApiSettings;
     private readonly RedisCacheService _cache;
     private readonly SpotifyMappingService _mappingService;
-    private readonly SpotifyMappingValidationService _validationService;
+    private readonly SpotifyMappingValidationService? _validationService;
     private readonly ILogger<SpotifyTrackMatchingService> _logger;
     private readonly IServiceProvider _serviceProvider;
     private readonly IConfiguration _configuration;
@@ -51,10 +51,11 @@ public class SpotifyTrackMatchingService : BackgroundService
         IOptions<SpotifyApiSettings> spotifyApiSettings,
         RedisCacheService cache,
         SpotifyMappingService mappingService,
-        SpotifyMappingValidationService validationService,
         IServiceProvider serviceProvider,
         IConfiguration configuration,
-        ILogger<SpotifyTrackMatchingService> logger)
+        ILogger<SpotifyTrackMatchingService> logger,
+        // Only registered for the Jellyfin backend
+        SpotifyMappingValidationService? validationService = null)
     {
         _spotifySettings = spotifySettings.Value;
         _spotifyApiSettings = spotifyApiSettings.Value;
@@ -1514,6 +1515,7 @@ public class SpotifyTrackMatchingService : BackgroundService
 
             // Index Jellyfin items by title+artist for matching
             var jellyfinItemsByName = new Dictionary<string, JsonElement>();
+            var jellyfinItems = new List<JsonElement>();
 
             if (existingTracksResponse.RootElement.TryGetProperty("Items", out var items))
             {
@@ -1527,6 +1529,8 @@ public class SpotifyTrackMatchingService : BackgroundService
                     {
                         continue;
                     }
+
+                    jellyfinItems.Add(item);
 
                     var title = item.TryGetProperty("Name", out var nameEl) ? nameEl.GetString() ?? "" : "";
                     var artist = "";
@@ -1856,6 +1860,18 @@ public class SpotifyTrackMatchingService : BackgroundService
                 }
             }
 
+            // Keep the playlist's own songs that match no Spotify entry
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                var localTracksPosition = _spotifySettings.GetPlaylistByName(playlistName)?.LocalTracksPosition
+                                          ?? LocalTracksPosition.First;
+                localUsedCount += SpotifyPlaylistMergeHelper.AddUnplacedLocalItems(
+                    finalItems,
+                    jellyfinItems,
+                    localTracksPosition,
+                    item => JsonSerializer.Deserialize<Dictionary<string, object?>>(item.GetRawText()) ?? new());
+            }
+
             if (finalItems.Count > 0)
             {
                 // Enrich external tracks with genres from MusicBrainz
@@ -1969,7 +1985,7 @@ public class SpotifyTrackMatchingService : BackgroundService
             Directory.CreateDirectory(cacheDir);
 
             var safeName = string.Join("_", playlistName.Split(Path.GetInvalidFileNameChars()));
-            var filePath = Path.Combine(cacheDir, $"{safeName}_items.json");
+            var filePath = Path.Combine(cacheDir, CacheKeyBuilder.BuildSpotifyPlaylistItemsFileName(safeName));
 
             var json = JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true });
             await System.IO.File.WriteAllTextAsync(filePath, json);

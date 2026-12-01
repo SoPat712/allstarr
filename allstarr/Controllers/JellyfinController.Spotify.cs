@@ -1,5 +1,6 @@
 using System.Text.Json;
 using allstarr.Models.Domain;
+using allstarr.Models.Settings;
 using allstarr.Models.Spotify;
 using allstarr.Services.Admin;
 using allstarr.Services.Common;
@@ -64,7 +65,9 @@ public partial class JellyfinController
         var currentJellyfinSignature = await GetJellyfinPlaylistSignatureAsync(playlistId);
         var cachedJellyfinSignature = await _cache.GetAsync<string>(jellyfinSignatureCacheKey);
 
-        var jellyfinPlaylistChanged = cachedJellyfinSignature != currentJellyfinSignature;
+        // An unreadable signature counts as changed, so the list is rebuilt rather than served stale
+        var jellyfinPlaylistChanged = !SpotifyPlaylistMergeHelper.IsCachedSignatureCurrent(
+            currentJellyfinSignature, cachedJellyfinSignature);
         var requestNeedsGenreMetadata = RequestIncludesField("Genres");
 
         // Check Redis cache first for fast serving (only if Jellyfin playlist hasn't changed)
@@ -393,6 +396,12 @@ public partial class JellyfinController
             }
         }
 
+        // Keep the playlist's own songs that match no Spotify entry
+        var localTracksPosition = _spotifySettings.GetPlaylistByJellyfinId(playlistId)?.LocalTracksPosition
+                                  ?? LocalTracksPosition.First;
+        localUsedCount += SpotifyPlaylistMergeHelper.AddUnplacedLocalItems(
+            finalItems, jellyfinItems, localTracksPosition, JsonElementToDictionary);
+
         _logger.LogDebug("🎵 Final playlist '{Playlist}': {Total} tracks ({Local} LOCAL + {External} EXTERNAL)",
             spotifyPlaylistName, finalItems.Count, localUsedCount, externalUsedCount);
 
@@ -421,8 +430,15 @@ public partial class JellyfinController
         await _cache.SetAsync(cacheKey, finalItems, CacheExtensions.SpotifyPlaylistItemsTTL);
 
         // Cache the Jellyfin playlist signature to detect future changes
-        await _cache.SetAsync(jellyfinSignatureCacheKey, currentJellyfinSignature,
-            CacheExtensions.SpotifyPlaylistItemsTTL);
+        if (string.IsNullOrEmpty(currentJellyfinSignature))
+        {
+            await _cache.DeleteAsync(jellyfinSignatureCacheKey);
+        }
+        else
+        {
+            await _cache.SetAsync(jellyfinSignatureCacheKey, currentJellyfinSignature,
+                CacheExtensions.SpotifyPlaylistItemsTTL);
+        }
 
         // Return raw Jellyfin response format
         return new JsonResult(new
@@ -1021,7 +1037,7 @@ public partial class JellyfinController
             Directory.CreateDirectory(cacheDir);
 
             var safeName = string.Join("_", playlistName.Split(Path.GetInvalidFileNameChars()));
-            var filePath = Path.Combine(cacheDir, $"{safeName}_items.json");
+            var filePath = Path.Combine(cacheDir, CacheKeyBuilder.BuildSpotifyPlaylistItemsFileName(safeName));
 
             var json = JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true });
             await System.IO.File.WriteAllTextAsync(filePath, json);
@@ -1043,7 +1059,7 @@ public partial class JellyfinController
         try
         {
             var safeName = string.Join("_", playlistName.Split(Path.GetInvalidFileNameChars()));
-            var filePath = Path.Combine("/app/cache/spotify", $"{safeName}_items.json");
+            var filePath = Path.Combine("/app/cache/spotify", CacheKeyBuilder.BuildSpotifyPlaylistItemsFileName(safeName));
 
             if (!System.IO.File.Exists(filePath))
             {

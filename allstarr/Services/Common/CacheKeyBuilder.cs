@@ -72,9 +72,17 @@ public static class CacheKeyBuilder
         return $"spotify:playlist:{playlistName}";
     }
 
+    // Versioned so merged lists saved before local-only songs were kept are never served again.
+    public const string SpotifyPlaylistItemsFileSuffix = "_items.v2.json";
+
     public static string BuildSpotifyPlaylistItemsKey(string playlistName)
     {
-        return $"spotify:playlist:items:{playlistName}";
+        return $"spotify:playlist:items:v2:{playlistName}";
+    }
+
+    public static string BuildSpotifyPlaylistItemsFileName(string safePlaylistName)
+    {
+        return $"{safePlaylistName}{SpotifyPlaylistItemsFileSuffix}";
     }
 
     public static string BuildSpotifyPlaylistOrderedKey(string playlistName)

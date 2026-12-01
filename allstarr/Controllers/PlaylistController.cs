@@ -1502,7 +1502,7 @@ public class PlaylistController : ControllerBase
                 var cacheDir = "/app/cache/spotify";
                 var safeName = AdminHelperService.SanitizeFileName(decodedName);
                 var matchedFile = Path.Combine(cacheDir, $"{safeName}_matched.json");
-                var itemsFile = Path.Combine(cacheDir, $"{safeName}_items.json");
+                var itemsFile = Path.Combine(cacheDir, CacheKeyBuilder.BuildSpotifyPlaylistItemsFileName(safeName));
                 var statsFile = Path.Combine(cacheDir, $"{safeName}_stats.json");
 
                 if (System.IO.File.Exists(matchedFile))
