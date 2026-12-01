@@ -153,7 +153,8 @@ jobs:
               docker logs "${container_name}" || true
               docker rm --force "${container_name}" >/dev/null 2>&1 || true
             fi
-            rm -rf "${smoke_dir}"
+            # The container writes its data as root, so the runner's own rm is refused and would fail the step.
+            sudo rm -rf "${smoke_dir}" || true
           }
           trap cleanup EXIT
 
@@ -170,7 +171,10 @@ jobs:
             if docker exec "${container_name}" \
               curl --fail --silent http://127.0.0.1:8080/health/ready >/dev/null; then
               docker exec "${container_name}" sh -c \
-                'test -s /app/data/allstarr.db && test -s /app/data/keyring.json && test "$(stat -c "%a" /app/data/keyring.json)" = 600'
+                'test -s /app/data/allstarr.db && test -s /app/data/keyring.json && test "$(stat -c "%a" /app/data/keyring.json)" = 600' || {
+                echo 'Smoke-test container is ready, but its database or key ring is missing or readable by others.' >&2
+                exit 1
+              }
               exit 0
             fi
 
