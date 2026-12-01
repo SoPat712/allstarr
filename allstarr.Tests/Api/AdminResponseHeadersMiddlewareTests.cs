@@ -156,6 +156,7 @@ public sealed class AdminResponseHeadersMiddlewareTests
                         ["Admin:TrustedSubnets"] = "127.0.0.1/32"
                     }).Build());
                     services.AddSingleton<AdminBasePath>();
+                    services.AddSingleton(new DashboardAccessHarness().Service);
                 }).Configure(app =>
                 {
                     app.Use((context, next) =>
