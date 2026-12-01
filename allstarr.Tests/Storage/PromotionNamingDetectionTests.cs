@@ -233,7 +233,9 @@ public sealed class PromotionNamingDetectionTests : IAsyncLifetime
         }
         var watch = Stopwatch.StartNew();
         var result = await detection.DetectAsync(Context, rootId, Headers);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Detection took {watch.Elapsed.TotalMilliseconds:F0} ms.");
+        // The sample and batch counts below prove the cap. The clock only catches work per library row, which takes
+        // far longer than this; a busy build machine needs more than a second for the capped work itself.
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Detection took {watch.Elapsed.TotalMilliseconds:F0} ms.");
         Assert.Equal(300, result.Sampled);
         Assert.Equal(300, result.Matched);
         Assert.Equal(3, backend.Batches.Count);
