@@ -33,17 +33,23 @@
     extensionId = "",
     open = $bindable(false),
     onchanged,
+    suggestedCatalog = null,
   }: {
     view?: "attention" | "catalog" | "package" | "remove";
     extensionId?: string;
     open?: boolean;
     onchanged?: () => void | Promise<void>;
+    // A catalog the opening page points to. The add form opens filled in with it; the person still confirms.
+    suggestedCatalog?: { name: string; url: string } | null;
   } = $props();
 
   let catalogTab = $state<"catalog" | "url" | "catalogs">("catalog");
   let catalogDialogOpen = $state(true);
   let packages = $state<ExtensionPackage[]>([]);
   let registries = $state<ExtensionRegistry[]>([]);
+  let suggestionShown = false;
+  const suggestion = $derived(suggestedCatalog && !registries.some((item) => item.registryUrl === suggestedCatalog.url)
+    ? suggestedCatalog : null);
   let store = $state<ExtensionStoreItem[]>([]);
   let storeErrors = $state<Array<{ repository: string; message: string }>>([]);
   let dataUnavailable = $state(false);
@@ -140,7 +146,13 @@
       extensions.store(),
     ]);
     if (results[0].status === "fulfilled") packages = results[0].value;
-    if (results[1].status === "fulfilled") registries = results[1].value;
+    if (results[1].status === "fulfilled") {
+      registries = results[1].value;
+      if (suggestedCatalog && !suggestionShown) {
+        suggestionShown = true;
+        if (suggestion) catalogTab = "catalogs";
+      }
+    }
     if (results[2].status === "fulfilled") {
       store = results[2].value.items;
       storeErrors = results[2].value.errors;
@@ -525,11 +537,17 @@
 
   async function addRegistry(event: SubmitEvent) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget as HTMLFormElement);
+    // The event forgets its form once the handler has waited, so keep it.
+    const form = event.currentTarget as HTMLFormElement;
+    const data = new FormData(form);
+    const address = String(data.get("registryUrl") ?? "");
     const saved = await run("registry:add", () => extensions.addRegistry(
-      String(data.get("name") ?? ""), String(data.get("registryUrl") ?? ""),
+      String(data.get("name") ?? ""), address,
     ), "Registry validated and added.");
-    if (saved) (event.currentTarget as HTMLFormElement).reset();
+    if (!saved) return;
+    form.reset();
+    // After a suggested catalog is added, the next thing to do is pick an extension from it.
+    if (suggestedCatalog?.url === address) catalogTab = "catalog";
   }
 
   function dependencies(registry: ExtensionRegistry) {
@@ -670,8 +688,8 @@
           <div class="extension-registry-layout">
             <form class="settings-card extension-registry-form" onsubmit={(event) => void addRegistry(event)}>
               <header><div><h3>Add a catalog</h3><small>Allstarr checks the address before saving it.</small></div></header>
-              <label class="settings-row"><div><strong>Name</strong></div><input name="name" required maxlength="200" placeholder="Community catalog" /></label>
-              <label class="settings-row"><div><strong>Registry JSON URL</strong></div><input name="registryUrl" type="url" required pattern="https://.*" placeholder="https://example.org/registry.json" /></label>
+              <label class="settings-row"><div><strong>Name</strong></div><input name="name" required maxlength="200" placeholder="Community catalog" value={suggestion?.name ?? ""} /></label>
+              <label class="settings-row"><div><strong>Registry JSON URL</strong></div><input name="registryUrl" type="url" required pattern="https://.*" placeholder="https://example.org/registry.json" value={suggestion?.url ?? ""} /></label>
               <footer><Button type="submit" disabled={Boolean(action)}>{action === "registry:add" ? "Validating…" : "Validate and add"}</Button></footer>
             </form>
             <ul class="source-list extension-registry-list" aria-label="Catalogs">

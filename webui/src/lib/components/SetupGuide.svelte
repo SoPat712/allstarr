@@ -7,6 +7,7 @@
   import { Badge } from "$lib/components/ui/badge";
   import EnvMigrationCard from "$lib/components/EnvMigrationCard.svelte";
   import StorageVerificationCard from "$lib/components/StorageVerificationCard.svelte";
+  import UpgradeCatalogHint from "$lib/components/UpgradeCatalogHint.svelte";
   let { state: guideState, onChanged, embedded = false }: { state: OnboardingState; onChanged: (value: OnboardingState) => void; embedded?: boolean } = $props();
   let selected = $state(""), busy = $state(false), error = $state("");
   let showAll = $state(false);
@@ -15,6 +16,8 @@
   // Someone upgrading from version 2 starts on the import: it also saves the media-server connection.
   const upgrade = $derived(guideState.migration?.sourcePresent && !guideState.migration.completed
     ? steps.find((step) => step.id === "legacy-environment" && step.state === "pending") : undefined);
+  // The steps about version 2's files are only in the guide of an installation that came from version 2.
+  const fromVersion2 = $derived(steps.some((step) => step.id === "original-media" || step.id === "deployment"));
   const current = $derived(steps.find((step) => step.id === selected) ?? upgrade ?? steps.find((step) => step.state === "pending") ?? steps[0]);
   async function save(action: string) {
     if (!current || busy) return;
@@ -64,6 +67,7 @@
           {:else if current.id === "backend-identity"}
             {#await import("./SetupMediaServerStep.svelte") then { default: MediaServer }}<MediaServer />{/await}
           {:else if current.id === "original-media"}<StorageVerificationCard />
+          {:else if current.id === "sources" && fromVersion2}<UpgradeCatalogHint /><Button variant="outline" href={current.href ?? "#/sources/services"}>Open {current.title.toLowerCase()}</Button>
           {:else if current.href}<Button variant="outline" href={current.href}>Open {current.title.toLowerCase()}</Button>{/if}
           <div class="step-actions"><span class="settings-muted">Progress saves for your account.</span><div>{#if !current.required}<Button variant="text" disabled={busy} onclick={() => save("skip")}>Skip for now</Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Reviewed, continue</Button>{#if current.state !== "pending" && !current.required}<Button variant="text" disabled={busy} onclick={() => save("reset")}>Review again later</Button>{/if}</div></div>
         {/if}

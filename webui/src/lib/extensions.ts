@@ -172,3 +172,11 @@ export function extensionReviewAction({ needsPermissions, update, keepOff = fals
   if (needsPermissions) return keepOff ? "Approve, keep off" : update ? "Approve and update" : "Approve and turn on";
   return update ? "Update" : "Turn on";
 }
+
+// Where someone coming from version 2 is pointed: its built-in source has shut down, and these extensions take its
+// place. The project was renamed; "SpotiFLAC" is the name version 2 users know.
+export const upgradeCatalog = {
+  name: "SpotiFLAC extensions (Mornye)",
+  url: "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json",
+  page: "https://github.com/mornyeapp/Mornye-Extension",
+};

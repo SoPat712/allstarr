@@ -63,13 +63,13 @@ const guideSteps = [
   { id: "sources", title: "Choose your sources", explanation: "SquidWTF is no longer available, and nothing is chosen in its place. To search and play music you do not own, connect a Deezer or Qobuz account or install an extension. Accounts brought over from version 2 are switched on only if their sign-in still works.", required: false, href: "#/sources/services" },
   { id: "apple", title: "Optional Apple downloads", explanation: "Apple downloads are off by default. Run the displayed host command only when you want downloads.", required: false, href: "#/integrations/services/apple-musickit" },
 ];
-async function guideFixture(page: import("@playwright/test").Page, finished = false) {
+async function guideFixture(page: import("@playwright/test").Page, finished = false, steps = guideSteps) {
   const reviewed = new Set<string>(); const skipped = new Set<string>();
   if (finished) reviewed.add("backend-identity");
   let revision = 0, complete = finished;
   const state = () => ({ completed: complete, setupOpen: true, shouldRedirectToSetup: !reviewed.has("backend-identity"),
     completedSteps: [...reviewed], skippedSteps: [...skipped], revision, recoveryNotices: [],
-    migration: { available: true, completed: false }, steps: guideSteps.map((step) => ({ ...step, state: reviewed.has(step.id) ? "reviewed" : skipped.has(step.id) ? "skipped" : "pending" })),
+    migration: { available: true, completed: false }, steps: steps.map((step) => ({ ...step, state: reviewed.has(step.id) ? "reviewed" : skipped.has(step.id) ? "skipped" : "pending" })),
   });
   await page.route("**/api/admin/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -106,6 +106,8 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await guide.getByRole("button", { name: "Skip for now" }).click();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
     await expect(guide.getByText(/nothing is chosen in its place/)).toBeVisible();
+    // This guide has no version 2 steps, so it suggests no catalog.
+    await expect(guide.getByRole("button", { name: "Add this catalog" })).toHaveCount(0);
     await page.reload();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /Review previous settings Skipped/ })).toBeVisible();
@@ -259,3 +261,43 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+test("An installation that came from version 2 is pointed to the SpotiFLAC extension catalog and confirms adding it", async ({ page }) => {
+  const address = "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json";
+  await guideFixture(page, false, [...guideSteps,
+    { id: "deployment", title: "Finish the upgrade", explanation: "Download a backup and keep your original folders.", required: false, href: "#/settings/backups" }]);
+  const registries: Array<Record<string, unknown>> = [];
+  let posted: Record<string, unknown> | null = null;
+  await page.route("**/api/admin/extensions/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/extensions/registries") && route.request().method() === "POST") {
+      posted = route.request().postDataJSON();
+      registries.push({ id: "catalog-1", name: posted!.name, registryUrl: posted!.registryUrl, enabled: true, revision: 1 });
+      return route.fulfill({ json: registries[0] });
+    }
+    if (path.endsWith("/extensions/registries")) return route.fulfill({ json: registries });
+    if (path.endsWith("/extensions/store")) return route.fulfill({ json: { items: [], errors: [] } });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto("#/");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  await guide.getByRole("button", { name: "Reviewed, continue" }).click();
+  await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
+  await guide.getByRole("button", { name: "Skip for now" }).click();
+  await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
+  const hint = guide.getByRole("region", { name: "Play music you do not own, without an account" });
+  await expect(hint.getByLabel("Catalog address", { exact: true })).toHaveValue(address);
+  await expect(hint.getByRole("link", { name: "About these extensions" })).toHaveAttribute("href", "https://github.com/mornyeapp/Mornye-Extension");
+  await hint.getByRole("button", { name: "Add this catalog" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Add a catalog" })).toBeVisible();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("SpotiFLAC extensions (Mornye)");
+  await expect(dialog.getByLabel("Registry JSON URL")).toHaveValue(address);
+  // Nothing is added until the administrator confirms.
+  expect(posted).toBeNull();
+  await dialog.getByRole("button", { name: "Validate and add" }).click();
+  await expect.poll(() => posted).toEqual({ name: "SpotiFLAC extensions (Mornye)", registryUrl: address, enabled: true });
+  // The dialog moves on to the catalog, where extensions are chosen.
+  await expect(dialog.getByRole("heading", { name: "Add a catalog" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
