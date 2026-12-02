@@ -289,6 +289,34 @@ public sealed class PlaybackStartTimingTests
         Assert.Equal(LocalCapacityException.Code, saved.Code);
     }
 
+    [Theory]
+    [InlineData("bytes=0-1048575", "0-1048575")]
+    [InlineData("bytes=1048576-", "1048576-")]
+    [InlineData(null, null)]
+    [InlineData("items=0-10", null)]
+    public async Task TheBytesTheAppAskedForAreKept_SoAFetchAheadIsToldFromAStart(string? header, string? asked)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new ProviderCheckServiceTests.Factory(database.Options);
+        var clock = new ManualTimeProvider();
+        var store = Store(factory, clock);
+        var (execution, gateway) = await OpeningAsync(factory, clock);
+        gateway.Setup(item => item.OpenStreamAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "fixture", ProviderAudioQuality.Any,
+            It.IsAny<string?>(), false)).ThrowsAsync(new LocalCapacityException());
+        var opener = new ProviderStreamOpener(gateway.Object, new(), timings: store);
+        var context = new DefaultHttpContext();
+        context.Request.Method = "GET";
+        if (header != null) context.Request.Headers.Range = header;
+        context.Response.Body = new MemoryStream();
+        await new PlaybackStartTimingMiddleware(async http =>
+        {
+            try { await opener.OpenAsync(http, execution, "deezer", "fixture", ProviderAudioQuality.Any); }
+            catch (LocalCapacityException) { http.Response.StatusCode = 503; }
+        }, store, clock).InvokeAsync(context);
+        var saved = Assert.Single(await store.ReadAsync(10, default));
+        Assert.Equal(asked, saved.Range);
+    }
+
     [Fact]
     public async Task ACompletedStartRecordsItsStatusAndNoCode()
     {

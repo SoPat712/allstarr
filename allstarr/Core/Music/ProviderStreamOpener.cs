@@ -132,6 +132,7 @@ public sealed class ProviderStreamOpener(
             {
                 timing!.Enable();
                 timing.FromStart(PlaybackStartPhase.Request);
+                timing.Asked(http.Request.Headers.Range.ToString());
             }
             using var openingTiming = timed ? timing!.Measure(PlaybackStartPhase.Opening) : null;
             if (timed)

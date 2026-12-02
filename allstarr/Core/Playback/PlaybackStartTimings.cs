@@ -24,7 +24,8 @@ public sealed record PlaybackStartPhaseTiming(PlaybackStartPhase Phase, string? 
 public sealed record PlaybackStartSample(Guid Id, DateTimeOffset StartedAt, string Outcome, string? Provider,
     string? Title, string? Artist, string? AccountScope, bool Cached, double ElapsedMs,
     double? HeadersMs, double? FirstByteMs, IReadOnlyList<PlaybackStartPhaseTiming> Phases, int OmittedPhases, PlayTraceData? Trace = null,
-    string? DeviceId = null, IReadOnlyList<PlaybackSourceStart>? Starts = null, int? Status = null, string? Code = null);
+    string? DeviceId = null, IReadOnlyList<PlaybackSourceStart>? Starts = null, int? Status = null, string? Code = null,
+    string? Range = null);
 
 /// <summary>One start a service made, as the start-time memory learned it, kept so a restart can learn it again.</summary>
 public sealed record PlaybackSourceStart(string Provider, Guid? Account, long? Revision,
@@ -55,7 +56,7 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
     private IDisposable? selecting;
     private Task pendingRecords = Task.CompletedTask;
     private int? status;
-    private string? refusal, answerCode;
+    private string? refusal, answerCode, range;
     private bool answered;
     public const int MaximumPhases = 96;
     public static PlaybackStartTimings? Current => Ambient.Value;
@@ -154,6 +155,17 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
                 if (phases.Count < MaximumPhases) phases.Add(phase); else omitted++;
             }
         }
+    }
+    /// <summary>
+    /// The bytes the app asked for, as "from-to". An app fetching the next songs' first bytes ahead asks for a closed
+    /// range and comes back for the rest from where it stopped; neither is a start the listener waited for.
+    /// </summary>
+    public void Asked(string? header)
+    {
+        if (string.IsNullOrEmpty(header) || !System.Net.Http.Headers.RangeHeaderValue.TryParse(header, out var parsed) ||
+            !StreamByteRanges.IsSingleByteRange(parsed)) return;
+        var asked = parsed.Ranges.Single();
+        lock (sync) { if (!closed) range = string.Create(CultureInfo.InvariantCulture, $"{asked.From}-{asked.To}"); }
     }
     public void BeginPlay(ProtocolExecutionContext context, string itemId)
     {
@@ -288,7 +300,7 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
             var code = !answered ? null : answerCode ?? (status is null or >= 400 ? refusal : null);
             return new(id, startedAt, outcome, provider ?? phases.LastOrDefault(phase => phase.Provider != null)?.Provider, title, artist, accountScope, cached,
                 Elapsed, headers, firstByte, phases.OrderBy(item => item.StartedMs).ToArray(), omitted, trace, deviceId, starts?.ToArray(),
-                answered ? status : null, code);
+                answered ? status : null, code, range);
         }
     }
     public void Dispose() => Ambient.Value = previous;
