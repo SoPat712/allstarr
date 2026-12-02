@@ -1,3 +1,5 @@
+using System.Text.Json;
+using allstarr.Core.Playback;
 using allstarr.Core.Providers;
 
 namespace allstarr.Tests;
@@ -80,6 +82,18 @@ public sealed class ProviderScoreServiceTests
         var dataSaver = Assert.Single(ProviderScoreService.ForTest(rows, Now, samples, target: "DataSaver", plays: Plays("deezer", 84, 0, 120)));
         Assert.Equal(100, dataSaver.Score);
         Assert.Null(dataSaver.Parts!.CappedAt);
+    }
+
+    [Fact]
+    public void ARealPlayIsTimedToItsFirstByte_NotToTheEndOfTheSong()
+    {
+        var plays = new List<ProviderScoreService.RealPlay>();
+        var sample = new PlaybackStartSample(Guid.CreateVersion7(), Now, "completed", "deezer", null, null, null, false, 41_000,
+            280, 320, [], 0);
+
+        ProviderScoreService.ParseRealPlay(JsonSerializer.Serialize(sample), plays);
+
+        Assert.Equal(new ProviderScoreService.RealPlay("deezer", true, false, 320), Assert.Single(plays));
     }
 
     [Fact]

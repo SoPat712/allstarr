@@ -47,7 +47,7 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
 
     internal readonly record struct RealPlay(string Provider, bool Succeeded, bool Cached, long StartMilliseconds);
 
-    private sealed record RealPlayStart(string? Provider, string? Outcome, bool Cached, double ElapsedMs);
+    private sealed record RealPlayStart(string? Provider, string? Outcome, bool Cached, double ElapsedMs, double? HeadersMs, double? FirstByteMs);
 
     private sealed record RealPlayStats(int Count, int Failures, long? TypicalStart);
 
@@ -107,14 +107,15 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
         catch (JsonException) { }
     }
 
-    // Only a finished stream or a real failure says anything: a listener skipping away isn't the source's fault.
-    private static void ParseRealPlay(string? json, List<RealPlay> plays)
+    // Only a finished stream or a real failure says anything: a listener skipping away isn't the source's fault. A
+    // finished stream's elapsed time is the whole song's transfer; how fast it started is its first byte.
+    internal static void ParseRealPlay(string? json, List<RealPlay> plays)
     {
         if (string.IsNullOrEmpty(json)) return;
         try
         {
             if (JsonSerializer.Deserialize<RealPlayStart>(json) is { Provider.Length: > 0, Outcome: "completed" or "failed" } play)
-                plays.Add(new(play.Provider!, play.Outcome == "completed", play.Cached, (long)play.ElapsedMs));
+                plays.Add(new(play.Provider!, play.Outcome == "completed", play.Cached, (long)(play.FirstByteMs ?? play.HeadersMs ?? play.ElapsedMs)));
         }
         catch (JsonException) { }
     }
