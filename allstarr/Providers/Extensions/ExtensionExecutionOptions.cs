@@ -8,6 +8,19 @@ public sealed class ExtensionExecutionOptions
 
     public int StreamResolutionSeconds { get; set; } = 15;
 
+    public const int MaximumEnginesPerExtension = 4;
+
+    // How many calls one extension may run side by side. Extra engines start only when every running one is busy.
+    public int EnginesPerExtension { get; set; } = 2;
+
+    public int GetEnginesPerExtension()
+    {
+        if (EnginesPerExtension is < 1 or > MaximumEnginesPerExtension)
+            throw new InvalidOperationException(
+                $"Extensions:EnginesPerExtension must be between 1 and {MaximumEnginesPerExtension}.");
+        return EnginesPerExtension;
+    }
+
     public TimeSpan GetStreamResolutionTimeout()
     {
         if (StreamResolutionSeconds is < 1 or > 30)

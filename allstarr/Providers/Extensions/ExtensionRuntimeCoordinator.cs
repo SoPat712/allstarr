@@ -403,7 +403,8 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             script,
             _clients, _logger, permissions, Path.Combine(_runtimeRoot, manifest.Id),
             _sessionProtector, SessionStateDirectory(manifest.Id, package.RegistryId),
-            timeProvider: _timeProvider, executionOptions: _executionOptions, conversions: _conversions);
+            timeProvider: _timeProvider, executionOptions: _executionOptions, conversions: _conversions,
+            engines: _executionOptions.GetEnginesPerExtension());
         if (manifest.SignedSession != null)
         {
             var account = await EnsureDefaultSessionAccountAsync(package, manifest.DisplayName, cancellationToken);

@@ -658,12 +658,24 @@ public class ExtensionSandbox
     public string Version { get; }
     public List<string> Types { get; } = new();
 
-    private readonly Engine _engine;
-    private readonly JsValue _extensionObj;
+    // Each engine holds its own copy of the script's globals; host state (storage, cookies, sessions, cool-downs)
+    // lives in the one shared bridge. The first engine takes every call it can, so a quiet extension behaves as one.
+    private readonly EngineSlot _primary;
+    private EngineSlot[] _slots;
+    private readonly int _maximumEngines;
+    private readonly object _slotsLock = new();
+    private bool _closing;
+    private bool _engineSetupFailed;
+    private readonly string _indexJs;
+    private readonly bool _isSpotiFlac;
+    private readonly string _settingsJson;
+    private readonly string _settingKeysJson;
+    private readonly string _qualityOptionsJson;
+    private readonly string _spotiFlacManifestJson;
+    private Engine _engine => _primary.Engine;
+    private JsValue _extensionObj => _primary.Extension;
     private readonly ILogger _logger;
     private readonly Action<string, string>? _logSink;
-    private readonly object _engineLock = new();
-    private CancellationTokenSource? _historyInvocation;
     private readonly Dictionary<(Guid? AccountId, ProviderCapabilityKind Capability),
         (bool Failing, DateTimeOffset LastLoggedAt, int RepeatedFailures)> _probeLogStates = new();
     private bool _cleanupCompleted;
@@ -690,8 +702,12 @@ public class ExtensionSandbox
         TimeSpan? hookTimeout = null,
         TimeSpan? downloadTimeout = null,
         TimeProvider? timeProvider = null,
-        ExtensionExecutionOptions? executionOptions = null, MediaConversionGate? conversions = null)
+        ExtensionExecutionOptions? executionOptions = null, MediaConversionGate? conversions = null,
+        int engines = 1)
     {
+        if (engines is < 1 or > ExtensionExecutionOptions.MaximumEnginesPerExtension)
+            throw new ArgumentOutOfRangeException(nameof(engines));
+        _maximumEngines = engines;
         _logger = logger;
         _logSink = permissions?.LogSink;
         _hookTimeout = hookTimeout ?? TimeSpan.FromSeconds(12);
@@ -737,16 +753,6 @@ public class ExtensionSandbox
             }
         }
 
-        _engine = new Engine(options =>
-        {
-            options.LimitRecursion(150);
-            // Jint counts every byte allocated on the thread during an invocation, host work included,
-            // not live heap. A download script can allocate far more over its run than it ever holds.
-            options.LimitMemory(512L * 1024 * 1024);
-            // Bound execution by the invocation deadline; large catalog traversals can exceed a statement quota.
-            options.Constraints.Constraints.Add(new ExtensionInvocationBudget.ExecutionConstraint());
-        });
-
         var isSpotiFlac = SpotiFlacExtensionCompatibility.IsNormalizedManifest(manifestJson);
         var manifest = root.TryGetProperty("sdkVersion", out _) ? ExtensionSdkV1.ParseManifest(manifestJson) : null;
         if (manifest?.Compatibility == SpotiFlacExtensionCompatibility.Marker)
@@ -763,22 +769,50 @@ public class ExtensionSandbox
             _timeProvider,
             executionOptions,
             isSpotiFlac ? SpotiFlacExtensionCompatibility.NetworkTimeout(root) : null, conversions);
-        _engine.SetValue("host", _hostBridge);
-        _engine.SetValue("_allstarrSpotiFlacCompatibility", isSpotiFlac);
 
-        var settingsJson = isSpotiFlac ? SpotiFlacExtensionCompatibility.SettingsJson(manifestJson) : "{}";
-        _engine.SetValue("_allstarrSettingsJson", settingsJson);
-        _engine.SetValue("_allstarrSettingKeysJson", JsonSerializer.Serialize(
+        _indexJs = indexJs;
+        _isSpotiFlac = isSpotiFlac;
+        _settingsJson = isSpotiFlac ? SpotiFlacExtensionCompatibility.SettingsJson(manifestJson) : "{}";
+        _settingKeysJson = JsonSerializer.Serialize(
             manifest?.Settings?.Where(item => permissions?.SettingKeys?.Contains(item.Key) == true)
-                .Select(item => item.Key) ?? []));
-        _engine.Execute("var _allstarrDefaultSettings = JSON.parse(_allstarrSettingsJson); var _allstarrSettingKeys = JSON.parse(_allstarrSettingKeysJson);");
+                .Select(item => item.Key) ?? []);
+        _qualityOptionsJson = root.TryGetProperty("qualityOptions", out var qualityOptions) ? qualityOptions.GetRawText() : "[]";
+        _spotiFlacManifestJson = root.TryGetProperty("spotiflacManifest", out var sourceManifest) ? sourceManifest.GetRawText() : "{}";
+        _primary = CreateEngine();
+        _slots = [_primary];
+    }
 
-        _engine.Execute("var _registeredExtension = null; function registerExtension(obj) { _registeredExtension = obj; }");
-        _engine.Execute("const log = { info: function(...args) { host.Log('info', args.join(' ')); }, warn: function(...args) { host.Log('warn', args.join(' ')); }, error: function(...args) { host.Log('error', args.join(' ')); }, debug: function(...args) { host.Log('debug', args.join(' ')); } };");
-        _engine.Execute("const storage = { get: function(key) { return host.StorageGet(key); }, set: function(key, val) { host.StorageSet(key, String(val)); }, remove: function(key) { return host.StorageRemove(key); } };");
-        _engine.Execute("const secrets = { get: function(key) { return host.SecretGet(key); } };");
-        _engine.Execute("const session = { signedFetch: function(method, path, body, headers) { return host.SessionSignedFetch(String(method || 'GET'), String(path || ''), body == null ? null : (typeof body === 'string' ? body : JSON.stringify(body)), headers || {}); }, completeGrant: function(grant) { return host.SessionCompleteGrant(grant == null ? null : String(grant)); }, status: function() { return host.SessionStatus(); }, clear: function() { return host.SessionClear(); } };");
-        _engine.Execute("""
+    private sealed class EngineSlot(Engine engine, JsValue extension)
+    {
+        public readonly object Gate = new();
+        public Engine Engine { get; } = engine;
+        public JsValue Extension { get; } = extension;
+        public CancellationTokenSource? HistoryInvocation;
+    }
+
+    private EngineSlot CreateEngine()
+    {
+        var engine = new Engine(options =>
+        {
+            options.LimitRecursion(150);
+            // Jint counts every byte allocated on the thread during an invocation, host work included,
+            // not live heap. A download script can allocate far more over its run than it ever holds.
+            options.LimitMemory(512L * 1024 * 1024);
+            // Bound execution by the invocation deadline; large catalog traversals can exceed a statement quota.
+            options.Constraints.Constraints.Add(new ExtensionInvocationBudget.ExecutionConstraint());
+        });
+        engine.SetValue("host", _hostBridge);
+        engine.SetValue("_allstarrSpotiFlacCompatibility", _isSpotiFlac);
+        engine.SetValue("_allstarrSettingsJson", _settingsJson);
+        engine.SetValue("_allstarrSettingKeysJson", _settingKeysJson);
+        engine.Execute("var _allstarrDefaultSettings = JSON.parse(_allstarrSettingsJson); var _allstarrSettingKeys = JSON.parse(_allstarrSettingKeysJson);");
+
+        engine.Execute("var _registeredExtension = null; function registerExtension(obj) { _registeredExtension = obj; }");
+        engine.Execute("const log = { info: function(...args) { host.Log('info', args.join(' ')); }, warn: function(...args) { host.Log('warn', args.join(' ')); }, error: function(...args) { host.Log('error', args.join(' ')); }, debug: function(...args) { host.Log('debug', args.join(' ')); } };");
+        engine.Execute("const storage = { get: function(key) { return host.StorageGet(key); }, set: function(key, val) { host.StorageSet(key, String(val)); }, remove: function(key) { return host.StorageRemove(key); } };");
+        engine.Execute("const secrets = { get: function(key) { return host.SecretGet(key); } };");
+        engine.Execute("const session = { signedFetch: function(method, path, body, headers) { return host.SessionSignedFetch(String(method || 'GET'), String(path || ''), body == null ? null : (typeof body === 'string' ? body : JSON.stringify(body)), headers || {}); }, completeGrant: function(grant) { return host.SessionCompleteGrant(grant == null ? null : String(grant)); }, status: function() { return host.SessionStatus(); }, clear: function() { return host.SessionClear(); } };");
+        engine.Execute("""
             function _allstarrResponse(raw) {
               raw = raw || {};
               var headerValues = raw.headers || {};
@@ -832,34 +866,33 @@ public class ExtensionSandbox
               set href(value) { var next = new URL(value); this.protocol = next.protocol; this.hostname = next.hostname; this.host = next.host; this.port = next.port; this.pathname = next.pathname; this.search = next.search; this.hash = next.hash; this.searchParams = next.searchParams; this.searchParams._owner = this; }
             }
             """);
-        _engine.Execute("const artifacts = { download: function(url, artifactId, headers) { return host.ArtifactDownload(url, artifactId, headers); } };");
-        _engine.Execute("var file = { download: function(url, path, options) { return host.FileDownload(url, path, options); }, exists: function(path) { return host.FileExists(path); }, delete: function(path) { return host.FileDelete(path); }, getSize: function(path) { return host.FileSize(path); }, readBytes: function(path, options) { return host.FileReadBytes(path, options); }, writeBytes: function(path, data, options) { return host.FileWriteBytes(path, data, options); } };");
-        _engine.Execute("const utils = { randomUserAgent: function() { return host.RandomUserAgent(); }, appUserAgent: function() { return host.AppUserAgent(); }, appVersion: function() { return host.AppVersion(); }, sleep: function(ms) { if (typeof ms !== 'number' || !(ms > 0)) return true; return host.Sleep(Math.min(Math.trunc(ms), 300000)); }, sha256: function(value) { return host.Sha256(value); }, md5: function(value) { return host.Md5(value); }, base64Decode: function(value) { return host.Base64DecodeText(value); }, isDownloadCancelled: function() { return false; }, isRequestCancelled: function() { return false; }, hmacSHA1: function(key, data) { return host.HmacSHA1(key, data); }, hmacSHA1Secret: function(key, data) { return host.HmacSHA1Secret(key, data); } };");
+        engine.Execute("const artifacts = { download: function(url, artifactId, headers) { return host.ArtifactDownload(url, artifactId, headers); } };");
+        engine.Execute("var file = { download: function(url, path, options) { return host.FileDownload(url, path, options); }, exists: function(path) { return host.FileExists(path); }, delete: function(path) { return host.FileDelete(path); }, getSize: function(path) { return host.FileSize(path); }, readBytes: function(path, options) { return host.FileReadBytes(path, options); }, writeBytes: function(path, data, options) { return host.FileWriteBytes(path, data, options); } };");
+        engine.Execute("const utils = { randomUserAgent: function() { return host.RandomUserAgent(); }, appUserAgent: function() { return host.AppUserAgent(); }, appVersion: function() { return host.AppVersion(); }, sleep: function(ms) { if (typeof ms !== 'number' || !(ms > 0)) return true; return host.Sleep(Math.min(Math.trunc(ms), 300000)); }, sha256: function(value) { return host.Sha256(value); }, md5: function(value) { return host.Md5(value); }, base64Decode: function(value) { return host.Base64DecodeText(value); }, isDownloadCancelled: function() { return false; }, isRequestCancelled: function() { return false; }, hmacSHA1: function(key, data) { return host.HmacSHA1(key, data); }, hmacSHA1Secret: function(key, data) { return host.HmacSHA1Secret(key, data); } };");
 
-        _engine.Execute(SpotiFlacExtensionCompatibility.RuntimePreludeScript);
-        _engine.Execute(indexJs);
+        engine.Execute(SpotiFlacExtensionCompatibility.RuntimePreludeScript);
+        engine.Execute(_indexJs);
 
-        if (isSpotiFlac)
+        if (_isSpotiFlac)
         {
-            _engine.SetValue("_allstarrQualityOptionsJson",
-                root.TryGetProperty("qualityOptions", out var qualityOptions) ? qualityOptions.GetRawText() : "[]");
-            _engine.SetValue("_allstarrSpotiFlacManifestJson",
-                root.TryGetProperty("spotiflacManifest", out var sourceManifest) ? sourceManifest.GetRawText() : "{}");
-            _engine.Execute(SpotiFlacExtensionCompatibility.RuntimeAdapterScript);
+            engine.SetValue("_allstarrQualityOptionsJson", _qualityOptionsJson);
+            engine.SetValue("_allstarrSpotiFlacManifestJson", _spotiFlacManifestJson);
+            engine.Execute(SpotiFlacExtensionCompatibility.RuntimeAdapterScript);
         }
 
-        _extensionObj = _engine.GetValue("_registeredExtension");
-        if (_extensionObj.IsUndefined() || _extensionObj.IsNull())
+        var extension = engine.GetValue("_registeredExtension");
+        if (extension.IsUndefined() || extension.IsNull())
         {
             throw new InvalidOperationException($"Extension {Id} did not register itself using registerExtension()");
         }
 
-        var initFn = _extensionObj.Get("initialize");
+        var initFn = extension.Get("initialize");
         if (initFn.IsCallable())
         {
-            var configObj = _engine.Invoke(_engine.GetValue("JSON").AsObject().Get("parse"), settingsJson);
-            _engine.Invoke(initFn, configObj);
+            var configObj = engine.Invoke(engine.GetValue("JSON").AsObject().Get("parse"), _settingsJson);
+            engine.Invoke(initFn, configObj);
         }
+        return new EngineSlot(engine, extension);
     }
 
     public SearchResult Search(string query, int limit)
@@ -927,60 +960,81 @@ public class ExtensionSandbox
     {
         if (string.IsNullOrWhiteSpace(hook)) throw new ArgumentException("A hook name is required.", nameof(hook));
         if (requestJson.Length > 1024 * 1024) throw new InvalidOperationException("Extension request is too large.");
-        using (EnterEngine(ExtensionArtifactInvocationScope.Current?.CancellationToken ?? cancellationToken))
+        using var lease = EnterEngine(ExtensionArtifactInvocationScope.Current?.CancellationToken ?? cancellationToken, mayAddEngine: true);
+        return InvokeJsonOn(lease.Slot, hook, requestJson, cancellationToken, cacheContext, resolutionDeadline, requireSuccessfulFetch);
+    }
+
+    private string? InvokeJsonOn(EngineSlot slot, string hook, string requestJson, CancellationToken cancellationToken,
+        string? cacheContext = null, DateTimeOffset? resolutionDeadline = null, bool requireSuccessfulFetch = false)
+    {
+        var engine = slot.Engine;
+        var callerToken = ExtensionArtifactInvocationScope.Current?.CancellationToken ?? cancellationToken;
+        var historyScope = allstarr.Core.Intelligence.HistoryRequestBudget.Current;
+        using var history = historyScope == null ? null : CancellationTokenSource.CreateLinkedTokenSource(callerToken, historyScope.Token);
+        if (history != null) callerToken = history.Token;
+        using var budget = new ExtensionInvocationBudget(hook == "download" ? _downloadTimeout : _hookTimeout, callerToken, _timeProvider,
+            hook == "download", resolutionDeadline,
+            isHealthProbe: hook is "probeMetadata" or "probePlaylist" or "probeStreaming" or "probeDownload" or "probeIntelligence");
+        var previous = slot.HistoryInvocation;
+        if (history != null) Volatile.Write(ref slot.HistoryInvocation, history);
+        try
         {
-            var callerToken = ExtensionArtifactInvocationScope.Current?.CancellationToken ?? cancellationToken;
-            var historyScope = allstarr.Core.Intelligence.HistoryRequestBudget.Current;
-            using var history = historyScope == null ? null : CancellationTokenSource.CreateLinkedTokenSource(callerToken, historyScope.Token);
-            if (history != null) callerToken = history.Token;
-            using var budget = new ExtensionInvocationBudget(hook == "download" ? _downloadTimeout : _hookTimeout, callerToken, _timeProvider,
-                hook == "download", resolutionDeadline,
-                isHealthProbe: hook is "probeMetadata" or "probePlaylist" or "probeStreaming" or "probeDownload" or "probeIntelligence");
-            var previous = _historyInvocation;
-            if (history != null) Volatile.Write(ref _historyInvocation, history);
-            try
-            {
-                budget.Check();
-                var function = _extensionObj.Get(hook);
-                if (!function.IsCallable()) return null;
+            budget.Check();
+            var function = slot.Extension.Get(hook);
+            if (!function.IsCallable()) return null;
 
-                var prepare = _engine.GetValue("_allstarrPrepareInvocation");
-                if (hook != "cleanup" && prepare.IsCallable()) _engine.Invoke(prepare, cacheContext);
+            var prepare = engine.GetValue("_allstarrPrepareInvocation");
+            if (hook != "cleanup" && prepare.IsCallable()) engine.Invoke(prepare, cacheContext);
 
-                var request = _engine.Invoke(_engine.GetValue("JSON").AsObject().Get("parse"), requestJson);
-                var result = _engine.Invoke(function, request);
-                budget.Check();
-                if (requireSuccessfulFetch && budget.FetchFailed)
-                    throw new InvalidOperationException("Extension search could not complete its fetch requests.");
-                if (result.IsUndefined()) return null;
-                var serialized = _engine.Invoke(_engine.GetValue("JSON").AsObject().Get("stringify"), result).ToString();
-                if (serialized.Length > MaximumHookResultCharacters)
-                    throw new InvalidOperationException("Extension response is too large.");
-                return serialized;
-            }
-            catch (OperationCanceledException) when (budget.Token.IsCancellationRequested && !callerToken.IsCancellationRequested)
-            {
-                var exception = new TimeoutException("Extension hook exceeded its time budget.");
-                LogInvocationLimit(exception, hook);
-                throw exception;
-            }
-            catch (Exception exception)
-            {
-                LogInvocationLimit(exception, hook);
-                throw;
-            }
-            finally
-            {
-                if (history != null) Volatile.Write(ref _historyInvocation, previous);
-            }
+            var request = engine.Invoke(engine.GetValue("JSON").AsObject().Get("parse"), requestJson);
+            var result = engine.Invoke(function, request);
+            budget.Check();
+            if (requireSuccessfulFetch && budget.FetchFailed)
+                throw new InvalidOperationException("Extension search could not complete its fetch requests.");
+            if (result.IsUndefined()) return null;
+            var serialized = engine.Invoke(engine.GetValue("JSON").AsObject().Get("stringify"), result).ToString();
+            if (serialized.Length > MaximumHookResultCharacters)
+                throw new InvalidOperationException("Extension response is too large.");
+            return serialized;
+        }
+        catch (OperationCanceledException) when (budget.Token.IsCancellationRequested && !callerToken.IsCancellationRequested)
+        {
+            var exception = new TimeoutException("Extension hook exceeded its time budget.");
+            LogInvocationLimit(exception, hook);
+            throw exception;
+        }
+        catch (Exception exception)
+        {
+            LogInvocationLimit(exception, hook);
+            throw;
+        }
+        finally
+        {
+            if (history != null) Volatile.Write(ref slot.HistoryInvocation, previous);
         }
     }
 
-    private EngineLease EnterEngine(CancellationToken cancellationToken = default)
+    private EngineLease EnterEngine(CancellationToken cancellationToken = default, bool mayAddEngine = false)
     {
-        var history = allstarr.Core.Intelligence.HistoryRequestBudget.Current;
-        while (!Monitor.TryEnter(_engineLock, 10))
+        // A thread already inside an engine keeps using it, as the single lock used to allow.
+        var slots = Volatile.Read(ref _slots);
+        foreach (var held in slots)
         {
+            if (!Monitor.IsEntered(held.Gate)) continue;
+            Monitor.Enter(held.Gate);
+            return new(held);
+        }
+        var history = allstarr.Core.Intelligence.HistoryRequestBudget.Current;
+        for (var attempt = 0; ; attempt++)
+        {
+            // The first engine is tried first, so a quiet extension keeps all its script state in one place.
+            slots = Volatile.Read(ref _slots);
+            foreach (var slot in slots)
+                if (Monitor.TryEnter(slot.Gate)) return new(slot);
+            // Background history work never starts another engine; it only takes one that is already free.
+            if (mayAddEngine && history == null && TryAddEngine() is { } added) return new(added);
+            var waited = slots[attempt % slots.Length];
+            if (Monitor.TryEnter(waited.Gate, 10)) return new(waited);
             // A caller that gave up stops queueing, so a long download can't pile abandoned searches up behind it.
             cancellationToken.ThrowIfCancellationRequested();
             if (history != null)
@@ -988,15 +1042,48 @@ public class ExtensionSandbox
                 history.Token.ThrowIfCancellationRequested();
                 continue;
             }
-            try { Volatile.Read(ref _historyInvocation)?.Cancel(); }
-            catch (ObjectDisposedException) { }
+            foreach (var slot in slots) CancelHistory(slot);
         }
-        return new(_engineLock);
     }
 
-    private sealed class EngineLease(object gate) : IDisposable
+    private static void CancelHistory(EngineSlot slot)
     {
-        public void Dispose() => Monitor.Exit(gate);
+        try { Volatile.Read(ref slot.HistoryInvocation)?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    // Starts one more engine when every engine is busy, up to the configured count. It is returned already held.
+    private EngineSlot? TryAddEngine()
+    {
+        if (Volatile.Read(ref _slots).Length >= _maximumEngines || Volatile.Read(ref _engineSetupFailed)) return null;
+        if (!Monitor.TryEnter(_slotsLock)) return null;
+        try
+        {
+            if (_closing || _engineSetupFailed || _slots.Length >= _maximumEngines) return null;
+            EngineSlot slot;
+            try { slot = CreateEngine(); }
+            catch (Exception exception)
+            {
+                // A script that cannot start twice keeps working on the one engine it has.
+                Volatile.Write(ref _engineSetupFailed, true);
+                if (!LogInvocationLimit(exception, "initialize"))
+                    _logger.LogWarning("Extension {ExtensionId} could not start another engine; its calls keep sharing one", Id);
+                return null;
+            }
+            Monitor.Enter(slot.Gate);
+            EngineSlot[] next = [.. _slots, slot];
+            Volatile.Write(ref _slots, next);
+            return slot;
+        }
+        finally { Monitor.Exit(_slotsLock); }
+    }
+
+    internal int EngineCount => Volatile.Read(ref _slots).Length;
+
+    private sealed class EngineLease(EngineSlot slot) : IDisposable
+    {
+        public EngineSlot Slot => slot;
+        public void Dispose() => Monitor.Exit(slot.Gate);
     }
 
     private bool LogInvocationLimit(Exception exception, string operation)
@@ -1032,7 +1119,7 @@ public class ExtensionSandbox
         var failing = !outcome.IsSuccess || outcome.RequireValue().Status != ProviderProbeStatus.Healthy;
         var reason = SafeFailureReason(outcome.IsSuccess ? outcome.RequireValue().SafeCode : outcome.Error?.Code);
         var now = _timeProvider.GetUtcNow();
-        using (EnterEngine())
+        lock (_probeLogStates)
         {
             var key = (accountId, capability);
             var known = _probeLogStates.TryGetValue(key, out var previous);
@@ -1066,26 +1153,47 @@ public class ExtensionSandbox
 
     internal void Cleanup()
     {
-        using (EnterEngine())
+        EngineSlot[] slots;
+        lock (_slotsLock)
         {
+            _closing = true;
+            slots = _slots;
+        }
+        var held = new List<EngineSlot>(slots.Length);
+        try
+        {
+            foreach (var slot in slots)
+            {
+                while (!Monitor.TryEnter(slot.Gate, 10)) CancelHistory(slot);
+                held.Add(slot);
+            }
             if (_cleanupCompleted) return;
             _cleanupCompleted = true;
-            try { InvokeJson("cleanup", "{}"); }
-            catch (Exception)
+            try
             {
-                _logger.LogWarning("Extension {ExtensionId} cleanup did not complete", Id);
+                // Every engine signed in or opened resources on its own, so each one is told to let go.
+                foreach (var slot in slots)
+                {
+                    try { InvokeJsonOn(slot, "cleanup", "{}", default); }
+                    catch (Exception)
+                    {
+                        _logger.LogWarning("Extension {ExtensionId} cleanup did not complete", Id);
+                    }
+                }
             }
             finally { _hostBridge.ClearCookies(); }
+        }
+        finally
+        {
+            foreach (var slot in held) Monitor.Exit(slot.Gate);
         }
     }
 
     internal bool HasSpotiFlacHook(string hook)
     {
-        using (EnterEngine())
-        {
-            var exported = _engine.GetValue("_spotiflacExtension");
-            return exported.IsObject() && exported.AsObject().Get(hook).IsCallable();
-        }
+        using var lease = EnterEngine();
+        var exported = lease.Slot.Engine.GetValue("_spotiflacExtension");
+        return exported.IsObject() && exported.AsObject().Get(hook).IsCallable();
     }
 
     internal bool IsNetworkAllowed(Uri uri) => _hostBridge.IsNetworkAllowed(uri);
@@ -1124,13 +1232,7 @@ public class ExtensionSandbox
         CancellationToken cancellationToken) =>
         _hostBridge.FetchBytesAsync(uri, maximumBytes, cancellationToken);
 
-    public (int EntryCount, long PayloadBytes) StorageUsage()
-    {
-        using (EnterEngine())
-        {
-            return _hostBridge.StorageUsage();
-        }
-    }
+    public (int EntryCount, long PayloadBytes) StorageUsage() => _hostBridge.StorageUsage();
     public Task<ExtensionSessionView> SignedSessionStatusAsync(CancellationToken cancellationToken = default) =>
         _hostBridge.SessionViewAsync(cancellationToken);
     public Task<ExtensionSessionView> StartSignedSessionVerificationAsync(CancellationToken cancellationToken = default) =>
@@ -1142,7 +1244,8 @@ public class ExtensionSandbox
 
     private bool IsCallable(string hook)
     {
-        using (EnterEngine()) return _extensionObj.Get(hook).IsCallable();
+        using var lease = EnterEngine();
+        return lease.Slot.Extension.Get(hook).IsCallable();
     }
 
     public Album? GetAlbum(string id)
@@ -1623,36 +1726,45 @@ public partial class ExtensionHostBridge
     public string? StorageGet(string key)
     {
         EnsureCachePermission(key);
-        return _storage.TryGetValue(key, out var val) ? val : null;
+        // Several engines of one extension share this store, so every read and write takes its lock.
+        lock (_storage) return _storage.TryGetValue(key, out var val) ? val : null;
     }
 
-    public (int EntryCount, long PayloadBytes) StorageUsage() => (
-        _storage.Count,
-        _storage.Sum(item =>
-            (long)Encoding.UTF8.GetByteCount(item.Key) +
-            Encoding.UTF8.GetByteCount(item.Value)));
+    public (int EntryCount, long PayloadBytes) StorageUsage()
+    {
+        lock (_storage)
+            return (_storage.Count, _storage.Sum(item =>
+                (long)Encoding.UTF8.GetByteCount(item.Key) +
+                Encoding.UTF8.GetByteCount(item.Value)));
+    }
 
     public void StorageSet(string key, string value)
     {
         EnsureCachePermission(key);
         if (value.Length > 256 * 1024) throw new InvalidOperationException("Extension cache values are limited to 256 KiB.");
-        if (!_storage.ContainsKey(key) && _storage.Count >= MaximumCacheKeys)
-            throw new InvalidOperationException("Extension cache key limit reached.");
-        var projectedBytes = _storage.Where(item => item.Key != key)
-            .Sum(item => Encoding.UTF8.GetByteCount(item.Key) + Encoding.UTF8.GetByteCount(item.Value)) +
-            Encoding.UTF8.GetByteCount(key) + Encoding.UTF8.GetByteCount(value);
-        if (projectedBytes > MaximumCacheBytes)
-            throw new InvalidOperationException("Extension cache is limited to 4 MiB.");
-        _storage[key] = value;
-        SaveStorage();
+        lock (_storage)
+        {
+            if (!_storage.ContainsKey(key) && _storage.Count >= MaximumCacheKeys)
+                throw new InvalidOperationException("Extension cache key limit reached.");
+            var projectedBytes = _storage.Where(item => item.Key != key)
+                .Sum(item => Encoding.UTF8.GetByteCount(item.Key) + Encoding.UTF8.GetByteCount(item.Value)) +
+                Encoding.UTF8.GetByteCount(key) + Encoding.UTF8.GetByteCount(value);
+            if (projectedBytes > MaximumCacheBytes)
+                throw new InvalidOperationException("Extension cache is limited to 4 MiB.");
+            _storage[key] = value;
+            SaveStorage();
+        }
     }
 
     public bool StorageRemove(string key)
     {
         EnsureCachePermission(key);
-        var removed = _storage.Remove(key);
-        if (removed) SaveStorage();
-        return removed;
+        lock (_storage)
+        {
+            var removed = _storage.Remove(key);
+            if (removed) SaveStorage();
+            return removed;
+        }
     }
 
     public string? SecretGet(string key)
