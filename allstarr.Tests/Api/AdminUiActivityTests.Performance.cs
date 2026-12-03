@@ -263,6 +263,90 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
         access.Verify(item => item.ResolveUserAsync(owner, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task HomeReadsItsSchemaPlaylistsAndActivityAtTheSameTime()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            await SeedHomePlaylistsAsync(db, owner);
+        }
+        // Each part waits at this meeting point; it only opens when all three are waiting together.
+        var meeting = new HomeMeeting("schema", "playlists", "activity");
+        var access = new Mock<IBackendLibraryAccessResolver>();
+        access.Setup(item => item.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await meeting.ArriveAsync("playlists");
+                return new BackendLibraryAccessContext(null, new(false, []));
+            });
+        var policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
+            System.Collections.Immutable.ImmutableDictionary<ProviderCapabilityKind, System.Collections.Immutable.ImmutableArray<string>>.Empty,
+            System.Collections.Immutable.ImmutableHashSet<string>.Empty, "Lossless", .07);
+        var policies = new Mock<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>();
+        policies.Setup(item => item.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async () => { await meeting.ArriveAsync("schema"); return policy; });
+        policies.Setup(item => item.ResolveAsync(It.IsAny<CancellationToken>()))
+            .Returns(async () => { await meeting.ArriveAsync("activity"); return policy; });
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+        await using var services = new ServiceCollection().AddSingleton<IDbContextFactory<AllstarrDbContext>>(factory)
+            .AddSingleton(new DurablePlaylistProjectionReader(factory, access.Object))
+            .AddSingleton(new RecentValues(TimeProvider.System))
+            .BuildServiceProvider();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Library:DownloadPath"] = Path.GetDirectoryName(database.DatabasePath)
+        }).Build();
+        var status = new ProviderStatusManager(configuration, null!, NullLogger<ProviderStatusManager>.Instance,
+            Options.Create(new SpotifyApiSettings()), Options.Create(new AppleDownloadSettings()),
+            Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
+        var overview = new AdminUiController(configuration,
+            Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
+            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
+            new ProviderAccountOptions(), matches, effectivePolicies: policies.Object)
+        { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
+        overview.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
+        {
+            SessionId = "fixture",
+            UserId = owner.ToString("N"),
+            UserName = "Listener",
+            AllstarrUserId = owner,
+            IsAdministrator = true,
+            JellyfinAccessToken = "fixture",
+            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
+        };
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await overview.GetHome()).Value));
+
+        Assert.True(meeting.Met, "Home read its schema, playlists and activity one after another instead of together.");
+        Assert.Equal(200, json.RootElement.GetProperty("stats").GetProperty("unresolvedTracks").GetInt32());
+        Assert.Equal(20, json.RootElement.GetProperty("stats").GetProperty("linkedPlaylists").GetInt32());
+        Assert.True(json.RootElement.GetProperty("schema").GetProperty("providers").GetArrayLength() > 0);
+        Assert.Equal(JsonValueKind.Array, json.RootElement.GetProperty("activity").GetProperty("items").ValueKind);
+    }
+
+    private sealed class HomeMeeting(params string[] parties)
+    {
+        private readonly HashSet<string> waiting = [];
+        private readonly TaskCompletionSource all = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Met => all.Task.IsCompletedSuccessfully;
+
+        public async Task ArriveAsync(string party)
+        {
+            lock (waiting)
+            {
+                waiting.Add(party);
+                if (parties.All(waiting.Contains)) all.TrySetResult();
+            }
+            // A part that waits alone gives up, so reading one part after another fails the test instead of hanging it.
+            await Task.WhenAny(all.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            lock (waiting) waiting.Remove(party);
+        }
+    }
+
     private static Mock<IBackendLibraryAccessResolver> HomeLibraryAccess()
     {
         var access = new Mock<IBackendLibraryAccessResolver>();
@@ -336,8 +420,10 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            Commands.Add(new(command.CommandText, command.Parameters.Cast<DbParameter>()
-                .Select(parameter => new KeyValuePair<string, object>(parameter.ParameterName, parameter.Value!)).ToArray()));
+            // Home reads its parts side by side, so commands arrive from several threads.
+            var query = new HomeQuery(command.CommandText, command.Parameters.Cast<DbParameter>()
+                .Select(parameter => new KeyValuePair<string, object>(parameter.ParameterName, parameter.Value!)).ToArray());
+            lock (Commands) Commands.Add(query);
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
@@ -352,7 +438,7 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
         {
             var message = formatter(state, exception);
             if (!message.StartsWith("Home timing:", StringComparison.Ordinal)) return;
-            Messages.Add(message);
+            lock (Messages) Messages.Add(message);
             output.WriteLine(message);
             profile.WriteLine(message);
         }

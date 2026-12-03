@@ -381,6 +381,59 @@ public sealed partial class NewReleasesTests
         gateway.Verify(value => value.RememberTrackAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()), Times.Never);
     }
 
+    [Fact]
+    public async Task LibraryIndex_release_read_plans_each_service_once_for_all_library_artists()
+    {
+        foreach (var name in new[] { "Alpha", "Beta", "Gamma" }) await ArtistSongAsync(name + " song", name.ToLowerInvariant(), artist: name);
+        var service = new NewReleasesService(_factory, _clock, _router.Object, _settings.Object, artistIndex: ArtistIndex());
+        foreach (var name in new[] { "Alpha", "Beta", "Gamma" })
+            await service.FollowAsync(_first, new("jellyfin", "native-" + name, name, LibraryArtistId: "native-" + name));
+        _router.Invocations.Clear();
+
+        var inbox = await service.ReadAsync(_first);
+
+        Assert.Equal(["alpha", "beta", "gamma"], inbox.Coverage.Select(item => item.Artist.ArtistId));
+        Assert.All(inbox.Coverage, item => Assert.NotEqual("library-only", item.Status));
+        // Checking the artists' songs and reading their catalogs share one route to the service.
+        _router.Verify(value => value.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task LibraryIndex_release_list_checks_several_library_artists_at_the_same_time()
+    {
+        foreach (var name in new[] { "Alpha", "Beta", "Gamma" }) await ArtistSongAsync(name + " song", name.ToLowerInvariant(), artist: name);
+        var waiting = 0;
+        var together = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holding = false;
+        var access = new Mock<IBackendLibraryAccessResolver>();
+        access.Setup(value => value.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Guid owner, CancellationToken _) =>
+            {
+                if (Volatile.Read(ref holding))
+                {
+                    // Each artist's check waits here until all three are waiting; one waiting alone gives up instead of hanging.
+                    if (Interlocked.Increment(ref waiting) == 3) together.TrySetResult();
+                    await Task.WhenAny(together.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+                    Interlocked.Decrement(ref waiting);
+                }
+                return new BackendLibraryAccessContext(new(ProtocolKind.Subsonic, "main", owner.ToString(),
+                    new AllstarrPrincipal(owner, "subsonic", "main", owner.ToString(), "Listener", false), "artist-index", _clock.UtcNow.AddMinutes(10), default),
+                    new(true, ["music"]));
+            });
+        var gateway = Mock.Of<IProtocolProviderGateway>();
+        var index = new LibraryArtistIndex(_factory, access.Object, _clock,
+            new TrackMatchPlayableSearch(gateway, new(), NullLogger<TrackMatchPlayableSearch>.Instance), gateway, Mock.Of<ITrackIdentityService>());
+        var service = new NewReleasesService(_factory, _clock, _router.Object, _settings.Object, artistIndex: index);
+        foreach (var name in new[] { "Alpha", "Beta", "Gamma" })
+            await service.FollowAsync(_first, new("jellyfin", "native-" + name, name, LibraryArtistId: "native-" + name));
+        Volatile.Write(ref holding, true);
+
+        var artists = await service.ListAsync(_first);
+
+        Assert.True(together.Task.IsCompletedSuccessfully, "The library artists were checked one after another.");
+        Assert.Equal(["alpha", "beta", "gamma"], artists.Select(item => item.ArtistId));
+    }
+
     private LibraryArtistIndex ArtistIndex(IProtocolProviderGateway? gateway = null, ITrackIdentityService? identities = null, string[]? libraries = null,
         Guid? administrator = null, allstarr.Core.Music.EmptyServiceArtists? empty = null, IDbContextFactory<AllstarrDbContext>? factory = null)
     {

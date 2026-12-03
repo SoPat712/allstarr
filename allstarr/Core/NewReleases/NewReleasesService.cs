@@ -28,17 +28,26 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
     private const string CatalogKind = "release-catalog";
     private const string RateKind = "release-rate";
     private const string DismissKind = "release-dismissal";
-    private const int FollowTopArtists = 25, FollowMinimumPlays = 5;
+    private const int FollowTopArtists = 25, FollowMinimumPlays = 5, ListConcurrency = 4;
     private static readonly string[] FollowSources = ["deezer", "apple-musickit", "spotiflac-deezer", "spotiflac-tidal-web", "spotiflac-spotify-web", "spotiflac-apple-music"];
 
-    public async Task<IReadOnlyList<FollowedReleaseArtist>> ListAsync(Guid owner, CancellationToken token = default)
+    public Task<IReadOnlyList<FollowedReleaseArtist>> ListAsync(Guid owner, CancellationToken token = default) =>
+        ListAsync(owner, new ReadRoutes(), token);
+
+    private async Task<IReadOnlyList<FollowedReleaseArtist>> ListAsync(Guid owner, ReadRoutes routes, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var user = await UserAsync(db, owner, token);
         var follows = await FollowsAsync(db, user, token);
-        var result = new List<FollowedReleaseArtist>();
-        foreach (var artist in follows) result.Add(await IndexedArtistAsync(owner, artist, token));
-        return result;
+        // Each library artist is checked against its own songs, so a few are checked at once instead of one after another.
+        using var turns = new SemaphoreSlim(ListConcurrency);
+        return await Task.WhenAll(follows.Select(async artist =>
+        {
+            if (artist.LibraryArtistId == null) return artist;
+            await turns.WaitAsync(token);
+            try { return await IndexedArtistAsync(owner, artist, token, routes); }
+            finally { turns.Release(); }
+        }));
     }
 
     public async Task EnsurePollingAsync(Guid owner, CancellationToken token = default)
@@ -326,8 +335,11 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
         return best.Length == 0 || best.Length > 1 && best[0].Mbid == best[1].Mbid && best[0].Titles == best[1].Titles ? null : best[0].Artist;
     }
 
-    public async Task<FollowedReleaseArtist?> ResolveIndexedLibraryArtistAsync(Guid owner, string name, CancellationToken token = default,
-        string? musicBrainzArtistId = null)
+    public Task<FollowedReleaseArtist?> ResolveIndexedLibraryArtistAsync(Guid owner, string name, CancellationToken token = default,
+        string? musicBrainzArtistId = null) => ResolveIndexedLibraryArtistAsync(owner, name, musicBrainzArtistId, null, token);
+
+    private async Task<FollowedReleaseArtist?> ResolveIndexedLibraryArtistAsync(Guid owner, string name, string? musicBrainzArtistId,
+        ReadRoutes? routes, CancellationToken token)
     {
         if (artistIndex == null) return null;
         var links = await artistIndex.ReadAsync(owner, name, token);
@@ -345,17 +357,19 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
                 ResolutionReason: musicBrainzArtistId != null && knownMbid != null && !knownMbid.Equals(musicBrainzArtistId, StringComparison.OrdinalIgnoreCase)
                     ? ContradictedIdentifierReason : null);
             first ??= artist;
-            if (await RouteAsync(user, artist, token) != null) return artist;
+            if (await RouteAsync(user, artist, token, routes: routes) != null) return artist;
         }
         return first;
     }
 
-    private async Task<FollowedReleaseArtist> IndexedArtistAsync(Guid owner, FollowedReleaseArtist artist, CancellationToken token)
+    private async Task<FollowedReleaseArtist> IndexedArtistAsync(Guid owner, FollowedReleaseArtist artist, CancellationToken token,
+        ReadRoutes? routes = null)
     {
         if (artist.LibraryArtistId == null) return artist;
         if (await ConfirmedArtistAsync(owner, artist, token) is { } confirmed) return confirmed;
         if (artistIndex == null) return artist;
-        if (await ResolveIndexedLibraryArtistAsync(owner, artist.DisplayName, token, artist.LibraryMusicBrainzArtistId ?? artist.MusicBrainzArtistId) is { } indexed)
+        if (await ResolveIndexedLibraryArtistAsync(owner, artist.DisplayName, artist.LibraryMusicBrainzArtistId ?? artist.MusicBrainzArtistId,
+                routes, token) is { } indexed)
             return artist with
             {
                 ProviderId = indexed.ProviderId,
@@ -424,15 +438,16 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
         var user = await UserAsync(db, owner, token);
         var sources = new List<ReleaseSource>();
         var coverage = new List<ReleaseCoverage>();
-        // A route depends only on the service, and the catalogs come back in one query rather than one scan per artist.
+        // A route depends only on the service, so checking library artists and reading catalogs plan each service once,
+        // and the catalogs come back in one query rather than one scan per artist.
+        var routes = new ReadRoutes();
         IReadOnlyList<FollowedReleaseArtist> artists;
-        using (RequestTiming.Current?.Stage("library")) artists = await ListAsync(owner, token);
+        using (RequestTiming.Current?.Stage("library")) artists = await ListAsync(owner, routes, token);
         var planning = RequestTiming.Current?.Stage("resolve");
-        var routes = new Dictionary<string, ProviderRouteCandidate<IProviderMetadataCapability>?>(StringComparer.Ordinal);
         var keys = new Dictionary<FollowedReleaseArtist, string>();
         foreach (var artist in artists.Where(item => item.LibraryArtistId == null || item.ProviderId != "jellyfin"))
         {
-            if (!routes.TryGetValue(artist.ProviderId, out var route)) routes[artist.ProviderId] = route = await RouteAsync(user, artist, token);
+            var route = await RouteAsync(user, artist, token, routes: routes);
             if (route != null) keys[artist] = CatalogKey(artist, route.Context);
         }
         planning?.Dispose();
@@ -624,9 +639,12 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
     }
 
     private async Task<ProviderRouteCandidate<IProviderMetadataCapability>?> RouteAsync(UserRecord user,
-        FollowedReleaseArtist artist, CancellationToken token, Guid? jobId = null, Action<TimeSpan>? waitFor = null)
+        FollowedReleaseArtist artist, CancellationToken token, Guid? jobId = null, Action<TimeSpan>? waitFor = null,
+        ReadRoutes? routes = null)
     {
         if (artist.LibraryArtistId != null && artist.ProviderId == "jellyfin") return null;
+        if (routes != null && jobId == null && waitFor == null)
+            return await routes.GetAsync(artist.ProviderId, () => RouteAsync(user, artist, token));
         var principal = new ProviderBackendPrincipal(user.BackendType, user.BackendInstanceId, user.BackendPrincipalId);
         var actor = jobId.HasValue ? new ProviderActorContext(ProviderActorKind.SystemJob, user.Id, principal, jobId) :
             new ProviderActorContext(ProviderActorKind.User, user.Id, principal);
@@ -640,6 +658,17 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
             "circuit-open" or "health-degraded" or "health-unavailable" or "sidecar-not-ready" or "rate-limit-budget-exhausted"))
             waitFor?.Invoke(TimeSpan.FromMinutes(1));
         return route;
+    }
+
+    // One read's routes, shared by its artists: a listener's route to a service is the same for every artist on it.
+    private sealed class ReadRoutes
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string,
+            Lazy<Task<ProviderRouteCandidate<IProviderMetadataCapability>?>>> routes = new(StringComparer.Ordinal);
+
+        public Task<ProviderRouteCandidate<IProviderMetadataCapability>?> GetAsync(string providerId,
+            Func<Task<ProviderRouteCandidate<IProviderMetadataCapability>?>> plan) =>
+            routes.GetOrAdd(providerId, _ => new(plan)).Value;
     }
 
     private async Task EnsureScheduleAsync(AllstarrDbContext db, UserRecord user, CancellationToken token)

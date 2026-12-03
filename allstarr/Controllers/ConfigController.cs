@@ -400,9 +400,7 @@ public class ConfigController : ControllerBase
                 result = result == null ? applied : new([.. result.Settings, .. applied.Settings], applied.ChangeVersion);
             }
             result ??= await settings.ApplyBatchAsync(writes, "admin-ui", session.AllstarrUserId, HttpContext.RequestAborted);
-            var cacheEntriesInvalidated = normalized.Any(item =>
-                !item.DurableKey.StartsWith("Scrobbling:", StringComparison.OrdinalIgnoreCase) &&
-                !item.DurableKey.StartsWith("WebUi:", StringComparison.OrdinalIgnoreCase))
+            var cacheEntriesInvalidated = normalized.Any(item => AffectsCachedResults(item.DurableKey))
                 ? await _cache.PurgeAllAsync()
                 : 0;
 
@@ -441,6 +439,39 @@ public class ConfigController : ControllerBase
             });
         }
     }
+
+    // These settings change limits, schedules, sign-in, logging or whether a feature is offered, never what a cached
+    // search, lookup, picture or lyric holds, so saving them keeps the cache. Any other setting clears it, because
+    // it can change what the next answer would be.
+    private static readonly string[] CacheNeutralPrefixes =
+        ["Scrobbling:", "WebUi:", "Storage:Backup", "Admin:Oidc:", "Operations:EventLog:", "Cors:", "Debug:"];
+
+    private static readonly HashSet<string> CacheNeutralKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        allstarr.Core.Playback.MediaCapacityLimits.AudioKey,
+        allstarr.Core.Playback.MediaCapacityLimits.StreamsKey,
+        allstarr.Core.Playback.MediaCapacityLimits.ConversionsKey,
+        "Cache:MediaMaximumMegabytes",
+        "Cache:MediaMaximumEntryMegabytes",
+        "Cache:MediaCleanupFileLimit",
+        // Translations are checked against this switch on every request; cached ones stay right either way.
+        "Lyrics:Translation:Enabled",
+        // These two only decide what is written into song files.
+        allstarr.Core.Music.ChosenLyricsFiles.SettingKey,
+        "Lyrics:JellyfinWordGap",
+        "Deezer:MinRequestIntervalMs",
+        "Qobuz:MinRequestIntervalMs",
+        "SpotifyApi:RateLimitDelayMs",
+        "MusicBrainz:RateLimitMs",
+        "Odesli:RateLimitMs",
+        "ChallengeSolver:TimeoutSeconds",
+        "SpotifyImport:MatchingIntervalHours",
+        "Extensions:AllowRemoteInstall"
+    };
+
+    internal static bool AffectsCachedResults(string durableKey) =>
+        !CacheNeutralKeys.Contains(durableKey) &&
+        !CacheNeutralPrefixes.Any(prefix => durableKey.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
     [HttpPost("cache/clear")]
     public async Task<IActionResult> ClearCache()

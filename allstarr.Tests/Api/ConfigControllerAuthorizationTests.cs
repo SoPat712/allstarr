@@ -325,6 +325,70 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpdateConfig_KeepsTheCacheForSettingsThatCannotChangeCachedResults()
+    {
+        var cache = new TestMemoryApplicationCache();
+        await cache.SetStringAsync("search:v4:fixture", "cached search");
+        await cache.SetStringAsync("lyrics:v2:fixture", "cached lyrics");
+        var controller = CreateController(CreateHttpContextWithSession(isAdmin: true), applicationCache: cache);
+
+        var kept = Assert.IsType<OkObjectResult>(await controller.UpdateConfig(new ConfigUpdateRequest
+        {
+            Updates = new Dictionary<string, string>
+            {
+                ["MEDIA_MAXIMUM_CONCURRENT_CONVERSIONS"] = "3",
+                ["LYRICS_TRANSLATION_ENABLED"] = "false"
+            }
+        }));
+        using (var response = JsonDocument.Parse(JsonSerializer.Serialize(kept.Value)))
+            Assert.Equal(0, response.RootElement.GetProperty("cacheEntriesInvalidated").GetInt32());
+        Assert.True(await cache.ExistsAsync("search:v4:fixture"));
+        Assert.True(await cache.ExistsAsync("lyrics:v2:fixture"));
+
+        var cleared = Assert.IsType<OkObjectResult>(await controller.UpdateConfig(new ConfigUpdateRequest
+        {
+            Updates = new Dictionary<string, string>
+            {
+                ["MEDIA_MAXIMUM_CONCURRENT_CONVERSIONS"] = "4",
+                ["EXPLICIT_FILTER"] = "CleanOnly"
+            }
+        }));
+        using (var response = JsonDocument.Parse(JsonSerializer.Serialize(cleared.Value)))
+            Assert.Equal(2, response.RootElement.GetProperty("cacheEntriesInvalidated").GetInt32());
+        Assert.False(await cache.ExistsAsync("search:v4:fixture"));
+        Assert.False(await cache.ExistsAsync("lyrics:v2:fixture"));
+    }
+
+    [Theory]
+    [InlineData("Media:MaximumConcurrentConversions", false)]
+    [InlineData("Playback:ProviderStreamsPerListener", false)]
+    [InlineData("Cache:AudioMaximumGiB", false)]
+    [InlineData("Cache:MediaMaximumMegabytes", false)]
+    [InlineData("Lyrics:Translation:Enabled", false)]
+    [InlineData("Lyrics:WriteChosenToFile", false)]
+    [InlineData("Deezer:MinRequestIntervalMs", false)]
+    [InlineData("SpotifyImport:MatchingIntervalHours", false)]
+    [InlineData("Storage:BackupRetentionCount", false)]
+    [InlineData("Operations:EventLog:RetentionDays", false)]
+    [InlineData("Scrobbling:Enabled", false)]
+    [InlineData("WebUi:SetupCompleted", false)]
+    [InlineData("Library:ExplicitFilter", true)]
+    [InlineData("Providers:MetadataOrder", true)]
+    [InlineData("Providers:EnabledSearch", true)]
+    [InlineData("Cache:LyricsDays", true)]
+    [InlineData("Cache:SearchResultsMinutes", true)]
+    [InlineData("Cache:MediaDirectory", true)]
+    [InlineData("Lyrics:Translation:LibreTranslateUrl", true)]
+    [InlineData("Matching:LocalPreferencePercent", true)]
+    [InlineData("Backend:MusicLibraryIds", true)]
+    [InlineData("Audio:Quality", true)]
+    public void Only_settings_that_can_change_cached_results_clear_the_cache(string key, bool clears)
+    {
+        Assert.True(RuntimeSettingCatalog.Definitions.ContainsKey(key));
+        Assert.Equal(clears, ConfigController.AffectsCachedResults(key));
+    }
+
+    [Fact]
     public async Task UpdateConfig_SavesAndProjectsOptionalLyricsPlusEndpoint()
     {
         var controller = CreateController(CreateHttpContextWithSession(isAdmin: true));

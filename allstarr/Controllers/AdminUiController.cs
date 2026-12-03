@@ -334,12 +334,43 @@ public class AdminUiController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "A linked Allstarr user is required" });
         }
 
-        var timings = new List<(string Step, long At)> { ("start", Stopwatch.GetTimestamp()) };
-        var schema = (await GetSchema(cancellationToken) as OkObjectResult)?.Value as AdminUiSchemaResponse;
-        timings.Add(("schema", Stopwatch.GetTimestamp()));
-        if (schema == null) return StatusCode(StatusCodes.Status500InternalServerError);
+        // The parts of Home read different tables and services, so they run side by side: a cold start waits for the
+        // slowest part rather than for all of them in turn.
+        var steps = new System.Collections.Concurrent.ConcurrentQueue<(string Step, TimeSpan Took)>();
+        Task<T> Timed<T>(string step, Func<Task<T>> read) => Task.Run(async () =>
+        {
+            var at = Stopwatch.GetTimestamp();
+            try { return await read(); }
+            finally { steps.Enqueue((step, Stopwatch.GetElapsedTime(at))); }
+        }, cancellationToken);
         var services = HttpContext.RequestServices;
         var contextFactory = services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>();
+        var countsOwner = session.IsAdministrator ? null : session.AllstarrUserId;
+        var countsViewer = session.AllstarrUserId.Value;
+        var schemaRead = Timed("schema", async () => (await GetSchema(cancellationToken) as OkObjectResult)?.Value as AdminUiSchemaResponse);
+        var jobsRead = Timed("jobs", () => ReadRecentHomeValueAsync(services, $"home-jobs:{countsOwner}", TimeSpan.FromSeconds(15),
+            token => ReadHomeJobSummaryAsync(contextFactory, countsOwner, token), cancellationToken));
+        var listeningRead = Timed("listening", () => ReadRecentHomeValueAsync(services, $"home-listening:{countsOwner}", TimeSpan.FromSeconds(15),
+            token => ReadHomeListeningSummaryAsync(contextFactory, countsOwner, token), cancellationToken));
+        Task<(int?, int?)> storageRead = Task.FromResult<(int?, int?)>((null, null));
+        if (session.IsAdministrator)
+        {
+            var downloadRoot = Path.GetFullPath(_configuration["Library:DownloadPath"] ?? "./downloads");
+            var keptRoot = services.GetService<allstarr.Core.Downloads.ManagedTrackPlacementOptions>()?.RootPath ??
+                _configuration["Library:KeptPath"] ?? Path.Combine(downloadRoot, "kept");
+            var cacheRoot = ContainerStorageLayout.AudioCacheRoot(_configuration);
+            storageRead = Timed<(int?, int?)>("storage", async () => await ReadRecentHomeValueAsync(services, $"home-storage:{downloadRoot}:{keptRoot}", TimeSpan.FromMinutes(1),
+                async token =>
+                {
+                    await using var db = await contextFactory.CreateDbContextAsync(token);
+                    return await ReadExistingStorageCountsAsync(db, downloadRoot, keptRoot, cacheRoot, token);
+                }, cancellationToken));
+        }
+        var summariesRead = session.IsAdministrator
+            ? Timed("sources", async () => (await GetProviderSummaries(cancellationToken) as OkObjectResult)?.Value)
+            : Task.FromResult<object?>(null);
+        var activityRead = Timed("activity", () => ReadHomeActivityAsync(cancellationToken));
+
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         var linksQuery = context.PlaylistLinks.AsNoTracking();
         if (!session.IsAdministrator && session.AllstarrUserId is { } ownerUserId)
@@ -348,60 +379,40 @@ public class AdminUiController : ControllerBase
         }
 
         var linkIds = await linksQuery.Select(item => item.Id).ToArrayAsync(cancellationToken);
-        var countsOwner = session.IsAdministrator ? null : session.AllstarrUserId;
-        var countsViewer = session.AllstarrUserId.Value;
         // These walk every song of every playlist, and Home stays open and refreshing.
-        var playlistCounts = services.GetService<RecentValues>() is { } recentValues && services.GetService<IServiceScopeFactory>() is { } scopes
-            ? await recentValues.GetAsync($"home-playlists:{countsOwner}:{countsViewer}:{string.Join(',', linkIds)}", TimeSpan.FromMinutes(1), async token =>
+        var playlistsRead = Timed("playlists", () => services.GetService<RecentValues>() is { } recentValues && services.GetService<IServiceScopeFactory>() is { } scopes
+            ? recentValues.GetAsync($"home-playlists:{countsOwner}:{countsViewer}:{string.Join(',', linkIds)}", TimeSpan.FromMinutes(1), async token =>
             {
                 await using var scope = scopes.CreateAsyncScope();
                 return await scope.ServiceProvider.GetRequiredService<DurablePlaylistProjectionReader>().ReadHomeCountsAsync(countsOwner, linkIds, countsViewer, token);
             }, cancellationToken)
-            : await services.GetRequiredService<DurablePlaylistProjectionReader>().ReadHomeCountsAsync(countsOwner, linkIds, countsViewer, cancellationToken);
-        timings.Add(("playlists", Stopwatch.GetTimestamp()));
-        var jobSummary = await ReadRecentHomeValueAsync(services, $"home-jobs:{countsOwner}", TimeSpan.FromSeconds(15),
-            token => ReadHomeJobSummaryAsync(contextFactory, countsOwner, token), cancellationToken);
+            : services.GetRequiredService<DurablePlaylistProjectionReader>().ReadHomeCountsAsync(countsOwner, linkIds, countsViewer, cancellationToken));
+        var storage = services.GetService<DurableStorageState>()?.GetSnapshot();
+        var signInExpiredAccounts = SignInExpiredAccounts(await context.ProviderAccounts.AsNoTracking()
+            .Where(account => session.IsAdministrator ? account.OwnerUserId == null :
+                account.OwnerUserId == session.AllstarrUserId)
+            .ToListAsync(cancellationToken), session);
+
+        await Task.WhenAll(schemaRead, jobsRead, listeningRead, storageRead, summariesRead, activityRead, playlistsRead);
+        var schema = await schemaRead;
+        if (schema == null) return StatusCode(StatusCodes.Status500InternalServerError);
+        var playlistCounts = await playlistsRead;
+        var jobSummary = await jobsRead;
         var activeJobs = jobSummary.Active;
         var jobCounts = jobSummary.Counts;
-        timings.Add(("jobs", Stopwatch.GetTimestamp()));
-        var listening = await ReadRecentHomeValueAsync(services, $"home-listening:{countsOwner}", TimeSpan.FromSeconds(15),
-            token => ReadHomeListeningSummaryAsync(contextFactory, countsOwner, token), cancellationToken);
+        var listening = await listeningRead;
         var completedListens = listening.Completed;
         var currentWeekListens = listening.CurrentWeek;
         var previousWeekListens = listening.PreviousWeek;
         var scrobbleCounts = listening.Scrobbles;
         var topArtist = listening.TopArtist;
-        timings.Add(("listening", Stopwatch.GetTimestamp()));
-        int? cacheTracks = null;
-        int? keptTracks = null;
-        if (session.IsAdministrator)
-        {
-            var downloadRoot = Path.GetFullPath(_configuration["Library:DownloadPath"] ?? "./downloads");
-            var keptRoot = services.GetService<allstarr.Core.Downloads.ManagedTrackPlacementOptions>()?.RootPath ??
-                _configuration["Library:KeptPath"] ?? Path.Combine(downloadRoot, "kept");
-            var cacheRoot = ContainerStorageLayout.AudioCacheRoot(_configuration);
-            (cacheTracks, keptTracks) = await ReadRecentHomeValueAsync(services, $"home-storage:{downloadRoot}:{keptRoot}", TimeSpan.FromMinutes(1),
-                async token =>
-                {
-                    await using var db = await contextFactory.CreateDbContextAsync(token);
-                    return await ReadExistingStorageCountsAsync(db, downloadRoot, keptRoot, cacheRoot, token);
-                }, cancellationToken);
-        }
-        timings.Add(("storage", Stopwatch.GetTimestamp()));
-        var storage = services.GetService<DurableStorageState>()?.GetSnapshot();
-        timings.Add(("status", Stopwatch.GetTimestamp()));
-        var signInExpiredAccounts = SignInExpiredAccounts(await context.ProviderAccounts.AsNoTracking()
-            .Where(account => session.IsAdministrator ? account.OwnerUserId == null :
-                account.OwnerUserId == session.AllstarrUserId)
-            .ToListAsync(cancellationToken), session);
+        var (cacheTracks, keptTracks) = await storageRead;
         var providerHealth = session.IsAdministrator
-            ? (await GetProviderSummaries(cancellationToken) as OkObjectResult)?.Value
+            ? await summariesRead
             : new { providers = Array.Empty<object>(), signInExpiredAccounts };
-        timings.Add(("sources", Stopwatch.GetTimestamp()));
-        var activity = await ReadHomeActivityAsync(cancellationToken);
-        timings.Add(("activity", Stopwatch.GetTimestamp()));
-        services.GetService<ILogger<AdminUiController>>()?.LogInformation("Home timing: {Steps}", string.Join(", ", timings.Skip(1).Select((item, index) =>
-            $"{item.Step} {(int)Stopwatch.GetElapsedTime(timings[index].At, item.At).TotalMilliseconds} ms")));
+        var activity = await activityRead;
+        services.GetService<ILogger<AdminUiController>>()?.LogInformation("Home timing: {Steps}", string.Join(", ", steps.Select(item =>
+            $"{item.Step} {(int)item.Took.TotalMilliseconds} ms")));
 
         return Ok(new
         {

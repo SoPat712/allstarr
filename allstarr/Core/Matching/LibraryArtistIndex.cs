@@ -54,15 +54,9 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         var access = await libraryAccess.ResolveUserAsync(owner, token);
         if (access.Context == null || !access.Access.Succeeded) return new([], [], []);
         await using var db = await factory.CreateDbContextAsync(token);
-        // Links whose songs have not changed are read as saved, side by side. Only working them out again takes its
-        // turn, because that saves the next version.
-        var computed = await ComputedAsync(db, owner, access, name, token, null, savedOnly: true);
-        if (computed == null)
-        {
-            using (RequestTiming.Current?.Stage("lock")) await Gate.WaitAsync(token);
-            try { computed = await ComputedAsync(db, owner, access, name, token); }
-            finally { Gate.Release(); }
-        }
+        // Links whose songs have not changed are read as saved, side by side. Links that need working out again are
+        // worked out side by side too; only saving the next version takes its turn, so one slow artist holds no one up.
+        var computed = (await ComputedAsync(db, owner, access, name, token, null, savedOnly: false, saveInTurn: true))!;
         var songs = computed.Where(link => Usable(link.ArtistId)).ToArray();
         var albums = (await AlbumLinksAsync(db, owner, access.Context, [name], token)).GetValueOrDefault(name) ?? [];
         var fixes = (await FixesAsync(db, owner, access.Context, [name], token)).GetValueOrDefault(name) ?? [];
@@ -190,7 +184,7 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
 
     /// <summary>With <paramref name="savedOnly"/>, the saved links while the songs behind them are unchanged, and null once they are not.</summary>
     private async Task<IReadOnlyList<LibraryArtistLink>?> ComputedAsync(AllstarrDbContext db, Guid owner, BackendLibraryAccessContext access,
-        string name, CancellationToken token, List<LibraryArtistEvidence>? evidence, bool savedOnly)
+        string name, CancellationToken token, List<LibraryArtistEvidence>? evidence, bool savedOnly, bool saveInTurn = false)
     {
         var tracks = await TracksAsync(db, access, name, token);
         var recordings = tracks.Select(item => item.CanonicalRecordingId).OfType<Guid>().Distinct().ToArray();
@@ -294,7 +288,22 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
             if (best.Count() >= needed && best.Count() * 2 > songs.Length) result.Add(new(provider.Key, best.Key));
         }
         if (previous?.ProviderRevision != fingerprint)
-            await SaveAsync(db, context, IndexKind, key, result.ToArray(), fingerprint, previous, token);
+        {
+            if (!saveInTurn) await SaveAsync(db, context, IndexKind, key, result.ToArray(), fingerprint, previous, token);
+            else
+            {
+                using (RequestTiming.Current?.Stage("lock")) await Gate.WaitAsync(token);
+                try
+                {
+                    // Another read may have saved the same answer while this one worked it out.
+                    var latest = await LatestAsync(db, owner, IndexKind, key, token);
+                    if (latest?.ProviderRevision == fingerprint)
+                        return JsonSerializer.Deserialize<LibraryArtistLink[]>(latest.PayloadJson) ?? [];
+                    await SaveAsync(db, context, IndexKind, key, result.ToArray(), fingerprint, latest, token);
+                }
+                finally { Gate.Release(); }
+            }
+        }
         return result;
     }
 
