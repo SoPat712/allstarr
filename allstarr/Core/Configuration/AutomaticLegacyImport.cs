@@ -1,0 +1,169 @@
+using System.Security.Cryptography;
+using allstarr.Core.Identity;
+using allstarr.Core.Operations;
+using allstarr.Core.Storage;
+using allstarr.Models.Settings;
+using allstarr.Services.Admin;
+using Microsoft.EntityFrameworkCore;
+
+namespace allstarr.Core.Configuration;
+
+public enum AutomaticLegacyImportOutcome
+{
+    // Nothing to import here, or someone already imported or went through setup.
+    NotNeeded,
+    Imported,
+    // Something that may pass soon failed, such as the media server not answering yet.
+    RetryLater,
+    // Something only a person can settle; the dashboard import is left to them.
+    LeftForDashboard
+}
+
+/// <summary>
+/// Imports version 2's settings by itself on the first start of version 3, so an installation moved to version 3 by an
+/// image update keeps its service accounts, playlists and scrobbling without anyone opening the dashboard. It runs only
+/// while nothing was ever imported and nobody has gone through setup, acts as the media server's administrator, and
+/// uses the same import as the dashboard: accounts that still sign in are switched on, the others stay off with their
+/// reason, and the dashboard shows the result. Set Setup:AutomaticLegacyImport to false to review the import first.
+/// </summary>
+public sealed class AutomaticLegacyImport(
+    IDbContextFactory<AllstarrDbContext> factory,
+    DurableStorageState storage,
+    MountedLegacyEnvironment source,
+    LegacyEnvMigrationService migration,
+    BackendIdentityResolver identities,
+    IBackendConnectionVerifier verifier,
+    BackendSelectionAuthority backend,
+    IConfiguration configuration,
+    IHostApplicationLifetime lifetime,
+    ILogger<AutomaticLegacyImport> logger) : BackgroundService
+{
+    public const string SettingKey = "Setup:AutomaticLegacyImport";
+
+    // The media server may start after Allstarr, so a failed attempt is tried again for about a day.
+    private static readonly TimeSpan[] Retries =
+    [
+        TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30),
+        TimeSpan.FromHours(1), TimeSpan.FromHours(2), TimeSpan.FromHours(4), TimeSpan.FromHours(8), TimeSpan.FromHours(8)
+    ];
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
+            for (var attempt = 0; ; attempt++)
+            {
+                if (await RunOnceAsync(stoppingToken) != AutomaticLegacyImportOutcome.RetryLater) return;
+                if (attempt >= Retries.Length)
+                {
+                    logger.LogWarning("Version 2's settings could not be imported by themselves. Import them in the dashboard under Setup, Review previous settings.");
+                    return;
+                }
+                await Task.Delay(Retries[attempt], stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    public async Task<AutomaticLegacyImportOutcome> RunOnceAsync(CancellationToken token)
+    {
+        if (string.Equals(configuration[SettingKey], "false", StringComparison.OrdinalIgnoreCase)) return AutomaticLegacyImportOutcome.NotNeeded;
+        if (storage.GetSnapshot().Readiness != DurableStorageReadiness.Ready) return AutomaticLegacyImportOutcome.RetryLater;
+        if (!source.IsAvailable) return AutomaticLegacyImportOutcome.NotNeeded;
+        await using (var db = await factory.CreateDbContextAsync(token))
+        {
+            if (await db.LegacyEnvImports.AnyAsync(token) || await db.OnboardingStates.AnyAsync(token))
+                return AutomaticLegacyImportOutcome.NotNeeded;
+        }
+
+        if (backend.Type != BackendType.Jellyfin)
+            return Leave("a Subsonic server cannot tell Allstarr who its administrator is");
+        if (!OutboundRequestGuard.TryCreateConfiguredServiceUri(configuration["Jellyfin:Url"], out var address, out _))
+            return Leave("the media-server address is missing or not allowed");
+        var endpoint = address!.AbsoluteUri.TrimEnd('/');
+
+        byte[]? bytes = null;
+        try
+        {
+            (bytes, var kind) = await source.ReadWithSourceAsync(token);
+            var document = LegacyEnvParser.Parse(bytes);
+            var key = Value(document, "JELLYFIN_API_KEY");
+            if (key == null) return Leave("version 2's settings hold no media-server key");
+
+            IReadOnlyList<AdminOidcBackendUser>? administrators;
+            try { administrators = await verifier.ReadAdministratorsAsync(endpoint, key, token); }
+            catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or IOException or TaskCanceledException
+                                              or System.Text.Json.JsonException)
+            {
+                logger.LogInformation("Version 2's settings are imported once the media server answers ({ErrorType})", error.GetType().Name);
+                return AutomaticLegacyImportOutcome.RetryLater;
+            }
+            if (administrators == null) return Leave("the media server refused version 2's media-server key");
+            // Version 2 named the account it acted for; that account takes the import when it is an administrator.
+            var named = Value(document, "JELLYFIN_USER_ID");
+            var administrator = administrators.FirstOrDefault(item => string.Equals(item.UserId, named, StringComparison.OrdinalIgnoreCase))
+                                ?? (administrators.Count == 1 ? administrators[0] : null);
+            if (administrator == null)
+                return Leave(administrators.Count == 0
+                    ? "the media server has no administrator account"
+                    : "the media server has several administrators and version 2 named none of them");
+
+            var principal = await identities.ResolveAsync(new(backend.Type.ToString(), administrator.UserId, administrator.Name, IsAdministrator: true), token);
+            if (principal == null) return AutomaticLegacyImportOutcome.RetryLater;
+            var run = Guid.CreateVersion7().ToString("N");
+            var actor = new LegacyEnvMigrationActor("automatic-import:" + run, principal.UserId, "automatic-import-" + run);
+
+            var preview = await migration.PreviewAsync(bytes, actor, token, sourceKind: kind);
+            if (!preview.CanApply)
+                return Leave($"{preview.Conflicts.Count} of the old settings need someone to choose");
+            var result = await migration.ApplyAsync(preview.PreviewToken, preview.Revision, confirmed: true, actor, token);
+
+            logger.LogInformation(
+                "Imported version 2's settings on the first start of version 3 as {Administrator}: {Settings} settings, {Accounts} service accounts " +
+                "({Enabled} switched on), {Playlists} playlists linked. The dashboard shows each account's state and anything that needs you under Setup.",
+                administrator.Name, result.SettingsImported, result.AccountChecks.Count, result.AccountChecks.Count(item => item.Enabled),
+                result.PlaylistLinksCreated);
+            if (result.RequiresRestart)
+            {
+                configuration["Setup:RestartPending"] = "true";
+                logger.LogInformation("Allstarr restarts once now so the imported media-server connection takes effect");
+                lifetime.StopApplication();
+            }
+            return AutomaticLegacyImportOutcome.Imported;
+        }
+        catch (LegacyEnvParseException)
+        {
+            return Leave("version 2's settings file could not be read");
+        }
+        catch (LegacyEnvMigrationException error) when (error.Code is "state_changed" or "provider_account_conflict")
+        {
+            // Something changed between the preview and the import; the next attempt starts over.
+            return AutomaticLegacyImportOutcome.RetryLater;
+        }
+        catch (LegacyEnvMigrationException error)
+        {
+            return Leave(error.Message);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested && error is IOException or UnauthorizedAccessException)
+        {
+            return Leave("version 2's settings file could not be read");
+        }
+        finally
+        {
+            if (bytes != null) CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private AutomaticLegacyImportOutcome Leave(string reason)
+    {
+        logger.LogWarning("Version 2's settings were not imported by themselves because {Reason}. Import them in the dashboard under Setup, Review previous settings.", reason);
+        return AutomaticLegacyImportOutcome.LeftForDashboard;
+    }
+
+    private static string? Value(LegacyEnvDocument document, string key) => document.Entries
+        .Where(item => item.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(item => item.LineNumber)
+        .Select(item => item.Value.Trim())
+        .FirstOrDefault(item => item.Length > 0);
+}

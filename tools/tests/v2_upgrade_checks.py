@@ -7,7 +7,9 @@
     status RESPONSE first|done          check the import status
     preview FIXTURE RESPONSE first|again OUT   check a preview; write the matching apply request
     apply FIXTURE RESPONSE first|again  check an apply answer
-    database FIXTURE WORK APPLY         check the imported state in the SQLite database (needs root)
+    wait-import WORK SECONDS            wait until version 3 has imported the old .env by itself (needs root)
+    app FIXTURE                         sign in, browse, search, play and open a playlist like a music app
+    database FIXTURE WORK APPLY|-       check the imported state in the SQLite database (needs root)
     snapshot WORK OUT                   write the imported state that must never change (needs root)
     same BEFORE AFTER                   fail when two snapshots differ
 
@@ -28,7 +30,12 @@ import secrets
 import sqlite3
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
+
+from fake_jellyfin import same_id, song_bytes
 
 ENV_URL = "http://host.docker.internal:18096"
 SUBSONIC_PORT = 14533
@@ -122,6 +129,8 @@ def prepare(example_env, work):
         "user": {"id": user_id, "name": "fixture-admin", "password": password},
         "api_key": credentials["JELLYFIN_API_KEY"],
         "library": {"id": uuid.uuid4().hex, "name": "Music"},
+        "song": {"id": uuid.uuid4().hex, "name": "Fixture Song", "album": "Fixture Album", "artist": "Fixture Artist",
+                 "artist_id": uuid.uuid4().hex},
         "playlists": playlists,
         "secrets": sorted(set(credentials.values()) | {password}),
     }
@@ -241,6 +250,80 @@ def apply(fixture, response, round_name):
               "a repeated import of the same file did not say it was already applied")
 
 
+def wait_import(work, seconds):
+    path = pathlib.Path(work) / "cache/allstarr-v3/allstarr.db"
+    deadline = time.time() + float(seconds)
+    counts = None
+    while time.time() < deadline:
+        if path.is_file():
+            try:
+                db = sqlite3.connect(path, timeout=5)
+                try:
+                    counts = (db.execute("select count(*) from legacy_env_imports").fetchone()[0],
+                              db.execute("select count(*) from onboarding_states").fetchone()[0])
+                finally:
+                    db.close()
+                if counts == (1, 1):
+                    print("Version 3 imported the old .env by itself and marked the setup step done.")
+                    return
+            except sqlite3.Error:
+                pass
+        time.sleep(2)
+    fail(f"version 3 did not import the old .env by itself within {seconds} s (imports, setup records: {counts})")
+
+
+APP = "http://127.0.0.1:5274"
+APP_AUTH = 'MediaBrowser Client="Fixture Player", Device="CI", DeviceId="fixture-player-device", Version="1.0.0"'
+
+
+def app_request(path, token=None, body=None):
+    headers = {"Accept": "application/json",
+               "Authorization": APP_AUTH + (f', Token="{token}"' if token else "")}
+    if token:
+        headers["X-Emby-Token"] = token
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(APP + path, data=data, headers=headers, method="POST" if body is not None else "GET")
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def app(fixture):
+    """What a music app does right after the image swap, before anyone opens the dashboard."""
+    user, song = fixture["user"], fixture["song"]
+    status, body = app_request("/Users/AuthenticateByName", body={"Username": user["name"], "Pw": user["password"]})
+    check(status == 200, f"a music app could not sign in through Allstarr (HTTP {status})")
+    signed_in = json.loads(body)
+    token = signed_in.get("AccessToken")
+    check(token, "the sign-in answer carries no access token")
+    check(same_id((signed_in.get("User") or {}).get("Id") or "", user["id"]), "the sign-in answer names another user")
+
+    def songs(query):
+        status, body = app_request(f"/Users/{user['id']}/Items?" + urllib.parse.urlencode(query), token)
+        check(status == 200, f"the library read {query} answered HTTP {status}")
+        return [item.get("Id") or "" for item in json.loads(body).get("Items", [])]
+
+    check(any(same_id(item, song["id"]) for item in songs({"Recursive": "true", "IncludeItemTypes": "Audio"})),
+          "the library's song is missing when a music app browses its songs")
+    check(any(same_id(item, song["id"]) for item in
+              songs({"Recursive": "true", "IncludeItemTypes": "Audio", "searchTerm": song["name"]})),
+          "a music app's search does not find the library's song")
+    status, body = app_request(f"/Audio/{song['id']}/stream?static=true", token)
+    check(status == 200 and body == song_bytes(song),
+          f"a music app did not receive the library song's audio (HTTP {status}, {len(body)} bytes)")
+    playlist = fixture["playlists"][0]
+    status, body = app_request(f"/Playlists/{playlist['id']}/Items?" + urllib.parse.urlencode({"UserId": user["id"]}), token)
+    check(status == 200, f"a music app could not open the playlist {playlist['name']} (HTTP {status})")
+    check(any(same_id(item.get("Id") or "", song["id"]) for item in json.loads(body).get("Items", [])),
+          f"the playlist {playlist['name']} lost its library song")
+    print("A music app signed in, browsed, searched, played the library song and opened a playlist before the dashboard was opened.")
+
+
 def connect(work):
     path = pathlib.Path(work) / "cache/allstarr-v3/allstarr.db"
     check(path.is_file(), "the database is missing")
@@ -309,7 +392,7 @@ def database(fixture, work, apply_response):
         "select Key from runtime_settings where OwnerUserId is null and Source = 'legacy-env-import'")}
     check({"Backend:Type", "Backend:Url", "Backend:ServiceCredentialReference"} <= settings,
           "the media-server connection and key were not saved")
-    reported = json.loads(load(apply_response)).get("SettingsImported")
+    reported = "-" if apply_response == "-" else json.loads(load(apply_response)).get("SettingsImported")
     print(f"Imported settings: {reported} reported, {len(settings)} stored")
 
 
@@ -495,6 +578,8 @@ def main(arguments):
         "status": (2, lambda a: status(a[0], a[1])),
         "preview": (4, lambda a: preview(fixture_of(a[0]), a[1], a[2], a[3])),
         "apply": (3, lambda a: apply(fixture_of(a[0]), a[1], a[2])),
+        "wait-import": (2, lambda a: wait_import(a[0], a[1])),
+        "app": (1, lambda a: app(fixture_of(a[0]))),
         "database": (3, lambda a: database(fixture_of(a[0]), a[1], a[2])),
         "snapshot": (2, lambda a: snapshot(a[0], a[1])),
         "same": (2, lambda a: same(a[0], a[1])),

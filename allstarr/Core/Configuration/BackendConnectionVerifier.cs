@@ -19,6 +19,13 @@ public interface IBackendConnectionVerifier
     /// </summary>
     Task<IReadOnlyList<BackendPlaylistSummary>?> FindPlaylistsAsync(string endpoint, string principalId, string credential,
         string name, CancellationToken token) => Task.FromResult<IReadOnlyList<BackendPlaylistSummary>?>(null);
+
+    /// <summary>
+    /// The enabled administrator accounts of a Jellyfin server, read with a server key; null when the server refuses the
+    /// key. Throws when the server cannot be reached or answers with an error, so a caller can try again later.
+    /// </summary>
+    Task<IReadOnlyList<AdminOidcBackendUser>?> ReadAdministratorsAsync(string endpoint, string credential, CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<AdminOidcBackendUser>?>(null);
 }
 
 public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBackendConnectionVerifier
@@ -36,6 +43,27 @@ public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBac
         if (!response.IsSuccessStatusCode) return false;
         using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
         return AdminBackendIdentity.TryReadJellyfin(document.RootElement, principalId, credential, out var user) && user.IsAdministrator;
+    }
+
+    public async Task<IReadOnlyList<AdminOidcBackendUser>?> ReadAdministratorsAsync(string endpoint, string credential, CancellationToken token)
+    {
+        using var client = clients.CreateClient(HttpClientName);
+        client.Timeout = TimeSpan.FromSeconds(15);
+        client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint + "/Users");
+        request.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(credential));
+        using var response = await client.SendAsync(request, token);
+        if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden) return null;
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+        if (document.RootElement.ValueKind != JsonValueKind.Array) throw new JsonException("The media server's user list is not a list.");
+        var administrators = new List<AdminOidcBackendUser>();
+        foreach (var item in document.RootElement.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("Id", out var id) && id.ValueKind == JsonValueKind.String &&
+                id.GetString() is { Length: > 0 } userId &&
+                AdminBackendIdentity.TryReadJellyfin(item, userId, credential, out var user) && user.IsAdministrator)
+                administrators.Add(user);
+        return administrators;
     }
 
     public async Task<IReadOnlyList<BackendPlaylistSummary>?> FindPlaylistsAsync(string endpoint, string principalId, string credential,

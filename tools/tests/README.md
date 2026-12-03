@@ -18,9 +18,9 @@ fake servers. A blocked live check is not a pass.
 | `ScrobbleCrashProbe/` | Process-crash helper referenced by the backend test project. |
 | `backend_test_shards.py` | CI's six regular backend filters and offline `--self-test`. |
 | `timing_report.py` | CI wrapper for elapsed time, deadlines and test-count checks. |
-| `v2_image_upgrade.sh` | CI upgrade qualification: the public version 2 image, then this build on the same folders with the unchanged legacy compose file, a dashboard import of the old `.env`, a repeat import, a return to version 2 and back. Runs only when `CI=true`. |
-| `fake_jellyfin.py` | Fake Jellyfin used by `v2_image_upgrade.sh`; answers only the sign-in, import and library calls, lists every other call as a gap and records writes. |
-| `v2_upgrade_checks.py` | Fake `.env` values and the import and database assertions used by `v2_image_upgrade.sh`. |
+| `v2_image_upgrade.sh` | CI upgrade qualification: the public version 2 image, then this build on the same folders with the unchanged legacy compose file. The old `.env` is imported by itself on the first start, a music app signs in, browses, searches, plays and opens a playlist before the dashboard is used, then a repeat import from the dashboard, a return to version 2 and back. Runs only when `CI=true`. |
+| `fake_jellyfin.py` | Fake Jellyfin used by `v2_image_upgrade.sh`; answers only the sign-in, import, library, one song's stream and playlist calls, lists every other call as a gap and records writes. |
+| `v2_upgrade_checks.py` | Fake `.env` values, the import, music-app and database assertions used by `v2_image_upgrade.sh`. |
 | `fixtures/jellyfin-smoke.json` | Recorded input for `test_live_jellyfin_smoke.py`. |
 
 Offline Python checks beside the tools are `test_live_jellyfin_smoke.py`,

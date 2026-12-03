@@ -65,7 +65,7 @@ Spotify lyrics run inside Allstarr with a connected Spotify account and need no 
 
 ## Upgrade from version 2
 
-This section is for an installation that runs version 2 with its own Compose file and `.env`. Version 3 starts with both as they are. You then bring the old settings over from the dashboard. Nothing in the version 2 files and folders is changed, so you can go back.
+This section is for an installation that runs version 2 with its own Compose file and `.env`. Version 3 starts with both as they are and, on a Jellyfin server, brings the old settings over by itself on its first start. Nothing in the version 2 files and folders is changed, so you can go back.
 
 ### Your Compose file
 
@@ -120,9 +120,9 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
    docker compose up -d --no-deps allstarr
    ```
 
-   Music apps keep working against your library while you set up, and `/health` on the music port answers.
-6. Open the dashboard at the same address as before and sign in with a media-server administrator account. If the page says the dashboard is not open to this computer, let your browser in with an access code as described under [the dashboard doesn't open](#if-something-goes-wrong). The setup guide opens at **Review previous settings**. If it doesn't, open **Settings → Backups and health**, then **Open** next to **Walk through setup again**.
-7. In the **Bring your Allstarr 2 setup over** card, choose **Show what will be imported**. This reads the `.env` that the version 2 Compose file mounts into the container. You can instead choose a saved copy under **Or use another file** and then **Show what will be imported**. If no `.env` is mounted, see [no `.env` file mounted](legacy-env-import.md#no-env-file-mounted).
+   On a Jellyfin server, version 3 imports your old settings by itself on this first start, then restarts once to load the saved media-server connection. The container log (`docker compose logs allstarr`) says what was imported, or why the import was left for you; see [automatic import on the first start](legacy-env-import.md#automatic-import-on-the-first-start). Music apps keep working against your library throughout, and `/health` on the music port answers.
+6. Open the dashboard at the same address as before and sign in with a media-server administrator account. If the page says the dashboard is not open to this computer, let your browser in with an access code as described under [the dashboard doesn't open](#if-something-goes-wrong). The setup guide opens at **Review previous settings**. If it doesn't, open **Settings → Backups and health**, then **Open** next to **Walk through setup again**. When the import already ran by itself, the step shows **What was imported**; go on to step 11.
+7. Otherwise, in the **Bring your Allstarr 2 setup over** card, choose **Show what will be imported**. This reads the `.env` that the version 2 Compose file mounts into the container. You can instead choose a saved copy under **Or use another file** and then **Show what will be imported**. If no `.env` is mounted, see [no `.env` file mounted](legacy-env-import.md#no-env-file-mounted).
 8. Read the preview. **Will be imported** lists your media-server connection, accounts, playlists, settings and kept songs. **Needs you after the import** lists what you have to choose or set up yourself. **Not imported** counts the settings that stay in your Compose file, the ones version 3 no longer uses and the empty ones. Some notes in red only say that a value you already saved wins. An invalid value, an incomplete service sign-in, or a media-server type or address that doesn't match the running one keeps **Import** unavailable until you fix the file.
 9. Choose **Import**. Do this within 15 minutes of the preview, in the same browser session; after that, show the preview again. **Cancel** closes the preview without importing anything.
 10. When the import saved the media-server connection or a setting that needs a restart, Allstarr restarts itself. It exits, and Docker's restart policy starts it again; the version 2 Compose file has `restart: unless-stopped`. The page reloads when Allstarr is back.
@@ -138,7 +138,7 @@ The import brings over:
 
 - The media-server connection, when none is saved yet, and an old Jellyfin API key once it passes an administrator check.
 - Settings that still exist in version 3, such as the explicit filter, download and storage mode, quality, source order, cache times, scrobbling switches, the music-client address and the library named by `JELLYFIN_LIBRARY_ID`. A setting that already has a saved value keeps it.
-- Shared Deezer, Qobuz and Spotify accounts, and your own Last.fm and ListenBrainz accounts. The personal ones belong to the administrator who runs the import.
+- Shared Deezer, Qobuz and Spotify accounts, and your own Last.fm and ListenBrainz accounts. The personal ones belong to the administrator who runs the import; an import that runs by itself gives them to the administrator version 2 named in `JELLYFIN_USER_ID`, or to the server's only administrator.
 - Spotify playlists from `SPOTIFY_IMPORT_PLAYLISTS`, with their schedules.
 - Extension registries, switched off.
 - A record of the kept and downloaded files, which stay where they are.

@@ -85,6 +85,7 @@ builder.Services.AddSingleton<allstarr.Core.Configuration.LegacyEnvMigrationServ
 builder.Services.AddSingleton<allstarr.Core.Configuration.OnboardingStateService>();
 builder.Services.AddSingleton<MountedLegacyEnvironment>();
 builder.Services.AddSingleton<IBackendConnectionVerifier, BackendConnectionVerifier>();
+builder.Services.AddHostedService<AutomaticLegacyImport>();
 builder.Services.AddSingleton<BackendSetupService>();
 builder.Services.AddSingleton<AdminOidcSettingsService>();
 builder.Services.AddSingleton<LinkServiceKeySettingsService>();

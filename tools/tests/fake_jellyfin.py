@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Small fake Jellyfin server for the version 2 upgrade qualification.
 
-It answers only the calls Allstarr makes while starting, signing an administrator in, importing an old
-.env file and checking library and playlist access. Every other route answers 404 and is listed by
+It answers only the calls Allstarr makes while starting, importing an old .env file by itself or for a
+signed-in administrator, and checking library and playlist access, plus what a music app needs to sign in,
+browse, search and play the library's one song. Every other route answers 404 and is listed by
 `report`, so a call added later shows up as a gap instead of passing silently.
 
     python3 fake_jellyfin.py serve CONFIG.json    # run the server
@@ -38,6 +39,7 @@ class Fixture:
         self.user = config["user"]
         self.api_key = config["api_key"]
         self.library = config["library"]
+        self.song = config["song"]
         self.playlists = config["playlists"]
         self.tokens = set()
         self.phase = "setup"
@@ -91,6 +93,41 @@ class Fixture:
             "ImageTags": {},
         }
 
+    def song_dto(self):
+        song = self.song
+        return {
+            "Name": song["name"],
+            "ServerId": self.server["id"],
+            "Id": song["id"],
+            "Type": "Audio",
+            "MediaType": "Audio",
+            "IsFolder": False,
+            "ParentId": self.library["id"],
+            "Album": song["album"],
+            "AlbumArtist": song["artist"],
+            "Artists": [song["artist"]],
+            "ArtistItems": [{"Name": song["artist"], "Id": song["artist_id"]}],
+            "AlbumArtists": [{"Name": song["artist"], "Id": song["artist_id"]}],
+            "RunTimeTicks": 30 * 10_000_000,
+            "IndexNumber": 1,
+            "Container": "flac",
+            "Path": "/music/Fixture Artist/Fixture Album/01 - Fixture Song.flac",
+            "DateCreated": "2026-01-01T00:00:00.0000000Z",
+            "ImageTags": {},
+            "UserData": {"PlayCount": 0, "IsFavorite": False, "Played": False, "Key": song["id"]},
+            "MediaSources": [{
+                "Id": song["id"],
+                "Protocol": "File",
+                "Container": "flac",
+                "Size": len(song_bytes(song)),
+                "SupportsDirectPlay": True,
+                "SupportsDirectStream": True,
+                "SupportsTranscoding": True,
+                "RunTimeTicks": 30 * 10_000_000,
+                "MediaStreams": [{"Type": "Audio", "Codec": "flac", "Index": 0, "Channels": 2, "SampleRate": 44100}],
+            }],
+        }
+
     def playlist_dto(self, playlist):
         return {
             "Name": playlist["name"],
@@ -108,6 +145,8 @@ class Fixture:
     def find_item(self, item_id):
         if same_id(item_id, self.library["id"]):
             return self.library_dto()
+        if same_id(item_id, self.song["id"]):
+            return self.song_dto()
         for playlist in self.playlists:
             if same_id(item_id, playlist["id"]):
                 return self.playlist_dto(playlist)
@@ -115,6 +154,11 @@ class Fixture:
 
     def find_playlist(self, item_id):
         return next((item for item in self.playlists if same_id(item_id, item["id"])), None)
+
+
+def song_bytes(song):
+    # Stands in for the audio file; a music app must receive exactly these bytes through Allstarr.
+    return ("fLaC fixture audio " + song["id"]).encode("utf-8") * 64
 
 
 def page(items, query):
@@ -236,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
             if auth == "service":
                 return "GET /Users/Me", 400, None
             return guarded("GET /Users/Me", (200, fixture.user_dto()))
+        if method == "GET" and lower == "/users":
+            return guarded("GET /Users", (200, [fixture.user_dto()]))
         if method == "GET" and len(segments) == 2 and segments[0].lower() == "users" and ids[1]:
             return guarded("GET /Users/{userId}",
                            (200, fixture.user_dto()) if same_id(segments[1], fixture.user["id"]) else (404, None))
@@ -256,10 +302,16 @@ class Handler(BaseHTTPRequestHandler):
         if len(segments) == 3 and segments[0].lower() == "playlists" and ids[1] and segments[2].lower() == "items":
             playlist = fixture.find_playlist(segments[1])
             if method == "GET":
+                # The first playlist holds the library's song, as a version 2 playlist held its local songs.
+                songs = [fixture.song_dto()] if playlist is fixture.playlists[0] else []
                 return guarded("GET /Playlists/{playlistId}/Items",
-                               (200, page([], query)) if playlist else (404, None))
+                               (200, page(songs, query)) if playlist else (404, None))
             if method == "POST":
                 return guarded("POST /Playlists/{playlistId}/Items", (204, None) if playlist else (404, None))
+        if method == "GET" and len(segments) == 3 and segments[0].lower() == "audio" and ids[1] and \
+                (segments[2].lower() in ("stream", "universal") or segments[2].lower().startswith("stream.")):
+            name = "GET /Audio/{itemId}/universal" if segments[2].lower() == "universal" else "GET /Audio/{itemId}/stream"
+            return guarded(name, (200, song_bytes(fixture.song)) if same_id(segments[1], fixture.song["id"]) else (404, None))
         return None, 404, None
 
     def items(self, query):
@@ -273,13 +325,20 @@ class Handler(BaseHTTPRequestHandler):
             term = query.get("searchterm", "").lower()
             playlists = [fixture.playlist_dto(item) for item in fixture.playlists if term in item["name"].lower()]
             return page(playlists, query)
-        # The fake library holds no songs: scans and searches see an empty music library.
-        return page([], query)
+        # The library holds one song; asking for albums, artists or other kinds finds nothing.
+        if types - {"", "audio"}:
+            return page([], query)
+        term = query.get("searchterm", "").lower()
+        return page([fixture.song_dto()] if term in fixture.song["name"].lower() else [], query)
 
     def answer(self, status, payload):
-        data = b"" if payload is None else json.dumps(payload).encode("utf-8")
+        audio = isinstance(payload, bytes)
+        data = payload if audio else b"" if payload is None else json.dumps(payload).encode("utf-8")
         self.send_response(status)
-        if payload is not None:
+        if audio:
+            self.send_header("Content-Type", "audio/flac")
+            self.send_header("Accept-Ranges", "none")
+        elif payload is not None:
             self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -324,17 +383,20 @@ def report(config):
         print("Calls the fake does not implement (answered 404):")
         for phase, route in gaps:
             print(f"  {phase}: {route}")
-    signed_in = [entry for entry in entries if entry["phase"] == "v3-import"]
+    def seen(phase, route, auths):
+        return any(entry["phase"] == phase and entry["route"] == route and entry["auth"] in auths and
+                   entry["status"] in (200, 204) for entry in entries)
 
-    def seen(route, auth):
-        return any(entry["route"] == route and entry["auth"] == auth and entry["status"] in (200, 204) for entry in signed_in)
-
-    for route, auth, meaning in (
-            ("POST /Users/AuthenticateByName", "none", "administrator sign-in"),
-            ("GET /Users/Me", "user", "administrator session check"),
-            ("GET /Users/{userId}", "service", "media-server key check")):
-        if not seen(route, auth):
-            failures.append(f"v3-import: no successful {meaning} ({route} with {auth} credentials)")
+    # The import runs by itself on the first start; a music app then works before anyone opens the dashboard.
+    for phase, route, auths, meaning in (
+            ("v3-start", "GET /Users", ("service",), "administrator lookup for the automatic import"),
+            ("v3-start", "GET /Users/{userId}", ("service",), "media-server key check"),
+            ("v3-app", "POST /Users/AuthenticateByName", ("none",), "music app sign-in"),
+            ("v3-app", "GET /Audio/{itemId}/stream", ("user", "service"), "library song stream"),
+            ("v3-import", "POST /Users/AuthenticateByName", ("none",), "administrator sign-in"),
+            ("v3-import", "GET /Users/Me", ("user",), "administrator session check")):
+        if not seen(phase, route, auths):
+            failures.append(f"{phase}: no successful {meaning} ({route} with {' or '.join(auths)} credentials)")
     for failure in failures:
         print("FAILED: " + failure)
     return 1 if failures else 0

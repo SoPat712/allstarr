@@ -146,27 +146,27 @@ v2_owned_checksums > "$WORK/v2-owned.sha256"
 test -s "$WORK/v2-owned.sha256"
 cp "$WORK/.env" "$WORK/input.env"
 
-# Upgrade by swapping only the image.
+# Upgrade by swapping only the image, as an automatic image update does: nobody opens the dashboard.
 docker tag "$V3_IMAGE" "$COMPOSE_IMAGE"
 phase v3-start
 compose up -d --no-deps allstarr
-for attempt in $(seq 1 90); do
-  if curl --fail --silent http://127.0.0.1:5274/health > "$WORK/health.json"; then break; fi
-  sleep 2
-done
-curl --fail --silent http://127.0.0.1:5274/health > "$WORK/health.json"
+first_start="$(started_at)"
+# Version 3 imports version 2's settings by itself, then restarts once to load the saved media-server connection.
+sudo python3 "$CHECKS" wait-import "$WORK" 180
+wait_restart "$first_start"
+wait_health
 check_relay
+docker logs allstarr > "$WORK/first-start.log" 2>&1 || true
+grep -q 'settings on the first start of version 3' "$WORK/first-start.log" ||
+  { echo 'The automatic import did not say what it imported.' >&2; exit 1; }
 curl --fail --silent http://127.0.0.1:5275/ > "$WORK/admin.html"
 test -s "$WORK/admin.html"
 sudo test -s "$WORK/cache/allstarr-v3/allstarr.db"
 sudo test -s "$WORK/cache/allstarr-v3/keyring.json"
-sudo python3 - "$WORK" <<'PY'
-import pathlib, sqlite3, sys
-root = pathlib.Path(sys.argv[1])
-db = sqlite3.connect(root / 'cache/allstarr-v3/allstarr.db')
-assert db.execute('select count(*) from onboarding_states').fetchone()[0] == 0
-assert db.execute('select count(*) from legacy_env_imports').fetchone()[0] == 0
-PY
+
+# A music app keeps working before anyone opens the dashboard.
+phase v3-app
+python3 "$CHECKS" app "$WORK/fixture.json"
 compose exec -T allstarr sha256sum /app/cache/allstarr-v3/keyring.json > "$WORK/previous-keyring.sha256"
 compose restart allstarr
 for attempt in $(seq 1 90); do
@@ -181,31 +181,11 @@ test "$(cat "$WORK/kept/unidentified.flac")" = 'legacy kept bytes'
 test "$(cat "$WORK/downloads/unidentified.flac")" = 'legacy download bytes'
 test "$(cat "$WORK/cache/legacy-entry")" = 'legacy cache bytes'
 sha256sum --check "$WORK/fixture-sha256"
-echo 'Unchanged v2 layout: health, native relay, pending setup, persistent database/key ring and restart passed.'
+echo 'Unchanged v2 layout: automatic import, one restart, a music app before the dashboard, persistent database/key ring and restart passed.'
 
-# Import the mounted .env through the dashboard API as a media-server administrator.
+# The dashboard shows the import as done, and importing the same file again changes nothing.
 phase v3-import
-sign_in "$WORK/import.jar"
-admin "$WORK/import.jar" GET /api/admin/config/migration/status "" "$WORK/status-before.json"
-python3 "$CHECKS" status "$WORK/status-before.json" first
-admin "$WORK/import.jar" POST /api/admin/config/migration/preview-mounted "" "$WORK/preview.json"
-python3 "$CHECKS" preview "$WORK/fixture.json" "$WORK/preview.json" first "$WORK/apply-request.json"
-before_apply="$(started_at)"
-admin "$WORK/import.jar" POST /api/admin/config/migration/apply "$WORK/apply-request.json" "$WORK/apply.json"
-python3 "$CHECKS" apply "$WORK/fixture.json" "$WORK/apply.json" first
-# The import ends the process on purpose; restart: unless-stopped brings it back without help.
-restarted=""
-for _ in $(seq 1 90); do
-  current="$(started_at 2>/dev/null || true)"
-  if [[ -n "$current" && "$current" != "$before_apply" ]]; then restarted=yes; break; fi
-  sleep 2
-done
-[[ -n "$restarted" ]] || { echo 'The container did not restart after the import.' >&2; exit 1; }
-wait_health
-check_relay
-
-phase v3-after-import
-sudo python3 "$CHECKS" database "$WORK/fixture.json" "$WORK" "$WORK/apply.json"
+sudo python3 "$CHECKS" database "$WORK/fixture.json" "$WORK" -
 sudo python3 "$CHECKS" snapshot "$WORK" "$WORK/state-after-import.json"
 sign_in "$WORK/again.jar"
 admin "$WORK/again.jar" GET /api/admin/config/migration/status "" "$WORK/status-after.json"
@@ -225,7 +205,7 @@ python3 "$CHECKS" same "$WORK/state-after-import.json" "$WORK/state-after-repeat
 (cd "$WORK" && sudo sha256sum --quiet --check v2-owned.sha256)
 cmp "$WORK/.env" "$WORK/input.env"
 sha256sum --check "$WORK/fixture-sha256"
-echo 'Import passed: preview, apply, restart, imported state, repeat and unchanged version 2 files.'
+echo 'Import passed: imported state, dashboard status, repeat and unchanged version 2 files.'
 
 # Going back to version 2 on the same folders, then forward again.
 compose down --remove-orphans
