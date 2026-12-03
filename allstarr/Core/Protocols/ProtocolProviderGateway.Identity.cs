@@ -260,6 +260,7 @@ public sealed partial class ProtocolProviderGateway
             var retained = await ReadPlaybackMetadataAsync(context, track);
             if (retained != null && (retained.IsLocal || NormalizeProvider(retained.ExternalProvider) != track.ProviderId ||
                     retained.ExternalId != track.Value)) retained = null;
+            retained = await ReadPlayingSongDetailAsync(context, track) ?? retained;
             var scope = context.Account != null && !IsPublicMetadataProvider(context.ProviderId)
                 ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog;
             // The song's ISRC joins it to the recording that already carries it. Without it every service copy of one
@@ -279,6 +280,32 @@ public sealed partial class ProtocolProviderGateway
         {
             // Recording bookkeeping cannot turn an already opened audio response into a failure.
             logger?.LogWarning("Could not retain the playback identity ({ErrorType})", error.GetType().Name);
+        }
+    }
+
+    // A song first seen in a search result is known only by what the result carried: no track number, often no year or
+    // ISRC. Its own page is read once, beside the audio, so the next read of the playing song shows them and its ISRC
+    // can join it to the recording that already carries it. Null when the page is already known or can't be read.
+    private async Task<Song?> ReadPlayingSongDetailAsync(ProviderExecutionContext context, ProviderExternalResourceId track)
+    {
+        if (applicationCache?.IsEnabled != true ||
+            !registry.TryGetCapability<IProviderMetadataCapability>(track.ProviderId, ProviderCapabilityKind.Metadata, out var metadata) ||
+            metadata == null ||
+            await ReadCachedMetadataAsync<Song>(context.Actor, track.ProviderId, ProviderResourceKind.Track, track.Value, true, context.Account) != null)
+            return null;
+        try
+        {
+            var outcome = await metadata.GetTrackAsync(context, new(track));
+            if (!outcome.IsSuccess) return null;
+            var song = Map(outcome.RequireValue());
+            if (song.IsLocal || NormalizeProvider(song.ExternalProvider) != track.ProviderId || song.ExternalId != track.Value) return null;
+            await CacheSongsAsync(context, [song], detail: true);
+            return song;
+        }
+        catch (Exception error) when (!context.CancellationToken.IsCancellationRequested && error is not OutOfMemoryException)
+        {
+            logger?.LogDebug("Could not read the playing song's details ({ErrorType})", error.GetType().Name);
+            return null;
         }
     }
 
