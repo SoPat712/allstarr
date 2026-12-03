@@ -42,6 +42,7 @@ public sealed partial class ProtocolRouteFixtureTests
         }
         reads.Count = 0;
         reads.Delay = 3;
+        reads.MatchColumns.Clear();
         var timer = Stopwatch.StartNew();
         using var first = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids });
         first.EnsureSuccessStatusCode();
@@ -58,6 +59,11 @@ public sealed partial class ProtocolRouteFixtureTests
         var measurement = $"31 details with 3 ms per database read: cold {coldReads} reads / {coldMs} ms; warm {warmReads} reads / {warmMs} ms";
         _lyricsSearchOutput.WriteLine(measurement);
         Assert.True(coldReads <= 80 && warmReads <= 50, measurement);
+        // A stored match keeps several kilobytes of candidates, and SQLite reads all of them to reach any field stored
+        // after them. A read that leaves the candidates out therefore asks only for fields stored before them.
+        var withoutCandidates = reads.MatchColumns.Where(columns => !columns.Contains("\"CandidateResultsJson\"", StringComparison.Ordinal)).ToArray();
+        Assert.Contains(withoutCandidates, columns => columns.Contains("\"DecisionVersion\"", StringComparison.Ordinal));
+        Assert.All(withoutCandidates, columns => Assert.DoesNotMatch("\"(ReasonsJson|WarningsJson|CorrelationId|DecidedAt|Revision)\"", columns));
     }
 
     [Fact]
@@ -108,10 +114,13 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         internal int Count;
         internal int Delay;
+        internal readonly System.Collections.Concurrent.ConcurrentBag<string> MatchColumns = [];
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref Count);
+            var from = command.CommandText.IndexOf("FROM \"track_matches\"", StringComparison.Ordinal);
+            if (from > 0) MatchColumns.Add(command.CommandText[..from]);
             if (Delay > 0) await Task.Delay(Delay, cancellationToken);
             return result;
         }

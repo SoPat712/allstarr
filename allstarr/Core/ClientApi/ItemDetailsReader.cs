@@ -142,7 +142,10 @@ public sealed class ItemDetailsReader(
             .SelectMany(item => item.Recording.HasValue ? new[] { item, (Id: CanonicalRecordingRecord.DefaultPublicId(item.Recording.Value), item.Recording) } : new[] { item })
             .DistinctBy(item => item.Id).ToDictionary(item => item.Id, item => item.Recording, StringComparer.Ordinal), libraryMemo);
         var snapshotIds = snapshots.Select(item => item.Id).ToArray();
-        // Facts read only these few fields; a decision's candidate list is by far its largest column.
+        // Facts read only these few fields; a decision's candidate list is by far its largest column. They all come
+        // before it in the row: a field stored after it (such as when it was decided) makes SQLite read the whole list from
+        // its overflow pages, which cost about half a second for a page of songs on a cold cache. A snapshot's decision
+        // versions are unique, so the latest is found without that time.
         var decisions = snapshotIds.Length == 0 ? [] : await db.TrackMatches.AsNoTracking().Where(item => item.OwnerUserId == owner && snapshotIds.Contains(item.ExternalSnapshotId))
             .Select(item => new TrackMatchRecord
             {
@@ -153,8 +156,7 @@ public sealed class ItemDetailsReader(
                 LibraryTrackId = item.LibraryTrackId,
                 State = item.State,
                 Confidence = item.Confidence,
-                DecisionVersion = item.DecisionVersion,
-                DecidedAt = item.DecidedAt
+                DecisionVersion = item.DecisionVersion
             })
             .ToArrayAsync(token);
         recordingIds = recordingIds.Concat(decisions.Where(item => item.CanonicalRecordingId.HasValue)
@@ -265,7 +267,7 @@ public sealed class ItemDetailsReader(
             if (song == null || source.Provider != "allstarr" && !policy.IsEnabled(song.ExternalProvider!) || !policy.Includes(song)) continue;
             song.Id = source.Id;
             song.CanonicalRecordingId = recording?.Id ?? decisions.Where(item => item.ExternalSnapshotId == snapshot?.Id)
-                .OrderByDescending(item => item.DecisionVersion).ThenByDescending(item => item.DecidedAt).FirstOrDefault()?.CanonicalRecordingId;
+                .MaxBy(item => item.DecisionVersion)?.CanonicalRecordingId;
             song.Isrc = recording?.Isrc ?? song.Isrc;
             // Catalog metadata may advertise a format; only measured facts populate audio.
             song.Codec = null;
@@ -360,8 +362,7 @@ public sealed class ItemDetailsReader(
                     .Concat(linkedKeys[wanted].SelectMany(key => snapshotsByKey[key])).DistinctBy(item => item.Id)
                     .OrderByDescending(item => item.ResourceKind == "track").ThenByDescending(item => item.RetrievedAt)
                     .ThenByDescending(item => item.SnapshotVersion).ThenBy(item => snapshotOrder[item.Id]).FirstOrDefault();
-            var decision = snapshot == null ? null : decisionsBySnapshot[snapshot.Id]
-                .OrderByDescending(item => item.DecisionVersion).ThenByDescending(item => item.DecidedAt).FirstOrDefault();
+            var decision = snapshot == null ? null : decisionsBySnapshot[snapshot.Id].MaxBy(item => item.DecisionVersion);
             var authority = snapshot == null ? null : layers[snapshot.Id];
             Interlocked.Add(ref lookupTicks, System.Diagnostics.Stopwatch.GetElapsedTime(lookupStarted).Ticks);
             var match = snapshot == null || decision == null && authority?.Effective == null ? null : new ItemDetailsMatch(
