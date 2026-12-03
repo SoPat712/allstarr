@@ -252,14 +252,14 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
                  })
         {
             Assert.Equal(status, StatusOf(await controller.SignedSessionStatus(package)));
-            Assert.Equal(status, StatusOf(await controller.StartSignedSession(package, new RevisionRequest(), default)));
+            Assert.Equal(status, StatusOf(await controller.StartSignedSession(package, new SignedSessionStartRequest(), default)));
             Assert.Equal(status, StatusOf(await controller.CompleteSignedSession(
                 package, new SignedSessionGrantRequest { Grant = "grant" }, default)));
             Assert.Equal(status, StatusOf(await controller.ClearSignedSession(package, new RevisionRequest(), default)));
         }
 
         var unavailable = Controller(Session(administrator: true));
-        Assert.IsType<ConflictObjectResult>(await unavailable.StartSignedSession(package, new RevisionRequest(), default));
+        Assert.IsType<ConflictObjectResult>(await unavailable.StartSignedSession(package, new SignedSessionStartRequest(), default));
     }
 
     private static int? StatusOf(IActionResult result) => (result as IStatusCodeActionResult)?.StatusCode;

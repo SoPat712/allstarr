@@ -79,17 +79,20 @@ public sealed class DeploymentScriptContractTests : IDisposable
     public async Task SessionVerifier_EnableAndDisablePreservesSavedConnections(bool source)
     {
         if (source) File.WriteAllText(Path.Combine(root, ".allstarr-mode"), "source\n");
-        Assert.Equal(0, (await RunAsync("allstarr.sh", ["enable", "sessions"])).Code);
-        Assert.Equal("sessions\n", File.ReadAllText(Path.Combine(root, ".allstarr-profiles")));
-        Assert.Contains(Commands, line => line.Contains("--profile sessions", StringComparison.Ordinal) &&
-            line.EndsWith("build session-verifier", StringComparison.Ordinal));
-        Assert.DoesNotContain(Commands, line => line.Contains("volume rm", StringComparison.Ordinal));
-
+        var environment = Path.Combine(root, ".env");
+        File.WriteAllText(environment, "UNRELATED=kept\n");
+        // The helper runs by default: turning it off writes the two lines, turning it on removes them again.
         Assert.Equal(0, (await RunAsync("allstarr.sh", ["disable", "sessions"])).Code);
-        Assert.DoesNotContain("sessions", File.ReadAllText(Path.Combine(root, ".allstarr-profiles")), StringComparison.Ordinal);
+        Assert.Equal("UNRELATED=kept\nSESSION_VERIFIER_INSTANCES=0\nSESSION_VERIFIER_URL=\n", File.ReadAllText(environment));
         Assert.Contains(Commands, line => line.EndsWith("stop session-verifier", StringComparison.Ordinal));
         Assert.Contains(Commands, line => line.EndsWith("rm -f session-verifier", StringComparison.Ordinal));
+        Assert.DoesNotContain(Commands, line => line.EndsWith("build session-verifier", StringComparison.Ordinal));
         Assert.DoesNotContain(Commands, line => line.Contains("down -v", StringComparison.Ordinal) || line.Contains("--volumes", StringComparison.Ordinal));
+
+        Assert.Equal(0, (await RunAsync("allstarr.sh", ["enable", "sessions"])).Code);
+        Assert.Equal("UNRELATED=kept\n", File.ReadAllText(environment));
+        Assert.Contains(Commands, line => line.EndsWith("build session-verifier", StringComparison.Ordinal));
+        Assert.DoesNotContain(Commands, line => line.Contains("volume rm", StringComparison.Ordinal));
     }
 
     [Theory]

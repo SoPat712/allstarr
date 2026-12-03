@@ -228,12 +228,12 @@ public sealed class ExtensionController(
 
     [HttpPost("packages/{packageId:guid}/session/start")]
     public async Task<IActionResult> StartSignedSession(
-        Guid packageId, [FromBody] RevisionRequest request, CancellationToken cancellationToken)
+        Guid packageId, [FromBody] SignedSessionStartRequest request, CancellationToken cancellationToken)
     {
         if (RequireAdministrator() is { } error) return error;
         if (_runtime == null) return Conflict(new { error = "The extension runtime is unavailable." });
         return await ControlPlaneAsync(async () => Ok(await _runtime.StartSignedSessionVerificationAsync(
-            packageId, request.ExpectedRevision, cancellationToken, request.AccountId)));
+            packageId, request.ExpectedRevision, cancellationToken, request.AccountId, request.Manual)));
     }
 
     [HttpPost("packages/{packageId:guid}/session/grant")]
@@ -587,6 +587,12 @@ public class RevisionRequest
 {
     public Guid? AccountId { get; set; }
     public long ExpectedRevision { get; set; }
+}
+
+public sealed class SignedSessionStartRequest : RevisionRequest
+{
+    // Opens the verification page for the administrator instead of handing the sign-in to the sign-in helper.
+    public bool Manual { get; set; }
 }
 
 public sealed class PermissionReviewRequest : RevisionRequest

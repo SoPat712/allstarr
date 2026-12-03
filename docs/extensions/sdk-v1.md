@@ -202,14 +202,14 @@ The Sign-in section shows automatic renewal, the current expiry and the last
 renewal failure observed by this runtime. The upstream service controls the new
 expiry and may limit how long a session can keep renewing.
 
-For approved `api.zarz.moe` challenges, an optional Chromium verifier can complete
-fresh verification when a sign-in expires or its renewal reaches the service's
-lifetime cap. Enable it with `./allstarr.sh enable sessions`; see
+For approved `api.zarz.moe` challenges, a Chromium verifier, on by default, completes
+verification when the extension is turned on, when a sign-in expires or its renewal
+reaches the service's lifetime cap, and when an administrator chooses Sign in. `./allstarr.sh disable sessions` turns it off; see
 [the session verifier](../../sidecars/session-verifier/README.md) for deployment,
 limits, and recovery. Verification uses durable work scoped to the exact package
 and connection revision. Sign-out, removal, or a changed connection discards its
-result. Initial sign-in remains manual, and **Reconnect** is available if
-automatic verification fails. Other services use the existing manual flow.
+result. The verification page is offered by hand only after the verifier could not
+complete it, or when the verifier is off. Other services use the existing manual flow.
 
 A provider-unavailable response (HTTP 503 with a retryable `PROVIDER_UNAVAILABLE`
 error from the provider) is retried at most twice. Each wait follows the

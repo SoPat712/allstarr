@@ -26,7 +26,10 @@ public sealed class ComposeContractTests
         Assert.DoesNotContain("spotify-lyrics:", compose, StringComparison.Ordinal);
         Assert.Matches("(?s)apple-gateway:.*?profiles:\\s*- apple", compose);
         Assert.Matches("(?s)apple-wrapper:.*?profiles:\\s*- apple", compose);
-        Assert.Matches("(?s)session-verifier:.*?profiles:\\s*- sessions", compose);
+        // The extension sign-in helper runs by default; two .env lines turn it off.
+        Assert.Contains("replicas: ${SESSION_VERIFIER_INSTANCES:-1}", compose, StringComparison.Ordinal);
+        Assert.Contains("Extensions__SessionVerification__BaseUrl: \"${SESSION_VERIFIER_URL-http://session-verifier:8000}\"", compose, StringComparison.Ordinal);
+        Assert.DoesNotContain("- sessions", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("spotify-lyrics-api", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("SpotifyApi__LyricsApiUrl", compose, StringComparison.Ordinal);
         Assert.Contains("APPLE_GATEWAY_WRAPPER_DECRYPT_PORT", compose, StringComparison.Ordinal);
@@ -130,9 +133,8 @@ public sealed class ComposeContractTests
         var services = process.StandardOutput.ReadToEnd()
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .ToHashSet(StringComparer.Ordinal);
-        var expected = new HashSet<string>(["allstarr"], StringComparer.Ordinal);
+        var expected = new HashSet<string>(["allstarr", "session-verifier"], StringComparer.Ordinal);
         if (profiles.Contains("apple")) expected.UnionWith(["apple-gateway", "apple-wrapper"]);
-        if (profiles.Contains("sessions")) expected.Add("session-verifier");
 
         Assert.True(process.ExitCode == 0, error);
         Assert.True(expected.SetEquals(services),
@@ -178,8 +180,14 @@ public sealed class ComposeContractTests
             Assert.True(process.ExitCode == 0, await error);
             using var model = JsonDocument.Parse(await output);
             var services = model.RootElement.GetProperty("services");
-            Assert.Equal(apple ? 3 : 1, services.EnumerateObject().Count());
+            Assert.Equal(apple ? 4 : 2, services.EnumerateObject().Count());
             var core = services.GetProperty("allstarr");
+            Assert.Equal("http://session-verifier:8000", core.GetProperty("environment").GetProperty("Extensions__SessionVerification__BaseUrl").GetString());
+            var helper = services.GetProperty("session-verifier");
+            Assert.False(helper.TryGetProperty("profiles", out _));
+            Assert.False(helper.TryGetProperty("ports", out _));
+            Assert.False(helper.TryGetProperty("volumes", out _));
+            Assert.Equal(1, helper.GetProperty("deploy").GetProperty("replicas").GetInt32());
             Assert.Equal(source, core.TryGetProperty("build", out var build));
             if (source)
             {
@@ -236,6 +244,31 @@ public sealed class ComposeContractTests
         Assert.Equal("allstarr-data", mount.GetProperty("source").GetString());
         Assert.Equal("allstarr_allstarr-data", document.RootElement.GetProperty("volumes")
             .GetProperty("allstarr-data").GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Compose_TurnsTheSignInHelperOffWithItsTwoLines()
+    {
+        var start = new ProcessStartInfo("docker")
+        {
+            WorkingDirectory = _repositoryRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        start.Environment["SESSION_VERIFIER_INSTANCES"] = "0";
+        start.Environment["SESSION_VERIFIER_URL"] = "";
+        foreach (var argument in new[] { "compose", "-f", "docker-compose.yml", "--env-file", ".env.example", "config", "--format", "json" })
+            start.ArgumentList.Add(argument);
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, await error);
+        using var document = JsonDocument.Parse(await output);
+        var services = document.RootElement.GetProperty("services");
+        Assert.Equal(0, services.GetProperty("session-verifier").GetProperty("deploy").GetProperty("replicas").GetInt32());
+        Assert.Equal("", services.GetProperty("allstarr").GetProperty("environment").GetProperty("Extensions__SessionVerification__BaseUrl").GetString());
     }
 
     [Fact]

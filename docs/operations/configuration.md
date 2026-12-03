@@ -17,9 +17,10 @@ Allstarr keeps its settings in its database and you change them in the dashboard
 | `ADMIN_TRUSTED_SUBNETS` | empty | Comma-separated networks allowed to open the dashboard, for example `192.168.1.0/24`. |
 | `ADMIN_BASE_PATH` | empty | Path prefix when the dashboard sits behind a reverse proxy, for example `/allstarr`. |
 | `BACKEND_TYPE`, `JELLYFIN_URL`, `SUBSONIC_URL` | `Jellyfin`, empty, empty | Optional start-up defaults for the media server. A connection saved in first-run setup takes precedence. |
-| `SESSION_VERIFIER_URL` | empty | Address of the optional [session verifier](../../sidecars/session-verifier/README.md). |
+| `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the [extension sign-in helper](../../sidecars/session-verifier/README.md). Empty turns its use off. |
+| `SESSION_VERIFIER_INSTANCES` | `1` | `0` stops the sign-in helper's container. |
 
-`SESSION_VERIFIER_URL` is not in `.env.example`. `./allstarr.sh enable sessions` sets it to `http://session-verifier:8000` for you whenever the `sessions` profile is saved. If you run Compose by hand, put `SESSION_VERIFIER_URL=http://session-verifier:8000` in `.env` and pass `--profile sessions`. Compose hands the value to Allstarr as `Extensions__SessionVerification__BaseUrl`.
+The sign-in helper runs by default. To turn it off, set both `SESSION_VERIFIER_INSTANCES=0` and an empty `SESSION_VERIFIER_URL=`, or run `./allstarr.sh disable sessions`, which writes both lines for you. Compose hands the address to Allstarr as `Extensions__SessionVerification__BaseUrl`.
 
 After you change a deployment value, recreate the container with `./allstarr.sh up` or `docker compose up -d`. A few of these values also appear in the dashboard as read-only fields, so you can check what is in effect.
 
@@ -150,7 +151,7 @@ Turn optional containers on and off with `allstarr.sh` instead of editing Compos
 
 ```bash
 ./allstarr.sh enable apple
-./allstarr.sh enable sessions
+./allstarr.sh disable sessions   # the extension sign-in helper, on by default
 ```
 
 See [Apple downloads](apple-download-provider.md), the [session verifier](../../sidecars/session-verifier/README.md) and [deployment](deployment-profiles.md#optional-apple-downloads).

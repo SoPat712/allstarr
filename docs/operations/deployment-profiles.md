@@ -1,6 +1,6 @@
 # Deployment profiles
 
-Allstarr runs as one core container. Two optional profiles add containers: `apple` for Apple Music playback and downloads, and `sessions` for automatic extension sign-in renewal. `./allstarr.sh` saves which profiles you use in `.allstarr-profiles` and starts them with the core.
+Allstarr runs as one core container, plus a small sign-in helper for extensions that runs by default and can be turned off. The optional `apple` profile adds containers for Apple Music playback and downloads; `./allstarr.sh` saves it in `.allstarr-profiles` and starts it with the core.
 
 ## Install
 
@@ -10,7 +10,7 @@ Install Docker with Compose, get this repository, and run:
 docker compose up -d
 ```
 
-This starts one Allstarr container from the pinned application image. Its only persistent mount is `./data:/app/data`. No `.env` file, source build or optional service is needed. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
+This starts Allstarr from the pinned application image, and the extension sign-in helper, which Compose builds from this repository the first time. Allstarr's only persistent mount is `./data:/app/data`; the helper keeps nothing. No `.env` file is needed. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
 
 On a server without a desktop, reach the dashboard through an SSH tunnel, for example `ssh -L 5275:127.0.0.1:5275 you@server`, then open `http://localhost:5275` on your own computer. To open it from your network instead, see [keep administration private](webui-access.md#keep-administration-private).
 
@@ -59,9 +59,18 @@ This stops and removes the two Apple containers and forgets the saved profile. I
 
 Spotify lyrics run inside Allstarr with a connected Spotify account and need no profile.
 
-## Optional extension sign-in verification
+## Extension sign-in helper
 
-`./allstarr.sh enable sessions` builds an optional Chromium service and gives Allstarr its private address. It renews approved `api.zarz.moe` connections after they expire or before a capped session runs out. The saved profile works with release and source deployments. `./allstarr.sh disable sessions` returns to manual verification without deleting connections. The service publishes no host port and stores no provider sessions. See the [session verifier](../../sidecars/session-verifier/README.md) for its limits, retries and direct Compose setup.
+Some extensions, such as Deezer and Tidal from the SpotiFLAC catalog, sign in through `api.zarz.moe`, which asks for a check page when they first sign in and now and then after. A small Chromium service, the session verifier, completes that check for Allstarr: when an extension is turned on, when its sign-in runs out, and when you choose **Sign in**. The page to do it by hand appears only if the helper could not. It runs by default, publishes no host port and stores no provider sessions.
+
+To turn it off, run `./allstarr.sh disable sessions`, or put these two lines in `.env` and run `docker compose up -d`:
+
+```bash
+SESSION_VERIFIER_INSTANCES=0
+SESSION_VERIFIER_URL=
+```
+
+With it off, an extension that needs the check shows it on its page under **Sources**, and you complete it in your browser. Saved connections are kept. `./allstarr.sh enable sessions` turns it back on. See the [session verifier](../../sidecars/session-verifier/README.md) for its limits and retries.
 
 ## Upgrade from version 2
 

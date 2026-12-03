@@ -2299,6 +2299,8 @@ export type ExtensionSession = {
   reasonCode?: string | null;
   renewsAutomatically?: boolean;
   lastRenewalFailure?: string | null;
+  // The sign-in helper: can sign in ("ready"), is signing in ("working"), could not ("failed"); absent when it is off.
+  helper?: "ready" | "working" | "failed" | null;
 };
 
 export type ExtensionStoreItem = {
@@ -2389,10 +2391,11 @@ export const extensions = {
     }),
   session: (item: ExtensionPackage, accountId?: string) =>
     json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`),
-  startSession: (item: ExtensionPackage, accountId?: string) =>
+  // Hands the sign-in to the sign-in helper when it runs; manual opens the verification page instead.
+  startSession: (item: ExtensionPackage, accountId?: string, manual = false) =>
     json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/start`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedRevision: item.revision, accountId }),
+      body: JSON.stringify({ expectedRevision: item.revision, accountId, ...(manual ? { manual: true } : {}) }),
     }),
   completeSession: (item: ExtensionPackage, grant: string, accountId?: string) =>
     json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/grant`, {

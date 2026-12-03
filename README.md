@@ -78,7 +78,7 @@ See [client compatibility](docs/operations/client-compatibility.md) for known li
 ## Optional extras
 
 - **Apple Music playback and downloads:** upload a legally obtained Apple Music APK or APKM in **Sources → Services → Apple Music** (**Sign in to Apple Music → Advanced setup**), then run `./allstarr.sh enable apple`. Allstarr does not distribute Apple code. See [Apple download provider](docs/operations/apple-download-provider.md).
-- **Automatic extension sign-in renewal:** `./allstarr.sh enable sessions` adds an optional Chromium service that renews approved `api.zarz.moe` extension sign-ins when they expire. See [session verifier](sidecars/session-verifier/README.md).
+- **Automatic extension sign-in renewal:** a small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. `./allstarr.sh disable sessions` turns it off. See [session verifier](sidecars/session-verifier/README.md).
 - **Adding songs to your Jellyfin library:** mount your music folder into the container at the same path Jellyfin uses, then choose it in **Settings → Library → Where added songs go**. See [storage operations](docs/operations/storage.md).
 - **Mixes from sound:** connect AudioMuse in **Settings → Mixes and discovery**. See [AudioMuse](docs/operations/audiomuse.md).
 - **Alerts:** **Settings → Alerts** can send problems to ntfy, Discord or a webhook.
@@ -116,7 +116,7 @@ Most settings live in the dashboard. A few values are needed before Allstarr sta
 | `ADMIN_BIND_ANY_IP`, `ADMIN_TRUSTED_SUBNETS` | `false`, empty | Allow the dashboard from other machines on the networks you list. |
 | `ADMIN_BASE_PATH` | empty | Serve the dashboard under a path such as `/allstarr` behind a reverse proxy. |
 | `BACKEND_TYPE`, `JELLYFIN_URL`, `SUBSONIC_URL` | `Jellyfin`, empty, empty | Optional first-run defaults. The connection saved in the dashboard wins. |
-| `SESSION_VERIFIER_URL` | empty | Address of the sign-in renewal service. `./allstarr.sh enable sessions` sets it for you. |
+| `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the sign-in renewal service. Empty, together with `SESSION_VERIFIER_INSTANCES=0`, turns it off; `./allstarr.sh disable sessions` sets both. |
 
 See [configuration](docs/operations/configuration.md) for the rest.
 

@@ -30,6 +30,9 @@ public sealed record ExtensionSessionView(
     public bool RenewsAutomatically { get; init; }
     public bool Restored { get; init; }
     public string? LastRenewalFailure { get; init; }
+    // Whether the sign-in helper can sign this connection in ("ready"), is doing so ("working") or could not ("failed");
+    // null when it is off or this service cannot use it, and the administrator verifies by hand.
+    public string? Helper { get; init; }
 }
 
 public static class ExtensionSessionStates
@@ -277,6 +280,30 @@ internal sealed class ExtensionSignedSessionClient
                 return null;
             }
             return _automaticChallenge = new(url, expiresAt);
+        }, cancellationToken);
+
+    // An administrator asked to sign in while the sign-in helper can do it: a manual link opened earlier is dropped and
+    // an earlier sign-out is lifted, so the helper takes the verification.
+    internal Task<ExtensionSessionView> HandOverToHelperAsync(CancellationToken cancellationToken) =>
+        RunAdministratorAsync(_ =>
+        {
+            var record = Load();
+            if (!HasUsableSession(record))
+            {
+                if (!_pendingForRenewal)
+                {
+                    _pendingAuthUrl = null;
+                    _manualVerificationExpiresAt = null;
+                }
+                if (record.SignedOutByAdministrator)
+                {
+                    record = record with { SignedOutByAdministrator = false };
+                    Save(record);
+                }
+                // Nothing saved to renew: this is a first sign-in, whatever an earlier automatic attempt remembered.
+                if (string.IsNullOrEmpty(record.SessionId) && record.RenewalExpiresAt == null) _renewalExpiresAt = null;
+            }
+            return Task.FromResult(ViewOf(record, null));
         }, cancellationToken);
 
     internal Task<string?> AutomaticVerificationExpiryAsync(CancellationToken cancellationToken) =>

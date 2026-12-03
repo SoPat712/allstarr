@@ -32,11 +32,34 @@
   const summary = $derived(session ? sessionSummary(session) : null);
   const host = $derived(verificationHost(session?.verificationUrl));
   const packageKey = $derived(`${item.id}:${item.revision}`);
+  // While the sign-in helper can do it, it signs in; the verification page is for when it could not, or is off.
+  const helper = $derived(session?.helper ?? null);
+  const helperWorking = $derived(helper === "working" && session?.state !== "signed_in");
 
   $effect(() => {
     void packageKey;
     untrack(() => void load(item));
   });
+
+  // Look again every few seconds while the helper works, for up to three minutes.
+  $effect(() => {
+    if (!helperWorking) return;
+    let checks = 0;
+    const timer = setInterval(() => {
+      if (++checks > 36 || busy) { if (checks > 36) clearInterval(timer); return; }
+      void refreshSession();
+    }, 5000);
+    return () => clearInterval(timer);
+  });
+
+  async function refreshSession() {
+    try {
+      const next = await extensions.session(item, accountId || undefined);
+      const signedIn = next.state === "signed_in" && session?.state !== "signed_in";
+      session = next;
+      if (signedIn) { message = "Signed in by the sign-in helper."; await onchanged(); }
+    } catch { /* the next look tries again */ }
+  }
 
   async function load(target: ExtensionPackage) {
     try {
@@ -92,9 +115,11 @@
         : startButton)?.focus();
   }
 
-  function start() {
-    return act("start", () => extensions.startSession(item, accountId || undefined), (next) =>
-      next.state === "signed_in" ? "Sign-in restored." : "Verification started. Open the verification page to continue.");
+  function start(manual = false) {
+    return act("start", () => extensions.startSession(item, accountId || undefined, manual), (next) =>
+      next.state === "signed_in" ? "Sign-in restored."
+        : next.state === "verification_pending" ? "Verification started. Open the verification page to continue."
+          : "The sign-in helper is signing in.");
   }
 
   async function complete(event: SubmitEvent) {
@@ -168,9 +193,20 @@
     <div class="extension-session-actions">
       <Button bind:ref={signOutButton} size="sm" variant="secondary" disabled={Boolean(busy)} onclick={() => { problem = ""; confirmOpen = true; }}>Sign out</Button>
     </div>
+  {:else if session && helperWorking}
+    <p class="extension-session-message" role="status">Allstarr's sign-in helper is signing in. This usually takes under a minute.</p>
+    <div class="extension-session-actions">
+      <Button bind:ref={startButton} size="sm" variant="secondary" disabled={Boolean(busy)} onclick={() => void refreshSession()}>Check now</Button>
+    </div>
+  {:else if session && helper === "failed"}
+    <p class="notice-error" role="status">The sign-in helper couldn't complete the sign-in. Try it again, or verify by hand.</p>
+    <div class="extension-session-actions">
+      <Button bind:ref={startButton} size="sm" disabled={Boolean(busy)} onclick={() => void start()}>{busy === "start" ? "Starting…" : "Try the helper again"}</Button>
+      <Button size="sm" variant="outline" disabled={Boolean(busy)} onclick={() => void start(true)}>Verify by hand</Button>
+    </div>
   {:else if session}
     <div class="extension-session-actions">
-      <Button bind:ref={startButton} size="sm" disabled={Boolean(busy)} onclick={() => void start()}>{busy === "start" ? "Starting…" : session.state === "expired" ? "Reconnect" : "Start verification"}</Button>
+      <Button bind:ref={startButton} size="sm" disabled={Boolean(busy)} onclick={() => void start()}>{busy === "start" ? "Starting…" : session.state === "expired" ? "Reconnect" : helper ? "Sign in" : "Start verification"}</Button>
     </div>
   {/if}
 </section>

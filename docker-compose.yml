@@ -21,7 +21,7 @@ services:
       Admin__BindAnyIp: "${ADMIN_BIND_ANY_IP:-false}"
       Admin__TrustedSubnets: "${ADMIN_TRUSTED_SUBNETS:-}"
       Admin__BasePath: "${ADMIN_BASE_PATH:-}"
-      Extensions__SessionVerification__BaseUrl: "${SESSION_VERIFIER_URL:-}"
+      Extensions__SessionVerification__BaseUrl: "${SESSION_VERIFIER_URL-http://session-verifier:8000}"
     volumes:
     - "${ALLSTARR_DATA_PATH:-./data}:/app/data"
     tmpfs:
@@ -47,6 +47,8 @@ services:
       context: "./sidecars/session-verifier"
     image: "${SESSION_VERIFIER_IMAGE:-allstarr/session-verifier:1.0.0}"
     restart: unless-stopped
+    deploy:
+      replicas: ${SESSION_VERIFIER_INSTANCES:-1}
     networks:
     - allstarr
     security_opt:
@@ -70,8 +72,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
-    profiles:
-    - sessions
   apple-gateway:
     build:
       context: "./sidecars/apple-gateway"

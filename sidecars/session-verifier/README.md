@@ -1,33 +1,29 @@
 # Extension session verifier
 
-This optional service opens the approved `api.zarz.moe` session challenge in
+This service, on by default, opens the approved `api.zarz.moe` session challenge in
 Chromium and clicks its native Cloudflare Turnstile checkbox. The challenge page
 performs its own verification request. The service returns that request's grant
 as a callback to Allstarr, which exchanges it using the existing installation
 identity and saves the resulting session in encrypted storage.
 
-Enable it from the deployment directory:
-
-```bash
-./allstarr.sh enable sessions
-```
-
-The script builds the image, saves the optional `sessions` profile, and recreates
-Allstarr with the verifier's internal address. Source deployments use the same
-command. Subsequent `up` and `update` commands preserve the profile. Disabling it
-retains saved connections and restores manual verification:
+`docker compose up -d` builds and starts it with Allstarr, and Allstarr reaches
+it at `http://session-verifier:8000`. `./allstarr.sh up` and `update` rebuild it.
+Turning it off keeps saved connections and returns to manual verification:
 
 ```bash
 ./allstarr.sh disable sessions
 ```
 
-For direct Compose use, set `SESSION_VERIFIER_URL=http://session-verifier:8000`
-and pass `--profile sessions`. Other deployments can set
+That writes `SESSION_VERIFIER_INSTANCES=0` and an empty `SESSION_VERIFIER_URL=`
+into `.env`; set both yourself when you run Compose by hand.
+`./allstarr.sh enable sessions` removes them again. Other deployments can set
 `Extensions__SessionVerification__BaseUrl` to the private service address.
 
-Allstarr queues verification only for a previously signed-in connection that
-has expired or whose renewal is capped within the next hour. Initial sign-in and
-manually started verification remain under the administrator's control. Work is
+Allstarr queues verification when an extension is turned on, when a saved
+sign-in has expired or its renewal is capped within the next hour, and when an
+administrator chooses **Sign in** or **Reconnect**. The extension's page offers
+the verification page by hand only after the helper could not complete it, or
+when the helper is off. Work is
 durable, bound to the exact package and connection revision, and limited to
 three attempts with five-minute retry delays. Restart recovery rechecks the
 connection. Sign-out, removal, account changes, package changes, and cancellation

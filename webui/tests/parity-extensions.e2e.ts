@@ -440,6 +440,33 @@ test("extension sign-in shows automatic renewal without starting verification", 
   expect(mock.writes).toHaveLength(0);
 });
 
+test("extension sign-in goes to the sign-in helper without opening the verification page", async ({ page }) => {
+  await mockApi(page);
+  const mock = await mockSignedSessionExtension(page, { state: "signed_out", helper: "ready" });
+  await page.goto("#/integrations/services/signed-audio");
+  const panel = page.getByRole("region", { name: "Sign-in" });
+  await expect(panel.getByRole("button", { name: "Start verification" })).toHaveCount(0);
+  mock.respond("start", { state: "signed_out", helper: "working" });
+  await panel.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(panel.getByText("Allstarr's sign-in helper is signing in. This usually takes under a minute.")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Open verification page" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Check now" })).toBeVisible();
+  expect(mock.writes.at(-1)).toEqual({ action: "start", body: { expectedRevision: 1 } });
+});
+
+test("extension sign-in offers the verification page only after the sign-in helper could not sign in", async ({ page }) => {
+  await mockApi(page);
+  const mock = await mockSignedSessionExtension(page, { state: "expired", helper: "failed" });
+  await page.goto("#/integrations/services/signed-audio");
+  const panel = page.getByRole("region", { name: "Sign-in" });
+  await expect(panel.getByText("The sign-in helper couldn't complete the sign-in. Try it again, or verify by hand.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Try the helper again" })).toBeVisible();
+  await panel.getByRole("button", { name: "Verify by hand" }).click();
+  await expect(panel.getByRole("link", { name: "Open verification page" })).toBeVisible();
+  expect(mock.writes.at(-1)).toEqual({ action: "start", body: { expectedRevision: 1, manual: true } });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("extension sign-in explains each verification step and failure", async ({ page }) => {
   await mockApi(page);
   const mock = await mockSignedSessionExtension(page, { state: "signed_out" });

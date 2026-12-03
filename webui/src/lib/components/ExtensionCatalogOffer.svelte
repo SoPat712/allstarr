@@ -37,7 +37,7 @@
 <section class="settings-card catalog-offer" aria-labelledby="catalog-offer-title">
   <header><div><h3 id="catalog-offer-title">Use the SpotiFLAC extensions?</h3></div>{#if added}<Badge state="healthy">Added</Badge>{/if}</header>
   <p>{fromVersion2 ? "Version 2 streamed through SquidWTF, which has shut down. " : ""}The SpotiFLAC extensions, now published as Mornye, let Allstarr search and play music that nobody here owns, without an account of your own, from services such as Deezer, Tidal, Qobuz, YouTube Music and SoundCloud. Other people make them, not Allstarr. You choose which ones to install and see what each one may do before it is turned on.</p>
-  <p>Some of them, such as Deezer and Tidal, ask for a short sign-in check once they are on. Their page under Sources shows it.</p>
+  <p>Some of them, such as Deezer and Tidal, sign in through a check page. Allstarr's sign-in helper does that by itself; only if it can't, their page under Sources shows how to finish it by hand.</p>
   <div class="catalog-address">
     <label for="catalog-offer-address">Catalog address</label>
     <span class="catalog-value">

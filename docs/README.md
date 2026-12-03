@@ -16,7 +16,7 @@ Start with the guide for your task. These pages describe the current implementat
 - [Client compatibility](operations/client-compatibility.md): which music apps work and their known limits.
 - [Apple download provider](operations/apple-download-provider.md): optional Apple Music playback and downloads.
 - [Apple download gateway](../sidecars/apple-gateway/README.md): the optional gateway service behind Apple downloads.
-- [Extension session verifier](../sidecars/session-verifier/README.md): optional automatic renewal of extension sign-ins.
+- [Extension session verifier](../sidecars/session-verifier/README.md): automatic renewal of extension sign-ins, on by default.
 - [AudioMuse](operations/audiomuse.md): optional AudioMuse connection for mixes built from how songs sound.
 
 ## Build on Allstarr

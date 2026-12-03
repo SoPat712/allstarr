@@ -26,11 +26,8 @@ if [[ -f "$ROOT/.allstarr-profiles" ]]; then
   while IFS= read -r profile; do
     case "$profile" in
       apple) COMPOSE+=(--profile apple) ;;
-      sessions)
-        COMPOSE+=(--profile sessions)
-        export SESSION_VERIFIER_URL="${SESSION_VERIFIER_URL:-http://session-verifier:8000}"
-        ;;
-      ""|spotify|spotify-lyrics) ;;
+      # The sign-in helper runs by default now; an older saved "sessions" line changes nothing.
+      ""|sessions|spotify|spotify-lyrics) ;;
       *) die "unsupported saved profile '$profile'" ;;
     esac
   done < "$ROOT/.allstarr-profiles"
@@ -47,7 +44,7 @@ docker compose "${COMPOSE[@]}" build allstarr
 if [[ -f "$ROOT/.allstarr-profiles" ]] && grep -qx apple "$ROOT/.allstarr-profiles"; then
   docker compose "${COMPOSE[@]}" build apple-gateway
 fi
-if [[ -f "$ROOT/.allstarr-profiles" ]] && grep -qx sessions "$ROOT/.allstarr-profiles"; then
+if ! [[ -f "$ROOT/.env" ]] || ! grep -qx 'SESSION_VERIFIER_INSTANCES=0' "$ROOT/.env"; then
   docker compose "${COMPOSE[@]}" build session-verifier
 fi
 printf '%s\n' "$mode" > "$MODE_FILE"

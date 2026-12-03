@@ -501,32 +501,53 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         CancellationToken cancellationToken = default, Guid? accountId = null)
     {
         var sandbox = RequireSandbox(packageId);
-        using var scope = sandbox.OpenSignedSessionAccount(await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken));
-        return await sandbox.SignedSessionStatusAsync(cancellationToken);
+        var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
+        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        return await WithHelperAsync(packageId, sessionAccountId, sandbox, await sandbox.SignedSessionStatusAsync(cancellationToken), cancellationToken);
     }
 
+    /// <summary>
+    /// Signs a connection in. While the sign-in helper can do it, the helper takes the verification and the administrator
+    /// waits; only <paramref name="manual"/>, after the helper could not, opens the verification page for them instead.
+    /// </summary>
     public async Task<ExtensionSessionView> StartSignedSessionVerificationAsync(
-        Guid packageId, long expectedRevision, CancellationToken cancellationToken = default, Guid? accountId = null)
+        Guid packageId, long expectedRevision, CancellationToken cancellationToken = default, Guid? accountId = null, bool manual = false)
     {
         var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
-        using var scope = sandbox.OpenSignedSessionAccount(await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken));
+        var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
+        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        if (!manual && HelperAvailable(sandbox))
+        {
+            var current = await sandbox.SignedSessionClient.HandOverToHelperAsync(cancellationToken);
+            if (current.State != ExtensionSessionStates.SignedIn)
+            {
+                var package = await GetPackageAsync(packageId, cancellationToken);
+                ProviderAccountRecord account;
+                await using (var db = await _factory.CreateDbContextAsync(cancellationToken))
+                    account = await db.ProviderAccounts.AsNoTracking().SingleAsync(item => item.Id == sessionAccountId, cancellationToken);
+                await EnqueueSessionVerificationAsync(package, account, sandbox.SignedSessionClient, cancellationToken, now: true);
+                await LogSessionAsync(packageId, current, "Sign-in handed to the sign-in helper.", "session.helper");
+            }
+            return await WithHelperAsync(packageId, sessionAccountId, sandbox, current, cancellationToken);
+        }
         var view = await sandbox.StartSignedSessionVerificationAsync(cancellationToken);
         await RequestChecksIfSignedInAsync(packageId, view, cancellationToken);
         await LogSessionAsync(packageId, view, view.State == ExtensionSessionStates.SignedIn
             ? "Sign-in restored without verification."
             : "Sign-in verification started.", "session.started");
-        return view;
+        return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);
     }
 
     public async Task<ExtensionSessionView> CompleteSignedSessionGrantAsync(
         Guid packageId, long expectedRevision, string grant, CancellationToken cancellationToken = default, Guid? accountId = null)
     {
         var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
-        using var scope = sandbox.OpenSignedSessionAccount(await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken));
+        var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
+        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
         var view = await sandbox.CompleteSignedSessionGrantAsync(grant, cancellationToken);
         await RequestChecksIfSignedInAsync(packageId, view, cancellationToken);
         await LogSessionAsync(packageId, view, "Sign-in completed.", "session.granted");
-        return view;
+        return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);
     }
 
     // A fresh sign-in is checked straight away instead of waiting for the next scheduled sweep.
@@ -540,10 +561,11 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         Guid packageId, long expectedRevision, CancellationToken cancellationToken = default, Guid? accountId = null)
     {
         var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
-        using var scope = sandbox.OpenSignedSessionAccount(await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken));
+        var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
+        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
         var view = await sandbox.ClearSignedSessionAsync(cancellationToken);
         await LogSessionAsync(packageId, view, "Sign-in cleared.", "session.cleared");
-        return view;
+        return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);
     }
 
     internal static (string Level, string Code, string Message) RenewalLog(ExtensionSessionView view) => view switch

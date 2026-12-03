@@ -30,12 +30,26 @@ compose_args() {
   while IFS= read -r profile; do
     case "$profile" in
       apple) COMPOSE+=(--profile apple) ;;
-      sessions)
-        COMPOSE+=(--profile sessions)
-        export SESSION_VERIFIER_URL="${SESSION_VERIFIER_URL:-http://session-verifier:8000}"
-        ;;
     esac
   done < <(profiles)
+}
+
+# The extension sign-in helper runs by default. Turning it off writes these two lines into .env: no helper container,
+# and no helper address for Allstarr.
+sessions_off() {
+  [[ -f "$ROOT/.env" ]] && grep -qx 'SESSION_VERIFIER_INSTANCES=0' "$ROOT/.env"
+}
+
+write_sessions_switch() {
+  local off="$1" temporary
+  temporary="$(mktemp "$ROOT/.sessions-env.XXXXXX")"
+  if [[ -f "$ROOT/.env" ]]; then
+    awk '!/^SESSION_VERIFIER_(INSTANCES|URL)=/' "$ROOT/.env" > "$temporary"
+  fi
+  if [[ "$off" == true ]]; then
+    printf 'SESSION_VERIFIER_INSTANCES=0\nSESSION_VERIFIER_URL=\n' >> "$temporary"
+  fi
+  if [[ -f "$ROOT/.env" || "$off" == true ]]; then mv "$temporary" "$ROOT/.env"; else rm -f "$temporary"; fi
 }
 
 preserve_existing_data() {
@@ -205,7 +219,7 @@ up() {
   if profiles | grep -qx apple; then
     docker compose "${COMPOSE[@]}" build apple-gateway
   fi
-  if profiles | grep -qx sessions; then
+  if ! sessions_off; then
     docker compose "${COMPOSE[@]}" build session-verifier
   fi
   start_stack
@@ -221,7 +235,7 @@ update() {
   if profiles | grep -qx apple; then
     docker compose "${COMPOSE[@]}" build apple-gateway
   fi
-  if profiles | grep -qx sessions; then
+  if ! sessions_off; then
     docker compose "${COMPOSE[@]}" build session-verifier
   fi
   start_stack
@@ -239,7 +253,7 @@ disable_apple() {
 
 enable_sessions() {
   validate_deployment_files
-  remember_profile sessions
+  write_sessions_switch false
   if [[ -f "$ROOT/.allstarr-mode" ]] && grep -qx source "$ROOT/.allstarr-mode"; then
     bash "$ROOT/tools/develop.sh" up
   else
@@ -248,11 +262,12 @@ enable_sessions() {
 }
 
 disable_sessions() {
+  validate_deployment_files
   compose_args
-  docker compose "${COMPOSE[@]}" --profile sessions stop session-verifier
-  docker compose "${COMPOSE[@]}" --profile sessions rm -f session-verifier
+  docker compose "${COMPOSE[@]}" stop session-verifier
+  docker compose "${COMPOSE[@]}" rm -f session-verifier
   forget_profile sessions
-  export SESSION_VERIFIER_URL=""
+  write_sessions_switch true
   if [[ -f "$ROOT/.allstarr-mode" ]] && grep -qx source "$ROOT/.allstarr-mode"; then
     bash "$ROOT/tools/develop.sh" up
   else
@@ -266,8 +281,8 @@ Usage: ./allstarr.sh COMMAND
 
   enable apple [INPUT] [ARCH]       Verify staged libraries, build and start Apple
   disable apple                     Stop and remove Apple containers; preserve sessions
-  enable sessions                   Build and start automatic extension sign-in verification
-  disable sessions                  Stop automatic verification; retain saved sign-ins
+  enable sessions                   Turn the extension sign-in helper back on (on by default)
+  disable sessions                  Turn the sign-in helper off; retain saved sign-ins
   update                            Pull the configured image and recreate saved profiles
   status                            Show containers and saved profiles
   logs [service]                    Follow container logs
@@ -276,8 +291,9 @@ Usage: ./allstarr.sh COMMAND
   prepare-apple [INPUT] [ARCH]       Verify and build Apple without starting it
   install-apple [INPUT] [ARCH]       Alias for enable apple
 
-Plain docker compose up -d starts the core service. Optional profiles are saved
-in .allstarr-profiles for this script. Source builds use ./tools/develop.sh.
+Plain docker compose up -d starts Allstarr and its extension sign-in helper.
+The optional Apple profile is saved in .allstarr-profiles for this script.
+Source builds use ./tools/develop.sh.
 Use Settings > Backups for database backups and restore on restart.
 Stop Allstarr before copying its data folder. No command deletes data volumes.
 EOF
