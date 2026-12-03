@@ -337,12 +337,14 @@ public class AdminUiController : ControllerBase
         // The parts of Home read different tables and services, so they run side by side: a cold start waits for the
         // slowest part rather than for all of them in turn.
         var steps = new System.Collections.Concurrent.ConcurrentQueue<(string Step, TimeSpan Took)>();
-        Task<T> Timed<T>(string step, Func<Task<T>> read) => Task.Run(async () =>
+        // Each part yields before it starts, so it continues on its own while the next one starts; Home awaits them all.
+        async Task<T> Timed<T>(string step, Func<Task<T>> read)
         {
+            await Task.Yield();
             var at = Stopwatch.GetTimestamp();
             try { return await read(); }
             finally { steps.Enqueue((step, Stopwatch.GetElapsedTime(at))); }
-        }, cancellationToken);
+        }
         var services = HttpContext.RequestServices;
         var contextFactory = services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>();
         var countsOwner = session.IsAdministrator ? null : session.AllstarrUserId;
