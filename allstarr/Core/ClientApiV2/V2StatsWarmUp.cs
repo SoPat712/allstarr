@@ -19,10 +19,12 @@ public sealed class V2StatsWarmUp(V2MeEndpoints me, IBackendLibraryPermissionSou
         // The warm-up works the rows out afresh; listeners' own reads answer from what it found.
         http.Items[V2MeEndpoints.FreshRows] = true;
         foreach (var header in authentication.Headers) http.Request.Headers[header.Key] = header.Value.ToArray();
-        foreach (var period in Periods)
+        var zone = timeZoneId == null ? "" : "&timeZoneId=" + Uri.EscapeDataString(timeZoneId);
+        // Apps also ask for this calendar year by number, which is a recap of its own.
+        foreach (var query in Periods.Select(period => "period=" + period).Append("year=" + DateTimeOffset.UtcNow.Year.ToString(System.Globalization.CultureInfo.InvariantCulture)))
         {
             token.ThrowIfCancellationRequested();
-            http.Request.QueryString = new("?period=" + period + (timeZoneId == null ? "" : "&timeZoneId=" + Uri.EscapeDataString(timeZoneId)));
+            http.Request.QueryString = new("?" + query + zone);
             await me.ReadAsync(http, execution, "stats");
         }
     }

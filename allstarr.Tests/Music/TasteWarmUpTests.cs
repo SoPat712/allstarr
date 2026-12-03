@@ -144,10 +144,11 @@ public sealed class TasteWarmUpTests
         time.Advance(TimeSpan.FromSeconds(1));
         foreach (var owner in new[] { recent, boundary })
         {
-            for (var read = 0; read < 11; read++)
+            // Search, ownership, sound, four recap periods, this calendar year, taste, recap rows, lyric search and mixes.
+            for (var read = 0; read < 12; read++)
             {
                 Assert.Equal(TimeSpan.FromMilliseconds(100), await time.NextTimerAsync());
-                if (read == 7)
+                if (read == 8)
                 {
                     await using var db = factory.CreateDbContext();
                     Assert.Contains(await db.TasteProfiles.Select(item => item.OwnerUserId).ToArrayAsync(), item => item == owner);

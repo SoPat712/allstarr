@@ -79,6 +79,8 @@ public sealed class TasteWarmUp(TasteService taste, IDbContextFactory<AllstarrDb
             // Recaps are warmed for the listener's own days: the zone their app asks in, when one is known.
             foreach (var period in new[] { "30d", "7d", "year", "all" })
                 await ReadAsync(async () => await stats.GetAsync(execution, period, null, token, await stats.SavedTimeZoneAsync(user.Id, token)));
+            // Apps also ask for this calendar year by number, which is a recap of its own.
+            await ReadAsync(async () => await stats.GetAsync(execution, null, clock.UtcNow.Year, token, await stats.SavedTimeZoneAsync(user.Id, token)));
             await ReadAsync(() => taste.WarmAsync(user.Id, token));
             // The app's recap also names each top song's ids, artists and album; those are read here too.
             await ReadAsync(async () =>
