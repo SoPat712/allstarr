@@ -203,6 +203,16 @@ public static class BuiltInLyricsCapabilityRegistration
             () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
         services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
             "amll", "AMLL TTML DB", "Community word-synced TTML from https://github.com/amll-dev/amll-ttml-db.", provider.GetRequiredService<AmllLyricsCapabilityAdapter>()));
+        services.AddHttpClient(ZarzLrcLyricsCapabilityAdapter.HttpClientName)
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
+        services.AddSingleton(provider => new ZarzLrcLyricsCapabilityAdapter(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient(ZarzLrcLyricsCapabilityAdapter.HttpClientName),
+            provider.GetRequiredService<IApplicationCache>(),
+            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
+        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
+            "zarzlrc", "Zarz-LRC", "Apple Music word-synced lyrics from https://api.zarz.moe; the song is found through the public iTunes Search API.",
+            provider.GetRequiredService<ZarzLrcLyricsCapabilityAdapter>()));
         services.AddHttpClient(NetEaseWordLyricsCapabilityAdapter.HttpClientName)
             .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });

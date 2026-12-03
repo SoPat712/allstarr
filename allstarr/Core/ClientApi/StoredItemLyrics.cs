@@ -110,7 +110,7 @@ internal static class StoredItemLyrics
                 if (ConsiderProvider(await KeptLyricsReader.ReadStoredSidecarAsync(song, audioPath, token), provider)) return best;
                 continue;
             }
-            if (provider is not ("lrclib" or "lrcred" or "amll" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" or "musixmatch" or "spicylyrics" or "spotify")) continue;
+            if (provider is not ("lrclib" or "lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" or "musixmatch" or "spicylyrics" or "spotify")) continue;
             if (provider == "lrclib")
             {
                 try

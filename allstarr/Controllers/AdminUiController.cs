@@ -1628,6 +1628,15 @@ public class AdminUiController : ControllerBase
         },
         new()
         {
+            Id = "zarzlrc",
+            Name = "Zarz-LRC",
+            Icon = "lyrics",
+            Status = "available",
+            Categories = ["lyrics"],
+            Notes = ["Apple Music word-synced lyrics; no account required"]
+        },
+        new()
+        {
             Id = "neteaselyrics",
             Name = "NetEase Lyrics",
             Icon = "lyrics",

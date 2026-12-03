@@ -53,6 +53,8 @@ public sealed class CurrentProviderSupportCatalogTests
         AssertState("listenbrainz", "recommendation", CurrentProviderSupportCatalog.Supported);
         AssertState("lrcred", "lyrics", CurrentProviderSupportCatalog.Supported);
         AssertState("unison", "lyrics", CurrentProviderSupportCatalog.Supported);
+        AssertState("zarzlrc", "lyrics", CurrentProviderSupportCatalog.Supported);
+        AssertState("zarzlrc", "health", CurrentProviderSupportCatalog.Supported);
         AssertState("genius", "lyrics", CurrentProviderSupportCatalog.Supported);
         AssertState("genius", "health", CurrentProviderSupportCatalog.Supported);
         AssertState("lrclib", "lyrics", CurrentProviderSupportCatalog.Supported);

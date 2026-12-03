@@ -105,6 +105,7 @@ public static class RichLyricsMapper
     {
         "lyricsplus" => "LyricsPlus",
         "amll" => "AMLL TTML DB",
+        "zarzlrc" => "Zarz-LRC",
         "neteaselyrics" => "NetEase",
         "qqlyrics" => "QQ Music",
         "kugoulyrics" => "Kugou",

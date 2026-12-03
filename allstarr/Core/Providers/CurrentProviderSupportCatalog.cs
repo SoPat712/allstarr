@@ -74,6 +74,11 @@ public static class CurrentProviderSupportCatalog
             Capability("lyrics", Supported, "Word timing, shared caching and lookup budgets.", "CommunityWordLyricsTests; ChineseWordLyricsCapabilityAdapterTests"),
             Capability("health", Supported, "Bounded public lyrics probe.", "ProviderStatusManagerTests")),
         Provider(
+            "zarzlrc", "zarzlrc", "Zarz-LRC", "none",
+            "Public Apple Music lyrics by Apple song id; the id is found through the iTunes Search API with strict recording identity checks; no account required.",
+            Capability("lyrics", Supported, "Word timing from Apple TTML, shared caching and lookup budgets.", "ZarzLrcLyricsCapabilityAdapterTests"),
+            Capability("health", Supported, "Bounded public lyrics probe.", "ProviderStatusManagerTests")),
+        Provider(
             "neteaselyrics", "neteaselyrics", "NetEase Lyrics", "none",
             "Public word timing with strict recording identity checks; no account required.",
             Capability("lyrics", Supported, "Word timing, shared caching and lookup budgets.", "CommunityWordLyricsTests; ChineseWordLyricsCapabilityAdapterTests"),

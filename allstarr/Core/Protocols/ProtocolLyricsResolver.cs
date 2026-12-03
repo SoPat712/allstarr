@@ -700,9 +700,12 @@ public sealed partial class ProtocolLyricsResolver(
             if (prefix is "apple" or "netease" or "qq" && !string.IsNullOrWhiteSpace(sourceExternalId)) return prefix + ":" + sourceExternalId;
             if (SpotifyTrackReference.TryNormalize(spotifyTrackId, out var knownSpotify)) return "spotify:" + knownSpotify;
         }
+        // Zarz-LRC reads by Apple song id, so an Apple song passes its id and any other song is found by search.
+        if (providerId == "zarzlrc" && sourceProvider is ("applemusic" or "apple-musickit" or "apple-download") &&
+            !string.IsNullOrWhiteSpace(sourceExternalId)) return "apple:" + sourceExternalId;
         if (providerId.Equals(sourceProvider, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(sourceExternalId))
             return sourceExternalId;
-        if (providerId is "lrclib" or "lyricsplus" or "musixmatch" or "lrcred" or "amll" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius")
+        if (providerId is "lrclib" or "lyricsplus" or "musixmatch" or "lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius")
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resourceKey))).ToLowerInvariant();
         if (providerId.Equals(sourceProvider, StringComparison.OrdinalIgnoreCase)) return sourceExternalId;
         var sourceIsApple = sourceProvider is not null &&
