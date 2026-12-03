@@ -15,7 +15,7 @@ public sealed record MixCoverInput(string Id, int Generation, string Kind, strin
         var parts = mix.Name.Split(" · ", 3);
         var daily = mix.Kind.StartsWith("daily-", StringComparison.Ordinal);
         var art = mix.ArtworkUrl is { } artwork ? mix.Kind == "external" ? [] : new[] { artwork }
-            : MixCoverArt.Pick(mix.Songs.Select(item => item.Song)).Select(song => MixCoverArt.Reference(song)!).ToArray();
+            : MixCoverArt.Pick(mix).Select(song => MixCoverArt.Reference(song)!).ToArray();
         var candidates = new Dictionary<string, string>(StringComparer.Ordinal);
         if (mix.ArtworkUrl == null)
             foreach (var item in mix.Songs)

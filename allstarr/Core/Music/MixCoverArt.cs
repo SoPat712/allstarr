@@ -29,6 +29,33 @@ public static class MixCoverArt
         return picks.Count >= 4 ? picks : picks.Take(1).ToArray();
     }
 
+    /// <summary>A mix's cover songs: the ones chosen for it while they are all still in it, otherwise its first picks.</summary>
+    public static IReadOnlyList<Song> Pick(PersonalMix mix)
+    {
+        var songs = mix.Songs.Select(item => item.Song);
+        if (mix.CoverSongIds is not { Count: 4 } chosen) return Pick(songs);
+        var byId = new Dictionary<string, Song>(StringComparer.Ordinal);
+        foreach (var item in mix.Songs) byId.TryAdd(item.Song.Id, item.Song);
+        var picks = Pick(chosen.Select(id => byId.GetValueOrDefault(id)).OfType<Song>());
+        return picks.Count == 4 ? picks : Pick(songs);
+    }
+
+    /// <summary>Picks that lead with albums not already <paramref name="shown"/> on another cover, then the rest in order.</summary>
+    public static IReadOnlyList<Song> Pick(IEnumerable<Song> songs, IReadOnlySet<string> shown)
+    {
+        var all = songs.ToArray();
+        return Pick(all.Where(song => Reference(song) is { } reference && !shown.Contains(reference) && !shown.Contains(AlbumKey(song, reference)))
+            .Concat(all));
+    }
+
+    /// <summary>Records a cover song's picture and album as shown.</summary>
+    public static void Show(Song song, ISet<string> shown)
+    {
+        if (Reference(song) is not { } reference) return;
+        shown.Add(reference);
+        shown.Add(AlbumKey(song, reference));
+    }
+
     internal static string AlbumKey(Song song, string reference) => song.AlbumId ??
         (string.IsNullOrWhiteSpace(song.Album) ? reference : $"{song.Album}\u001f{song.AlbumArtist ?? song.Artist}");
 

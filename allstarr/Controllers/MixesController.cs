@@ -149,7 +149,7 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
         appsAllowed = enabled,
         coverArtwork = mix.ArtworkUrl != null || mix.Kind != "external" && mix.Songs.Count > 0
             ? new[] { $"/api/admin/mixes/{mix.Id}/cover?v={MixCoverImageService.Version(MixCoverInput.From(mix))}" }
-            : MixCoverArt.Pick(mix.Songs.Select(item => item.Song)).Select(song => song.Id).ToArray(),
+            : MixCoverArt.Pick(mix).Select(song => song.Id).ToArray(),
         initialJobId
     };
 

@@ -38,6 +38,8 @@ public sealed record PersonalMix(Guid Id, string Kind, string Name, string Descr
     public string? RecipeVersion { get; init; }
     public string? SeedName { get; init; }
     public string? CoverTag { get; init; }
+    /// <summary>The songs this mix's cover shows, when they were chosen beside other mixes' covers.</summary>
+    public IReadOnlyList<string>? CoverSongIds { get; init; }
     public MixRecipeEvidence? Evidence { get; init; }
 }
 public sealed record MixFeedback(string SongId, string Kind, bool TodayOnly = false);
@@ -634,6 +636,26 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                     inputs.Reads, inputs.Failures, shortfall, kind == "release-radar" ? inputs.InboxEntries : null, inputs.TagChartStatus)
             };
             if (kind == "discover-weekly") foreach (var key in selected.SelectMany(item => PersonalMixRules.IdentityKeys(item.Song))) document.DiscoverPicks[key] = clock.UtcNow;
+        }
+        ChooseDailyCovers(document, kinds);
+    }
+
+    // Daily mixes share songs, so two of them could open with the same albums and show the same cover. Each new daily
+    // mix's cover leads with albums the covers of the daily mixes before it do not show.
+    private static void ChooseDailyCovers(PersonalMixDocument document, string[] kinds)
+    {
+        var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kind in PersonalMixRules.Kinds.Where(kind => kind.StartsWith("daily-", StringComparison.Ordinal)))
+        {
+            if (!document.Mixes.TryGetValue(kind, out var mix)) continue;
+            IReadOnlyList<Song> picks;
+            if (kinds.Contains(kind))
+            {
+                picks = MixCoverArt.Pick(mix.Songs.Select(item => item.Song), shown);
+                document.Mixes[kind] = mix with { CoverSongIds = picks.Count == 4 ? picks.Select(song => song.Id).ToArray() : null };
+            }
+            else picks = MixCoverArt.Pick(mix);
+            foreach (var song in picks) MixCoverArt.Show(song, shown);
         }
     }
 
