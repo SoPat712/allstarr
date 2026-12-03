@@ -891,9 +891,10 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     for (const name of ["Downloads", "Playlists"]) {
       const row = account.locator(".service-check").filter({ hasText: name });
       await expect(row).toContainText("Needs sign-in");
-      // Name and state share one line; a second line would put them a full line apart.
+      // Name and state share one line; a second line would put them a full line (about 20 px) apart. Up to about 9 px
+      // comes from font metrics settling on a slow runner, so the limit sits between the two.
       const [label, state] = [await row.locator(".service-check-name").boundingBox(), await row.locator(".service-check-status").boundingBox()];
-      expect(Math.abs(label!.y + label!.height / 2 - (state!.y + state!.height / 2))).toBeLessThan(8);
+      expect(Math.abs(label!.y + label!.height / 2 - (state!.y + state!.height / 2))).toBeLessThan(13);
     }
     for (const button of await account.locator('[data-slot="button"]').all())
       expect((await button.boundingBox())!.height, await button.innerText()).toBeLessThanOrEqual(40);
