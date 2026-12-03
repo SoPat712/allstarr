@@ -22,7 +22,7 @@ public sealed class ComposeContractTests
         Assert.Contains("/health/ready", compose, StringComparison.Ordinal);
         Assert.Contains("${ALLSTARR_DATA_PATH:-./data}:/app/data", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("./.env:/app/.env", compose, StringComparison.Ordinal);
-        Assert.Contains("ghcr.io/sopat712/allstarr:3.0.0-beta.3", compose, StringComparison.Ordinal);
+        Assert.Contains("ghcr.io/sopat712/allstarr:3.0.0-beta.4", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("spotify-lyrics:", compose, StringComparison.Ordinal);
         Assert.Matches("(?s)apple-gateway:.*?profiles:\\s*- apple", compose);
         Assert.Matches("(?s)apple-wrapper:.*?profiles:\\s*- apple", compose);
