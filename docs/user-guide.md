@@ -236,7 +236,7 @@ A report started from a song includes its details, such as the saved match and w
 1. Start the stack and open the dashboard.
 2. Under **Connect your media server**, choose **Jellyfin** or **Subsonic**, enter its address and sign in as a media-server administrator. The password is discarded. The connection is saved in the data folder and Allstarr restarts.
 3. Sign in and work through **Set up Allstarr**. Mark each step **Reviewed, continue** or **Skip for now**; progress is saved for your account. **Finish setup** skips the remaining optional steps. Reopen it any time from **Settings → Backups and health → Walk through setup again**, or **Continue setup** on Home. Nothing is reset.
-4. Connect services in **Sources** and set their order in **Settings → Music sources**.
+4. Connect services in **Sources** and set their order in **Settings → Music sources**. Without a streaming account of your own, the guide's **Choose your sources** step asks whether to use the SpotiFLAC extension catalog (now published as [Mornye](https://github.com/mornyeapp/Mornye-Extension)): **Yes, add this catalog**, then install the services you want from it. Other people make these extensions, not Allstarr, and each one shows what it may do before it is turned on. Some, such as Deezer and Tidal, ask for a short sign-in check once they are on; their page under **Sources** shows it.
 5. Set the address listeners use in **Settings → Apps → Music-client address**, so each listener's settings can show it.
 6. Test ordinary library playback in a music app before adding playlists or services.
 

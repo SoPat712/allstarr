@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  extensionAttentionRow, extensionReviewAction, availablePackages, compareVersions, currentPackages, extensionFailureReason, renewalFailureText, sessionReasonText, sessionSummary, valueChanges,
+  extensionAttentionRow, extensionReviewAction, availablePackages, compareVersions, currentPackages, extensionFailureReason, redundantOffers, renewalFailureText, sessionReasonText, sessionSummary, valueChanges,
   verificationHost,
 } from "./extensions";
 import type { ExtensionPackage, ExtensionStoreItem } from "./api";
@@ -82,6 +82,16 @@ describe("extension catalog", () => {
       .toEqual(["1", "disabled", "staged", "reviewRequired", "failed"]);
     expect(availablePackages([{ id: "legacy-only", version: "1.0.0" }] as ExtensionStoreItem[], currentPackages(items)))
       .toHaveLength(1);
+  });
+
+  it("does not offer an extension that repeats what Allstarr does, but keeps updating one already installed", () => {
+    const store = [{ id: "spotiflac-jellyfin", displayName: "Jellyfin", version: "1.1.1" },
+      { id: "spotiflac-deezer", displayName: "Deezer", version: "1.3.12" }] as ExtensionStoreItem[];
+    expect(availablePackages(store, []).map((item) => item.id)).toEqual(["spotiflac-deezer"]);
+    expect(redundantOffers(store, [])).toEqual([{ name: "Jellyfin", reason: "Allstarr already uses your Jellyfin server directly." }]);
+    const installed = [pkg({ extensionId: "spotiflac-jellyfin", version: "1.0.0" })];
+    expect(availablePackages(store, installed).map((item) => item.id)).toEqual(["spotiflac-jellyfin", "spotiflac-deezer"]);
+    expect(redundantOffers(store, installed)).toEqual([]);
   });
 
   it("labels added, unchanged, and removed update access", () => {

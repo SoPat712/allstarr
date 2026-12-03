@@ -106,8 +106,10 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await guide.getByRole("button", { name: "Skip for now" }).click();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
     await expect(guide.getByText(/nothing is chosen in its place/)).toBeVisible();
-    // This guide has no version 2 steps, so it suggests no catalog.
-    await expect(guide.getByRole("button", { name: "Add this catalog" })).toHaveCount(0);
+    // Every installation is asked about the extension catalog; only one from version 2 hears about SquidWTF.
+    const offer = guide.getByRole("region", { name: "Use the SpotiFLAC extensions?" });
+    await expect(offer.getByRole("button", { name: "Yes, add this catalog" })).toBeVisible();
+    await expect(offer).not.toContainText("SquidWTF");
     await page.reload();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /Review previous settings Skipped/ })).toBeVisible();
@@ -262,7 +264,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
   });
 }
 
-test("An installation that came from version 2 is pointed to the SpotiFLAC extension catalog and confirms adding it", async ({ page }) => {
+test("The setup guide asks whether to use the SpotiFLAC extension catalog and adds it only once confirmed", async ({ page }) => {
   const address = "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json";
   await guideFixture(page, false, [...guideSteps,
     { id: "deployment", title: "Finish the upgrade", explanation: "Download a backup and keep your original folders.", required: false, href: "#/settings/backups" }]);
@@ -285,10 +287,12 @@ test("An installation that came from version 2 is pointed to the SpotiFLAC exten
   await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
   await guide.getByRole("button", { name: "Skip for now" }).click();
   await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
-  const hint = guide.getByRole("region", { name: "Play music you do not own, without an account" });
+  const hint = guide.getByRole("region", { name: "Use the SpotiFLAC extensions?" });
+  await expect(hint).toContainText("SquidWTF, which has shut down");
+  await hint.screenshot({ path: "test-results/catalog-offer.png" });
   await expect(hint.getByLabel("Catalog address", { exact: true })).toHaveValue(address);
   await expect(hint.getByRole("link", { name: "About these extensions" })).toHaveAttribute("href", "https://github.com/mornyeapp/Mornye-Extension");
-  await hint.getByRole("button", { name: "Add this catalog" }).click();
+  await hint.getByRole("button", { name: "Yes, add this catalog" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Add a catalog" })).toBeVisible();
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("SpotiFLAC extensions (Mornye)");
@@ -299,5 +303,9 @@ test("An installation that came from version 2 is pointed to the SpotiFLAC exten
   await expect.poll(() => posted).toEqual({ name: "SpotiFLAC extensions (Mornye)", registryUrl: address, enabled: true });
   // The dialog moves on to the catalog, where extensions are chosen.
   await expect(dialog.getByRole("heading", { name: "Add a catalog" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // Once added, the guide says so and offers to choose services instead.
+  await expect(hint.getByText("Added", { exact: true })).toBeVisible();
+  await expect(hint.getByRole("button", { name: "Choose services" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

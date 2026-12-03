@@ -148,10 +148,23 @@ export function currentPackages(items: ExtensionPackage[]) {
   return [...current.values()];
 }
 
+// Extensions that only repeat what Allstarr itself does are not offered for install; one already installed keeps its
+// updates. Each reason is shown where the catalog would have listed it.
+export const redundantExtensions: Readonly<Record<string, string>> = {
+  "spotiflac-jellyfin": "Allstarr already uses your Jellyfin server directly.",
+};
+
 export function availablePackages(store: ExtensionStoreItem[], installed: ExtensionPackage[]) {
   const versions = new Map(installed.map((item) => [item.extensionId.toLowerCase(), item.version]));
-  return store.filter((item) => !versions.has(item.id.toLowerCase()) ||
-    compareVersions(item.version, versions.get(item.id.toLowerCase())!) > 0);
+  return store.filter((item) => versions.has(item.id.toLowerCase())
+    ? compareVersions(item.version, versions.get(item.id.toLowerCase())!) > 0
+    : !Object.hasOwn(redundantExtensions, item.id.toLowerCase()));
+}
+
+export function redundantOffers(store: ExtensionStoreItem[], installed: ExtensionPackage[]) {
+  const ids = new Set(installed.map((item) => item.extensionId.toLowerCase()));
+  return store.filter((item) => !ids.has(item.id.toLowerCase()) && Object.hasOwn(redundantExtensions, item.id.toLowerCase()))
+    .map((item) => ({ name: item.displayName, reason: redundantExtensions[item.id.toLowerCase()] }));
 }
 
 export function valueChanges(current: string[], previous: string[]) {
@@ -173,9 +186,10 @@ export function extensionReviewAction({ needsPermissions, update, keepOff = fals
   return update ? "Update" : "Turn on";
 }
 
-// Where someone coming from version 2 is pointed: its built-in source has shut down, and these extensions take its
-// place. The project was renamed; "SpotiFLAC" is the name version 2 users know.
-export const upgradeCatalog = {
+// The catalog the setup guide offers every installation: version 2's built-in source has shut down, and these
+// extensions are what plays music nobody here owns without an account. The project was renamed; "SpotiFLAC" is the
+// name people know.
+export const spotiflacCatalog = {
   name: "SpotiFLAC extensions (Mornye)",
   url: "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json",
   page: "https://github.com/mornyeapp/Mornye-Extension",

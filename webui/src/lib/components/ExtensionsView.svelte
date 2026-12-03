@@ -25,7 +25,7 @@
   import SearchField from "$lib/components/SearchField.svelte";
   import SegmentedNav from "$lib/components/SegmentedNav.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
-  import { availablePackages, currentPackages, extensionAttentionRow, extensionFailureReason, extensionReviewAction, valueChanges } from "$lib/extensions";
+  import { availablePackages, currentPackages, extensionAttentionRow, extensionFailureReason, extensionReviewAction, redundantOffers, valueChanges } from "$lib/extensions";
   import { humanize, sourceDescription } from "$lib/sources";
 
   let {
@@ -95,6 +95,7 @@
 
   const installed = $derived(currentPackages(packages));
   const catalog = $derived(availablePackages(store, installed));
+  const notOffered = $derived(redundantOffers(store, installed));
   const available = $derived(catalog
     .filter((item) => `${item.displayName} ${item.description ?? ""}`.toLowerCase().includes(search.toLowerCase())));
   const attention = $derived(installed.filter((item) =>
@@ -676,6 +677,7 @@
                 </li>
               {:else}<li class="compact-empty"><strong>Nothing new to install</strong><p>{registries.length ? "Everything from your catalogs is installed and up to date." : "Add a catalog under Manage catalogs to browse extensions."}</p></li>{/each}
             </ul>
+            {#each notOffered as item}<p class="extension-flow-note">{item.name} is not offered: {item.reason}</p>{/each}
           </section>
         {:else if catalogTab === "url"}
           <form id="extension-install-form" class="extension-install-form" onsubmit={(event) => void stageDirect(event)}>

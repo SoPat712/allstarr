@@ -58,6 +58,9 @@ for (const scenario of [
     else if (path === "/api/admin/extensions/store") body = { items: saved ? [] : [{
       id: extension.extensionId, displayName: extension.displayName, version: extension.version,
       downloadUrl: "https://music.example.test/extension.zip", sha256: "a".repeat(64), types: extension.capabilities,
+    }, {
+      id: "spotiflac-jellyfin", displayName: "Jellyfin", version: "1.1.1",
+      downloadUrl: "https://music.example.test/jellyfin.zip", sha256: "b".repeat(64), types: [],
     }], errors: [] };
     else if (path === "/api/admin/extensions/install") {
       saved = { ...extension };
@@ -90,6 +93,8 @@ for (const scenario of [
   } else {
     await page.getByRole("button", { name: "Add extension" }).click();
     const catalog = page.getByRole("dialog", { name: "Add an extension", exact: true });
+    // An extension that only repeats what Allstarr does is named with the reason instead of offered.
+    await expect(catalog.getByText("Jellyfin is not offered: Allstarr already uses your Jellyfin server directly.")).toBeVisible();
     await catalog.getByRole("button", { name: "Download and review", exact: true }).click();
   }
   const review = page.getByRole("dialog", { name: "Review permissions", exact: true });
