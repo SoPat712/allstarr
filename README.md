@@ -139,7 +139,7 @@ The complete index is in [docs/README.md](docs/README.md).
 
 ## Upgrading from version 2
 
-You don't have to change your Compose file. Keep it, your `.env` and your folders as they are, back up, and start the new image. Then sign in to the dashboard as a media-server administrator and import your old settings from the setup guide's **Review previous settings** step. Version 3 doesn't change any version 2 file, so going back means starting the old image again.
+You don't have to change your Compose file. Keep it, your `.env` and your folders as they are, back up, and start the new image. On a Jellyfin server, version 3 imports your old settings by itself on its first start and restarts once, so music apps keep working without anyone opening the dashboard. On a Subsonic server, or when the container log says the import was left for you, sign in to the dashboard as a media-server administrator and import from the setup guide's **Review previous settings** step. Version 3 doesn't change any version 2 file, so going back means starting the old image again.
 
 The steps, what comes across, what happens to your playlists, and how to go back are in [upgrade from version 2](docs/operations/deployment-profiles.md#upgrade-from-version-2). The import itself is explained in [legacy `.env` import](docs/operations/legacy-env-import.md).
 
