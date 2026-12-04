@@ -99,7 +99,9 @@ jobs:
           npm run check:budgets
 
       - name: Test
-        run: dotnet test --configuration Release --no-build --verbosity normal
+        timeout-minutes: 45
+        # A test stuck for ten minutes stops the run and is named in the log, instead of holding the image for hours.
+        run: dotnet test --configuration Release --no-build --verbosity normal --blame-hang-timeout 10m --blame-hang-dump-type none
 
       - name: Test Apple gateway contracts
         working-directory: sidecars/apple-gateway

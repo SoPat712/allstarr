@@ -116,9 +116,12 @@ public sealed class V2ConvertedDownloadsTests : IDisposable
     public async Task ACopyThatWaitsTooLongForItsTurnIsToldToComeBack()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var source = new Converter(async _ => { await release.Task; return Audio(40); });
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new Converter(async _ => { started.TrySetResult(); await release.Task; return Audio(40); });
         var copies = Copies(source, conversions: 2, turnLimit: TimeSpan.FromMilliseconds(200));
         var first = copies.MakeAsync(Key(1), Address, default);
+        // The first copy must hold the turn before the second asks; on a slow machine the second could get there first.
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var late = await copies.MakeAsync(Key(2), Address, default);
         Assert.Null(late.File);
         Assert.Equal(503, late.Status);
