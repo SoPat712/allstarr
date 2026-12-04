@@ -55,5 +55,6 @@ export const libraryPromotions = {
   list: (state = "active", cursor?: string) => json<PromotionList>(`${base}?${new URLSearchParams({ state, limit: "100", ...(cursor ? { cursor } : {}) })}`),
   get: (id: string, signal?: AbortSignal) => json<PromotionRun>(`${base}/${encodeURIComponent(id)}`, { signal }),
   cancel: (id: string) => json<PromotionRun>(`${base}/${encodeURIComponent(id)}/cancel`, post()),
+  resume: (id: string) => json<PromotionRun>(`${base}/${encodeURIComponent(id)}/resume`, post()),
   review: (id: string, recordingId: string, action: "try-next-source" | "add-anyway" | "skip", reason?: string) => json<PromotionRun>(`${base}/${encodeURIComponent(id)}/songs/${encodeURIComponent(recordingId)}/review`, post({ action, reason })),
 };

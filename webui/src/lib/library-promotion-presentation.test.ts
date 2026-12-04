@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCancelPromotion, promotionRequestStatus, requestSummary, requestLibraryFact, keptQuality, promotionGroup, promotionProgress, promotionTimeline, qualityWording, songStatus } from "./library-promotion-presentation";
+import { canCancelPromotion, canResumePromotion, resumeLabel, promotionRequestStatus, requestSummary, requestLibraryFact, keptQuality, promotionGroup, promotionProgress, promotionTimeline, qualityWording, songStatus } from "./library-promotion-presentation";
 import type { PromotionRun, PromotionTrack, QualityCheck } from "./library-promotion-api";
 
 const track = (values: Partial<PromotionTrack> = {}): PromotionTrack => ({ recordingId: "song", song: { title: "Song", artist: "Artist", album: "Album" }, step: "Acquire", outcome: "Queued", reason: "Waiting", steps: [], ...values });
@@ -118,6 +118,30 @@ describe("library requests", () => {
 });
 
 describe("timeline stage states", () => {
+  it("ends the timeline of a cancelled run instead of leaving a step current", () => {
+    const value = run({ outcome: "Cancelled", state: "finished", tracks: [
+      track({ recordingId: "placed", outcome: "Placed", steps: [{ name: "Acquire", outcome: "Complete", reason: "Downloaded" }, { name: "Placement", outcome: "Complete", reason: "Placed" }] }),
+      track({ recordingId: "stopped", outcome: "Cancelled", step: "Acquire", steps: [{ name: "Acquire", outcome: "Cancelled", reason: "Cancelled" }] })
+    ] });
+    const steps = promotionTimeline(value);
+    expect(steps.some(step => step.state === "current")).toBe(false);
+    expect(steps[0]).toMatchObject({ state: "complete" });
+    expect(steps[0].detail).toContain("The rest stopped when adding was cancelled");
+    expect(steps[1]).toMatchObject({ state: "skipped", tone: "neutral", detail: "Not started; adding was cancelled" });
+  });
+  it("marks a step that only cancelled songs reached as stopped", () => {
+    const steps = promotionTimeline(run({ outcome: "Cancelled", tracks: [track({ outcome: "Cancelled", steps: [{ name: "Acquire", outcome: "Cancelled", reason: "Cancelled" }] })] }));
+    expect(steps[0]).toMatchObject({ title: "Download the best copy", state: "skipped", detail: "Stopped when adding was cancelled" });
+  });
+  it("offers to continue failed, cancelled and unconfirmed runs but not running ones", () => {
+    expect(canResumePromotion(run({ outcome: "Failed" }))).toBe(true);
+    expect(resumeLabel(run({ outcome: "Failed" }))).toBe("Try again");
+    expect(canResumePromotion(run({ outcome: "Cancelled" }))).toBe(true);
+    expect(resumeLabel(run({ outcome: "Cancelled" }))).toBe("Resume adding");
+    expect(canResumePromotion(run({ outcome: "Placed", tracks: [track({ outcome: "Placed", steps: [{ name: "Handover", outcome: "Failed", reason: "Not confirmed" }] })] }))).toBe(true);
+    expect(canResumePromotion(run({ outcome: "Running", tracks: [track()] }))).toBe(false);
+    expect(canCancelPromotion(run({ outcome: "Failed", state: "needs-look" }))).toBe(false);
+  });
   it("marks an upcoming disabled check as off rather than next", () => {
     const steps = promotionTimeline(run({ profileSteps: [{ key: "quality", title: "Check", description: "Off", enabled: false }], tracks: [track()] }));
     expect(steps[1]).toMatchObject({ title: "Lossless check is off", detail: "Off in your profile", state: "skipped", tone: "neutral" });

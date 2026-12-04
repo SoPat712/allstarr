@@ -12,12 +12,13 @@
   import { Button } from "./ui/button";
   import type { LibraryRequest, PromotionPreview, PromotionRun } from "$lib/library-promotion-api";
   import type { ProviderDefinition } from "$lib/api";
-  import { canCancelPromotion, promotionRequestStatus, requestLibraryFact, frequency, promotionArtwork, promotionProgress, promotionTimeline, qualityWording, songStatus, sourceLabel, sourceName, sourceQuality } from "$lib/library-promotion-presentation";
+  import { canCancelPromotion, canResumePromotion, resumeLabel, promotionRequestStatus, requestLibraryFact, frequency, promotionArtwork, promotionProgress, promotionTimeline, qualityWording, songStatus, sourceLabel, sourceName, sourceQuality } from "$lib/library-promotion-presentation";
 
   let { open = $bindable(false), preview, run, title: fallbackTitle = "Add to library", description: fallbackDescription = "", cover, loading = false, error = "", busy = false,
-    requestReceipt, administrator = false, namingRequired = false, setupRequired = false, onapprove, ondecline, oncancelrequest, onstart, onDestinationYear, oncancel, onreview, onPrevious, onNext, onclose, providers = [], copyActions }: {
+    requestReceipt, administrator = false, namingRequired = false, setupRequired = false, songOnly = false, onapprove, ondecline, oncancelrequest, onstart, onDestinationYear, oncancel, onresume, onreview, onPrevious, onNext, onclose, providers = [], copyActions }: {
     open?: boolean; preview?: PromotionPreview | null; run?: PromotionRun | null; title?: string; description?: string; cover?: string | null;
-    loading?: boolean; error?: string; busy?: boolean; namingRequired?: boolean; setupRequired?: boolean;
+    loading?: boolean; error?: string; busy?: boolean; namingRequired?: boolean; setupRequired?: boolean; songOnly?: boolean;
+    onresume?: () => Promise<void>;
     requestReceipt?: LibraryRequest | null; administrator?: boolean;
     onapprove?: () => Promise<void>; ondecline?: (note?: string) => Promise<void>; oncancelrequest?: () => Promise<void>;
     onstart?: (unit: "album" | "song") => void;
@@ -82,6 +83,13 @@
     catch (cause) { actionError = cause instanceof Error ? cause.message : "This run could not be cancelled. Try again."; }
     finally { actionBusy = false; }
   }
+  async function resume() {
+    if (actionBusy || !onresume) return;
+    actionError = ""; actionBusy = true;
+    try { await onresume(); }
+    catch (cause) { actionError = cause instanceof Error ? cause.message : "This run could not continue. Try again."; }
+    finally { actionBusy = false; }
+  }
 </script>
 
 {#snippet albumArtwork()}<MediaArtwork url={coverUrl} loading="eager" />{/snippet}
@@ -101,7 +109,9 @@
       {#if preview?.requiresDestinationChoice}<section aria-label="Choose album folder"><h3 class="sec-label">Choose the album folder</h3><p class="request-context">This album already has a folder with a different year. Choose the destination before adding songs. This changes the folder name, not the music tags.</p>
         {#if onDestinationYear}<div class="promotion-steps">{#each preview.destinationChoices ?? [] as choice (choice.year)}<div class="promotion-step"><div><code class="destination-folder">{choice.relativeFolder}</code></div><Button size="sm" variant="outline" disabled={busy || loading} onclick={() => onDestinationYear?.(choice.year)}>Use {choice.year}</Button></div>{/each}</div>
         {:else}<p class="request-context">The requester needs to choose a destination in a new request.</p>{/if}</section>{/if}
-    {#if preview && album && (preview.canAddDirectly !== false || administrator && requestReceipt)}
+    {#if preview && album && songOnly}
+      <div class="promotion-banner info"><span><b>Only this song can be added.</b> The service lists this album incompletely, so the whole album can't be added from it.</span></div>
+    {:else if preview && album && (preview.canAddDirectly !== false || administrator && requestReceipt)}
       <div class="promotion-banner info"><span><b>{requestReceipt ? "Adds the album using the requester’s profile." : "Adds this song using your folder settings."}</b> {requestReceipt ? "" : "If you choose the whole album, "}{preview.alreadyInLibrary} {preview.alreadyInLibrary === 1 ? "song is" : "songs are"} already there; {album.songCount - preview.alreadyInLibrary} will be added from the best copy your download sources can get.</span></div>
       {#if preview.bestCopies.length}
         <section><h3 class="sec-label">Best copy</h3><div class="promotion-steps">
@@ -142,6 +152,7 @@
         <div class="promotion-step"><div><b>Skip this song</b><small>The album stays without it; you can add it later</small></div><Button size="sm" class="rounded-full" variant="text" disabled={busy || actionBusy} onclick={() => act("skip")}>Skip</Button></div>
       </div></section>
     {:else if run}
+      {#if !albumOpen && run.reason && (["Failed", "Cancelled"].includes(run.outcome) || canResumePromotion(run))}<div class="promotion-banner" class:warn={run.outcome !== "Cancelled"} class:neutral={run.outcome === "Cancelled"}><span>{run.reason}</span></div>{/if}
       {#if progress && !albumOpen}<section><div class="progress-heading"><h3 class="sec-label">Progress</h3><span>{progress.label}</span></div><div class="promotion-progress" role="progressbar" aria-label="Songs added to the library" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.added} aria-valuetext={progress.label}><i style:width={`${progress.percent}%`}></i></div></section>
         <ol class="promotion-timeline">{#each promotionTimeline(run, providers) as step}<li data-tone={step.tone} data-state={step.state}><b>{step.title}</b>{#if step.detail}<small>{step.detail}</small>{/if}</li>{/each}</ol>
       {/if}
@@ -162,8 +173,9 @@
         {#if requestReceipt.state === "pending" && administrator}<Button size="sm" class="rounded-full" variant="text" disabled={busy || actionBusy} onclick={() => { actionError = ""; declineOpen = true; }}>Decline…</Button><Button size="sm" class="rounded-full" disabled={busy || actionBusy || loading || !preview || preview.requiresDestinationChoice || Boolean(error)} onclick={() => requestAction("approve")}>Approve and add</Button>
         {:else if requestReceipt.state === "pending"}<Button size="sm" class="rounded-full" variant="text" disabled={busy || actionBusy} onclick={() => requestAction("cancel")}>Cancel request</Button>{/if}
       {:else if preview?.canAddDirectly === false}<Button size="sm" class="rounded-full" variant="text" disabled={busy} onclick={() => open = false}>Cancel</Button><Button size="sm" class="rounded-full" disabled={busy || loading || preview.requiresDestinationChoice} onclick={() => onstart?.("album")}>Request album</Button>
+      {:else if preview && songOnly}<span></span><Button size="sm" class="rounded-full" disabled={busy || loading} onclick={() => onstart?.("song")}>Only this song</Button>
       {:else if preview}<Button size="sm" class="rounded-full" variant="text" disabled={busy || loading || preview.requiresDestinationChoice} onclick={() => onstart?.("album")}>Add album to library</Button><Button size="sm" class="rounded-full" disabled={busy || loading || preview.requiresDestinationChoice} onclick={() => onstart?.("song")}>Only this song</Button>
-      {:else if run}{#if !reviewTrack && !albumOpen && canCancelPromotion(run)}<Button size="sm" variant="text" class="promotion-cancel rounded-full" disabled={busy || actionBusy} onclick={() => { actionError = ""; cancelOpen = true; }}>Cancel…</Button>{:else}<span></span>{/if}<Button size="sm" class="rounded-full" variant="outline" onclick={() => { albumOpen = !albumOpen; selectedTrack = null; }}>{albumOpen ? "Back to progress" : "Open the album"}</Button>{/if}
+      {:else if run}{#if !reviewTrack && !albumOpen && canCancelPromotion(run)}<Button size="sm" variant="text" class="promotion-cancel rounded-full" disabled={busy || actionBusy} onclick={() => { actionError = ""; cancelOpen = true; }}>Cancel…</Button>{:else if !reviewTrack && !albumOpen && onresume && canResumePromotion(run)}<Button size="sm" variant="secondary" class="rounded-full" disabled={busy || actionBusy} onclick={() => void resume()}>{resumeLabel(run)}</Button>{:else}<span></span>{/if}<Button size="sm" class="rounded-full" variant="outline" onclick={() => { albumOpen = !albumOpen; selectedTrack = null; }}>{albumOpen ? "Back to progress" : "Open the album"}</Button>{/if}
     </div>
   {/snippet}
 </SidePanel>
@@ -187,6 +199,7 @@
   .request-context { margin: 0; color: var(--color-ink-muted); font-size: .8rem; line-height: 1.5; }
   .promotion-banner.request-note { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
   .promotion-banner.warn { background: var(--warning-container); color: var(--color-ink); }
+  .promotion-banner.neutral { background: var(--color-panel-raised); color: var(--color-ink); }
   .promotion-banner.warn b { color: var(--warning); }
   .promotion-banner b { font-weight: 600; }
   .promotion-steps, .promotion-songs { overflow: hidden; border: 1px solid var(--color-edge); border-radius: var(--radius-md); }

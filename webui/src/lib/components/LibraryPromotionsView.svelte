@@ -146,6 +146,12 @@
     try { selected = await libraryPromotions.cancel(selected.id); toast.success("Adding cancelled."); await refresh(); }
     finally { busy = false; }
   }
+  async function resume() {
+    if (!selected || busy) return;
+    busy = true;
+    try { selected = await libraryPromotions.resume(selected.id); toast.success("Adding again where it stopped."); await refresh(); }
+    finally { busy = false; }
+  }
   const scheduler = createRefreshScheduler(refresh, 250, 1000);
   $effect(() => { filter; untrack(() => { data = null; loading = true; void refresh(); }); });
   $effect(() => { if (initialRun && initialRun !== initialOpened) { initialOpened = initialRun; untrack(() => void openRun(initialRun)); } });
@@ -189,7 +195,7 @@
   </div>{:else if !error}<EmptyState title={filter === "needs-look" ? "Nothing needs a look" : filter === "added" ? "No albums added yet" : "No library additions here"} description="Add an album from Kept to follow its progress here." />{/if}
   {#if data?.nextCursor}<Button variant="text" onclick={() => refresh(true)}>Load more</Button>{/if}
 </section>
-<LibraryPromotionPanel bind:open run={selected} requestReceipt={selectedRequest} preview={requestPreview} {administrator} onapprove={approveRequest} ondecline={declineRequest} oncancelrequest={() => cancelRequest()} {providers} title="Library addition" loading={panelLoading} error={panelError} {busy} onreview={review} oncancel={cancel} onclose={() => { ++panelRevision; panelController?.abort(); pollController?.abort(); }} onPrevious={selectedIndex > 0 ? () => openRun(rows[selectedIndex - 1].id, rows[selectedIndex - 1]) : undefined} onNext={selectedIndex >= 0 && selectedIndex < rows.length - 1 ? () => openRun(rows[selectedIndex + 1].id, rows[selectedIndex + 1]) : undefined} />
+<LibraryPromotionPanel bind:open run={selected} requestReceipt={selectedRequest} preview={requestPreview} {administrator} onapprove={approveRequest} ondecline={declineRequest} oncancelrequest={() => cancelRequest()} {providers} title="Library addition" loading={panelLoading} error={panelError} {busy} onreview={review} oncancel={cancel} onresume={resume} onclose={() => { ++panelRevision; panelController?.abort(); pollController?.abort(); }} onPrevious={selectedIndex > 0 ? () => openRun(rows[selectedIndex - 1].id, rows[selectedIndex - 1]) : undefined} onNext={selectedIndex >= 0 && selectedIndex < rows.length - 1 ? () => openRun(rows[selectedIndex + 1].id, rows[selectedIndex + 1]) : undefined} />
 
 {#if initialRecording}<LibraryPromotionAddPanel bind:open={addOpen} recordingId={initialRecording} {providers} {administrator} onrequestchange={() => refresh()} />{/if}
 

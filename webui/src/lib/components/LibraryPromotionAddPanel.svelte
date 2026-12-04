@@ -20,20 +20,28 @@
   let controller: AbortController | undefined;
   let pollController: AbortController | undefined;
   let polling = false;
-  let missingSetup = $state(false), namingRequired = $state(false);
+  let missingSetup = $state(false), namingRequired = $state(false), songOnly = $state(false);
+  const failureReason = (cause: unknown) => cause instanceof ApiError ? (cause.details as { reason?: string } | null)?.reason ?? "" : "";
   function namingFailure(cause: unknown) {
-    return cause instanceof ApiError && ["naming-pattern-not-selected", "naming-metadata-missing", "existing-album-layout-mismatch"].includes((cause.details as { reason?: string } | null)?.reason ?? "");
+    return ["naming-pattern-not-selected", "naming-metadata-missing", "existing-album-layout-mismatch"].includes(failureReason(cause));
   }
   const identity = $derived(`${recordingId}:${backendLibraryId}:${rootId}:${setupRequired}`);
   async function load(namingYear?: number) {
     controller?.abort(); pollController?.abort(); const next = new AbortController(); controller = next;
-    preview = null; pending = null; loading = true; error = ""; missingSetup = setupRequired; namingRequired = false;
+    preview = null; pending = null; loading = true; error = ""; missingSetup = setupRequired; namingRequired = false; songOnly = false;
     if (missingSetup) { loading = false; return; }
     const value: PromotionRequest = { recordingId, backendLibraryId, rootId, requestKey: newReportRequestId(), unit: "album", ...(namingYear !== undefined ? { namingYear } : {}) };
     request = value;
     try {
       if (!recordingId) throw new Error("This kept copy has no recording identity yet. Index it before adding it to the library.");
-      const plan = await libraryPromotions.preview(value, next.signal);
+      let plan: PromotionPreview;
+      try { plan = await libraryPromotions.preview(value, next.signal); }
+      catch (cause) {
+        // The service lists this album incompletely: the song itself can still be added.
+        if (failureReason(cause) !== "release-metadata-unavailable" || next.signal.aborted) throw cause;
+        plan = await libraryPromotions.preview({ ...value, unit: "song" }, next.signal);
+        if (!next.signal.aborted) songOnly = true;
+      }
       if (next.signal.aborted) return;
       preview = plan;
       request = { ...value, backendLibraryId: plan.backendLibraryId || value.backendLibraryId, rootId: plan.rootId || value.rootId };
@@ -45,14 +53,20 @@
     finally { if (!next.signal.aborted) loading = false; }
   }
   async function start(unit: "album" | "song") {
-    if (!request || busy || loading || preview?.requiresDestinationChoice) return;
+    if (!request || busy || loading || (preview?.requiresDestinationChoice && !songOnly) || songOnly && unit !== "song") return;
     busy = true; error = "";
+    let chooseFolder = false;
     try {
       const result = preview?.canAddDirectly === false ? await libraryPromotions.createRequest({ ...request, unit }) : await libraryPromotions.start({ ...request, unit });
       if ("requested" in result) { pending = result.request; toast.success("Album requested."); await onrequestchange?.(); }
       else { toast.success(unit === "album" ? "Adding the album to your library." : "Adding this song to your library."); window.location.hash = `#/library/to-library?run=${encodeURIComponent(result.id)}`; }
-    } catch (cause) { const state = promotionPanelFailure(cause); error = state.error; missingSetup = state.setupRequired; namingRequired = namingFailure(cause); if (missingSetup || namingRequired) preview = null; }
+    } catch (cause) {
+      // Another song of the album needs a folder choice: show the choice instead of an error.
+      chooseFolder = failureReason(cause) === "destination-choice-required";
+      if (!chooseFolder) { const state = promotionPanelFailure(cause); error = state.error; missingSetup = state.setupRequired; namingRequired = namingFailure(cause); if (missingSetup || namingRequired) preview = null; }
+    }
     finally { busy = false; }
+    if (chooseFolder) await load(request?.namingYear);
   }
   async function cancelRequest() {
     if (!pending || busy) return;
@@ -80,4 +94,4 @@
   onMount(() => { const timer = setInterval(() => void pollRequest(), 2500); return () => { clearInterval(timer); pollController?.abort(); }; });
 </script>
 
-<LibraryPromotionPanel bind:open {preview} requestReceipt={pending} {providers} {title} {description} {cover} {loading} {error} {busy} {administrator} setupRequired={missingSetup} {namingRequired} {copyActions} onstart={start} onDestinationYear={year => void load(year)} oncancelrequest={cancelRequest} {onPrevious} {onNext} {onclose} />
+<LibraryPromotionPanel bind:open {preview} requestReceipt={pending} {providers} {title} {description} {cover} {loading} {error} {busy} {administrator} setupRequired={missingSetup} {namingRequired} {songOnly} {copyActions} onstart={start} onDestinationYear={year => void load(year)} oncancelrequest={cancelRequest} {onPrevious} {onNext} {onclose} />
