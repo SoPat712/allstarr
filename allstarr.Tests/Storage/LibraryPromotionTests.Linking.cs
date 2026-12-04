@@ -17,6 +17,7 @@ using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace allstarr.Tests;
@@ -335,11 +336,14 @@ public sealed partial class LibraryPromotionTests
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(LibraryRecordingLinkQueue.JobType,
             "move-listeners", new(owner) { RecordingIds = [recordingId], BackendLibraryId = "music" }, owner));
         var claim = (await queue.ClaimNextAsync("promotion-test", [LibraryRecordingLinkQueue.JobType]))!;
+        var logger = new LinkLogger();
         var handler = new LibraryRecordingLinkJobHandler(identities.Object, factory, new SystemPlatformClock(),
-            libraryAccess: new TestBackendLibraryAccess(factory, "music"), targets: new BackendPlaylistTargetResolver([target.Object]));
+            libraryAccess: new TestBackendLibraryAccess(factory, "music"), targets: new BackendPlaylistTargetResolver([target.Object]), logger: logger);
 
         var result = await handler.ExecuteAsync(new(claim, services), default);
         Assert.Equal(accepted && !revoke ? DurableJobCompletionKind.Succeeded : DurableJobCompletionKind.Deferred, result.Kind);
+        if (!accepted)
+            Assert.Contains(logger.Lines, line => line.Level == LogLevel.Information && line.Text.Contains("hearts pending for 2 listeners"));
         foreach (var principal in new[] { "principal", "other" })
             target.Verify(item => item.FavoriteAsync(It.Is<BackendPlaylistTargetContext>(context => context.VerifiedPrincipalId == principal),
                 "native", It.IsAny<CancellationToken>()), Times.Once);
@@ -568,6 +572,8 @@ public sealed partial class LibraryPromotionTests
     [InlineData(true, true)]
     // Nothing was placed, because the add found the library to hold the song already: that copy is the song too.
     [InlineData(false, false)]
+    // That copy stays apart when MusicBrainz knows the two apart, and still confirms the add: the library holds the song.
+    [InlineData(true, false)]
     public async Task PromotionLibraryLink_AFilePairedWithAnotherIdentityOfTheSongIsStillTheSongThatWasAdded(bool apart, bool placed)
     {
         var clock = new LinkClock();
@@ -624,7 +630,7 @@ public sealed partial class LibraryPromotionTests
 
         await using var verify = factory.CreateDbContext();
         var audits = await verify.AuditEvents.Where(item => item.Action == "promotion.library-linked").ToArrayAsync();
-        if (apart)
+        if (apart && placed)
         {
             Assert.Equal(DurableJobCompletionKind.Deferred, result.Kind);
             Assert.Empty(audits);
@@ -634,6 +640,155 @@ public sealed partial class LibraryPromotionTests
         Assert.Equal(added.ToString("N"), Assert.Single(audits).SubjectId);
         // The add is still found by the song that was asked for.
         Assert.Contains(recordingId.ToString("D"), audits[0].DetailsJson);
+        // The copy kept apart is left as it was.
+        if (apart) Assert.Equal(other, (await verify.LibraryTracks.SingleAsync()).CanonicalRecordingId);
+    }
+
+    [Theory]
+    // The library finds nothing in the file to pair it by, its artist written in another script: the file this add
+    // wrote is the song all the same.
+    [InlineData(true)]
+    // A file in a library the listener cannot read is left alone, and the add waits.
+    [InlineData(false)]
+    public async Task PromotionLibraryLink_AFileThisAddPlacedIsPairedWithTheSongWhenTheLibraryCannotPairIt(bool readable)
+    {
+        var clock = new LinkClock();
+        var added = Guid.NewGuid();
+        var scanner = new Mock<IBackendLibraryCatalogScanner>();
+        scanner.SetupGet(item => item.Protocol).Returns(ProtocolKind.Jellyfin);
+        scanner.Setup(item => item.ScanAsync(It.IsAny<ProtocolExecutionContext>(),
+                It.Is<LibraryCatalogScanRequest>(request => request.BackendLibraryId == "music"), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await using var db = factory.CreateDbContext();
+                db.LibraryTracks.Add(new()
+                {
+                    Id = added,
+                    OwnerUserId = owner,
+                    Protocol = "jellyfin",
+                    BackendInstanceId = "backend",
+                    BackendLibraryId = "music",
+                    BackendItemId = "added",
+                    FilePath = "/media/music/Artist/Album/01 - Song.flac",
+                    Title = "Song",
+                    Artist = "日笠陽子",
+                    IndexedAt = clock.UtcNow
+                });
+                await db.SaveChangesAsync();
+                return new LibraryCatalogScanResult(1, 1, 0, 0, 1);
+            });
+        var identities = new Mock<ITrackIdentityService>();
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+                recordingId.ToString("D"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CanonicalRecordingIdentity(recordingId, owner, null, null, 1));
+        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+                It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>())).ReturnsAsync(new LibraryRecordingLinkResult(0, 0, 0));
+        await queue.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(LibraryRecordingLinkQueue.JobType, "unpaired-file", new(owner)
+        {
+            RecordingIds = [recordingId],
+            BackendLibraryId = "music",
+            ConfirmBy = clock.UtcNow.AddMinutes(10),
+            Placed = new() { [recordingId] = Path.Combine("Artist", "Album", "01 - Song.flac") }
+        }, owner));
+        var claim = (await queue.ClaimNextAsync("promotion-test", [LibraryRecordingLinkQueue.JobType]))!;
+        var access = new TestBackendLibraryAccess(factory, "music");
+        if (!readable) access.Permissions[owner] = new(true, []);
+        var logger = new LinkLogger();
+        var handler = new LibraryRecordingLinkJobHandler(identities.Object, factory, clock, libraryAccess: access,
+            scanners: new([scanner.Object]), logger: logger);
+
+        var result = await handler.ExecuteAsync(new DurableJobExecutionContext(claim, services), default);
+
+        await using var verify = factory.CreateDbContext();
+        var audits = await verify.AuditEvents.ToArrayAsync();
+        if (!readable)
+        {
+            Assert.Equal(DurableJobCompletionKind.Deferred, result.Kind);
+            Assert.Null((await verify.LibraryTracks.SingleAsync()).CanonicalRecordingId);
+            Assert.DoesNotContain(audits, item => item.Action is "canonical-recording.library-link" or "promotion.library-linked");
+            Assert.Contains(logger.Lines, line => line.Level == LogLevel.Information &&
+                line.Text.Contains(recordingId.ToString("D")) && line.Text.Contains("no library row at the placed path yet"));
+            return;
+        }
+        Assert.Equal(DurableJobCompletionKind.Succeeded, result.Kind);
+        Assert.Equal(recordingId, (await verify.LibraryTracks.SingleAsync()).CanonicalRecordingId);
+        Assert.Contains("placed-file", Assert.Single(audits, item => item.Action == "canonical-recording.library-link").DetailsJson);
+        Assert.Equal(added.ToString("N"), Assert.Single(audits, item => item.Action == "promotion.library-linked").SubjectId);
+        Assert.Single(audits, item => item.Action == "promotion.handover-confirmed");
+        Assert.Empty(logger.Lines);
+    }
+
+    [Theory]
+    // The library holds the song already, in a file nothing pairs with it while a link conflict stands: that copy
+    // confirms the add and stays as it is, for someone to look at.
+    [InlineData(false)]
+    // That copy is gone from the media server: the add waits, says why, and gives up after ten minutes.
+    [InlineData(true)]
+    public async Task PromotionLibraryLink_ACopyTheLibraryHeldAlreadyConfirmsTheAddWhileItStaysApart(bool gone)
+    {
+        var clock = new LinkClock();
+        var found = Guid.NewGuid();
+        await using (var db = factory.CreateDbContext())
+        {
+            db.LibraryTracks.Add(new()
+            {
+                Id = found,
+                OwnerUserId = owner,
+                Protocol = "jellyfin",
+                BackendInstanceId = "backend",
+                BackendLibraryId = "music",
+                BackendItemId = "found",
+                FilePath = "/media/music/Artist/Single/04 - Song.flac",
+                Title = "Song",
+                Artist = "Artist",
+                Isrc = "JPK651800001",
+                IndexedAt = gone ? LibraryTrackRecord.Gone : clock.UtcNow.AddDays(-1)
+            });
+            await db.SaveChangesAsync();
+        }
+        var scanner = new Mock<IBackendLibraryCatalogScanner>();
+        scanner.SetupGet(item => item.Protocol).Returns(ProtocolKind.Jellyfin);
+        scanner.Setup(item => item.ScanAsync(It.IsAny<ProtocolExecutionContext>(),
+                It.Is<LibraryCatalogScanRequest>(request => request.BackendLibraryId == "music"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LibraryCatalogScanResult(1, 1, 0, 0, 1));
+        var identities = new Mock<ITrackIdentityService>();
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+                recordingId.ToString("D"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CanonicalRecordingIdentity(recordingId, owner, null, null, 1));
+        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+                It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>())).ReturnsAsync(new LibraryRecordingLinkResult(1, 0, 1));
+        await queue.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(LibraryRecordingLinkQueue.JobType, "found-before", new(owner)
+        {
+            RecordingIds = [recordingId],
+            BackendLibraryId = "music",
+            ConfirmBy = clock.UtcNow.AddMinutes(10),
+            Known = new() { [recordingId] = "found" }
+        }, owner));
+        var claim = (await queue.ClaimNextAsync("promotion-test", [LibraryRecordingLinkQueue.JobType]))!;
+        var logger = new LinkLogger();
+        var handler = new LibraryRecordingLinkJobHandler(identities.Object, factory, clock, scanners: new([scanner.Object]), logger: logger);
+        var execution = new DurableJobExecutionContext(claim, services);
+
+        var result = await handler.ExecuteAsync(execution, default);
+
+        await using var verify = factory.CreateDbContext();
+        if (gone)
+        {
+            Assert.Equal(DurableJobCompletionKind.Deferred, result.Kind);
+            Assert.Contains(logger.Lines, line => line.Level == LogLevel.Information &&
+                line.Text.Contains(recordingId.ToString("D")) && line.Text.Contains("not in the index or is gone"));
+            clock.UtcNow = clock.UtcNow.AddMinutes(10);
+            Assert.Equal(DurableJobCompletionKind.Failed, (await handler.ExecuteAsync(execution, default)).Kind);
+            Assert.Contains($"recording {recordingId:D}: the library item found before is not in the index or is gone",
+                Assert.Single(logger.Lines, line => line.Level == LogLevel.Warning).Text);
+            Assert.False(await verify.AuditEvents.AnyAsync(item => item.Action == "promotion.library-linked"));
+            return;
+        }
+        Assert.Equal(DurableJobCompletionKind.Succeeded, result.Kind);
+        Assert.Null((await verify.LibraryTracks.SingleAsync()).CanonicalRecordingId);
+        Assert.Equal(found.ToString("N"), (await verify.AuditEvents.SingleAsync(item => item.Action == "promotion.library-linked")).SubjectId);
+        Assert.True(await verify.AuditEvents.AnyAsync(item => item.Action == "promotion.handover-confirmed"));
+        Assert.Contains(logger.Lines, line => line.Level == LogLevel.Information && line.Text.Contains("link conflict"));
     }
 
     [Theory]
@@ -700,6 +855,15 @@ public sealed partial class LibraryPromotionTests
     private sealed class LinkClock : IPlatformClock
     {
         public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
+    }
+
+    private sealed class LinkLogger : ILogger<LibraryRecordingLinkJobHandler>
+    {
+        public List<(LogLevel Level, string Text)> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Add((logLevel, formatter(state, exception)));
     }
 
     private sealed class PromotionIndexBackend : HttpMessageHandler

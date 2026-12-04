@@ -53,16 +53,19 @@ public sealed partial class LibraryRecordingLinkJobHandler
         return (forward, forward.Replace('/', '\\'));
     }
 
+    // The song after the claim, the library row found for the file (if any) and, while that row is not the song's, why.
+    private sealed record LibraryFileClaim(CanonicalRecordingIdentity Recording, Guid? Row, string? Reason);
+
     // The file this add placed is the song that was added, and so is the copy the add found the library to hold already.
     // The library's own pairing goes by tags and names, and may have put the file under another identity of the same
     // song, one that came from a different playlist or service and was never known to be the same. The file settles
     // it: the two are one song.
-    private async Task<CanonicalRecordingIdentity> ClaimLibraryFileAsync(IQueryable<LibraryTrackRecord> accessible,
+    private async Task<LibraryFileClaim> ClaimLibraryFileAsync(IQueryable<LibraryTrackRecord> accessible,
         ProtocolExecutionContext viewer, string libraryId, string? placed, string? known, DateTimeOffset scanned,
         CanonicalRecordingIdentity recording, ProviderActorContext actor, string correlationId, CancellationToken token)
     {
         var files = accessible.AsNoTracking().Where(item => item.Protocol == "jellyfin" &&
-            item.BackendInstanceId == viewer.BackendInstanceId && item.BackendLibraryId == libraryId && item.CanonicalRecordingId != null);
+            item.BackendInstanceId == viewer.BackendInstanceId && item.BackendLibraryId == libraryId);
         if (placed != null)
         {
             var (forward, backward) = PlacedSuffixes(placed);
@@ -70,15 +73,58 @@ public sealed partial class LibraryRecordingLinkJobHandler
         }
         else files = files.Where(item => item.BackendItemId == known);
         // A placed file counts once the scan just made has seen it; before that the path may still name a copy that is gone.
-        var paired = (await files.Select(item => new { item.CanonicalRecordingId, item.IndexedAt }).ToArrayAsync(token))
-            .Where(item => placed == null || item.IndexedAt >= scanned).Select(item => item.CanonicalRecordingId!.Value).FirstOrDefault();
-        if (paired == Guid.Empty || paired == recording.Id) return recording;
-        try { return await identities.MergeRecordingsAsync(actor, recording.Id, paired, correlationId, token); }
-        // Two songs that MusicBrainz knows apart stay apart, and the add waits for someone to look.
-        catch (Exception error) when (error is RecordingMergeConflictException or KeyNotFoundException) { return recording; }
+        var file = (await files.Select(item => new { item.Id, item.CanonicalRecordingId, item.IndexedAt }).ToArrayAsync(token))
+            .Where(item => !LibraryTrackRecord.IsGone(item.IndexedAt) && (placed == null || item.IndexedAt >= scanned))
+            .OrderByDescending(item => item.CanonicalRecordingId == recording.Id).FirstOrDefault();
+        if (file == null)
+            return new(recording, null, placed != null ? "no library row at the placed path yet" : "the library item found before is not in the index or is gone");
+        if (file.CanonicalRecordingId == recording.Id) return new(recording, file.Id, null);
+        // The library found nothing in the file's tags and names to pair it by, as when the artist is written in another
+        // script. The file this add wrote is the song all the same. A copy the library held already is left alone.
+        if (file.CanonicalRecordingId is not { } paired)
+            return placed == null || await PairPlacedFileAsync(file.Id, recording.Id, actor, correlationId, token)
+                ? new(recording, file.Id, null) : new(recording, file.Id, "library row unpaired");
+        try { return new(await identities.MergeRecordingsAsync(actor, recording.Id, paired, correlationId, token), file.Id, null); }
+        // Two songs that MusicBrainz knows apart stay apart for someone to look at.
+        catch (Exception error) when (error is RecordingMergeConflictException or KeyNotFoundException) { return new(recording, file.Id, "merge refused"); }
     }
 
-    private async Task<bool> HandoverAsync(Guid recordingId, UserRecord listener, string libraryId,
+    // Only a row that is still unpaired is changed: a scan or link that paired it in the meantime is left as it is.
+    private async Task<bool> PairPlacedFileAsync(Guid trackId, Guid recordingId, ProviderActorContext actor, string correlationId,
+        CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        var track = await db.LibraryTracks.SingleOrDefaultAsync(item => item.Id == trackId && item.CanonicalRecordingId == null, token);
+        if (track == null) return false;
+        var now = clock.UtcNow;
+        track.CanonicalRecordingId = recordingId;
+        track.UpdatedAt = now;
+        track.Revision++;
+        db.AuditEvents.Add(new()
+        {
+            Id = Guid.CreateVersion7(),
+            ActorUserId = actor.EffectiveUserId,
+            Category = "track-identity",
+            Action = "canonical-recording.library-link",
+            Outcome = "linked",
+            CorrelationId = correlationId,
+            DetailsJson = JsonSerializer.Serialize(new
+            {
+                recordingId,
+                sourceRecordingId = recordingId,
+                localRecordingId = (Guid?)null,
+                libraryTrackIds = new[] { trackId },
+                evidence = "placed-file"
+            }),
+            CreatedAt = now
+        });
+        try { await db.SaveChangesAsync(token); }
+        catch (DbUpdateConcurrencyException) { return false; }
+        return true;
+    }
+
+    // The number of listeners whose hearts the media server has not taken yet.
+    private async Task<int> HandoverAsync(Guid recordingId, UserRecord listener, string libraryId,
         DurableJobExecutionContext execution, bool removeKeptCopy, Dictionary<Guid, Dictionary<string, Guid?>> favorites, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
@@ -86,7 +132,7 @@ public sealed partial class LibraryRecordingLinkJobHandler
             item.BackendInstanceId == listener.BackendInstanceId).ToArrayAsync(token);
         var recordingAliases = (await db.CanonicalRecordings.AsNoTracking().Where(item => item.Id == recordingId || item.MergedIntoId == recordingId)
             .Select(item => item.Id).ToArrayAsync(token)).ToHashSet();
-        var pending = false;
+        var pending = 0;
         foreach (var user in users)
         {
             var access = libraryAccess == null ? null : await libraryAccess.ResolveUserAsync(user.Id, token);
@@ -104,7 +150,7 @@ public sealed partial class LibraryRecordingLinkJobHandler
                 sources = favorites[user.Id] = ids.ToDictionary(id => id, id => recordings?.GetValueOrDefault(id)?.Id, StringComparer.Ordinal);
             }
             var moved = sources.Where(item => item.Value.HasValue && recordingAliases.Contains(item.Value.Value)).Select(item => item.Key).ToArray();
-            if (!await MoveFavoritesAsync(db, user, context, recordingId, track.BackendItemId, moved, token)) { pending = true; continue; }
+            if (!await MoveFavoritesAsync(db, user, context, recordingId, track.BackendItemId, moved, token)) { pending++; continue; }
             foreach (var id in moved) sources.Remove(id);
             var aliases = await db.ProviderTrackIdentities.AsNoTracking().Where(item => item.CanonicalRecordingId == recordingId &&
                 item.ResourceKind == ProviderResourceKind.Track && (item.Scope == ProviderIdentityScope.Catalog ||
@@ -137,7 +183,7 @@ public sealed partial class LibraryRecordingLinkJobHandler
                 await kept.ReleasePromotedCopyAsync(user.Id, recordingId, libraryId, execution.Claim.JobId, execution.Claim.CorrelationId, token,
                     releaseExplicitKeep: user.Id == listener.Id);
         }
-        return !pending;
+        return pending;
     }
 
     private async Task<bool> MoveFavoritesAsync(AllstarrDbContext db, UserRecord user, ProtocolExecutionContext context,
