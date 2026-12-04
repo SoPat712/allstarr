@@ -119,6 +119,8 @@ public partial class DownloadsController : ControllerBase
         {
             return BadRequest(new { error = exception.Message });
         }
+        // A browser that left the page is not a failure to list.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
             _logger.LogError(exception, "Failed to list {Storage} downloads", storage);

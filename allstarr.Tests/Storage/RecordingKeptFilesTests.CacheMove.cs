@@ -140,6 +140,9 @@ public sealed partial class RecordingKeptFilesTests
         Assert.Equal(audio.Length, JsonSerializer.SerializeToElement(kept.Value).GetProperty("totalSize").GetInt64());
         Assert.Empty(JsonSerializer.SerializeToElement(cached.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web)).GetProperty("files").EnumerateArray());
         Assert.Single(JsonSerializer.SerializeToElement(kept.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web)).GetProperty("files").EnumerateArray());
+        // A browser that leaves while the list loads ends the request; it is not reported as a failed list.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            KeepController(true).GetDownloads("kept", new CancellationToken(canceled: true)));
     }
 
     [Fact]
