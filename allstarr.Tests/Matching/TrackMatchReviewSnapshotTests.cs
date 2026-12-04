@@ -371,12 +371,107 @@ public sealed class TrackMatchReviewSnapshotTests
         Assert.Empty(await Read());
     }
 
+    [Fact]
+    [Trait("Category", "Sqlite")]
+    public async Task AListenersSongReviewsFindTheirSnapshotsThroughTheSongKeys()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var own = Guid.CreateVersion7();
+        var foreign = Guid.CreateVersion7();
+        var ownCopy = fixture.Snapshot("track", "source", """{"Title":"Retained title","Artist":"Retained artist"}""");
+        ownCopy.ProviderAccountId = own;
+        var foreignCopy = fixture.Snapshot("track", "source", ownCopy.PayloadJson);
+        foreignCopy.ProviderAccountId = foreign;
+        await using (var db = fixture.Factory.CreateDbContext())
+        {
+            var other = Guid.CreateVersion7();
+            db.Users.Add(new() { Id = other, DisplayName = "Other listener", Enabled = true });
+            db.ProviderAccounts.AddRange(new ProviderAccountRecord { Id = own, OwnerUserId = fixture.Owner, ProviderId = "spotify", Enabled = true },
+                new ProviderAccountRecord { Id = foreign, OwnerUserId = other, ProviderId = "spotify", Enabled = true });
+            db.ExternalMetadataSnapshots.AddRange(ownCopy, foreignCopy);
+            // A large library of songs nobody asked about, none of them from an account.
+            for (var index = 0; index < 400; index++)
+                db.ExternalMetadataSnapshots.Add(fixture.Snapshot("track", "library-" + index, """{"Title":"Other","Artist":"Other"}"""));
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlRawAsync("ANALYZE");
+        }
+        var reads = new SnapshotReads();
+        // Lists go to SQLite as one JSON value, as the application sends them.
+        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>()
+            .UseSqlite(fixture.Database.ConnectionString, sqlite => sqlite.UseParameterizedCollectionMode(ParameterTranslationMode.Parameter))
+            .AddInterceptors(new SqlitePragmaInterceptor(), reads).Options);
+        var service = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory),
+            new SystemPlatformClock(), new TestBackendLibraryAccess(factory, "music"));
+
+        var reviews = await service.GetClientReviewsAsync(new(fixture.Owner, false), [fixture.TrackId], default, new TrackMatchLibraryMemo());
+
+        var shown = reviews[fixture.TrackId].Snapshots.Select(item => item.Id).ToArray();
+        Assert.Contains(fixture.TrackId, shown);
+        Assert.Contains(ownCopy.Id, shown);
+        Assert.DoesNotContain(foreignCopy.Id, shown);
+        // Each search of the snapshots goes straight to the asked songs: one that stopped before the song key read every
+        // snapshot without an account, about 50 ms a request on a large library.
+        var commands = reads.Commands.Where(item => item.Sql.Contains("\"RetrievedAt\" DESC", StringComparison.Ordinal) &&
+            item.Sql.Contains("\"ResourceKind\" = 'track'", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(commands);
+        await using var check = factory.CreateDbContext();
+        await check.Database.OpenConnectionAsync();
+        foreach (var (sql, parameters) in commands)
+        {
+            await using var command = check.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "EXPLAIN QUERY PLAN " + sql;
+            foreach (var (name, value) in parameters)
+            {
+                var parameter = command.CreateParameter();
+                parameter.ParameterName = name;
+                parameter.Value = value ?? DBNull.Value;
+                command.Parameters.Add(parameter);
+            }
+            var plan = new List<string>();
+            await using (var reader = await command.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) plan.Add(reader.GetString(3));
+            var snapshotSteps = plan.Where(line => System.Text.RegularExpressions.Regex.IsMatch(line, @"^(SEARCH|SCAN) e\d* ")).ToArray();
+            Assert.NotEmpty(snapshotSteps);
+            Assert.True(snapshotSteps.All(line => line.Contains("ExternalIdHash=?", StringComparison.Ordinal)),
+                string.Join(" | ", plan) + "\n" + sql);
+        }
+    }
+
+    private sealed class SnapshotReads : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public System.Collections.Concurrent.ConcurrentBag<(string Sql, (string Name, object? Value)[] Parameters)> Commands { get; } = [];
+
+        public override Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> ReaderExecuting(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result)
+        {
+            Record(command);
+            return result;
+        }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Record(System.Data.Common.DbCommand command)
+        {
+            if (command.CommandText.Contains("external_metadata_snapshots", StringComparison.Ordinal))
+                Commands.Add((command.CommandText, command.Parameters.Cast<System.Data.Common.DbParameter>()
+                    .Select(item => (item.ParameterName, item.Value)).ToArray()));
+        }
+    }
+
     private static JsonElement Json(IActionResult result) => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
     private sealed class Fixture(SqliteTestDatabase database) : IAsyncDisposable
     {
         private static readonly DateTimeOffset Now = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
         public Factory Factory { get; } = new(database.Options);
+        public SqliteTestDatabase Database => database;
         public Guid Owner { get; } = Guid.CreateVersion7();
         public Guid TrackId { get; private set; }
         public Guid MediaId { get; private set; }

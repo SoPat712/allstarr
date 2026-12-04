@@ -162,9 +162,7 @@ public sealed partial class TrackMatchCommandService
         var snapshotsQuery = db.ExternalMetadataSnapshots.AsNoTracking()
             .Where(item => item.ResourceKind == "track" && item.ProviderId != "allstarr");
         if (!actor.IsAdministrator)
-            snapshotsQuery = snapshotsQuery.Where(item => item.OwnerUserId == actor.UserId &&
-                (item.ProviderAccountId == null || visibleAccountIds!.Contains(item.ProviderAccountId.Value) &&
-                    db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId && account.ProviderId == item.ProviderId)));
+            snapshotsQuery = snapshotsQuery.Where(item => item.OwnerUserId == actor.UserId);
         if (playlistSongKeys != null)
             snapshotsQuery = snapshotsQuery.Where(item => item.OwnerUserId == actor.UserId &&
                 EF.Parameter(playlistSongKeys).Contains(item.ProviderId.ToLower() + ":" + item.ExternalIdHash));
@@ -191,6 +189,13 @@ public sealed partial class TrackMatchCommandService
             }
             else snapshotsQuery = snapshotsQuery.Where(item => item.Id == externalSnapshotId.Value);
         }
+        if (!actor.IsAdministrator)
+            // A listener sees snapshots without an account and those of accounts it may use. Asked as one condition with
+            // "or", SQLite read every snapshot the listener has without an account before checking the songs (about 50 ms
+            // for a page of a large library); asked as two lists, each finds the songs through its index.
+            snapshotsQuery = snapshotsQuery.Where(item => item.ProviderAccountId == null).Concat(snapshotsQuery.Where(item =>
+                item.ProviderAccountId != null && visibleAccountIds!.Contains(item.ProviderAccountId.Value) &&
+                db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId && account.ProviderId == item.ProviderId)));
         var orderedSnapshots = snapshotsQuery.OrderByDescending(item => item.RetrievedAt)
             .ThenByDescending(item => item.SnapshotVersion).ThenByDescending(item => item.Id);
         var limit = Math.Clamp(scanLimit, 1, 10000);

@@ -41,6 +41,9 @@ public sealed partial class ItemMatchReader(
     internal async Task<SummaryBatch> LoadSummariesAsync(ProtocolExecutionContext execution,
         IReadOnlyDictionary<string, Guid?> recordings, TrackMatchLibraryMemo libraryMemo)
     {
+        // SQLite answers its "async" reads before returning, so without this the whole load ran before the caller's
+        // next read instead of beside it.
+        await Task.Yield();
         var owner = Actor(execution).UserId;
         var token = execution.CancellationToken;
         var recordingIds = recordings.Values.OfType<Guid>().Distinct().ToArray();
