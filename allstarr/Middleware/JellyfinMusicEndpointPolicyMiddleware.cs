@@ -65,7 +65,8 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
                 JellyfinEndpointAccess.RequiresMusicItem =>
                     JellyfinMusicEndpointPolicy.IsSynthesizedMusicItemId(itemId)
                         ? JellyfinMusicEndpointPolicy.SupportsSynthesizedItemRoute(context.Request, itemId)
-                        : (await GetItemTypeAsync(itemId, proxyService, cache)).IsMusic,
+                        : (await GetItemTypeAsync(itemId, proxyService, cache,
+                            listenerHeaders: ListenerHeaders(context.Request))).IsMusic,
                 JellyfinEndpointAccess.RequiresPlaylistItem =>
                     !JellyfinMusicEndpointPolicy.IsSynthesizedMusicItemId(itemId) &&
                     (await GetItemTypeAsync(
@@ -102,7 +103,8 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         JellyfinProxyService proxyService,
         IApplicationCache cache,
         IHeaderDictionary? clientHeaders = null,
-        bool requireType = false)
+        bool requireType = false,
+        IHeaderDictionary? listenerHeaders = null)
     {
         var cacheKey = CacheKeyBuilder.BuildJellyfinItemTypeKey(itemId);
         var cached = await cache.GetAsync<ItemTypeCacheEntry>(cacheKey);
@@ -111,23 +113,40 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         // Preserve client scope when present; public artwork has no client token and
         // uses Allstarr's internal credential. JellyfinAuthFilter still verifies the
         // client after this policy gate.
-        var (item, statusCode) = await proxyService.GetItemAsync(
-            Uri.EscapeDataString(itemId), clientHeaders);
+        var itemType = await ReadItemTypeAsync(itemId, proxyService, clientHeaders);
+        // A new installation has no media-server key of its own unless library scans were turned on, so that lookup
+        // found nothing and every library song was refused. The listener's own sign-in can still say what the item is.
+        if (itemType == null && clientHeaders == null && listenerHeaders != null)
+            itemType = await ReadItemTypeAsync(itemId, proxyService, listenerHeaders);
+        var result = new ItemTypeCacheEntry(JellyfinMusicEndpointPolicy.IsMusicItemType(itemType), itemType);
+        if (itemType != null)
+        {
+            await cache.SetAsync(cacheKey, result, ItemTypeCacheDuration);
+        }
+        return result;
+    }
+
+    private static async Task<string?> ReadItemTypeAsync(
+        string itemId,
+        JellyfinProxyService proxyService,
+        IHeaderDictionary? headers)
+    {
+        var (item, statusCode) = await proxyService.GetItemAsync(Uri.EscapeDataString(itemId), headers);
         using (item)
         {
-            var itemType = statusCode == StatusCodes.Status200OK && item != null &&
-                           item.RootElement.TryGetProperty("Type", out var type)
+            return statusCode == StatusCodes.Status200OK && item != null &&
+                   item.RootElement.TryGetProperty("Type", out var type)
                 ? type.GetString()
                 : null;
-            var result = new ItemTypeCacheEntry(
-                JellyfinMusicEndpointPolicy.IsMusicItemType(itemType),
-                itemType);
-            if (itemType != null)
-            {
-                await cache.SetAsync(cacheKey, result, ItemTypeCacheDuration);
-            }
-            return result;
         }
+    }
+
+    // The listener's sign-in from its headers or, as many players send it, from the stream address.
+    private static IHeaderDictionary? ListenerHeaders(HttpRequest request)
+    {
+        if (AuthHeaderHelper.HasAuthentication(request.Headers)) return request.Headers;
+        var token = allstarr.Filters.JellyfinAuthFilter.QueryCredential(request);
+        return token == null ? null : new HeaderDictionary { ["X-Emby-Token"] = token };
     }
 
     private async Task DenyAsync(HttpContext context, string reason)

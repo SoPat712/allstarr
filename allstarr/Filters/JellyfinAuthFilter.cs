@@ -251,6 +251,11 @@ public class JellyfinAuthFilter : IAsyncActionFilter
             values.Any(value => !string.IsNullOrWhiteSpace(value)));
     }
 
+    internal static string? QueryCredential(HttpRequest request) =>
+        AllowedQueryCredentialNames.Select(name => request.Query.TryGetValue(name, out var values)
+            ? values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
+            : null).FirstOrDefault(value => value != null);
+
     private static bool HasHeaderValue(HttpRequest request, string name)
     {
         return request.Headers.TryGetValue(name, out var values) &&
