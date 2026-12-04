@@ -107,7 +107,7 @@ internal static class ClientLibraryAdditionProgress
     }
 
     private static bool Has(PromotionTrack track, string name) =>
-        track.Steps.Any(step => step.Name == name && step.Outcome != "Needs review" && step.Outcome != "Running");
+        track.Steps.Any(step => step.Name == name && step.Outcome is not ("Needs review" or "Running" or "Cancelled"));
 
     // The stage being worked on. The run records a stage when it ends, and the next one may take a while (a lyrics
     // search, a copy to a slow disk): a notice that still named the finished stage would read as that stage hanging.

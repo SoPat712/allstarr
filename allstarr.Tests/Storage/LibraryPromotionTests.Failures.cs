@@ -28,6 +28,7 @@ public sealed partial class LibraryPromotionTests
     [InlineData(PromotionFailure.PromotionChanged, 409, "promotion-changed")]
     [InlineData(PromotionFailure.NotAuthorized, 403, "not-authorized")]
     [InlineData(PromotionFailure.InvalidRequest, 400, "invalid-request")]
+    [InlineData(PromotionFailure.NotResumable, 409, "promotion-not-resumable")]
     public async Task TypedFailuresKeepTheirHttpStatusAndReason(PromotionFailure failure, int status, string reason)
     {
         settings.Setup(item => item.GetAsync(PromotionRoots.Key, It.IsAny<CancellationToken>()))
@@ -37,6 +38,15 @@ public sealed partial class LibraryPromotionTests
         var body = JsonSerializer.SerializeToElement(result.Value);
         Assert.Equal(reason, body.GetProperty("reason").GetString());
         Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("error").GetString()));
+    }
+
+    [Fact]
+    public void IncompleteAlbumListingOffersTheSongAloneAndNoPicker()
+    {
+        var message = new PromotionException(PromotionFailure.ReleaseMetadataUnavailable).Message;
+        Assert.Contains("incomplete", message);
+        Assert.Contains("this song on its own", message);
+        Assert.DoesNotContain("Choose a verified release", message);
     }
 
     [Fact]
@@ -219,7 +229,8 @@ public sealed partial class LibraryPromotionTests
         Assert.DoesNotContain("changed", JsonSerializer.Serialize(result.Value));
     }
 
-    private LibraryPromotionsController FailureController(Microsoft.Extensions.Logging.ILogger<LibraryPromotionsController>? logger = null)
+    private LibraryPromotionsController FailureController(Microsoft.Extensions.Logging.ILogger<LibraryPromotionsController>? logger = null,
+        LibraryPromotionService? promotions = null)
     {
         var http = new DefaultHttpContext();
         http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
@@ -234,7 +245,7 @@ public sealed partial class LibraryPromotionTests
             JellyfinAccessToken = "fixture",
             ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
         };
-        return new(service, roots, new(factory, new SystemPlatformClock()), logger)
+        return new(promotions ?? service, roots, new(factory, new SystemPlatformClock()), logger)
         { ControllerContext = new() { HttpContext = http } };
     }
 }

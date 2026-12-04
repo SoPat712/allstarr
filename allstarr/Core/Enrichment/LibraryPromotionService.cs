@@ -211,37 +211,70 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
         await using var db = await factory.CreateDbContextAsync(token);
         var run = await OwnedAsync(db, context, id, token);
         await jobs.RequestCancellationAsync(run.JobId, run.OwnerUserId, token);
-        await gate.WaitAsync(token);
+        // The job is already told to stop. A pass of another addition can hold the gate for a whole album, so the
+        // cancel waits only a short while and then records itself without it; the revision check keeps a pass of
+        // this addition from writing over it.
+        var entered = await gate.WaitAsync(CancelWait, token);
         try
         {
-            await db.Entry(run).ReloadAsync(token);
-            if (ReadAlbum(run) is { } album)
+            for (var attempt = 0; ; attempt++)
             {
-                foreach (var track in album.Tracks)
+                await db.Entry(run).ReloadAsync(token);
+                if (ReadAlbum(run) is { } album)
                 {
-                    if (track.AcquisitionJobId is { } downloadJob) await jobs.RequestCancellationAsync(downloadJob, run.OwnerUserId, token);
-                    if (track.Outcome is not ("Placed" or "Skipped")) track.Outcome = "Cancelled";
+                    foreach (var track in album.Tracks)
+                    {
+                        if (track.AcquisitionJobId is { } downloadJob) await jobs.RequestCancellationAsync(downloadJob, run.OwnerUserId, token);
+                        if (track.Outcome is "Placed" or "Skipped") continue;
+                        track.Outcome = "Cancelled";
+                        track.Reason = track.ManagedFileId == null ? "Cancelled before this song was added." : "Cancelled; the placed library file is retained.";
+                        track.Steps = track.Steps.Select(step => step.Outcome is "Running" or "Queued" or "Pending" or "Needs review"
+                            ? step with { Outcome = "Cancelled", Reason = "Cancelled before this step finished." } : step).ToList();
+                    }
+                    run.PlanJson = JsonSerializer.Serialize(album);
+                    run.Tracks = album.Tracks;
                 }
-                run.PlanJson = JsonSerializer.Serialize(album);
-                run.Tracks = album.Tracks;
+                // A pass of this addition still holding the gate removes the private files itself once it stops.
+                if (entered || !run.Id.Equals(passing)) Cleanup(run.Id);
+                if (run.Outcome == "Placed") return run;
+                run.Outcome = "Cancelled";
+                run.Reason = run.ManagedFileId == null ? "Cancelled; private working files removed." : "Cancelled; the placed library file is retained.";
+                run.Revision++;
+                try
+                {
+                    await db.SaveChangesAsync(token);
+                    break;
+                }
+                catch (DbUpdateConcurrencyException) when (!entered && attempt < 3) { }
             }
-            Cleanup(run.Id);
-            if (run.Outcome == "Placed") return run;
-            run.Outcome = "Cancelled";
-            run.Reason = run.ManagedFileId == null ? "Cancelled; private working files removed." : "Cancelled; the placed library file is retained.";
-            run.Revision++;
-            await db.SaveChangesAsync(token);
             await SynchronizeRequestsForRunAsync(run.Id, token);
             await PublishRunAsync(run, token);
             return run;
         }
-        finally { gate.Release(); }
+        finally { if (entered) gate.Release(); }
+    }
+
+    internal TimeSpan CancelWait { get; set; } = TimeSpan.FromSeconds(10);
+    // The addition whose pass holds the gate, if any.
+    private volatile object? passing;
+
+    // A cancel that could not wait for this addition's own pass leaves its private files to the pass, which removes
+    // them as it stops.
+    private async Task CleanupCancelledAsync(Guid id)
+    {
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            if (await db.Set<PromotionRunRecord>().AnyAsync(item => item.Id == id && item.Outcome == "Cancelled")) Cleanup(id);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Data.Common.DbException) { }
     }
 
     public async Task<DurableJobCompletion> ExecuteAsync(DurableJobExecutionContext execution, CancellationToken token)
     {
         var id = execution.Claim.Payload.Deserialize<Guid>();
         await gate.WaitAsync(token);
+        passing = id;
         try
         {
             await using var db = await factory.CreateDbContextAsync(token);
@@ -410,7 +443,8 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
         {
             await using var db = await factory.CreateDbContextAsync(token);
             var run = await db.Set<PromotionRunRecord>().SingleOrDefaultAsync(item => item.Id == id, token);
-            if (run != null)
+            // A run cancelled while this pass was stopping stays cancelled.
+            if (run != null && run.Outcome != "Cancelled")
             {
                 var placed = run.Outcome == "Placed";
                 if (!placed) run.Outcome = "Failed";
@@ -425,8 +459,16 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
         }
         finally
         {
-            try { if (!token.IsCancellationRequested) await SynchronizeRequestsForRunAsync(id, token); }
-            finally { gate.Release(); }
+            try
+            {
+                if (!token.IsCancellationRequested) await SynchronizeRequestsForRunAsync(id, token);
+                await CleanupCancelledAsync(id);
+            }
+            finally
+            {
+                passing = null;
+                gate.Release();
+            }
         }
     }
 

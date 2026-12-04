@@ -85,6 +85,16 @@ public sealed partial class LibraryPromotionService
                 PromotionQuality.IsLossless(song.Codec) && song.BitDepth == null ? 1 : 0).ToArray();
         var best = candidates.FirstOrDefault(song => PromotionQuality.Accepts(profile, song.Codec, song.BitDepth, song.SampleRate));
         var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, opened, request.NamingYear, token);
+        // Adding checks every song's folder, so the preview does too: a song that needs a folder choice or cannot be
+        // named shows here and not as a refusal once the add starts.
+        foreach (var song in songs.DistinctBy(song => song.CanonicalRecordingId).Where(song => song.CanonicalRecordingId != opened.CanonicalRecordingId))
+        {
+            var other = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
+            if (other.RequiresChoice && !destination.RequiresChoice) destination = other;
+            var relative = PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear)).RelativePath
+                ?? throw new ArgumentException("The naming script does not produce a safe path.");
+            PromotionRoots.RejectLinks(PromotionNaming.ContainedPath(root.Path, relative));
+        }
         var fields = PromotionSongFields.FromSong(opened, namingYear: request.NamingYear ??
             (destination.RequiresChoice ? destination.Choices.FirstOrDefault()?.Year : null));
         var pathKnown = false;
@@ -181,7 +191,7 @@ public sealed partial class LibraryPromotionService
                 if (await AlreadyInLibraryAsync(db, context, request.BackendLibraryId, track, token))
                 {
                     track.Outcome = "Skipped";
-                    track.Reason = "This recording or ISRC is already in the backend library.";
+                    track.Reason = track.LibraryCopyItemId == null ? EarlierFileReason : "This recording or ISRC is already in the backend library.";
                     track.Steps.Add(new("Dedupe", "Skipped", track.Reason));
                 }
                 var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
@@ -228,7 +238,26 @@ public sealed partial class LibraryPromotionService
         PromotionTrack track, CancellationToken token)
     {
         track.LibraryCopyItemId = await LibraryCopyAsync(db, context, library, track, token);
-        return track.LibraryCopyItemId != null;
+        if (track.LibraryCopyItemId != null) return true;
+        track.DestinationPath = await EarlierAdditionFileAsync(db, library, track.RecordingId, token);
+        return track.DestinationPath != null;
+    }
+
+    private const string EarlierFileReason = "An earlier addition already saved this song to the library folder.";
+
+    // The file an earlier addition of this song wrote to this library's folder, while it is still there. The media
+    // server may not list it yet, or not under this song; adding the song again would only write a second copy beside it.
+    private async Task<string?> EarlierAdditionFileAsync(AllstarrDbContext db, string library, Guid recordingId, CancellationToken token)
+    {
+        var folders = (await roots.ReadAsync(token)).Where(root => root.BackendLibraryId == library).Select(root => root.Id).ToArray();
+        if (folders.Length == 0) return null;
+        var suffix = ":" + recordingId.ToString("N");
+        var paths = await (from reference in db.ManagedFileReferences.AsNoTracking()
+                           join file in db.ManagedFiles.AsNoTracking() on reference.ManagedFileId equals file.Id
+                           where reference.ReleasedAt == null && reference.ReferenceKey.StartsWith("promotion:") &&
+                               reference.ReferenceKey.EndsWith(suffix) && file.RemovedAt == null && file.IsManaged && folders.Contains(file.RootId)
+                           select file.CanonicalPath).Distinct().OrderBy(path => path).Take(20).ToArrayAsync(token);
+        return paths.FirstOrDefault(File.Exists);
     }
 
     // The media server's id of a copy of this song the library already holds, by recording, ISRC or MusicBrainz id.
@@ -306,9 +335,7 @@ public sealed partial class LibraryPromotionService
         PromotionAlbumPlan album, DurableJobExecutionContext execution, CancellationToken token)
     {
         var request = JsonSerializer.Deserialize<PromoteSongRequest>(run.RequestJson)!;
-        if (album.RefreshJobId != null && !album.Tracks.Any(item => item.RefreshJobId != null))
-            foreach (var track in album.Tracks.Where(item => item.Outcome == "Placed" || item.Steps.Any(step => step.Name == "Dedupe")))
-                track.RefreshJobId = album.RefreshJobId;
+        CarryAlbumRefresh(album);
         var access = await libraryAccess.ResolveUserAsync(run.OwnerUserId, token);
         if (access.Context == null || !access.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
         var root = await roots.RequireAsync(request.RootId == Guid.Empty ? album.Profile.LibraryRootId ?? Guid.Empty : request.RootId,
@@ -340,13 +367,16 @@ public sealed partial class LibraryPromotionService
         {
             try
             {
+                // The owner's access context lasts half a minute and a pass over an album can take far longer, so
+                // each song's lookups get a context of their own.
+                var owner = Renewed(access.Context, token);
                 if (track.PendingTags != null && track.PendingMetadataStep != null)
                     await WriteTrackTagsAsync(run, track, track.PendingTags, Persist, token, track.PendingMetadataStep);
                 if (track.Outcome == "Ready") continue;
-                if (track.ArtifactId == null && await AlreadyInLibraryAsync(db, access.Context, request.BackendLibraryId, track, token))
+                if (track.ArtifactId == null && await AlreadyInLibraryAsync(db, owner, request.BackendLibraryId, track, token))
                 {
                     track.Outcome = "Skipped";
-                    await Step(track, "Dedupe", "Skipped", "The recording is already in the backend library.");
+                    await Step(track, "Dedupe", "Skipped", track.LibraryCopyItemId == null ? EarlierFileReason : "The recording is already in the backend library.");
                     continue;
                 }
                 var workspace = TrackWorkspace(run.Id, track);
@@ -370,7 +400,7 @@ public sealed partial class LibraryPromotionService
                         continue;
                     }
                     // Another version than the one the tags describe is passed over like a source that failed.
-                    if (await DifferentVersionAsync(access.Context, track, source, token) is { } different)
+                    if (await DifferentVersionAsync(owner, track, source, token) is { } different)
                     {
                         track.Provider = source.ProviderId;
                         track.ArtifactId = source.Id;
@@ -438,7 +468,7 @@ public sealed partial class LibraryPromotionService
                     track.Step = "Lyrics";
                     await VerifyAsync(path, track.ContentSha256!, track.Length, token);
                     using (var file = TagLib.File.Create(path)) track.DurationMilliseconds = (long)file.Properties.Duration.TotalMilliseconds;
-                    var found = await PromotionLyricsAsync(access.Context, track, album.Profile, token);
+                    var found = await PromotionLyricsAsync(owner, track, album.Profile, token);
                     var lyricsStep = new PromotionTrackStep("Lyrics", found == null ? "None fits" : "Complete",
                         found == null ? "No rank-1 lyrics version fits the measured file duration." : "Rank-1 lyrics fit the measured file duration.");
                     if (found != null)
@@ -458,7 +488,7 @@ public sealed partial class LibraryPromotionService
                 if (!track.Steps.Any(item => item.Name == "Tags" && item.Outcome != "Running"))
                 {
                     track.Step = "Tags";
-                    if (await AwaitMusicBrainzAsync(access.Context, request, album, Persist, token))
+                    if (await AwaitMusicBrainzAsync(owner, request, album, Persist, token))
                     {
                         await Step(track, "Tags", "Running", MusicBrainzWaitReason);
                         continue;
@@ -467,8 +497,9 @@ public sealed partial class LibraryPromotionService
                     byte[]? coverBytes = null;
                     if (artwork != null && album.Profile.CoverMode != "none" && track.Song.ExternalProvider != null && track.Song.ExternalId != null)
                     {
-                        try { coverBytes = (await artwork.ResolveArtworkAsync($"ext-{track.Song.ExternalProvider}-song-{track.Song.ExternalId}", access.Context, token))?.Content; }
-                        catch (HttpRequestException) { }
+                        try { coverBytes = (await artwork.ResolveArtworkAsync($"ext-{track.Song.ExternalProvider}-song-{track.Song.ExternalId}", owner, token))?.Content; }
+                        // A cover that cannot be had in time leaves the file's own; it is no reason to fetch the song again.
+                        catch (Exception error) when (error is HttpRequestException or TimeoutException) { }
                     }
                     if (album.Profile.CoverMode != "none" && !PromotionCover.IsCover(coverBytes))
                     {
@@ -493,7 +524,8 @@ public sealed partial class LibraryPromotionService
                 track.Outcome = "Ready";
                 await Persist();
             }
-            catch (Exception error) when (error is IOException or HttpRequestException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
+            catch (Exception error) when (error is IOException or HttpRequestException or TimeoutException or
+                TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
             {
                 if (track.Provider != null)
                 {
@@ -541,28 +573,43 @@ public sealed partial class LibraryPromotionService
         if (unplaced.Length > 0) roots.RequireFreeSpace(root.Path, unplaced.Sum(item => item.Length));
         foreach (var track in ready)
         {
-            if (track.ManagedFileId == null)
+            try
             {
-                var current = await libraryAccess.ResolveUserAsync(run.OwnerUserId, token);
-                if (current.Context == null || !current.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
-                await VerifyAsync(TrackPath(run.Id, track), track.ContentSha256!, track.Length, token);
-                var destination = await PromotionDestinationNaming.ResolveAsync(db, current.Context, current.Access, root, album.Profile, track.Song, request.NamingYear, token);
-                if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
-                var relative = PromotionNaming.RenderForPromotion(album.Profile.NamingScript, PromotionSongFields.FromSong(track.Song, track.Extension, namingYear: request.NamingYear)).RelativePath
-                    ?? throw new ArgumentException("The naming script does not produce a safe path.");
-                using var scope = scopes.CreateScope();
-                var placed = await scope.ServiceProvider.GetRequiredService<FilePlacementService>().PlacePromotionAsync(new(
-                    new(root.Id, root.Path, run.OwnerUserId), TrackPath(run.Id, track), album.Profile.NamingScript,
-                    new(track.Song.Title, track.Song.Artist, track.Song.Album, track.Song.AlbumArtist, Year: track.Song.Year, Track: track.Song.Track, Extension: track.Extension!),
-                    execution.Claim.JobId, ManagedFileScopeKey.Create(run.OwnerUserId, root.Id), true, false, track.ContentSha256!, track.Length)
-                { ReferenceKey = $"promotion:{run.Id:N}:{track.RecordingId:N}" }, token, relative, collisionSafe: true);
-                track.ManagedFileId = placed.File.Id;
-                track.DestinationPath = placed.File.CanonicalPath;
-                await Persist();
+                if (track.ManagedFileId == null)
+                {
+                    var current = await libraryAccess.ResolveUserAsync(run.OwnerUserId, token);
+                    if (current.Context == null || !current.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
+                    await VerifyAsync(TrackPath(run.Id, track), track.ContentSha256!, track.Length, token);
+                    var destination = await PromotionDestinationNaming.ResolveAsync(db, current.Context, current.Access, root, album.Profile, track.Song, request.NamingYear, token);
+                    if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
+                    var relative = PromotionNaming.RenderForPromotion(album.Profile.NamingScript, PromotionSongFields.FromSong(track.Song, track.Extension, namingYear: request.NamingYear)).RelativePath
+                        ?? throw new ArgumentException("The naming script does not produce a safe path.");
+                    using var scope = scopes.CreateScope();
+                    var placed = await scope.ServiceProvider.GetRequiredService<FilePlacementService>().PlacePromotionAsync(new(
+                        new(root.Id, root.Path, run.OwnerUserId), TrackPath(run.Id, track), album.Profile.NamingScript,
+                        new(track.Song.Title, track.Song.Artist, track.Song.Album, track.Song.AlbumArtist, Year: track.Song.Year, Track: track.Song.Track, Extension: track.Extension!),
+                        execution.Claim.JobId, ManagedFileScopeKey.Create(run.OwnerUserId, root.Id), true, false, track.ContentSha256!, track.Length)
+                    { ReferenceKey = $"promotion:{run.Id:N}:{track.RecordingId:N}" }, token, relative, collisionSafe: true);
+                    track.ManagedFileId = placed.File.Id;
+                    track.DestinationPath = placed.File.CanonicalPath;
+                    await Persist();
+                }
+                await PlaceSidecarsAsync(run.Id, track, token);
+                track.Outcome = "Placed";
+                await Step(track, "Placement", "Complete", "Placed with a durable library reference.");
             }
-            await PlaceSidecarsAsync(run.Id, track, token);
-            track.Outcome = "Placed";
-            await Step(track, "Placement", "Complete", "Placed with a durable library reference.");
+            // One song the library folder will not take is held on its own; the others are still placed and the
+            // addition can be resumed once the folder is sorted out.
+            catch (Exception error) when (error is IOException || error is PromotionException
+            {
+                Failure: PromotionFailure.DestinationChoiceRequired or PromotionFailure.ExistingAlbumLayoutMismatch or
+                    PromotionFailure.NamingMetadataMissing or PromotionFailure.DestinationExists or PromotionFailure.SourceChanged
+            })
+            {
+                track.Outcome = "Needs review";
+                await Step(track, "Placement", "Needs review", error is PromotionException held ? held.Message :
+                    "This song could not be written to the library folder. Check the folder, then resume the addition.");
+            }
         }
         var handoverTracks = album.Tracks.Where(item => item.RefreshJobId == null &&
             (item.Outcome == "Placed" || item.Steps.Any(step => step.Name == "Dedupe"))).ToArray();
@@ -573,18 +620,7 @@ public sealed partial class LibraryPromotionService
                 string.Join('-', handoverRecordings.Order().Select(id => id.ToString("N"))))));
             var batchKey = album.RefreshJobId == null ? $"promotion:{run.Id:N}" : $"promotion:{run.Id:N}:batch:{batchHash}";
             var queued = await jobs.EnqueueAsync(new DurableJobEnqueueRequest<BackendLibraryRefreshJobPayload>("library.refresh",
-                batchKey, new(request.BackendLibraryId, access.Context.BackendInstanceId,
-                    access.Context.VerifiedBackendPrincipalId, request.CredentialReferenceId)
-                {
-                    RecordingIds = handoverRecordings,
-                    RemoveKeptCopy = album.Profile.RemoveKeptCopy,
-                    Placed = handoverTracks.Where(item => item.Outcome == "Placed" && item.DestinationPath != null)
-                        .Select(item => (item.RecordingId, Path: Path.GetRelativePath(run.RootPath, item.DestinationPath!)))
-                        .Where(item => !Path.IsPathRooted(item.Path) && !item.Path.StartsWith("..", StringComparison.Ordinal))
-                        .GroupBy(item => item.RecordingId).ToDictionary(group => group.Key, group => group.First().Path),
-                    Known = handoverTracks.Where(item => item.Outcome != "Placed" && item.LibraryCopyItemId != null)
-                        .GroupBy(item => item.RecordingId).ToDictionary(group => group.Key, group => group.First().LibraryCopyItemId!)
-                }, run.OwnerUserId), token);
+                batchKey, HandoverPayload(run, album, request, access.Context, handoverTracks), run.OwnerUserId), token);
             album.RefreshJobId = queued.JobId;
             foreach (var track in handoverTracks) track.RefreshJobId = queued.JobId;
         }
@@ -615,6 +651,35 @@ public sealed partial class LibraryPromotionService
         return DurableJobCompletion.Success();
     }
 
+    // Songs placed or found in the library are handed over by where their file is, or by the library's own id for a
+    // copy it already listed.
+    private static BackendLibraryRefreshJobPayload HandoverPayload(PromotionRunRecord run, PromotionAlbumPlan album, PromoteSongRequest request,
+        ProtocolExecutionContext owner, IReadOnlyCollection<PromotionTrack> tracks) => new(request.BackendLibraryId, owner.BackendInstanceId,
+            owner.VerifiedBackendPrincipalId, request.CredentialReferenceId)
+        {
+            RecordingIds = tracks.Select(item => item.RecordingId).Distinct().ToArray(),
+            RemoveKeptCopy = album.Profile.RemoveKeptCopy,
+            Placed = tracks.Where(item => item.DestinationPath != null)
+                .Select(item => (item.RecordingId, Path: Path.GetRelativePath(run.RootPath, item.DestinationPath!)))
+                .Where(item => !Path.IsPathRooted(item.Path) && !item.Path.StartsWith("..", StringComparison.Ordinal))
+                .GroupBy(item => item.RecordingId).ToDictionary(group => group.Key, group => group.First().Path),
+            Known = tracks.Where(item => item.Outcome != "Placed" && item.LibraryCopyItemId != null)
+                .GroupBy(item => item.RecordingId).ToDictionary(group => group.Key, group => group.First().LibraryCopyItemId!)
+        };
+
+    // Plans from before each song kept its own refresh shared one for the album.
+    private static void CarryAlbumRefresh(PromotionAlbumPlan album)
+    {
+        if (album.RefreshJobId == null || album.Tracks.Any(item => item.RefreshJobId != null)) return;
+        foreach (var track in album.Tracks.Where(item => item.Outcome == "Placed" || item.Steps.Any(step => step.Name == "Dedupe")))
+            track.RefreshJobId = album.RefreshJobId;
+    }
+
+    private static ProtocolExecutionContext Renewed(ProtocolExecutionContext context, CancellationToken token) =>
+        new(context.Protocol, context.BackendInstanceId, context.VerifiedBackendPrincipalId, context.Principal,
+            context.CorrelationId, DateTimeOffset.UtcNow.AddMinutes(5), token)
+        { Policy = context.Policy };
+
     // MusicBrainz did not answer when the add started. It is asked again a few times over about ten minutes before the
     // service's own names are written; an answer that it has no such release ends the wait at once. True while waiting.
     private const string MusicBrainzWaitReason = "MusicBrainz did not answer; asking it again before the tags are written.";
@@ -629,7 +694,7 @@ public sealed partial class LibraryPromotionService
             return true;
         IReadOnlyList<Song>? named = null;
         try { named = await promotionCatalog.ResolveAsync(context, request.RecordingId, Unit(request, album.Profile), token); }
-        catch (Exception error) when (error is PromotionException or InvalidOperationException or KeyNotFoundException or HttpRequestException) { }
+        catch (Exception error) when (error is PromotionException or InvalidOperationException or KeyNotFoundException or HttpRequestException or TimeoutException) { }
         album.MusicBrainzAskedAt = clock.GetUtcNow();
         if (named != null && !PromotionCatalog.MusicBrainzUnanswered(named))
         {

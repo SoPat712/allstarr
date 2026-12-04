@@ -15,7 +15,8 @@ public enum PromotionFailure
     DestinationExists,
     PromotionChanged,
     NotAuthorized,
-    InvalidRequest
+    InvalidRequest,
+    NotResumable
 }
 
 public sealed class PromotionException(PromotionFailure failure) : InvalidOperationException(MessageFor(failure))
@@ -36,6 +37,7 @@ public sealed class PromotionException(PromotionFailure failure) : InvalidOperat
         PromotionFailure.DestinationExists => "destination-exists",
         PromotionFailure.PromotionChanged => "promotion-changed",
         PromotionFailure.NotAuthorized => "not-authorized",
+        PromotionFailure.NotResumable => "promotion-not-resumable",
         _ => "invalid-request"
     };
     public int Status => Failure switch
@@ -56,12 +58,13 @@ public sealed class PromotionException(PromotionFailure failure) : InvalidOperat
         PromotionFailure.NamingPatternNotSelected => "Choose and confirm a naming pattern in library settings before adding songs.",
         PromotionFailure.DestinationChoiceRequired => "An existing album folder differs from the proposed destination. Open the song preview and choose which folder to use before adding it.",
         PromotionFailure.ExistingAlbumLayoutMismatch => "This album already has a folder that the selected naming pattern cannot reproduce. Choose a matching naming pattern in library settings before adding songs.",
-        PromotionFailure.ReleaseMetadataUnavailable => "The selected release cannot be matched to this song with complete, unambiguous metadata. Choose a verified release before adding it to your library.",
+        PromotionFailure.ReleaseMetadataUnavailable => "The service's listing for this album is incomplete or doesn't clearly include this song, so the whole album can't be added. You can still add this song on its own.",
         PromotionFailure.NamingMetadataMissing => "This song is missing a year or track number used by your naming pattern. Choose a release with complete metadata, or explicitly choose a naming pattern without those fields in library settings. Nothing was added.",
         PromotionFailure.SourceChanged => "The source copy changed or is no longer available. Refresh and choose a verified complete copy.",
         PromotionFailure.DestinationExists => "A file already exists at the destination. Review it before trying again.",
         PromotionFailure.PromotionChanged => "The promotion changed. Review its current status before trying again.",
         PromotionFailure.NotAuthorized => "Your account isn't authorized to add to this library.",
+        PromotionFailure.NotResumable => "There is nothing to resume. Only an addition that stopped, was cancelled, holds songs it could not write, or could not confirm its songs in the library can be resumed.",
         _ => "This promotion request is invalid. Review the song, folder and requested action."
     };
 }

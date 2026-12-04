@@ -595,7 +595,12 @@ public sealed partial class LibraryPromotionTests
         await ExecuteBatchAsync(batch);
         var cancelled = await batch.CancelAsync(Context, run.Id);
         Assert.Equal("Cancelled", cancelled.Outcome);
-        Assert.Equal("Cancelled", Assert.Single(cancelled.Tracks).Outcome);
+        var track = Assert.Single(cancelled.Tracks);
+        Assert.Equal("Cancelled", track.Outcome);
+        // No step is left looking as if it were still under way.
+        Assert.Contains(track.Steps, step => step.Name == "Acquire" && step.Outcome == "Cancelled");
+        Assert.DoesNotContain(track.Steps, step => step.Outcome is "Running" or "Queued" or "Pending");
+        Assert.DoesNotContain(Assert.Single((await batch.GetAsync(Context, run.Id)).Tracks).Steps, step => step.Outcome == "Running");
         Assert.False(Directory.Exists(Path.Combine(directory, "workspaces", "promotions", run.Id.ToString("N"))));
         await using var db = factory.CreateDbContext();
         Assert.Equal(DurableJobState.Cancelled, (await db.Jobs.SingleAsync(item => item.Id == child.JobId)).State);

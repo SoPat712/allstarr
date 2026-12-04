@@ -119,6 +119,10 @@ public sealed class LibraryPromotionsController(LibraryPromotionService promotio
     public Task<IActionResult> Cancel(Guid id, CancellationToken token) => ExecuteAsync(token,
         async (_, context) => await promotions.GetReceiptAsync(context, (await promotions.CancelAsync(context, id, token)).Id, token));
 
+    [HttpPost("{id:guid}/resume")]
+    public Task<IActionResult> Resume(Guid id, CancellationToken token) => ExecuteAsync(token,
+        async (_, context) => await promotions.GetReceiptAsync(context, (await promotions.ResumeAsync(context, id, token)).Id, token), accepted: true);
+
     [HttpPost("{id:guid}/songs/{recordingId:guid}/review")]
     public Task<IActionResult> Review(Guid id, Guid recordingId, [FromBody] PromotionSongReview request, CancellationToken token) => ExecuteAsync(token,
         async (_, context) => await promotions.GetReceiptAsync(context, (await promotions.ReviewAsync(context, id, recordingId, request.Action, request.Reason, token)).Id, token), accepted: true);

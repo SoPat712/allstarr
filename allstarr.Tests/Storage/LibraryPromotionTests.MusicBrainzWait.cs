@@ -67,6 +67,21 @@ public sealed partial class LibraryPromotionTests
         Assert.Equal(1, add.IsrcLookups);
     }
 
+    [Fact]
+    public async Task AnAddKeepsWaitingWhenAskingMusicBrainzAgainRunsOutOfTime()
+    {
+        var add = await MusicBrainzAddAsync(away: true);
+        add.TimesOut = true;
+        await ExecuteBatchAsync(add.Batch);
+        var waiting = await add.Batch.GetAsync(Context, add.RunId);
+        Assert.Equal("Running", waiting.Outcome);
+        var track = Assert.Single(waiting.Tracks);
+        Assert.Contains(track.Steps, step => step.Name == "Tags" && step.Outcome == "Running");
+        // A lookup that ran out of time says nothing against the downloaded file, so it is kept.
+        Assert.Equal(0, track.SourceAttempt);
+        Assert.Empty(track.RejectedProviders);
+    }
+
     private sealed class MusicBrainzAdd(ManualTimeProvider clock, string releaseId)
     {
         internal ManualTimeProvider Clock => clock;
@@ -74,6 +89,7 @@ public sealed partial class LibraryPromotionTests
         internal LibraryPromotionService Batch { get; set; } = null!;
         internal Guid RunId { get; set; }
         internal bool Away { get; set; }
+        internal bool TimesOut { get; set; }
         internal int IsrcLookups;
     }
 
@@ -103,6 +119,7 @@ public sealed partial class LibraryPromotionTests
         musicBrainz.Setup(item => item.LookupByIsrcAsync("USAT21900001", It.IsAny<CancellationToken>())).Returns(() =>
         {
             Interlocked.Increment(ref add.IsrcLookups);
+            if (add.TimesOut) return Task.FromException<MusicBrainzRecording?>(new TimeoutException("The provider execution deadline has expired."));
             return add.Away ? Task.FromException<MusicBrainzRecording?>(new MusicBrainzLookupException("unavailable", "MusicBrainz is unavailable.", true))
                 : Task.FromResult(known ? new MusicBrainzRecording { Id = mbid, Title = "Song" } : null);
         });

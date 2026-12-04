@@ -1,0 +1,110 @@
+using System.Text.Json;
+using allstarr.Core.Jobs;
+using allstarr.Core.Protocols;
+using allstarr.Core.Storage;
+using Microsoft.EntityFrameworkCore;
+
+namespace allstarr.Core.Enrichment;
+
+public sealed partial class LibraryPromotionService
+{
+    // Picks an addition up where it stopped, as the same addition: songs already in the library folder are neither
+    // fetched nor written again. It applies to an addition that failed or was cancelled, that holds songs the library
+    // folder would not take, or whose songs the library did not confirm.
+    public async Task<PromotionRunRecord> ResumeAsync(ProtocolExecutionContext context, Guid id, CancellationToken token = default)
+    {
+        await gate.WaitAsync(token);
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync(token);
+            var run = await OwnedAsync(db, context, id, token);
+            var album = ReadAlbum(run) ?? throw new PromotionException(PromotionFailure.NotResumable);
+            var request = JsonSerializer.Deserialize<PromoteSongRequest>(run.RequestJson)!;
+            var job = await db.Jobs.AsNoTracking().SingleAsync(item => item.Id == run.JobId, token);
+            var stopped = run.Outcome is "Failed" or "Cancelled" ||
+                run.Outcome is "Queued" or "Running" && job.State is DurableJobState.Failed or DurableJobState.Cancelled;
+            HydrateTracks(run);
+            await ProjectHandoverAsync(db, run, token);
+            var unconfirmed = run.Tracks.Where(track => track.Steps.Any(step => step.Name is "Refresh" or "Handover" &&
+                step.Outcome is nameof(DurableJobState.Failed) or nameof(DurableJobState.Cancelled))).Select(track => track.RecordingId).ToHashSet();
+            var held = album.Tracks.Where(track => track.Outcome == "Needs review" && track.Step == "Placement").ToArray();
+            if (!stopped && held.Length == 0 && unconfirmed.Count == 0) throw new PromotionException(PromotionFailure.NotResumable);
+
+            CarryAlbumRefresh(album);
+            var resumed = stopped ? album.Tracks.Where(track => track.Outcome is not ("Placed" or "Skipped")).ToArray() : held;
+            foreach (var track in resumed) await ResumeTrackAsync(db, run, track, token);
+            // Songs the library did not confirm are handed over again, by the same file or library item as before.
+            var retry = album.Tracks.Where(track => unconfirmed.Contains(track.RecordingId)).ToArray();
+            BackendLibraryRefreshJobPayload? handover = null;
+            if (retry.Length > 0)
+            {
+                var owner = await libraryAccess.ResolveUserAsync(run.OwnerUserId, token);
+                if (owner.Context == null || !owner.Access.Allows(request.BackendLibraryId))
+                    throw new UnauthorizedAccessException("The owner's backend library access is unavailable.");
+                handover = HandoverPayload(run, album, request, owner.Context, retry);
+            }
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            if (handover != null)
+            {
+                var refresh = await jobs.EnqueueInExistingTransactionAsync(db, new DurableJobEnqueueRequest<BackendLibraryRefreshJobPayload>(
+                    "library.refresh", $"promotion:{id:N}:resume:{run.Revision}", handover, run.OwnerUserId), token);
+                album.RefreshJobId = refresh.JobId;
+                foreach (var track in retry) track.RefreshJobId = refresh.JobId;
+            }
+            if (stopped || held.Length > 0)
+            {
+                var queued = await jobs.EnqueueInExistingTransactionAsync(db, new DurableJobEnqueueRequest<Guid>(JobType,
+                    $"promotion:{id:N}:resume:{run.Revision}", id, run.OwnerUserId, MaxAttempts: 3, MaxDeferrals: 10000), token);
+                run.JobId = queued.JobId;
+                run.Outcome = "Queued";
+                run.Reason = "Resumed; continuing with the songs not yet in the library.";
+            }
+            else run.Reason = "Asking the library again to confirm the added songs.";
+            run.PlanJson = JsonSerializer.Serialize(album);
+            run.Revision++;
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            await PublishRunAsync(run, token);
+            HydrateTracks(run);
+            return run;
+        }
+        finally { gate.Release(); }
+    }
+
+    // A song left mid-way is set to go on from its last finished step. A song already in the library folder only has
+    // its finishing left; one whose private copy is gone is fetched again, from the same download when that finished.
+    private async Task ResumeTrackAsync(AllstarrDbContext db, PromotionRunRecord run, PromotionTrack track, CancellationToken token)
+    {
+        track.Steps.RemoveAll(step => step.Outcome == "Cancelled" || step.Name == "Placement" && step.Outcome == "Needs review");
+        track.Reason = "Resumed; waiting for its next step.";
+        if (track.ManagedFileId != null)
+        {
+            track.Outcome = "Ready";
+            return;
+        }
+        if (track.ArtifactId != null && !File.Exists(TrackPath(run.Id, track)))
+        {
+            track.ArtifactId = null;
+            track.Provider = null;
+            track.ContentSha256 = null;
+            track.Extension = null;
+            track.WorkingFileName = null;
+            track.QualityCheck = null;
+            track.PendingTags = null;
+            track.PendingMetadataStep = null;
+            track.ApprovedByUserId = null;
+            track.ApprovalReason = null;
+            track.Steps.Clear();
+        }
+        if (track.ArtifactId == null && track.AcquisitionJobId is { } download && await db.Jobs.AsNoTracking().AnyAsync(item =>
+                item.Id == download && (item.State == DurableJobState.Failed || item.State == DurableJobState.Cancelled ||
+                    item.CancellationRequestedAt != null), token))
+        {
+            // A download that was stopped, or is being stopped, is started again under a new attempt.
+            track.AcquisitionJobId = null;
+            track.SourceAttempt++;
+        }
+        track.Outcome = track.Outcome == "Ready" && track.ArtifactId != null ? "Ready" : "Queued";
+        if (track.ArtifactId == null) track.Step = "Acquire";
+    }
+}
