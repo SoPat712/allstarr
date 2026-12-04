@@ -394,7 +394,11 @@ def report(config):
             ("v3-app", "POST /Users/AuthenticateByName", ("none",), "music app sign-in"),
             ("v3-app", "GET /Audio/{itemId}/stream", ("user", "service"), "library song stream"),
             ("v3-import", "POST /Users/AuthenticateByName", ("none",), "administrator sign-in"),
-            ("v3-import", "GET /Users/Me", ("user",), "administrator session check")):
+            ("v3-import", "GET /Users/Me", ("user",), "administrator session check"),
+            # A new installation verifies its administrator once, then serves music apps with their own sign-in.
+            ("v3-fresh-setup", "POST /Users/AuthenticateByName", ("none",), "administrator check when the server is connected"),
+            ("v3-fresh-app", "POST /Users/AuthenticateByName", ("none",), "music app sign-in on a new installation"),
+            ("v3-fresh-app", "GET /Audio/{itemId}/stream", ("user", "service"), "library song stream on a new installation")):
         if not seen(phase, route, auths):
             failures.append(f"{phase}: no successful {meaning} ({route} with {' or '.join(auths)} credentials)")
     for failure in failures:

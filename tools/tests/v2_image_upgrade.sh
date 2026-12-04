@@ -14,21 +14,30 @@ V3_IMAGE=allstarr-v2-qualification:current
 WORK="$(mktemp -d)"
 # The Subsonic installation's folders; the same compose project, so every cleanup below also removes its container.
 SWORK="$WORK/subsonic"
+# A new installation: version 3's own compose file and an empty data folder, in a compose project of its own.
+FWORK="$WORK/fresh"
 PROJECT="v2-qualification-${GITHUB_RUN_ID:-$$}"
+FPROJECT="$PROJECT-fresh"
 MOCK_PID=""
 SUBSONIC_PID=""
 [[ -z "$(docker ps -aq --filter name='^allstarr$')" ]] || { echo 'An allstarr container already exists; refusing.' >&2; exit 2; }
 compose() { docker compose --project-name "$PROJECT" --project-directory "$WORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" "$@"; }
 compose_subsonic() { docker compose --project-name "$PROJECT" --project-directory "$SWORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" "$@"; }
+compose_fresh() {
+  ALLSTARR_IMAGE="$V3_IMAGE" ALLSTARR_DATA_PATH="$FWORK/data" docker compose --project-name "$FPROJECT" \
+    --project-directory "$FWORK" -f "$ROOT/docker-compose.yml" -f "$FWORK/harness.yml" "$@"
+}
 cleanup() {
   local result=$?
   trap - EXIT
   if [[ "$result" != 0 ]]; then
     [[ ! -f "$WORK/harness.yml" ]] || compose logs --no-color --tail=150 allstarr || true
+    [[ ! -d "$FWORK/data" ]] || compose_fresh logs --no-color --tail=150 allstarr || true
     [[ ! -f "$WORK/fixture.json" ]] || python3 "$FAKE" report "$WORK/fixture.json" || true
     [[ ! -f "$SWORK/fixture.json" ]] || python3 "$FAKE_SUBSONIC" report "$SWORK/fixture.json" || true
   fi
   [[ ! -f "$WORK/harness.yml" ]] || compose down --remove-orphans >/dev/null 2>&1 || true
+  [[ ! -d "$FWORK/data" ]] || compose_fresh down --remove-orphans >/dev/null 2>&1 || true
   docker compose --project-name "$PROJECT" --project-directory "$WORK" -f "$FIXTURE/docker-compose.yml" down --remove-orphans >/dev/null 2>&1 || true
   [[ -z "$MOCK_PID" ]] || kill "$MOCK_PID" 2>/dev/null || true
   [[ -z "$SUBSONIC_PID" ]] || kill "$SUBSONIC_PID" 2>/dev/null || true
@@ -49,7 +58,7 @@ check_relay() {
   curl --fail --silent --show-error http://127.0.0.1:5274/System/Info/Public |
     python3 -c 'import json,sys; assert json.load(sys.stdin)["ServerName"] == "native-fixture"'
 }
-started_at() { docker inspect -f '{{.State.StartedAt}}' allstarr; }
+started_at() { docker inspect -f '{{.State.StartedAt}}' "${1:-allstarr}"; }
 # Owned by version 2: the .env file and everything in its cache, download and kept folders except version 3's data folder.
 v2_owned_checksums() {
   (cd "$WORK" && sudo find .env cache downloads kept -type f ! -path 'cache/allstarr-v3/*' -print0 | sort -z | xargs -0 -r sudo sha256sum)
@@ -95,7 +104,7 @@ subsonic_owned_checksums() {
 # The import ends the process on purpose; restart: unless-stopped brings it back without help.
 wait_restart() {
   for _ in $(seq 1 90); do
-    current="$(started_at 2>/dev/null || true)"
+    current="$(started_at "${2:-allstarr}" 2>/dev/null || true)"
     if [[ -n "$current" && "$current" != "$1" ]]; then return 0; fi
     sleep 2
   done
@@ -311,7 +320,6 @@ code="$(dashboard_status --cookie "$WORK/pass.jar")"
 code="$(dashboard_status)"
 [[ "$code" == 403 ]] || { echo "After a restart a browser without the access code got $code." >&2; exit 1; }
 echo 'Dashboard access code: written to the log on request, let one browser in once, and survived a restart.'
-python3 "$FAKE" report "$WORK/fixture.json"
 echo 'Upgrade from version 2 passed: import, repeat, rollback to version 2 and return to version 3.'
 
 # A Subsonic installation. The public version 2 image stops at start in Subsonic mode (it cannot resolve
@@ -377,3 +385,58 @@ sha256sum --check "$WORK/fixture-sha256"
 compose_subsonic down --remove-orphans
 python3 "$FAKE_SUBSONIC" report "$SWORK/fixture.json"
 echo 'Upgrade of a Subsonic installation passed: import, restart, repeat and unchanged version 2 files.'
+
+# A new installation as the README starts it: version 3's own compose file, no .env and an empty data folder. The
+# first visit to the dashboard connects the media server as its administrator; Allstarr keeps the address, forgets
+# the password and restarts by itself.
+mkdir -p "$FWORK/data"
+# Version 3's compose file already maps host.docker.internal; only outside names are cut off, as above.
+cat > "$FWORK/harness.yml" <<'YAML'
+services:
+  allstarr:
+    dns:
+      - 127.0.0.1
+YAML
+phase v3-fresh-start
+compose_fresh up -d --no-deps allstarr
+wait_health
+fresh_container="$(compose_fresh ps -q allstarr)"
+[[ -n "$fresh_container" ]] || { echo 'The new installation has no container.' >&2; exit 1; }
+curl --fail --silent --show-error --max-time 10 -c "$WORK/fresh.jar" -b "$WORK/fresh.jar" \
+  http://127.0.0.1:5275/api/admin/auth/setup > "$WORK/setup-new.json"
+csrf="$(python3 "$CHECKS" setup-status "$WORK/setup-new.json" new)"
+python3 "$CHECKS" setup-body "$WORK/fixture.json" "$WORK/setup-request.json"
+phase v3-fresh-setup
+before_setup="$(started_at "$fresh_container")"
+code="$(curl --silent --show-error --max-time 60 -o "$WORK/setup-saved.json" -w '%{http_code}' \
+  -c "$WORK/fresh.jar" -b "$WORK/fresh.jar" -H 'Content-Type: application/json' -H "X-Allstarr-CSRF: $csrf" \
+  --data-binary "@$WORK/setup-request.json" http://127.0.0.1:5275/api/admin/auth/setup)"
+rm -f "$WORK/setup-request.json"
+[[ "$code" == 200 ]] || { echo "Connecting the media server answered HTTP $code:" >&2; cat "$WORK/setup-saved.json" >&2; exit 1; }
+wait_restart "$before_setup" "$fresh_container"
+wait_health
+check_relay
+curl --fail --silent --show-error --max-time 10 http://127.0.0.1:5275/api/admin/auth/setup > "$WORK/setup-after.json"
+python3 "$CHECKS" setup-status "$WORK/setup-after.json" configured
+
+# A music app signs in with the media-server account, and the administrator finds the setup guide for a new server.
+phase v3-fresh-app
+python3 "$CHECKS" app "$WORK/fixture.json"
+phase v3-fresh-dashboard
+sign_in "$WORK/fresh-admin.jar"
+admin "$WORK/fresh-admin.jar" GET /api/admin/onboarding/status "" "$WORK/guide.json"
+python3 "$CHECKS" guide "$WORK/guide.json"
+sudo test -s "$FWORK/data/allstarr.db"
+sudo test -s "$FWORK/data/keyring.json"
+sudo python3 "$CHECKS" no-password "$WORK/fixture.json" "$FWORK/data"
+
+# The saved connection outlives a restart.
+phase v3-fresh-restart
+compose_fresh restart allstarr
+wait_health
+check_relay
+curl --fail --silent --show-error --max-time 10 http://127.0.0.1:5275/api/admin/auth/setup > "$WORK/setup-restarted.json"
+python3 "$CHECKS" setup-status "$WORK/setup-restarted.json" configured
+compose_fresh down --remove-orphans
+echo 'New installation passed: media server connected from the dashboard, one restart, a music app, the setup guide and no stored password.'
+python3 "$FAKE" report "$WORK/fixture.json"

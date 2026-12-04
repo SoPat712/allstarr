@@ -21,6 +21,12 @@ For a Subsonic installation (fake_subsonic.py):
     subsonic-preview FIXTURE RESPONSE first|again OUT   check a preview; write the matching apply request
     subsonic-apply FIXTURE RESPONSE first|again         check an apply answer
     subsonic-database FIXTURE WORK      check the imported state in the SQLite database (needs root)
+
+For a new installation (version 3's own compose file, an empty data folder):
+    setup-body FIXTURE OUT              write the first-run request that connects the fake media server
+    setup-status RESPONSE new|configured  check the first-run status; for new, print its form token
+    guide RESPONSE                      check that a new installation's setup guide has no upgrade steps
+    no-password FIXTURE FOLDER          fail when a file in FOLDER holds the administrator's password (needs root)
 """
 import datetime
 import hashlib
@@ -569,6 +575,43 @@ def subsonic_database(fixture, work):
     check("Backend:ServiceCredentialReference" not in settings, "a media-server key was saved for a Subsonic server")
 
 
+def setup_body(fixture, out):
+    # What the first-run page sends with its defaults: Jellyfin, the address and an administrator's sign-in.
+    pathlib.Path(out).write_text(json.dumps({
+        "backend": "Jellyfin", "url": ENV_URL, "username": fixture["user"]["name"],
+        "password": fixture["user"]["password"], "useForLibraryScans": False}))
+
+
+def setup_status(response, expected):
+    answer = json.loads(load(response))
+    check(answer.get("storageReady") is True, "the new installation's data folder is not ready")
+    if expected == "new":
+        check(answer.get("configured") is False, "a new installation already has a media server")
+        check(answer.get("csrfToken"), "the first-run page got no form token")
+        print(answer["csrfToken"])
+    else:
+        check(answer.get("configured") is True, "the media server was not saved")
+        check(not answer.get("csrfToken"), "the first-run form is still offered after the media server was saved")
+
+
+def guide(response):
+    answer = json.loads(load(response))
+    steps = [step.get("id") or step.get("Id") for step in answer.get("steps") or []]
+    print("New installation's setup guide:", ", ".join(map(str, steps)))
+    check(answer.get("completed") is False, "a new installation's setup guide is already complete")
+    check("sources" in steps, "a new installation's setup guide has no step for choosing sources")
+    check(not {"original-media", "deployment"} & set(steps), "a new installation's setup guide shows upgrade steps")
+
+
+def no_password(fixture, folder):
+    password = fixture["user"]["password"].encode("utf-8")
+    files = [path for path in pathlib.Path(folder).rglob("*") if path.is_file()]
+    check(files, f"{folder} is empty")
+    leaked = [path.name for path in files if password in path.read_bytes()]
+    check(not leaked, f"the administrator's password was stored in {', '.join(leaked)}")
+    print(f"The administrator's password is in none of the {len(files)} files of the data folder.")
+
+
 def main(arguments):
     command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
     commands = {
@@ -590,6 +633,10 @@ def main(arguments):
         "subsonic-preview": (4, lambda a: subsonic_preview(fixture_of(a[0]), a[1], a[2], a[3])),
         "subsonic-apply": (3, lambda a: subsonic_apply(fixture_of(a[0]), a[1], a[2])),
         "subsonic-database": (2, lambda a: subsonic_database(fixture_of(a[0]), a[1])),
+        "setup-body": (2, lambda a: setup_body(fixture_of(a[0]), a[1])),
+        "setup-status": (2, lambda a: setup_status(a[0], a[1])),
+        "guide": (1, lambda a: guide(a[0])),
+        "no-password": (2, lambda a: no_password(fixture_of(a[0]), a[1])),
     }
     if command not in commands or len(rest) != commands[command][0]:
         print(__doc__.strip(), file=sys.stderr)
