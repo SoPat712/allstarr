@@ -83,6 +83,26 @@ public sealed class TrackMatchDecisionEngineTests(ITestOutputHelper output)
         Assert.Equal(external.LibraryTrackId, decision.SelectedLibraryTrackId);
     }
 
+    [Theory]
+    [InlineData("", "Michael Salvatori")]
+    [InlineData("The Taken King", "")]
+    [InlineData("The Taken King", "  ")]
+    public void ASongListedWithoutTitleOrArtistStaysUnresolvedInsteadOfFailingItsJob(string title, string artist)
+    {
+        var scope = Scope();
+        var source = Source() with { Title = title, Artist = artist };
+        var engine = new TrackMatchDecisionEngine();
+
+        var decision = engine.Decide(scope, source, [Candidate(scope)]);
+
+        Assert.Equal(TrackMatchReviewState.Unresolved, decision.State);
+        Assert.Null(decision.SelectedLibraryTrackId);
+        Assert.Contains("source_missing_title_or_artist", decision.Warnings);
+        Assert.Empty(engine.ScoreCandidates(source, [Candidate(scope)]));
+        // A snapshot without its own identity is still a programming error.
+        Assert.Throws<ArgumentException>(() => engine.Decide(scope, source with { ExternalId = "" }, [Candidate(scope)]));
+    }
+
     [Fact]
     public void OrdinaryTitleContainingCleanDoesNotImplyAContentChoice()
     {

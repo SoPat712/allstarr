@@ -223,6 +223,7 @@ public sealed class TrackMatchDecisionEngine
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(candidates);
         ValidateSource(source);
+        if (!HasLabels(source)) return [];
         var singleAlbum = TrackMatchSignals.SourceAlbumIsSingle(source);
         var scored = candidates
             .Where(candidate => _policy.ExplicitContent != ProviderExplicitContentPolicy.CleanOnly || candidate.IsExplicit == false)
@@ -495,6 +496,8 @@ public sealed class TrackMatchDecisionEngine
         ValidateScope(scope);
         ValidateSource(source);
         ValidateOverride(scope, source, manualOverride);
+        if (!HasLabels(source))
+            return Result(TrackMatchReviewState.Unresolved, null, 0, [], [], ["source_missing_title_or_artist"], scope);
 
         var scopedCandidates = candidates
             .Where(candidate => IsVisible(scope, candidate))
@@ -936,13 +939,16 @@ public sealed class TrackMatchDecisionEngine
     {
         if (string.IsNullOrWhiteSpace(source.SnapshotId) ||
             string.IsNullOrWhiteSpace(source.ProviderId) ||
-            string.IsNullOrWhiteSpace(source.ExternalId) ||
-            string.IsNullOrWhiteSpace(source.Title) ||
-            string.IsNullOrWhiteSpace(source.Artist))
+            string.IsNullOrWhiteSpace(source.ExternalId))
         {
             throw new ArgumentException("The external track snapshot is incomplete.", nameof(source));
         }
     }
+
+    // Services sometimes list a song with an empty title or artist. Such a song cannot be compared with the library, so
+    // it is left unresolved; failing instead made the job that asked retry it forever.
+    private static bool HasLabels(ExternalTrackMatchSnapshot source) =>
+        !string.IsNullOrWhiteSpace(source.Title) && !string.IsNullOrWhiteSpace(source.Artist);
 
     private static void ValidateOverride(
         TrackMatchScope scope,
