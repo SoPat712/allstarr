@@ -25,7 +25,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
     IApplicationCache cache, TimeProvider clock, LibraryProviderResolver libraryProvider, IProviderRegistry registry,
     ILibrarySpellings? spellings = null, ListeningLibraries? libraries = null, ILogger<V2SearchStream>? logger = null)
 {
-    // Handling the services' answers this long in all is worth a line saying when each arrived and what it cost.
+    // An answer that takes this long to handle is worth a line saying when each arrived and what it cost.
     private static readonly TimeSpan SlowAnswers = TimeSpan.FromMilliseconds(300);
 
     internal async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string query,
@@ -112,26 +112,65 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return null; }
         }
         IReadOnlyList<string> late = [];
-        // When each service's answer arrived and how long it took to handle, both from the start of the search.
+        // When each service's answer arrived, how long its own library check took and how long until its rows were added.
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var answers = new List<(string Provider, double AtMs, double TookMs)>();
+        var answers = new List<(string Provider, double AtMs, double CheckMs, double TookMs)>();
+        // Each answer is checked against the library as soon as it arrives, beside the others, so one service's slow
+        // check doesn't keep the next from starting. Rows are added one answer at a time, in the order the answers came,
+        // so the first service to answer still leads a row the others join.
+        var handling = new List<Task>();
+        var lastAdded = Task.CompletedTask;
+        Task[] Handling() { lock (handling) return handling.ToArray(); }
+        var cut = new List<string>();
         try
         {
             late = await providers.StreamSearchAsync(execution, query, limit, requested.Contains("Audio"),
                 requested.Contains("MusicAlbum"), requested.Contains("MusicArtist"), requested.Contains("Playlist"),
-                async (provider, results, playlists, cancellation) =>
+                (provider, results, playlists, _) =>
                 {
-                    var arrived = System.Diagnostics.Stopwatch.GetTimestamp();
-                    try { await HandleAsync(provider, results, playlists, cancellation); }
-                    finally
+                    lock (handling)
                     {
-                        lock (answers)
-                            answers.Add((provider, System.Diagnostics.Stopwatch.GetElapsedTime(started, arrived).TotalMilliseconds,
-                                System.Diagnostics.Stopwatch.GetElapsedTime(arrived).TotalMilliseconds));
+                        var added = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        handling.Add(HandleAsync(provider, results, playlists, lastAdded, added));
+                        lastAdded = added.Task;
                     }
+                    return Task.CompletedTask;
                 }, token);
+            await Task.WhenAll(Handling());
+            // An answer the search ran out of time for while handling it is as late as one that never came.
+            lock (cut) if (cut.Count > 0) late = late.Concat(cut).Distinct(StringComparer.Ordinal).ToArray();
             async Task HandleAsync(string provider, allstarr.Models.Search.SearchResult results, IReadOnlyList<ExternalPlaylist> playlists,
-                CancellationToken cancellation)
+                Task earlierAdded, TaskCompletionSource added)
+            {
+                var arrived = System.Diagnostics.Stopwatch.GetTimestamp();
+                var checkMs = 0d;
+                try
+                {
+                    // The services' search moves on to its next answer at once.
+                    await Task.Yield();
+                    var check = await CheckAsync(results, token);
+                    checkMs = System.Diagnostics.Stopwatch.GetElapsedTime(arrived).TotalMilliseconds;
+                    await earlierAdded.WaitAsync(token);
+                    Task taken;
+                    try { taken = await AddRowsAsync(provider, results, playlists, check.Owned, check.NativeSongs, check.Projected, token); }
+                    finally { added.TrySetResult(); }
+                    // The snapshot loop takes the rows when it is free; the next answer's rows needn't wait for that.
+                    await taken;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { lock (cut) cut.Add(provider); }
+                finally
+                {
+                    // An answer that never got to add its rows doesn't hold back the ones after it.
+                    added.TrySetResult();
+                    lock (answers)
+                        answers.Add((provider, System.Diagnostics.Stopwatch.GetElapsedTime(started, arrived).TotalMilliseconds, checkMs,
+                            System.Diagnostics.Stopwatch.GetElapsedTime(arrived).TotalMilliseconds));
+                }
+            }
+            // What only this answer needs: its songs checked against the listener's library.
+            async Task<(IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>> Owned, Song[] NativeSongs,
+                IReadOnlyList<MusicSearchEntry<Dictionary<string, object?>>> Projected)> CheckAsync(
+                allstarr.Models.Search.SearchResult results, CancellationToken cancellation)
             {
                 var owned = ranked
                     ? (nativeTask.IsCompletedSuccessfully ? nativeTask.Result : [])
@@ -158,6 +197,13 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                         projected = projected.Select(entry => entry is { Native: { } copy, Origin: { } origin } && !chosen.Contains(copy.Id)
                             ? new() { Song = origin } : entry).ToArray();
                 }
+                return (owned, nativeSongs, projected);
+            }
+            // Returns once the rows are written or handed to the snapshot loop, with the task that ends when the loop takes them.
+            async Task<Task> AddRowsAsync(string provider, allstarr.Models.Search.SearchResult results, IReadOnlyList<ExternalPlaylist> playlists,
+                IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>> owned, Song[] nativeSongs,
+                IReadOnlyList<MusicSearchEntry<Dictionary<string, object?>>> projected, CancellationToken cancellation)
+            {
                 // Ranked search keeps a service song Allstarr matched to a library song: it joins that song's row,
                 // or stands in for it when the library search didn't list it.
                 var libraryCopies = new Dictionary<Song, string>(ReferenceEqualityComparer.Instance);
@@ -262,14 +308,15 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 var shaped = new JsonResult(new { Items = items.OrderByDescending(item => item.Score).Select(item => item.Item).ToArray() });
                 await itemFilter.PrepareAsync(shaped, http).WaitAsync(cancellation);
                 var rows = JsonSerializer.SerializeToNode(shaped.Value)!["Items"];
-                if (snapshots == null) await WriteAsync(new { provider, items = rows }, cancellation);
-                else
+                if (snapshots == null)
                 {
-                    var byId = items.ToDictionary(item => item.Item["Id"]!.GetValue<string>());
-                    var prepared = rows!.AsArray().OfType<JsonObject>().Select(row =>
-                        byId[row["Id"]!.GetValue<string>()] with { Item = row }).ToArray();
-                    await snapshots.AddAsync(provider, prepared, cancellation, alsoOn);
+                    await WriteAsync(new { provider, items = rows }, cancellation);
+                    return Task.CompletedTask;
                 }
+                var byId = items.ToDictionary(item => item.Item["Id"]!.GetValue<string>());
+                var prepared = rows!.AsArray().OfType<JsonObject>().Select(row =>
+                    byId[row["Id"]!.GetValue<string>()] with { Item = row }).ToArray();
+                return snapshots.AddAsync(provider, prepared, cancellation, alsoOn);
             }
             if (libraryTask != null)
             {
@@ -305,6 +352,9 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 try { await publishing; }
                 catch (OperationCanceledException) when (publishingStop.IsCancellationRequested) { }
             await stop.CancelAsync();
+            // An answer still being handled uses this request, so it ends first.
+            try { await Task.WhenAll(Handling()); }
+            catch (Exception) { }
             http.RequestAborted = disconnected;
         }
         return new EmptyResult();
@@ -318,17 +368,20 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         await http.Response.Body.FlushAsync(cancellationToken);
     }
 
-    // Answers are handled one at a time, so an answer's start also shows how long it waited behind the ones before it.
-    private void LogAnswers(List<(string Provider, double AtMs, double TookMs)> answers, IReadOnlyList<string> late)
+    // Each answer reads "provider at arrival+check+add": when it arrived, how long its own library check took, and how long
+    // adding its rows took after that, waiting for its turn included. Answers are checked side by side, so the slowest one,
+    // not their sum, is what a snapshot waits for.
+    private void LogAnswers(List<(string Provider, double AtMs, double CheckMs, double TookMs)> answers, IReadOnlyList<string> late)
     {
-        (string Provider, double AtMs, double TookMs)[] handled;
+        (string Provider, double AtMs, double CheckMs, double TookMs)[] handled;
         lock (answers) handled = answers.OrderBy(answer => answer.AtMs).ToArray();
         if (logger == null || handled.Length == 0) return;
-        var work = handled.Sum(answer => answer.TookMs);
-        logger.Log(work >= SlowAnswers.TotalMilliseconds ? LogLevel.Information : LogLevel.Debug,
-            "Search handled {Answers} answers in {WorkMs:0} ms, the first {FirstMs:0} ms in, with {Late} late ({Handled})",
-            handled.Length, work, handled[0].AtMs, late.Count, string.Join(", ", handled.Select(answer =>
-                FormattableString.Invariant($"{answer.Provider} at {answer.AtMs:0}+{answer.TookMs:0}"))));
+        var slowest = handled.Max(answer => answer.TookMs);
+        logger.Log(slowest >= SlowAnswers.TotalMilliseconds ? LogLevel.Information : LogLevel.Debug,
+            "Search handled {Answers} answers, the first {FirstMs:0} ms in and the last done {DoneMs:0} ms in, the slowest taking {SlowestMs:0} ms, with {Late} late ({Handled})",
+            handled.Length, handled[0].AtMs, handled.Max(answer => answer.AtMs + answer.TookMs), slowest, late.Count,
+            string.Join(", ", handled.Select(answer => FormattableString.Invariant(
+                $"{answer.Provider} at {answer.AtMs:0}+{answer.CheckMs:0}+{answer.TookMs - answer.CheckMs:0}"))));
     }
 
     internal const string CombinedSource = "allstarr", CombinedSourceName = "Allstarr";

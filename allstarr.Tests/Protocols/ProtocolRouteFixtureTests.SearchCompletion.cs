@@ -90,8 +90,16 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await responseTask.WaitAsync(guard.Token);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(guard.Token));
-        Assert.NotNull(await reader.ReadLineAsync(guard.Token));
-        clock.Advance(TimeSpan.FromMilliseconds(2350));
+        // The fast answer is handled beside the services' search, so the deadline comes once a snapshot lists it.
+        var line = JsonNode.Parse((await reader.ReadLineAsync(guard.Token))!)!;
+        var elapsed = 400;
+        while (shape == "ranked" && line["providers"]!.AsArray().All(provider => provider!.GetValue<string>() != "fast"))
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(250));
+            elapsed += 250;
+            line = JsonNode.Parse((await reader.ReadLineAsync(guard.Token))!)!;
+        }
+        clock.Advance(TimeSpan.FromMilliseconds(2750 - elapsed));
         var finalLine = await reader.ReadLineAsync(guard.Token);
         Assert.NotNull(finalLine);
         var final = JsonNode.Parse(finalLine)!;
