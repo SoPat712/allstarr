@@ -46,6 +46,9 @@ public sealed partial class ItemMatchReader(
         await Task.Yield();
         var owner = Actor(execution).UserId;
         var token = execution.CancellationToken;
+        // Every song's summary needs the listener's playable services. Asked for now, beside these reads, they are ready
+        // when the songs are built, instead of the first songs waiting for them.
+        var order = Task.Run(() => providers.GetPlayableProviderOrderAsync(execution.RequireActor(), token), token);
         var recordingIds = recordings.Values.OfType<Guid>().Distinct().ToArray();
         var hashes = recordings.Keys.Select(LocalLibraryService.ParseExternalResource).Where(item => item.isExternal)
             .Select(item => CanonicalCatalogKeys.Hash(item.externalId!)).Distinct().ToArray();
@@ -98,13 +101,22 @@ public sealed partial class ItemMatchReader(
         foreach (var snapshot in selected.Values) snapshot.PayloadJson = payloads.GetValueOrDefault(snapshot.Id) ?? "{}";
         var reviews = await commands.GetClientReviewsAsync(Actor(execution), chosen, token, libraryMemo);
         return new SummaryBatch(selected.Where(item => reviews.ContainsKey(item.Value.Id))
-            .ToDictionary(item => item.Key, item => new SummaryEntry(item.Value, reviews[item.Value.Id]), StringComparer.Ordinal));
+            .ToDictionary(item => item.Key, item => new SummaryEntry(item.Value, reviews[item.Value.Id]), StringComparer.Ordinal), order);
     }
 
-    internal static void UseSummaries(HttpContext http, SummaryBatch batch) => http.Items[typeof(SummaryBatch)] = batch;
+    private const string ProviderOrderKey = "match-provider-order";
+
+    internal static void UseSummaries(HttpContext http, SummaryBatch batch)
+    {
+        lock (http.Items)
+        {
+            http.Items[typeof(SummaryBatch)] = batch;
+            if (batch.Order != null && http.Items[ProviderOrderKey] is not Task<IReadOnlyList<string>>) http.Items[ProviderOrderKey] = batch.Order;
+        }
+    }
 
     internal sealed record SummaryEntry(ExternalMetadataSnapshotRecord Snapshot, TrackMatchReviewData Review);
-    internal sealed record SummaryBatch(IReadOnlyDictionary<string, SummaryEntry> Items);
+    internal sealed record SummaryBatch(IReadOnlyDictionary<string, SummaryEntry> Items, Task<IReadOnlyList<string>>? Order = null);
 
     public async Task<ClientItemMatch?> SetAsync(HttpContext http, ProtocolExecutionContext execution, string itemId, SetClientMatchRequest request)
     {
@@ -218,7 +230,7 @@ public sealed partial class ItemMatchReader(
         var sourceIdentity = review.ProviderIdentities.FirstOrDefault(identity => identity.Id == snapshot.ProviderTrackIdentityId) ??
             review.ProviderIdentities.FirstOrDefault(identity => identity.ProviderId == snapshot.ProviderId && identity.ExternalIdHash == snapshot.ExternalIdHash);
         // The order and policy are the same for every song a request reads, so they are read once per request.
-        var order = await PerRequest(http, "match-provider-order", () => providers.GetPlayableProviderOrderAsync(execution.RequireActor(), token));
+        var order = await PerRequest(http, ProviderOrderKey, () => providers.GetPlayableProviderOrderAsync(execution.RequireActor(), token));
         // The request already resolved this listener's policy; only another listener's is read again.
         var policy = await PerRequest(http, "match-policy", () => execution.Policy is { } known && known.UserId == actor.UserId
             ? Task.FromResult(known) : policies.ResolveForUserAsync(actor.UserId, token));
