@@ -117,4 +117,59 @@ public sealed partial class ProtocolRouteFixtureTests
         }
         Assert.Equal("native-cybersex", ids.FirstOrDefault());
     }
+
+    [Fact]
+    public async Task ClientApi_SearchAsksForTheLibrarysSpellingWhileTheTypedWordIsStillBeingAnswered()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Core.Capabilities.ProviderCapabilityKind>())).Returns([]);
+        var index = new Mock<ILibraryIndexService>();
+        index.Setup(item => item.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
+                It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+        var spellings = new Mock<ILibrarySpellings>();
+        spellings.Setup(item => item.RespellAsync(It.IsAny<ProtocolExecutionContext>(), "cybersex", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Cyber Sex");
+        using var respelledAsked = new ManualResetEventSlim();
+        var askedTogether = false;
+        using var factory = ClientApiFactory(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (request.RequestUri.AbsolutePath == "/System/Info/Public") return Json(200, """{"Id":"native-server"}""");
+            if (request.RequestUri.AbsolutePath != "/Users/listener/Items") return Json(404, "{}");
+            var term = QueryHelpers.ParseQuery(request.RequestUri.Query).FirstOrDefault(pair =>
+                pair.Key.Equals("SearchTerm", StringComparison.OrdinalIgnoreCase)).Value.ToString();
+            if (term == "Cyber Sex")
+            {
+                respelledAsked.Set();
+                return Json(200, """{"Items":[{"Id":"native-cybersex","Name":"Cyber Sex","Type":"Audio","Artists":["Doja Cat"],"Album":"Hot Pink","RunTimeTicks":1950000000}],"TotalRecordCount":1}""");
+            }
+            // The typed word's answer waits for the respelled search to arrive; asked one after the other, it never would.
+            if (term == "cybersex") askedTogether = respelledAsked.Wait(TimeSpan.FromSeconds(10));
+            return Json(200, """{"Items":[],"TotalRecordCount":0}""");
+        }, services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+            services.RemoveAll<ILibraryIndexService>();
+            services.AddSingleton(index.Object);
+            services.RemoveAll<ILibrarySpellings>();
+            services.AddSingleton(spellings.Object);
+        });
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+
+        using var response = await client.GetAsync("/allstarr/v2/search?q=cybersex&types=songs", HttpCompletionOption.ResponseHeadersRead);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var listed = false;
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        while (await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20)) is { } line)
+        {
+            listed |= line.Contains("native-cybersex", StringComparison.Ordinal);
+            if (JsonNode.Parse(line)!["done"]?.GetValue<bool>() == true) break;
+        }
+        Assert.True(askedTogether);
+        Assert.True(listed);
+    }
 }

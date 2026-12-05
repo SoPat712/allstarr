@@ -472,14 +472,24 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         public async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> ReadAsync(string query, int limit,
             HashSet<string> types, CancellationToken token, bool includePlaylists = false)
         {
-            var respelled = spellings?.RespellAsync(context, query, token) ?? Task.FromResult<string?>(null);
-            var found = await QueryAsync(query, limit, types, token, includePlaylists);
-            // The media server can't split a joined word, so it is asked again with the library's own spelling.
-            try { Spelled = await respelled; }
+            var typed = QueryAsync(query, limit, types, token, includePlaylists);
+            // The media server can't split a joined word, so it is asked again with the library's own spelling, as soon
+            // as that is known rather than after the typed word's answer.
+            var respelled = RespelledAsync(query, limit, types, token, includePlaylists);
+            var found = await typed;
+            var more = await respelled;
+            return more.Count == 0 ? found : found.Concat(more).DistinctBy(item => item.Id, StringComparer.Ordinal).ToArray();
+        }
+
+        private async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> RespelledAsync(string query, int limit,
+            HashSet<string> types, CancellationToken token, bool includePlaylists)
+        {
+            if (spellings == null) return [];
+            // The spelling is read from the database, which answers on the calling thread; the typed search is not held up.
+            await Task.Yield();
+            try { Spelled = await spellings.RespellAsync(context, query, token); }
             catch (Exception error) when (error is not OperationCanceledException) { Spelled = null; }
-            if (Spelled == null) return found;
-            return found.Concat(await QueryAsync(Spelled, limit, types, token, includePlaylists))
-                .DistinctBy(item => item.Id, StringComparer.Ordinal).ToArray();
+            return Spelled == null ? [] : await QueryAsync(Spelled, limit, types, token, includePlaylists);
         }
 
         private async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> QueryAsync(string query, int limit,
