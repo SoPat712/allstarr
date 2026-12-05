@@ -43,6 +43,7 @@ public sealed partial class LibraryPromotionService
                     throw new UnauthorizedAccessException("The owner's backend library access is unavailable.");
                 handover = HandoverPayload(run, album, request, owner.Context, retry);
             }
+            var reopened = new List<PromotionRequestRecord>();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             if (handover != null)
             {
@@ -58,6 +59,13 @@ public sealed partial class LibraryPromotionService
                 run.JobId = queued.JobId;
                 run.Outcome = "Queued";
                 run.Reason = "Resumed; continuing with the songs not yet in the library.";
+                // A listener's request this addition failed waits on it again, and ends as added or failed with it.
+                foreach (var linked in await db.PromotionRequests.Where(item => item.RunId == id && item.State == "failed").ToArrayAsync(token))
+                {
+                    linked.State = "approved";
+                    linked.Revision++;
+                    reopened.Add(linked);
+                }
             }
             else run.Reason = "Asking the library again to confirm the added songs.";
             run.PlanJson = JsonSerializer.Serialize(album);
@@ -65,6 +73,7 @@ public sealed partial class LibraryPromotionService
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             await PublishRunAsync(run, token);
+            foreach (var linked in reopened) await PublishRequestAsync(linked, token);
             HydrateTracks(run);
             return run;
         }

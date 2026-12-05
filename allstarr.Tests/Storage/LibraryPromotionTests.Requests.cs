@@ -147,6 +147,34 @@ public sealed partial class LibraryPromotionTests
     }
 
     [Fact]
+    public async Task PromotionRequests_AResumedAdditionTakesBackTheRequestItFailed()
+    {
+        await SetPromotionRoleAsync(false, false);
+        var administrator = await AddPromotionUserAsync(true);
+        var batch = RequestService();
+        var pending = (await batch.StartOrRequestAsync(Context, Request())).Request!;
+        var runId = (await batch.ApproveRequestAsync(administrator, pending.Id)).RunId!.Value;
+        async Task FailRunAsync()
+        {
+            await using var db = factory.CreateDbContext();
+            (await db.Set<PromotionRunRecord>().SingleAsync(item => item.Id == runId)).Outcome = "Failed";
+            await db.SaveChangesAsync();
+        }
+        await FailRunAsync();
+        Assert.Equal("failed", (await batch.GetRequestAsync(Context, pending.Id)).State);
+
+        // The resumed addition is the same one, so the request waits on it again instead of staying failed.
+        await batch.ResumeAsync(administrator, runId);
+        Assert.Equal("approved", (await batch.GetRequestAsync(Context, pending.Id)).State);
+
+        // And it follows that addition to its end: failing again is told again.
+        await FailRunAsync();
+        Assert.Equal("failed", (await batch.GetRequestAsync(Context, pending.Id)).State);
+        await using var verify = factory.CreateDbContext();
+        Assert.Equal(2, await verify.AuditEvents.CountAsync(item => item.Category == "library-promotion" && item.Action == "request-failed"));
+    }
+
+    [Fact]
     public async Task PromotionRequests_ApprovalUsesRequestersCurrentProfileAndRecordsApproverOnce()
     {
         await SetPromotionRoleAsync(false, false);
