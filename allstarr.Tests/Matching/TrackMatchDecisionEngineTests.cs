@@ -1132,6 +1132,23 @@ public sealed class TrackMatchDecisionEngineTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void CandidateIndexBuiltFromThePreviousOneFindsSongsByTheirCurrentTitles()
+    {
+        var scope = Scope();
+        var kept = Candidate(scope) with { Title = "Beyonce's Song", Artist = "Artist, Guest" };
+        var renamed = Candidate(scope) with { Title = "Morning Light", Artist = "Other Artist" };
+        var previous = new TrackMatchCandidateIndex([kept, renamed]);
+        var current = renamed with { Title = "Evening Rain" };
+
+        var rebuilt = new TrackMatchCandidateIndex([kept, current], previous);
+
+        Assert.Same(kept, Assert.Single(rebuilt.Select(Source() with { Title = "Beyoncé’s Song - 2004 Remaster", Artist = "Ártist feat. Guest" })));
+        Assert.Same(current, Assert.Single(rebuilt.Select(Source() with { Title = "Evening Rain", Artist = "Other Artist" })));
+        Assert.Empty(rebuilt.Select(Source() with { Title = "Morning Light", Artist = "Other Artist" }));
+        Assert.Same(renamed, Assert.Single(previous.Select(Source() with { Title = "Morning Light", Artist = "Other Artist" })));
+    }
+
+    [Fact]
     public void CandidateIndexFindsDecoratedSpotifyTitleInLocalJellyfinLibrary()
     {
         var scope = Scope();

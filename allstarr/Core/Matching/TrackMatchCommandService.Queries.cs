@@ -266,7 +266,7 @@ public sealed partial class TrackMatchCommandService
             .Distinct()
             .ToArray();
         var backendInstances = snapshots.Select(item => item.BackendInstanceId).Distinct().ToArray();
-        async Task<TrackMatchLibrarySnapshot> LoadLibraryAsync(BackendLibraryAccessContext access)
+        async Task<TrackMatchLibrarySnapshot> LoadLibraryAsync(BackendLibraryAccessContext access, TrackMatchLibrarySnapshot? previous = null)
         {
             var libraryQuery = LibraryTrackAccess.Query(db, access)
                 .Where(item => EF.Parameter(backendInstances).Contains(item.BackendInstanceId));
@@ -275,7 +275,8 @@ public sealed partial class TrackMatchCommandService
             var tracks = await libraryQuery.ToListAsync(cancellationToken);
             timings.Add(("library read", Stopwatch.GetTimestamp()));
             return new(tracks, tracks.GroupBy(item => item.BackendInstanceId).ToDictionary(group => group.Key,
-                group => new TrackMatchCandidateIndex(group.Select(LocalCopyPreference.ToCandidate))));
+                group => new TrackMatchCandidateIndex(group.Select(LocalCopyPreference.ToCandidate),
+                    previous?.Indexes.GetValueOrDefault(group.Key))));
         }
         var libraryKey = $"{actor.UserId:N}|{actor.IsAdministrator}|{string.Join(',', backendInstances.Order(StringComparer.Ordinal))}|{backendLibraryId?.Trim()}";
         async Task<TrackMatchLibrarySnapshot> LoadSharedLibraryAsync()
@@ -284,7 +285,8 @@ public sealed partial class TrackMatchCommandService
             timings.Add(("library access", Stopwatch.GetTimestamp()));
             if (!access.Access.Succeeded || access.Context == null) return await LoadLibraryAsync(access);
             return await SharedLibraryAsync(db, $"{libraryKey}|{access.Context.Protocol}|{access.Context.BackendInstanceId}|" +
-                string.Join(',', access.Access.LibraryIds.Order(StringComparer.Ordinal)), () => LoadLibraryAsync(access), cancellationToken);
+                string.Join(',', access.Access.LibraryIds.Order(StringComparer.Ordinal)), previous => LoadLibraryAsync(access, previous),
+                cancellationToken);
         }
         // The library and its candidate indexes are shared while the library is unchanged, so a full review list reuses them too.
         var loadedLibrary = libraryMemo == null ? await LoadSharedLibraryAsync() : await libraryMemo.GetAsync(libraryKey, LoadSharedLibraryAsync);
@@ -367,7 +369,7 @@ public sealed partial class TrackMatchCommandService
     private sealed record SharedLibrary(string Fingerprint, DateTimeOffset LoadedAt, TrackMatchLibrarySnapshot Snapshot);
 
     private async Task<TrackMatchLibrarySnapshot> SharedLibraryAsync(AllstarrDbContext db, string key,
-        Func<Task<TrackMatchLibrarySnapshot>> load, CancellationToken cancellationToken)
+        Func<TrackMatchLibrarySnapshot?, Task<TrackMatchLibrarySnapshot>> load, CancellationToken cancellationToken)
     {
         var gone = LibraryTrackRecord.Gone;
         // A song that comes back after being gone changes only its index time, so the gone count stands in for it.
@@ -379,7 +381,8 @@ public sealed partial class TrackMatchCommandService
         var now = clock.UtcNow;
         if (_sharedLibraries.TryGetValue(key, out var shared) && shared.Fingerprint == fingerprint &&
             now - shared.LoadedAt < SharedLibraryLifetime) return shared.Snapshot;
-        var snapshot = await load();
+        // The rows are read again; the previous indexes only lend the normalised text of songs whose text is unchanged.
+        var snapshot = await load(shared?.Snapshot);
         if (_sharedLibraries.Count >= 16) _sharedLibraries.Clear();
         _sharedLibraries[key] = new(fingerprint, now, snapshot);
         return snapshot;

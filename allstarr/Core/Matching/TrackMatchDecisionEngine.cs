@@ -1095,11 +1095,15 @@ public sealed class TrackMatchCandidateIndex
     private readonly IReadOnlyDictionary<(string Provider, string Id), IReadOnlyList<LocalTrackMatchCandidate>> _byProviderTrack;
     private readonly IReadOnlyDictionary<Guid, string> _libraryLeadArtists;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<LocalTrackMatchCandidate>> _libraryByLeadArtist;
+    // Normalising a title and artist is most of the work of building an index and depends on nothing but that text,
+    // so a rebuild takes it from the previous index for every song whose title and artist are unchanged.
+    private readonly Dictionary<(string? Title, string? Artist), string[]> _keysByText = new();
+    private readonly Dictionary<string, string> _leadsByArtist = new(StringComparer.Ordinal);
 
     // Two rips of one song differ by a second or two; the rules still decide whether a song found this way matches.
     private const long SameArtistLengthToleranceMilliseconds = 3_000;
 
-    public TrackMatchCandidateIndex(IEnumerable<LocalTrackMatchCandidate> candidates)
+    public TrackMatchCandidateIndex(IEnumerable<LocalTrackMatchCandidate> candidates, TrackMatchCandidateIndex? previous = null)
     {
         var items = candidates.ToArray();
         _byProviderTrack = items.SelectMany(candidate => (candidate.ProviderTrackIds ?? new Dictionary<string, string>())
@@ -1126,7 +1130,7 @@ public sealed class TrackMatchCandidateIndex
                 group => (IReadOnlyList<LocalTrackMatchCandidate>)group.ToArray(),
                 StringComparer.Ordinal);
         _byMatchKey = items
-            .SelectMany(candidate => BuildMatchKeys(candidate.Title, candidate.Artist)
+            .SelectMany(candidate => KeysFor(candidate.Title, candidate.Artist, previous)
                 .Select(key => new { Key = key, Candidate = candidate }))
             .GroupBy(item => item.Key, StringComparer.Ordinal)
             .ToDictionary(
@@ -1137,7 +1141,7 @@ public sealed class TrackMatchCandidateIndex
                     .ToArray(),
                 StringComparer.Ordinal);
         var leads = new Dictionary<Guid, string>();
-        foreach (var item in items.Where(item => item.IsLocal)) leads.TryAdd(item.LibraryTrackId, LeadArtist(item.Artist));
+        foreach (var item in items.Where(item => item.IsLocal)) leads.TryAdd(item.LibraryTrackId, LeadFor(item.Artist, previous));
         _libraryLeadArtists = leads;
         _libraryByLeadArtist = items
             .Where(item => item.IsLocal && item.DurationMilliseconds is > 0)
@@ -1225,6 +1229,23 @@ public sealed class TrackMatchCandidateIndex
 
     private static string LeadArtist(string? artist) =>
         FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SplitCredits(artist).FirstOrDefault() ?? string.Empty);
+
+    // Only the constructor writes these, so the finished index is read-only and safe to read from any thread.
+    private string[] KeysFor(string? title, string? artist, TrackMatchCandidateIndex? previous)
+    {
+        if (_keysByText.TryGetValue((title, artist), out var keys)) return keys;
+        if (previous == null || !previous._keysByText.TryGetValue((title, artist), out keys))
+            keys = BuildMatchKeys(title, artist).ToArray();
+        return _keysByText[(title, artist)] = keys;
+    }
+
+    private string LeadFor(string? artist, TrackMatchCandidateIndex? previous)
+    {
+        if (artist == null) return LeadArtist(artist);
+        if (_leadsByArtist.TryGetValue(artist, out var lead)) return lead;
+        if (previous == null || !previous._leadsByArtist.TryGetValue(artist, out lead)) lead = LeadArtist(artist);
+        return _leadsByArtist[artist] = lead;
+    }
 
     private IReadOnlyList<LocalTrackMatchCandidate> WithLibraryCopies(IReadOnlyList<LocalTrackMatchCandidate> matches) =>
         matches.Concat(matches.Where(item => item.IsLocal).SelectMany(item =>
