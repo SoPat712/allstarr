@@ -108,6 +108,16 @@ apis/specifications/jellyfin/*
 !apis/specifications/jellyfin/openapi-10.11.11.json
 !apis/specifications/jellyfin/openapi-12.0.0.json
 
+# Only the published documentation under docs/ belongs to the repository; anything else there stays local.
+/docs/*
+!/docs/README.md
+!/docs/user-guide.md
+!/docs/api/
+!/docs/architecture/
+!/docs/contributing/
+!/docs/extensions/
+!/docs/operations/
+
 # Development-only WebUI tooling
 /node_modules/
 /webui/node_modules/
