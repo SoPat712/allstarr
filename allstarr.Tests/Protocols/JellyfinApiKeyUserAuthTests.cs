@@ -10,7 +10,7 @@ public sealed class JellyfinApiKeyUserAuthTests
     public void CurrentUserVerification_DoesNotTrustDeclaredUser()
     {
         var context = new DefaultHttpContext();
-        context.Request.RouteValues["userId"] = "1635cd7d23144ba08251ebe22a56119e";
+        context.Request.RouteValues["userId"] = "4f2b9c7e1a0d4e6b8c3f5a7d9e1b2c4d";
         context.Request.QueryString = new QueryString("?api_key=fixture");
 
         var endpoint = InvokeBuildCurrentUserEndpoint(context.Request);

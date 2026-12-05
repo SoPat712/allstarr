@@ -22,7 +22,7 @@ public sealed class AdminOidcTransportTests
     [InlineData("10.255.255.255")]
     [InlineData("172.16.0.1")]
     [InlineData("172.31.255.255")]
-    [InlineData("192.168.1.116")]
+    [InlineData("192.168.1.50")]
     [InlineData("169.254.1.1")]
     [InlineData("100.64.0.1")]
     [InlineData("100.127.255.255")]
@@ -71,7 +71,7 @@ public sealed class AdminOidcTransportTests
         Assert.False(AdminOidcOptions.IsAllowedUrl(value, out _));
 
     [Theory]
-    [InlineData("http://identity.lan", "http://192.168.1.116:5275/allstarr/")]
+    [InlineData("http://identity.lan", "http://192.168.1.50:5275/allstarr/")]
     [InlineData("https://identity.example.test", "http://localhost:5275/allstarr")]
     [InlineData("http://identity.internal", "https://admin.example.test/allstarr")]
     public void PrivateHttpConfigurationKeepsTheAdminPath(string authority, string publicUrl)

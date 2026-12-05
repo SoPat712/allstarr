@@ -157,7 +157,7 @@ public sealed class AdminOidcSettingsServiceTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("http://identity.home.arpa", "http://192.168.1.116:5275/allstarr/")]
+    [InlineData("http://identity.home.arpa", "http://192.168.1.50:5275/allstarr/")]
     [InlineData("https://identity.example.test", "http://localhost:5275/allstarr")]
     [InlineData("http://identity.internal", "https://admin.example.test/allstarr")]
     public async Task SaveAndStartupAcceptPrivateHttpAddresses(string authority, string publicUrl)

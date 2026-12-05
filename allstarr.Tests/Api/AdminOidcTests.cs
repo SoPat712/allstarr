@@ -91,7 +91,7 @@ public sealed class AdminOidcTests
     public async Task AuthorizationCodeFlowVerifiesTokenAndPreservesPrefix(string prefix, string failure, bool privateHttp)
     {
         var authority = privateHttp ? "http://identity.lan" : "https://idp.test";
-        var publicUrl = (privateHttp ? "http://192.168.1.116:5275" : "https://admin.test") + prefix;
+        var publicUrl = (privateHttp ? "http://192.168.1.50:5275" : "https://admin.test") + prefix;
         using var signingRsa = RSA.Create(2048);
         using var wrongRsa = RSA.Create(2048);
         var key = new RsaSecurityKey(signingRsa) { KeyId = "fixture" };
