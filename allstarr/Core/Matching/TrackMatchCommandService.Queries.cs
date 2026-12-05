@@ -124,11 +124,12 @@ public sealed partial class TrackMatchCommandService
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COUNT("RevokedAt") FROM manual_track_overrides) || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) FROM provider_track_identities) || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COALESCE(MAX("UpdatedAt"), 0) || ':' ||
-                    COALESCE(MAX("IndexedAt"), 0) FROM library_tracks) || ':' ||
+                    COALESCE(SUM("AcceptedDecisionVersion"), 0) FROM library_tracks) || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COALESCE(SUM("Enabled"), 0) FROM provider_accounts) || ':' ||
                 (SELECT COUNT(*) || ':' || COUNT("RevokedAt") || ':' || COALESCE(MAX("UpdatedAt"), 0) FROM secret_references)
                 AS "Value"
-            """).SingleAsync(token);
+            """).SingleAsync(token) + ":" + await db.LibraryTracks.CountAsync(item => item.IndexedAt == LibraryTrackRecord.Gone, token);
+        // As for the shared library, an index pass that changed nothing keeps these reviews.
         if (_clientReviews.TryGetValue(key, out var saved) && saved.Revision == revision && saved.Expires > clock.UtcNow)
             return saved.Reviews;
         var result = new Dictionary<Guid, TrackMatchReviewData>();
@@ -357,8 +358,10 @@ public sealed partial class TrackMatchCommandService
     }
 
     // Reading and indexing the library takes up to a second, so batches of item details share one copy while the
-    // tracks table is unchanged. Library writes change its count, revisions or index and update times, which take a
-    // few milliseconds to read; the copy is also dropped after a few minutes in case some write changed none of them.
+    // tracks table is unchanged. Library writes change its count, revisions, update times, accepted decisions or how
+    // many songs are gone, which take a few milliseconds to read; the copy is also dropped after a few minutes in case
+    // some write changed none of them. When each song was last indexed is left out: every index pass stamps every
+    // song, so after a restart or a library scan each read would load the whole library again for nothing.
     private static readonly TimeSpan SharedLibraryLifetime = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<string, SharedLibrary> _sharedLibraries = new(StringComparer.Ordinal);
     private sealed record SharedLibrary(string Fingerprint, DateTimeOffset LoadedAt, TrackMatchLibrarySnapshot Snapshot);
@@ -366,10 +369,13 @@ public sealed partial class TrackMatchCommandService
     private async Task<TrackMatchLibrarySnapshot> SharedLibraryAsync(AllstarrDbContext db, string key,
         Func<Task<TrackMatchLibrarySnapshot>> load, CancellationToken cancellationToken)
     {
+        var gone = LibraryTrackRecord.Gone;
+        // A song that comes back after being gone changes only its index time, so the gone count stands in for it.
         var fingerprint = await db.Database.SqlQueryRaw<string>("""
             SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COALESCE(MAX("UpdatedAt"), 0) || ':' ||
-                COALESCE(MAX("IndexedAt"), 0) AS "Value" FROM library_tracks
-            """).SingleAsync(cancellationToken);
+                COALESCE(SUM("AcceptedDecisionVersion"), 0) AS "Value" FROM library_tracks
+            """).SingleAsync(cancellationToken) + ":" +
+            await db.LibraryTracks.CountAsync(item => item.IndexedAt == gone, cancellationToken);
         var now = clock.UtcNow;
         if (_sharedLibraries.TryGetValue(key, out var shared) && shared.Fingerprint == fingerprint &&
             now - shared.LoadedAt < SharedLibraryLifetime) return shared.Snapshot;

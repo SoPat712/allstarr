@@ -360,11 +360,27 @@ public sealed class TrackMatchReviewSnapshotTests
         async Task<IReadOnlyList<LibraryTrackRecord>> Read() => (await service.GetClientReviewDataAsync(
             new(fixture.Owner, false), fixture.TrackId, default, new TrackMatchLibraryMemo())).LibraryTracks;
 
+        async Task Update(Func<IQueryable<LibraryTrackRecord>, Task> change)
+        {
+            await using var db = fixture.Factory.CreateDbContext();
+            await change(db.LibraryTracks);
+        }
+
         await Add("local-1");
         var first = Assert.Single(await Read());
         Assert.Same(first, Assert.Single(await Read()));
+        // An index pass stamps every song it sees, changed or not; one that changed nothing keeps the shared copy.
+        await Update(tracks => tracks.ExecuteUpdateAsync(update => update.SetProperty(item => item.IndexedAt, DateTimeOffset.UtcNow.AddMinutes(1))));
+        Assert.Same(first, Assert.Single(await Read()));
 
         await Add("local-2");
+        Assert.Equal(2, (await Read()).Count);
+        // A song gone from the library is left out; when it comes back only its index time changes, and it is in again.
+        await Update(tracks => tracks.Where(item => item.BackendItemId == "local-2").ExecuteUpdateAsync(update => update
+            .SetProperty(item => item.IndexedAt, LibraryTrackRecord.Gone).SetProperty(item => item.UpdatedAt, DateTimeOffset.UtcNow.AddMinutes(2))));
+        Assert.Single(await Read());
+        await Update(tracks => tracks.Where(item => item.BackendItemId == "local-2").ExecuteUpdateAsync(update => update
+            .SetProperty(item => item.IndexedAt, DateTimeOffset.UtcNow.AddMinutes(3))));
         Assert.Equal(2, (await Read()).Count);
 
         access.Permissions[fixture.Owner] = new(true, ["other"]);
