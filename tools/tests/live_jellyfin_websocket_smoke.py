@@ -156,8 +156,8 @@ def main() -> int:
     token = os.environ.get("JELLYFIN_TOKEN") or getpass.getpass("Jellyfin token: ")
     if not token:
         raise ValueError("a temporary Jellyfin token is required")
-    direct_base = os.environ.get("DIRECT_BASE", "https://jellyfin.joshpatra.me")
-    allstarr_base = os.environ.get("ALLSTARR_BASE", "https://jfm.joshpatra.me")
+    direct_base = os.environ.get("DIRECT_BASE", "https://jellyfin.example.com")
+    allstarr_base = os.environ.get("ALLSTARR_BASE", "https://allstarr.example.com")
     run_id = secrets.token_hex(6)
     user_id = resolve_user_id(direct_base, token, run_id)
 

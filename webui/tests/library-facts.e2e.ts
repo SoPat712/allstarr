@@ -33,7 +33,7 @@ for (const width of [1280, 390]) {
     await panelFixture(page);
     await page.route("**/api/admin/downloads?*", route => route.fulfill({ json: { files: [
       { ...file, keptBy: [{ displayName: "You", isViewer: true, reasons: ["keep"] }, { displayName: "Someone else", isViewer: false, reasons: ["favorite"] }] },
-      { ...file, path: "heart.flac", title: "Morning song", keptBy: [{ displayName: "joshp", isViewer: false, reasons: ["favorite"] }] },
+      { ...file, path: "heart.flac", title: "Morning song", keptBy: [{ displayName: "avery", isViewer: false, reasons: ["favorite"] }] },
       { ...file, path: "unknown.flac", title: "Quiet song", keptBy: [] },
     ], count: 3, managedCount: 3, totalSize: 3 * mib, totalSizeFormatted: "3 MiB", diagnosticCount: 0 } }));
     await page.goto("/#/library/kept");
@@ -42,7 +42,7 @@ for (const width of [1280, 390]) {
     const rows = table.locator(".library-download-row");
     await expect(rows).toHaveCount(3);
     await expect(rows.first().locator(width === 1280 ? ".lifecycle-cell" : ".phone-facts")).toContainText("You and 1 other");
-    await expect(rows.nth(1).locator(width === 1280 ? ".lifecycle-cell" : ".phone-facts")).toContainText("♥ joshp");
+    await expect(rows.nth(1).locator(width === 1280 ? ".lifecycle-cell" : ".phone-facts")).toContainText("♥ avery");
     await expect(rows.last().locator(".lifecycle-cell")).toHaveText("");
     const actions = rows.first().locator(".download-actions");
     const menu = actions.getByRole("button", { name: "Actions for Evening song", exact: true });

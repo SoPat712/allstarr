@@ -267,7 +267,7 @@ describe("consecutive activity consolidation", () => {
 });
 
 it("keeps different household owners separate even with colliding correlations", () => {
-  const first = { ...item("one", "Song A"), actorUserId: "first", actorDisplayName: "Josh" };
+  const first = { ...item("one", "Song A"), actorUserId: "first", actorDisplayName: "Avery" };
   const second = { ...item("two", "Song A"), actorUserId: "second", actorDisplayName: "Alex" };
   expect(groupActivity([first, second])).toHaveLength(2);
   expect(filterActivity([first, second], { query: "Alex", category: "", provider: "", problemsOnly: false })).toEqual([second]);

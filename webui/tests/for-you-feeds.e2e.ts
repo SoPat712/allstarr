@@ -17,7 +17,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
     await appearance(page, width, theme);
     const state = await mockForYou(page);
     const favoriteName = "Favorites Mix for a quiet evening";
-    const owner = "Riju Patra and the extended family listening group with friends and neighbours";
+    const owner = "Rowan Quinn and the extended family listening group with friends and neighbours";
     const feed = (id: string, name: string, source: string, label: string, inApps: boolean): MixCard => ({
       ...state.cards[0], id, name, kind: "external", section: "yourServices", source, sourcePlaylistId: id,
       coverArtwork: source === "spotify" || source === "apple-musickit" ? [`/api/admin/mixes/${id}/cover?v=fixture`] : [], songCount: source === "spotify" ? 30 : null,
@@ -26,13 +26,13 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
     });
     await page.route("**/api/admin/mixes/*/cover?*", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="184" height="184"><rect width="184" height="184" fill="#16805d"/><text x="12" y="100" fill="white" font-size="22">Service cover</text></svg>' }));
     state.cards.push(feed("weekly", "Discover Weekly", "spotify", "Spotify", true), feed("favorites", favoriteName, "apple-musickit", "Apple Music", false));
-    state.cards.find(card => card.id === "favorites")!.savedFrom = "Riju Patra";
+    state.cards.find(card => card.id === "favorites")!.savedFrom = "Rowan Quinn";
     for (let index = 0; index < 44; index++) {
       const sources = ["spotify", "apple-musickit", "lastfm", "listenbrainz"];
       const labels = ["Spotify", "Apple Music", "Last.fm", "ListenBrainz"];
       const extra = feed(`extra-${index}`, `Service mix ${String(index).padStart(2, "0")}`, sources[index % 4], labels[index % 4], index === 3);
       if (index === 12) extra.evidence = { fromMusic: 12 } as MixCard["evidence"];
-      if (index === 4) extra.savedFrom = "Riju Patra";
+      if (index === 4) extra.savedFrom = "Rowan Quinn";
       if (index === 1) extra.savedFrom = owner;
       if (index === 8) extra.readiness = { ready: false, message: "Preparing songs from your service…" };
       if (index === 2) extra.sourcePlaylistId = "loved";
@@ -71,7 +71,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
     const actions = await shelf.locator(".add-chip").allTextContents();
     expect(actions.lastIndexOf("Add to apps")).toBeLessThan(actions.indexOf("Remove from apps"));
     await expect(shelf.getByRole("group", { name: "Service mix 00", exact: true }).getByText("From Spotify · 0 songs", { exact: true })).toBeVisible();
-    await expect(shelf.getByRole("group", { name: "Service mix 04", exact: true }).getByText("Saved from Riju Patra", { exact: true })).toBeVisible();
+    await expect(shelf.getByRole("group", { name: "Service mix 04", exact: true }).getByText("Saved from Rowan Quinn", { exact: true })).toBeVisible();
     const saved = shelf.getByRole("group", { name: "Service mix 04", exact: true });
     await expectAlignedActions(apple);
     await expectAlignedActions(saved);

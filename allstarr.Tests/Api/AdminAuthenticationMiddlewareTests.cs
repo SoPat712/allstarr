@@ -44,7 +44,7 @@ public class AdminAuthenticationMiddlewareTests
         var sessionService = auth.Service;
         var session = await auth.CreateSessionAsync(
             userId: "user-1",
-            userName: "josh",
+            userName: "avery",
             isAdministrator: false,
             jellyfinAccessToken: "token",
             jellyfinServerId: "server");
@@ -170,7 +170,7 @@ public class AdminAuthenticationMiddlewareTests
         var sessionService = auth.Service;
         var session = await auth.CreateSessionAsync(
             userId: "user-1",
-            userName: "josh",
+            userName: "avery",
             isAdministrator: false,
             jellyfinAccessToken: "token",
             jellyfinServerId: "server");
@@ -214,7 +214,7 @@ public class AdminAuthenticationMiddlewareTests
         var sessionService = auth.Service;
         var session = await auth.CreateSessionAsync(
             userId: "user-1",
-            userName: "josh",
+            userName: "avery",
             isAdministrator: false,
             jellyfinAccessToken: "token",
             jellyfinServerId: "server");
@@ -340,7 +340,7 @@ public class AdminAuthenticationMiddlewareTests
         var sessionService = auth.Service;
         var session = await auth.CreateSessionAsync(
             userId: "user-1",
-            userName: "josh",
+            userName: "avery",
             isAdministrator: false,
             jellyfinAccessToken: "token",
             jellyfinServerId: "server");
@@ -376,7 +376,7 @@ public class AdminAuthenticationMiddlewareTests
         var sessionService = auth.Service;
         var session = await auth.CreateSessionAsync(
             userId: "user-1",
-            userName: "josh",
+            userName: "avery",
             isAdministrator: false,
             jellyfinAccessToken: "token",
             jellyfinServerId: "server");
@@ -403,7 +403,7 @@ public class AdminAuthenticationMiddlewareTests
         var sessionService = auth.Service;
         var session = await auth.CreateSessionAsync(
             userId: "user-1",
-            userName: "josh",
+            userName: "avery",
             isAdministrator: false,
             jellyfinAccessToken: "token",
             jellyfinServerId: "server");

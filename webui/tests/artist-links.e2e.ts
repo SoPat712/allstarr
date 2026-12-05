@@ -46,7 +46,7 @@ async function fixture(page: Page, administrator = true) {
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url()), method = route.request().method();
     let body: unknown = {};
-    if (url.pathname.endsWith("/auth/me")) body = { authenticated: true, backend: "Jellyfin", user: { id: "josh", name: "Josh", isAdministrator: administrator } };
+    if (url.pathname.endsWith("/auth/me")) body = { authenticated: true, backend: "Jellyfin", user: { id: "avery", name: "Avery", isAdministrator: administrator } };
     if (url.pathname.endsWith("/onboarding/status")) body = { completed: true, shouldRedirectToSetup: false, setupOpen: false, completedSteps: [], recoveryNotices: [], migration: {} };
     if (url.pathname.endsWith("/ui/schema")) body = { activeBackend: "Jellyfin", providers: [
       { id: "applemusickit", name: "Apple Music", categories: ["streaming"] }, { id: "deezer", name: "Deezer", categories: ["streaming"] },

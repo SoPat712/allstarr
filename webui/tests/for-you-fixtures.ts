@@ -21,7 +21,7 @@ export async function mockForYou(page: Page, options: { admin?: boolean; brandNe
     state.calls.push({ path, method, body });
     const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
     if (path.includes("/artwork/")) return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="184" height="184"><rect width="184" height="184" fill="currentColor"/><text x="70" y="105" fill="white" font-size="48">♪</text></svg>' });
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", features: { intelligence: false }, user: { id: "listener", allstarrUserId: "listener", name: "Josh Patra", isAdministrator: !!options.admin } });
+    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", features: { intelligence: false }, user: { id: "listener", allstarrUserId: "listener", name: "Avery Quinn", isAdministrator: !!options.admin } });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
     if (path === "/api/admin/onboarding/status") return reply({ completed: true, shouldRedirectToSetup: false, setupOpen: false, completedSteps: ["backend-identity"], revision: 1, recoveryNotices: [] });
     if (path === "/api/admin/ui/schema") return reply({ providers: [], configSections: [] });

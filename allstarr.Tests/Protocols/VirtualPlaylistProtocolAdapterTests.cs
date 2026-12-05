@@ -268,8 +268,8 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     }
 
     [Theory]
-    [InlineData("Weekly Jams for treeman183, week of 2026-10-12 Mon", "Weekly Jams")]
-    [InlineData("Weekly Exploration for treeman183, week of 2026-10-12 Mon", "Weekly Exploration")]
+    [InlineData("Weekly Jams for avery_listens, week of 2026-10-12 Mon", "Weekly Jams")]
+    [InlineData("Weekly Exploration for avery_listens, week of 2026-10-12 Mon", "Weekly Exploration")]
     [InlineData("Other playlist", "Other playlist")]
     public void JellyfinPlaylistDisplayName_PreservesRawTitle(string raw, string expected)
     {

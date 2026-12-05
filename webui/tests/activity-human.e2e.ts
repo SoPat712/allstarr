@@ -9,15 +9,15 @@ const rows = [
   { id: "retry", kind: "scrobble", label: "Send a listen", state: "retrying", detail: "Housewife · Last.fm is temporarily unavailable.", recovery: "A retry is scheduled. Your listen remains queued." },
   { id: "health", kind: "job", label: "Check Jellyfin server", state: "partly_checked", detail: "4 checks passed; 3 were not checked. No artwork or lyrics were available." },
   { id: "cancel", kind: "job", label: "Update favorites", state: "cancelled", detail: "Cancelled before changes were applied." },
-].map((row, index) => ({ ...row, source: row.source ?? "System", actorUserId: "viewer", actorDisplayName: "Josh", occurredAt: `2026-10-26T12:00:0${9 - index}Z` }));
-const job = { id: jobId, type: "recording.keep", displayName: "Keep a song", state: "Failed", source: "Apple Music", ownerName: "Josh", targetName: "Power Trip · J. Cole", summary: "Audio could not be downloaded from Apple Music.", recovery: "Review the source connection or choose another ready source.", lastErrorMessage: "The source did not return audio before the time limit.", updatedAt: "2026-10-26T12:00:08Z", completedAt: "2026-10-26T12:00:08Z", attemptCount: 1 };
+].map((row, index) => ({ ...row, source: row.source ?? "System", actorUserId: "viewer", actorDisplayName: "Avery", occurredAt: `2026-10-26T12:00:0${9 - index}Z` }));
+const job = { id: jobId, type: "recording.keep", displayName: "Keep a song", state: "Failed", source: "Apple Music", ownerName: "Avery", targetName: "Power Trip · J. Cole", summary: "Audio could not be downloaded from Apple Music.", recovery: "Review the source connection or choose another ready source.", lastErrorMessage: "The source did not return audio before the time limit.", updatedAt: "2026-10-26T12:00:08Z", completedAt: "2026-10-26T12:00:08Z", attemptCount: 1 };
 async function mockActivity(page: Page, events: unknown[] = rows, options: { tasks?: unknown[]; job?: Record<string, unknown>; jobs?: Record<string, unknown>[]; attempts?: unknown[]; progress?: unknown[] } = {}) {
   const reads: string[] = [], writes: string[] = [];
   await page.route("**/api/admin/**", async route => {
     const url = new URL(route.request().url()), path = url.pathname;
     if (!["GET", "HEAD"].includes(route.request().method())) writes.push(path);
     const reply = (body: unknown, status = 200) => route.fulfill({ status, json: body });
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "viewer", name: "Josh", isAdministrator: true } });
+    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "viewer", name: "Avery", isAdministrator: true } });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
     if (path === "/api/admin/onboarding/status") return reply({ completed: true, shouldRedirectToSetup: false, setupOpen: false, completedSteps: ["backend-identity"], revision: 1, recoveryNotices: [] });
     if (path === "/api/admin/ui/schema") return reply({ configSections: [], providers: [{ id: "applemusic", name: "Apple Music" }, { id: "lastfm", name: "Last.fm" }], activeBackend: "Jellyfin" });
@@ -96,7 +96,7 @@ test("Activity lifecycle uses the latest result while retaining earlier failures
     { id: "done", state: "succeeded", detail: "Power Trip is now kept.", occurredAt: "2026-10-26T12:00:09Z" },
     { id: "retry", state: "failed", detail: "The first source timed out.", severity: "error", occurredAt: "2026-10-26T12:00:05Z" },
     { id: "start", state: "running", detail: "Downloading Power Trip.", occurredAt: "2026-10-26T12:00:00Z" },
-  ].map(item => ({ ...item, label: "Keep a song", jobId, actorUserId: "viewer", actorDisplayName: "Josh", kind: "job", source: "Apple Music" }));
+  ].map(item => ({ ...item, label: "Keep a song", jobId, actorUserId: "viewer", actorDisplayName: "Avery", kind: "job", source: "Apple Music" }));
   await mockActivity(page, events); await page.goto("/#/activity");
   const group = page.locator(".event-log-group"); await expect(group).toHaveCount(1);
   await expect(group.locator(".item-row .activity-status-icon")).toHaveAttribute("data-tone", "success");
@@ -111,7 +111,7 @@ test("Activity consolidates repeated song updates and expands all items", async 
     id: `update-${index}`, jobId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
     kind: "job", source: "Recordings", label: "Song details updated", state: "succeeded",
     detail: "Song details updated: attempt 1 completed.", sourceTitle: `Song ${index + 1}`,
-    action: "recording.tags.refresh", actorUserId: "viewer", actorDisplayName: "Josh",
+    action: "recording.tags.refresh", actorUserId: "viewer", actorDisplayName: "Avery",
     occurredAt: "2026-10-29T05:54:00Z",
   }));
   await mockActivity(page, [...updates, ...updates.slice(0, 2).map((item, index) => ({

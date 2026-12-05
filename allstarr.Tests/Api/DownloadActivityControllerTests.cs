@@ -140,7 +140,7 @@ public sealed class DownloadActivityControllerTests
             DateTime.UtcNow,
             userId,
             "backend-user-1",
-            "Josh",
+            "Avery",
             "Feishin",
             "Desktop"));
         var resolver = new StubMetadataResolver(
@@ -168,7 +168,7 @@ public sealed class DownloadActivityControllerTests
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value));
         var item = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal(userId, item.GetProperty("UserId").GetGuid());
-        Assert.Equal("Josh", item.GetProperty("UserName").GetString());
+        Assert.Equal("Avery", item.GetProperty("UserName").GetString());
         Assert.Equal("Feishin", item.GetProperty("Client").GetString());
         Assert.Equal(confirmed ? "qobuz" : "deezer", item.GetProperty("ProviderId").GetString());
         Assert.Equal("deezer", item.GetProperty("CatalogProviderId").GetString());

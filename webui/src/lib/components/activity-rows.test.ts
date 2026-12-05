@@ -22,7 +22,7 @@ describe("consecutive plays", () => {
 
 describe("task presentation", () => {
   it("removes generated sync wrappers while retaining a plain playlist title", () => {
-    expect(plainTaskName("Sync Weekly Exploration for treeman183, week of November 2", "playlist")).toBe("Weekly Exploration");
+    expect(plainTaskName("Sync Weekly Exploration for avery_listens, week of November 2", "playlist")).toBe("Weekly Exploration");
     expect(plainTaskName("Weekly Jams, week of November 2", "playlist")).toBe("Weekly Jams");
     expect(plainTaskName("Health checks", "health")).toBe("Health checks");
   });

@@ -106,7 +106,7 @@ public sealed partial class PersonalMixServiceTests
             (await db.Users.SingleAsync(item => item.Id == owner)).BackendType = protocol;
             await db.SaveChangesAsync();
         }
-        const string raw = "Weekly Jams for treeman183, week of 2026-10-12 Mon";
+        const string raw = "Weekly Jams for avery_listens, week of 2026-10-12 Mon";
         var link = await ExternalLink("listenbrainz", "createdfor:weekly-jams", name: raw);
         var virtualization = new PlaylistVirtualizationService(factory, new(factory, access.Object), access.Object, personalMixes: service);
         var summary = Assert.Single(await virtualization.ListAsync(Context(owner)));

@@ -139,7 +139,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var addedFeed = new PersonalMix(addedFeedId, "external", "Discover Weekly", "From Spotify", 1, null,
             new(true, "Ready"), true, [])
         { Source = "spotify", SourceLabel = "Spotify", SourcePlaylistId = "weekly", ProviderAccountId = account.Id, SongCount = 30 };
-        var unaddedFeed = new PersonalMix(unaddedFeedId, "external", "Arsh + Josh", "From Spotify", 1, null,
+        var unaddedFeed = new PersonalMix(unaddedFeedId, "external", "Jordan + Avery", "From Spotify", 1, null,
             new(true, "Ready"), false, [])
         { Source = "spotify", SourceLabel = "Spotify", SourcePlaylistId = "blend", ProviderAccountId = account.Id, SongCount = 50 };
 

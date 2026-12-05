@@ -134,20 +134,20 @@ public sealed partial class PersonalMixServiceTests
         var (capability, _) = await FeedAccount();
         await using (var db = factory.CreateDbContext())
         {
-            (await db.Users.SingleAsync(item => item.Id == owner)).DisplayName = "Josh Patra";
+            (await db.Users.SingleAsync(item => item.Id == owner)).DisplayName = "Avery Quinn";
             await db.SaveChangesAsync();
         }
         capability.Setup(item => item.GetUserPlaylistsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderUserPlaylistsRequest>()))
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Success(new("spotify", [
-                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZother"), "Riju Patra's Top Songs 2024", new("spotify"), "revision"),
-                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZowner"), "Classical Essentials", new("other-user", "Riju Patra"), "revision"),
-                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZown"), "Josh Patra's Top Songs 2024", new("spotify"), "revision"),
-                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZblend"), "Rebecca + Josh", new("spotify"), "revision"),
+                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZother"), "Rowan Quinn's Top Songs 2024", new("spotify"), "revision"),
+                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZowner"), "Classical Essentials", new("other-user", "Rowan Quinn"), "revision"),
+                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZown"), "Avery Quinn's Top Songs 2024", new("spotify"), "revision"),
+                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZblend"), "Casey + Avery", new("spotify"), "revision"),
                 new(new("spotify", ProviderResourceKind.Playlist, "my-list"), "My songs", new("selected-user"), "revision")])));
         var cards = (await service.ListCardsAsync(owner)).Where(item => item.Kind == "external").ToArray();
         Assert.Equal(4, cards.Length);
-        Assert.Equal("Riju Patra", cards.Single(item => item.SourcePlaylistId == "37i9dQZother").SavedFrom);
-        Assert.Equal("Riju Patra", cards.Single(item => item.SourcePlaylistId == "37i9dQZowner").SavedFrom);
+        Assert.Equal("Rowan Quinn", cards.Single(item => item.SourcePlaylistId == "37i9dQZother").SavedFrom);
+        Assert.Equal("Rowan Quinn", cards.Single(item => item.SourcePlaylistId == "37i9dQZowner").SavedFrom);
         Assert.All(cards.Where(item => item.SourcePlaylistId is "37i9dQZown" or "37i9dQZblend"), item => Assert.Null(item.SavedFrom));
     }
 }

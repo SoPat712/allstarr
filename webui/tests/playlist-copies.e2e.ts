@@ -21,7 +21,7 @@ async function mockCopies(page: Page, copies = true, byTarget = false, items?: A
     if (!["127.0.0.1", "localhost"].includes(url.hostname)) return route.abort();
     if (!path.startsWith("/api/admin/")) return route.continue();
     const reply = (body: unknown) => route.fulfill({ json: body });
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "backend-user", allstarrUserId: listener, name: "Josh", isAdministrator: false } });
+    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "backend-user", allstarrUserId: listener, name: "Avery", isAdministrator: false } });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
     if (path === "/api/admin/ui/schema") return reply({ providers: [{ id: "spotify", name: "Spotify" }, { id: "lastfm", name: "Last.fm" }, { id: "jellyfin", name: "Jellyfin" }], configSections: [] });
     if (path.startsWith("/api/admin/mixes/") && path.endsWith("/cover")) return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="#163c45"/><circle cx="200" cy="200" r="150" fill="#dcae62"/><circle cx="200" cy="200" r="95" fill="#163c45"/><circle cx="200" cy="200" r="24" fill="#e5d8bf"/></svg>' });

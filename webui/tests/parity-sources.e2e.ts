@@ -507,7 +507,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
     await mockApi(page);
     await page.route("**/api/admin/auth/me", route => route.fulfill({ json: {
-      authenticated: true, backend: "Jellyfin", user: { id: "backend-admin", allstarrUserId: "admin-owner", name: "Josh", isAdministrator: true },
+      authenticated: true, backend: "Jellyfin", user: { id: "backend-admin", allstarrUserId: "admin-owner", name: "Avery", isAdministrator: true },
     } }));
     const base = (responses["/api/admin/provider-accounts"] as { accounts: Record<string, unknown>[] }).accounts[0];
     let connected = false;
@@ -529,9 +529,9 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
         return route.fulfill({ json: { ...base, providerId: "apple-musickit", ownerUserId: savedOwner } });
       }
       return route.fulfill({ json: {
-      audienceUsers: [{ id: "other-owner", displayName: "Allstarr" }, { id: "admin-owner", displayName: "Josh" }],
+      audienceUsers: [{ id: "other-owner", displayName: "Allstarr" }, { id: "admin-owner", displayName: "Avery" }],
       accounts: connected ? [{ ...base, providerId: "apple-musickit", ownerUserId: "other-owner", ownerDisplayName: "Allstarr",
-        creatorDisplayName: "Josh", createdByUserId: "admin-owner", configuration: { storefront: "us" }, displayName: "Apple account", secret: { configured: !needsAttention, revoked: needsAttention } }] : [],
+        creatorDisplayName: "Avery", createdByUserId: "admin-owner", configuration: { storefront: "us" }, displayName: "Apple account", secret: { configured: !needsAttention, revoked: needsAttention } }] : [],
     } });
     });
     await page.goto("#/integrations/services/apple-musickit");
@@ -541,16 +541,16 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(checklist.getByText("Use the same Apple account for steps 1 and 2.")).toBeVisible();
     await page.getByRole("button", { name: "Connect account", exact: true }).click();
     const connect = page.locator(".connect-source-dialog");
-    await expect(connect.getByRole("button", { name: "Account owner" })).toHaveText("Josh (you)");
+    await expect(connect.getByRole("button", { name: "Account owner" })).toHaveText("Avery (you)");
     await connect.getByRole("button", { name: "Account owner" }).click();
-    await waitForSettledOptions(page.getByRole("listbox"), "Josh (you)");
+    await waitForSettledOptions(page.getByRole("listbox"), "Avery (you)");
     await page.getByRole("option", { name: "Allstarr", exact: true }).click();
     await expect(connect.getByRole("button", { name: "Account owner" })).toHaveText("Allstarr");
     await expect(connect.getByText("Only that user's listening will use this account.")).toBeVisible();
     await connect.getByRole("button", { name: "Account owner" }).click();
-    await waitForSettledOptions(page.getByRole("listbox"), "Josh (you)");
-    await page.getByRole("option", { name: "Josh (you)", exact: true }).click();
-    await expect(connect.getByRole("button", { name: "Account owner" })).toHaveText("Josh (you)");
+    await waitForSettledOptions(page.getByRole("listbox"), "Avery (you)");
+    await page.getByRole("option", { name: "Avery (you)", exact: true }).click();
+    await expect(connect.getByRole("button", { name: "Account owner" })).toHaveText("Avery (you)");
     await connect.getByLabel("Media user token").fill("fixture-account-token");
     await connect.getByRole("button", { name: /^(Connect|Save changes)$/ }).click();
     await expect(connect).toHaveCount(0);
@@ -569,7 +569,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(page.locator(".source-configuration-form output")).toHaveText("http://bundled-gateway.test");
     await expect(page.locator('input[name="APPLE_DOWNLOAD_URL"]')).toHaveCount(0);
     await expect(page.getByText("Configured by deployment.", { exact: true })).toBeVisible();
-    await expect(page.locator(".service-account-title")).toContainText("Personal · belongs to Allstarr (added by Josh)");
+    await expect(page.locator(".service-account-title")).toContainText("Personal · belongs to Allstarr (added by Avery)");
     await expectContainedMobileGeometry(page);
     const gaps = await page.locator(".service-page").evaluate(element => {
       const cards = [...element.children].filter(item => item.classList.contains("settings-card"));

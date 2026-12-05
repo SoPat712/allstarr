@@ -17,7 +17,7 @@ async function expiredSignIns(page: Page, accounts: { providerId: string; accoun
 for (const administrator of [true, false]) {
   test(`An expired sign-in leads Home's attention line for ${administrator ? "an administrator" : "a listener"}`, async ({ page }) => {
     await homeFixture(page, administrator);
-    await expiredSignIns(page, [{ providerId: "deezer", accountId: "deezer-1", accountName: "Josh's Deezer" }]);
+    await expiredSignIns(page, [{ providerId: "deezer", accountId: "deezer-1", accountName: "Avery's Deezer" }]);
     await page.goto("/#/");
     const banner = page.getByRole("region", { name: "Needs your attention", exact: true });
     await expect(banner.getByText("Deezer sign-in expired", { exact: true })).toBeVisible();
@@ -28,7 +28,7 @@ for (const administrator of [true, false]) {
 test("Several expired sign-ins are counted in one line", async ({ page }) => {
   await homeFixture(page, true);
   await expiredSignIns(page, [
-    { providerId: "deezer", accountId: "deezer-1", accountName: "Josh's Deezer" },
+    { providerId: "deezer", accountId: "deezer-1", accountName: "Avery's Deezer" },
     { providerId: "catalog", accountId: "catalog-1", accountName: "Household" },
   ]);
   await page.goto("/#/");

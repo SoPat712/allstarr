@@ -223,7 +223,7 @@ for (const view of ["Jobs", "Tasks"] as const) {
 
 test("Activity Jobs collapses repeated routine runs into one row", async ({ page }) => {
   await mockApi(page);
-  const run = (id: string, time: string, extra = {}) => ({ id, type: "library.index", state: "Succeeded", ownerName: "Josh",
+  const run = (id: string, time: string, extra = {}) => ({ id, type: "library.index", state: "Succeeded", ownerName: "Avery",
     source: "Jellyfin library", completedAt: time, updatedAt: time, ...extra });
   await page.route("**/api/admin/jobs?*", route => route.fulfill({ json: new URL(route.request().url()).searchParams.get("view") === "history"
     ? { jobs: [run("scan-3", "2026-10-15T13:00:00Z"), run("scan-2", "2026-10-15T12:30:00Z"), run("scan-1", "2026-10-15T12:00:00Z"),
@@ -310,12 +310,12 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
         requests.push({ path, scope });
         const everyone = scope === "everyone";
         if (path.endsWith("/jobs")) return route.fulfill({ json: {
-          jobs: [{ id: "own-scan", type: "library.index", state: "Succeeded", ownerName: "Josh", source: "Jellyfin library", updatedAt: "2026-10-15T12:00:00Z" },
+          jobs: [{ id: "own-scan", type: "library.index", state: "Succeeded", ownerName: "Avery", source: "Jellyfin library", updatedAt: "2026-10-15T12:00:00Z" },
             ...(everyone ? [{ id: "other-scan", type: "library.index", state: "Succeeded", ownerName: "Alex", source: "Jellyfin library", updatedAt: "2026-10-15T12:00:00Z" }] : [])],
           progress: [], hasMore: false,
         } });
-        if (path.endsWith("/tasks")) return route.fulfill({ json: { items: [{ id: "schedule", name: everyone ? "Alex's playlist" : "Josh's playlist", ownerName: everyone ? "Alex" : "Josh", kind: "playlist", cadence: "Daily", state: "Scheduled", enabled: true }] } });
-        return route.fulfill({ json: { items: [{ id: "own-event", kind: "library", label: "Library scan completed", source: "Jellyfin library", providerId: "library", state: "succeeded", detail: "Indexed music", actorUserId: "private-owner-id", actorDisplayName: "Josh", occurredAt: "2026-10-15T12:00:00Z" },
+        if (path.endsWith("/tasks")) return route.fulfill({ json: { items: [{ id: "schedule", name: everyone ? "Alex's playlist" : "Avery's playlist", ownerName: everyone ? "Alex" : "Avery", kind: "playlist", cadence: "Daily", state: "Scheduled", enabled: true }] } });
+        return route.fulfill({ json: { items: [{ id: "own-event", kind: "library", label: "Library scan completed", source: "Jellyfin library", providerId: "library", state: "succeeded", detail: "Indexed music", actorUserId: "private-owner-id", actorDisplayName: "Avery", occurredAt: "2026-10-15T12:00:00Z" },
           ...(everyone ? [{ id: "other-event", kind: "library", label: "Library scan completed", source: "Jellyfin library", providerId: "library", state: "succeeded", detail: "Indexed music", actorUserId: "private-other-id", actorDisplayName: "Alex", occurredAt: "2026-10-15T12:00:00Z" }] : [])], hasMore: false } });
       });
     }
@@ -352,7 +352,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await expect(page.getByText("Alex's playlist", { exact: true })).toBeVisible();
     await scope.getByRole("button", { name: "Mine", exact: true }).click();
-    await expect(page.getByText("Josh's playlist", { exact: true })).toBeVisible();
+    await expect(page.getByText("Avery's playlist", { exact: true })).toBeVisible();
     await expect(page.getByText("Alex's playlist", { exact: true })).toHaveCount(0);
     await page.getByRole("tab", { name: "Jobs", exact: true }).click();
     await expect(page.locator('[data-job-id="own-scan"]')).toBeVisible();

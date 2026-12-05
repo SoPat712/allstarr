@@ -41,7 +41,7 @@ async function mockPromotions(page: Page) {
   await page.clock.install({ time: new Date("2026-11-06T15:00:00Z") });
   await page.route("**/api/admin/**", async route => {
     const request = route.request(), url = new URL(request.url());
-    if (url.pathname.endsWith("/auth/me")) return json(route, { authenticated: true, backend: "Jellyfin", user: { id: "owner", name: "joshp", isAdministrator: true } });
+    if (url.pathname.endsWith("/auth/me")) return json(route, { authenticated: true, backend: "Jellyfin", user: { id: "owner", name: "avery", isAdministrator: true } });
     if (url.pathname.endsWith("/auth/oidc/status")) return json(route, { enabled: false });
     if (url.pathname.endsWith("/onboarding/status")) return json(route, { completed: true, setupOpen: false, shouldRedirectToSetup: false, recoveryNotices: [] });
     if (url.pathname.endsWith("/updates/stream")) return route.fulfill({ contentType: "text/event-stream", body: ": ready\n\n" });

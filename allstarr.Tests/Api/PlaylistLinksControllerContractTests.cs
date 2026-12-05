@@ -22,8 +22,8 @@ namespace allstarr.Tests;
 public sealed partial class PlaylistLinksControllerContractTests
 {
     [Theory]
-    [InlineData("Weekly Jams for treeman183, week of 2026-10-12 Mon", "Weekly Jams")]
-    [InlineData("Weekly Exploration for treeman183, week of 2026-10-12 Mon", "Weekly Exploration")]
+    [InlineData("Weekly Jams for avery_listens, week of 2026-10-12 Mon", "Weekly Jams")]
+    [InlineData("Weekly Exploration for avery_listens, week of 2026-10-12 Mon", "Weekly Exploration")]
     public void PlaylistDetails_ExposeFriendlyNamesWithoutChangingTheSourceTitle(string raw, string expected)
     {
         var projection = new DurablePlaylistProjection(Guid.NewGuid(), Guid.NewGuid(), 1, raw, "listenbrainz",

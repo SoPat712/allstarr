@@ -127,7 +127,7 @@ public partial class JellyfinSessionManagerTests
             "Desktop",
             "1.0",
             headers,
-            new AllstarrPrincipal(userId, "jellyfin", "main", "backend-user-1", "Josh", false));
+            new AllstarrPrincipal(userId, "jellyfin", "main", "backend-user-1", "Avery", false));
         Assert.True(ensured);
 
         manager.UpdatePlayingItem(new JellyfinSessionKey("main", "backend-user-1", "dev-123"), "ext-deezer-song-35734823", 45 * TimeSpan.TicksPerSecond);
@@ -140,7 +140,7 @@ public partial class JellyfinSessionManagerTests
         Assert.Equal(45 * TimeSpan.TicksPerSecond, state.PositionTicks);
         Assert.Equal(userId, state.UserId);
         Assert.Equal("backend-user-1", state.BackendUserId);
-        Assert.Equal("Josh", state.UserName);
+        Assert.Equal("Avery", state.UserName);
         Assert.Equal("Feishin", state.Client);
         Assert.Equal("Desktop", state.Device);
     }

@@ -22,7 +22,7 @@ async function mockPlays(page: Page, administrator = false, rows = [first]) {
     if (!["127.0.0.1", "localhost"].includes(url.hostname)) return route.abort();
     if (!path.startsWith("/api/admin/")) return route.continue();
     const reply = (body: unknown) => route.fulfill({ json: body });
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "backend-listener", allstarrUserId: listener, name: "Josh", isAdministrator: administrator } });
+    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "backend-listener", allstarrUserId: listener, name: "Avery", isAdministrator: administrator } });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
     if (path === "/api/admin/onboarding/status") return reply({ completed: true, shouldRedirectToSetup: false, completedSteps: ["backend-identity"], recoveryNotices: [] });
     if (path === "/api/admin/ui/schema") return reply({ providers: [{ id: "applemusic", name: "Apple Music" }], configSections: [] });

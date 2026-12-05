@@ -57,7 +57,7 @@ async function mockPlays(page: Page, options: { administrator?: boolean; library
       }
       return reply({ success: true });
     }
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "viewer", allstarrUserId: "viewer", name: "Josh", isAdministrator: options.administrator ?? false } });
+    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "viewer", allstarrUserId: "viewer", name: "Avery", isAdministrator: options.administrator ?? false } });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
     if (path === "/api/admin/onboarding/status") return reply({ completed: true, shouldRedirectToSetup: false, setupOpen: false, completedSteps: ["backend-identity"], revision: 1, recoveryNotices: [] });
     if (path === "/api/admin/ui/schema") return reply({ configSections: [], providers: [{ id: "applemusic", name: "Apple Music", categories: ["streaming"] }], activeBackend: "Jellyfin" });

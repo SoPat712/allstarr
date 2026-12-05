@@ -14,7 +14,7 @@ public class BotProbeDetectorTests
     [InlineData("/public/vendor/laravel-filemanager/js/script.js")]
     [InlineData("/_ignition/execute-solution")]
     [InlineData("/debug/default/index")]
-    [InlineData("https://jellyfin.joshpatra.me/.git/config")]
+    [InlineData("https://jellyfin.example.com/.git/config")]
     public void IsHighConfidenceProbeUrl_ScannerPaths_ReturnsTrue(string path)
     {
         Assert.True(BotProbeDetector.IsHighConfidenceProbeUrl(path));

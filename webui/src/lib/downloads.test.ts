@@ -35,14 +35,14 @@ describe("managed download presentation", () => {
     expect(keptByText(undefined)).toBe("");
     expect(keptByText([])).toBe("");
     expect(keptByText([{ displayName: "You", isViewer: true, reasons: ["keep"] }])).toBe("Keep · You");
-    expect(keptByText([{ displayName: "joshp", isViewer: false, reasons: ["favorite"] }])).toBe("♥ joshp");
-    expect(keptByText([{ displayName: "joshp", isViewer: false, reasons: ["keep"] }, { displayName: "Robin", isViewer: false, reasons: ["favorite"] }])).toBe("joshp and 1 other");
+    expect(keptByText([{ displayName: "avery", isViewer: false, reasons: ["favorite"] }])).toBe("♥ avery");
+    expect(keptByText([{ displayName: "avery", isViewer: false, reasons: ["keep"] }, { displayName: "Robin", isViewer: false, reasons: ["favorite"] }])).toBe("avery and 1 other");
     expect(keptByText([{ displayName: "You", isViewer: true, reasons: ["keep"] }, ...[1, 2].map(() => ({ displayName: "Someone else", isViewer: false, reasons: ["favorite"] }))])).toBe("You and 2 others");
   });
   it("sorts the keeper column by its supplied names with unknown keepers last", () => {
     const unknown = file("Unknown", "source", 1);
     const yours = { ...unknown, keptBy: [{ displayName: "You", isViewer: true, reasons: ["keep"] }] };
-    const other = { ...unknown, keptBy: [{ displayName: "joshp", isViewer: false, reasons: ["favorite"] }] };
+    const other = { ...unknown, keptBy: [{ displayName: "avery", isViewer: false, reasons: ["favorite"] }] };
     expect([unknown, yours, other].toSorted(compareKeptBy)).toEqual([other, yours, unknown]);
   });
   it("filters arbitrary providers and sorts numeric size", () => {

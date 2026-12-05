@@ -43,7 +43,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
                                               "ServerId":"server-1",
                                               "User":{
                                                 "Id":"user-1",
-                                                "Name":"josh",
+                                                "Name":"avery",
                                                 "Policy":{"IsAdministrator":false}
                                               }
                                             }
@@ -58,7 +58,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
         var controller = CreateController(handler, sessionService, httpContext);
         var result = await controller.Login(new AdminAuthController.LoginRequest
         {
-            Username = " josh ",
+            Username = " avery ",
             Password = "secret-pass"
         });
 
@@ -68,7 +68,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
 
         Assert.True(payload.RootElement.GetProperty("authenticated").GetBoolean());
         Assert.Equal("user-1", payload.RootElement.GetProperty("user").GetProperty("id").GetString());
-        Assert.Equal("josh", payload.RootElement.GetProperty("user").GetProperty("name").GetString());
+        Assert.Equal("avery", payload.RootElement.GetProperty("user").GetProperty("name").GetString());
         Assert.False(payload.RootElement.GetProperty("user").GetProperty("isAdministrator").GetBoolean());
         Assert.Equal("Jellyfin", payload.RootElement.GetProperty("backend").GetString());
         Assert.Equal(
@@ -82,7 +82,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
         Assert.False(capturedRequest.Headers.Contains("X-Emby-Authorization"));
 
         Assert.NotNull(capturedBody);
-        Assert.Contains("\"Username\":\"josh\"", capturedBody!);
+        Assert.Contains("\"Username\":\"avery\"", capturedBody!);
         Assert.Contains("\"Pw\":\"secret-pass\"", capturedBody!);
 
         var setCookies = httpContext.Response.Headers.SetCookie;
@@ -97,7 +97,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
         var session = await sessionService.GetValidSessionAsync(sessionId);
         Assert.NotNull(session);
         Assert.Equal("user-1", session.UserId);
-        Assert.Equal("josh", session.UserName);
+        Assert.Equal("avery", session.UserName);
         Assert.False(session.IsAdministrator);
     }
 
@@ -113,7 +113,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
 
         var result = await controller.Login(new AdminAuthController.LoginRequest
         {
-            Username = "josh",
+            Username = "avery",
             Password = "wrong"
         });
 

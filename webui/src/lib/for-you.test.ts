@@ -22,7 +22,7 @@ describe("personal mix presentation", () => {
     expect(mixName("Chill Mix")).toBe("Chill");
   });
   it("greets by local hour with an optional first name", () => {
-    expect(greeting(5, "Josh Patra")).toBe("Good morning, Josh");
+    expect(greeting(5, "Avery Quinn")).toBe("Good morning, Avery");
     expect(greeting(11)).toBe("Good morning");
     expect(greeting(12)).toBe("Good afternoon");
     expect(greeting(17)).toBe("Good evening");
@@ -142,7 +142,7 @@ describe("Service feed cards", () => {
   });
   it("explains preparation and library counts without hiding saved service playlists", () => {
     expect(serviceCards([{ ...feed, readiness: { ready: false, message: "Preparing songs from your service…" } }])[0].description).toBe("Preparing songs…");
-    expect(serviceCards([{ ...feed, evidence: { fromMusic: 12 } as MixCard["evidence"], savedFrom: "Riju Patra" }])[0]).toMatchObject({ description: "From Spotify · 12 from your library", savedFrom: "Riju Patra" });
+    expect(serviceCards([{ ...feed, evidence: { fromMusic: 12 } as MixCard["evidence"], savedFrom: "Rowan Quinn" }])[0]).toMatchObject({ description: "From Spotify · 12 from your library", savedFrom: "Rowan Quinn" });
     expect(serviceCards([{ ...feed, evidence: { fromMusic: 1, shown: 2 } as MixCard["evidence"] }])[0].description).toBe("From Spotify · 1 from your library · 2 songs");
     expect(shortReadiness("Preparing songs from your service…")).toBe("Preparing songs");
     expect(serviceCards([{ ...feed, readiness: { ready: false, message: "Your service playlist is unavailable. We will try again later." } }])[0].description).toBe("Playlist unavailable");

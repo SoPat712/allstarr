@@ -104,7 +104,7 @@ async function mockShell(page: Page, administrator: boolean, preferences: (route
 
 test("a listener picks their own music libraries and keeps at least one", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const available = [{ id: "kids", name: "Kids" }, { id: "mine", name: "Josh's music" }];
+  const available = [{ id: "kids", name: "Kids" }, { id: "mine", name: "Avery's music" }];
   const writes: unknown[] = [];
   await mockShell(page, true, route => fulfillJson(route, response({ explicitFilter: "All", showExternalLabel: true,
     showExplicitLabel: true, revision: "current", usesHouseholdDefaults: true })));
@@ -119,7 +119,7 @@ test("a listener picks their own music libraries and keeps at least one", async 
   await page.goto("/#/preferences");
   const card = page.getByRole("region", { name: "Your music libraries", exact: true });
   const kids = card.getByRole("switch", { name: "Use Kids", exact: true });
-  const mine = card.getByRole("switch", { name: "Use Josh's music", exact: true });
+  const mine = card.getByRole("switch", { name: "Use Avery's music", exact: true });
   await expect(kids).toBeChecked();
   await expect(mine).toBeChecked();
   await kids.click();

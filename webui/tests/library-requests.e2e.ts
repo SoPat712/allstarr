@@ -21,7 +21,7 @@ async function fixture(page: Page, administrator = true, pending = true, direct 
   await page.clock.install({ time: new Date("2026-11-06T15:00:00Z") });
   await page.route("**/api/admin/**", async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
-    if (path.endsWith("/auth/me")) return json(route, { authenticated: true, backend: "Jellyfin", user: { id: administrator ? "owner" : "sam", allstarrUserId: administrator ? "owner" : "sam", name: administrator ? "joshp" : "Sam", isAdministrator: administrator } });
+    if (path.endsWith("/auth/me")) return json(route, { authenticated: true, backend: "Jellyfin", user: { id: administrator ? "owner" : "sam", allstarrUserId: administrator ? "owner" : "sam", name: administrator ? "avery" : "Sam", isAdministrator: administrator } });
     if (path.endsWith("/auth/oidc/status")) return json(route, { enabled: false });
     if (path.endsWith("/onboarding/status")) return json(route, { completed: true, setupOpen: false, shouldRedirectToSetup: false, recoveryNotices: [] });
     if (path.endsWith("/ui/schema")) return json(route, { activeBackend: "Jellyfin", providers: [], settings: [], priorityGroups: [] });
