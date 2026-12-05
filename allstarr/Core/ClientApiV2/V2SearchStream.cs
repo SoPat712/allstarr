@@ -1,4 +1,5 @@
 using allstarr.Core.Caching;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Capabilities;
@@ -30,7 +31,8 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
     internal async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string query,
         int limit, HashSet<string> requested, bool ranked,
         Func<RankedSearchBatch, CancellationToken, Task>? publish = null,
-        Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null)
+        Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null,
+        ConcurrentDictionary<string, JsonElement>? libraryItems = null)
     {
         Task WriteAsync(object value, CancellationToken token) => WriteResponseAsync(http, value, token);
         var disconnected = http.RequestAborted;
@@ -47,7 +49,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         var headers = http.Request.Headers;
         // Every item names where it came from, so apps can label a library artist and a same-named service artist apart.
         var library = await libraryProvider.ResolveAsync(http, execution);
-        var native = new NativeSearch(proxy, headers, execution, spellings, libraries);
+        var native = new NativeSearch(proxy, headers, execution, spellings, libraries, libraryItems);
         // Library songs found by the query's words join the media server's own results, from the chosen libraries only.
         var nativeTask = Task.Run(() => requested.Contains("Audio")
             ? music.WithLibraryWordsAsync(execution, query, limit, native,
@@ -447,10 +449,32 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             LibrarySpelling = item.LibrarySpelling
         };
 
+    // With libraryItems, the songs found also bring what their tracks are built from, and are kept there, so the tracks
+    // are not read from the media server again.
     private sealed class NativeSearch(JellyfinProxyService proxy, IHeaderDictionary headers, ProtocolExecutionContext context,
-        ILibrarySpellings? spellings = null, ListeningLibraries? libraries = null) : INativeMusicSearch<Dictionary<string, object?>>
+        ILibrarySpellings? spellings = null, ListeningLibraries? libraries = null,
+        ConcurrentDictionary<string, JsonElement>? libraryItems = null) : INativeMusicSearch<Dictionary<string, object?>>
     {
         private Task<IReadOnlyList<string>?>? chosen;
+
+        private void AskForTracks(Dictionary<string, string> parameters, IEnumerable<string> types)
+        {
+            if (libraryItems == null || !types.Contains("Audio", StringComparer.OrdinalIgnoreCase)) return;
+            parameters["Fields"] = V2TrackReader.LibraryFields;
+            parameters["enableUserData"] = "true";
+        }
+
+        // A song that came back without its media or the listener's data was not read as asked; its track reads it again.
+        private void Keep(JsonElement rows)
+        {
+            if (libraryItems == null) return;
+            foreach (var item in rows.EnumerateArray())
+                if (item.TryGetProperty("Type", out var type) && type.GetString() == "Audio" &&
+                    item.TryGetProperty("Id", out var id) && id.GetString() is { Length: > 0 } itemId &&
+                    item.TryGetProperty("MediaSources", out var media) && media.ValueKind == JsonValueKind.Array &&
+                    item.TryGetProperty("UserData", out var data) && data.ValueKind == JsonValueKind.Object)
+                    libraryItems[itemId] = item.Clone();
+        }
 
         // The music libraries the listener chose, when that is fewer than they can open; null searches all of them.
         private async Task<IReadOnlyList<string>?> ChosenAsync(CancellationToken token)
@@ -472,10 +496,13 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         public async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> ReadAsync(string query, int limit,
             HashSet<string> types, CancellationToken token, bool includePlaylists = false)
         {
-            var typed = QueryAsync(query, limit, types, token, includePlaylists);
+            // Both searches share the listener's choice of libraries, read once.
+            if (libraries != null) chosen ??= ChosenAsync(token);
             // The media server can't split a joined word, so it is asked again with the library's own spelling, as soon
-            // as that is known rather than after the typed word's answer.
+            // as that is known rather than after the typed word's answer. It starts first: it leaves this thread at once,
+            // and the typed search may not.
             var respelled = RespelledAsync(query, limit, types, token, includePlaylists);
+            var typed = QueryAsync(query, limit, types, token, includePlaylists);
             var found = await typed;
             var more = await respelled;
             return more.Count == 0 ? found : found.Concat(more).DistinctBy(item => item.Id, StringComparer.Ordinal).ToArray();
@@ -521,12 +548,16 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                     ["Limit"] = limit.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 };
                 if (library != null) parameters["ParentId"] = library;
+                AskForTracks(parameters, queryTypes);
                 var (body, status) = await proxy.GetJsonAsync($"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items",
                     parameters, headers, token);
                 using (body)
-                    return status == 200 && body?.RootElement.TryGetProperty("Items", out var rows) == true
-                        ? rows.EnumerateArray().Select(item => JellyfinController.ToNativeSearchItem(item.Deserialize<Dictionary<string, object?>>() ?? []))
-                            .OfType<NativeMusicItem<Dictionary<string, object?>>>().ToArray() : [];
+                {
+                    if (status != 200 || body?.RootElement.TryGetProperty("Items", out var rows) != true) return [];
+                    Keep(rows);
+                    return rows.EnumerateArray().Select(item => JellyfinController.ToNativeSearchItem(item.Deserialize<Dictionary<string, object?>>() ?? []))
+                        .OfType<NativeMusicItem<Dictionary<string, object?>>>().ToArray();
+                }
             }
             catch (HttpRequestException) { return []; }
         }
@@ -538,16 +569,19 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             IReadOnlyList<string> ids, CancellationToken cancellationToken)
         {
             if (ids.Count == 0) return [];
+            var parameters = new Dictionary<string, string>
+            {
+                ["Ids"] = string.Join(',', ids),
+                ["IncludeItemTypes"] = "Audio",
+                ["Limit"] = ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            };
+            AskForTracks(parameters, ["Audio"]);
             var (body, status) = await proxy.GetJsonAsync($"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items",
-                new()
-                {
-                    ["Ids"] = string.Join(',', ids),
-                    ["IncludeItemTypes"] = "Audio",
-                    ["Limit"] = ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                }, headers, cancellationToken);
+                parameters, headers, cancellationToken);
             using (body)
             {
                 if (status != 200 || body == null || !body.RootElement.TryGetProperty("Items", out var rows)) return [];
+                Keep(rows);
                 return rows.EnumerateArray().Select(item => JellyfinController.ToNativeSearchItem(item.Deserialize<Dictionary<string, object?>>() ?? []))
                     .OfType<NativeMusicItem<Dictionary<string, object?>>>()
                     .Where(item => item.Kind == MusicItemKind.Song && ids.Contains(item.Id, StringComparer.Ordinal))

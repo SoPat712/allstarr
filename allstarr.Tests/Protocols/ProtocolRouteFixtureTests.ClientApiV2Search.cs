@@ -41,6 +41,45 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task ClientApiV2_SearchBuildsLibraryTracksFromTheSearchsOwnAnswerWithoutAskingForTheSongsAgain()
+    {
+        var gateway = SearchV2Gateway(new());
+        var searches = new List<Dictionary<string, string>>();
+        var reads = new List<string>();
+        using var factory = SearchV2Factory(gateway, request =>
+        {
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)
+                .ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+            if (query.ContainsKey("SearchTerm"))
+            {
+                lock (searches) searches.Add(query);
+                // The media server sends what was asked for: the song's media and the listener's own data only when asked.
+                return Json(200, query.GetValueOrDefault("Fields", "").Contains("MediaSources", StringComparison.Ordinal) &&
+                    query.GetValueOrDefault("enableUserData") == "true" ? V2LibrarySong
+                    : """{"Items":[{"Id":"native1","Type":"Audio","Name":"Library song","Album":"Library album","RunTimeTicks":2000000000}]}""");
+            }
+            lock (reads) reads.Add(request.RequestUri.PathAndQuery);
+            return Json(200, V2LibrarySong);
+        });
+        using var icons = new ProviderIconFiles();
+        using var client = CreateClientApiClient(factory);
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+
+        using var response = await client.GetAsync("/allstarr/v2/search?q=library&types=songs");
+
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        var track = SearchV2Lines(text)[^1]["sections"]!["songs"]!.AsArray()
+            .Single(hit => hit!["track"]!["libraryItemId"]?.GetValue<string>() == "native1")!["track"]!;
+        Assert.True(track["saved"]!.GetValue<bool>());
+        Assert.Equal("flac", track["format"]!["container"]!.GetValue<string>());
+        Assert.Equal(96000, track["format"]!["sampleRate"]!.GetValue<int>());
+        Assert.NotEmpty(searches);
+        Assert.DoesNotContain(reads, path => path.Contains("native1", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ClientApiV2_SearchListsARecordingOnceWithItsOtherCopiesAndKeepsLookalikesApart()
     {
         static Song Copy(string provider, string id, string album, string? isrc) => new()

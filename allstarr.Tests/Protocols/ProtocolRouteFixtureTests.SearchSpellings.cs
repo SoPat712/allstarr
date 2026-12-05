@@ -139,10 +139,13 @@ public sealed partial class ProtocolRouteFixtureTests
             if (request.RequestUri.AbsolutePath != "/Users/listener/Items") return Json(404, "{}");
             var term = QueryHelpers.ParseQuery(request.RequestUri.Query).FirstOrDefault(pair =>
                 pair.Key.Equals("SearchTerm", StringComparison.OrdinalIgnoreCase)).Value.ToString();
+            const string song = """{"Items":[{"Id":"native-cybersex","Name":"Cyber Sex","Type":"Audio","Artists":["Doja Cat"],"Album":"Hot Pink","RunTimeTicks":1950000000}],"TotalRecordCount":1}""";
+            // The song's own details, read by id for its track.
+            if (term.Length == 0) return Json(200, song);
             if (term == "Cyber Sex")
             {
                 respelledAsked.Set();
-                return Json(200, """{"Items":[{"Id":"native-cybersex","Name":"Cyber Sex","Type":"Audio","Artists":["Doja Cat"],"Album":"Hot Pink","RunTimeTicks":1950000000}],"TotalRecordCount":1}""");
+                return Json(200, song);
             }
             // The typed word's answer waits for the respelled search to arrive; asked one after the other, it never would.
             if (term == "cybersex") askedTogether = respelledAsked.Wait(TimeSpan.FromSeconds(10));
@@ -169,7 +172,7 @@ public sealed partial class ProtocolRouteFixtureTests
             listed |= line.Contains("native-cybersex", StringComparison.Ordinal);
             if (JsonNode.Parse(line)!["done"]?.GetValue<bool>() == true) break;
         }
-        Assert.True(askedTogether);
-        Assert.True(listed);
+        Assert.True(askedTogether, "The respelled search was asked only after the typed word's answer.");
+        Assert.True(listed, "The song found by the library's spelling was not listed.");
     }
 }

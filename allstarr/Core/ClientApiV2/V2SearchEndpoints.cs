@@ -32,6 +32,8 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
         var requested = selected.Select(type => type switch { "songs" => "Audio", "albums" => "MusicAlbum", "artists" => "MusicArtist", _ => "Playlist" })
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var read = new ConcurrentDictionary<string, V2Track?>(StringComparer.Ordinal);
+        // The library songs the search found, read with what their tracks need, so building the tracks asks for none again.
+        var libraryItems = new ConcurrentDictionary<string, JsonElement>(StringComparer.Ordinal);
         var started = Stopwatch.GetTimestamp();
         var reads = 0;
         var published = false;
@@ -80,7 +82,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             { Policy = execution.Policy };
             // The first read is timed on its own, apart from the services still answering beside it.
             using var timing = Interlocked.Increment(ref reads) == 1 ? RequestTiming.Begin() : null;
-            var result = await tracks.ReadWithSourcesAsync(http, current, songs.Select(Id).ToArray(), false, metadata, keepCopies);
+            var result = await tracks.ReadWithSourcesAsync(http, current, songs.Select(Id).ToArray(), false, metadata, keepCopies, libraryItems);
             var byId = Index(result.Response.Tracks);
             foreach (var row in songs) read[Id(row)] = byId.GetValueOrDefault(Id(row));
             if (timing?.Snapshot("search") is { } took)
@@ -131,7 +133,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
                 .FirstOrDefault(hit => hit.Kind == first.Kind && hit.Id == first.Id) ?? first;
             await V2SearchStream.WriteResponseAsync(http, new V2SearchSnapshot(batch.Revision, batch.Late != null, batch.Providers,
                 top, items, sections, batch.Late), token);
-        }, Queue);
+        }, Queue, libraryItems);
     }
 
     public async Task<V2Result> LyricsAsync(HttpContext http, ProtocolExecutionContext execution, string? q, int limit)
