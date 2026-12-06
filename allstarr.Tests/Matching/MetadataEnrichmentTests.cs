@@ -342,16 +342,38 @@ public sealed class MetadataEnrichmentTests
     }
 
     [Fact]
-    public async Task JellyfinRefresh_PostsScanWithoutMediaMutation()
+    public async Task JellyfinRefresh_ScansOnlyTheLibraryTheSongsWentInto()
     {
         var handler = new RecordingHandler("{}");
         var refresher = new JellyfinLibraryRefresher(new HttpClient(handler),
             new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "secret" });
         var result = await refresher.RefreshAsync(Context(ProtocolKind.Jellyfin), new("music"), default);
         Assert.True(result.Accepted);
-        Assert.Equal(HttpMethod.Post, handler.Request!.Method);
-        Assert.Equal("/Library/Refresh", handler.Request.RequestUri!.AbsolutePath);
-        Assert.Null(handler.Request.Content);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("/Items/music/Refresh", request.RequestUri!.AbsolutePath);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
+        Assert.Equal(("true", "Default", "false", "false"),
+            (query["Recursive"].ToString(), query["MetadataRefreshMode"].ToString(), query["ReplaceAllMetadata"].ToString(), query["ReplaceAllImages"].ToString()));
+        Assert.Null(request.Content);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public async Task JellyfinRefresh_ScansEveryLibraryWhenTheServerDoesNotKnowTheLibrary(HttpStatusCode unknown)
+    {
+        var handler = new RecordingHandler("{}", request => request.RequestUri!.AbsolutePath.StartsWith("/Items/", StringComparison.Ordinal) ? unknown : HttpStatusCode.NoContent);
+        var refresher = new JellyfinLibraryRefresher(new HttpClient(handler),
+            new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "secret" });
+        Assert.True((await refresher.RefreshAsync(Context(ProtocolKind.Jellyfin), new("music"), default)).Accepted);
+        Assert.Equal(["/Items/music/Refresh", "/Library/Refresh"], handler.Requests.Select(request => request.RequestUri!.AbsolutePath));
+
+        // A server that fails for another reason is asked again later, not scanned in full.
+        var failing = new RecordingHandler("{}", _ => HttpStatusCode.ServiceUnavailable);
+        await Assert.ThrowsAsync<HttpRequestException>(() => new JellyfinLibraryRefresher(new HttpClient(failing),
+            new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "secret" }).RefreshAsync(Context(ProtocolKind.Jellyfin), new("music"), default));
+        Assert.Single(failing.Requests);
     }
 
     [Fact]
@@ -456,15 +478,17 @@ public sealed class MetadataEnrichmentTests
         public ValueTask<BackendPlaylistAuthentication> ResolveAsync(BackendPlaylistTargetContext context, CancellationToken cancellationToken) =>
             ValueTask.FromResult(new BackendPlaylistAuthentication(new Dictionary<string, string>(), [new("u", "user"), new("p", "password")]));
     }
-    private sealed class RecordingHandler(string response) : HttpMessageHandler
+    private sealed class RecordingHandler(string response, Func<HttpRequestMessage, HttpStatusCode>? status = null) : HttpMessageHandler
     {
         public HttpRequestMessage? Request { get; private set; }
+        public List<HttpRequestMessage> Requests { get; } = [];
         public string Body { get; private set; } = "";
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Request = request;
+            Requests.Add(request);
             Body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
-            return new(HttpStatusCode.OK) { Content = new StringContent(response, Encoding.UTF8, "application/json") };
+            return new(status?.Invoke(request) ?? HttpStatusCode.OK) { Content = new StringContent(response, Encoding.UTF8, "application/json") };
         }
     }
     private sealed class FakeRefresher : IBackendLibraryRefresher

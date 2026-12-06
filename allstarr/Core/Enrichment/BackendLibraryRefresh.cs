@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
@@ -57,12 +58,28 @@ public sealed class JellyfinLibraryRefresher : IBackendLibraryRefresher
         BackendRefreshValidation.Validate(context, request, Protocol);
         if (string.IsNullOrWhiteSpace(_settings.Url) || string.IsNullOrWhiteSpace(_settings.ApiKey))
             throw new InvalidOperationException("Jellyfin library refresh is not configured.");
-        using var message = new HttpRequestMessage(HttpMethod.Post,
-            new Uri(new Uri(_settings.Url.TrimEnd('/') + "/"), "Library/Refresh"));
-        message.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(_settings.ApiKey, "Allstarr", "Server", "allstarr-server", AppVersion.Version));
-        using var response = await _http.SendAsync(message, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        // Only the library the songs went into is scanned, as the dashboard's "Scan library files" does. Scanning every
+        // library also goes through any films and shows, and restarts the server's folder watchers. Telling Jellyfin a
+        // folder changed is no quicker: by default it waits a minute before it looks.
+        using (var library = Post("Items/" + Uri.EscapeDataString(request.BackendLibraryId) +
+            "/Refresh?Recursive=true&MetadataRefreshMode=Default&ImageRefreshMode=Default&ReplaceAllMetadata=false&ReplaceAllImages=false"))
+        using (var response = await _http.SendAsync(library, cancellationToken))
+        {
+            if (response.IsSuccessStatusCode) return new(true);
+            // A library the server doesn't know by that id is found by scanning them all.
+            if (response.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.BadRequest)) response.EnsureSuccessStatusCode();
+        }
+        using var message = Post("Library/Refresh");
+        using var all = await _http.SendAsync(message, cancellationToken);
+        all.EnsureSuccessStatusCode();
         return new(true);
+    }
+
+    private HttpRequestMessage Post(string path)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(_settings.Url!.TrimEnd('/') + "/"), path));
+        message.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(_settings.ApiKey!, "Allstarr", "Server", "allstarr-server", AppVersion.Version));
+        return message;
     }
 }
 
