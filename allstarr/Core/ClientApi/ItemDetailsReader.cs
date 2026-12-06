@@ -59,7 +59,8 @@ public sealed class ItemDetailsReader(
 
     internal async Task<(ItemDetailsResponse Response, IReadOnlyDictionary<string, Song> Songs)> ReadWithSongsAsync(
         HttpContext http, ProtocolExecutionContext execution, string[] ids, bool resolveServingProvider = false,
-        IReadOnlyDictionary<string, Song>? observedSongs = null, IReadOnlyDictionary<string, JsonElement>? libraryItems = null)
+        IReadOnlyDictionary<string, Song>? observedSongs = null, IReadOnlyDictionary<string, JsonElement>? libraryItems = null,
+        bool matchSummaries = true)
     {
         using var building = RequestTiming.Current?.Stage("build");
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -136,8 +137,10 @@ public sealed class ItemDetailsReader(
         var snapshots = found.DistinctBy(item => item.Id).ToArray();
         Step("snapshots");
         // Match summaries need only what is known by now, so they load on their own connection beside the stored reads below.
+        // Without them a song's match is its stored decision; the summary also weighs the library as it is now, which can
+        // mean reading and indexing the whole library first.
         var libraryMemo = new TrackMatchLibraryMemo();
-        var summaries = snapshots.Length == 0 ? null : matches.LoadSummariesAsync(execution, requested.Select(id => (Id: id,
+        var summaries = !matchSummaries || snapshots.Length == 0 ? null : matches.LoadSummariesAsync(execution, requested.Select(id => (Id: id,
             Recording: resolved.GetValueOrDefault(id)?.Id ?? library.FirstOrDefault(item => SameNativeId(item.BackendItemId, localIds.GetValueOrDefault(id) ?? id))?.CanonicalRecordingId))
             .SelectMany(item => item.Recording.HasValue ? new[] { item, (Id: CanonicalRecordingRecord.DefaultPublicId(item.Recording.Value), item.Recording) } : new[] { item })
             .DistinctBy(item => item.Id).ToDictionary(item => item.Id, item => item.Recording, StringComparer.Ordinal), libraryMemo);
@@ -344,7 +347,11 @@ public sealed class ItemDetailsReader(
             (int)TimeSpan.FromTicks(Interlocked.Read(ref countTicks)).TotalMilliseconds,
             (int)TimeSpan.FromTicks(Interlocked.Read(ref itemTicks)).TotalMilliseconds, requested.Length);
         using var serialization = RequestTiming.Current?.Stage("serialize");
-        return (new(ids.Where(items.ContainsKey).Select(id => items[id]).ToArray(), ids.Where(id => !items.ContainsKey(id)).ToArray()), songs);
+        var response = new ItemDetailsResponse(ids.Where(items.ContainsKey).Select(id => items[id]).ToArray(), ids.Where(id => !items.ContainsKey(id)).ToArray())
+        {
+            MatchesLeftOut = !matchSummaries && snapshots.Length > 0
+        };
+        return (response, songs);
 
         async Task<ItemDetails?> ReadItemAsync(string id)
         {
@@ -368,7 +375,7 @@ public sealed class ItemDetailsReader(
             var match = snapshot == null || decision == null && authority?.Effective == null ? null : new ItemDetailsMatch(
                 authority?.Effective is { } effective ? effective.Decision == ManualOverrideDecision.Pin ? "pinned" : "rejected" : decision!.State.ToString().ToLowerInvariant(),
                 decision != null && double.IsFinite(decision.Confidence) ? Math.Clamp(decision.Confidence, 0, 1) : null, authority?.EffectiveScope ?? "automatic");
-            if (snapshot != null)
+            if (snapshot != null && matchSummaries)
             {
                 var matchId = local != null && recordingId.HasValue ? CanonicalRecordingRecord.DefaultPublicId(recordingId.Value) : id;
                 var matchStarted = System.Diagnostics.Stopwatch.GetTimestamp();

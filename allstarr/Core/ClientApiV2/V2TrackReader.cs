@@ -36,12 +36,13 @@ public sealed class V2TrackReader(
     /// Also returns, for each returned track id, the library or service item it was read from. A service song reads as
     /// a library copy only when <paramref name="keepCopies"/>, when given, keeps that copy. Library songs found in
     /// <paramref name="libraryItems"/>, read by the caller with user data and <see cref="LibraryFields"/>, are not read again.
+    /// Without <paramref name="matchSummaries"/>, a track's match is its stored decision, not weighed against the library.
     /// </summary>
     internal async Task<(V2TracksResponse Response, IReadOnlyDictionary<string, string> Sources)> ReadWithSourcesAsync(HttpContext http,
         ProtocolExecutionContext execution, IReadOnlyList<string> ids, bool includeAlbums,
         IReadOnlyDictionary<string, Song>? searchSongs = null,
         Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>>>? keepCopies = null,
-        IReadOnlyDictionary<string, JsonElement>? libraryItems = null)
+        IReadOnlyDictionary<string, JsonElement>? libraryItems = null, bool matchSummaries = true)
     {
         var token = execution.CancellationToken;
         var requested = ids.Distinct(StringComparer.Ordinal).ToArray();
@@ -77,8 +78,10 @@ public sealed class V2TrackReader(
         var targetIds = targets.Values.Distinct(StringComparer.Ordinal).ToArray();
 
         // Facts also decide what this listener may see: anything they leave out is reported missing.
-        var (read, detailSongs) = await details.ReadWithSongsAsync(http, execution, targetIds, observedSongs: searchSongs, libraryItems: libraryItems);
+        var (read, detailSongs) = await details.ReadWithSongsAsync(http, execution, targetIds, observedSongs: searchSongs, libraryItems: libraryItems,
+            matchSummaries: matchSummaries);
         var facts = read.Items.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var matchesLeftOut = read.MatchesLeftOut;
         // A service song not played or saved yet has no recording to find its library copy by; its ISRC still names one.
         var unowned = targetIds.Where(id => IsExternal(id) && !copies.ContainsValue(id) &&
             !string.IsNullOrWhiteSpace((detailSongs.GetValueOrDefault(id) ?? searchSongs?.GetValueOrDefault(id))?.Isrc)).Select(id =>
@@ -98,7 +101,11 @@ public sealed class V2TrackReader(
                 var added = owned.Values.Distinct(StringComparer.Ordinal).Where(id => !facts.ContainsKey(id)).ToArray();
                 targetIds = targets.Values.Distinct(StringComparer.Ordinal).ToArray();
                 if (added.Length > 0)
-                    foreach (var item in (await details.ReadWithSongsAsync(http, execution, added)).Item1.Items) facts[item.Id] = item;
+                {
+                    var (copiesRead, _) = await details.ReadWithSongsAsync(http, execution, added, matchSummaries: matchSummaries);
+                    foreach (var item in copiesRead.Items) facts[item.Id] = item;
+                    matchesLeftOut |= copiesRead.MatchesLeftOut;
+                }
             }
         }
         // A song the search already read is the fuller copy; it gets the same stored media facts as the rest.
@@ -143,7 +150,7 @@ public sealed class V2TrackReader(
         if (libraryArtists != null)
             using (RequestTiming.Current?.Stage("linked"))
                 linked = await libraryArtists.LinkAsync(http, execution, tracks);
-        return (new(linked, missing) { Albums = albums }, readFrom);
+        return (new(linked, missing) { Albums = albums, MatchesLeftOut = matchesLeftOut }, readFrom);
 
         async Task<IReadOnlyDictionary<string, string>> KeptAsync(IReadOnlyDictionary<string, string> found)
         {

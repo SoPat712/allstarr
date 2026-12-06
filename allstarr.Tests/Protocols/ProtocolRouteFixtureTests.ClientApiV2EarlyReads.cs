@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Protocols;
 using allstarr.Models.Search;
@@ -143,6 +144,63 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(lines[^1]["done"]!.GetValue<bool>(), seen);
         Assert.True(ids.SequenceEqual(last.Order(StringComparer.Ordinal)), seen);
         Assert.True(last.Take(12).Order(StringComparer.Ordinal).SequenceEqual(firstRead.Order(StringComparer.Ordinal)), seen);
+    }
+
+    [Fact]
+    public async Task ClientApiV2_SearchListsASongBeforeItsMatchIsWeighedAgainstTheLibrary()
+    {
+        // Weighing the stored song's match needs the listener's playable services, which answer only once the test has
+        // seen the song listed. A search that weighed the match before listing the song waits until that runs out.
+        var listed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ranOut = false;
+        var gateway = SearchV2Gateway(new() { Songs = [V2BatchSong("known")] });
+        gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()))
+            .Returns(async (ProviderActorContext _, CancellationToken token) =>
+            {
+                try { await listed.Task.WaitAsync(TimeSpan.FromSeconds(2), token); }
+                catch (TimeoutException) { ranOut = true; }
+                return (IReadOnlyList<string>)["deezer"];
+            });
+        using var factory = SearchV2Factory(gateway, _ => Json(200, """{"Items":[]}"""));
+        using var icons = new ProviderIconFiles();
+        using var client = CreateClientApiClient(factory);
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        await SeedClientDetailsAsync(factory, "listener", "known", personal: false);
+
+        using var response = await client.GetAsync("/allstarr/v2/search?q=stored&limit=20&types=songs", HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        var lines = new List<JsonNode>();
+        JsonNode? first = null;
+        while (await reader.ReadLineAsync() is { } line)
+        {
+            if (line.Length == 0) continue;
+            var snapshot = JsonNode.Parse(line)!;
+            lines.Add(snapshot);
+            if (first == null && snapshot["sections"]!["songs"]!.AsArray().Count > 0)
+            {
+                first = snapshot;
+                listed.TrySetResult();
+            }
+        }
+
+        Assert.NotNull(first);
+        Assert.False(ranOut, "The song was listed only after its match was weighed: " + string.Join(" | ", lines.Select(line => line.ToJsonString())));
+        Assert.False(first["done"]!.GetValue<bool>());
+        // The first listing already carries what an app needs to show the song; the match is its stored decision.
+        var early = Assert.Single(first["sections"]!["songs"]!.AsArray())!["track"]!;
+        Assert.Contains(early["aliases"]!.AsArray(), alias => alias!.GetValue<string>().Contains("known", StringComparison.Ordinal));
+        foreach (var field in new[] { "saved", "keep", "lyrics" })
+            Assert.NotNull(early[field]);
+        Assert.Equal("accepted", early["match"]!["state"]!.GetValue<string>());
+        // The last snapshot has the song read in full.
+        var last = lines[^1];
+        Assert.True(last["done"]!.GetValue<bool>());
+        var full = Assert.Single(last["sections"]!["songs"]!.AsArray())!["track"]!;
+        Assert.Equal(early["id"]!.GetValue<string>(), full["id"]!.GetValue<string>());
+        Assert.Equal("accepted", full["match"]!["state"]!.GetValue<string>());
+        gateway.Verify(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
     }
 
     [Fact]

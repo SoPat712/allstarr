@@ -300,6 +300,9 @@ public sealed record V2TracksResponse(
     [JsonPropertyName("albums")]
     public IReadOnlyDictionary<string, V2AlbumSummary>? Albums { get; init; }
 
+    /// <summary>A read asked to leave out match summaries left some out; a full read may show other matches.</summary>
+    internal bool MatchesLeftOut { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("views")]
     [Description("Requested views keyed by returned track id.")]
     public IReadOnlyDictionary<string, V2TrackViews>? Views { get; init; }

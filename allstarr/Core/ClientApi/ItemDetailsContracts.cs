@@ -11,7 +11,11 @@ public sealed record ItemDetailsRequest
 
 public sealed record ItemDetailsResponse(
     [property: JsonPropertyName("items")] IReadOnlyList<ItemDetails> Items,
-    [property: JsonPropertyName("missing")] IReadOnlyList<string> Missing);
+    [property: JsonPropertyName("missing")] IReadOnlyList<string> Missing)
+{
+    /// <summary>A read asked to leave out match summaries left some out; a full read may show other matches.</summary>
+    internal bool MatchesLeftOut { get; init; }
+}
 
 public sealed record ItemDetails(
     [property: JsonPropertyName("id")] string Id,
