@@ -1,6 +1,5 @@
 using allstarr.Core.Providers;
 using allstarr.Controllers;
-using allstarr.Controllers.ClientApi;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -158,7 +157,6 @@ public sealed class HostCompositionTests
             .Where(type => !type.IsAbstract && typeof(ControllerBase).IsAssignableFrom(type))
             .Where(type => type.AsType() != typeof(JellyfinController) &&
                            type.AsType() != typeof(SubsonicController) &&
-                           !typeof(ClientApiControllerBase).IsAssignableFrom(type) &&
                            !typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(type) &&
                            type.GetCustomAttribute<ReleaseFeatureAttribute>() == null)
             .Select(type => type.AsType())
@@ -167,8 +165,7 @@ public sealed class HostCompositionTests
             Assert.Contains(controllerType, controllerTypes));
 
         var clientApiControllers = typeof(Program).Assembly.DefinedTypes
-            .Where(type => !type.IsAbstract && (typeof(ClientApiControllerBase).IsAssignableFrom(type) ||
-                typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(type)))
+            .Where(type => !type.IsAbstract && typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(type))
             .Select(type => type.AsType())
             .ToArray();
         Assert.NotEmpty(clientApiControllers);

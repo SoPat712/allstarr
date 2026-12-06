@@ -50,7 +50,6 @@ using allstarr.Core.Settings;
 using allstarr.Core.Configuration;
 using allstarr.Core.ClientApi;
 using allstarr.Core.ClientApiV2;
-using allstarr.Controllers.ClientApi;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Http;
 using Microsoft.AspNetCore.OpenApi;
@@ -394,7 +393,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.NumberHandling = ClientApiContract.JsonOptions.NumberHandling);
 builder.Services.AddOpenApi("v1", options =>
 {
-    options.ShouldInclude = description => description.GroupName == ClientApiContract.GroupName;
+    options.ShouldInclude = description => description.GroupName == V2Contract.GroupName;
     options.AddDocumentTransformer<ClientApiSchemaTransformer>();
     options.AddDocumentTransformer<ClientEventDocumentTransformer>();
     options.AddDocumentTransformer((document, context, cancellationToken) =>
@@ -406,57 +405,8 @@ builder.Services.AddOpenApi("v1", options =>
     });
     options.AddOperationTransformer((operation, context, cancellationToken) =>
     {
-        if (context.Description.RelativePath != "allstarr/v1/providers/{providerId}/icon") return Task.CompletedTask;
-        if (operation.Responses?.TryGetValue("200", out var image) == true && image.Content != null)
-        {
-            image.Content.Remove("application/json");
-            foreach (var content in image.Content.Values)
-                content.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
-        }
-        foreach (var parameter in (operation.Parameters ?? []).OfType<OpenApiParameter>())
-        {
-            if (parameter.Name is "variant" or "format")
-            {
-                var variant = parameter.Name == "variant";
-                parameter.Schema = new OpenApiSchema
-                {
-                    Type = JsonSchemaType.String,
-                    Enum = (variant ? new[] { "color", "glyph" } : new[] { "svg", "png" })
-                        .Select(value => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(value)!).ToList(),
-                    Default = System.Text.Json.Nodes.JsonValue.Create(variant ? "color" : "svg")
-                };
-                if (!variant) parameter.Description = "Defaults to SVG when available for the variant, otherwise PNG. No SVG rasterization is performed.";
-            }
-            else if (parameter.Name == "size")
-                parameter.Schema = new OpenApiSchema
-                {
-                    Type = JsonSchemaType.Integer,
-                    Minimum = "16",
-                    Maximum = "256",
-                    Default = System.Text.Json.Nodes.JsonValue.Create(96)
-                };
-        }
-        if (operation.Responses?.TryGetValue("400", out var invalid) == true) invalid.Content?.Remove("application/json");
-        if (operation.Responses?.TryGetValue("304", out var unchanged) == true) unchanged.Content?.Clear();
-        return Task.CompletedTask;
-    });
-});
-builder.Services.AddOpenApi("v2", options =>
-{
-    options.ShouldInclude = description => description.GroupName == V2Contract.GroupName;
-    options.AddDocumentTransformer<ClientApiSchemaTransformer>();
-    options.AddDocumentTransformer<ClientEventDocumentTransformer>();
-    options.AddDocumentTransformer((document, context, cancellationToken) =>
-    {
-        document.Info.Title = "Allstarr Client API";
-        document.Info.Version = "2";
-        document.Servers = [];
-        return Task.CompletedTask;
-    });
-    options.AddOperationTransformer((operation, context, cancellationToken) =>
-    {
-        if (context.Description.RelativePath is "allstarr/v2/mixes/{id}/cover" or "allstarr/v2/releases/{id}/cover" or
-            "allstarr/v2/models/karaoke/{version}/file" or "allstarr/v2/providers/{id}/icon")
+        if (context.Description.RelativePath is "allstarr/v1/mixes/{id}/cover" or "allstarr/v1/releases/{id}/cover" or
+            "allstarr/v1/models/karaoke/{version}/file" or "allstarr/v1/providers/{id}/icon")
             if (operation.Responses?.TryGetValue("200", out var image) == true && image.Content != null)
             {
                 image.Content.Remove("application/json");
@@ -868,6 +818,8 @@ app.Services.GetRequiredService<ProviderDownloadArtifactResolver>().DeleteAbando
 
 CacheExtensions.InitializeCacheSettings(app.Services);
 
+// Temporary, until apps built before the client API moved to /allstarr/v1 have updated; first, so nothing sees /allstarr/v2.
+app.UseMiddleware<LegacyClientApiPathMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<AdminResponseHeadersMiddleware>();
 
@@ -883,7 +835,7 @@ app.UseExceptionHandler();
 app.UseMiddleware<CorrelationMiddleware>();
 app.UseMiddleware<PlaybackStartTimingMiddleware>();
 
-app.UseWhen(context => !context.Request.Path.StartsWithSegments("/allstarr/v2/events", StringComparison.OrdinalIgnoreCase),
+app.UseWhen(context => !context.Request.Path.StartsWithSegments("/allstarr/v1/events", StringComparison.OrdinalIgnoreCase),
     branch => branch.UseResponseCompression());
 
 app.UseWebSockets(new WebSocketOptions
@@ -933,12 +885,6 @@ if (backendType == BackendType.Jellyfin)
 {
     app.MapGet("/allstarr/v1/openapi.json", async (
         [FromKeyedServices("v1")] IOpenApiDocumentProvider documents, CancellationToken cancellationToken) =>
-    {
-        var document = await documents.GetOpenApiDocumentAsync(cancellationToken);
-        return Results.Content(await document.SerializeAsJsonAsync(OpenApiSpecVersion.OpenApi3_1, cancellationToken), "application/json");
-    }).AllowAnonymous().ExcludeFromDescription();
-    app.MapGet("/allstarr/v2/openapi.json", async (
-        [FromKeyedServices("v2")] IOpenApiDocumentProvider documents, CancellationToken cancellationToken) =>
     {
         var document = await documents.GetOpenApiDocumentAsync(cancellationToken);
         return Results.Content(await document.SerializeAsJsonAsync(OpenApiSpecVersion.OpenApi3_1, cancellationToken), "application/json");
@@ -994,9 +940,8 @@ class BackendControllerFeatureProvider : Microsoft.AspNetCore.Mvc.Controllers.Co
         {
             return false;
         }
-        // Both client API versions sign listeners in with their Jellyfin token, so they exist only on a Jellyfin backend.
-        if (typeof(ClientApiControllerBase).IsAssignableFrom(typeInfo) ||
-            typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(typeInfo))
+        // The client API signs listeners in with their Jellyfin token, so it exists only on a Jellyfin backend.
+        if (typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(typeInfo))
             return _backendType == BackendType.Jellyfin;
 
         // Only protocol catch-alls are conditional; an allowlist would send

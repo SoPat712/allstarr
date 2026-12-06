@@ -47,5 +47,3 @@ public sealed class ClientReportPlaybackRequestIdJsonConverter : JsonConverter<G
         }
     }
 }
-
-public sealed record ClientReportReceipt([property: JsonPropertyName("id")] Guid Id);

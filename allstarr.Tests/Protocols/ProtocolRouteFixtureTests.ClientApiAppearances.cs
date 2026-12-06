@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -15,7 +16,6 @@ public sealed partial class ProtocolRouteFixtureTests
     [Theory]
     [InlineData("native-mix-song")]
     [InlineData("ext-deezer-song-mix-song")]
-    [InlineData("ext-deezer-album-mix-album")]
     public async Task ClientApi_AppearancesListTheMixesHoldingAnItemsSongs(string itemId)
     {
         var gateway = new Mock<IProtocolProviderGateway>();
@@ -28,34 +28,36 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory);
 
-        using var response = await client.GetAsync($"/allstarr/v1/items/{itemId}/appearances");
+        using var response = await client.GetAsync($"/allstarr/v1/tracks/{itemId}/appearances");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         Assert.True(response.Headers.CacheControl?.NoStore);
         using var body = JsonDocument.Parse(text);
-        Assert.Equal(itemId, body.RootElement.GetProperty("itemId").GetString());
+        Assert.Equal(V2Ids.TrackSource(itemId), body.RootElement.GetProperty("trackId").GetString());
         Assert.Equal(1, body.RootElement.GetProperty("songCount").GetInt32());
         var appearance = Assert.Single(body.RootElement.GetProperty("appearances").EnumerateArray());
         Assert.Equal("mix", appearance.GetProperty("kind").GetString());
-        Assert.Equal(mix.Id.ToString(), appearance.GetProperty("id").GetString());
+        Assert.Equal(V2Ids.Mix(mix.Id), appearance.GetProperty("id").GetString());
         Assert.Equal("Saved favourites", appearance.GetProperty("title").GetString());
-        Assert.Equal($"/allstarr/v1/mixes/{mix.Id}/cover", appearance.GetProperty("coverUrl").GetString());
+        Assert.Equal($"/allstarr/v1/mixes/{V2Ids.Mix(mix.Id)}/cover", appearance.GetProperty("coverUrl").GetString());
         Assert.Equal(1, appearance.GetProperty("matchedSongCount").GetInt32());
-        Assert.Equal(PlaylistVirtualizationService.CreateProtocolId(mix.Id), appearance.GetProperty("playlistId").GetString());
+        Assert.Equal(V2Ids.Playlist(PlaylistVirtualizationService.CreateProtocolId(mix.Id)), appearance.GetProperty("playlistId").GetString());
     }
 
     [Fact]
-    public async Task ClientApi_AppearancesAreOnlyForAlbumsAndSongs()
+    public async Task ClientApi_AppearancesAreOnlyForSongs()
     {
         using var factory = ClientMixFactory(new());
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientMixAsync(factory);
 
-        using var playlist = await client.GetAsync("/allstarr/v1/items/ext-deezer-playlist-mix/appearances");
-        Assert.Equal(HttpStatusCode.BadRequest, playlist.StatusCode);
-        using var unknown = await client.GetAsync("/allstarr/v1/items/ext-deezer-album-missing/appearances");
-        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        // Appearances belong to a track; a playlist or album id can never name one.
+        foreach (var itemId in new[] { "ext-deezer-playlist-mix", "ext-deezer-album-missing" })
+        {
+            using var response = await client.GetAsync($"/allstarr/v1/tracks/{itemId}/appearances");
+            await AssertClientApiError(response, 400, "invalid_request");
+        }
     }
 
     [Fact]
@@ -68,7 +70,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v1/items/ext-deezer-song-never-heard/appearances");
+        using var response = await client.GetAsync("/allstarr/v1/tracks/ext-deezer-song-never-heard/appearances");
         await AssertClientApiError(response, 404, "not_found");
     }
 
@@ -88,20 +90,21 @@ public sealed partial class ProtocolRouteFixtureTests
             await db.SaveChangesAsync();
         }
 
-        using var items = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
-        Assert.Equal(HttpStatusCode.OK, items.StatusCode);
-        using var listed = JsonDocument.Parse(await items.Content.ReadAsStringAsync());
-        var song = Assert.Single(listed.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal("native-mix-song", song.GetProperty("itemId").GetString());
+        using var items = await client.GetAsync($"/allstarr/v1/mixes/{V2Ids.Mix(mix.Id)}/rows");
+        var itemsText = await items.Content.ReadAsStringAsync();
+        Assert.True(items.StatusCode == HttpStatusCode.OK, itemsText);
+        using var listed = JsonDocument.Parse(itemsText);
+        var song = Assert.Single(listed.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("native-mix-song", song.GetProperty("libraryItemId").GetString());
         Assert.False(song.GetProperty("isExternal").GetBoolean());
 
-        using var response = await client.GetAsync("/allstarr/v1/items/ext-deezer-song-mix-song/appearances");
+        using var response = await client.GetAsync("/allstarr/v1/tracks/ext-deezer-song-mix-song/appearances");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         using var body = JsonDocument.Parse(text);
         Assert.Equal(1, body.RootElement.GetProperty("songCount").GetInt32());
         var appearance = Assert.Single(body.RootElement.GetProperty("appearances").EnumerateArray());
-        Assert.Equal(mix.Id.ToString(), appearance.GetProperty("id").GetString());
+        Assert.Equal(V2Ids.Mix(mix.Id), appearance.GetProperty("id").GetString());
         Assert.Equal(1, appearance.GetProperty("matchedSongCount").GetInt32());
     }
 }

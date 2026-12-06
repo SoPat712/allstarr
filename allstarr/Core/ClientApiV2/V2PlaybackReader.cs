@@ -101,7 +101,7 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         if (request.Purpose == "prefetch" && parsed.isExternal)
             await preparation.PrepareAsync(execution with { PreparationQuality = quality }, item);
         serving.Remember(execution, playback, expires);
-        return new($"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}/allstarr/v2/stream/" + tokens.Protect(ticket, expires), expires, playback, key, Format(source), Format(delivered),
+        return new($"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}/allstarr/v1/stream/" + tokens.Protect(ticket, expires), expires, playback, key, Format(source), Format(delivered),
             converted, converted ? held?.Length : inspected.Content.Headers.ContentLength is > 0 and var length ? length : null,
             copy != null || !converted && (routed?.IsCached == true || routed?.Lease.SupportsByteRanges == true || inspected.Headers.AcceptRanges.Contains("bytes")) ? "bytes" : "none",
             track.TrackGainDb, track.AlbumGainDb, new(provider, (registry.TryGet(provider, out var descriptor) ? descriptor!.DisplayName : null) ?? track.Provider?.Name ?? provider), reason, lowered)
@@ -219,7 +219,7 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         {
             if (HttpMethods.IsHead(http.Request.Method)) return null;
             var inner = tokens.Protect(ticket with { Copy = null }, clock.GetUtcNow().AddMinutes(10));
-            var made = await downloads.MakeAsync(ticket.Copy!, new($"http://127.0.0.1:{http.Connection.LocalPort}{http.Request.PathBase}/allstarr/v2/stream/{inner}"),
+            var made = await downloads.MakeAsync(ticket.Copy!, new($"http://127.0.0.1:{http.Connection.LocalPort}{http.Request.PathBase}/allstarr/v1/stream/{inner}"),
                 http.RequestAborted);
             if (made.File == null)
             {

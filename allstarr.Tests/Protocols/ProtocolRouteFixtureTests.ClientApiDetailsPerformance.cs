@@ -35,23 +35,23 @@ public sealed partial class ProtocolRouteFixtureTests
         var expected = new List<JsonElement>();
         foreach (var id in ids)
         {
-            using var single = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { id } });
+            using var single = await client.GetAsync(TrackFactsPath(id));
             single.EnsureSuccessStatusCode();
             using var document = JsonDocument.Parse(await single.Content.ReadAsStringAsync());
-            expected.Add(Assert.Single(document.RootElement.GetProperty("items").EnumerateArray()).Clone());
+            expected.Add(Assert.Single(document.RootElement.GetProperty("tracks").EnumerateArray()).Clone());
         }
         reads.Count = 0;
         reads.Delay = 3;
         reads.MatchColumns.Clear();
         var timer = Stopwatch.StartNew();
-        using var first = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids });
+        using var first = await client.GetAsync(TrackFactsPath(ids));
         first.EnsureSuccessStatusCode();
         var coldMs = timer.ElapsedMilliseconds;
-        Assert.Equal(JsonSerializer.Serialize(new { items = expected, missing = Array.Empty<string>() }), await first.Content.ReadAsStringAsync());
+        Assert.Equal(JsonSerializer.Serialize(new { tracks = expected, missing = Array.Empty<string>() }), await first.Content.ReadAsStringAsync());
         var coldReads = reads.Count;
         reads.Count = 0;
         timer.Restart();
-        using var second = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids });
+        using var second = await client.GetAsync(TrackFactsPath(ids));
         second.EnsureSuccessStatusCode();
         var warmMs = timer.ElapsedMilliseconds;
         var warmReads = reads.Count;

@@ -88,7 +88,7 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
 
     private static V2Provider Provider(string id)
     {
-        var url = $"/allstarr/v2/providers/{Uri.EscapeDataString(id)}/icon";
+        var url = $"/allstarr/v1/providers/{Uri.EscapeDataString(id)}/icon";
         return new(id, Services.Single(service => service.Id == id).Name, url, url + "?variant=glyph");
     }
 

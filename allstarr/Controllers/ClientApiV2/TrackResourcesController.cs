@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/tracks/{id}")]
+[Route("allstarr/v1/tracks/{id}")]
 public sealed class TrackResourcesController(V2TrackResources tracks) : ClientApiV2ControllerBase
 {
     [HttpGet("lyrics")]
@@ -78,7 +78,7 @@ public sealed class TrackResourcesController(V2TrackResources tracks) : ClientAp
 
     [HttpGet("appearances")]
     [EndpointName("getTrackAppearances")]
-    [EndpointDescription("Lists this listener's mixes and synced playlists containing the track, with v2 resource ids. Can also be read inside a batch.")]
+    [EndpointDescription("Lists this listener's mixes and synced playlists containing the track, with their resource ids. Can also be read inside a batch.")]
     [ProducesResponseType<V2TrackAppearances>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Appearances(string id) => Respond(await tracks.AppearancesAsync(HttpContext, Execution, id));

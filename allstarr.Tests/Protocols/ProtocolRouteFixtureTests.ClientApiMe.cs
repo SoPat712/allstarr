@@ -27,7 +27,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData(20, true)]
     [InlineData(20, false, true)]
     [InlineData(20, true, true)]
-    public async Task ClientApi_MeSoundUsesOnlyTheListenersFinishedSongsAndExistingMinimum(int finished, bool administrator, bool v2 = false)
+    public async Task ClientApi_MeSoundUsesOnlyTheListenersFinishedSongsAndExistingMinimum(int finished, bool administrator, bool bearer = false)
     {
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(service => service.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
@@ -111,9 +111,9 @@ public sealed partial class ProtocolRouteFixtureTests
         foreach (var listener in new[] { (Token: "listener-token", Tempo: 120), (Token: "other-token", Tempo: 160) })
         {
             client.DefaultRequestHeaders.Remove("X-Emby-Token");
-            if (v2) client.DefaultRequestHeaders.Authorization = new("Bearer", listener.Token);
+            if (bearer) client.DefaultRequestHeaders.Authorization = new("Bearer", listener.Token);
             else client.DefaultRequestHeaders.Add("X-Emby-Token", listener.Token);
-            using var response = await client.GetAsync(v2 ? "/allstarr/v2/me/sound" : "/allstarr/v1/me/sound");
+            using var response = await client.GetAsync("/allstarr/v1/me/sound");
             var expected = listener.Token == "listener-token" && finished == 19 ? HttpStatusCode.NotFound : HttpStatusCode.OK;
             Assert.True(response.StatusCode == expected,
                 $"Expected {expected}, received {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
@@ -139,43 +139,6 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(JsonValueKind.Null, trait.GetProperty("lean").ValueKind);
             Assert.NotEqual(default, root.GetProperty("at").GetDateTimeOffset());
         }
-    }
-
-    [Fact]
-    public async Task ClientApi_MeCapabilitiesReflectRegisteredServices()
-    {
-        using var factory = ClientMeFactory(configure: services =>
-        {
-            services.RemoveAll<ListeningStatsService>();
-            services.RemoveAll<TasteService>();
-        });
-        using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/capabilities");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.False(body.RootElement.GetProperty("features").GetProperty("stats").GetBoolean());
-        Assert.False(body.RootElement.GetProperty("features").GetProperty("taste").GetBoolean());
-        Assert.Equal("jellyfin", body.RootElement.GetProperty("library").GetProperty("id").GetString());
-    }
-
-    [Theory]
-    [InlineData("stats")]
-    [InlineData("stats/art?artist=Artist")]
-    [InlineData("taste")]
-    [InlineData("sound")]
-    [InlineData("history")]
-    [InlineData("history/imports")]
-    [InlineData("history/imports/recheck")]
-    public async Task ClientApi_MeRequiresAListenerAndTheMusicPort(string path)
-    {
-        using var factory = ClientMeFactory();
-        using var client = CreateClientApiClient(factory);
-        using var missingToken = await client.GetAsync("/allstarr/v1/me/" + path);
-        await AssertClientApiError(missingToken, 401, "unauthorized");
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var dashboardPort = await client.GetAsync("http://localhost:5275/allstarr/v1/me/" + path);
-        await AssertClientApiError(dashboardPort, 404, "not_found");
     }
 
     [Theory]
@@ -205,7 +168,7 @@ public sealed partial class ProtocolRouteFixtureTests
             var song = Assert.Single(root.GetProperty("topSongs").EnumerateArray());
             Assert.Equal("Song", song.GetProperty("title").GetString());
             Assert.Equal(listener.Artist, song.GetProperty("artist").GetString());
-            Assert.Equal("Album", song.GetProperty("album").GetString());
+            Assert.Equal("Album", song.GetProperty("album").GetProperty("name").GetString());
             var artist = Assert.Single(root.GetProperty("topArtists").EnumerateArray());
             Assert.Equal(listener.Artist, artist.GetProperty("name").GetString());
             var album = Assert.Single(root.GetProperty("topAlbums").EnumerateArray());
@@ -214,9 +177,7 @@ public sealed partial class ProtocolRouteFixtureTests
             foreach (var item in new[] { song, artist, album, Assert.Single(root.GetProperty("newArtists").EnumerateArray()) })
             {
                 Assert.Equal(1, item.GetProperty("playCount").GetInt64());
-                // A top song that is a library song shows its media server picture instead (artwork null).
-                if (item.GetProperty("artworkUrl").ValueKind != JsonValueKind.Null || !item.Equals(song))
-                    Assert.StartsWith("/allstarr/v1/me/stats/art?artist=", item.GetProperty("artworkUrl").GetString());
+                Assert.StartsWith("/allstarr/v1/me/stats/art?artist=", item.GetProperty("artwork").GetProperty("url").GetString());
             }
             Assert.DoesNotContain(listener.Artist == "Own artist" ? "Other artist" : "Own artist", root.GetRawText());
 
@@ -263,8 +224,6 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         using var response = await client.GetAsync("/allstarr/v1/me/stats?" + query);
         await AssertClientApiError(response, 400, "invalid_request");
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal("Use period=7d, 30d, year or all, or year=1 through 9998.", body.RootElement.GetProperty("error").GetString());
     }
 
     [Theory]

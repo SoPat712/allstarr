@@ -2,7 +2,7 @@
 
 Allstarr offers either a Jellyfin-compatible surface or a Subsonic/OpenSubsonic-compatible surface, one per deployment. An app can only use features it actually asks the server for, so search, offline indexes, lyrics, playlists, favorites and playback reporting differ between apps. An app that searches its own offline copy of the library shows service results only where it asks the server.
 
-New apps built for Allstarr should use the [client API](../api/README.md); they search with v2 (`/allstarr/v2/search` and `/allstarr/v2/search/lyrics`), since v1 search and lyric search have been removed. Existing apps use the compatibility routes below.
+New apps built for Allstarr should use the [client API](../api/README.md) under `/allstarr/v1`, which also has search (`/allstarr/v1/search` and `/allstarr/v1/search/lyrics`). Existing apps use the compatibility routes below.
 
 ## Jellyfin apps
 

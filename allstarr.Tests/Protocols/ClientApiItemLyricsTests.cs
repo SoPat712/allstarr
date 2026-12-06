@@ -1,8 +1,8 @@
 using allstarr.Core.Artwork;
 using System.Net;
-using allstarr.Controllers.ClientApi;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
@@ -55,8 +55,8 @@ public sealed class ClientApiItemLyricsTests
         Assert.Null(await identities.ResolveRecordingAsync(fixture.Context.RequireActor(), itemId));
 
         var controller = fixture.Controller(identities);
-        Assert.IsType<RichLyrics>(Assert.IsType<OkObjectResult>((await controller.Get(itemId)).Result).Value);
-        var sources = Assert.IsType<ClientLyricsSources>(Assert.IsType<OkObjectResult>((await controller.Sources(itemId)).Result).Value);
+        Assert.IsType<RichLyrics>(Ok(await controller.Get(itemId)));
+        var sources = Assert.IsType<ClientLyricsSources>(Ok(await controller.Sources(itemId)));
 
         Assert.Equal(["ready", "pending"], sources.Sources.Select(source => source.State));
         Assert.Equal("lrclib", sources.Chosen?.SourceId);
@@ -88,8 +88,8 @@ public sealed class ClientApiItemLyricsTests
         fixture.ExternalSong(itemId, provider, externalId, "Song", recording);
         var controller = fixture.Controller();
 
-        Assert.IsType<OkObjectResult>((await controller.Get(itemId)).Result);
-        Assert.IsType<OkObjectResult>((await controller.Sources(itemId)).Result);
+        Ok(await controller.Get(itemId));
+        Ok(await controller.Sources(itemId));
         fixture.AssertSameLookup(itemId, $"{provider}:{externalId}", "Song");
         fixture.Providers.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "allstarr", It.IsAny<string>()), Times.Never);
     }
@@ -106,8 +106,8 @@ public sealed class ClientApiItemLyricsTests
             .ThrowsAsync(forbidden ? new UnauthorizedAccessException() : new KeyNotFoundException());
         var controller = fixture.Controller();
 
-        Assert.IsType<OkObjectResult>((await controller.Get(itemId)).Result);
-        Assert.IsType<OkObjectResult>((await controller.Sources(itemId)).Result);
+        Ok(await controller.Get(itemId));
+        Ok(await controller.Sources(itemId));
     }
 
     [Fact]
@@ -115,8 +115,8 @@ public sealed class ClientApiItemLyricsTests
     {
         var fixture = new Fixture();
         var controller = fixture.Controller();
-        Assert.IsType<OkObjectResult>((await controller.Get("native-song")).Result);
-        var result = Assert.IsType<ClientLyricsSources>(Assert.IsType<OkObjectResult>((await controller.Sources("native-song")).Result).Value);
+        Ok(await controller.Get("native-song"));
+        var result = Assert.IsType<ClientLyricsSources>(Ok(await controller.Sources("native-song")));
         Assert.Equal("ready", result.Sources[0].State);
         fixture.AssertSameLookup("native-song", "native-song", "Native song");
         Assert.All(fixture.Lookups, lookup => Assert.NotNull(lookup.Sources?.Backend));
@@ -130,8 +130,8 @@ public sealed class ClientApiItemLyricsTests
         var fixture = new Fixture();
         fixture.Local.Setup(item => item.ParseSongId("ext-deezer-song-missing")).Returns((true, "deezer", "missing"));
         var controller = fixture.Controller();
-        Assert.IsType<NotFoundResult>((await controller.Get("ext-deezer-song-missing")).Result);
-        Assert.IsType<NotFoundResult>((await controller.Sources("ext-deezer-song-missing")).Result);
+        Assert.Equal(404, (await controller.Get("ext-deezer-song-missing")).Status);
+        Assert.Equal(404, (await controller.Sources("ext-deezer-song-missing")).Status);
         Assert.Empty(fixture.Lookups);
     }
 
@@ -156,7 +156,7 @@ public sealed class ClientApiItemLyricsTests
             }) { IsDefaultVersion = false }
         ];
 
-        var result = Assert.IsType<ClientLyricsSources>(Assert.IsType<OkObjectResult>((await fixture.Controller().Sources(itemId)).Result).Value);
+        var result = Assert.IsType<ClientLyricsSources>(Ok(await fixture.Controller().Sources(itemId)));
         Assert.Equal(new ClientLyricsChosen("lrclib:alternate", layer), result.Chosen);
         Assert.Equal(2, result.Sources[1].Rank);
         Assert.Equal(1, result.Sources[0].Rank);
@@ -183,7 +183,7 @@ public sealed class ClientApiItemLyricsTests
             new("lrcred", new LyricsInfo { Source = "lrcred", SyncedLyrics = "[00:01]Default timed words" })
         ];
 
-        var result = Assert.IsType<ClientLyricsSources>(Assert.IsType<OkObjectResult>((await fixture.Controller().Sources(itemId)).Result).Value);
+        var result = Assert.IsType<ClientLyricsSources>(Ok(await fixture.Controller().Sources(itemId)));
         Assert.Equal(new ClientLyricsChosen("lrclib:alternate", "automatic"), result.Chosen);
         Assert.Equal(["lrclib:alternate", "lrcred", "lrclib"], result.Sources.Select(source => source.SourceId));
         Assert.Equal([1, 2, 3], result.Sources.Select(source => source.Rank));
@@ -222,7 +222,7 @@ public sealed class ClientApiItemLyricsTests
             }
         ];
 
-        var result = Assert.IsType<ClientLyricsSources>(Assert.IsType<OkObjectResult>((await fixture.Controller().Sources(itemId)).Result).Value);
+        var result = Assert.IsType<ClientLyricsSources>(Ok(await fixture.Controller().Sources(itemId)));
 
         Assert.Equal(["lrclib", "genius"], result.Sources.Select(source => source.SourceId));
         Assert.Equal([1, 2], result.Sources.Select(source => source.Rank));
@@ -242,7 +242,7 @@ public sealed class ClientApiItemLyricsTests
         fixture.ResolvedLyrics = wordless;
         fixture.Candidates = [new("lrclib", wordless)];
 
-        var sources = Assert.IsType<ClientLyricsSources>(Assert.IsType<OkObjectResult>((await fixture.Controller().Sources(itemId)).Result).Value);
+        var sources = Assert.IsType<ClientLyricsSources>(Ok(await fixture.Controller().Sources(itemId)));
         Assert.Empty(sources.Sources);
         Assert.Null(sources.Chosen);
     }
@@ -302,7 +302,7 @@ public sealed class ClientApiItemLyricsTests
                 .ReturnsAsync(new Song { Id = itemId, Title = title, Artist = "Artist [E]", CanonicalRecordingId = recording });
         }
 
-        public ItemLyricsController Controller(ITrackIdentityService? identities = null)
+        public TrackLyrics Controller(ITrackIdentityService? identities = null)
         {
             identities ??= Identities.Object;
             var clients = new Mock<IHttpClientFactory>();
@@ -316,7 +316,7 @@ public sealed class ClientApiItemLyricsTests
                 new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new ConfigurationBuilder().Build());
             var review = new RecordingLyricsReview(identities, Providers.Object, Library.Object, _lyrics.Object, Choices.Object);
             var reader = new ItemLyricsReader(Local.Object, backend, Providers.Object, _lyrics.Object, Library.Object, identities, review, Choices.Object);
-            return new(reader) { ControllerContext = new() { HttpContext = http } };
+            return new(new V2TrackResources(reader, null!, null!), http, Context);
         }
 
         public void AssertSameLookup(string itemId, string key, string title)
@@ -352,5 +352,18 @@ public sealed class ClientApiItemLyricsTests
     {
         public AllstarrDbContext CreateDbContext() => new(options);
         public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
+    }
+
+    private static object Ok(V2Result result)
+    {
+        Assert.Equal(200, result.Status);
+        return result.Body!;
+    }
+
+    // The track lyrics routes of the client API, read the way its controller reads them.
+    private sealed class TrackLyrics(V2TrackResources resources, HttpContext http, ProtocolExecutionContext context)
+    {
+        public Task<V2Result> Get(string itemId) => resources.LyricsAsync(http, context, itemId, null);
+        public Task<V2Result> Sources(string itemId) => resources.LyricsSourcesAsync(http, context, itemId, false);
     }
 }

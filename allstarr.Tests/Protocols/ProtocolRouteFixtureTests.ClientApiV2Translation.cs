@@ -25,17 +25,17 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var view = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/tracks/native1?views=lyrics");
-        var translated = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/tracks/native1/lyrics/translation");
+        var view = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/native1?views=lyrics");
+        var translated = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/native1/lyrics/translation");
         Assert.Equal(V2Ids.TrackSource("native1"), translated["trackId"]!.GetValue<string>());
         Assert.Equal("en", translated["to"]!.GetValue<string>());
         Assert.Equal(view["views"]!["lyrics"]!["lines"]!.AsArray().Select(line => line!["text"]!.GetValue<string>()),
             translated["lines"]!.AsArray().Select(line => line!["source"]!.GetValue<string>()));
         Assert.Equal("One", translated["lines"]![0]!["text"]!.GetValue<string>());
         Assert.Null(translated["lines"]![1]!["text"]);
-        using var response = await client.PostAsJsonAsync("/allstarr/v2/batch", new
+        using var response = await client.PostAsJsonAsync("/allstarr/v1/batch", new
         {
-            requests = new[] { new { id = "translation", path = $"/allstarr/v2/tracks/{V2Ids.TrackSource("native1")}/lyrics/translation?to=en" } }
+            requests = new[] { new { id = "translation", path = $"/allstarr/v1/tracks/{V2Ids.TrackSource("native1")}/lyrics/translation?to=en" } }
         });
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -53,13 +53,13 @@ public sealed partial class ProtocolRouteFixtureTests
         var settings = factory.Services.GetRequiredService<IDurableRuntimeSettings>();
         Assert.Equal("true", (await settings.GetAsync("Lyrics:Translation:Enabled")).NormalizedValue);
         Assert.Equal("", (await settings.GetAsync("Lyrics:Translation:LibreTranslateUrl")).NormalizedValue);
-        var capability = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/capabilities");
-        Assert.True(capability["features"]!["v2LyricsTranslation"]!.GetValue<bool>());
+        var session = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/session");
+        Assert.True(session["features"]!["lyricsTranslation"]!.GetValue<bool>());
         await settings.ApplyBatchAsync([new("Lyrics:Translation:Enabled", "false")], "fixture");
-        using var response = await client.GetAsync("/allstarr/v2/tracks/native1/lyrics/translation");
+        using var response = await client.GetAsync("/allstarr/v1/tracks/native1/lyrics/translation");
         await AssertClientApiError(response, 404, "not_found");
-        capability = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/capabilities");
-        Assert.False(capability["features"]!["v2LyricsTranslation"]!.GetValue<bool>());
+        session = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/session");
+        Assert.False(session["features"]!["lyricsTranslation"]!.GetValue<bool>());
         await settings.ApplyBatchAsync([new("Lyrics:Translation:LibreTranslateUrl", "https://translate.invalid/base")], "fixture");
         Assert.Equal("https://translate.invalid/base", (await settings.GetAsync("Lyrics:Translation:LibreTranslateUrl")).NormalizedValue);
         foreach (var invalid in new[] { "ftp://translate.invalid", "file:///tmp/translate", "not a url" })
@@ -76,7 +76,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = TranslationFactory(() => throw new InvalidOperationException("Unexpected translation request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v2/tracks/native1/lyrics/translation?to=" + Uri.EscapeDataString(to));
+        using var response = await client.GetAsync("/allstarr/v1/tracks/native1/lyrics/translation?to=" + Uri.EscapeDataString(to));
         await AssertClientApiError(response, 400, "invalid_request");
     }
 
@@ -86,7 +86,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = TranslationFactory(() => throw new InvalidOperationException("Unexpected translation request"), hasLyrics: false);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v2/tracks/native1/lyrics/translation");
+        using var response = await client.GetAsync("/allstarr/v1/tracks/native1/lyrics/translation");
         await AssertClientApiError(response, 404, "not_found");
     }
 

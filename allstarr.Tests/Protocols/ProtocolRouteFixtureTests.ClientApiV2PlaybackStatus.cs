@@ -31,7 +31,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         var playback = await ResolveV2Playback(client, "native1", "original");
-        var path = "/allstarr/v2/playback/" + playback["playbackId"]!.GetValue<string>();
+        var path = "/allstarr/v1/playback/" + playback["playbackId"]!.GetValue<string>();
         using var first = await client.SendAsync(new(HttpMethod.Get, playback["url"]!.GetValue<string>()), HttpCompletionOption.ResponseHeadersRead);
         using var second = await client.SendAsync(new(HttpMethod.Get, playback["url"]!.GetValue<string>()), HttpCompletionOption.ResponseHeadersRead);
         try
@@ -43,7 +43,7 @@ public sealed partial class ProtocolRouteFixtureTests
             await completions.WaitAsync();
             Assert.NotNull((await ReadClientLyricsJsonAsync(client, path))["serving"]);
             // An app holding the id as a UUID sends it back with hyphens.
-            var hyphenated = "/allstarr/v2/playback/" + Guid.ParseExact(playback["playbackId"]!.GetValue<string>(), "N").ToString("D");
+            var hyphenated = "/allstarr/v1/playback/" + Guid.ParseExact(playback["playbackId"]!.GetValue<string>(), "N").ToString("D");
             Assert.NotNull((await ReadClientLyricsJsonAsync(client, hyphenated))["serving"]);
         }
         finally { firstRelease.TrySetResult(); secondRelease.TrySetResult(); }
@@ -83,7 +83,7 @@ public sealed partial class ProtocolRouteFixtureTests
         if (external) await SeedV2DetailsAsync(factory, "listener", "known", personal: true);
         var playback = await ResolveV2Playback(client, external ? "ext-deezer-song-known" : "native1", "original");
         var other = await ResolveV2Playback(client, external ? "ext-deezer-song-known" : "native1", "high");
-        var path = "/allstarr/v2/playback/" + playback["playbackId"]!.GetValue<string>();
+        var path = "/allstarr/v1/playback/" + playback["playbackId"]!.GetValue<string>();
         var callsAfterResolve = audioCalls;
         var before = await ReadClientLyricsJsonAsync(client, path);
         Assert.Equal(playback["playbackId"]!.GetValue<string>(), before["playbackId"]!.GetValue<string>());
@@ -108,7 +108,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal("flac", live["delivered"]!["codec"]!.GetValue<string>());
             Assert.Equal(external ? 1000000 : 2000000, live["delivered"]!["bitrate"]!.GetValue<int>());
             await AssertV2ResourceRead(client, path, live);
-            Assert.Null((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/playback/" + other["playbackId"]!.GetValue<string>()))["serving"]);
+            Assert.Null((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/playback/" + other["playbackId"]!.GetValue<string>()))["serving"]);
             Assert.Equal(callsAfterOpen, audioCalls);
             client.DefaultRequestHeaders.Authorization = new("Bearer", "other-token");
             using var foreign = await client.GetAsync(path);
@@ -133,7 +133,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = V2PlaybackFactory(audio: _ => throw new InvalidOperationException("Unexpected audio request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var path = "/allstarr/v2/playback/" + id;
+        var path = "/allstarr/v1/playback/" + id;
         using var response = await client.GetAsync(path);
         Assert.Equal(expected, (int)response.StatusCode);
         Assert.Equal(expected, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());
@@ -149,7 +149,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             app.Use(async (http, run) =>
             {
-                if (http.Request.Method == "GET" && http.Request.Path.StartsWithSegments("/allstarr/v2/stream"))
+                if (http.Request.Method == "GET" && http.Request.Path.StartsWithSegments("/allstarr/v1/stream"))
                     http.Response.OnCompleted(() => { completed.Writer.TryWrite(true); return Task.CompletedTask; });
                 await run();
             });

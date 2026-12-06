@@ -54,7 +54,7 @@ public sealed partial class ProtocolRouteFixtureTests
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=stored&limit=10&types=songs");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=stored&limit=10&types=songs");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         Assert.True(overlapped, "The second service's songs were checked only after the first service's check gave up.");

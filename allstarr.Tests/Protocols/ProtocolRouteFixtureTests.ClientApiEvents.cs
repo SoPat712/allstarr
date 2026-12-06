@@ -28,7 +28,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var (owner, _) = await SeedClientLyricsAsync(factory, recording);
         using var stream = await OpenClientEventsAsync(factory);
         using var foreign = factory.Services.GetRequiredService<ClientEventHub>().Subscribe(Guid.NewGuid(), "phone")!;
-        const string path = "/allstarr/v1/items/ext-deezer-song-lyrics/lyrics";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-lyrics/lyrics";
         var sources = await ReadClientLyricsJsonAsync(client, path + "/sources");
         using var pin = await client.PutAsJsonAsync(path + "/source", new { sourceId = "lyricsplus", expectedRevision = sources["revision"] });
         Assert.Equal(HttpStatusCode.OK, pin.StatusCode);
@@ -36,7 +36,9 @@ public sealed partial class ProtocolRouteFixtureTests
         var changed = await stream.EventAsync("lyrics.updated", "ext-deezer-song-lyrics");
         Assert.Equal("ext-deezer-song-lyrics", changed.GetProperty("itemId").GetString());
         Assert.Equal(body.RootElement.GetProperty("revision").ToString(), changed.GetProperty("revision").ToString());
-        using var clear = await client.PostAsJsonAsync(path + "/source/clear", new { expectedRevision = body.RootElement.GetProperty("revision") });
+        using var clearRequest = new HttpRequestMessage(HttpMethod.Delete, path + "/source")
+        { Content = JsonContent.Create(new { expectedRevision = body.RootElement.GetProperty("revision") }) };
+        using var clear = await client.SendAsync(clearRequest);
         Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
         Assert.Equal(JsonValueKind.Null, (await stream.EventAsync("lyrics.updated", "ext-deezer-song-lyrics")).GetProperty("revision").GetProperty("personal").ValueKind);
         Assert.Equal(0, foreign.PendingCount);
@@ -52,7 +54,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var (_, other, _) = await SeedClientMatchAsync(factory);
         using var stream = await OpenClientEventsAsync(factory);
         using var foreign = factory.Services.GetRequiredService<ClientEventHub>().Subscribe(other, "phone")!;
-        const string path = "/allstarr/v1/items/ext-deezer-song-match/match";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-match/match";
         var initial = await ReadClientLyricsJsonAsync(client, path);
         var candidate = initial["candidates"]!.AsArray().Single(item => item!["provider"]!["id"]!.GetValue<string>() == "deezer")!;
         using var set = await client.PutAsJsonAsync(path, new { candidateId = candidate["candidateId"]!.GetValue<string>(), expectedRevision = initial["revision"]!.GetValue<string>() });
@@ -99,7 +101,7 @@ public sealed partial class ProtocolRouteFixtureTests
             });
             await context.SaveChangesAsync();
         }
-        var initial = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-match/match");
+        var initial = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-match/match");
         using var stream = await OpenClientEventsAsync(factory);
         using var foreign = factory.Services.GetRequiredService<ClientEventHub>().Subscribe(other, null)!;
         var household = await commands.ResolveSnapshotAsync(new(owner, true), snapshot,
@@ -119,7 +121,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await commands.RecordDecisionAsync(execution, new(snapshot, null, previous.CanonicalRecordingId,
             TrackMatchState.Unresolved, 0, .88, 2, 1, 0, "fixture", "fixture", "[]", "[]", "[]"));
         var changed = await stream.EventAsync("match.updated", "ext-deezer-song-match");
-        var current = await client.SendAsync(ClientPlaybackRequest("/allstarr/v1/items/ext-deezer-song-match/match"));
+        var current = await client.SendAsync(ClientPlaybackRequest("/allstarr/v1/tracks/ext-deezer-song-match/match"));
         using var body = JsonDocument.Parse(await current.Content.ReadAsStringAsync());
         Assert.Equal(body.RootElement.GetProperty("state").GetString(), changed.GetProperty("state").GetString());
         var firstLocal = Guid.NewGuid();
@@ -165,7 +167,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientLyricsAsync(factory, recording);
-        const string path = "/allstarr/v1/items/ext-deezer-song-lyrics/lyrics";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-lyrics/lyrics";
         await ReadClientLyricsJsonAsync(client, path);
         using var stream = await OpenClientEventsAsync(factory);
         results["lyricsplus"] = new(ProviderLyricsAvailabilityState.Available, "fixture", ProviderLyricsFormat.WordTimed,

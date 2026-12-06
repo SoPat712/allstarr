@@ -15,7 +15,7 @@ public sealed record V2SearchSnapshot(
     [property: JsonPropertyName("sections")] IReadOnlyDictionary<string, V2SearchHit[]> Sections,
     [property: JsonPropertyName("late"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Late);
 
-[Description("One ranked result. Kind selects exactly one of track, album, artist or playlist; id is that resource's v2 id.")]
+[Description("One ranked result. Kind selects exactly one of track, album, artist or playlist; id is that resource's id.")]
 public sealed record V2SearchHit(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("kind")] string Kind,

@@ -49,7 +49,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v2/search?q=cover&limit=40");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v1/search?q=cover&limit=40");
         if (encoding != null) request.Headers.AcceptEncoding.ParseAdd(encoding);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
@@ -140,7 +140,7 @@ public sealed partial class ProtocolRouteFixtureTests
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         using var abort = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        using var response = await client.GetAsync("/allstarr/v2/search?q=cancel&limit=40", HttpCompletionOption.ResponseHeadersRead, abort.Token);
+        using var response = await client.GetAsync("/allstarr/v1/search?q=cancel&limit=40", HttpCompletionOption.ResponseHeadersRead, abort.Token);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(abort.Token));
         Assert.NotNull(await reader.ReadLineAsync(abort.Token));
         abort.Cancel();
@@ -156,20 +156,20 @@ public sealed partial class ProtocolRouteFixtureTests
             app.Use(async (context, continuation) =>
             {
                 try { await continuation(); }
-                finally { if (context.Request.Path == "/allstarr/v2/search") completed.TrySetResult(); }
+                finally { if (context.Request.Path == "/allstarr/v1/search") completed.TrySetResult(); }
             });
             next(app);
         };
     }
 
     [Theory]
-    [InlineData("/allstarr/v2/events")]
+    [InlineData("/allstarr/v1/events")]
     public async Task ClientApi_EventCompressionRemainsDisabled(string path)
     {
         using var factory = V2EventsFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         using var request = ClientPlaybackRequest(path);
-        if (path.StartsWith("/allstarr/v2/", StringComparison.Ordinal)) request.Headers.Authorization = new("Bearer", "listener-token");
+        if (path.StartsWith("/allstarr/v1/", StringComparison.Ordinal)) request.Headers.Authorization = new("Bearer", "listener-token");
         request.Headers.AcceptEncoding.ParseAdd("br, gzip");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);

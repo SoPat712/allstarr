@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/artists/{id}/follow")]
+[Route("allstarr/v1/artists/{id}/follow")]
 public sealed class ArtistFollowController(V2LibraryEndpoints library) : ClientApiV2ControllerBase
 {
     [HttpPut]

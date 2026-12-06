@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Music;
 using allstarr.Core.Playlists;
@@ -89,9 +90,9 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(response.Headers.CacheControl?.NoStore);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var cards = body.RootElement.GetProperty("mixes").EnumerateArray().ToArray();
-        Assert.Equal(dashboard.Select(item => item.Id.ToString()), cards.Select(item => item.GetProperty("mixId").GetString()));
+        Assert.Equal(dashboard.Select(item => V2Ids.Mix(item.Id)), cards.Select(item => item.GetProperty("id").GetString()));
         Assert.Equal(dashboard.Select(item => item.Kind), cards.Select(item => item.GetProperty("kind").GetString()));
-        var card = Assert.Single(cards, item => item.GetProperty("mixId").GetString() == mix.Id.ToString());
+        var card = Assert.Single(cards, item => item.GetProperty("id").GetString() == V2Ids.Mix(mix.Id));
         Assert.Equal(mix.Name, card.GetProperty("name").GetString());
         Assert.Equal(mix.Description, card.GetProperty("description").GetString());
         Assert.Equal("ready", card.GetProperty("state").GetString());
@@ -99,37 +100,39 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(390000, card.GetProperty("durationMs").GetInt64());
         Assert.True(card.GetProperty("inApps").GetBoolean());
         var playlist = PlaylistVirtualizationService.CreateProtocolId(mix.Id);
-        Assert.Equal(playlist, card.GetProperty("playlistId").GetString());
-        Assert.Equal($"/allstarr/v1/mixes/{mix.Id}/cover?v={MixCoverImageService.Version(MixCoverInput.From(mix))}", card.GetProperty("coverUrl").GetString());
-        using var itemsResponse = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        Assert.Equal(V2Ids.Playlist(playlist), card.GetProperty("playlistId").GetString());
+        Assert.Equal(playlist, card.GetProperty("playlistLibraryId").GetString());
+        Assert.Equal($"/allstarr/v1/mixes/{V2Ids.Mix(mix.Id)}/cover?v={MixCoverImageService.Version(MixCoverInput.From(mix))}", card.GetProperty("coverUrl").GetString());
+        // The stored mix's rows, asked for by the mix's older UUID, name the ids the Jellyfin playlist plays.
+        using var itemsResponse = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, itemsResponse.StatusCode);
         using var itemsBody = JsonDocument.Parse(await itemsResponse.Content.ReadAsStringAsync());
-        Assert.Equal(mix.Id.ToString(), itemsBody.RootElement.GetProperty("mixId").GetString());
+        Assert.Equal(V2Ids.Mix(mix.Id), itemsBody.RootElement.GetProperty("id").GetString());
         Assert.Equal(mix.UpdatedAt, itemsBody.RootElement.GetProperty("updatedAt").GetDateTimeOffset());
-        var items = itemsBody.RootElement.GetProperty("items").EnumerateArray().ToArray();
-        Assert.Equal(["ext-deezer-song-mix-song", "native-mix-song"], items.Select(item => item.GetProperty("itemId").GetString()));
-        Assert.Equal(["Played 12 times lately", "An old favourite"], items.Select(item => item.GetProperty("reason").GetString()));
-        Assert.Equal("ext-deezer-album-mix-album", items[0].GetProperty("albumId").GetString());
-        Assert.Equal("ext-deezer-artist-mix-artist", items[0].GetProperty("artistId").GetString());
+        var items = itemsBody.RootElement.GetProperty("rows").EnumerateArray().ToArray();
+        Assert.Equal(["ext-deezer-song-mix-song", "native-mix-song"], items.Select(ClientMixRowPlayableId));
+        Assert.Equal(V2Ids.Album("ext-deezer-album-mix-album"), items[0].GetProperty("album").GetProperty("id").GetString());
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-mix-artist"), items[0].GetProperty("artists")[0].GetProperty("id").GetString());
         Assert.Equal("deezer", items[0].GetProperty("provider").GetProperty("id").GetString());
         Assert.Equal("/allstarr/v1/providers/deezer/icon", items[0].GetProperty("provider").GetProperty("iconUrl").GetString());
         Assert.Equal(glyph ? "/allstarr/v1/providers/deezer/icon?variant=glyph" : null, items[0].GetProperty("provider").GetProperty("glyphUrl").GetString());
         Assert.True(items[0].GetProperty("isExternal").GetBoolean());
-        Assert.Equal("native-album", items[1].GetProperty("albumId").GetString());
-        Assert.Equal("native-artist", items[1].GetProperty("artistId").GetString());
+        Assert.Equal(V2Ids.Album("native-album"), items[1].GetProperty("album").GetProperty("id").GetString());
+        Assert.Equal(V2Ids.Artist("native-artist"), items[1].GetProperty("artists")[0].GetProperty("id").GetString());
+        Assert.Equal("native-mix-song", items[1].GetProperty("libraryItemId").GetString());
         Assert.False(items[1].GetProperty("isExternal").GetBoolean());
         AssertLibraryProvider(items[1].GetProperty("provider"), glyph);
         using var playlistResponse = await client.GetAsync($"/Playlists/{playlist}/Items");
         Assert.Equal(HttpStatusCode.OK, playlistResponse.StatusCode);
         using var playlistBody = JsonDocument.Parse(await playlistResponse.Content.ReadAsStringAsync());
-        Assert.Equal(items.Select(item => item.GetProperty("itemId").GetString()),
+        Assert.Equal(items.Select(ClientMixRowPlayableId),
             playlistBody.RootElement.GetProperty("Items").EnumerateArray().Select(item => item.GetProperty("Id").GetString()));
         foreach (var item in items)
         {
-            using var resolved = await client.GetAsync($"/Users/listener/Items/{item.GetProperty("itemId").GetString()}");
+            using var resolved = await client.GetAsync($"/Users/listener/Items/{ClientMixRowPlayableId(item)}");
             Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
             using var resolvedBody = JsonDocument.Parse(await resolved.Content.ReadAsStringAsync());
-            Assert.Equal(item.GetProperty("itemId").GetString(), resolvedBody.RootElement.GetProperty("Id").GetString());
+            Assert.Equal(ClientMixRowPlayableId(item), resolvedBody.RootElement.GetProperty("Id").GetString());
         }
         Assert.Equal(jobs, await db.Jobs.CountAsync());
         Assert.Equal(documents, await db.ExternalMetadataSnapshots.CountAsync());
@@ -137,7 +140,8 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("items")]
+    [InlineData("tracks")]
+    [InlineData("rows")]
     [InlineData("cover")]
     public async Task ClientApi_MixesHideOtherListeners(string suffix)
     {
@@ -200,7 +204,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await factory.Services.GetRequiredService<IDurableRuntimeSettings>().ApplyBatchAsync([new(PersonalMixService.PublishKey, "false")], "fixture");
         using var response = await client.GetAsync("/allstarr/v1/mixes");
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("mixId").GetString() == mix.Id.ToString());
+        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("id").GetString() == V2Ids.Mix(mix.Id));
         Assert.False(card.GetProperty("inApps").GetBoolean());
         Assert.Equal(JsonValueKind.Null, card.GetProperty("playlistId").ValueKind);
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
@@ -210,7 +214,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.OK, synthetic.StatusCode);
         using var syntheticBody = JsonDocument.Parse(await synthetic.Content.ReadAsStringAsync());
         Assert.Empty(syntheticBody.RootElement.GetProperty("mixes").EnumerateArray());
-        foreach (var suffix in new[] { "items", "cover" })
+        foreach (var suffix in new[] { "tracks", "rows", "cover" })
         {
             using var specific = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/{suffix}");
             await AssertClientApiError(specific, 404, "not_found");
@@ -311,18 +315,18 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync("/allstarr/v1/mixes");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("mixId").GetString() == linkId.ToString());
+        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("id").GetString() == V2Ids.Mix(linkId));
         Assert.Equal("external", card.GetProperty("kind").GetString());
         Assert.Equal(dashboard.Name, card.GetProperty("name").GetString());
         Assert.True(card.GetProperty("inApps").GetBoolean());
         Assert.Equal(1, card.GetProperty("itemCount").GetInt32());
-        Assert.Equal(PlaylistVirtualizationService.CreateProtocolId(linkId), card.GetProperty("playlistId").GetString());
-        using var items = await client.GetAsync($"/allstarr/v1/mixes/{linkId}/items");
+        Assert.Equal(V2Ids.Playlist(PlaylistVirtualizationService.CreateProtocolId(linkId)), card.GetProperty("playlistId").GetString());
+        Assert.Equal(PlaylistVirtualizationService.CreateProtocolId(linkId), card.GetProperty("playlistLibraryId").GetString());
+        using var items = await client.GetAsync($"/allstarr/v1/mixes/{linkId}/rows");
         Assert.Equal(HttpStatusCode.OK, items.StatusCode);
         using var itemsBody = JsonDocument.Parse(await items.Content.ReadAsStringAsync());
-        var song = Assert.Single(itemsBody.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal("native-mix-song", song.GetProperty("itemId").GetString());
-        Assert.Equal("From your linked playlist", song.GetProperty("reason").GetString());
+        var song = Assert.Single(itemsBody.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("native-mix-song", ClientMixRowPlayableId(song));
         using var playlist = await client.GetAsync($"/Playlists/{PlaylistVirtualizationService.CreateProtocolId(linkId)}/Items");
         Assert.Equal(HttpStatusCode.OK, playlist.StatusCode);
         using var playlistBody = JsonDocument.Parse(await playlist.Content.ReadAsStringAsync());
@@ -354,7 +358,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync("/allstarr/v1/mixes");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("mixId").GetString() == mix.Id.ToString());
+        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("id").GetString() == V2Ids.Mix(mix.Id));
         Assert.Equal(expected, card.GetProperty("state").GetString());
     }
 
@@ -384,15 +388,23 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientMixFactory(gateway);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        var song = new Song { Id = "ext-apple-musickit-song-mix-song", ExternalProvider = "apple-musickit", ExternalId = "mix-song" };
+        var song = new Song
+        {
+            Id = "ext-apple-musickit-song-mix-song",
+            ExternalProvider = "apple-musickit",
+            ExternalId = "mix-song",
+            Title = "Catalog song",
+            Artist = "Catalog artist",
+            Album = "Catalog album"
+        };
         var mix = await SeedClientMixAsync(factory, serviceSong: song);
-        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(body.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal("ext-allstarr-song-recording", item.GetProperty("itemId").GetString());
-        Assert.Equal("ext-apple-download-album-album", item.GetProperty("albumId").GetString());
-        Assert.Equal("ext-apple-download-artist-artist", item.GetProperty("artistId").GetString());
+        var item = Assert.Single(body.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("ext-allstarr-song-recording", ClientMixRowPlayableId(item));
+        Assert.Equal(V2Ids.Album("ext-apple-download-album-album"), item.GetProperty("album").GetProperty("id").GetString());
+        Assert.Equal(V2Ids.Artist("ext-apple-download-artist-artist"), item.GetProperty("artists")[0].GetProperty("id").GetString());
         Assert.Equal("apple-download", item.GetProperty("provider").GetProperty("id").GetString());
         gateway.VerifyAll();
         gateway.VerifyNoOtherCalls();
@@ -405,15 +417,16 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory);
-        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal("ext-deezer-song-mix-song", Assert.Single(body.RootElement.GetProperty("items").EnumerateArray()).GetProperty("itemId").GetString());
+        Assert.Equal("ext-deezer-song-mix-song", ClientMixRowPlayableId(Assert.Single(body.RootElement.GetProperty("rows").EnumerateArray())));
     }
 
     [Theory]
     [InlineData("GET", "/allstarr/v1/mixes")]
-    [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/items")]
+    [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/tracks")]
+    [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/rows")]
     [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/cover")]
     [InlineData("GET", "/allstarr/v1/releases")]
     [InlineData("GET", "/allstarr/v1/releases/missing/cover")]
@@ -459,6 +472,11 @@ public sealed partial class ProtocolRouteFixtureTests
         services.AddSingleton<IBackendLibraryAccessResolver>(provider => new TestBackendLibraryAccess(provider.GetRequiredService<IDbContextFactory<AllstarrDbContext>>(), "library"));
         configure?.Invoke(services);
     });
+
+    // The id Jellyfin apps play for a mix row: the library item, or the older service id the row answers to.
+    private static string? ClientMixRowPlayableId(JsonElement row) =>
+        row.GetProperty("libraryItemId").GetString() ?? row.GetProperty("aliases").EnumerateArray()
+            .Select(alias => alias.GetString()).FirstOrDefault(alias => alias?.StartsWith("ext-", StringComparison.Ordinal) == true);
 
     private static byte[] MixPicture()
     {

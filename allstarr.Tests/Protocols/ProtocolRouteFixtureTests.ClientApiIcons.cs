@@ -17,7 +17,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         using var response = await client.GetAsync("/allstarr/v1/openapi.json");
         using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var responses = json.RootElement.GetProperty("paths").GetProperty("/allstarr/v1/providers/{providerId}/icon")
+        var responses = json.RootElement.GetProperty("paths").GetProperty("/allstarr/v1/providers/{id}/icon")
             .GetProperty("get").GetProperty("responses");
         var content = responses.GetProperty("200").GetProperty("content");
         Assert.NotEmpty(content.EnumerateObject());
@@ -30,19 +30,15 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(content.TryGetProperty("image/svg+xml", out _));
         Assert.True(responses.TryGetProperty("400", out _));
         Assert.True(responses.TryGetProperty("404", out _));
-        var parameters = json.RootElement.GetProperty("paths").GetProperty("/allstarr/v1/providers/{providerId}/icon")
+        var parameters = json.RootElement.GetProperty("paths").GetProperty("/allstarr/v1/providers/{id}/icon")
             .GetProperty("get").GetProperty("parameters").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!);
-        var variant = parameters["variant"].GetProperty("schema");
-        Assert.Equal("color", variant.GetProperty("default").GetString());
-        Assert.Equal(["color", "glyph"], variant.GetProperty("enum").EnumerateArray().Select(item => item.GetString()!).ToArray());
-        var format = parameters["format"].GetProperty("schema");
-        Assert.Equal("svg", format.GetProperty("default").GetString());
-        Assert.Equal(["svg", "png"], format.GetProperty("enum").EnumerateArray().Select(item => item.GetString()!).ToArray());
+        Assert.Equal("color", parameters["variant"].GetProperty("schema").GetProperty("default").GetString());
+        Assert.Equal("query", parameters["format"].GetProperty("in").GetString());
         var size = parameters["size"].GetProperty("schema");
         Assert.Equal(16, size.GetProperty("minimum").GetInt32());
         Assert.Equal(256, size.GetProperty("maximum").GetInt32());
         Assert.Equal(96, size.GetProperty("default").GetInt32());
-        Assert.True(json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ItemDetailsProvider")
+        Assert.True(json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("V2Provider")
             .GetProperty("properties").TryGetProperty("glyphUrl", out _));
         Assert.False(responses.GetProperty("304").TryGetProperty("content", out var unchanged) && unchanged.EnumerateObject().Any());
     }
@@ -192,7 +188,8 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         using var response = await client.GetAsync($"/allstarr/v1/providers/{provider}/icon");
         await AssertClientApiError(response, 404, "not_found");
-        Assert.Null(response.Headers.CacheControl);
+        // A missing icon must not be remembered like a real one.
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
     }
 
     [Theory]

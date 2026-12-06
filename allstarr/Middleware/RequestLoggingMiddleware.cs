@@ -101,7 +101,6 @@ public class RequestLoggingMiddleware
         if (remaining.StartsWithSegments("/me/stats")) return "stats";
         if (remaining.StartsWithSegments("/me/taste")) return "taste";
         if (remaining.StartsWithSegments("/mixes")) return "mixes";
-        if (remaining.StartsWithSegments("/lyrics")) return "lyrics";
         return "client";
     }
 

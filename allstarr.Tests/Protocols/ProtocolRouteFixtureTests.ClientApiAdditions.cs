@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Storage;
 
@@ -59,11 +60,13 @@ public sealed partial class ProtocolRouteFixtureTests
         }
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         client.DefaultRequestHeaders.Add("Idempotency-Key", "tap");
+        // The older service id is still accepted and finds the saved addition.
         using var response = await client.PostAsJsonAsync("/allstarr/v1/library/additions", new { itemId, unit = "song" });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(id, body.GetProperty("id").GetGuid());
-        Assert.Equal(itemId, body.GetProperty("requestedItemId").GetString());
+        Assert.Equal(V2Ids.TrackSource(itemId), body.GetProperty("requestedItemId").GetString());
+        Assert.Contains(itemId, body.GetProperty("aliases").EnumerateArray().Select(alias => alias.GetString()));
         Assert.False(body.TryGetProperty("libraryItemId", out _));
         using var changed = await client.PostAsJsonAsync("/allstarr/v1/library/additions", new { itemId, unit = "album" });
         await AssertClientApiError(changed, 409, "conflict");
@@ -75,38 +78,24 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientMeFactory(administrator: true);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var initial = await client.GetAsync("/allstarr/v1/preferences");
+        using var initial = await client.GetAsync("/allstarr/v1/me/preferences");
         Assert.Equal("keep", (await initial.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("heartAction").GetString());
         foreach (var action in new[] { "heart", "addToLibrary", "keep" })
         {
-            using var updated = await client.PatchAsJsonAsync("/allstarr/v1/preferences", new { heartAction = action });
+            using var updated = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences", new { heartAction = action });
             Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
-            using var restored = await client.GetAsync("/allstarr/v1/preferences");
+            using var restored = await client.GetAsync("/allstarr/v1/me/preferences");
             Assert.Equal(action, (await restored.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("heartAction").GetString());
         }
-        using var own = await client.PatchAsJsonAsync("/allstarr/v1/preferences", new { heartAction = "heart" });
+        using var own = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences", new { heartAction = "heart" });
         client.DefaultRequestHeaders.Remove("X-Emby-Token");
         client.DefaultRequestHeaders.Add("X-Emby-Token", "other-token");
-        using var other = await client.GetAsync("/allstarr/v1/preferences");
+        using var other = await client.GetAsync("/allstarr/v1/me/preferences");
         Assert.Equal("keep", (await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("heartAction").GetString());
-        using var invalid = await client.PatchAsJsonAsync("/allstarr/v1/preferences", new { heartAction = "download" });
+        using var invalid = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences", new { heartAction = "download" });
         await AssertClientApiError(invalid, 400, "invalid_request");
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         Assert.Equal("Library:HeartAction", (await db.RuntimeSettings.Where(item => item.OwnerUserId != null).SingleAsync()).Key);
-    }
-
-    [Theory]
-    [InlineData("preferences")]
-    [InlineData("library/additions")]
-    public async Task ClientApi_AdditionsAndPreferencesRequireListenerAndMusicPort(string path)
-    {
-        using var factory = ClientMeFactory();
-        using var client = CreateClientApiClient(factory);
-        using var anonymous = await client.GetAsync("/allstarr/v1/" + path);
-        await AssertClientApiError(anonymous, 401, "unauthorized");
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var dashboard = await client.GetAsync("http://localhost:5275/allstarr/v1/" + path);
-        await AssertClientApiError(dashboard, 404, "not_found");
     }
 
     [Theory]
@@ -117,7 +106,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientMeFactory(administrator);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/capabilities");
+        using var response = await client.GetAsync("/allstarr/v1/session");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.GetProperty("features").GetProperty("libraryAdditions").GetBoolean());
@@ -158,7 +147,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("waitingForApproval", item.GetProperty("state").GetString());
         using var foreign = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var id = await foreign.PromotionRequests.Where(row => row.RequesterUserId == other).Select(row => row.Id).SingleAsync();
-        using var cancelled = await client.PostAsync($"/allstarr/v1/library/additions/{id}/cancel", null);
+        using var cancelled = await client.DeleteAsync($"/allstarr/v1/library/additions/{id}");
         await AssertClientApiError(cancelled, 404, "not_found");
     }
 }

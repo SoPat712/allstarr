@@ -135,11 +135,11 @@ public sealed partial class ProtocolRouteFixtureTests
             new AllstarrPrincipal(owner, "jellyfin", "primary", "listener", "Listener", false), "library-link", now.AddMinutes(5), default);
         var published = Assert.Single(await mixes.PublishedAsync(context, default, mix.Id));
         Assert.Equal("native-mix-song", Assert.Single(published.Tracks).BackendItemId);
-        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(body.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal("native-mix-song", item.GetProperty("itemId").GetString());
+        var item = Assert.Single(body.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("native-mix-song", ClientMixRowPlayableId(item));
         Assert.False(item.GetProperty("isExternal").GetBoolean());
         using var stream = await client.GetAsync($"/Audio/{publicId}/stream");
         Assert.Equal(HttpStatusCode.OK, stream.StatusCode);

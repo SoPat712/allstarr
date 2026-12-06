@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/search")]
+[Route("allstarr/v1/search")]
 public sealed class SearchController(V2SearchEndpoints search) : ClientApiV2ControllerBase
 {
     [HttpGet]

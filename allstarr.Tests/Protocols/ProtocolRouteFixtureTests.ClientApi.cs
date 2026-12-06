@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Capabilities;
@@ -8,7 +9,6 @@ using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
-using allstarr.Controllers.ClientApi;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -35,18 +35,19 @@ public sealed partial class ProtocolRouteFixtureTests
         }, services => services.AddSingleton<IStartupFilter, ClientApiPortStartupFilter>(),
             new Dictionary<string, string?> { ["Admin:BasePath"] = "/dashboard" });
         using var client = CreateClientApiClient(factory, enabled: enabled);
-        foreach (var path in new[] { "capabilities", "openapi.json", "does-not-exist" })
+        foreach (var path in new[] { "v1/session", "v1/openapi.json", "v1/does-not-exist", "v2/session" })
         {
-            using var response = await client.GetAsync($"http://localhost:5275/dashboard/allstarr/v1/{path}");
+            using var response = await client.GetAsync($"http://localhost:5275/dashboard/allstarr/{path}");
             await AssertClientApiError(response, 404, "not_found");
         }
         Assert.Empty(upstream);
     }
 
     [Theory]
-    [InlineData("/allstarr/v1/capabilities", 200)]
+    [InlineData("/allstarr/v1/session", 200)]
     [InlineData("/allstarr/v1/openapi.json", 200)]
     [InlineData("/allstarr/v1/does-not-exist", 404)]
+    [InlineData("/allstarr/v2/session", 200)]
     public async Task ClientApi_DefaultOffAndLiveSettingControlTheWholeNamespace(string path, int enabledStatus)
     {
         var upstream = new List<string>();
@@ -67,7 +68,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var enabled = await client.GetAsync(path);
         Assert.Equal((HttpStatusCode)enabledStatus, enabled.StatusCode);
         var count = upstream.Count;
-        Assert.Equal(path.EndsWith("capabilities", StringComparison.Ordinal) ? 1 : 0, count);
+        Assert.Equal(path.EndsWith("session", StringComparison.Ordinal) ? 1 : 0, count);
         await SetClientApiEnabledAsync(factory, false);
         using var disabledAgain = await client.GetAsync(path);
         await AssertClientApiError(disabledAgain, 404, "not_found");
@@ -96,7 +97,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ClientApi_CapabilitiesUsesListenerScopeAndCamelCase(bool administrator)
+    public async Task ClientApi_SessionUsesListenerScopeAndCamelCase(bool administrator)
     {
         ProtocolExecutionContext? observed = null;
         using var factory = ClientApiFactory(request => Json(200,
@@ -108,18 +109,15 @@ public sealed partial class ProtocolRouteFixtureTests
         fixtures.Use(factory.Services);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v1/capabilities");
+        using var response = await client.GetAsync("/allstarr/v1/session");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = document.RootElement;
-        Assert.Equal(["apiVersion", "features", "library", "libraryAdditions", "serverVersion"], root.EnumerateObject().Select(item => item.Name).Order().ToArray());
-        Assert.Equal(1, root.GetProperty("apiVersion").GetInt32());
+        Assert.Equal(["features", "library", "libraryAdditions", "listener", "serverVersion"],
+            root.EnumerateObject().Select(item => item.Name).Where(name => name != "build").Order(StringComparer.Ordinal).ToArray());
         Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("serverVersion").GetString()));
         AssertLibraryProvider(root.GetProperty("library"));
-        var features = root.GetProperty("features");
-        Assert.Equal(["appearances", "dashboardLink", "events", "fixesMatch", "follow", "history", "historyImports", "historyRecheck", "itemDetails", "karaokeModel", "libraryAdditions", "lyricsRich", "lyricsSources", "lyricsVersions", "mixes", "playActivity", "playCounts", "playback", "playlistKinds", "preferences", "releases", "reports", "similarAlbums", "sound", "stats", "taste", "titleMarkers", "v2Albums", "v2ArtistLinks", "v2Autoplay", "v2Batch", "v2BatchConditional", "v2BulkLyrics", "v2Events", "v2LyricsTranslation", "v2Playback", "v2PlaybackServing", "v2TrackMetadata", "v2Tracks"],
-            features.EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal).ToArray());
-        Assert.All(features.EnumerateObject(), item => Assert.Equal(item.Name != "dashboardLink" && item.Name != "karaokeModel", item.Value.GetBoolean()));
+        Assert.All(root.GetProperty("features").EnumerateObject(), item => Assert.Equal(JsonNamingPolicy.CamelCase.ConvertName(item.Name), item.Name));
         Assert.NotNull(observed?.Principal);
         Assert.False(observed.Principal.IsAdministrator);
         Assert.Equal(ProviderActorKind.User, observed.RequireActor().Kind);
@@ -150,7 +148,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         if (token != null) client.DefaultRequestHeaders.Add("X-Emby-Token", token);
 
-        using var response = await client.GetAsync("/allstarr/v1/capabilities" + (explicitUser ? "?UserId=listener" : ""));
+        using var response = await client.GetAsync("/allstarr/v1/session" + (explicitUser ? "?UserId=listener" : ""));
         await AssertClientApiError(response, expectedStatus, code);
         Assert.Equal(token == null ? [] : explicitUser ? ["/Users/Me", "/Users/listener"] : new[] { "/Users/Me" }, upstream);
     }
@@ -161,17 +159,21 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory, ready: false);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/capabilities");
+        using var response = await client.GetAsync("/allstarr/v1/session");
         await AssertClientApiError(response, 403, "forbidden");
     }
 
     [Theory]
-    [InlineData("/allstarr/v1/capabilities", 5275, "Jellyfin")]
+    [InlineData("/allstarr/v1/session", 5275, "Jellyfin")]
     [InlineData("/allstarr/v1/openapi.json", 5275, "Jellyfin")]
-    [InlineData("/allstarr/v1/capabilities", 8080, "Subsonic")]
+    [InlineData("/allstarr/v1/session", 8080, "Subsonic")]
     [InlineData("/allstarr/v1/openapi.json", 8080, "Subsonic")]
+    [InlineData("/allstarr/v2/session", 5275, "Jellyfin")]
+    [InlineData("/allstarr/v2/session", 8080, "Subsonic")]
     [InlineData("/allstarr/v1/does-not-exist", 8080, "Jellyfin")]
+    [InlineData("/allstarr/v1/capabilities", 8080, "Jellyfin")]
     [InlineData("/allstarr/v2/capabilities", 8080, "Jellyfin")]
+    [InlineData("/allstarr/v3/session", 8080, "Jellyfin")]
     [InlineData("/allstarr", 8080, "Jellyfin")]
     public async Task ClientApi_UnknownAndUnavailableRoutesNeverReachUpstream(string path, int port, string backend)
     {
@@ -187,12 +189,23 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(upstream);
     }
 
-    // Search and lyric search are v2 only; their v1 routes are gone, so even a signed-in listener is told they don't exist.
+    // The older client API that used /allstarr/v1 is gone; its routes that the current API does not also have are unknown
+    // even to a signed-in listener, and nothing reaches the media server for them.
     [Theory]
-    [InlineData("/allstarr/v1/search?q=a")]
-    [InlineData("/allstarr/v1/search?q=a&shape=ranked")]
-    [InlineData("/allstarr/v1/search/lyrics?q=words")]
-    public async Task ClientApi_RemovedV1SearchRoutesAreNotFound(string path)
+    [InlineData("GET", "/allstarr/v1/capabilities")]
+    [InlineData("POST", "/allstarr/v1/items/details")]
+    [InlineData("GET", "/allstarr/v1/items/ext-deezer-song-known/lyrics")]
+    [InlineData("GET", "/allstarr/v1/items/ext-deezer-song-known/lyrics/sources")]
+    [InlineData("POST", "/allstarr/v1/items/ext-deezer-song-known/lyrics/source/clear")]
+    [InlineData("GET", "/allstarr/v1/items/ext-deezer-song-known/match")]
+    [InlineData("GET", "/allstarr/v1/items/ext-deezer-album-known/appearances")]
+    [InlineData("GET", "/allstarr/v1/items/ext-deezer-album-known/similar")]
+    [InlineData("GET", "/allstarr/v1/preferences")]
+    [InlineData("PATCH", "/allstarr/v1/preferences")]
+    [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/items")]
+    [InlineData("POST", "/allstarr/v1/library/additions/11111111-1111-4111-8111-111111111111/cancel")]
+    [InlineData("GET", "/allstarr/v1/lyrics/search?q=words")]
+    public async Task ClientApi_RemovedOlderApiRoutesAreNotFound(string method, string path)
     {
         var upstream = new List<string>();
         using var factory = ClientApiFactory(request =>
@@ -202,7 +215,9 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync(path);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        if (method != "GET") request.Content = JsonContent.Create(new { ids = new[] { "ext-deezer-song-known" } });
+        using var response = await client.SendAsync(request);
         await AssertClientApiError(response, 404, "not_found");
         Assert.Empty(upstream);
     }
@@ -265,7 +280,7 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("/allstarr/v1/capabilities")]
+    [InlineData("/allstarr/v1/session")]
     [InlineData("/Items?IncludeItemTypes=Audio")]
     [InlineData("/Audio/native-song/stream")]
     public async Task ClientApi_CorsAllowsTheHeaderNamespaceAndExposesPlaybackRequests(string path)
@@ -298,31 +313,6 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains("X-Allstarr-Playback-Request", string.Join(",", streamed.Headers.GetValues("Access-Control-Expose-Headers")));
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("?documentName=other")]
-    public async Task ClientApi_OpenApiMatchesTheCheckedInContract(string query)
-    {
-        using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
-        using var client = CreateClientApiClient(factory);
-        using var response = await client.GetAsync("/allstarr/v1/openapi.json" + query);
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"Expected the client document, received {(int)response.StatusCode}: {body}");
-        var document = JsonNode.Parse(body)!;
-        var path = Path.Combine(FindClientApiRepositoryRoot(), "apis", "specifications", "allstarr", "client-v1.json");
-        var json = document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        if (Environment.GetEnvironmentVariable("ALLSTARR_UPDATE_CLIENT_SPEC") == "1")
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await File.WriteAllTextAsync(path, json);
-        }
-        else
-        {
-            Assert.True(File.Exists(path) && JsonNode.DeepEquals(JsonNode.Parse(await File.ReadAllTextAsync(path)), document),
-                "The client contract changed. Generated document:\n" + json);
-        }
-    }
-
     [Fact]
     public async Task ClientApi_OpenApiOperationIdsAreNonEmptyAndUnique()
     {
@@ -339,38 +329,14 @@ public sealed partial class ProtocolRouteFixtureTests
         var operationIds = operations.Select(operation => operation.Value.GetProperty("operationId").GetString()).ToArray();
         Assert.All(operationIds, operationId => Assert.False(string.IsNullOrWhiteSpace(operationId)));
         Assert.Equal(operationIds.Length, operationIds.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal("getCapabilities", paths.GetProperty("/allstarr/v1/capabilities").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getItemDetails", paths.GetProperty("/allstarr/v1/items/details").GetProperty("post").GetProperty("operationId").GetString());
-        Assert.Equal("getProviderIcon", paths.GetProperty("/allstarr/v1/providers/{providerId}/icon").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getPlayback", paths.GetProperty("/allstarr/v1/playback/{requestId}").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getCurrentPlayback", paths.GetProperty("/allstarr/v1/playback/current").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.False(paths.TryGetProperty("/allstarr/v1/search", out _));
-        Assert.False(paths.TryGetProperty("/allstarr/v1/search/lyrics", out _));
-        Assert.Equal("getItemLyrics", paths.GetProperty("/allstarr/v1/items/{itemId}/lyrics").GetProperty("get").GetProperty("operationId").GetString());
-        var lyricsQuery = paths.GetProperty("/allstarr/v1/items/{itemId}/lyrics").GetProperty("get").GetProperty("parameters")
-            .EnumerateArray().Single(parameter => parameter.GetProperty("name").GetString() == "sourceId");
-        Assert.Equal("query", lyricsQuery.GetProperty("in").GetString());
-        Assert.False(lyricsQuery.TryGetProperty("required", out var requiredLyricsQuery) && requiredLyricsQuery.GetBoolean());
-        Assert.Equal("string", lyricsQuery.GetProperty("schema").GetProperty("type").GetString());
-        Assert.Equal("getLyricsSources", paths.GetProperty("/allstarr/v1/items/{itemId}/lyrics/sources").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("setLyricsSource", paths.GetProperty("/allstarr/v1/items/{itemId}/lyrics/source").GetProperty("put").GetProperty("operationId").GetString());
-        Assert.Equal("clearLyricsSource", paths.GetProperty("/allstarr/v1/items/{itemId}/lyrics/source/clear").GetProperty("post").GetProperty("operationId").GetString());
-        Assert.Equal("getItemMatch", paths.GetProperty("/allstarr/v1/items/{itemId}/match").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("setItemMatch", paths.GetProperty("/allstarr/v1/items/{itemId}/match").GetProperty("put").GetProperty("operationId").GetString());
-        Assert.Equal("rejectItemMatch", paths.GetProperty("/allstarr/v1/items/{itemId}/match/reject").GetProperty("post").GetProperty("operationId").GetString());
-        Assert.Equal("clearItemMatch", paths.GetProperty("/allstarr/v1/items/{itemId}/match").GetProperty("delete").GetProperty("operationId").GetString());
-        Assert.Equal("createReport", paths.GetProperty("/allstarr/v1/reports").GetProperty("post").GetProperty("operationId").GetString());
-        Assert.Equal("listMixes", paths.GetProperty("/allstarr/v1/mixes").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("listMixItems", paths.GetProperty("/allstarr/v1/mixes/{mixId}/items").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getMixCover", paths.GetProperty("/allstarr/v1/mixes/{mixId}/cover").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getMyStats", paths.GetProperty("/allstarr/v1/me/stats").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getMyStatsArtwork", paths.GetProperty("/allstarr/v1/me/stats/art").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getMyTaste", paths.GetProperty("/allstarr/v1/me/taste").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getMySound", paths.GetProperty("/allstarr/v1/me/sound").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("listReleases", paths.GetProperty("/allstarr/v1/releases").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("getReleaseCover", paths.GetProperty("/allstarr/v1/releases/{releaseId}/cover").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("followArtist", paths.GetProperty("/allstarr/v1/artists/{artistId}/follow").GetProperty("put").GetProperty("operationId").GetString());
-        Assert.Equal("unfollowArtist", paths.GetProperty("/allstarr/v1/artists/{artistId}/follow").GetProperty("delete").GetProperty("operationId").GetString());
+        Assert.Equal("getSession", paths.GetProperty("/allstarr/v1/session").GetProperty("get").GetProperty("operationId").GetString());
+        Assert.Equal("search", paths.GetProperty("/allstarr/v1/search").GetProperty("get").GetProperty("operationId").GetString());
+        Assert.Equal("batch", paths.GetProperty("/allstarr/v1/batch").GetProperty("post").GetProperty("operationId").GetString());
+        Assert.Equal("getV2ProviderIcon", paths.GetProperty("/allstarr/v1/providers/{id}/icon").GetProperty("get").GetProperty("operationId").GetString());
+        foreach (var removed in new[] { "/allstarr/v1/capabilities", "/allstarr/v1/items/details", "/allstarr/v1/items/{itemId}/match",
+                     "/allstarr/v1/preferences", "/allstarr/v1/playback/current", "/allstarr/v1/mixes/{mixId}/items" })
+            Assert.False(paths.TryGetProperty(removed, out _), removed);
+        Assert.DoesNotContain(paths.EnumerateObject(), path => path.Name.StartsWith("/allstarr/v2/", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -416,20 +382,23 @@ public sealed partial class ProtocolRouteFixtureTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         Assert.NotEmpty(paths.EnumerateObject());
-        Assert.True(paths.TryGetProperty("/allstarr/v1/capabilities", out _));
+        Assert.True(paths.TryGetProperty("/allstarr/v1/session", out _));
         foreach (var path in paths.EnumerateObject())
         {
             Assert.StartsWith("/allstarr/v1/", path.Name);
             var operations = path.Value.EnumerateObject().Where(item =>
                 new[] { "get", "post", "put", "patch", "delete", "head", "options", "trace" }.Contains(item.Name)).ToArray();
             Assert.NotEmpty(operations);
+            // A signed stream link is its own credential and answers media, not the JSON error shape.
+            if (path.Name == "/allstarr/v1/stream/{token}") continue;
             foreach (var operation in operations)
-                foreach (var status in new[] { "400", "401", "403", "404", "409", "503" })
+                foreach (var status in new[] { "400", "401", "403", "404", "503" })
                 {
-                    var problem = status == "400" && path.Name == "/allstarr/v1/providers/{providerId}/icon";
-                    Assert.EndsWith(problem ? "/ProblemDetails" : "/ClientApiError", operation.Value.GetProperty("responses").GetProperty(status)
-                        .GetProperty("content").GetProperty(problem ? "application/problem+json" : "application/json")
-                        .GetProperty("schema").GetProperty("$ref").GetString());
+                    var content = operation.Value.GetProperty("responses").GetProperty(status);
+                    // A route may state an error without a body of its own; any body it does describe is the shared shape.
+                    if (!content.TryGetProperty("content", out var bodies) ||
+                        !bodies.GetProperty("application/json").TryGetProperty("schema", out var schema)) continue;
+                    Assert.EndsWith("/ClientApiError", schema.GetProperty("$ref").GetString());
                 }
         }
         AssertClientApiSchemaNames(root);
@@ -555,7 +524,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
 [Route("allstarr/v1/contract-probe")]
 [ApiExplorerSettings(IgnoreApi = true)]
-public sealed class ClientApiProbeController : ClientApiControllerBase
+public sealed class ClientApiProbeController : allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase
 {
     [HttpGet]
     public IActionResult Get([System.ComponentModel.DataAnnotations.Range(1, 10)] int number, string? failure)

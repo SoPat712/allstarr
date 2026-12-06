@@ -23,14 +23,14 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         using var factory = ClientDetailsFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
-        using var anonymous = await client.GetAsync("/allstarr/v2/" + resource);
+        using var anonymous = await client.GetAsync("/allstarr/v1/" + resource);
         await AssertClientApiError(anonymous, 401, "unauthorized");
-        using var queryToken = await client.GetAsync("/allstarr/v2/" + resource + "?api_key=listener-token");
+        using var queryToken = await client.GetAsync("/allstarr/v1/" + resource + "?api_key=listener-token");
         await AssertClientApiError(queryToken, 401, "unauthorized");
     }
 
     [Fact]
-    public async Task ClientApiV2_SessionReturnsTheListenerFeaturesAndTheCapabilitiesDashboard()
+    public async Task ClientApiV2_SessionReturnsTheListenerFeaturesAndTheDashboard()
     {
         using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
             ? Json(200, request.Headers.Authorization?.ToString().Contains("other-token", StringComparison.Ordinal) == true
@@ -40,26 +40,26 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await factory.Services.GetRequiredService<allstarr.Core.Settings.IDurableRuntimeSettings>()
             .ApplyBatchAsync([new("Admin:Oidc:PublicUrl", "https://music.example.test/dashboard")], "fixture");
-        var session = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/session");
+        var session = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/session");
         Assert.Equal("Music listener", session["listener"]!["name"]!.GetValue<string>());
         Assert.True(Guid.TryParse(session["listener"]!["id"]!.GetValue<string>(), out _));
-        using var v1 = await client.GetAsync("/allstarr/v1/capabilities");
-        v1.EnsureSuccessStatusCode();
-        var capabilities = JsonNode.Parse(await v1.Content.ReadAsStringAsync())!;
-        Assert.Equal(capabilities["serverVersion"]!.GetValue<string>(), session["serverVersion"]!.GetValue<string>());
-        Assert.True(JsonNode.DeepEquals(capabilities["dashboard"], session["dashboard"]));
-        // The library's own mark and how adds work answer as the v1 capabilities do, with v2 icon addresses.
-        Assert.Equal(capabilities["library"]!["id"]!.GetValue<string>(), session["library"]!["id"]!.GetValue<string>());
-        Assert.Equal(capabilities["library"]!["name"]!.GetValue<string>(), session["library"]!["name"]!.GetValue<string>());
-        Assert.True(JsonNode.DeepEquals(capabilities["libraryAdditions"], session["libraryAdditions"]));
+        Assert.Equal(AppVersion.Version, session["serverVersion"]!.GetValue<string>());
+        Assert.Equal("https://music.example.test/dashboard", session["dashboard"]!["url"]!.GetValue<string>());
+        // The library's own mark, with the icon addresses of this API, and how adds work for this listener.
+        Assert.Equal("jellyfin", session["library"]!["id"]!.GetValue<string>());
+        Assert.Equal("Jellyfin", session["library"]!["name"]!.GetValue<string>());
+        Assert.Equal("/allstarr/v1/providers/jellyfin/icon", session["library"]!["iconUrl"]?.GetValue<string>());
+        var adding = session["libraryAdditions"]!;
+        Assert.Equal(adding["canAddDirectly"]!.GetValue<bool>(), !adding["requiresApproval"]!.GetValue<bool>());
+        Assert.Contains(adding["defaultUnit"]!.GetValue<string>(), new[] { "song", "album" });
         foreach (var name in new[] { "tracks", "albums", "batch", "playback", "events", "artistLinks", "lyricsTranslation", "autoplay",
                      "trackFacts", "lyricsSources", "trackMatch", "appearances", "similarAlbums", "playbackStatus", "mixes", "releases",
                      "libraryAdditions", "artistFollow", "reports", "karaokeModel", "providerIcons", "history", "historyImports",
                      "historyRecheck", "stats", "sound", "taste", "preferences", "search", "lyricsSearch" })
             Assert.True(session["features"]![name]!.GetValue<bool>());
-        await AssertV2ResourceRead(client, "/allstarr/v2/session", session);
+        await AssertV2ResourceRead(client, "/allstarr/v1/session", session);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "other-token");
-        var other = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/session");
+        var other = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/session");
         Assert.NotEqual(session["listener"]!["id"]!.GetValue<string>(), other["listener"]!["id"]!.GetValue<string>());
         Assert.Equal("Other listener", other["listener"]!["name"]!.GetValue<string>());
     }
@@ -72,10 +72,11 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await SeedClientLyricsAsync(factory, recording);
-        var path = $"/allstarr/v2/tracks/{V2Ids.Track(recording)}/lyrics";
+        var path = $"/allstarr/v1/tracks/{V2Ids.Track(recording)}/lyrics";
         var initial = await ReadClientLyricsJsonAsync(client, path + "/sources?includeLyrics=true");
         Assert.All(initial["sources"]!.AsArray(), source => Assert.NotNull(source!["lyrics"]));
-        var original = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/items/ext-allstarr-song-{recording:D}/lyrics/sources?includeLyrics=true");
+        // The older recording spelling of the same song reads the same versions.
+        var original = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/ext-allstarr-song-{recording:D}/lyrics/sources?includeLyrics=true");
         Assert.True(JsonNode.DeepEquals(original, initial));
         await AssertV2ResourceRead(client, path + "/sources?includeLyrics=true", initial);
         using var put = await client.PutAsJsonAsync(path + "/source", new { sourceId = "lrclib", expectedRevision = initial["revision"] });
@@ -105,26 +106,25 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await SeedClientLyricsAsync(factory, recording);
         // The track read and its lyricsSources view read the library copy; the route answers the same.
-        var library = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/native/lyrics/sources");
-        var named = await ReadClientLyricsJsonAsync(client, $"/allstarr/v2/tracks/{V2Ids.Track(recording)}/lyrics/sources");
+        var library = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/native/lyrics/sources");
+        var named = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/{V2Ids.Track(recording)}/lyrics/sources");
         Assert.True(JsonNode.DeepEquals(library, named), $"{library} vs {named}");
         Assert.Contains(named["sources"]!.AsArray(), source => source!["sourceId"]!.GetValue<string>() == "backend");
-        // The lyrics alone answer as the lyrics view and v1 do for the library song.
+        // The lyrics alone answer as the lyrics view and the library song's own id do.
         var track = V2Ids.Track(recording);
-        var original = (await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/native/lyrics")).ToJsonString()
-            .Replace("/allstarr/v1/providers/", "/allstarr/v2/providers/", StringComparison.Ordinal);
-        var lyrics = await ReadClientLyricsJsonAsync(client, $"/allstarr/v2/tracks/{track}/lyrics");
+        var original = (await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/native/lyrics")).ToJsonString();
+        var lyrics = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/{track}/lyrics");
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), lyrics), $"{original} vs {lyrics}");
         // One request's lyrics and version reads share the item and its media-server lyrics, read once.
         upstream.Clear();
-        var separate = await ReadClientLyricsJsonAsync(client, $"/allstarr/v2/tracks/{track}/lyrics/sources");
+        var separate = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/{track}/lyrics/sources");
         var separateReads = upstream.Count(path => path is "/Items/native" or "/Audio/native/Lyrics");
         upstream.Clear();
-        var both = await ReadClientLyricsJsonAsync(client, $"/allstarr/v2/tracks/{track}?views=lyrics,lyricsSources");
+        var both = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/{track}?views=lyrics,lyricsSources");
         Assert.True(JsonNode.DeepEquals(both["views"]!["lyricsSources"], separate), $"{both["views"]!["lyricsSources"]} vs {separate}");
         Assert.True(JsonNode.DeepEquals(both["views"]!["lyrics"], lyrics), $"{both["views"]!["lyrics"]} vs {lyrics}");
         Assert.Equal(separateReads, upstream.Count(path => path is "/Items/native" or "/Audio/native/Lyrics"));
-        await AssertV2ResourceRead(client, $"/allstarr/v2/tracks/{track}/lyrics", lyrics);
+        await AssertV2ResourceRead(client, $"/allstarr/v1/tracks/{track}/lyrics", lyrics);
     }
 
     [Fact]
@@ -135,10 +135,10 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await SeedClientMatchAsync(factory, recording);
-        var path = $"/allstarr/v2/tracks/{V2Ids.Track(recording)}/match";
+        var path = $"/allstarr/v1/tracks/{V2Ids.Track(recording)}/match";
         var initial = await ReadClientLyricsJsonAsync(client, path);
-        var v1 = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-match/match");
-        Assert.True(JsonNode.DeepEquals(initial, v1));
+        var older = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-match/match");
+        Assert.True(JsonNode.DeepEquals(initial, older));
         await AssertV2ResourceRead(client, path, initial);
         var candidate = initial["candidates"]!.AsArray().Single(item => item!["provider"]!["id"]!.GetValue<string>() == "deezer")!;
         using var put = await client.PutAsJsonAsync(path, new { candidateId = candidate["candidateId"]!.GetValue<string>(), expectedRevision = initial["revision"]!.GetValue<string>() });
@@ -175,14 +175,14 @@ public sealed partial class ProtocolRouteFixtureTests
         var foreign = await SeedV2DetailsAsync(factory, "other", "foreign", personal: false);
         foreach (var (id, expected) in new[] { ("trk_s!!", 400), (V2Ids.Track(foreign), 404) })
         {
-            using var request = new HttpRequestMessage(new(method), $"/allstarr/v2/tracks/{id}/{suffix}?expectedRevision=revision")
+            using var request = new HttpRequestMessage(new(method), $"/allstarr/v1/tracks/{id}/{suffix}?expectedRevision=revision")
             {
                 Content = method == "GET" || method == "DELETE" && suffix == "match" ? null :
                     JsonContent.Create(new { sourceId = "lrclib", candidateId = "candidate", expectedRevision = suffix.StartsWith("lyrics", StringComparison.Ordinal) ? (object)new { } : "revision" })
             };
             using var response = await client.SendAsync(request);
             Assert.Equal(expected, (int)response.StatusCode);
-            if (method == "GET") Assert.Equal(expected, (await ReadV2Batch(client, $"/allstarr/v2/tracks/{id}/{suffix}"))["status"]!.GetValue<int>());
+            if (method == "GET") Assert.Equal(expected, (await ReadV2Batch(client, $"/allstarr/v1/tracks/{id}/{suffix}"))["status"]!.GetValue<int>());
         }
     }
 
@@ -198,7 +198,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var request = new HttpRequestMessage(new(method), "/allstarr/v2/tracks/native1/" + suffix)
+        using var request = new HttpRequestMessage(new(method), "/allstarr/v1/tracks/native1/" + suffix)
         { Content = body == null ? null : new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         using var response = await client.SendAsync(request);
         await AssertClientApiError(response, 400, "invalid_request");
@@ -213,7 +213,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         var mix = await SeedClientMixAsync(factory);
-        var path = $"/allstarr/v2/tracks/{V2Ids.TrackSource("ext-deezer-song-mix-song")}/appearances";
+        var path = $"/allstarr/v1/tracks/{V2Ids.TrackSource("ext-deezer-song-mix-song")}/appearances";
         var result = await ReadClientLyricsJsonAsync(client, path);
         Assert.Equal(1, result["songCount"]!.GetValue<int>());
         var appearance = Assert.Single(result["appearances"]!.AsArray())!;
@@ -249,7 +249,7 @@ public sealed partial class ProtocolRouteFixtureTests
             });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var path = $"/allstarr/v2/albums/{V2Ids.Album("ext-deezer-album-seed")}/similar?limit=12";
+        var path = $"/allstarr/v1/albums/{V2Ids.Album("ext-deezer-album-seed")}/similar?limit=12";
         var result = await ReadClientLyricsJsonAsync(client, path);
         Assert.Equal("deezer", result["basedOn"]!.GetValue<string>());
         var album = Assert.Single(result["albums"]!.AsArray())!;
@@ -276,7 +276,7 @@ public sealed partial class ProtocolRouteFixtureTests
             ? Json(200, """{"Id":"listener"}""") : Json(request.RequestUri.AbsolutePath.Contains("hidden", StringComparison.Ordinal) ? 403 : 404, "{}"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var path = $"/allstarr/v2/albums/{id}/similar{query}";
+        var path = $"/allstarr/v1/albums/{id}/similar{query}";
         using var response = await client.GetAsync(path);
         Assert.Equal(expected, (int)response.StatusCode);
         Assert.Equal(expected, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());

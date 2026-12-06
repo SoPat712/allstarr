@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 using Moq;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Favorites;
-using allstarr.Controllers.ClientApi;
+using allstarr.Controllers.ClientApiV2;
+using allstarr.Core.ClientApiV2;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -90,13 +91,16 @@ public sealed partial class LibraryPromotionTests
         await SetPromotionRoleAsync(false, false);
         var http = new DefaultHttpContext();
         http.Items[ProtocolExecutionContextFactory.HttpContextItemKey] = Context;
-        var controller = new LibraryAdditionsController(ClientAdditions(RequestService()))
-        { ControllerContext = new() { HttpContext = http } };
-        var request = new AddClientLibraryItem(recordingId.ToString(), "song");
-        var first = Assert.IsType<AcceptedResult>((await controller.Add(request, "tap", default)).Result);
-        var replay = Assert.IsType<OkObjectResult>((await controller.Add(request, "tap", default)).Result);
-        Assert.Equal(Assert.IsType<ClientLibraryAddition>(first.Value).Id, Assert.IsType<ClientLibraryAddition>(replay.Value).Id);
-        Assert.Equal(409, Assert.IsType<ObjectResult>((await controller.Add(request with { Unit = "album" }, "tap", default)).Result).StatusCode);
+        var endpoints = new V2LibraryEndpoints(null!, null!, null!, ClientAdditions(RequestService()), null!, null!);
+        var controller = new LibraryAdditionsController(endpoints) { ControllerContext = new() { HttpContext = http } };
+        V2AddLibraryItem Request(string unit) => new() { ItemId = V2Ids.Track(recordingId), Unit = unit };
+        var first = Assert.IsType<ObjectResult>(await controller.Add(Request("song"), "tap"));
+        Assert.Equal(202, first.StatusCode);
+        var replay = Assert.IsType<ObjectResult>(await controller.Add(Request("song"), "tap"));
+        Assert.Equal(200, replay.StatusCode);
+        Assert.Equal(Assert.IsType<V2LibraryAddition>(first.Value).Id, Assert.IsType<V2LibraryAddition>(replay.Value).Id);
+        Assert.Equal(409, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(
+            await controller.Add(Request("album"), "tap")).StatusCode);
     }
 
     [Theory]

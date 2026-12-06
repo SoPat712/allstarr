@@ -6,16 +6,16 @@ namespace allstarr.Tests;
 public sealed partial class ProtocolRouteFixtureTests
 {
     [Fact]
-    public async Task ClientApi_OpenApiRequiresTheLibraryProviderInCapabilities()
+    public async Task ClientApi_OpenApiRequiresTheLibraryProviderInTheSession()
     {
         using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         using var response = await client.GetAsync("/allstarr/v1/openapi.json");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var schema = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ClientCapabilities");
+        var schema = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("V2SessionResponse");
         Assert.Contains(schema.GetProperty("required").EnumerateArray(), value => value.GetString() == "library");
-        Assert.Equal("#/components/schemas/ItemDetailsProvider", schema.GetProperty("properties").GetProperty("library").GetProperty("$ref").GetString());
+        Assert.Equal("#/components/schemas/V2Provider", schema.GetProperty("properties").GetProperty("library").GetProperty("$ref").GetString());
     }
 
     [Fact]
@@ -35,11 +35,11 @@ public sealed partial class ProtocolRouteFixtureTests
             ("ClientLyricsRevision", "household", "ClientLyricsStamp"),
             ("ClientLyricsSelection", "chosen", "ClientLyricsChosen"),
             ("ClientLyricsSources", "chosen", "ClientLyricsChosen"),
-            ("ClientPlayback", "provider", "ItemDetailsProvider"),
-            ("ClientPlayback", "delivered", "PlaybackDelivered"),
-            ("ItemDetails", "provider", "ItemDetailsProvider"),
-            ("ItemDetails", "audio", "ItemDetailsAudio"),
-            ("ItemDetails", "match", "ItemDetailsMatch")
+            ("ClientItemMatch", "current", "ClientMatchCandidate"),
+            ("V2PlaybackStatus", "provider", "V2Provider"),
+            ("V2PlaybackStatus", "delivered", "V2PlaybackFormat"),
+            ("V2SearchHit", "track", "V2Track"),
+            ("V2HistoryPlay", "artwork", "V2Artwork")
         })
         {
             var schema = schemas.GetProperty(owner).GetProperty("properties").GetProperty(property);
@@ -88,13 +88,9 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync("/allstarr/v1/openapi.json");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var accountScope = document.RootElement.GetProperty("components").GetProperty("schemas")
-            .GetProperty("ClientPlayback").GetProperty("properties").GetProperty("accountScope");
-        Assert.Equal(["null", "string"], ClientApiSchemaTypes(accountScope).Order().ToArray());
-        Assert.Collection(accountScope.GetProperty("enum").EnumerateArray(),
-            value => Assert.Equal("personal", value.GetString()),
-            value => Assert.Equal("shared", value.GetString()),
-            value => Assert.Equal(JsonValueKind.Null, value.ValueKind));
+        var mixState = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ClientMixState");
+        Assert.Equal(["string"], ClientApiSchemaTypes(mixState));
+        Assert.Equal(["ready", "empty", "building", "needs-listening"], mixState.GetProperty("enum").EnumerateArray().Select(value => value.GetString()!).ToArray());
 
         var enumCount = 0;
         void CheckEnums(JsonElement node)

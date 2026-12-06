@@ -37,7 +37,7 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        const string path = "/allstarr/v2/artists/artist1/links/ext-deezer-artist-1";
+        const string path = "/allstarr/v1/artists/artist1/links/ext-deezer-artist-1";
         using var put = await client.PutAsJsonAsync(path, new { same = true });
         put.EnsureSuccessStatusCode();
         using var saved = JsonDocument.Parse(await put.Content.ReadAsStringAsync());
@@ -80,7 +80,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var path = $"/allstarr/v2/artists/{V2Ids.Artist("ext-deezer-artist-9")}";
+        var path = $"/allstarr/v1/artists/{V2Ids.Artist("ext-deezer-artist-9")}";
         async Task<JsonNode> ReadAsync(string url)
         {
             using var response = await client.GetAsync(url);
@@ -136,19 +136,19 @@ public sealed partial class ProtocolRouteFixtureTests
                 row => Assert.Equal("[]", row.PayloadJson));
         }
         // The library artist's links list the pair as a question for a person, not as a link.
-        var links = await ReadAsync("/allstarr/v2/artists/artist1/links");
+        var links = await ReadAsync("/allstarr/v1/artists/artist1/links");
         Assert.Empty(links["links"]!.AsArray());
         var candidate = Assert.Single(links["candidates"]!.AsArray())!;
         Assert.Equal(V2Ids.Artist("ext-deezer-artist-9"), candidate["id"]!.GetValue<string>());
         Assert.Equal("Same name. No shared songs yet.", candidate["reason"]!.GetValue<string>());
 
         // A person's answer decides it either way.
-        using (var same = await client.PutAsJsonAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-9", new { same = true }))
+        using (var same = await client.PutAsJsonAsync("/allstarr/v1/artists/artist1/links/ext-deezer-artist-9", new { same = true }))
             same.EnsureSuccessStatusCode();
         var joined = await ReadAsync(path + "?include=albums");
         Assert.Equal("fix", joined["libraryArtist"]!["by"]!.GetValue<string>());
         Assert.Null(joined["couldBe"]);
-        using var refuse = await client.PutAsJsonAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-9", new { same = false });
+        using var refuse = await client.PutAsJsonAsync("/allstarr/v1/artists/artist1/links/ext-deezer-artist-9", new { same = false });
         refuse.EnsureSuccessStatusCode();
         var apart = await ReadAsync(path + "?include=albums");
         Assert.Null(apart["libraryArtist"]);
@@ -178,7 +178,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             // Raw ids work as well as v2 ids, since apps still open artists by their older ids.
             using var response = await client.PutAsJsonAsync(
-                $"/allstarr/v2/artists/{V2Ids.Artist("artist1")}/links/ext-apple-download-artist-1680224047", new { same = true });
+                $"/allstarr/v1/artists/{V2Ids.Artist("artist1")}/links/ext-apple-download-artist-1680224047", new { same = true });
             var body = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, body);
             using var json = JsonDocument.Parse(body);
@@ -211,7 +211,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.False(candidate.TryGetProperty("albumCount", out _));
 
             // A listener can't take back the household's answer, only override it for themselves.
-            using var undo = await client.DeleteAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-namesake");
+            using var undo = await client.DeleteAsync("/allstarr/v1/artists/artist1/links/ext-deezer-artist-namesake");
             Assert.Equal(HttpStatusCode.Forbidden, undo.StatusCode);
             Assert.Equal("household_fix", JsonDocument.Parse(await undo.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString());
             links.Verify(item => item.SetFixAsync(It.IsAny<Guid>(), It.IsAny<string>(), "deezer", "namesake", null, It.IsAny<CancellationToken>()), Times.Never);
@@ -319,7 +319,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         // The library artist's links: the same-named service artist with its albums, its own newest first and the undated
         // last, before albums it only appears on.
-        var candidate = Assert.Single((await ReadAsync("/allstarr/v2/artists/artist1/links"))["candidates"]!.AsArray())!;
+        var candidate = Assert.Single((await ReadAsync("/allstarr/v1/artists/artist1/links"))["candidates"]!.AsArray())!;
         Assert.Equal(V2Ids.Artist("ext-deezer-artist-9"), candidate["id"]!.GetValue<string>());
         Assert.Equal(7, candidate["albumCount"]!.GetValue<int>());
         Assert.Equal(87, candidate["songCount"]!.GetValue<int>());
@@ -336,7 +336,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("Same name. No shared songs yet.", candidate["reason"]!.GetValue<string>());
 
         // The service artist's page: the library artist it could be, with the library's side of the comparison.
-        var page = await ReadAsync($"/allstarr/v2/artists/{V2Ids.Artist("ext-deezer-artist-9")}?include=albums");
+        var page = await ReadAsync($"/allstarr/v1/artists/{V2Ids.Artist("ext-deezer-artist-9")}?include=albums");
         Assert.Null(page["libraryArtist"]);
         var could = Assert.Single(page["couldBe"]!.AsArray())!;
         Assert.Equal(V2Ids.Artist("artist1"), could["id"]!.GetValue<string>());
@@ -351,13 +351,13 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(["Lanterns Over Kelp"], could["inCommon"]!["albums"]!.AsArray().Select(title => title!.GetValue<string>()));
         Assert.Equal(0, could["inCommon"]!["songs"]!.GetValue<int>());
         // Without the page's albums there is nothing to set the library's albums against.
-        var plain = Assert.Single((await ReadAsync($"/allstarr/v2/artists/{V2Ids.Artist("ext-deezer-artist-9")}"))["couldBe"]!.AsArray())!;
+        var plain = Assert.Single((await ReadAsync($"/allstarr/v1/artists/{V2Ids.Artist("ext-deezer-artist-9")}"))["couldBe"]!.AsArray())!;
         Assert.Null(plain["inCommon"]!["albums"]);
         Assert.Equal(2, plain["albumCount"]!.GetValue<int>());
 
         // None of these reads tied the two artists or saved an answer.
-        Assert.Null((await ReadAsync($"/allstarr/v2/artists/{V2Ids.Artist("ext-deezer-artist-9")}?include=albums"))["libraryArtist"]);
-        Assert.Empty((await ReadAsync("/allstarr/v2/artists/artist1/links"))["links"]!.AsArray());
+        Assert.Null((await ReadAsync($"/allstarr/v1/artists/{V2Ids.Artist("ext-deezer-artist-9")}?include=albums"))["libraryArtist"]);
+        Assert.Empty((await ReadAsync("/allstarr/v1/artists/artist1/links"))["links"]!.AsArray());
         await using (var db = await databases.CreateDbContextAsync())
         {
             Assert.False(await db.ExternalMetadataSnapshots.AnyAsync(row => row.ResourceKind == "library-artist-album-link" || row.ResourceKind == "library-artist-fix"));
@@ -399,7 +399,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             // The slow service never answers during the read; the read does not wait for it past its budget.
-            using var response = await client.GetAsync("/allstarr/v2/artists/artist1/links").WaitAsync(TimeSpan.FromSeconds(15));
+            using var response = await client.GetAsync("/allstarr/v1/artists/artist1/links").WaitAsync(TimeSpan.FromSeconds(15));
             clock.Stop();
             var text = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, text);
@@ -433,7 +433,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = ArtistLinksClient(links.Object, out var factory);
         using (factory)
         {
-            using var response = await client.PutAsJsonAsync($"/allstarr/v2/artists/{library}/links/{service}", new { same = false });
+            using var response = await client.PutAsJsonAsync($"/allstarr/v1/artists/{library}/links/{service}", new { same = false });
             Assert.Equal(expected, response.StatusCode);
         }
     }

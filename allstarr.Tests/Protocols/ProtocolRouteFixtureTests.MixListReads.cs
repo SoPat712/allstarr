@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Music;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -83,7 +84,8 @@ public sealed partial class ProtocolRouteFixtureTests
             var pictures = cards[index].GetProperty("artworkUrls").EnumerateArray().Select(item => item.GetString()!).ToArray();
             Assert.Equal(sameAlbum ? 1 : 4, pictures.Length);
             for (var picture = 0; picture < pictures.Length; picture++)
-                Assert.Contains(sameAlbum ? "shared-album" : $"album-artwork-{index}-{picture}", pictures[picture], StringComparison.Ordinal);
+                Assert.Equal(V2ArtworkUrls.For(sameAlbum ? "shared-album" : $"album-artwork-{index}-{picture}",
+                    sameAlbum ? "shared-tag" : $"tag-artwork-{index}-{picture}")!.Url, pictures[picture]);
         }
     }
 }

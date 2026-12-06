@@ -127,7 +127,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await SeedV2DetailsAsync(factory, "listener", "known", personal: true, Stored("known"));
         await SeedV2DetailsAsync(factory, "listener", "second", personal: true, Stored("second"));
 
-        var path = $"/allstarr/v2/albums/{V2Ids.Album("ext-deezer-album-7")}";
+        var path = $"/allstarr/v1/albums/{V2Ids.Album("ext-deezer-album-7")}";
         using var response = await client.GetAsync(path);
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
@@ -176,7 +176,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(JsonNode.DeepEquals(body["couldBe"], full["couldBe"]), full.ToJsonString());
 
         // A library album never points at itself.
-        using var own = await client.GetAsync("/allstarr/v2/albums/album1");
+        using var own = await client.GetAsync("/allstarr/v1/albums/album1");
         Assert.Equal(libraryAlbums.Contains("\"album1\"") ? HttpStatusCode.OK : HttpStatusCode.NotFound, own.StatusCode);
         if (own.StatusCode == HttpStatusCode.OK)
         {
@@ -185,7 +185,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.False(mine.ContainsKey("couldBe"));
         }
         // The media server lists its first albums for an id it cannot read; that is not the album asked for.
-        using var unknown = await client.GetAsync("/allstarr/v2/albums/not-an-album");
+        using var unknown = await client.GetAsync("/allstarr/v1/albums/not-an-album");
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 }

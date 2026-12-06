@@ -23,10 +23,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         using var response = await client.GetAsync("/allstarr/v1/providers/deezer/icon?" + query);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal(400, json.RootElement.GetProperty("status").GetInt32());
+        await AssertClientApiError(response, 400, "invalid_request");
     }
 
     [Fact]

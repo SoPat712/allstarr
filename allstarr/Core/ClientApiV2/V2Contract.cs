@@ -270,7 +270,7 @@ public sealed record V2LibraryArtistRef(
 /// <summary>An album shown beside another artist's, so a person can tell whether the two artists are one act.</summary>
 public sealed record V2AlbumPreview([property: JsonPropertyName("title")] string Title)
 {
-    [JsonPropertyName("id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("The v2 album id; absent when the album can't be opened.")]
+    [JsonPropertyName("id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("The `alb_` album id; absent when the album can't be opened.")]
     public string? Id { get; init; }
 
     [JsonPropertyName("year"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -409,7 +409,7 @@ public sealed record V2BatchItem
     [Required, StringLength(64, MinimumLength = 1), JsonPropertyName("id")]
     public required string Id { get; init; }
 
-    [Required, StringLength(8192, MinimumLength = 1), JsonPropertyName("path"), Description("A v2 GET path with its query, such as `/allstarr/v2/tracks/trk_…?views=lyrics`.")]
+    [Required, StringLength(8192, MinimumLength = 1), JsonPropertyName("path"), Description("A GET path of this API with its query, such as `/allstarr/v1/tracks/trk_…?views=lyrics`.")]
     public required string Path { get; init; }
 
     [StringLength(8192), JsonPropertyName("ifNoneMatch"), Description("The route's stored ETag. A match returns 304 with no body.")]

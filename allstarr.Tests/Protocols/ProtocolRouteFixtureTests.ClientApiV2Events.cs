@@ -21,22 +21,22 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         using var factory = V2EventsFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
-        using var anonymous = await client.SendAsync(new(HttpMethod.Head, "/allstarr/v2/ping"));
+        using var anonymous = await client.SendAsync(new(HttpMethod.Head, "/allstarr/v1/ping"));
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-        using var stream = await client.GetAsync("/allstarr/v2/events");
+        using var stream = await client.GetAsync("/allstarr/v1/events");
         await AssertClientApiError(stream, 401, "unauthorized");
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var legacy = await client.SendAsync(new(HttpMethod.Head, "/allstarr/v2/ping"));
+        using var legacy = await client.SendAsync(new(HttpMethod.Head, "/allstarr/v1/ping"));
         Assert.Equal(HttpStatusCode.Unauthorized, legacy.StatusCode);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.SendAsync(new(HttpMethod.Head, "/allstarr/v2/ping"));
+        using var response = await client.SendAsync(new(HttpMethod.Head, "/allstarr/v1/ping"));
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
         client.DefaultRequestHeaders.Remove("X-Emby-Token");
         client.DefaultRequestHeaders.Authorization = null;
         client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization",
             "MediaBrowser Client=\"Songbird\", Device=\"Phone\", DeviceId=\"phone\", Version=\"1\", Token=\"listener-token\"");
-        using var jellyfinForm = await client.SendAsync(new(HttpMethod.Head, "/allstarr/v2/ping"));
+        using var jellyfinForm = await client.SendAsync(new(HttpMethod.Head, "/allstarr/v1/ping"));
         Assert.Equal(HttpStatusCode.NoContent, jellyfinForm.StatusCode);
     }
 
@@ -156,7 +156,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(stream.Response.Content.Headers.ContentEncoding);
         Assert.Contains("\nevent: ready\n", await stream.FrameAsync());
         Assert.Equal(": ping", await stream.FrameAsync());
-        using var capped = await client.GetAsync("/allstarr/v2/events", HttpCompletionOption.ResponseHeadersRead);
+        using var capped = await client.GetAsync("/allstarr/v1/events", HttpCompletionOption.ResponseHeadersRead);
         await AssertClientApiError(capped, 503, "unavailable");
     }
 
@@ -169,7 +169,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private static async Task<ClientEventStream> OpenV2EventsAsync(HttpClient client, string? header = null, string? query = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v2/events" + (query == null ? "" : "?lastEventId=" + Uri.EscapeDataString(query)));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v1/events" + (query == null ? "" : "?lastEventId=" + Uri.EscapeDataString(query)));
         request.Headers.TryAddWithoutValidation("Accept-Encoding", "gzip, br");
         if (header != null) request.Headers.TryAddWithoutValidation("Last-Event-ID", header);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

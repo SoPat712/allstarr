@@ -1,13 +1,6 @@
-using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace allstarr.Core.ClientApi;
-
-public sealed record ItemDetailsRequest
-{
-    [Required, MinLength(1), MaxLength(100), JsonPropertyName("ids")]
-    public required string[] Ids { get; init; }
-}
 
 public sealed record ItemDetailsResponse(
     [property: JsonPropertyName("items")] IReadOnlyList<ItemDetails> Items,

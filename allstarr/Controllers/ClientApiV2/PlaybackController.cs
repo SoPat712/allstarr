@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/playback")]
+[Route("allstarr/v1/playback")]
 public sealed class PlaybackController(V2PlaybackReader playback, V2PlaybackStatusReader status) : ClientApiV2ControllerBase
 {
     [HttpGet("{playbackId}")]
@@ -35,7 +35,7 @@ public sealed class PlaybackController(V2PlaybackReader playback, V2PlaybackStat
 [ApiController]
 [ApiExplorerSettings(GroupName = V2Contract.GroupName)]
 [ServiceFilter(typeof(MusicPortFilter))]
-[Route("allstarr/v2/stream")]
+[Route("allstarr/v1/stream")]
 public sealed class StreamController(V2PlaybackReader playback) : ControllerBase
 {
     [HttpGet("{token}")]

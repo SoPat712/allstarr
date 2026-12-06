@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/mixes")]
+[Route("allstarr/v1/mixes")]
 public sealed class MixesController(V2LibraryEndpoints library, MixReader reader, MixCoverImageService covers) : ClientApiV2ControllerBase
 {
     [HttpGet]
@@ -20,7 +20,7 @@ public sealed class MixesController(V2LibraryEndpoints library, MixReader reader
 
     [HttpGet("{id}/tracks")]
     [EndpointName("listV2MixTracks")]
-    [EndpointDescription("Reads a mix's tracks in stored order. Hidden mixes return 404. Accepts a v2 mix id or its older UUID. Also available in batch.")]
+    [EndpointDescription("Reads a mix's tracks in stored order. Hidden mixes return 404. Accepts a `mix_` id or its older UUID. Also available in batch.")]
     [ProducesResponseType<V2MixTracks>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Tracks(string id) => Respond(await library.MixTracksAsync(HttpContext, Execution, id));

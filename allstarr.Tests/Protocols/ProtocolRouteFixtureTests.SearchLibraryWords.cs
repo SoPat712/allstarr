@@ -170,7 +170,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains(WordsKidsVertigo, all);
         Assert.DoesNotContain(WordsGoneVertigo, all);
 
-        using (var choose = new HttpRequestMessage(HttpMethod.Patch, "/allstarr/v2/me/preferences"))
+        using (var choose = new HttpRequestMessage(HttpMethod.Patch, "/allstarr/v1/me/preferences"))
         {
             choose.Content = JsonContent.Create(new { libraries = new { selected = new[] { "music" } } });
             choose.Headers.Authorization = new("Bearer", "listener-token");
@@ -213,7 +213,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await SeedWordsLibraryAsync(factory, library);
         async Task<JsonNode[]> SongsAsync(string query)
         {
-            using var response = await client.GetAsync("/allstarr/v2/search?types=songs&q=" + Uri.EscapeDataString(query));
+            using var response = await client.GetAsync("/allstarr/v1/search?types=songs&q=" + Uri.EscapeDataString(query));
             var text = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, text);
             return SearchV2Lines(text)[^1]["sections"]!["songs"]!.AsArray().Select(hit => hit!["track"]!).ToArray();

@@ -9,14 +9,11 @@ The client API is off by default. An administrator turns it on in the dashboard
 under Settings → Apps → **Client API for apps**. While it is off, client API
 requests return `404`.
 
-Use [v2](v2.md) for new clients. It is the native API, with a shared track shape,
-optional views, batched reads and signed playback links. [v1](v1.md) remains
-available for existing clients and for operations that v2 does not yet expose.
-Search and lyric search are v2 only; their v1 routes have been removed.
-Both versions use the same listener permissions and core services.
+The [API guide](v1.md) describes every route under `/allstarr/v1`: a shared track
+shape, optional views, batched reads and signed playback links.
 
 Endpoints are resources, not screens. A client combines resources to build its
-interface. Use the v2 batch resource to make several ordinary reads at once.
+interface. Use the batch resource to make several ordinary reads at once.
 
 Existing Jellyfin and Subsonic apps do not need to implement this API. They use
 their normal protocol through Allstarr. See [client compatibility](../operations/client-compatibility.md).
@@ -27,10 +24,10 @@ Use the listener's Jellyfin access token. A server API key or dashboard cookie
 does not establish a listener. Allstarr verifies the token with Jellyfin and
 applies that listener's library access, source accounts and preferences.
 
-For v2, send `Authorization: Bearer <token>`. For v1, send `X-Emby-Token: <token>`
-or Jellyfin's `Authorization: MediaBrowser ... Token="<token>"` header.
-Never put the listener token in a URL. V2 rejects query credentials with `401`.
-The v2 event stream and ping read the token only from the `Authorization`
+Send `Authorization: Bearer <token>`. Jellyfin's own `X-Emby-Token: <token>` and
+`Authorization: MediaBrowser ... Token="<token>"` headers are accepted too.
+Never put the listener token in a URL: query credentials return `401`.
+The event stream and ping read the token only from the `Authorization`
 header, as either `Bearer <token>` or the MediaBrowser `Token="<token>"` form;
 `X-Emby-Token` alone returns `401` there.
 
@@ -39,28 +36,32 @@ variable containing your listener token. Use HTTPS when connecting remotely.
 
 ```bash
 BASE=http://localhost:5274
-curl -H "Authorization: Bearer $ALLSTARR_TOKEN" "$BASE/allstarr/v2/tracks/$TRACK_ID"
+curl -H "Authorization: Bearer $ALLSTARR_TOKEN" "$BASE/allstarr/v1/tracks/$TRACK_ID"
 ```
 
-The signed stream URL returned by v2 playback is a separate, expiring media
-credential. A player can use it without sending the Jellyfin token. Keep signed
-URLs private. Returned public artwork URLs can also be loaded without a token.
+The signed stream URL returned by playback resolution is a separate, expiring
+media credential. A player can use it without sending the Jellyfin token. Keep
+signed URLs private. Returned public artwork URLs can also be loaded without a token.
 
-## Specifications and versions
+## Specification and versions
 
-The checked-in OpenAPI files are
-[client-v1.json](../../apis/specifications/allstarr/client-v1.json) and
-[client-v2.json](../../apis/specifications/allstarr/client-v2.json). They define
-the routes, parameters and JSON schemas covered by these guides. A running
-Jellyfin deployment also serves the documents at `/allstarr/v1/openapi.json` and
-`/allstarr/v2/openapi.json` while the client API is enabled.
+The checked-in OpenAPI file is
+[client-v1.json](../../apis/specifications/allstarr/client-v1.json). It defines
+the routes, parameters and JSON schemas covered by the guide. A running
+Jellyfin deployment also serves it at `/allstarr/v1/openapi.json` while the
+client API is enabled.
 
 The path selects the API version. The application version is separate.
-The v2 session `features` map and the v1 capabilities response report available
-features; check them before showing optional controls. Do not infer feature
-availability from the server version.
+The session `features` map reports available features; check it before showing
+optional controls. Do not infer feature availability from the server version.
 Treat IDs and continuation cursors as opaque. Preserve unknown response fields
 and tolerate additional fields when reading JSON.
+
+This API used to live at `/allstarr/v2`. Those paths, including paths inside a
+batch, still answer the same way for now so that installed apps keep working;
+new and updated apps use `/allstarr/v1`. The older API that used `/allstarr/v1`
+before it (capabilities, `items/…` and its other routes) has been removed; the
+[API guide](v1.md#earlier-versions) lists where each of its routes went.
 
 ## Errors
 
@@ -77,10 +78,9 @@ code for behavior; display the short error text as needed.
 | 416 | `range_not_satisfiable` | Requested byte or time range cannot be served. |
 | 503 | `unavailable` | Temporary upstream or local capacity failure. |
 
-Some operations return a more specific code in the same shape. The v1 provider
-icon route uses Problem Details for invalid options. Media and already-started
-event streams have their own response types; do not assume every response is
-JSON. A `304` has no body and means the client's stored representation is current.
+Some operations return a more specific code in the same shape. Media and
+already-started event streams have their own response types; do not assume every
+response is JSON. A `304` has no body and means the client's stored representation is current.
 
 ## Limits and retries
 
@@ -88,8 +88,8 @@ There is no general requests-per-minute quota on ordinary client API reads.
 Provider limits and local capacity still apply. Honor `Retry-After` when present,
 use bounded backoff for temporary failures, and stop retrying rejected credentials.
 
-- A v2 track list accepts at most 100 IDs. A batch accepts 1–20 reads.
-- The v2 event stream allows eight connections per listener and 256 in total.
+- A track list accepts at most 100 IDs. A batch accepts 1–20 reads.
+- The event stream allows eight connections per listener and 256 in total.
   Excess connections return `503`. Reuse a connection.
 - Provider audio defaults to six concurrent streams per listener. Local media
   conversion defaults to two concurrent jobs. Administrators can change these

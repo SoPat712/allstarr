@@ -18,14 +18,16 @@ public sealed class RequestLoggingMiddlewareTests
     {
         var logger = new StructuredLogger();
         var context = new DefaultHttpContext();
-        context.Request.Path = "/allstarr/v2/stream/private-stream-token";
+        context.Request.Path = "/allstarr/v1/stream/private-stream-token";
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Debug:LogAllRequests"] = verbose.ToString() }).Build();
         await new RequestLoggingMiddleware(http => { http.Response.StatusCode = 503; return Task.CompletedTask; }, logger, configuration)
             .InvokeAsync(context);
         Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("private-stream-token", StringComparison.Ordinal));
         Assert.DoesNotContain(logger.Entries.SelectMany(entry => entry.Values.Values), value => value?.ToString()?.Contains("private-stream-token") == true);
-        Assert.DoesNotContain("private-stream-token", SafeOperationalText.Sanitize("GET https://music.test/allstarr/v2/stream/private-stream-token"));
+        Assert.DoesNotContain("private-stream-token", SafeOperationalText.Sanitize("GET https://music.test/allstarr/v1/stream/private-stream-token"));
+        // Links handed out before the client API moved to /allstarr/v1 still name /allstarr/v2.
+        Assert.DoesNotContain("private-stream-token", SafeOperationalText.Sanitize("GET /allstarr/v2/stream/private-stream-token HTTP/1.1"));
     }
 
     [Theory]

@@ -25,7 +25,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var (owner, _) = await SeedClientLyricsAsync(factory, recording);
-        var path = $"/allstarr/v1/items/{(native ? "native" : "ext-deezer-song-lyrics")}/lyrics";
+        var path = $"/allstarr/v1/tracks/{(native ? "native" : "ext-deezer-song-lyrics")}/lyrics";
         var sources = await ReadClientLyricsJsonAsync(client, path + "/sources");
         var entries = sources["sources"]!.AsArray().Where(entry => entry!["providerId"]!.GetValue<string>() == "lrclib").ToArray();
         Assert.Equal(new[] { "lrclib:101", "lrclib:102", "lrclib:103" }, entries.Select(entry => entry!["sourceId"]!.GetValue<string>()));
@@ -92,7 +92,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var (owner, other) = await SeedClientLyricsAsync(factory, recording);
-        const string path = "/allstarr/v1/items/ext-deezer-song-lyrics/lyrics";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-lyrics/lyrics";
         var sources = await ReadClientLyricsJsonAsync(client, path + "/sources");
         using var foreign = factory.Services.GetRequiredService<ClientEventHub>().Subscribe(other, null)!;
         using var pin = await client.PutAsJsonAsync(path + "/source", new { sourceId = "lrclib:103", expectedRevision = sources["revision"] });
@@ -104,14 +104,14 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("Concert fireworks", (await ReadClientLyricsJsonAsync(client, path))["lines"]![0]!["text"]!.GetValue<string>());
         var jellyfin = await ReadClientLyricsJsonAsync(client, "/Audio/ext-deezer-song-lyrics/Lyrics");
         Assert.Equal("Concert fireworks", jellyfin["Lyrics"]![0]!["Text"]!.GetValue<string>());
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=concert%20fireworks"))["results"]!.AsArray());
-        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=studio%20constellation"))["results"]!.AsArray());
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=concert%20fireworks"))["results"]!.AsArray());
+        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=studio%20constellation"))["results"]!.AsArray());
         using var stale = await client.PutAsJsonAsync(path + "/source", new { sourceId = "lrclib:102", expectedRevision = sources["revision"] });
         await AssertClientApiError(stale, 409, "conflict");
         results["lrclib"] = versions[0] with { Versions = versions.Take(2).ToArray() };
         Assert.Equal("Studio constellation", (await ReadClientLyricsJsonAsync(client, path))["lines"]![0]!["text"]!.GetValue<string>());
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=studio%20constellation"))["results"]!.AsArray());
-        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=concert%20fireworks"))["results"]!.AsArray());
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=studio%20constellation"))["results"]!.AsArray());
+        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=concert%20fireworks"))["results"]!.AsArray());
         using var disappeared = await client.GetAsync(path + "?sourceId=lrclib:103");
         await AssertClientApiError(disappeared, 404, "not_found");
         results["lrclib"] = null;
@@ -131,7 +131,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientLyricsAsync(factory, recording);
-        const string path = "/allstarr/v1/items/ext-deezer-song-lyrics/lyrics";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-lyrics/lyrics";
         var sources = await ReadClientLyricsJsonAsync(client, path + "/sources");
         using var pin = await client.PutAsJsonAsync(path + "/source", new { sourceId = "lrclib", expectedRevision = sources["revision"] });
         Assert.Equal(HttpStatusCode.OK, pin.StatusCode);
@@ -152,7 +152,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientLyricsAsync(factory, recording);
-        const string path = "/allstarr/v1/items/ext-deezer-song-lyrics/lyrics";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-lyrics/lyrics";
         var sources = await ReadClientLyricsJsonAsync(client, path + "/sources");
         Assert.Equal(3, sources["sources"]!.AsArray().Count(source => source!["providerId"]!.GetValue<string>() == "lrclib"));
         Assert.Equal("lrclib:101", sources["chosen"]!["sourceId"]!.GetValue<string>());
@@ -183,7 +183,7 @@ public sealed partial class ProtocolRouteFixtureTests
             await db.SaveChangesAsync();
         }
         var itemId = native ? "native" : "ext-deezer-song-lyrics";
-        var path = $"/allstarr/v1/items/{itemId}/lyrics";
+        var path = $"/allstarr/v1/tracks/{itemId}/lyrics";
         var sources = await ReadClientLyricsJsonAsync(client, path + "/sources");
         var best = Assert.Single(sources["sources"]!.AsArray(), source => source!["rank"]?.GetValue<int>() == 1)!;
         Assert.Equal("lrclib:fits", best["sourceId"]!.GetValue<string>());

@@ -1212,7 +1212,7 @@ public sealed partial class ProtocolRouteFixtureTests
         // with a cover of its own still has one.
         factory.Services.GetRequiredService<DurableStorageState>().Set(DurableStorageReadiness.Ready);
         await SetClientApiEnabledAsync(factory, true);
-        static string Native(string item) => "/allstarr/v2/artwork/" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(item + "\nno-art"))
+        static string Native(string item) => "/allstarr/v1/artwork/" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(item + "\nno-art"))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         using var nativeRequest = new HttpRequestMessage(HttpMethod.Get, Native("ext-deezer-song-no-art"));
         nativeRequest.Headers.Authorization = new("Bearer", "fixture-key");

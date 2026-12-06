@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
@@ -52,14 +53,15 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v1/items/ext-deezer-album-seed-album/similar?limit=12");
+        using var response = await client.GetAsync("/allstarr/v1/albums/ext-deezer-album-seed-album/similar?limit=12");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         Assert.True(response.Headers.CacheControl?.NoStore);
         using var body = JsonDocument.Parse(text);
         Assert.Equal("deezer", body.RootElement.GetProperty("basedOn").GetString());
         var albums = body.RootElement.GetProperty("albums").EnumerateArray().ToArray();
-        Assert.Equal(["lib-album", "ext-deezer-album-other-album"], albums.Select(album => album.GetProperty("id").GetString()));
+        Assert.Equal([V2Ids.Album("lib-album"), V2Ids.Album("ext-deezer-album-other-album")], albums.Select(album => album.GetProperty("id").GetString()));
+        Assert.Equal("lib-album", albums[0].GetProperty("libraryId").GetString());
         Assert.Equal("library", albums[0].GetProperty("source").GetString());
         Assert.False(albums[0].GetProperty("isExternal").GetBoolean());
         Assert.Equal(2019, albums[0].GetProperty("year").GetInt32());
@@ -67,13 +69,15 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("deezer", albums[1].GetProperty("source").GetString());
         Assert.True(albums[1].GetProperty("isExternal").GetBoolean());
         Assert.Equal("Other album", albums[1].GetProperty("title").GetString());
-        Assert.Equal("ext-deezer-artist-other", albums[1].GetProperty("artistId").GetString());
+        // A service album keeps its older id, which the media-server routes open through Allstarr.
+        Assert.Equal("ext-deezer-album-other-album", albums[1].GetProperty("aliases")[0].GetString());
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-other"), albums[1].GetProperty("artists")[0].GetProperty("id").GetString());
         Assert.Equal("deezer", albums[1].GetProperty("provider").GetProperty("id").GetString());
-        Assert.StartsWith("/Items/ext-deezer-album-other-album/Images/Primary", albums[1].GetProperty("coverUrl").GetString());
+        Assert.StartsWith(V2ArtworkUrls.PathPrefix, albums[1].GetProperty("artwork").GetProperty("url").GetString());
         gateway.Verify(service => service.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "other", 24), Times.Once);
         gateway.Verify(service => service.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "friend", It.IsAny<int>()), Times.Never);
 
-        using var song = await client.GetAsync("/allstarr/v1/items/ext-deezer-song-mix-song/similar");
+        using var song = await client.GetAsync("/allstarr/v1/albums/ext-deezer-song-mix-song/similar");
         Assert.Equal(HttpStatusCode.BadRequest, song.StatusCode);
     }
 
@@ -188,12 +192,12 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v1/items/library-seed/similar");
+        using var response = await client.GetAsync("/allstarr/v1/albums/library-seed/similar");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         using var body = JsonDocument.Parse(text);
         Assert.Equal("deezer", body.RootElement.GetProperty("basedOn").GetString());
-        Assert.Equal("ext-deezer-album-other-album", Assert.Single(body.RootElement.GetProperty("albums").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(V2Ids.Album("ext-deezer-album-other-album"), Assert.Single(body.RootElement.GetProperty("albums").EnumerateArray()).GetProperty("id").GetString());
         gateway.Verify(service => service.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "namesake", It.IsAny<int>()), Times.Never);
         gateway.Verify(service => service.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "other", 24), Times.Once);
     }
@@ -223,11 +227,11 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v1/items/library-fallback/similar");
+        using var response = await client.GetAsync("/allstarr/v1/albums/library-fallback/similar");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         using var body = JsonDocument.Parse(text);
-        Assert.Equal("ext-deezer-album-other-album", Assert.Single(body.RootElement.GetProperty("albums").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(V2Ids.Album("ext-deezer-album-other-album"), Assert.Single(body.RootElement.GetProperty("albums").EnumerateArray()).GetProperty("id").GetString());
         gateway.Verify(service => service.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Seed Artist", 0, 0, 10, "deezer"), Times.Once);
     }
 
@@ -265,7 +269,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         async Task<HttpStatusCode> Read()
         {
-            using var response = await client.GetAsync("/allstarr/v1/items/ext-deezer-album-cache-seed/similar");
+            using var response = await client.GetAsync("/allstarr/v1/albums/ext-deezer-album-cache-seed/similar");
             return response.StatusCode;
         }
 

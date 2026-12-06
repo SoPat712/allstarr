@@ -89,7 +89,7 @@ public sealed partial class ProtocolRouteFixtureTests
             """{"Id":"native-artist","Type":"MusicArtist","Name":"Charli-xcx"}]}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v2/search?q=charli&limit=20&types=albums,artists");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=charli&limit=20&types=albums,artists");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         var final = SearchV2Lines(text)[^1];

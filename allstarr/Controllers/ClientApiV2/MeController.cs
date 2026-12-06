@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/me")]
+[Route("allstarr/v1/me")]
 public sealed class MeController(V2MeEndpoints me, RecapArtworkReader artwork, JellyfinProxyService jellyfin, V2DatedPlays datedPlays) : ClientApiV2ControllerBase
 {
     [HttpPost("plays")]

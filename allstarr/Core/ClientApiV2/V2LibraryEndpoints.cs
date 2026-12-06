@@ -16,7 +16,7 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
         var result = await mixes.ListAsync(http, execution, timeZoneId);
         return new(200, new V2Mixes(result.Mixes.Select(mix => new V2Mix(V2Ids.Mix(mix.MixId), mix.Kind, mix.Name,
             mix.Description, mix.State, mix.ItemCount, mix.DurationMs, mix.UpdatedAt,
-            $"/allstarr/v2/mixes/{V2Ids.Mix(mix.MixId)}/cover" + new Uri("http://localhost" + mix.CoverUrl).Query,
+            $"/allstarr/v1/mixes/{V2Ids.Mix(mix.MixId)}/cover" + new Uri("http://localhost" + mix.CoverUrl).Query,
             mix.InApps, mix.PlaylistId == null ? null : V2Ids.Playlist(mix.PlaylistId), mix.Section,
             mix.Source, mix.SourcePlaylistId, mix.AppsUnavailableReason)
         {
@@ -51,7 +51,7 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
         var result = await releases.ListAsync(http, execution);
         return new(200, new V2Releases(result.Releases.Select(release => new V2Release(release.ReleaseId,
             release.Title, release.Kind, release.ReleaseDate, Artist(release.Artist), V2Ids.Album(release.AlbumId),
-            $"/allstarr/v2/releases/{Uri.EscapeDataString(release.ReleaseId)}/cover")).ToArray(),
+            $"/allstarr/v1/releases/{Uri.EscapeDataString(release.ReleaseId)}/cover")).ToArray(),
             result.FollowedArtists.Select(Artist).ToArray()));
     });
 
@@ -90,7 +90,7 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
     {
         var model = karaoke.GetCurrentModelMetadata();
         return model == null ? new(404, null) : new(200, new V2KaraokeModel(model.Version, model.Sha256, model.SizeBytes,
-            model.ComputeUnits, model.Format, $"/allstarr/v2/models/karaoke/{Uri.EscapeDataString(model.Version)}/file", model.License));
+            model.ComputeUnits, model.Format, $"/allstarr/v1/models/karaoke/{Uri.EscapeDataString(model.Version)}/file", model.License));
     }
 
     internal static bool TryMixId(string id, out Guid mix)

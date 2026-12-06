@@ -22,7 +22,7 @@ Start with the guide for your task. These pages describe the current implementat
 ## Build on Allstarr
 
 - [Client API](api/README.md): authentication, versions, errors and limits for apps built for Allstarr.
-  [v2](api/v2.md) is the native API for new apps; [v1](api/v1.md) covers existing integrations.
+  The [API guide](api/v1.md) describes every route under `/allstarr/v1`.
 - [Extension SDK v1](extensions/sdk-v1.md): package, capability, permission and account contracts for extensions.
 - [Jellyfin music surface](operations/jellyfin-music-surface-v12.md): the Jellyfin requests Allstarr allows and how it answers them.
 

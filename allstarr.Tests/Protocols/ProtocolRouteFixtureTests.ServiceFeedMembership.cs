@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Controllers;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Music;
 using allstarr.Core.Playlists;
@@ -50,7 +51,8 @@ public sealed partial class ProtocolRouteFixtureTests
             item => item.Id == link.Id).PlaylistId);
         var card = await ServiceFeedCardAsync(client, link.Id);
         Assert.True(card.GetProperty("inApps").GetBoolean());
-        Assert.Equal(expectedId, card.GetProperty("playlistId").GetString());
+        Assert.Equal(V2Ids.Playlist(expectedId), card.GetProperty("playlistId").GetString());
+        Assert.Equal(expectedId, card.GetProperty("playlistLibraryId").GetString());
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var user = await db.Users.SingleAsync(item => item.Id == link.OwnerUserId);
         var admin = ActivatorUtilities.CreateInstance<MixesController>(factory.Services);
@@ -98,7 +100,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await AssertServiceFeedListedAsync(client, link.Id, true);
         var card = await ServiceFeedCardAsync(client, link.Id);
         Assert.True(card.GetProperty("inApps").GetBoolean());
-        Assert.Equal(PlaylistVirtualizationService.CreateProtocolId(link.Id), card.GetProperty("playlistId").GetString());
+        Assert.Equal(PlaylistVirtualizationService.CreateProtocolId(link.Id), card.GetProperty("playlistLibraryId").GetString());
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var repaired = await db.PlaylistLinks.SingleAsync(item => item.Id == link.Id);
         Assert.Equal(PlaylistLinkMode.Virtual, repaired.Mode);
@@ -110,7 +112,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await AssertServiceFeedListedAsync(client, link.Id, false);
         using var response = await client.GetAsync("/allstarr/v1/mixes");
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.DoesNotContain(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("mixId").GetGuid() == link.Id);
+        Assert.DoesNotContain(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("id").GetString() == V2Ids.Mix(link.Id));
     }
 
     [Fact]
@@ -270,7 +272,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var json = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, json);
         using var body = JsonDocument.Parse(json);
-        return Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("mixId").GetGuid() == id).Clone();
+        return Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("id").GetString() == V2Ids.Mix(id)).Clone();
     }
 
     private static async Task AssertServiceFeedListedAsync(HttpClient client, Guid id, bool expected)

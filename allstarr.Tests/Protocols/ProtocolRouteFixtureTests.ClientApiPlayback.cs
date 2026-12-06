@@ -17,11 +17,10 @@ namespace allstarr.Tests;
 public sealed partial class ProtocolRouteFixtureTests
 {
     [Theory]
-    [InlineData("Personal", "personal", false)]
-    [InlineData("Shared", "shared", true)]
-    [InlineData(null, null, false)]
-    public async Task ClientApi_PlaybackStreamReturnsOnlyTheListenersDeviceAndSafeSource(
-        string? scope, string? expectedScope, bool cached)
+    [InlineData("Personal", false)]
+    [InlineData("Shared", true)]
+    [InlineData(null, false)]
+    public async Task ClientApi_PlaybackStreamReturnsOnlyTheListenersDeviceAndSafeSource(string? scope, bool cached)
     {
         PlaybackDeliveryActivityStore? activity = null;
         var gateway = DeliveryGateway("flac", "flac");
@@ -51,64 +50,40 @@ public sealed partial class ProtocolRouteFixtureTests
         await SetClientPlaybackAsync(factory, "listener", "phone", "ext-deezer-song-42");
         await SeedClientPlaybackAsync(factory, "valid", "Shared");
 
-        string? payload = null;
-        foreach (var path in new[] { $"/allstarr/v1/playback/{requestId}", "/allstarr/v1/playback/current" })
-        {
-            using var request = ClientPlaybackRequest(path);
-            using var response = await client.SendAsync(request);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.True(response.Headers.CacheControl?.NoStore);
-            var body = await response.Content.ReadAsStringAsync();
-            using var json = JsonDocument.Parse(body);
-            var root = json.RootElement;
-            Assert.Equal(["accountScope", "cached", "delivered", "itemId", "provider", "routeReason", "startedAt"],
-                root.EnumerateObject().Select(property => property.Name).Order().ToArray());
-            Assert.Equal("deezer", root.GetProperty("provider").GetProperty("id").GetString());
-            Assert.Equal("Deezer", root.GetProperty("provider").GetProperty("name").GetString());
-            Assert.Equal("/allstarr/v1/providers/deezer/icon", root.GetProperty("provider").GetProperty("iconUrl").GetString());
-            Assert.Equal(cached ? "/allstarr/v1/providers/deezer/icon?variant=glyph" : null, root.GetProperty("provider").GetProperty("glyphUrl").GetString());
-            Assert.Equal(expectedScope, root.GetProperty("accountScope").GetString());
-            Assert.Equal(cached, root.GetProperty("cached").GetBoolean());
-            Assert.Equal("provider-priority", root.GetProperty("routeReason").GetString());
-            Assert.Equal("ext-deezer-song-42", root.GetProperty("itemId").GetString());
-            Assert.True(root.GetProperty("startedAt").TryGetDateTimeOffset(out _));
-            var delivered = root.GetProperty("delivered");
-            Assert.Equal("flac", delivered.GetProperty("format").GetString());
-            Assert.Equal("flac", delivered.GetProperty("codec").GetString());
-            Assert.Equal(DeliveryMedia("flac", "flac").BitDepth, delivered.GetProperty("bitDepth").GetInt32());
-            Assert.Equal(DeliveryMedia("flac", "flac").SampleRate, delivered.GetProperty("sampleRate").GetInt32());
-            Assert.Equal(cached ? (int?)null : 456960, delivered.GetProperty("bitrate").Deserialize<int?>());
-            if (payload != null) Assert.Equal(payload, body);
-            payload = body;
-        }
-        using (var v2Request = ClientPlaybackRequest($"/allstarr/v2/playback/{requestId}"))
+        using (var v2Request = ClientPlaybackRequest($"/allstarr/v1/playback/{requestId}"))
         using (var v2 = await client.SendAsync(v2Request))
         {
             var text = await v2.Content.ReadAsStringAsync();
             Assert.True(v2.StatusCode == HttpStatusCode.OK, text);
+            Assert.True(v2.Headers.CacheControl?.NoStore);
             using var json = JsonDocument.Parse(text);
             var root = json.RootElement;
             Assert.Equal(requestId, root.GetProperty("playbackId").GetString());
-            Assert.Equal("flac", root.GetProperty("delivered").GetProperty("codec").GetString());
-            Assert.True(root.GetProperty("delivered").GetProperty("isLossless").GetBoolean());
+            var delivered = root.GetProperty("delivered");
+            Assert.Equal("flac", delivered.GetProperty("container").GetString());
+            Assert.Equal("flac", delivered.GetProperty("codec").GetString());
+            Assert.True(delivered.GetProperty("isLossless").GetBoolean());
+            Assert.Equal(DeliveryMedia("flac", "flac").BitDepth, delivered.GetProperty("bitDepth").GetInt32());
+            Assert.Equal(DeliveryMedia("flac", "flac").SampleRate, delivered.GetProperty("sampleRate").GetInt32());
+            Assert.Equal(cached ? (int?)null : 456960, delivered.GetProperty("bitrate").Deserialize<int?>());
             Assert.Equal(JsonValueKind.Null, root.GetProperty("serving").ValueKind);
             Assert.Equal(("deezer", "Deezer"), (root.GetProperty("provider").GetProperty("id").GetString(), root.GetProperty("provider").GetProperty("name").GetString()));
+            Assert.Equal("/allstarr/v1/providers/deezer/icon", root.GetProperty("provider").GetProperty("iconUrl").GetString());
+            Assert.Equal(cached ? "/allstarr/v1/providers/deezer/icon?variant=glyph" : null, root.GetProperty("provider").GetProperty("glyphUrl").GetString());
             Assert.Equal(cached, root.GetProperty("cached").GetBoolean());
             Assert.Equal("provider-priority", root.GetProperty("routeReason").GetString());
             Assert.Equal("ext-deezer-song-42", root.GetProperty("trackId").GetString());
+            Assert.True(root.GetProperty("startedAt").TryGetDateTimeOffset(out _));
+            // No account name or scope reaches the app.
+            Assert.DoesNotContain("account", text, StringComparison.OrdinalIgnoreCase);
         }
-        foreach (var path in new[] { $"/allstarr/v1/playback/{requestId}", "/allstarr/v1/playback/current" })
-            foreach (var (user, device) in new[] { ("other", "phone"), ("listener", "tablet"), ("listener", (string?)null) })
-            {
-                using var request = ClientPlaybackRequest(path, user, device);
-                using var response = await client.SendAsync(request);
-                await AssertClientApiError(response, 404, "not_found");
-            }
-        var manager = factory.Services.GetRequiredService<JellyfinSessionManager>();
-        manager.UpdatePlayingItem(new("primary", "listener", "phone"), null, null);
-        using var stoppedRequest = ClientPlaybackRequest("/allstarr/v1/playback/current");
-        using var stopped = await client.SendAsync(stoppedRequest);
-        await AssertClientApiError(stopped, 404, "not_found");
+        // Another listener, another device or no device at all cannot read this device's playback.
+        foreach (var (user, device) in new[] { ("other", "phone"), ("listener", "tablet"), ("listener", (string?)null) })
+        {
+            using var request = ClientPlaybackRequest($"/allstarr/v1/playback/{requestId}", user, device);
+            using var response = await client.SendAsync(request);
+            await AssertClientApiError(response, 404, "not_found");
+        }
     }
 
     [Theory]
@@ -127,69 +102,29 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("Personal", "personal")]
-    [InlineData("Shared", "shared")]
-    [InlineData("private-account-name", null)]
-    public async Task ClientApi_PlaybackMapsScopeAndDeliveredOutputWithoutAccountLabels(string scope, string? expected)
+    [InlineData("Personal")]
+    [InlineData("Shared")]
+    [InlineData("private-account-name")]
+    public async Task ClientApi_PlaybackMapsDeliveredOutputWithoutAccountLabels(string scope)
     {
         using var factory = ClientPlaybackFactory();
         using var client = CreateClientApiClient(factory);
         var id = await SeedClientPlaybackAsync(factory, "valid", scope);
-        await SetClientPlaybackAsync(factory, "listener", "phone", "ext-deezer-song-42");
-        foreach (var path in new[] { $"/allstarr/v1/playback/{id:N}", "/allstarr/v1/playback/current" })
-        {
-            using var request = ClientPlaybackRequest(path);
-            using var response = await client.SendAsync(request);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            var body = await response.Content.ReadAsStringAsync();
-            Assert.DoesNotContain("private-account-name", body);
-            Assert.DoesNotContain("accountLabel", body);
-            Assert.DoesNotContain("accountId", body);
-            using var json = JsonDocument.Parse(body);
-            Assert.Equal(expected, json.RootElement.GetProperty("accountScope").GetString());
-            var delivered = json.RootElement.GetProperty("delivered");
-            Assert.Equal("mp3", delivered.GetProperty("format").GetString());
-            Assert.Equal("mp3", delivered.GetProperty("codec").GetString());
-            Assert.Equal(128000, delivered.GetProperty("bitrate").GetInt32());
-            Assert.Equal(JsonValueKind.Null, delivered.GetProperty("bitDepth").ValueKind);
-        }
-    }
-
-    [Fact]
-    public async Task ClientApi_CurrentPlaybackIncludesNativeLibraryAndKeepsItsStartAcrossProgress()
-    {
-        using var factory = ClientPlaybackFactory();
-        using var client = CreateClientApiClient(factory);
-        using var fixtures = new ProviderIconFiles();
-        fixtures.Use(factory.Services);
-        using var streamRequest = new HttpRequestMessage(HttpMethod.Get,
-            "/Audio/native-song/stream?api_key=listener-token&deviceId=phone");
-        using var stream = await client.SendAsync(streamRequest);
-        Assert.True(stream.StatusCode == HttpStatusCode.OK, await stream.Content.ReadAsStringAsync());
-        Assert.False(stream.Headers.Contains("X-Allstarr-Playback-Request"));
-        await SetClientPlaybackAsync(factory, "listener", "phone", "native-song");
-        DateTimeOffset? startedAt = null;
-        for (var index = 0; index < 2; index++)
-        {
-            using var request = ClientPlaybackRequest("/allstarr/v1/playback/current");
-            using var response = await client.SendAsync(request);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var root = json.RootElement;
-            Assert.Equal("native-song", root.GetProperty("itemId").GetString());
-            AssertLibraryProvider(root.GetProperty("provider"));
-            Assert.Equal(JsonValueKind.Null, root.GetProperty("accountScope").ValueKind);
-            Assert.Equal(JsonValueKind.Null, root.GetProperty("delivered").ValueKind);
-            Assert.False(root.GetProperty("cached").GetBoolean());
-            Assert.Equal("native-local-library", root.GetProperty("routeReason").GetString());
-            var observed = root.GetProperty("startedAt").GetDateTimeOffset();
-            if (startedAt.HasValue) Assert.Equal(startedAt, observed);
-            startedAt = observed;
-            await SetClientPlaybackAsync(factory, "listener", "phone", "native-song", 1000);
-        }
-        using var otherRequest = ClientPlaybackRequest("/allstarr/v1/playback/current", device: "tablet");
-        using var other = await client.SendAsync(otherRequest);
-        await AssertClientApiError(other, 404, "not_found");
+        using var request = ClientPlaybackRequest($"/allstarr/v1/playback/{id:N}");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("private-account-name", body);
+        Assert.DoesNotContain("accountLabel", body);
+        Assert.DoesNotContain("accountId", body);
+        using var json = JsonDocument.Parse(body);
+        // The converted output is what the app received, not the service's file.
+        var delivered = json.RootElement.GetProperty("delivered");
+        Assert.Equal("mp3", delivered.GetProperty("container").GetString());
+        Assert.Equal("mp3", delivered.GetProperty("codec").GetString());
+        Assert.Equal(128000, delivered.GetProperty("bitrate").GetInt32());
+        Assert.Equal(JsonValueKind.Null, delivered.GetProperty("bitDepth").ValueKind);
+        Assert.False(delivered.GetProperty("isLossless").GetBoolean());
     }
 
     [Fact]
@@ -200,20 +135,16 @@ public sealed partial class ProtocolRouteFixtureTests
         using var fixtures = new ProviderIconFiles();
         fixtures.Use(factory.Services);
         var id = await SeedClientPlaybackAsync(factory, "local");
-        await SetClientPlaybackAsync(factory, "listener", "phone", "native-song");
-        foreach (var path in new[] { $"/allstarr/v1/playback/{id:N}", "/allstarr/v1/playback/current" })
-        {
-            using var request = ClientPlaybackRequest(path);
-            using var response = await client.SendAsync(request);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            AssertLibraryProvider(json.RootElement.GetProperty("provider"));
-        }
+        using var request = ClientPlaybackRequest($"/allstarr/v1/playback/{id:N}");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        AssertLibraryProvider(json.RootElement.GetProperty("provider"));
     }
 
     [Theory]
-    [InlineData("/allstarr/v1/playback/current")]
     [InlineData("/allstarr/v1/playback/00000000000000000000000000000001")]
+    [InlineData("/allstarr/v1/stream/fixture-token")]
     public async Task ClientApi_PlaybackRoutesAreNotFoundWhileDisabled(string path)
     {
         using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));

@@ -37,7 +37,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(4));
         try
         {
-            using var response = await client.GetAsync("/allstarr/v2/search?q=finish&limit=20&types=artists",
+            using var response = await client.GetAsync("/allstarr/v1/search?q=finish&limit=20&types=artists",
                 HttpCompletionOption.ResponseHeadersRead, guard.Token);
             await entered.Task.WaitAsync(guard.Token);
             using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(guard.Token));
@@ -75,7 +75,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-        var responseTask = client.GetAsync("/allstarr/v2/search?q=deadline&limit=20&types=artists",
+        var responseTask = client.GetAsync("/allstarr/v1/search?q=deadline&limit=20&types=artists",
             HttpCompletionOption.ResponseHeadersRead, guard.Token);
         await entered.Task.WaitAsync(guard.Token);
         clock.Advance(TimeSpan.FromMilliseconds(400));

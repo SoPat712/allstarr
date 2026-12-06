@@ -43,7 +43,8 @@ public static partial class SafeOperationalText
     [GeneratedRegex("https?://(?:[^\\s,;\\\"'<>?#]|<redacted>)+(?:[?#](?:[^\\s\\\"'<>]|<redacted>)*)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlPattern();
 
-    [GeneratedRegex(@"(/allstarr/v2/stream/)[^\s/?#\""'<>]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // Any version prefix: links handed out before the client API moved to /allstarr/v1 carry /allstarr/v2.
+    [GeneratedRegex(@"(/allstarr/v\d+/stream/)[^\s/?#\""'<>]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex StreamTokenPattern();
 
     [GeneratedRegex(

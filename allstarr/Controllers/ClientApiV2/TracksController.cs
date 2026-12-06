@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/tracks")]
+[Route("allstarr/v1/tracks")]
 public sealed class TracksController(V2TrackEndpoints tracks) : ClientApiV2ControllerBase
 {
     private const string IncludeDescription = "Comma-separated extras. `album` adds an `albums` map keyed by album id.";
@@ -39,7 +39,7 @@ public sealed class TracksController(V2TrackEndpoints tracks) : ClientApiV2Contr
     [ProducesResponseType<V2TrackResponse>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Get(string id, [FromQuery, Description(IncludeDescription)] string? include,
-        [FromQuery, Description("Comma-separated views: `lyrics`, `lyricsSources`, `match`, `autoplay`. `viewStatus` says how each one went; autoplay returns 25 tracks by default. Reading a track never opens its audio: get a stream link from `POST /allstarr/v2/playback/resolve`.")] string? views) =>
+        [FromQuery, Description("Comma-separated views: `lyrics`, `lyricsSources`, `match`, `autoplay`. `viewStatus` says how each one went; autoplay returns 25 tracks by default. Reading a track never opens its audio: get a stream link from `POST /allstarr/v1/playback/resolve`.")] string? views) =>
         Respond(await tracks.GetAsync(HttpContext, Execution, id, include, views));
 
     [HttpGet("{id}/lyrics/translation")]

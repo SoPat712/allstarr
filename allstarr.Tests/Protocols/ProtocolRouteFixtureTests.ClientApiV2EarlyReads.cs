@@ -59,7 +59,7 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await SeedClientDetailsAsync(factory, "listener", "known", personal: false);
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=library%20song&limit=10&types=songs");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=library%20song&limit=10&types=songs");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         Assert.True(readEarly, "The services answered only after their wait for the library song's details ran out.");
@@ -124,7 +124,7 @@ public sealed partial class ProtocolRouteFixtureTests
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=copper%20sky&limit=40&types=songs");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=copper%20sky&limit=40&types=songs");
         var text = await response.Content.ReadAsStringAsync();
 
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
@@ -168,7 +168,7 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await SeedClientDetailsAsync(factory, "listener", "known", personal: false);
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=stored&limit=20&types=songs", HttpCompletionOption.ResponseHeadersRead);
+        using var response = await client.GetAsync("/allstarr/v1/search?q=stored&limit=20&types=songs", HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
         var lines = new List<JsonNode>();
@@ -232,7 +232,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await SeedClientDetailsAsync(factory, "listener", "1", personal: false, V2BatchSong("1"));
         async Task<JsonNode> ArtistAsync()
         {
-            using var response = await client.GetAsync($"/allstarr/v2/tracks/{V2Ids.TrackSource("ext-deezer-song-1")}");
+            using var response = await client.GetAsync($"/allstarr/v1/tracks/{V2Ids.TrackSource("ext-deezer-song-1")}");
             var text = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, text);
             return JsonNode.Parse(text)!["track"]!["artists"]![0]!;
@@ -241,11 +241,11 @@ public sealed partial class ProtocolRouteFixtureTests
         // Same name, nobody said otherwise: Go to Artist opens the library artist.
         Assert.Equal(V2Ids.Artist("artist1"), (await ArtistAsync())["id"]!.GetValue<string>());
         // An answer about a different service artist of that name changes nothing for this one.
-        using (var other = await client.PutAsJsonAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-8", new { same = false }))
+        using (var other = await client.PutAsJsonAsync("/allstarr/v1/artists/artist1/links/ext-deezer-artist-8", new { same = false }))
             other.EnsureSuccessStatusCode();
         Assert.Equal(V2Ids.Artist("artist1"), (await ArtistAsync())["id"]!.GetValue<string>());
         // "Not the same" for this one keeps its own page, named by its service.
-        using (var refuse = await client.PutAsJsonAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-9", new { same = false }))
+        using (var refuse = await client.PutAsJsonAsync("/allstarr/v1/artists/artist1/links/ext-deezer-artist-9", new { same = false }))
             refuse.EnsureSuccessStatusCode();
         var apart = await ArtistAsync();
         Assert.Equal(V2Ids.Artist("ext-deezer-artist-9"), apart["id"]!.GetValue<string>());

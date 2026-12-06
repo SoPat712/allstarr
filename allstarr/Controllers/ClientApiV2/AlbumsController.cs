@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/albums")]
+[Route("allstarr/v1/albums")]
 public sealed class AlbumsController(V2AlbumEndpoints albums) : ClientApiV2ControllerBase
 {
     [HttpGet("{id}/similar")]
     [EndpointName("getAlbumSimilar")]
-    [EndpointDescription("Reads related artists' albums using the library copy when available, with v2 album shapes. Can also be read inside a batch.")]
+    [EndpointDescription("Reads related artists' albums using the library copy when available, in the same album shape as album reads. Can also be read inside a batch.")]
     [ProducesResponseType<V2SimilarAlbumsResponse>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Similar(string id,

@@ -48,7 +48,7 @@ public sealed partial class ProtocolRouteFixtureTests
             db.ExternalMetadataSnapshots.Add(new() { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderTrackIdentityId = identityId, BackendInstanceId = "primary", BackendPrincipalId = "listener", Protocol = "jellyfin", ProviderId = linked ? registeredProvider : provider, ResourceKind = "track", ExternalIdHash = ClientMatchPayloadHash("catalog"), SnapshotVersion = 1, RetrievedAt = DateTimeOffset.UtcNow, PayloadJson = payload, PayloadSha256 = ClientMatchPayloadHash(payload) });
             await db.SaveChangesAsync();
         }
-        var match = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/items/{itemId}/match");
+        var match = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/{itemId}/match");
         Assert.Equal("accepted", match["state"]!.GetValue<string>());
         Assert.Equal("automatic", match["authority"]!.GetValue<string>());
         Assert.Equal(1, match["confidence"]!.GetValue<double>());
@@ -57,7 +57,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("GBAYE1901259", current["isrc"]!.GetValue<string>());
         Assert.Contains("same_song", current["reasons"]!.AsArray().Select(reason => reason!.GetValue<string>()));
         Assert.True(JsonNode.DeepEquals(current, match["candidates"]!.AsArray().Single(candidate => candidate!["candidateId"]!.GetValue<string>() == current["candidateId"]!.GetValue<string>())));
-        await AssertClientDetailsMatchAsync(client, itemId, match);
+        await AssertTrackMatchSummaryAsync(client, itemId, match);
     }
 
     [Theory]
@@ -80,12 +80,12 @@ public sealed partial class ProtocolRouteFixtureTests
             db.ExternalMetadataSnapshots.Add(new() { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderTrackIdentityId = identityId, BackendInstanceId = "primary", BackendPrincipalId = "listener", Protocol = "jellyfin", ProviderId = "deezer", ResourceKind = "track", ExternalIdHash = ClientMatchPayloadHash("target"), SnapshotVersion = 1, RetrievedAt = DateTimeOffset.UtcNow.AddMinutes(1), PayloadJson = payload, PayloadSha256 = ClientMatchPayloadHash(payload) });
             await db.SaveChangesAsync();
         }
-        var canonical = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/items/ext-allstarr-song-{recording:D}/match");
-        var playback = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-target/match");
+        var canonical = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/ext-allstarr-song-{recording:D}/match");
+        var playback = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-target/match");
         Assert.Equal(.97, canonical["confidence"]!.GetValue<double>());
         Assert.Equal(household ? "household" : "automatic", playback["authority"]!.GetValue<string>());
         Assert.True(JsonNode.DeepEquals(canonical, playback));
-        await AssertClientDetailsMatchAsync(client, "ext-deezer-song-target", playback);
+        await AssertTrackMatchSummaryAsync(client, "ext-deezer-song-target", playback);
     }
 
     [Theory]
@@ -112,23 +112,25 @@ public sealed partial class ProtocolRouteFixtureTests
             }
             await db.SaveChangesAsync();
         }
-        var match = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-match/match");
+        var match = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-match/match");
         Assert.Equal(.97, match["confidence"]!.GetValue<double>());
         Assert.Equal(.97, match["current"]!["confidence"]!.GetValue<double>());
         Assert.Equal("US1234567890", match["current"]!["isrc"]!.GetValue<string>());
         Assert.Equal("US1234567890", Assert.Single(match["candidates"]!.AsArray())!["isrc"]!.GetValue<string>());
-        await AssertClientDetailsMatchAsync(client, "ext-deezer-song-match", match);
+        await AssertTrackMatchSummaryAsync(client, "ext-deezer-song-match", match);
     }
 
-    private static async Task AssertClientDetailsMatchAsync(HttpClient client, string itemId, JsonNode match)
+    // A track read summarizes the same match the match resource reads in full.
+    private static async Task AssertTrackMatchSummaryAsync(HttpClient client, string itemId, JsonNode match)
     {
-        using var response = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { itemId } });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var details = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
-        var item = Assert.Single(details["items"]!.AsArray())!;
-        Assert.NotNull(item["match"]);
+        using var response = await client.GetAsync("/allstarr/v1/tracks?ids=" + Uri.EscapeDataString(itemId));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, body);
+        var read = JsonNode.Parse(body)!;
+        var track = Assert.Single(read["tracks"]!.AsArray())!;
+        Assert.NotNull(track["match"]);
         foreach (var field in new[] { "state", "confidence", "authority" })
-            Assert.True(JsonNode.DeepEquals(match[field], item["match"]![field]), field);
+            Assert.True(JsonNode.DeepEquals(match[field], track["match"]![field]), field);
     }
 
     [Theory]
@@ -142,7 +144,7 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         fixtures.Use(factory.Services, administrator);
         var (owner, other, snapshot) = await SeedClientMatchAsync(factory);
-        const string path = "/allstarr/v1/items/ext-deezer-song-match/match";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-match/match";
         var initial = await ReadClientLyricsJsonAsync(client, path);
         Assert.Equal("household", initial["authority"]!.GetValue<string>());
         Assert.Equal("qobuz", initial["current"]!["provider"]!["id"]!.GetValue<string>());
@@ -181,7 +183,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("Private choice", foreign.Reason);
         Assert.Null(foreign.RevokedAt);
         Assert.All(await db.ManualTrackOverrides.Where(item => item.OwnerUserId == owner).ToArrayAsync(), item => Assert.NotNull(item.RevokedAt));
-        using var missing = await client.GetAsync("/allstarr/v1/items/ext-deezer-song-unknown/match");
+        using var missing = await client.GetAsync("/allstarr/v1/tracks/ext-deezer-song-unknown/match");
         await AssertClientApiError(missing, 404, "not_found");
     }
 
@@ -195,13 +197,13 @@ public sealed partial class ProtocolRouteFixtureTests
         var (_, _, snapshot) = await SeedClientMatchAsync(factory, expectedRecording);
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var recording = await db.TrackMatches.Where(item => item.ExternalSnapshotId == snapshot).Select(item => item.CanonicalRecordingId).SingleAsync();
-        var external = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-match/match");
-        var canonical = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/items/ext-allstarr-song-{recording:D}/match");
+        var external = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-match/match");
+        var canonical = await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/ext-allstarr-song-{recording:D}/match");
         Assert.True(JsonNode.DeepEquals(external, canonical));
-        var native = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/native/match");
+        var native = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/native/match");
         Assert.True(JsonNode.DeepEquals(external, native));
         client.DefaultRequestHeaders.Remove("X-Emby-Token");
-        using var foreignRequest = ClientPlaybackRequest("/allstarr/v1/items/ext-deezer-song-match/match", "other");
+        using var foreignRequest = ClientPlaybackRequest("/allstarr/v1/tracks/ext-deezer-song-match/match", "other");
         using var foreign = await client.SendAsync(foreignRequest);
         await AssertClientApiError(foreign, 404, "not_found");
     }
@@ -219,8 +221,8 @@ public sealed partial class ProtocolRouteFixtureTests
             db.ProviderTrackIdentities.Add(new() { Id = Guid.NewGuid(), CanonicalRecordingId = recording, ProviderId = "deezer", ExternalId = "target", ExternalIdHash = ClientMatchPayloadHash("target"), ResourceKind = ProviderResourceKind.Track, Scope = ProviderIdentityScope.Catalog, Verification = ProviderIdentityVerification.Verified, DecisionVersion = 1, Revision = 1 });
             await db.SaveChangesAsync();
         }
-        var source = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-match/match");
-        var playback = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-target/match");
+        var source = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-match/match");
+        var playback = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-target/match");
         Assert.True(JsonNode.DeepEquals(source, playback));
     }
 
@@ -233,7 +235,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientMatchAsync(factory);
-        const string path = "/allstarr/v1/items/ext-deezer-song-match/match";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-match/match";
         var match = await ReadClientLyricsJsonAsync(client, path);
         await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
         {
@@ -258,7 +260,7 @@ public sealed partial class ProtocolRouteFixtureTests
             db.ExternalMetadataSnapshots.Add(new() { Id = Guid.NewGuid(), OwnerUserId = other, BackendInstanceId = "primary", BackendPrincipalId = "other", Protocol = "jellyfin", ProviderId = source.ProviderId, ResourceKind = "track", ExternalIdHash = source.ExternalIdHash, SnapshotVersion = 1, RetrievedAt = DateTimeOffset.UtcNow, PayloadJson = source.PayloadJson, PayloadSha256 = source.PayloadSha256 });
             await db.SaveChangesAsync();
         }
-        const string path = "/allstarr/v1/items/ext-deezer-song-match/match";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-match/match";
         var initial = await ReadClientLyricsJsonAsync(client, path);
         var candidate = initial["candidates"]!.AsArray().Single(item => item!["provider"]!["id"]!.GetValue<string>() == "deezer")!;
         using var set = await client.PutAsJsonAsync(path, new { candidateId = candidate["candidateId"]!.GetValue<string>(), expectedRevision = initial["revision"]!.GetValue<string>() });
@@ -301,7 +303,7 @@ public sealed partial class ProtocolRouteFixtureTests
             decision.CandidateResultsJson = candidates.ToJsonString();
             await db.SaveChangesAsync();
         }
-        const string path = "/allstarr/v1/items/ext-deezer-song-match/match";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-match/match";
         var match = await ReadClientLyricsJsonAsync(client, path);
         var candidate = match["candidates"]!.AsArray().Single(item => !item!["isExternal"]!.GetValue<bool>())!;
         Assert.Equal("/allstarr/v1/providers/jellyfin/icon", candidate["provider"]!["iconUrl"]!.GetValue<string>());
@@ -333,7 +335,7 @@ public sealed partial class ProtocolRouteFixtureTests
             (await db.ManualTrackOverrides.SingleAsync(item => item.OwnerUserId == null)).RevokedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
         }
-        var match = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-match/match");
+        var match = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-match/match");
         Assert.Equal("automatic", match["authority"]!.GetValue<string>());
         Assert.Equal("accepted", match["state"]!.GetValue<string>());
         Assert.Contains(match["candidates"]!.AsArray(), item => item!["reasons"]!.AsArray().Any(reason => reason!.GetValue<string>() == "isrc_exact"));
@@ -354,7 +356,7 @@ public sealed partial class ProtocolRouteFixtureTests
             db.ExternalMetadataSnapshots.Add(new() { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderAccountId = accountId, BackendInstanceId = "primary", BackendPrincipalId = "listener", Protocol = "jellyfin", ProviderId = source.ProviderId, ResourceKind = "track", ExternalIdHash = source.ExternalIdHash, SnapshotVersion = 2, RetrievedAt = source.RetrievedAt.AddMinutes(1), PayloadJson = """{"Title":"Unavailable metadata","Artist":"Artist"}""", PayloadSha256 = ClientMatchPayloadHash("""{"Title":"Unavailable metadata","Artist":"Artist"}""") });
             await db.SaveChangesAsync();
         }
-        var match = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/ext-deezer-song-match/match");
+        var match = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-match/match");
         Assert.Equal("household", match["authority"]!.GetValue<string>());
         Assert.DoesNotContain("Unavailable metadata", match.ToJsonString());
     }
@@ -372,7 +374,7 @@ public sealed partial class ProtocolRouteFixtureTests
             decision.CandidateResultsJson = decision.CandidateResultsJson.Replace("\"deezer\":\"match\"", "\"apple-musickit\":\"match\"", StringComparison.Ordinal);
             await db.SaveChangesAsync();
         }
-        const string path = "/allstarr/v1/items/ext-deezer-song-match/match";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-match/match";
         var match = await ReadClientLyricsJsonAsync(client, path);
         var candidate = match["candidates"]!.AsArray().Single(item => item!["provider"]!["id"]!.GetValue<string>() == "apple-musickit")!;
         using var response = await client.PutAsJsonAsync(path, new { candidateId = candidate["candidateId"]!.GetValue<string>(), expectedRevision = match["revision"]!.GetValue<string>() });
@@ -394,7 +396,7 @@ public sealed partial class ProtocolRouteFixtureTests
             decision.CandidateResultsJson = JsonSerializer.Serialize(new[] { new TrackMatchCandidateScore(Guid.NewGuid(), "ext-deezer-song-match", .97, ["isrc_exact"], [], Title: "Fixture", ProviderTrackIds: new Dictionary<string, string> { ["deezer"] = "match" }, IsLocal: false) });
             await db.SaveChangesAsync();
         }
-        const string path = "/allstarr/v1/items/ext-deezer-song-match/match";
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-match/match";
         var match = await ReadClientLyricsJsonAsync(client, path);
         using var response = await client.PostAsJsonAsync(path + "/reject", new { expectedRevision = match["revision"]!.GetValue<string>() });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -412,7 +414,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientMatchFactory(false);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.PutAsync("/allstarr/v1/items/native/match", new StringContent(body, Encoding.UTF8, "application/json"));
+        using var response = await client.PutAsync("/allstarr/v1/tracks/native/match", new StringContent(body, Encoding.UTF8, "application/json"));
         await AssertClientApiError(response, 400, "invalid_request");
     }
 
@@ -426,8 +428,9 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientMatchAsync(factory);
-        using var response = await client.GetAsync($"/allstarr/v1/items/{itemId}/match");
-        await AssertClientApiError(response, 404, "not_found");
+        // An album, artist or playlist id can never name a track, so the request itself is refused.
+        using var response = await client.GetAsync($"/allstarr/v1/tracks/{itemId}/match");
+        await AssertClientApiError(response, 400, "invalid_request");
     }
 
     [Fact]
@@ -435,7 +438,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory, enabled: false);
-        foreach (var (method, path) in new[] { (HttpMethod.Get, "/items/native/match"), (HttpMethod.Put, "/items/native/match"), (HttpMethod.Post, "/items/native/match/reject"), (HttpMethod.Delete, "/items/native/match"), (HttpMethod.Post, "/reports") })
+        foreach (var (method, path) in new[] { (HttpMethod.Get, "/tracks/native/match"), (HttpMethod.Put, "/tracks/native/match"), (HttpMethod.Post, "/tracks/native/match/reject"), (HttpMethod.Delete, "/tracks/native/match"), (HttpMethod.Post, "/reports") })
         {
             using var request = new HttpRequestMessage(method, "/allstarr/v1" + path) { Content = JsonContent.Create(new { }) };
             using var response = await client.SendAsync(request);

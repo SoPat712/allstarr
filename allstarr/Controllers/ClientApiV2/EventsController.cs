@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2")]
+[Route("allstarr/v1")]
 public sealed class EventsController(V2EventStream events, ClientEventOptions options, IHostApplicationLifetime lifetime) : ClientApiV2ControllerBase
 {
     [HttpHead("ping")]
@@ -25,7 +25,7 @@ public sealed class EventsController(V2EventStream events, ClientEventOptions op
         "lyrics.updated {trackId, aliases, revision} (read views=lyrics), match.updated {trackId, aliases, state}, " +
         "keep.updated {trackId, aliases, state, progress}, mix.updated {mixId, playlistId, playlistLibraryId}, playback.updated {trackId, aliases}, " +
         "releases.updated {count}, libraryAddition.updated {row}, libraryRequest.updated {row}, preferences.updated {field}, track.renamed {old, new}. " +
-        "Renames reach currently connected v2 listeners. Takes the Authorization header as a Bearer token or the media server's own form.")]
+        "Renames reach currently connected listeners. Takes the Authorization header as a Bearer token or the media server's own form.")]
     [ProducesResponseType<string>(200, "text/event-stream")]
     public async Task<IActionResult> Get(
         [FromHeader(Name = "Last-Event-ID"), Description("The last received event id; takes precedence over the query parameter.")] string? lastEventIdHeader,

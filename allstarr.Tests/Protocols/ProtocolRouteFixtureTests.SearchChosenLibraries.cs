@@ -71,7 +71,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains("kids-copy", all);
         Assert.Contains(fetched, ids => ids.Contains("kids-copy"));
 
-        using (var choose = new HttpRequestMessage(HttpMethod.Patch, "/allstarr/v2/me/preferences"))
+        using (var choose = new HttpRequestMessage(HttpMethod.Patch, "/allstarr/v1/me/preferences"))
         {
             choose.Content = JsonContent.Create(new { libraries = new { selected = new[] { "mine" } } });
             choose.Headers.Authorization = new("Bearer", "listener-token");
@@ -134,10 +134,10 @@ public sealed partial class ProtocolRouteFixtureTests
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await SeedChosenLibrariesCopyAsync(factory, "Jellyfin", "jellyfin");
-        using (var chosen = await client.PatchAsJsonAsync("/allstarr/v2/me/preferences", new { libraries = new { selected = new[] { "mine" } } }))
+        using (var chosen = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences", new { libraries = new { selected = new[] { "mine" } } }))
             Assert.True(chosen.IsSuccessStatusCode, await chosen.Content.ReadAsStringAsync());
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=anything&types=songs");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=anything&types=songs");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var final = SearchV2Lines(await response.Content.ReadAsStringAsync())[^1];
         var track = final["sections"]!["songs"]!.AsArray().Select(hit => hit!["track"]!)

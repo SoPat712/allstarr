@@ -12,7 +12,7 @@ namespace allstarr.Tests;
 public sealed partial class ProtocolRouteFixtureTests
 {
     [Fact]
-    public async Task ClientApi_Karaoke_ValidModel_CapabilityOn_MetadataCorrect_AndStreamsFileByteExactWithRangeAndETag()
+    public async Task ClientApi_Karaoke_ValidModel_MetadataCorrect_AndStreamsFileByteExactWithRangeAndETag()
     {
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
@@ -46,15 +46,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var karaokeService = factory.Services.GetRequiredService<IKaraokeModelService>();
         await karaokeService.ScanAsync();
 
-        // 1. Capability check
-        using (var capResponse = await client.GetAsync("/allstarr/v1/capabilities"))
-        {
-            Assert.Equal(HttpStatusCode.OK, capResponse.StatusCode);
-            using var capDoc = JsonDocument.Parse(await capResponse.Content.ReadAsStringAsync());
-            Assert.True(capDoc.RootElement.GetProperty("features").GetProperty("karaokeModel").GetBoolean());
-        }
-
-        // 2. Metadata check
+        // 1. Metadata check
         using (var metaResponse = await client.GetAsync("/allstarr/v1/models/karaoke"))
         {
             Assert.Equal(HttpStatusCode.OK, metaResponse.StatusCode);
@@ -69,7 +61,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal("MIT", root.GetProperty("license").GetString());
         }
 
-        // 3. Full download check
+        // 2. Full download check
         using (var fileResponse = await client.GetAsync("/allstarr/v1/models/karaoke/htdemucs-ane-1/file"))
         {
             Assert.Equal(HttpStatusCode.OK, fileResponse.StatusCode);
@@ -85,22 +77,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(modelBytes, downloadedBytes);
         }
 
-        // 4. HEAD request check
-        using (var headRequest = new HttpRequestMessage(HttpMethod.Head, "/allstarr/v1/models/karaoke/htdemucs-ane-1/file"))
-        using (var headResponse = await client.SendAsync(headRequest))
-        {
-            Assert.Equal(HttpStatusCode.OK, headResponse.StatusCode);
-            Assert.Equal("application/octet-stream", headResponse.Content.Headers.ContentType?.MediaType);
-            Assert.Equal($"\"{sha256Hex}\"", headResponse.Headers.ETag?.Tag);
-            Assert.True(headResponse.Headers.CacheControl?.Private);
-            Assert.Equal(TimeSpan.FromSeconds(31536000), headResponse.Headers.CacheControl?.MaxAge);
-            Assert.Contains("immutable", headResponse.Headers.CacheControl?.Extensions.Select(e => e.Name) ?? []);
-            Assert.Equal(1024, headResponse.Content.Headers.ContentLength);
-            var headBytes = await headResponse.Content.ReadAsByteArrayAsync();
-            Assert.Empty(headBytes);
-        }
-
-        // 5. Ranged download check (206)
+        // 3. Ranged download check (206)
         using (var rangeRequest = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v1/models/karaoke/htdemucs-ane-1/file"))
         {
             rangeRequest.Headers.Range = new RangeHeaderValue(10, 29);
@@ -112,7 +89,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(modelBytes[10..30], rangeBytes);
         }
 
-        // 6. Invalid range check (416)
+        // 4. Invalid range check (416)
         using (var invalidRangeRequest = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v1/models/karaoke/htdemucs-ane-1/file"))
         {
             invalidRangeRequest.Headers.Range = new RangeHeaderValue(2000, 3000);
@@ -210,7 +187,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("size-mismatch")]
     [InlineData("sha-mismatch")]
     [InlineData("invalid-json")]
-    public async Task ClientApi_Karaoke_InvalidOrCorruptModel_CapabilityOff_AndReturns404(string failureMode)
+    public async Task ClientApi_Karaoke_InvalidOrCorruptModel_Returns404(string failureMode)
     {
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
@@ -272,14 +249,6 @@ public sealed partial class ProtocolRouteFixtureTests
         var karaokeService = factory.Services.GetRequiredService<IKaraokeModelService>();
         await karaokeService.ScanAsync();
 
-        // Capability off
-        using (var capResponse = await client.GetAsync("/allstarr/v1/capabilities"))
-        {
-            Assert.Equal(HttpStatusCode.OK, capResponse.StatusCode);
-            using var capDoc = JsonDocument.Parse(await capResponse.Content.ReadAsStringAsync());
-            Assert.False(capDoc.RootElement.GetProperty("features").GetProperty("karaokeModel").GetBoolean());
-        }
-
         // Metadata 404
         using (var metaResponse = await client.GetAsync("/allstarr/v1/models/karaoke"))
         {
@@ -299,14 +268,17 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("foo/bar")]
     [InlineData("foo\\bar")]
     [InlineData(".")]
-    public async Task ClientApi_Karaoke_UnsafeVersionSegment_Returns404(string unsafeVersion)
+    public async Task ClientApi_Karaoke_UnsafeVersionSegmentNeverServesAFile(string unsafeVersion)
     {
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
 
         using var response = await client.GetAsync($"/allstarr/v1/models/karaoke/{Uri.EscapeDataString(unsafeVersion)}/file");
-        await AssertClientApiError(response, 404, "not_found");
+        // A segment that reaches the route is refused as invalid; one the path itself resolves elsewhere is simply not found.
+        var status = (int)response.StatusCode;
+        Assert.True(status is 400 or 404, $"Unexpected status {status}");
+        await AssertClientApiError(response, status, status == 400 ? "invalid_request" : "not_found");
     }
 
     [Fact]
@@ -365,9 +337,10 @@ public sealed partial class ProtocolRouteFixtureTests
         using var fileResponse = await client.GetAsync("/allstarr/v1/models/karaoke/htdemucs-ane-1/file");
         Assert.Equal(HttpStatusCode.OK, fileResponse.StatusCode);
         Assert.Equal($"\"{initialSha}\"", fileResponse.Headers.ETag?.Tag);
-        using var headRequest = new HttpRequestMessage(HttpMethod.Head, "/allstarr/v1/models/karaoke/htdemucs-ane-1/file");
-        using var headResponse = await client.SendAsync(headRequest);
-        Assert.Equal(HttpStatusCode.OK, headResponse.StatusCode);
+        using var revalidate = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v1/models/karaoke/htdemucs-ane-1/file");
+        revalidate.Headers.IfNoneMatch.Add(fileResponse.Headers.ETag!);
+        using var unchanged = await client.SendAsync(revalidate);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
         Assert.Equal(hashedAfterScan, karaokeService.HashedFileCount);
     }
 }

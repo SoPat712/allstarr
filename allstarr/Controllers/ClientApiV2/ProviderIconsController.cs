@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/providers/{id}/icon")]
+[Route("allstarr/v1/providers/{id}/icon")]
 public sealed class ProviderIconsController : ClientApiV2ControllerBase
 {
     [HttpGet]

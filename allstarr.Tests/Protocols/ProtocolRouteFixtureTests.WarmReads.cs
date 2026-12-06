@@ -261,17 +261,17 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task ItemDetailsNativeReadAvoidsQueriesForAbsentRecordings()
+    public async Task TrackNativeReadAvoidsQueriesForAbsentRecordings()
     {
         var reads = new WarmReadCommands();
         using var factory = WarmReadFactory(reads);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientMixAsync(factory);
-        using var first = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { "native-mix-song" } });
+        using var first = await client.GetAsync("/allstarr/v1/tracks?ids=native-mix-song");
         first.EnsureSuccessStatusCode();
         reads.Reset();
-        using var second = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { "native-mix-song" } });
+        using var second = await client.GetAsync("/allstarr/v1/tracks?ids=native-mix-song");
         second.EnsureSuccessStatusCode();
         Assert.Equal(await first.Content.ReadAsStringAsync(), await second.Content.ReadAsStringAsync());
         var measurement = $"Native details: {reads.Commands.Count} reads; " + Assert.Single(second.Headers.GetValues("Server-Timing"));
@@ -314,13 +314,13 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory);
-        const string path = "/allstarr/v1/items/native-mix-song/appearances";
+        const string path = "/allstarr/v1/tracks/native-mix-song/appearances";
         reads.Reset();
         using var first = await client.GetAsync(path);
         first.EnsureSuccessStatusCode();
         var expected = await first.Content.ReadAsStringAsync();
         using var json = JsonDocument.Parse(expected);
-        Assert.Equal(mix.Id.ToString(), Assert.Single(json.RootElement.GetProperty("appearances").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(allstarr.Core.ClientApiV2.V2Ids.Mix(mix.Id), Assert.Single(json.RootElement.GetProperty("appearances").EnumerateArray()).GetProperty("id").GetString());
         var measurement = $"Appearances first: {reads.Commands.Count} reads; " + Assert.Single(first.Headers.GetValues("Server-Timing"));
         _lyricsSearchOutput.WriteLine(measurement);
         Assert.True(overlapped, measurement);

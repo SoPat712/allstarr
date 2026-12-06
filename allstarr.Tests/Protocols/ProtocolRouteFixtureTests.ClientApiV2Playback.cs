@@ -208,7 +208,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         using var factory = V2PlaybackFactory();
         using var client = CreateClientApiClient(factory);
-        using var unauthenticated = await client.PostAsJsonAsync("/allstarr/v2/playback/resolve", new { trackId = "native1", tier = "original" });
+        using var unauthenticated = await client.PostAsJsonAsync("/allstarr/v1/playback/resolve", new { trackId = "native1", tier = "original" });
         Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         var body = await ResolveV2Playback(client, "native1", "original");
@@ -228,7 +228,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var protector = factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector(V2PlaybackTokens.Purpose).ToTimeLimitedDataProtector();
         var plain = protector.Unprotect(url[(url.LastIndexOf('/') + 1)..], out _);
         var expired = protector.Protect(plain, DateTimeOffset.UtcNow.AddHours(-1));
-        using var expiredResponse = await client.GetAsync("/allstarr/v2/stream/" + expired);
+        using var expiredResponse = await client.GetAsync("/allstarr/v1/stream/" + expired);
         Assert.Equal(HttpStatusCode.NotFound, expiredResponse.StatusCode);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "other-token");
         using var foreign = await client.GetAsync(url);
@@ -241,9 +241,9 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = V2PlaybackFactory();
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.PostAsJsonAsync("/allstarr/v2/batch", new
+        using var response = await client.PostAsJsonAsync("/allstarr/v1/batch", new
         {
-            requests = new[] { new { id = "closed", path = "/allstarr/v2/playback/resolve" } }
+            requests = new[] { new { id = "closed", path = "/allstarr/v1/playback/resolve" } }
         });
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         Assert.Equal(404, body["responses"]!["closed"]!["status"]!.GetValue<int>());
@@ -258,7 +258,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = V2PlaybackFactory();
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.PostAsJsonAsync("/allstarr/v2/playback/resolve", new { trackId, tier });
+        using var response = await client.PostAsJsonAsync("/allstarr/v1/playback/resolve", new { trackId, tier });
         Assert.Equal(expected, response.StatusCode);
     }
 
@@ -269,7 +269,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         var foreign = new EphemeralDataProtectionProvider();
         var token = foreign.CreateProtector(V2PlaybackTokens.Purpose).ToTimeLimitedDataProtector().Protect("{}", TimeSpan.FromHours(12));
-        using var response = await client.GetAsync("/allstarr/v2/stream/" + token);
+        using var response = await client.GetAsync("/allstarr/v1/stream/" + token);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -635,7 +635,7 @@ public sealed partial class ProtocolRouteFixtureTests
     private static async Task<JsonNode> ResolveV2Playback(HttpClient client, string trackId, string tier, string? codecs = null,
         string purpose = "play", ProtocolFactory? diagnostics = null)
     {
-        using var response = await client.PostAsJsonAsync("/allstarr/v2/playback/resolve", new
+        using var response = await client.PostAsJsonAsync("/allstarr/v1/playback/resolve", new
         { trackId, tier, purpose, client = codecs == null ? null : new { codecs = codecs.Split(',') } });
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text + "\n" + diagnostics?.Services.GetRequiredService<V2PlaybackErrors>().Last);
@@ -676,7 +676,7 @@ public sealed partial class ProtocolRouteFixtureTests
             if (request.RequestUri.AbsolutePath == "/Users/listener/Items")
                 return Json(200, lossy ? V2LibrarySong.Replace("flac", "aac").Replace("2000000", "128000") : V2LibrarySong);
             // A download's converted copy is read from the server's own stream route; the fixture stands in for that route.
-            if (request.RequestUri.AbsolutePath.StartsWith("/allstarr/v2/stream/", StringComparison.Ordinal))
+            if (request.RequestUri.AbsolutePath.StartsWith("/allstarr/v1/stream/", StringComparison.Ordinal))
                 return (converted ?? throw new InvalidOperationException("No converted copy was expected to be made."))(request);
             Assert.Equal("/Audio/native1/stream", request.RequestUri.AbsolutePath);
             Assert.DoesNotContain("listener-token", request.Headers.Authorization?.ToString() ?? "");

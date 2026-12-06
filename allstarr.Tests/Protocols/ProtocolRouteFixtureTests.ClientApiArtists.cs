@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Protocols;
@@ -74,11 +75,14 @@ public sealed partial class ProtocolRouteFixtureTests
         }
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         using var response = await client.GetAsync("/allstarr/v1/me/stats?period=all");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        using var body = JsonDocument.Parse(text);
         var artists = body.RootElement.GetProperty("topArtists").EnumerateArray().ToArray();
         Assert.Equal(2, artists.Length);
-        Assert.Equal("ext-deezer-artist-200", artists.Single(item => item.GetProperty("name").GetString() == "FLO").GetProperty("id").GetString());
+        var flo = artists.Single(item => item.GetProperty("name").GetString() == "FLO");
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-200"), flo.GetProperty("id").GetString());
+        Assert.Equal("ext-deezer-artist-200", flo.GetProperty("aliases")[0].GetString());
         Assert.Contains(artists, item => item.GetProperty("name").GetString() == "Tyler, The Creator");
         using var artwork = await client.GetAsync("/allstarr/v1/me/stats/art?artist=FLO");
         Assert.Equal(HttpStatusCode.OK, artwork.StatusCode);
@@ -95,18 +99,20 @@ public sealed partial class ProtocolRouteFixtureTests
         await SeedArtistStatsAsync(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         using var response = await client.GetAsync("/allstarr/v1/me/stats?period=all");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        using var body = JsonDocument.Parse(text);
         var artists = body.RootElement.GetProperty("topArtists").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!);
         foreach (var name in new[] { "Calvin Harris", "Pharrell Williams", "FLO", "Tyler, The Creator" })
             Assert.Equal(2, artists[name].GetProperty("playCount").GetInt64());
         if (structured)
         {
-            Assert.Equal("artist-calvin", artists["Calvin Harris"].GetProperty("id").GetString());
-            Assert.Equal("artist-tyler", artists["Tyler, The Creator"].GetProperty("id").GetString());
+            Assert.Equal(V2Ids.Artist("artist-calvin"), artists["Calvin Harris"].GetProperty("id").GetString());
+            Assert.Equal("artist-calvin", artists["Calvin Harris"].GetProperty("libraryId").GetString());
+            Assert.Equal(V2Ids.Artist("artist-tyler"), artists["Tyler, The Creator"].GetProperty("id").GetString());
         }
-        else Assert.All(artists.Values, item => Assert.False(item.TryGetProperty("id", out _)));
-        Assert.False(artists["Unknown"].TryGetProperty("id", out _));
+        else Assert.All(artists.Values, item => Assert.Equal(JsonValueKind.Null, item.GetProperty("id").ValueKind));
+        Assert.Equal(JsonValueKind.Null, artists["Unknown"].GetProperty("id").ValueKind);
         Assert.DoesNotContain("Tyler", artists.Keys);
         Assert.DoesNotContain("The Creator", artists.Keys);
     }
@@ -140,7 +146,9 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             "/Users/Me" => Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal)
                 ? """{"Id":"other"}""" : """{"Id":"listener"}"""),
-            "/Users/listener/Items" => structured ? Json(200, """{"Items":[{"Id":"credit","ArtistItems":[{"Id":"artist-calvin","Name":"Calvin Harris"},{"Id":"artist-pharrell","Name":"Pharrell Williams"}]},{"Id":"single","ArtistItems":[{"Id":"artist-tyler","Name":"Tyler, The Creator"}]},{"Id":"flo-song","AlbumId":"own-cover","ArtistItems":[{"Id":"artist-flo","Name":"FLO"}]}]}""") : throw new HttpRequestException("Metadata unavailable"),
+            // Without structured credits the media server still answers the songs, so stats fall back to the credited names.
+            "/Users/listener/Items" => structured ? Json(200, """{"Items":[{"Id":"credit","ArtistItems":[{"Id":"artist-calvin","Name":"Calvin Harris"},{"Id":"artist-pharrell","Name":"Pharrell Williams"}]},{"Id":"single","ArtistItems":[{"Id":"artist-tyler","Name":"Tyler, The Creator"}]},{"Id":"flo-song","AlbumId":"own-cover","ArtistItems":[{"Id":"artist-flo","Name":"FLO"}]}]}""")
+                : Json(200, """{"Items":[{"Id":"credit"},{"Id":"single"},{"Id":"flo-song","AlbumId":"own-cover"}]}"""),
             "/Users/listener/Items/artist-flo" => Json(200, """{"Id":"artist-flo","Type":"MusicArtist","ImageTags":{"Primary":"portrait-tag"}}"""),
             "/Items/artist-flo/Images/Primary" => portrait ? ArtistImage(111) : Json(404, "{}"),
             "/Items/own-cover/Images/Primary" => ArtistImage(222),

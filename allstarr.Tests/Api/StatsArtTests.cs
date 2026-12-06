@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Reflection;
 using System.Threading.Channels;
-using allstarr.Controllers.ClientApi;
+using allstarr.Controllers.ClientApiV2;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Operations;
@@ -235,7 +235,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         var user = User();
         var http = new DefaultHttpContext();
         http.Items[ProtocolExecutionContextFactory.HttpContextItemKey] = Execution(user);
-        var controller = new MeController(null!, null!, null!, reader, null!) { ControllerContext = new() { HttpContext = http } };
+        var controller = new MeController(null!, reader, null!, null!) { ControllerContext = new() { HttpContext = http } };
         var reading = controller.Art("Artist", "Song");
         Assert.Equal(TimeSpan.FromSeconds(5), await time.NextTimerAsync());
         var search = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));

@@ -26,7 +26,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
         var parsed = LocalLibraryService.ParseExternalResource(source);
         if (!parsed.isExternal || parsed.provider is not { Length: > 0 } provider) return null;
         var name = registry.TryGet(provider, out var descriptor) && descriptor != null ? descriptor.DisplayName : provider;
-        var url = $"/allstarr/v2/providers/{Uri.EscapeDataString(provider)}/icon";
+        var url = $"/allstarr/v1/providers/{Uri.EscapeDataString(provider)}/icon";
         return new(provider, name, url, url + "?variant=glyph");
     }
 

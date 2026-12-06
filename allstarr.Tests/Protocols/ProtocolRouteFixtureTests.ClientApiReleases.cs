@@ -5,6 +5,7 @@ using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
@@ -59,7 +60,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await releases.FollowAsync(owner, new("deezer", "release-artist", "Release artist", LibraryArtistId: "native-release-artist",
             FromCatalogEvidence: true, LibraryMusicBrainzArtistId: Guid.NewGuid().ToString()));
         await releases.PollAsync(owner, Guid.NewGuid(), default);
-        using (var warm = await client.GetAsync("/allstarr/v1/capabilities")) Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+        using (var warm = await client.GetAsync("/allstarr/v1/session")) Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
 
         var timer = Stopwatch.StartNew();
         using var response = await client.GetAsync("/allstarr/v1/releases");
@@ -74,7 +75,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var body = JsonDocument.Parse(payload);
         Assert.Equal(["releases", "followedArtists"], body.RootElement.EnumerateObject().Select(item => item.Name));
         Assert.Equal("New record", Assert.Single(body.RootElement.GetProperty("releases").EnumerateArray()).GetProperty("title").GetString());
-        Assert.Equal("native-release-artist", Assert.Single(body.RootElement.GetProperty("followedArtists").EnumerateArray()).GetProperty("artistId").GetString());
+        Assert.Equal("native-release-artist", Assert.Single(body.RootElement.GetProperty("followedArtists").EnumerateArray()).GetProperty("libraryId").GetString());
         timer.Restart();
         using var repeat = await client.GetAsync("/allstarr/v1/releases");
         Assert.Equal(payload, await repeat.Content.ReadAsStringAsync());
@@ -82,7 +83,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(0, searches);
         Assert.Equal(0, nativeReads);
         metadata.Verify(service => service.GetArtistAlbumsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderArtistItemsRequest>()), Times.Once);
-        var entryId = body.RootElement.GetProperty("releases")[0].GetProperty("releaseId").GetString()!;
+        var entryId = body.RootElement.GetProperty("releases")[0].GetProperty("id").GetString()!;
         Assert.True(await releases.DismissAsync(owner, entryId));
         using var dismissed = await client.GetAsync("/allstarr/v1/releases");
         using var after = JsonDocument.Parse(await dismissed.Content.ReadAsStringAsync());
@@ -123,7 +124,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var second = await client.GetAsync("/allstarr/v1/releases");
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
         using var refreshed = JsonDocument.Parse(await second.Content.ReadAsStringAsync());
-        Assert.Equal("native-release-artist", Assert.Single(refreshed.RootElement.GetProperty("followedArtists").EnumerateArray()).GetProperty("artistId").GetString());
+        Assert.Equal("native-release-artist", Assert.Single(refreshed.RootElement.GetProperty("followedArtists").EnumerateArray()).GetProperty("libraryId").GetString());
         Assert.Equal("New record", Assert.Single(refreshed.RootElement.GetProperty("releases").EnumerateArray()).GetProperty("title").GetString());
     }
 
@@ -266,7 +267,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var follow = await client.PutAsync("/allstarr/v1/artists/native-release-artist/follow", null);
         Assert.Equal(HttpStatusCode.OK, follow.StatusCode);
         Assert.Equal("verified-artist", Assert.Single(await factory.Services.GetRequiredService<NewReleasesService>().ListAsync(owner)).ArtistId);
-        using var similar = await client.GetAsync("/allstarr/v1/items/indexed-album/similar");
+        using var similar = await client.GetAsync("/allstarr/v1/albums/indexed-album/similar");
         Assert.Equal(HttpStatusCode.OK, similar.StatusCode);
         gateway.Verify(value => value.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "verified-artist", It.IsAny<int>()), Times.Once);
         gateway.Verify(value => value.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>()), Times.Never);
@@ -297,15 +298,17 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(response.Headers.CacheControl?.NoStore);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var release = Assert.Single(body.RootElement.GetProperty("releases").EnumerateArray());
-        Assert.Equal(inbox.Id, release.GetProperty("releaseId").GetString());
+        Assert.Equal(inbox.Id, release.GetProperty("id").GetString());
         Assert.Equal(inbox.Title, release.GetProperty("title").GetString());
         Assert.Equal(inbox.Type, release.GetProperty("kind").GetString());
         Assert.Equal(inbox.ReleaseDate, release.GetProperty("releaseDate").GetString());
-        Assert.Equal("ext-deezer-album-release-album", release.GetProperty("albumId").GetString());
-        Assert.Equal("ext-deezer-artist-release-artist", release.GetProperty("artist").GetProperty("artistId").GetString());
+        Assert.Equal(V2Ids.Album("ext-deezer-album-release-album"), release.GetProperty("albumId").GetString());
+        Assert.Equal(["ext-deezer-album-release-album"], release.GetProperty("albumAliases").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-release-artist"), release.GetProperty("artist").GetProperty("id").GetString());
         Assert.Equal("Release artist", release.GetProperty("artist").GetProperty("name").GetString());
         var followed = Assert.Single(body.RootElement.GetProperty("followedArtists").EnumerateArray());
-        Assert.Equal("ext-deezer-artist-release-artist", followed.GetProperty("artistId").GetString());
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-release-artist"), followed.GetProperty("id").GetString());
+        Assert.Equal(["ext-deezer-artist-release-artist"], followed.GetProperty("aliases").EnumerateArray().Select(item => item.GetString()));
         Assert.Equal("/Items/ext-deezer-artist-release-artist/Images/Primary?tag=ext-deezer-artist-release-artist-art-v3",
             followed.GetProperty("imageUrl").GetString());
         var path = release.GetProperty("coverUrl").GetString();
@@ -379,7 +382,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.True(response.Headers.CacheControl?.NoStore);
             using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             Assert.Equal(followed, body.RootElement.GetProperty("followed").GetBoolean());
-            Assert.Equal(artistId, body.RootElement.GetProperty("artist").GetProperty("artistId").GetString());
+            Assert.Equal(V2Ids.Artist(artistId), body.RootElement.GetProperty("artist").GetProperty("id").GetString());
             Assert.Equal("Release artist", body.RootElement.GetProperty("artist").GetProperty("name").GetString());
             Assert.Equal(followed ? 1 : 0, (await releases.ListAsync(owner)).Count);
             if (followed && library) Assert.Equal(artistId, Assert.Single(await releases.ListAsync(owner)).LibraryArtistId);
@@ -414,10 +417,10 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("unknown-artist")]
-    [InlineData("ext-deezer-artist-missing")]
-    [InlineData("ext-deezer-album-release-album")]
-    public async Task ClientApi_FollowReturnsClearNotFoundForUnresolvableArtists(string artistId)
+    [InlineData("unknown-artist", 404, "not_found")]
+    [InlineData("ext-deezer-artist-missing", 404, "not_found")]
+    [InlineData("ext-deezer-album-release-album", 400, "invalid_request")]
+    public async Task ClientApi_FollowReturnsClearNotFoundForUnresolvableArtists(string artistId, int status, string code)
     {
         var gateway = new Mock<IProtocolProviderGateway>();
         using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway);
@@ -427,7 +430,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             using var request = new HttpRequestMessage(method, $"/allstarr/v1/artists/{artistId}/follow");
             using var response = await client.SendAsync(request);
-            await AssertClientApiError(response, 404, "artist_not_found");
+            await AssertClientApiError(response, status, code);
         }
     }
 
@@ -449,7 +452,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var inbox = await client.GetAsync("/allstarr/v1/releases");
         Assert.Equal(HttpStatusCode.OK, inbox.StatusCode);
         using var body = JsonDocument.Parse(await inbox.Content.ReadAsStringAsync());
-        Assert.Equal("ext-apple-download-artist-apple-artist", Assert.Single(body.RootElement.GetProperty("followedArtists").EnumerateArray()).GetProperty("artistId").GetString());
+        Assert.Equal(V2Ids.Artist("ext-apple-download-artist-apple-artist"), Assert.Single(body.RootElement.GetProperty("followedArtists").EnumerateArray()).GetProperty("id").GetString());
         gateway.VerifyAll();
         gateway.VerifyNoOtherCalls();
     }
@@ -503,7 +506,8 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private static void AssertNativeReleaseArtist(JsonElement artist)
     {
-        Assert.Equal("native-release-artist", artist.GetProperty("artistId").GetString());
+        Assert.Equal(V2Ids.Artist("native-release-artist"), artist.GetProperty("id").GetString());
+        Assert.Equal("native-release-artist", artist.GetProperty("libraryId").GetString());
         Assert.Equal("Release artist", artist.GetProperty("name").GetString());
         Assert.Equal("/Items/native-release-artist/Images/Primary?tag=native-picture", artist.GetProperty("imageUrl").GetString());
     }
@@ -613,7 +617,7 @@ public sealed partial class ProtocolRouteFixtureTests
             var follows = body.RootElement.GetProperty("followedArtists").EnumerateArray().ToArray();
             Assert.Equal(2, follows.Length);
             AssertNativeReleaseArtist(follows.Single(item => item.GetProperty("name").GetString() == "Release artist"));
-            Assert.Contains(follows, item => item.GetProperty("artistId").GetString() == "ext-deezer-artist-direct-artist");
+            Assert.Contains(follows, item => item.GetProperty("id").GetString() == V2Ids.Artist("ext-deezer-artist-direct-artist"));
         }
         var stored = await releases.ListAsync(owner);
         Assert.DoesNotContain(stored, item => item.ArtistId == "wrong-artist");
@@ -691,9 +695,9 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             if (accessible) AssertNativeReleaseArtist(body.RootElement.GetProperty("followedArtists").EnumerateArray()
-                .Single(item => item.GetProperty("artistId").GetString() == "native-release-artist"));
+                .Single(item => item.GetProperty("id").GetString() == V2Ids.Artist("native-release-artist")));
             else Assert.DoesNotContain(body.RootElement.GetProperty("followedArtists").EnumerateArray(),
-                item => item.GetProperty("artistId").GetString() == "native-release-artist");
+                item => item.GetProperty("id").GetString() == V2Ids.Artist("native-release-artist"));
         }
         var follows = await releases.ListAsync(owner);
         if (!accessible)

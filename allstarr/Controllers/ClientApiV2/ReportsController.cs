@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/reports")]
+[Route("allstarr/v1/reports")]
 [RequestSizeLimit(16384)]
 public sealed class ReportsController(V2LibraryEndpoints library) : ClientApiV2ControllerBase
 {

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/models/karaoke")]
+[Route("allstarr/v1/models/karaoke")]
 public sealed class KaraokeModelController(V2LibraryEndpoints library, IKaraokeModelService karaoke) : ClientApiV2ControllerBase
 {
     [HttpGet]

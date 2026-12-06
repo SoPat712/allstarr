@@ -34,7 +34,7 @@ public sealed partial class ProtocolRouteFixtureTests
             var expected = new List<string>();
             while (offset < ids.Length && expected.Count < 2)
             {
-                var serial = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks?ids=" + ids[offset]))!;
+                var serial = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks?ids=" + ids[offset]))!;
                 foreach (var track in serial["tracks"]!.AsArray())
                 {
                     var keys = new[] { Hash("id:" + track!["id"]!.GetValue<string>()), Hash("musicbrainzRecording:" + track["externalIds"]!["musicbrainzRecording"]!.GetValue<string>().Replace("-", "", StringComparison.Ordinal).Trim().ToUpperInvariant()) };
@@ -44,7 +44,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 }
                 offset++;
             }
-            var page = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed/autoplay?limit=2" + (cursor == null ? "" : "&cursor=" + cursor)))!;
+            var page = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay?limit=2" + (cursor == null ? "" : "&cursor=" + cursor)))!;
             Assert.Equal(expected, AutoplayTitles(page));
             cursor = page["next"]?.GetValue<string>();
             if (offset < ids.Length)
@@ -65,7 +65,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = AutoplayBatchFactory(Enumerable.Range(1, 40).Select(index => "song" + index).ToArray(), reads);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var page = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed/autoplay?limit=20"))!;
+        var page = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay?limit=20"))!;
         Assert.Equal(Enumerable.Range(1, 20).Select(index => "song" + index), AutoplayTitles(page));
         Assert.InRange(reads.Count, 2, 3); // Includes the seed read; each track read shapes library rows once.
         Assert.Contains(reads, ids => ids.Length is >= 20 and <= 25);
@@ -85,14 +85,14 @@ public sealed partial class ProtocolRouteFixtureTests
         }, new RecommendationClock(clock));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var view = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed?views=autoplay"))!;
+        var view = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed?views=autoplay"))!;
         Assert.Equal("partial", view["viewStatus"]!["autoplay"]!.GetValue<string>());
         var page = view["views"]!["autoplay"]!;
         Assert.Equal(Enumerable.Range(1, 24).Select(index => "song" + index), AutoplayTitles(page));
         var cursor = page["next"]!.GetValue<string>();
         Assert.True(V2AutoplayReader.TryCursor("seed", cursor, out var position));
         Assert.Equal(25, position.Offset);
-        var next = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed/autoplay?cursor=" + cursor))!;
+        var next = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay?cursor=" + cursor))!;
         Assert.Equal(Enumerable.Range(25, 6).Select(index => "song" + index), AutoplayTitles(next));
         Assert.Null(next["next"]);
     }
@@ -140,9 +140,9 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var first = JsonNode.Parse(await client.GetStringAsync($"/allstarr/v2/tracks/{seed:D}/autoplay?limit=1"))!;
+        var first = JsonNode.Parse(await client.GetStringAsync($"/allstarr/v1/tracks/{seed:D}/autoplay?limit=1"))!;
         Assert.Equal(["Ready"], AutoplayTitles(first));
-        var second = JsonNode.Parse(await client.GetStringAsync($"/allstarr/v2/tracks/{seed:N}/autoplay?limit=1&cursor=" + first["next"]!.GetValue<string>()))!;
+        var second = JsonNode.Parse(await client.GetStringAsync($"/allstarr/v1/tracks/{seed:N}/autoplay?limit=1&cursor=" + first["next"]!.GetValue<string>()))!;
         Assert.Equal(["Last"], AutoplayTitles(second));
     }
 
@@ -159,11 +159,11 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var page = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/song0/autoplay"))!;
+        var page = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/song0/autoplay"))!;
         Assert.Equal(25, page["tracks"]!.AsArray().Count);
-        var view = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/song0?views=autoplay"))!;
+        var view = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/song0?views=autoplay"))!;
         Assert.Equal(25, view["views"]!["autoplay"]!["tracks"]!.AsArray().Count);
-        var maximum = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/song0/autoplay?limit=50"))!;
+        var maximum = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/song0/autoplay?limit=50"))!;
         Assert.Equal(50, maximum["tracks"]!.AsArray().Count);
     }
 
@@ -174,20 +174,20 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = AutoplayLibraryFactory(calls);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var first = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed/autoplay?limit=2"))!;
+        var first = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay?limit=2"))!;
         Assert.Equal(["mix", "similar"], AutoplayTitles(first));
         Assert.Equal(["instant", "similar"], calls);
         var cursor = first["next"]!.GetValue<string>();
-        var second = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed/autoplay?limit=2&cursor=" + cursor))!;
+        var second = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay?limit=2&cursor=" + cursor))!;
         Assert.Equal(["artist", "album"], AutoplayTitles(second));
         Assert.Equal(4, first["tracks"]!.AsArray().Concat(second["tracks"]!.AsArray()).Select(track => track!["id"]!.GetValue<string>()).Distinct().Count());
         Assert.DoesNotContain("seed", AutoplayTitles(first).Concat(AutoplayTitles(second)));
         Assert.Null(second["next"]);
 
-        using var wrongSeed = await client.GetAsync("/allstarr/v2/tracks/other/autoplay?cursor=" + cursor);
+        using var wrongSeed = await client.GetAsync("/allstarr/v1/tracks/other/autoplay?cursor=" + cursor);
         await AssertClientApiError(wrongSeed, 400, "invalid_request");
         var changed = cursor[..^1] + (cursor[^1] == 'a' ? 'b' : 'a');
-        using var tampered = await client.GetAsync("/allstarr/v2/tracks/seed/autoplay?cursor=" + changed);
+        using var tampered = await client.GetAsync("/allstarr/v1/tracks/seed/autoplay?cursor=" + changed);
         await AssertClientApiError(tampered, 400, "invalid_request");
     }
 
@@ -202,7 +202,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v2/tracks/seed/autoplay" + query);
+        using var response = await client.GetAsync("/allstarr/v1/tracks/seed/autoplay" + query);
         await AssertClientApiError(response, 400, "invalid_request");
     }
 
@@ -212,13 +212,13 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = AutoplayLibraryFactory([]);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.PostAsJsonAsync("/allstarr/v2/batch", new
+        using var response = await client.PostAsJsonAsync("/allstarr/v1/batch", new
         {
             requests = new[]
             {
-                new { id = "view", path = "/allstarr/v2/tracks/seed?views=autoplay" },
-                new { id = "page", path = "/allstarr/v2/tracks/seed/autoplay?limit=1" },
-                new { id = "bad", path = "/allstarr/v2/tracks/seed/autoplay?cursor=bad" }
+                new { id = "view", path = "/allstarr/v1/tracks/seed?views=autoplay" },
+                new { id = "page", path = "/allstarr/v1/tracks/seed/autoplay?limit=1" },
+                new { id = "bad", path = "/allstarr/v1/tracks/seed/autoplay?cursor=bad" }
             }
         });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -228,9 +228,9 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(["mix", "similar", "artist", "album"], AutoplayTitles(results["view"]!["body"]!["views"]!["autoplay"]!));
         Assert.Equal(["mix"], AutoplayTitles(results["page"]!["body"]!));
         var cursor = results["page"]!["body"]!["next"]!.GetValue<string>();
-        using var next = await client.PostAsJsonAsync("/allstarr/v2/batch", new
+        using var next = await client.PostAsJsonAsync("/allstarr/v1/batch", new
         {
-            requests = new[] { new { id = "next", path = "/allstarr/v2/tracks/seed/autoplay?limit=1&cursor=" + cursor } }
+            requests = new[] { new { id = "next", path = "/allstarr/v1/tracks/seed/autoplay?limit=1&cursor=" + cursor } }
         });
         var continued = JsonNode.Parse(await next.Content.ReadAsStringAsync())!["responses"]!["next"]!;
         Assert.Equal(200, continued["status"]!.GetValue<int>());
@@ -244,7 +244,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = AutoplayLibraryFactory([], cleanOnly: true);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var page = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed/autoplay"))!;
+        var page = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay"))!;
         Assert.Equal(["mix", "similar", "artist", "album"], AutoplayTitles(page));
         Assert.All(page["tracks"]!.AsArray(), track => Assert.False(track!["explicit"]!.GetValue<bool>()));
     }
@@ -262,11 +262,11 @@ public sealed partial class ProtocolRouteFixtureTests
         }, clock: new RecommendationClock(clock));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var view = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed?views=autoplay"))!;
+        var view = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed?views=autoplay"))!;
         Assert.Equal("partial", view["viewStatus"]!["autoplay"]!.GetValue<string>());
         var page = view["views"]!["autoplay"]!;
         Assert.Equal(["mix"], AutoplayTitles(page));
-        var next = JsonNode.Parse(await client.GetStringAsync("/allstarr/v2/tracks/seed/autoplay?cursor=" + page["next"]!.GetValue<string>()))!;
+        var next = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay?cursor=" + page["next"]!.GetValue<string>()))!;
         Assert.Equal(["similar", "artist", "album"], AutoplayTitles(next));
         Assert.Null(next["next"]);
     }
@@ -307,11 +307,11 @@ public sealed partial class ProtocolRouteFixtureTests
             await db.SaveChangesAsync();
         }
         var id = recordingId ? V2Ids.Track(seedRecording) : seed.Id;
-        var page = JsonNode.Parse(await client.GetStringAsync($"/allstarr/v2/tracks/{id}/autoplay?limit=1"))!;
+        var page = JsonNode.Parse(await client.GetStringAsync($"/allstarr/v1/tracks/{id}/autoplay?limit=1"))!;
         Assert.Equal(["ready"], AutoplayTitles(page));
         gateway.Verify(value => value.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.Is<Song>(song => song.Id == ready.Id)), Times.AtLeastOnce);
         var alias = recordingId ? seed.Id : V2Ids.Track(seedRecording);
-        var continued = JsonNode.Parse(await client.GetStringAsync($"/allstarr/v2/tracks/{alias}/autoplay?cursor=" + page["next"]!.GetValue<string>()))!;
+        var continued = JsonNode.Parse(await client.GetStringAsync($"/allstarr/v1/tracks/{alias}/autoplay?cursor=" + page["next"]!.GetValue<string>()))!;
         Assert.Empty(AutoplayTitles(continued));
         Assert.Null(continued["next"]);
     }

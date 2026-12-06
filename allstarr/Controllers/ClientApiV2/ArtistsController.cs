@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/artists")]
+[Route("allstarr/v1/artists")]
 public sealed class ArtistsController(V2ArtistEndpoints artists) : ClientApiV2ControllerBase
 {
     [HttpGet("{id}")]

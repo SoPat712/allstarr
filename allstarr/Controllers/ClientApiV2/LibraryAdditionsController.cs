@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/library/additions")]
+[Route("allstarr/v1/library/additions")]
 [RequestSizeLimit(8192)]
 public sealed class LibraryAdditionsController(V2LibraryEndpoints library) : ClientApiV2ControllerBase
 {

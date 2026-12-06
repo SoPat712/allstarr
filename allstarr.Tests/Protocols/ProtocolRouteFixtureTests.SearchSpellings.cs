@@ -96,7 +96,7 @@ public sealed partial class ProtocolRouteFixtureTests
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=cybersex&limit=20", HttpCompletionOption.ResponseHeadersRead);
+        using var response = await client.GetAsync("/allstarr/v1/search?q=cybersex&limit=20", HttpCompletionOption.ResponseHeadersRead);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
@@ -158,7 +158,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=cybersex&types=songs", HttpCompletionOption.ResponseHeadersRead);
+        using var response = await client.GetAsync("/allstarr/v1/search?q=cybersex&types=songs", HttpCompletionOption.ResponseHeadersRead);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var listed = false;

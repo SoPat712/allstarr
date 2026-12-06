@@ -3,10 +3,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/artists/{libraryArtistId}/links")]
+[Route("allstarr/v1/artists/{libraryArtistId}/links")]
 public sealed class ArtistLinksController(V2ArtistLinkEndpoints links) : ClientApiV2ControllerBase
 {
-    private const string Ids = " Ids may be v2 artist ids or the older media server and `ext-` artist ids.";
+    private const string Ids = " Ids may be `art_` artist ids or the older media server and `ext-` artist ids.";
 
     [HttpGet]
     [EndpointName("getArtistLinks")]

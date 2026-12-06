@@ -362,7 +362,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=fast&limit=20", HttpCompletionOption.ResponseHeadersRead);
+        using var response = await client.GetAsync("/allstarr/v1/search?q=fast&limit=20", HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         using var stream = await response.Content.ReadAsStreamAsync();
@@ -410,7 +410,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync($"/allstarr/v2/search?q={Uri.EscapeDataString(query)}" +
+        using var response = await client.GetAsync($"/allstarr/v1/search?q={Uri.EscapeDataString(query)}" +
             (omitLimit ? "" : $"&limit={limit}"));
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);

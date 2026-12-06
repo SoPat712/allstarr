@@ -32,18 +32,18 @@ public sealed partial class ProtocolRouteFixtureTests
             local.CanonicalRecordingId = recording;
             await db.SaveChangesAsync();
         }
-        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal("native-mix-song", item.GetProperty("itemId").GetString());
+        var item = Assert.Single(json.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("native-mix-song", item.GetProperty("libraryItemId").GetString());
         Assert.False(item.GetProperty("isExternal").GetBoolean());
         AssertLibraryProvider(item.GetProperty("provider"));
         gateway.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task ClientApi_ItemDetailsUsesAccessibleLocalRecordingAfterLinking()
+    public async Task ClientApi_TrackReadUsesAccessibleLocalRecordingAfterLinking()
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(service => service.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()))
@@ -61,10 +61,10 @@ public sealed partial class ProtocolRouteFixtureTests
             local.CanonicalRecordingId = recording;
             await db.SaveChangesAsync();
         }
-        using var response = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { "ext-deezer-song-linked-details" } });
+        using var response = await client.GetAsync("/allstarr/v1/tracks?ids=ext-deezer-song-linked-details");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        var item = Assert.Single(json.RootElement.GetProperty("tracks").EnumerateArray());
         Assert.False(item.GetProperty("isExternal").GetBoolean());
         AssertLibraryProvider(item.GetProperty("provider"));
         Assert.Equal(recording.ToString("D"), item.GetProperty("canonicalRecordingId").GetString());
@@ -93,10 +93,10 @@ public sealed partial class ProtocolRouteFixtureTests
             Title = "Song",
             Artist = "Artist"
         });
-        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        var item = Assert.Single(json.RootElement.GetProperty("rows").EnumerateArray());
         Assert.True(item.GetProperty("isExternal").GetBoolean());
         if (serving == null) Assert.Equal(JsonValueKind.Null, item.GetProperty("provider").ValueKind);
         else Assert.Equal(serving, item.GetProperty("provider").GetProperty("id").GetString());
@@ -106,7 +106,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Theory]
     [InlineData("qobuz")]
     [InlineData(null)]
-    public async Task ClientApi_CanonicalItemDetailsUsesStreamingProviderOrSnapshotProvider(string? serving)
+    public async Task ClientApi_CanonicalTrackFactsUseStreamingProviderOrSnapshotProvider(string? serving)
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(service => service.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()))
@@ -123,10 +123,10 @@ public sealed partial class ProtocolRouteFixtureTests
         fixtures.Use(factory.Services);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var recording = await SeedClientDetailsAsync(factory, "listener", "projected", personal: false);
-        using var response = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { CanonicalRecordingRecord.DefaultPublicId(recording) } });
+        using var response = await client.GetAsync(TrackFactsPath(CanonicalRecordingRecord.DefaultPublicId(recording)));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        var item = Assert.Single(json.RootElement.GetProperty("tracks").EnumerateArray());
         Assert.True(item.GetProperty("isExternal").GetBoolean());
         var provider = item.GetProperty("provider");
         Assert.Equal(serving ?? "deezer", provider.GetProperty("id").GetString());

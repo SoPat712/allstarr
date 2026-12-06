@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/releases")]
+[Route("allstarr/v1/releases")]
 public sealed class ReleasesController(V2LibraryEndpoints library, ReleaseReader reader, ReleaseArtworkReader artwork, IApplicationCache cache) : ClientApiV2ControllerBase
 {
     [HttpGet]

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using allstarr.Core.Music;
 using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Playlists;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -98,8 +99,9 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.True(card.GetProperty("inApps").GetBoolean());
             Assert.Equal(30, card.GetProperty("itemCount").GetInt32());
             var cover = card.GetProperty("coverUrl").GetString()!;
-            Assert.StartsWith("/allstarr/v1/mixes/", cover);
-            Assert.Equal(cover, Assert.Single(card.GetProperty("artworkUrls").EnumerateArray()).GetString());
+            Assert.StartsWith("/allstarr/v1/mixes/mix_", cover);
+            // The feed has a cover of its own, so there are no song covers to tile.
+            Assert.Empty(card.GetProperty("artworkUrls").EnumerateArray());
             using var image = await client.GetAsync(cover);
             Assert.Equal(HttpStatusCode.OK, image.StatusCode);
             Assert.Equal("image/png", image.Content.Headers.ContentType!.MediaType);
@@ -129,10 +131,10 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("\"ImageTags\":{\"Primary\":\"song art\"},\"AlbumPrimaryImageTag\":\"album-art\"", "/Items/native-mix-song/Images/Primary?tag=song%20art")]
-    [InlineData("\"ImageTags\":{},\"AlbumPrimaryImageTag\":\"album-art\"", "/Items/native-album/Images/Primary?tag=album-art")]
-    [InlineData("\"ImageTags\":{}", null)]
-    public async Task ClientApi_MixSummaryArtworkMatchesItemArtworkWithoutProviderLookups(string nativeArtwork, string? expected)
+    [InlineData("\"ImageTags\":{\"Primary\":\"song-art\"},\"AlbumPrimaryImageTag\":\"album-art\"", "native-mix-song", "song-art")]
+    [InlineData("\"ImageTags\":{},\"AlbumPrimaryImageTag\":\"album-art\"", "native-album", "album-art")]
+    [InlineData("\"ImageTags\":{}", null, null)]
+    public async Task ClientApi_MixSummaryArtworkMatchesItemArtworkWithoutProviderLookups(string nativeArtwork, string? expectedItem, string? expectedTag)
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         using var factory = ClientMixFactory(gateway, nativeArtwork: nativeArtwork);
@@ -143,9 +145,9 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var cards = body.RootElement.GetProperty("mixes").EnumerateArray().ToArray();
-        var card = Assert.Single(cards, row => row.GetProperty("mixId").GetString() == mix.Id.ToString());
-        var external = "/Items/ext-deezer-song-mix-song/Images/Primary?tag=ext-deezer-song-mix-song-art-v3";
-        Assert.Equal(expected == null ? [external] : new[] { external, expected },
+        var card = Assert.Single(cards, row => row.GetProperty("id").GetString() == V2Ids.Mix(mix.Id));
+        var external = ClientMixArtworkUrl("ext-deezer-song-mix-song", "ext-deezer-song-mix-song-art-v3");
+        Assert.Equal(expectedItem == null ? [external] : new[] { external, ClientMixArtworkUrl(expectedItem, expectedTag!) },
             card.GetProperty("artworkUrls").EnumerateArray().Select(url => url.GetString()));
         Assert.All(cards.Where(row => row.GetProperty("itemCount").GetInt32() == 0),
             row => Assert.Empty(row.GetProperty("artworkUrls").EnumerateArray()));
@@ -163,7 +165,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync("/allstarr/v1/mixes");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("mixId").GetString() == mix.Id.ToString());
+        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("id").GetString() == V2Ids.Mix(mix.Id));
         Assert.Equal(1, card.GetProperty("itemCount").GetInt32());
         Assert.Empty(card.GetProperty("artworkUrls").EnumerateArray());
         gateway.VerifyNoOtherCalls();
@@ -193,11 +195,11 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync("/allstarr/v1/mixes");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("mixId").GetString() == mix.Id.ToString());
-        Assert.Equal(new[] { "/Items/native-album/Images/Primary?tag=album-art",
-            "/Items/ext-deezer-song-first/Images/Primary?tag=ext-deezer-song-first-art-v3",
-            "/Items/ext-deezer-song-second/Images/Primary?tag=ext-deezer-song-second-art-v3",
-            "/Items/ext-deezer-song-third/Images/Primary?tag=ext-deezer-song-third-art-v3" },
+        var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("id").GetString() == V2Ids.Mix(mix.Id));
+        Assert.Equal(new[] { ClientMixArtworkUrl("native-album", "album-art"),
+            ClientMixArtworkUrl("ext-deezer-song-first", "ext-deezer-song-first-art-v3"),
+            ClientMixArtworkUrl("ext-deezer-song-second", "ext-deezer-song-second-art-v3"),
+            ClientMixArtworkUrl("ext-deezer-song-third", "ext-deezer-song-third-art-v3") },
             card.GetProperty("artworkUrls").EnumerateArray().Select(url => url.GetString()));
         gateway.VerifyNoOtherCalls();
     }
@@ -222,19 +224,20 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory, serviceSong: song, includeLibrary: true);
 
-        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var items = body.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        var items = body.RootElement.GetProperty("rows").EnumerateArray().ToArray();
         Assert.Equal(2, items.Length);
         var external = items[0];
         var jellyfin = new JellyfinResponseBuilder().ConvertSongToJellyfinItem(metadata);
-        Assert.Equal(string.IsNullOrWhiteSpace(albumId) ? null : jellyfin["AlbumId"], external.GetProperty("albumId").GetString());
-        Assert.Equal(song.Id, external.GetProperty("itemId").GetString());
+        Assert.Equal(string.IsNullOrWhiteSpace(albumId) ? null : V2Ids.Album((string)jellyfin["AlbumId"]!),
+            external.GetProperty("album").GetProperty("id").GetString());
+        Assert.Equal(song.Id, ClientMixRowPlayableId(external));
         var tag = ((Dictionary<string, string>)jellyfin["ImageTags"]!)["Primary"];
-        Assert.Equal($"/Items/{song.Id}/Images/Primary?tag={tag}", external.GetProperty("artworkUrl").GetString());
-        Assert.Equal("native-album", items[1].GetProperty("albumId").GetString());
-        Assert.Equal("/Items/native-album/Images/Primary?tag=native-album-art", items[1].GetProperty("artworkUrl").GetString());
+        Assert.Equal(ClientMixArtworkUrl(song.Id, tag), external.GetProperty("artwork").GetProperty("url").GetString());
+        Assert.Equal(V2Ids.Album("native-album"), items[1].GetProperty("album").GetProperty("id").GetString());
+        Assert.Equal(ClientMixArtworkUrl("native-album", "native-album-art"), items[1].GetProperty("artwork").GetProperty("url").GetString());
         gateway.Verify(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), "allstarr", "recording"), Times.Once);
         gateway.VerifyNoOtherCalls();
     }
@@ -254,33 +257,38 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory, serviceSong: ClientMixSong());
 
-        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(body.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal("ext-deezer-album-mix-album", item.GetProperty("albumId").GetString());
-        Assert.Equal("/Items/ext-deezer-song-mix-song/Images/Primary?tag=ext-deezer-song-mix-song-art-v3", item.GetProperty("artworkUrl").GetString());
+        var item = Assert.Single(body.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal(V2Ids.Album("ext-deezer-album-mix-album"), item.GetProperty("album").GetProperty("id").GetString());
+        Assert.Equal(ClientMixArtworkUrl("ext-deezer-song-mix-song", "ext-deezer-song-mix-song-art-v3"), item.GetProperty("artwork").GetProperty("url").GetString());
         gateway.Verify(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "mix-song"), Times.Once);
         gateway.VerifyNoOtherCalls();
     }
 
     [Theory]
-    [InlineData("\"ImageTags\":{\"Primary\":\"song art\"},\"AlbumPrimaryImageTag\":\"album-art\"", "/Items/native-mix-song/Images/Primary?tag=song%20art")]
-    [InlineData("\"ImageTags\":{},\"AlbumPrimaryImageTag\":\"album-art\"", "/Items/native-album/Images/Primary?tag=album-art")]
-    [InlineData("\"ImageTags\":{\"Primary\":\"\"},\"AlbumPrimaryImageTag\":\"album-art\"", "/Items/native-album/Images/Primary?tag=album-art")]
-    [InlineData("\"ImageTags\":{}", null)]
-    public async Task ClientApi_MixItemsPreferLibraryItemArtworkThenKnownAlbumArtwork(string nativeArtwork, string? expected)
+    [InlineData("\"ImageTags\":{\"Primary\":\"song-art\"},\"AlbumPrimaryImageTag\":\"album-art\"", "native-mix-song", "song-art")]
+    [InlineData("\"ImageTags\":{},\"AlbumPrimaryImageTag\":\"album-art\"", "native-album", "album-art")]
+    [InlineData("\"ImageTags\":{\"Primary\":\"\"},\"AlbumPrimaryImageTag\":\"album-art\"", "native-album", "album-art")]
+    [InlineData("\"ImageTags\":{}", null, null)]
+    public async Task ClientApi_MixItemsPreferLibraryItemArtworkThenKnownAlbumArtwork(string nativeArtwork, string? expectedItem, string? expectedTag)
     {
         using var factory = ClientMixFactory(new(), nativeArtwork: nativeArtwork);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory);
 
-        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/items");
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(body.RootElement.GetProperty("items").EnumerateArray(), row => !row.GetProperty("isExternal").GetBoolean());
-        Assert.Equal("native-album", item.GetProperty("albumId").GetString());
-        Assert.Equal(expected, item.GetProperty("artworkUrl").GetString());
+        var item = Assert.Single(body.RootElement.GetProperty("rows").EnumerateArray(), row => !row.GetProperty("isExternal").GetBoolean());
+        Assert.Equal(V2Ids.Album("native-album"), item.GetProperty("album").GetProperty("id").GetString());
+        var artwork = item.GetProperty("artwork");
+        Assert.Equal(expectedItem == null ? null : ClientMixArtworkUrl(expectedItem, expectedTag!),
+            artwork.ValueKind == JsonValueKind.Null ? null : artwork.GetProperty("url").GetString());
     }
+
+    // The client API names a media-server picture by its own artwork url, keyed by the item and its picture tag.
+    private static string ClientMixArtworkUrl(string itemId, string tag) => V2ArtworkUrls.For(itemId, tag)!.Url;
 }

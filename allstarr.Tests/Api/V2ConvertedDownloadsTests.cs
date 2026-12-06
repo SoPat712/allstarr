@@ -5,7 +5,7 @@ namespace allstarr.Tests.Api;
 
 public sealed class V2ConvertedDownloadsTests : IDisposable
 {
-    private static readonly Uri Address = new("http://127.0.0.1:8080/allstarr/v2/stream/token");
+    private static readonly Uri Address = new("http://127.0.0.1:8080/allstarr/v1/stream/token");
     private readonly string directory = Path.Combine(Path.GetTempPath(), "allstarr-converted-" + Guid.NewGuid().ToString("N"));
     private readonly ManualTimeProvider time = new(DateTimeOffset.UtcNow);
 

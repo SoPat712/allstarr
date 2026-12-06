@@ -29,7 +29,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v2/search?q=stored&types=songs");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=stored&types=songs");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var final = SearchV2Lines(await response.Content.ReadAsStringAsync())[^1];
         var track = Assert.Single(final["sections"]!["songs"]!.AsArray())!["track"]!;
@@ -66,7 +66,7 @@ public sealed partial class ProtocolRouteFixtureTests
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=library&types=songs");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=library&types=songs");
 
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
@@ -112,7 +112,7 @@ public sealed partial class ProtocolRouteFixtureTests
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v2/search?q=walk%20griff&types=songs");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=walk%20griff&types=songs");
 
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
@@ -155,7 +155,7 @@ public sealed partial class ProtocolRouteFixtureTests
         icons.Use(factory.Services);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         var recording = await SeedClientDetailsAsync(factory, "listener", "known", personal: false);
-        using var response = await client.GetAsync("/allstarr/v2/search?q=stored&limit=10&unused=ignored");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=stored&limit=10&unused=ignored");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType!.MediaType);
@@ -194,29 +194,29 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains(sections.AsObject().SelectMany(section => section.Value!.AsArray()), hit => hit!["id"]!.GetValue<string>() == final["top"]!["id"]!.GetValue<string>());
         Assert.True(final["items"]!.AsArray().Count <= 10);
         AssertSearchV2CamelCase(final);
-        var excluded = await ReadV2Batch(client, "/allstarr/v2/search?q=stored");
+        var excluded = await ReadV2Batch(client, "/allstarr/v1/search?q=stored");
         Assert.Equal(404, excluded["status"]!.GetValue<int>());
     }
 
     [Theory]
-    [InlineData("/allstarr/v2/search")]
-    [InlineData("/allstarr/v2/search?q=%20")]
-    [InlineData("/allstarr/v2/search?q=stored&limit=0")]
-    [InlineData("/allstarr/v2/search?q=stored&limit=201")]
-    [InlineData("/allstarr/v2/search?q=stored&limit=bad")]
-    [InlineData("/allstarr/v2/search?q=stored&types=Audio")]
-    [InlineData("/allstarr/v2/search?q=stored&types=")]
-    [InlineData("/allstarr/v2/search?q=stored&types=songs,")]
-    [InlineData("/allstarr/v2/search?q=stored&types=songs,songs")]
-    [InlineData("/allstarr/v2/search?q=stored&q=other")]
-    [InlineData("/allstarr/v2/search/lyrics")]
-    [InlineData("/allstarr/v2/search/lyrics?q=a")]
-    [InlineData("/allstarr/v2/search/lyrics?q=%20%20")]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored&limit=0")]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored&limit=51")]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored&limit=1.5")]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored&limit=bad")]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored&q=other")]
+    [InlineData("/allstarr/v1/search")]
+    [InlineData("/allstarr/v1/search?q=%20")]
+    [InlineData("/allstarr/v1/search?q=stored&limit=0")]
+    [InlineData("/allstarr/v1/search?q=stored&limit=201")]
+    [InlineData("/allstarr/v1/search?q=stored&limit=bad")]
+    [InlineData("/allstarr/v1/search?q=stored&types=Audio")]
+    [InlineData("/allstarr/v1/search?q=stored&types=")]
+    [InlineData("/allstarr/v1/search?q=stored&types=songs,")]
+    [InlineData("/allstarr/v1/search?q=stored&types=songs,songs")]
+    [InlineData("/allstarr/v1/search?q=stored&q=other")]
+    [InlineData("/allstarr/v1/search/lyrics")]
+    [InlineData("/allstarr/v1/search/lyrics?q=a")]
+    [InlineData("/allstarr/v1/search/lyrics?q=%20%20")]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored&limit=0")]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored&limit=51")]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored&limit=1.5")]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored&limit=bad")]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored&q=other")]
     public async Task ClientApiV2_SearchRejectsInvalidParameters(string path)
     {
         using var factory = SearchV2Factory(SearchV2Gateway());
@@ -224,19 +224,19 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         using var response = await client.GetAsync(path);
         await AssertClientApiError(response, 400, "invalid_request");
-        if (path.StartsWith("/allstarr/v2/search/lyrics", StringComparison.Ordinal))
+        if (path.StartsWith("/allstarr/v1/search/lyrics", StringComparison.Ordinal))
             Assert.Equal(400, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());
     }
 
     [Theory]
-    [InlineData("/allstarr/v2/search?q=stored", "none", 401)]
-    [InlineData("/allstarr/v2/search?q=stored", "query", 401)]
-    [InlineData("/allstarr/v2/search?q=stored", "invalid", 401)]
-    [InlineData("/allstarr/v2/search?q=stored", "unbound", 403)]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored", "none", 401)]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored", "query", 401)]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored", "invalid", 401)]
-    [InlineData("/allstarr/v2/search/lyrics?q=stored", "unbound", 403)]
+    [InlineData("/allstarr/v1/search?q=stored", "none", 401)]
+    [InlineData("/allstarr/v1/search?q=stored", "query", 401)]
+    [InlineData("/allstarr/v1/search?q=stored", "invalid", 401)]
+    [InlineData("/allstarr/v1/search?q=stored", "unbound", 403)]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored", "none", 401)]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored", "query", 401)]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored", "invalid", 401)]
+    [InlineData("/allstarr/v1/search/lyrics?q=stored", "unbound", 403)]
     public async Task ClientApiV2_SearchRequiresHeaderAuthenticationAndABoundListener(string path, string authentication, int status)
     {
         using var factory = ClientDetailsFactory(_ => Json(400, "{}"));
@@ -256,7 +256,7 @@ public sealed partial class ProtocolRouteFixtureTests
         foreach (var listener in new[] { "listener", "other" })
         {
             client.DefaultRequestHeaders.Authorization = new("Bearer", listener + "-token");
-            using var response = await client.GetAsync("/allstarr/v2/search?q=private&types=playlists");
+            using var response = await client.GetAsync("/allstarr/v1/search?q=private&types=playlists");
             var text = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, text);
             var final = SearchV2Lines(text)[^1];
@@ -286,7 +286,7 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v2/search?q=same%20name&types=artists");
+        using var response = await client.GetAsync("/allstarr/v1/search?q=same%20name&types=artists");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
         var artists = SearchV2Lines(text)[^1]["sections"]!["artists"]!.AsArray();
@@ -332,7 +332,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await StoreSearchV2Lyrics(factory, "listener", "known", "😀 Silver moon rises");
         await StoreSearchV2Lyrics(factory, "listener", "next", "Silver moon later");
         await StoreSearchV2Lyrics(factory, "other", "foreign", "Silver moon privately");
-        const string path = "/allstarr/v2/search/lyrics?q=silver%20moon&limit=1";
+        const string path = "/allstarr/v1/search/lyrics?q=silver%20moon&limit=1";
         using var response = await client.GetAsync(path);
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
@@ -373,7 +373,7 @@ public sealed partial class ProtocolRouteFixtureTests
         // Its lyrics were stored, but nothing about the song itself was: the hit names it.
         await StoreSearchV2Lyrics(factory, "listener", "unplayed", "Copper sky tonight");
 
-        using var response = await client.GetAsync("/allstarr/v2/search/lyrics?q=copper%20sky");
+        using var response = await client.GetAsync("/allstarr/v1/search/lyrics?q=copper%20sky");
         var text = await response.Content.ReadAsStringAsync();
 
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
@@ -406,8 +406,8 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await SeedClientDetailsAsync(factory, "listener", "known", personal: false);
         // The first search warms the shared search engine, as an earlier listener's search would; the next is timed.
-        var warm = await First("/allstarr/v2/search?q=stored&limit=20");
-        var native = await First("/allstarr/v2/search?q=stored&limit=20");
+        var warm = await First("/allstarr/v1/search?q=stored&limit=20");
+        var native = await First("/allstarr/v1/search?q=stored&limit=20");
         var measurement = $"Search first snapshot: warming={warm:F1}ms; timed={native:F1}ms";
         _lyricsSearchOutput.WriteLine(measurement);
         Console.WriteLine(measurement);

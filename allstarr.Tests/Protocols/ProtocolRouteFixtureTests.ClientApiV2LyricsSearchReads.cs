@@ -187,7 +187,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         async Task<(List<string> Hits, List<string> Commands, List<string> Calls)> Count(string query)
         {
-            probe.Start("/allstarr/v2/search/lyrics");
+            probe.Start("/allstarr/v1/search/lyrics");
             mediaServer.Clear();
             var native = await Read(query);
             var commands = probe.Stop();
@@ -213,7 +213,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         async Task<JsonNode> Read(string query)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"/allstarr/v2/search/lyrics?{query}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/allstarr/v1/search/lyrics?{query}");
             request.Headers.Authorization = new("Bearer", "listener-token");
             using var response = await client.SendAsync(request);
             var body = await response.Content.ReadAsStringAsync();

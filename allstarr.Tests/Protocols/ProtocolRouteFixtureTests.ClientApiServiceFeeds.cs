@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Music;
 using allstarr.Core.Playlists;
@@ -82,7 +83,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal("spotify", card.GetProperty("source").GetString());
             Assert.Equal("37i9dQZweekly", card.GetProperty("sourcePlaylistId").GetString());
             Assert.Equal(30, card.GetProperty("itemCount").GetInt32());
-            Assert.Equal(linkedId, card.GetProperty("mixId").GetGuid());
+            Assert.Equal(V2Ids.Mix(linkedId), card.GetProperty("id").GetString());
             Assert.False(card.GetProperty("inApps").GetBoolean());
             Assert.Equal(JsonValueKind.Null, card.GetProperty("playlistId").ValueKind);
             Assert.False(string.IsNullOrWhiteSpace(card.GetProperty("appsUnavailableReason").GetString()));
@@ -200,26 +201,26 @@ public sealed partial class ProtocolRouteFixtureTests
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var mixesArray = body.RootElement.GetProperty("mixes").EnumerateArray().ToArray();
 
-        var addedCard = Assert.Single(mixesArray, item => item.GetProperty("mixId").GetGuid() == addedFeedId);
+        var addedCard = Assert.Single(mixesArray, item => item.GetProperty("id").GetString() == V2Ids.Mix(addedFeedId));
         Assert.True(addedCard.GetProperty("inApps").GetBoolean());
         Assert.Equal("yourServices", addedCard.GetProperty("section").GetString());
 
-        Assert.DoesNotContain(mixesArray, item => item.GetProperty("mixId").GetGuid() == unaddedFeedId);
+        Assert.DoesNotContain(mixesArray, item => item.GetProperty("id").GetString() == V2Ids.Mix(unaddedFeedId));
 
-        var allstarrCard = Assert.Single(mixesArray, item => item.GetProperty("mixId").GetGuid() == allstarrMixId);
+        var allstarrCard = Assert.Single(mixesArray, item => item.GetProperty("id").GetString() == V2Ids.Mix(allstarrMixId));
         Assert.False(allstarrCard.GetProperty("inApps").GetBoolean());
 
-        using var unaddedItems = await client.GetAsync($"/allstarr/v1/mixes/{unaddedFeedId}/items");
+        using var unaddedItems = await client.GetAsync($"/allstarr/v1/mixes/{unaddedFeedId}/tracks");
         await AssertClientApiError(unaddedItems, 404, "not_found");
         using var unaddedCover = await client.GetAsync($"/allstarr/v1/mixes/{unaddedFeedId}/cover");
         await AssertClientApiError(unaddedCover, 404, "not_found");
 
-        using var addedItems = await client.GetAsync($"/allstarr/v1/mixes/{addedFeedId}/items");
+        using var addedItems = await client.GetAsync($"/allstarr/v1/mixes/{addedFeedId}/tracks");
         Assert.Equal(HttpStatusCode.OK, addedItems.StatusCode);
         using var addedCover = await client.GetAsync($"/allstarr/v1/mixes/{addedFeedId}/cover");
         Assert.Equal(HttpStatusCode.OK, addedCover.StatusCode);
 
-        using var allstarrItems = await client.GetAsync($"/allstarr/v1/mixes/{allstarrMixId}/items");
+        using var allstarrItems = await client.GetAsync($"/allstarr/v1/mixes/{allstarrMixId}/tracks");
         Assert.Equal(HttpStatusCode.OK, allstarrItems.StatusCode);
         using var allstarrCover = await client.GetAsync($"/allstarr/v1/mixes/{allstarrMixId}/cover");
         Assert.Equal(HttpStatusCode.OK, allstarrCover.StatusCode);

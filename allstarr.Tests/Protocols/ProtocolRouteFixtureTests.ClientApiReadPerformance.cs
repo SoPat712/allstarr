@@ -27,7 +27,9 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         using var response = await client.GetAsync("/allstarr/v1/me/history");
         response.EnsureSuccessStatusCode();
-        Assert.Equal("{\"plays\":[]}", await response.Content.ReadAsStringAsync());
+        using var page = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Empty(page.RootElement.GetProperty("plays").EnumerateArray());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, page.RootElement.GetProperty("next").ValueKind);
         library.VerifyNoOtherCalls();
     }
 
@@ -54,7 +56,7 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task ClientApiV2_StatsReadsNoMoreThanTheOlderRouteWhenWarmAndAfterAPlay()
+    public async Task ClientApiV2_WarmStatsReadsStayBoundedBeforeAndAfterAPlay()
     {
         var reads = new DatabaseReads();
         var libraryReads = 0;
@@ -101,14 +103,15 @@ public sealed partial class ProtocolRouteFixtureTests
             await db.SaveChangesAsync();
         }
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        const string v1 = "/allstarr/v1/me/stats?period=all&timeZoneId=UTC", v2 = "/allstarr/v2/me/stats?period=all&timeZoneId=UTC";
-        var cold = await ReadAsync(v2);
-        await ReadAsync(v1);
+        const string path = "/allstarr/v1/me/stats?period=all&timeZoneId=UTC";
+        var cold = await ReadAsync(path);
 
-        var older = await CountAsync(v1);
-        var warm = await CountAsync(v2);
+        // A warm read checks the history has not changed and finds the top songs' remembered rows; it never works the
+        // recap or its rows out again, so its reads stay at the few it needs however long the history is.
+        const int warmReads = 3;
+        var warm = await CountAsync(path);
         Assert.Equal(cold, warm.Body);
-        Assert.True(warm.Reads <= older.Reads, $"The warm v2 read made {warm.Reads} database reads; v1 made {older.Reads}.");
+        Assert.True(warm.Reads <= warmReads, $"The warm read made {warm.Reads} database reads.");
         Assert.Equal(0, warm.LibraryReads);
         using (var body = System.Text.Json.JsonDocument.Parse(warm.Body))
         {
@@ -127,12 +130,11 @@ public sealed partial class ProtocolRouteFixtureTests
             db.ListeningEvents.Add(SeededPlay(owner, Reference(10), 10, DateTimeOffset.UtcNow.AddMinutes(-1)));
             await db.SaveChangesAsync();
         }
-        for (var attempt = 0; attempt < 200 && !(await ReadAsync(v1)).Contains("\"playCount\":3001,", StringComparison.Ordinal); attempt++)
+        for (var attempt = 0; attempt < 200 && !(await ReadAsync(path)).Contains("\"playCount\":3001,", StringComparison.Ordinal); attempt++)
             await Task.Delay(25);
-        older = await CountAsync(v1);
-        var played = await CountAsync(v2);
+        var played = await CountAsync(path);
         Assert.Contains("\"playCount\":3001,", played.Body, StringComparison.Ordinal);
-        Assert.True(played.Reads <= older.Reads, $"The v2 read after a play made {played.Reads} database reads; v1 made {older.Reads}.");
+        Assert.True(played.Reads <= warmReads, $"The warm read after a play made {played.Reads} database reads.");
         Assert.Equal(0, played.LibraryReads);
         using (var body = System.Text.Json.JsonDocument.Parse(played.Body))
         {

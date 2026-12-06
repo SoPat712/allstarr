@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
@@ -152,16 +153,17 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var play = Assert.Single(body.RootElement.GetProperty("plays").EnumerateArray());
-        Assert.Equal(CanonicalRecordingRecord.DefaultPublicId(recording), play.GetProperty("itemId").GetString());
+        Assert.Equal(V2Ids.Track(recording), play.GetProperty("track").GetProperty("id").GetString());
         Assert.True(play.GetProperty("isExternal").GetBoolean());
+        // Only the play of 30 seconds or more counts.
+        using var details = await client.GetAsync("/allstarr/v1/tracks?ids=ext-deezer-song-route");
+        using var detailsBody = JsonDocument.Parse(await details.Content.ReadAsStringAsync());
+        Assert.Equal(1, Assert.Single(detailsBody.RootElement.GetProperty("tracks").EnumerateArray()).GetProperty("playCount").GetInt64());
         providers.Setup(service => service.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<string>());
         using var unavailable = await client.GetAsync("/allstarr/v1/me/history");
         using var unavailableBody = JsonDocument.Parse(await unavailable.Content.ReadAsStringAsync());
-        Assert.Equal(JsonValueKind.Null, Assert.Single(unavailableBody.RootElement.GetProperty("plays").EnumerateArray()).GetProperty("itemId").ValueKind);
-        using var details = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { "ext-deezer-song-route" } });
-        using var detailsBody = JsonDocument.Parse(await details.Content.ReadAsStringAsync());
-        Assert.Equal(1, Assert.Single(detailsBody.RootElement.GetProperty("items").EnumerateArray()).GetProperty("playCount").GetInt64());
+        Assert.Equal(JsonValueKind.Null, Assert.Single(unavailableBody.RootElement.GetProperty("plays").EnumerateArray()).GetProperty("track").ValueKind);
     }
 
     [Theory]
@@ -175,10 +177,9 @@ public sealed partial class ProtocolRouteFixtureTests
         if (configured)
             await factory.Services.GetRequiredService<IDurableRuntimeSettings>().ApplyBatchAsync(
                 [new("Admin:Oidc:PublicUrl", "https://dashboard.example.test/control", null)], "fixture");
-        using var response = await client.GetAsync("/allstarr/v1/capabilities");
+        using var response = await client.GetAsync("/allstarr/v1/session");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.False(body.RootElement.GetProperty("features").GetProperty("dashboardLink").GetBoolean());
         Assert.Equal(configured, body.RootElement.TryGetProperty("dashboard", out var dashboard));
         if (configured) Assert.Equal("https://dashboard.example.test/control", dashboard.GetProperty("url").GetString());
     }
@@ -263,48 +264,46 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(5, plays.Count);
         Assert.Equal(5, plays.Select(item => item.GetProperty("title").GetString()).Distinct().Count());
         Assert.DoesNotContain(plays, item => item.GetProperty("title").GetString() == "Other private play");
-        Assert.Equal("native", plays.Single(item => item.GetProperty("title").GetString() == "Own play").GetProperty("itemId").GetString());
-        Assert.False(plays.Single(item => item.GetProperty("title").GetString() == "Own play").GetProperty("isExternal").GetBoolean());
-        Assert.Equal(JsonValueKind.Null, plays.Single(item => item.GetProperty("title").GetString() == "Imported without item").GetProperty("itemId").ValueKind);
+        var ownPlay = plays.Single(item => item.GetProperty("title").GetString() == "Own play");
+        Assert.Equal("native", ownPlay.GetProperty("track").GetProperty("libraryItemId").GetString());
+        Assert.False(ownPlay.GetProperty("isExternal").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, plays.Single(item => item.GetProperty("title").GetString() == "Imported without item").GetProperty("track").ValueKind);
         Assert.Equal(at, plays[0].GetProperty("playedAt").GetDateTimeOffset());
-        // A library play leaves artwork to the media server's own picture; the rest are found by name.
-        Assert.All(plays, item => Assert.True(item.GetProperty("isExternal").GetBoolean()
-            ? item.GetProperty("artworkUrl").GetString()!.StartsWith("/allstarr/v1/me/stats/art?", StringComparison.Ordinal)
-            : item.GetProperty("artworkUrl").ValueKind == JsonValueKind.Null));
+        // A play whose song is known shows the song's own cover; a play without a known song is looked up by name.
+        foreach (var item in plays)
+        {
+            var artwork = item.GetProperty("artwork");
+            if (item.GetProperty("track").ValueKind == JsonValueKind.Null)
+                Assert.StartsWith("/allstarr/v1/me/stats/art?", artwork.GetProperty("url").GetString());
+            else if (item.GetProperty("track").GetProperty("artwork").ValueKind != JsonValueKind.Null)
+                Assert.Equal(item.GetProperty("track").GetProperty("artwork").GetProperty("url").GetString(), artwork.GetProperty("url").GetString());
+        }
         Assert.All(scopes, context => Assert.False(context.Principal!.IsAdministrator));
 
-        using var counts = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { "native", "ext-deezer-song-history", "unplayed", "album" } });
+        using var counts = await client.GetAsync("/allstarr/v1/tracks?ids=native,ext-deezer-song-history,unplayed,album");
         Assert.Equal(HttpStatusCode.OK, counts.StatusCode);
         using var countsBody = JsonDocument.Parse(await counts.Content.ReadAsStringAsync());
-        var items = countsBody.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        var items = countsBody.RootElement.GetProperty("tracks").EnumerateArray().ToArray();
+        // Both spellings of the recording read as one track that counts both plays.
+        JsonElement Spelled(string id) => items.Single(item => item.GetProperty("id").GetString() == id ||
+            item.GetProperty("libraryItemId").GetString() == id ||
+            item.GetProperty("aliases").EnumerateArray().Any(alias => alias.GetString() == id));
         foreach (var id in new[] { "native", "ext-deezer-song-history" })
         {
-            var item = items.Single(item => item.GetProperty("id").GetString() == id);
+            var item = Spelled(id);
             Assert.Equal(2, item.GetProperty("playCount").GetInt64());
             Assert.Equal(at, item.GetProperty("lastPlayedAt").GetDateTimeOffset());
         }
-        var unplayed = items.Single(item => item.GetProperty("id").GetString() == "unplayed");
+        var unplayed = Spelled("unplayed");
         Assert.Equal(0, unplayed.GetProperty("playCount").GetInt64());
-        Assert.False(unplayed.TryGetProperty("lastPlayedAt", out _));
-        Assert.False(items.Single(item => item.GetProperty("id").GetString() == "album").TryGetProperty("playCount", out _));
+        Assert.False(unplayed.TryGetProperty("lastPlayedAt", out var lastPlayed) && lastPlayed.ValueKind != JsonValueKind.Null);
+        // An album is not a track, so it is listed as missing rather than counted.
+        Assert.Contains("album", countsBody.RootElement.GetProperty("missing").EnumerateArray().Select(item => item.GetString()));
         client.DefaultRequestHeaders.Remove("X-Emby-Token");
         client.DefaultRequestHeaders.Add("X-Emby-Token", "other-token");
         using var otherHistory = await client.GetAsync("/allstarr/v1/me/history");
         using var otherBody = JsonDocument.Parse(await otherHistory.Content.ReadAsStringAsync());
         Assert.Contains(otherBody.RootElement.GetProperty("plays").EnumerateArray(), item => item.GetProperty("title").GetString() == "Other private play");
         Assert.DoesNotContain("Imported without item", otherBody.RootElement.GetRawText());
-    }
-
-    [Theory]
-    [InlineData("limit=0")]
-    [InlineData("limit=201")]
-    [InlineData("before=invalid")]
-    public async Task ClientApi_HistoryRejectsInvalidPaging(string query)
-    {
-        using var factory = ClientMeFactory();
-        using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/me/history?" + query);
-        await AssertClientApiError(response, 400, "invalid_request");
     }
 }

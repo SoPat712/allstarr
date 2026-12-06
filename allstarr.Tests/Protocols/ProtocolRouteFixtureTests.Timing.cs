@@ -34,8 +34,8 @@ public sealed partial class ProtocolRouteFixtureTests
         foreach (var (path, stages) in new (string, string[])[]
         {
             ("/allstarr/v1/mixes", ["build", "merge", "match", "serialize"]),
-            ($"/allstarr/v1/mixes/{mix.Id}/items", ["build", "match", "serialize"]),
-            ("/allstarr/v1/items/native-mix-song/appearances", ["match", "serialize"]),
+            ($"/allstarr/v1/mixes/{mix.Id}/tracks", ["build", "match", "serialize"]),
+            ("/allstarr/v1/tracks/native-mix-song/appearances", ["match", "serialize"]),
             ($"/Items/{playlist}", ["build", "serialize"]),
             ($"/Playlists/{playlist}/Items", ["build", "serialize"]),
             ($"/Items/{playlist}/Images/Primary", ["resolve", "fetch", "render"]),
@@ -56,7 +56,7 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task TimingDetailsAndHistoryExposeTheirWork()
+    public async Task TimingTrackReadsAndHistoryExposeTheirWork()
     {
         using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""")
@@ -64,25 +64,12 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         client.DefaultRequestHeaders.Add("X-Emby-Device-Id", "phone");
-        using var details = await client.PostAsJsonAsync("/allstarr/v1/items/details", new { ids = new[] { "native" } });
+        using var details = await client.GetAsync("/allstarr/v1/tracks?ids=native");
         Assert.Equal(HttpStatusCode.OK, details.StatusCode);
-        AssertTimingStages(details, "build", "match", "serialize", "lock");
+        AssertTimingStages(details, "build", "match", "serialize", "lock", "library");
         using var history = await client.GetAsync("/allstarr/v1/me/history");
         Assert.Equal(HttpStatusCode.OK, history.StatusCode);
         AssertTimingStages(history, "merge", "serialize");
-    }
-
-    [Fact]
-    public async Task TimingCurrentPlaybackExposesDeviceAndOwnershipMatching()
-    {
-        using var factory = ClientPlaybackFactory();
-        using var client = CreateClientApiClient(factory);
-        await SeedClientPlaybackAsync(factory, "local");
-        await SetClientPlaybackAsync(factory, "listener", "phone", "native-song");
-        using var request = ClientPlaybackRequest("/allstarr/v1/playback/current");
-        using var response = await client.SendAsync(request);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        AssertTimingStages(response, "match");
     }
 
     [Fact]
@@ -101,7 +88,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientLyricsAsync(factory, recording);
-        using var response = await client.GetAsync("/allstarr/v1/items/ext-deezer-song-lyrics/lyrics/sources");
+        using var response = await client.GetAsync("/allstarr/v1/tracks/ext-deezer-song-lyrics/lyrics/sources");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         AssertTimingStages(response, "sources", "match", "serialize");
         resolver.Verify(service => service.FindAllAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<allstarr.Models.Domain.Song>(),
@@ -115,7 +102,7 @@ public sealed partial class ProtocolRouteFixtureTests
             ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v2/search/lyrics?q=words");
+        using var response = await client.GetAsync("/allstarr/v1/search/lyrics?q=words");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         AssertTimingStages(response, "match", "lock");
     }

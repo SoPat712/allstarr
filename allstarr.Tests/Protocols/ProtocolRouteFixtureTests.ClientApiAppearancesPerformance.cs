@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
@@ -103,19 +104,12 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task ClientApi_AlbumAppearancesUseBoundedReadsAndKeepDuplicateSongCountsAndCurrentPublication()
+    public async Task ClientApi_TrackAppearancesFollowTheCurrentPlaylistPublication()
     {
         var reads = new AppearanceReads();
-        var songs = Enumerable.Range(0, 31).Select(index => new Song
-        {
-            Id = $"ext-deezer-song-appearance-{index}",
-            ExternalProvider = "deezer",
-            ExternalId = $"appearance-{index}",
-            Title = $"Song {index}"
-        }).ToArray();
-        var album = new Album { Id = "ext-deezer-album-appearance-batch", Songs = [songs[0]] };
+        var song = new Song { Id = "ext-deezer-song-appearance-0", ExternalProvider = "deezer", ExternalId = "appearance-0", Title = "Song 0" };
         var gateway = new Mock<IProtocolProviderGateway>();
-        gateway.Setup(service => service.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "appearance-batch")).ReturnsAsync(() => album);
+        gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "appearance-0")).ReturnsAsync(() => song);
         using var factory = AppearanceFactory(gateway, reads);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
@@ -125,38 +119,36 @@ public sealed partial class ProtocolRouteFixtureTests
         PlaylistLinkRecord beta;
         await using (var db = await contexts.CreateDbContextAsync())
         {
-            var sources = songs.Select(song => AppearanceSource(db, owner, song.ExternalId!, "deezer")).ToArray();
-            alpha = AppearancePlaylist(db, owner, "Alpha", sources.Select(source => (source, (Guid?)null)).Append((sources[0], null)).ToArray());
-            beta = AppearancePlaylist(db, owner, "Beta", [(sources[0], null)]);
+            var source = AppearanceSource(db, owner, "appearance-0", "deezer");
+            var other = AppearanceSource(db, owner, "appearance-1", "deezer");
+            alpha = AppearancePlaylist(db, owner, "Alpha", [(source, null), (other, null)]);
+            beta = AppearancePlaylist(db, owner, "Beta", [(source, null)]);
             await db.SaveChangesAsync();
         }
-        const string itemId = "ext-deezer-album-appearance-batch";
-        using (var small = await client.GetAsync($"/allstarr/v1/items/{itemId}/appearances")) small.EnsureSuccessStatusCode();
-        reads.Count = 0;
-        using (var small = await client.GetAsync($"/allstarr/v1/items/{itemId}/appearances")) small.EnsureSuccessStatusCode();
-        var smallReads = reads.Count;
-        album.Songs = [.. songs, songs[0]];
-        reads.Count = 0;
-        using var large = await client.GetAsync($"/allstarr/v1/items/{itemId}/appearances");
-        large.EnsureSuccessStatusCode();
-        var largeReads = reads.Count;
-        Assert.True(largeReads <= smallReads + 3, $"1 song used {smallReads} reads; 32 songs used {largeReads} reads.");
-        ClientItemAppearance Card(PlaylistLinkRecord link, string title, int count)
+        const string path = "/allstarr/v1/tracks/ext-deezer-song-appearance-0/appearances";
+        async Task<string[]> PlaylistsAsync()
         {
-            var id = PlaylistVirtualizationService.CreateProtocolId(link.Id);
-            return new("playlist", id, title, "From Deezer", $"/Items/{Uri.EscapeDataString(id)}/Images/Primary", count, id);
+            using var response = await client.GetAsync(path);
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == System.Net.HttpStatusCode.OK, text);
+            using var body = JsonDocument.Parse(text);
+            return body.RootElement.GetProperty("appearances").EnumerateArray().Select(card =>
+            {
+                Assert.Equal("playlist", card.GetProperty("kind").GetString());
+                var id = PlaylistVirtualizationService.CreateProtocolId(card.GetProperty("title").GetString() == "Alpha" ? alpha.Id : beta.Id);
+                Assert.Equal(V2Ids.Playlist(id), card.GetProperty("playlistId").GetString());
+                Assert.Equal($"/Items/{Uri.EscapeDataString(id)}/Images/Primary", card.GetProperty("coverUrl").GetString());
+                return card.GetProperty("title").GetString()!;
+            }).ToArray();
         }
-        Assert.Equal(JsonSerializer.Serialize(new ClientItemAppearances(itemId, 32, [Card(alpha, "Alpha", 32), Card(beta, "Beta", 2)])),
-            await large.Content.ReadAsStringAsync());
+        Assert.Equal(["Alpha", "Beta"], await PlaylistsAsync());
+        // A newer published version of a playlist without the song takes it out of the answer.
         await using (var db = await contexts.CreateDbContextAsync())
         {
             AppearanceSnapshot(db, alpha, "Removed songs", [], 2);
             await db.SaveChangesAsync();
         }
-        using var refreshed = await client.GetAsync($"/allstarr/v1/items/{itemId}/appearances");
-        refreshed.EnsureSuccessStatusCode();
-        Assert.Equal(JsonSerializer.Serialize(new ClientItemAppearances(itemId, 32, [Card(beta, "Beta", 2)])),
-            await refreshed.Content.ReadAsStringAsync());
+        Assert.Equal(["Beta"], await PlaylistsAsync());
     }
 
     [Fact]
@@ -167,7 +159,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory);
-        const string path = "/allstarr/v1/items/native-mix-song/appearances";
+        const string path = "/allstarr/v1/tracks/native-mix-song/appearances";
         using var cold = await client.GetAsync(path);
         cold.EnsureSuccessStatusCode();
         AssertTimingStages(cold, "merge", "match");
@@ -208,7 +200,7 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory);
         await SeedAppearanceFeedsAsync(factory, 1);
-        const string path = "/allstarr/v1/items/native-mix-song/appearances";
+        const string path = "/allstarr/v1/tracks/native-mix-song/appearances";
         reads.Count = 0;
         using (var small = await client.GetAsync(path)) small.EnsureSuccessStatusCode();
         var smallReads = reads.Count;
@@ -219,9 +211,9 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(reads.Count <= smallReads + 3, $"1 feed used {smallReads} reads; 12 feeds used {reads.Count} reads.");
         // Service feeds the listener hasn't added can't be opened as mixes, so only the made-for-you mix appears.
         Assert.Equal(12, feeds.Length);
-        var expected = new[] { new ClientItemAppearance("mix", mix.Id.ToString("D"), mix.Name,
-            "Made for you", $"/allstarr/v1/mixes/{mix.Id}/cover", 1, PlaylistVirtualizationService.CreateProtocolId(mix.Id)) };
-        Assert.Equal(JsonSerializer.Serialize(new ClientItemAppearances("native-mix-song", 1, expected)), await large.Content.ReadAsStringAsync());
+        var expected = new[] { new V2Appearance("mix", V2Ids.Mix(mix.Id), mix.Name,
+            "Made for you", $"/allstarr/v1/mixes/{V2Ids.Mix(mix.Id)}/cover", 1, V2Ids.Playlist(PlaylistVirtualizationService.CreateProtocolId(mix.Id))) };
+        Assert.Equal(JsonSerializer.Serialize(new V2TrackAppearances(V2Ids.TrackSource("native-mix-song"), 1, expected)), await large.Content.ReadAsStringAsync());
         reads.Count = 0;
         using var warm = await client.GetAsync(path);
         warm.EnsureSuccessStatusCode();

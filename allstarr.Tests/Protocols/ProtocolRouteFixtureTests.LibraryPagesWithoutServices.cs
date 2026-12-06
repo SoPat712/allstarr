@@ -117,8 +117,8 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
         var path = page == "album"
-            ? $"/allstarr/v2/albums/{V2Ids.Album("album1")}?include=tracks"
-            : $"/allstarr/v2/artists/{V2Ids.Artist("artist1")}?include=albums";
+            ? $"/allstarr/v1/albums/{V2Ids.Album("album1")}?include=tracks"
+            : $"/allstarr/v1/artists/{V2Ids.Artist("artist1")}?include=albums";
         using var response = await client.GetAsync(path, guard.Token);
         var text = await response.Content.ReadAsStringAsync(guard.Token);
 

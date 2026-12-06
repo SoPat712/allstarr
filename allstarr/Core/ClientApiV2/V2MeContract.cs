@@ -101,7 +101,7 @@ public sealed class V2ListeningStats(ListeningStats stats, IReadOnlyList<V2Stats
                 !source.StartsWith("ext-", StringComparison.Ordinal) && V2Ids.IsValidSource(source, V2IdKind.Artist) ? V2Ids.Artist(source) : null))).ToArray();
 
     internal static V2Artwork Artwork(string artist, string? title = null, string? album = null, string? libraryArtistId = null) =>
-        new("/allstarr/v2/me/stats/art?artist=" + Uri.EscapeDataString(artist) +
+        new("/allstarr/v1/me/stats/art?artist=" + Uri.EscapeDataString(artist) +
             (title != null ? "&title=" + Uri.EscapeDataString(title) : album != null ? "&album=" + Uri.EscapeDataString(album) : "") +
             (libraryArtistId == null ? "" : "&libraryArtistId=" + Uri.EscapeDataString(libraryArtistId)));
 }

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;
 
-[Route("allstarr/v2/library")]
+[Route("allstarr/v1/library")]
 public sealed class LibraryController(V2LibrarySizeReader size) : ClientApiV2ControllerBase
 {
     [HttpGet("size")]

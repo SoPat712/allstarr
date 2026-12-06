@@ -266,7 +266,8 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var mix = await SeedClientMixAsync(factory);
-        var path = $"/allstarr/v1/mixes/{mix.Id}/cover?v=missing&width=300&format=jpeg";
+        // A well-formed version no cover has yet, so every request has to build the cover.
+        var path = $"/allstarr/v1/mixes/{mix.Id}/cover?v=0000000000000000&width=300&format=jpeg";
         var requests = Enumerable.Range(0, 16).Select(_ => client.GetAsync(path)).ToArray();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
         release.SetResult();

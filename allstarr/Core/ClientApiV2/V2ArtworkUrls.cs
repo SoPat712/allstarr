@@ -8,7 +8,7 @@ namespace allstarr.Core.ClientApiV2;
 /// </summary>
 public static class V2ArtworkUrls
 {
-    public const string PathPrefix = "/allstarr/v2/artwork/";
+    public const string PathPrefix = "/allstarr/v1/artwork/";
     /// <summary>Marks a request that came in by an artwork url of this API, for the image route that serves it.</summary>
     public const string RequestMark = "allstarr.v2.artwork";
     public const int DefaultWidth = 600;

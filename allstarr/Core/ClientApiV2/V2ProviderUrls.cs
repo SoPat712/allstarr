@@ -6,7 +6,7 @@ internal static class V2ProviderUrls
 {
     internal static ItemDetailsProvider For(ItemDetailsProvider provider)
     {
-        var url = $"/allstarr/v2/providers/{Uri.EscapeDataString(provider.Id)}/icon";
+        var url = $"/allstarr/v1/providers/{Uri.EscapeDataString(provider.Id)}/icon";
         return provider with { IconUrl = provider.IconUrl == null ? null : url, GlyphUrl = provider.GlyphUrl == null ? null : url + "?variant=glyph" };
     }
 

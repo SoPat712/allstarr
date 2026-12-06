@@ -89,12 +89,12 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(bytes < 512L * 1024 * 1024, $"Index size was {bytes} bytes");
         _lyricsSearchOutput.WriteLine($"Indexed 10000 songs / 600000 lines in {loading.Elapsed.TotalSeconds:F2}s; database and journal bytes: {bytes}");
         var budget = TimeSpan.FromMilliseconds(300);
-        await Measure("Common phrase", "/allstarr/v2/search/lyrics?q=silver%20moon", common =>
+        await Measure("Common phrase", "/allstarr/v1/search/lyrics?q=silver%20moon", common =>
         {
             Assert.Equal(20, common["results"]!.AsArray().Count);
             Assert.True(common["truncated"]!.GetValue<bool>());
         });
-        await Measure("Specific phrase", "/allstarr/v2/search/lyrics?q=constellation%20number%209999", specific =>
+        await Measure("Specific phrase", "/allstarr/v1/search/lyrics?q=constellation%20number%209999", specific =>
             Assert.Equal("native-9999", specific["results"]![0]!["track"]!["libraryItemId"]!.GetValue<string>()));
 
         async Task Measure(string name, string path, Action<JsonNode> verify)
@@ -190,13 +190,13 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientLyricsAsync(factory, recording);
-        const string item = "/allstarr/v1/items/ext-deezer-song-lyrics/lyrics";
+        const string item = "/allstarr/v1/tracks/ext-deezer-song-lyrics/lyrics";
         await ReadClientLyricsJsonAsync(client, item);
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=quiet"))["results"]!.AsArray());
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=quiet"))["results"]!.AsArray());
         sources["lrclib"] = new(ProviderLyricsAvailabilityState.Available, "lrclib", ProviderLyricsFormat.LineTimed, "[00:01.00]A brighter morning\n[00:09.00]Last line");
         await ReadClientLyricsJsonAsync(client, item + "/sources");
-        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=quiet"))["results"]!.AsArray());
-        var found = Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=%20brighter%20morning%20"))["results"]!.AsArray())!;
+        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=quiet"))["results"]!.AsArray());
+        var found = Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=%20brighter%20morning%20"))["results"]!.AsArray())!;
         Assert.Equal("lrclib", found["source"]!["id"]!.GetValue<string>());
         Assert.Equal(1000, found["line"]!["startMs"]!.GetValue<long>());
         Assert.True(found["line"]!["synced"]!.GetValue<bool>());
@@ -217,9 +217,9 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         await SeedClientLyricsAsync(factory, recording);
-        const string item = "/allstarr/v1/items/ext-deezer-song-lyrics/lyrics";
+        const string item = "/allstarr/v1/tracks/ext-deezer-song-lyrics/lyrics";
         await ReadClientLyricsJsonAsync(client, item + "/sources");
-        var search = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=cafe%20ive");
+        var search = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=cafe%20ive");
         var hit = Assert.Single(search["results"]!.AsArray())!;
         Assert.Contains("ext-deezer-song-lyrics", hit["track"]!["aliases"]!.AsArray().Select(alias => alias!.GetValue<string>()));
         Assert.Equal("😀 Café, I've heard", hit["line"]!["text"]!.GetValue<string>());
@@ -229,7 +229,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("there's more", hit["line"]!["after"]!.GetValue<string>());
         Assert.Equal(3, hit["highlights"]![0]!["start"]!.GetValue<int>());
         Assert.Equal("Café, I've", hit["line"]!["text"]!.GetValue<string>().Substring(3, hit["highlights"]![0]!["length"]!.GetValue<int>()));
-        var across = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=heard%20theres%20more");
+        var across = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=heard%20theres%20more");
         var cross = Assert.Single(across["results"]!.AsArray())!;
         Assert.Equal("😀 Café, I've heard", cross["line"]!["text"]!.GetValue<string>());
         Assert.Equal(5, cross["highlights"]![0]!["length"]!.GetValue<int>());
@@ -240,18 +240,19 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.OK, albumResult.StatusCode);
         using var resolved = await client.GetAsync("/Items/ext-deezer-song-lyrics");
         Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
-        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=quiet%20night"))["results"]!.AsArray());
+        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=quiet%20night"))["results"]!.AsArray());
         using var pin = await client.PutAsJsonAsync(item + "/source", new { sourceId = "unison", expectedRevision = new { } });
         Assert.Equal(HttpStatusCode.OK, pin.StatusCode);
         var pinned = JsonNode.Parse(await pin.Content.ReadAsStringAsync())!;
-        var plain = Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=quiet%20night"))["results"]!.AsArray())!;
+        var plain = Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=quiet%20night"))["results"]!.AsArray())!;
         Assert.Null(plain["line"]!["startMs"]);
         Assert.Null(plain["line"]!["endMs"]);
         Assert.False(plain["line"]!["synced"]!.GetValue<bool>());
-        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=cafe"))["results"]!.AsArray());
-        using var clear = await client.PostAsJsonAsync(item + "/source/clear", new { expectedRevision = pinned["revision"] });
+        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=cafe"))["results"]!.AsArray());
+        using var clearRequest = new HttpRequestMessage(HttpMethod.Delete, item + "/source") { Content = JsonContent.Create(new { expectedRevision = pinned["revision"] }) };
+        using var clear = await client.SendAsync(clearRequest);
         Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=cafe"))["results"]!.AsArray());
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=cafe"))["results"]!.AsArray());
     }
 
     [Fact]
@@ -285,14 +286,14 @@ public sealed partial class ProtocolRouteFixtureTests
         await Store("partial", "blue sky", owner);
         await Store("foreign", "blue moon", other, "kept");
         await Store("shared", "Public sunrise", other);
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=public%20sunrise"))["results"]!.AsArray());
-        var all = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=blue%20moon");
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=public%20sunrise"))["results"]!.AsArray());
+        var all = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=blue%20moon");
         Assert.Equal(new[] { "phrase", "words", "partial" }, all["results"]!.AsArray().Select(hit => hit!["track"]!["title"]!.GetValue<string>()));
-        var limited = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=blue%20moon&limit=2");
+        var limited = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=blue%20moon&limit=2");
         Assert.Equal(2, limited["results"]!.AsArray().Count);
         Assert.True(limited["truncated"]!.GetValue<bool>());
         Assert.False(all["truncated"]!.GetValue<bool>());
-        var empty = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=unfindable");
+        var empty = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=unfindable");
         Assert.Empty(empty["results"]!.AsArray());
         Assert.False(empty["truncated"]!.GetValue<bool>());
     }
@@ -328,7 +329,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await Store("album", "Housewife", "Housewife", 209, "USRC12601916");
         await Store("live", "Housewife (Live)", "Live at Home", 215, "USRC12601999");
 
-        var hits = (await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=be%20my%20own%20housewife"))["results"]!.AsArray();
+        var hits = (await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=be%20my%20own%20housewife"))["results"]!.AsArray();
 
         Assert.Equal(2, hits.Count);
         Assert.Single(hits, hit => hit!["track"]!["title"]!.GetValue<string>() == "Housewife (Live)");
@@ -401,7 +402,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await worker.SweepAsync(default);
         await worker.ProcessAsync(id, default);
         Assert.Equal(1, calls);
-        var found = Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=original%20library"))["results"]!.AsArray())!;
+        var found = Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=original%20library"))["results"]!.AsArray())!;
         var libraryItem = found["track"]!["libraryItemId"]!.GetValue<string>();
         Assert.Equal("native", libraryItem);
         using var resolved = await client.GetAsync("/Items/" + libraryItem);
@@ -411,10 +412,10 @@ public sealed partial class ProtocolRouteFixtureTests
         await factory.Services.GetRequiredService<LyricsSearchIndex>().StoreAsync(context,
             new Song { Id = "hidden", IsLocal = true, Title = "Hidden", Artist = "Artist" }, null,
             new(new("backend", "Library"), "plain", [new(null, null, "Original library phrase", "lead", [])]), sharedLibrary: true);
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=original%20library"))["results"]!.AsArray());
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=original%20library"))["results"]!.AsArray());
         libraries.Setup(service => service.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BackendLibraryAccess(true, []));
-        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=original%20library"))["results"]!.AsArray());
+        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=original%20library"))["results"]!.AsArray());
         libraries.Setup(service => service.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BackendLibraryAccess(true, ["music"]));
         backend = """{"Metadata":{"IsSynced":false},"Lyrics":[{"Text":"Changed library phrase"}]}""";
@@ -428,8 +429,8 @@ public sealed partial class ProtocolRouteFixtureTests
         await worker.ProcessAsync(id, default);
         Assert.Equal(2, calls);
         Assert.True(watch.Elapsed >= LibraryLyricsIndexer.Pace * 2);
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=changed%20library"))["results"]!.AsArray());
-        var old = await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=original");
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=changed%20library"))["results"]!.AsArray());
+        var old = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=original");
         Assert.Empty(old["results"]!.AsArray());
         await worker.ProcessAsync(id, default);
         Assert.Equal(2, calls);
@@ -448,12 +449,12 @@ public sealed partial class ProtocolRouteFixtureTests
         await cache.SetAsync(key, storedLyrics);
         sources["lrcred"] = storedLyrics;
         await worker.SweepAsync(default);
-        var cached = Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=cached%20sunrise"))["results"]!.AsArray())!;
+        var cached = Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=cached%20sunrise"))["results"]!.AsArray())!;
         Assert.Equal("lrcred", cached["source"]!["id"]!.GetValue<string>());
         Assert.Equal(1000, cached["line"]!["startMs"]!.GetValue<long>());
         Assert.Equal(10000, cached["line"]!["endMs"]!.GetValue<long>());
         Assert.Equal(2, calls);
-        var rich = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/items/native/lyrics");
+        var rich = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/native/lyrics");
         Assert.Equal(rich["lines"]![0]!["text"]!.GetValue<string>(), cached["line"]!["text"]!.GetValue<string>());
         Assert.Equal(rich["lines"]![0]!["endMs"]!.GetValue<long>(), cached["line"]!["endMs"]!.GetValue<long>());
     }
@@ -464,10 +465,10 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var longQuery = await client.GetAsync("/allstarr/v2/search/lyrics?q=" + new string('x', 201));
+        using var longQuery = await client.GetAsync("/allstarr/v1/search/lyrics?q=" + new string('x', 201));
         await AssertClientApiError(longQuery, 400, "invalid_request");
         await SetClientApiEnabledAsync(factory, false);
-        using var off = await client.GetAsync("/allstarr/v2/search/lyrics?q=valid");
+        using var off = await client.GetAsync("/allstarr/v1/search/lyrics?q=valid");
         await AssertClientApiError(off, 404, "not_found");
     }
 }

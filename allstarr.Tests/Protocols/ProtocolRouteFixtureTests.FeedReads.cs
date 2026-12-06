@@ -56,16 +56,16 @@ public sealed partial class ProtocolRouteFixtureTests
             await db.SaveChangesAsync();
         }
         var watch = Stopwatch.StartNew();
-        var burst = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => client.GetStringAsync($"/allstarr/v1/mixes/{mix.Id}/items")));
+        var burst = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => client.GetStringAsync($"/allstarr/v1/mixes/{mix.Id}/rows")));
         var cold = watch.Elapsed.TotalMilliseconds;
         Assert.All(burst, body => Assert.Equal(burst[0], body));
         Assert.Equal(4, reads);
         using var result = JsonDocument.Parse(burst[0]);
-        Assert.Equal(100, result.RootElement.GetProperty("items").GetArrayLength());
+        Assert.Equal(100, result.RootElement.GetProperty("rows").GetArrayLength());
         Assert.Equal(Enumerable.Range(0, 100).Select(index => "Song " + index),
-            result.RootElement.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("title").GetString()));
+            result.RootElement.GetProperty("rows").EnumerateArray().Select(item => item.GetProperty("title").GetString()));
         watch.Restart();
-        Assert.Equal(burst[0], await client.GetStringAsync($"/allstarr/v1/mixes/{mix.Id}/items"));
+        Assert.Equal(burst[0], await client.GetStringAsync($"/allstarr/v1/mixes/{mix.Id}/rows"));
         Assert.Equal(4, reads);
         _lyricsSearchOutput.WriteLine($"Mix items 32 concurrent opens / 100 ordered rows: first burst {cold:F1} ms; warm {watch.Elapsed.TotalMilliseconds:F1} ms; stored metadata reads=4 total, 0 warm; response bytes equal.");
     }

@@ -15,7 +15,7 @@ public sealed class V2RequestMiddleware(RequestDelegate next)
     public async Task InvokeAsync(HttpContext context)
     {
         var request = context.Request;
-        if (!request.Path.StartsWithSegments("/allstarr/v2"))
+        if (!request.Path.StartsWithSegments("/allstarr/v1"))
         {
             await next(context);
             return;
@@ -28,8 +28,8 @@ public sealed class V2RequestMiddleware(RequestDelegate next)
         // The media server reads only its own header format; a token-only header keeps the device the token belongs to.
         var authorization = request.Headers.Authorization.ToString();
         // The event stream and its ping name the listener in the Authorization header, in either form, and nowhere else.
-        if ((request.Path.StartsWithSegments("/allstarr/v2/events", StringComparison.OrdinalIgnoreCase) ||
-            request.Path.StartsWithSegments("/allstarr/v2/ping", StringComparison.OrdinalIgnoreCase)) &&
+        if ((request.Path.StartsWithSegments("/allstarr/v1/events", StringComparison.OrdinalIgnoreCase) ||
+            request.Path.StartsWithSegments("/allstarr/v1/ping", StringComparison.OrdinalIgnoreCase)) &&
             !authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) &&
             !(authorization.StartsWith("MediaBrowser ", StringComparison.OrdinalIgnoreCase) && authorization.Contains("Token=", StringComparison.OrdinalIgnoreCase)))
         {
