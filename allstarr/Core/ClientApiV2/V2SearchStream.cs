@@ -29,12 +29,10 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
     private static readonly TimeSpan SlowAnswers = TimeSpan.FromMilliseconds(300);
 
     internal async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string query,
-        int limit, HashSet<string> requested, bool ranked,
-        Func<RankedSearchBatch, CancellationToken, Task>? publish = null,
+        int limit, HashSet<string> requested, Func<RankedSearchBatch, CancellationToken, Task> publish,
         Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null,
         ConcurrentDictionary<string, JsonElement>? libraryItems = null)
     {
-        Task WriteAsync(object value, CancellationToken token) => WriteResponseAsync(http, value, token);
         var disconnected = http.RequestAborted;
         using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(2750), clock);
         // The final response can outlive provider work, but still stops when the client disconnects.
@@ -53,61 +51,52 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         // Library songs found by the query's words join the media server's own results, from the chosen libraries only.
         var nativeTask = Task.Run(() => requested.Contains("Audio")
             ? music.WithLibraryWordsAsync(execution, query, limit, native,
-                native.ReadAsync(query, limit, requested, token, includePlaylists: ranked), token, native.KeepChosenAsync)
-            : native.ReadAsync(query, limit, requested, token, includePlaylists: ranked), token);
+                native.ReadAsync(query, limit, requested, token), token, native.KeepChosenAsync)
+            : native.ReadAsync(query, limit, requested, token), token);
         var sentIds = new HashSet<string>(StringComparer.Ordinal);
-        var sentSongs = new List<Song>();
-        var sentAlbums = new HashSet<string>(StringComparer.Ordinal);
         var sentArtists = new List<Artist>();
         var seenArtists = new List<Artist>();
         // Per listed artist row: the services already shown on it, its own first.
         var alsoOnSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         using var publishingStop = CancellationTokenSource.CreateLinkedTokenSource(disconnected, publishingDeadline.Token);
-        RankedSearchSnapshots? snapshots = null;
-        Task? libraryTask = null;
-        Task<IReadOnlyDictionary<string, IReadOnlyList<LibraryArtistLink>>>? savedLinks = null;
         var queuedLinks = new HashSet<string>(StringComparer.Ordinal);
-        if (ranked)
+        // Service artists that matched songs tie to a library artist are listed on it as alsoOn rather than as rows.
+        var savedLinks = Task.Run(async () => await music.SavedArtistLinksAsync(execution, (await nativeTask)
+            .Where(item => item.Kind == MusicItemKind.Artist).Select(item => item.Name).ToArray(), token), token);
+        var capability = requested.SetEquals(["Playlist"]) ? ProviderCapabilityKind.Playlist : ProviderCapabilityKind.Metadata;
+        var available = providers.GetProviderOrder(capability) ?? [];
+        var preferred = (execution.Policy?.ApplyProviderAvailability(capability, available) ?? available).FirstOrDefault();
+        var sections = new[] { ("Audio", "songs"), ("MusicAlbum", "albums"), ("MusicArtist", "artists"), ("Playlist", "playlists") }
+            .Where(kind => requested.Contains(kind.Item1)).Select(kind => kind.Item2).ToArray();
+        var snapshots = new RankedSearchSnapshots(query, limit, sections, preferred, clock, publish, async (rows, cancellation) =>
         {
-            // Service artists that matched songs tie to a library artist are listed on it as alsoOn rather than as rows.
-            savedLinks = Task.Run(async () => await music.SavedArtistLinksAsync(execution, (await nativeTask)
-                .Where(item => item.Kind == MusicItemKind.Artist).Select(item => item.Name).ToArray(), token), token);
-            var capability = requested.SetEquals(["Playlist"]) ? ProviderCapabilityKind.Playlist : ProviderCapabilityKind.Metadata;
-            var available = providers.GetProviderOrder(capability) ?? [];
-            var preferred = (execution.Policy?.ApplyProviderAvailability(capability, available) ?? available).FirstOrDefault();
-            var sections = new[] { ("Audio", "songs"), ("MusicAlbum", "albums"), ("MusicArtist", "artists"), ("Playlist", "playlists") }
-                .Where(kind => requested.Contains(kind.Item1)).Select(kind => kind.Item2).ToArray();
-            snapshots = new(query, limit, sections, preferred, clock, WriteAsync, async (rows, cancellation) =>
+            var artists = rows.Where(row => row.Artist != null).Select(row => row.Artist!).ToArray();
+            var albums = rows.Where(row => row.Album != null).Select(row => row.Album!).ToArray();
+            var songs = rows.Where(row => row.Song != null).Select(row => row.Song!).ToArray();
+            await ArtistArtworkCache.PrepareSearchAsync(cache, execution, [], artists, albums, songs).WaitAsync(cancellation);
+            foreach (var row in rows.Where(row => row.Artist != null))
+                row.Item["ImageTags"] = JsonSerializer.SerializeToNode(builder.ConvertArtistToJellyfinItem(row.Artist!).GetValueOrDefault("ImageTags"));
+        }, prepare);
+        var libraryTask = Task.Run(async () =>
+        {
+            try
             {
-                var artists = rows.Where(row => row.Artist != null).Select(row => row.Artist!).ToArray();
-                var albums = rows.Where(row => row.Album != null).Select(row => row.Album!).ToArray();
-                var songs = rows.Where(row => row.Song != null).Select(row => row.Song!).ToArray();
-                await ArtistArtworkCache.PrepareSearchAsync(cache, execution, [], artists, albums, songs).WaitAsync(cancellation);
-                foreach (var row in rows.Where(row => row.Artist != null))
-                    row.Item["ImageTags"] = JsonSerializer.SerializeToNode(builder.ConvertArtistToJellyfinItem(row.Artist!).GetValueOrDefault("ImageTags"));
-            }, publish, prepare);
-            libraryTask = Task.Run(async () =>
-            {
-                try
+                var owned = await nativeTask;
+                if (owned.Count > 0)
                 {
-                    var owned = await nativeTask;
-                    if (owned.Count > 0)
-                    {
-                        var links = await savedLinks!;
-                        var libraryRows = BuildLibraryRows(execution, query, owned, requested, limit, library, links, native.Spelled, token);
-                        if (libraryRows.Count > 0)
-                            await snapshots.AddLibraryAsync(libraryRows, token, MusicSearchService.LinkedKeys(links), native.Spelled);
-                    }
+                    var links = await savedLinks;
+                    var libraryRows = BuildLibraryRows(execution, query, owned, requested, limit, library, links, native.Spelled, token);
+                    if (libraryRows.Count > 0)
+                        await snapshots.AddLibraryAsync(libraryRows, token, MusicSearchService.LinkedKeys(links), native.Spelled);
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-                catch (Exception) { }
-            }, token);
-        }
-        var publishing = snapshots?.RunAsync(publishingStop.Token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception) { }
+        }, token);
+        var publishing = snapshots.RunAsync(publishingStop.Token);
         var firstTies = FirstTiesAsync();
         async Task<IReadOnlySet<string>?> FirstTiesAsync()
         {
-            if (savedLinks == null) return null;
             try { return MusicSearchService.LinkedKeys(await savedLinks.WaitAsync(TiesWait, token)); }
             catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return null; }
         }
@@ -172,9 +161,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 IReadOnlyList<MusicSearchEntry<Dictionary<string, object?>>> Projected)> CheckAsync(
                 allstarr.Models.Search.SearchResult results, CancellationToken cancellation)
             {
-                var owned = ranked
-                    ? (nativeTask.IsCompletedSuccessfully ? nativeTask.Result : [])
-                    : await nativeTask.WaitAsync(cancellation);
+                var owned = nativeTask.IsCompletedSuccessfully ? nativeTask.Result : [];
                 await ArtistArtworkCache.PrepareSearchAsync(cache, execution,
                     owned.Where(item => item.Kind == MusicItemKind.Artist).Select(item => item.Payload), results.Artists,
                     results.Albums, results.Songs);
@@ -204,12 +191,11 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>> owned, Song[] nativeSongs,
                 IReadOnlyList<MusicSearchEntry<Dictionary<string, object?>>> projected, CancellationToken cancellation)
             {
-                // Ranked search keeps a service song Allstarr matched to a library song: it joins that song's row,
-                // or stands in for it when the library search didn't list it.
+                // A service song Allstarr matched to a library song is kept: it joins that song's row, or stands in for
+                // it when the library search didn't list it.
                 var libraryCopies = new Dictionary<Song, string>(ReferenceEqualityComparer.Instance);
-                if (ranked)
-                    foreach (var entry in projected)
-                        if (entry is { Native: { } copy, Origin: { } origin }) libraryCopies.TryAdd(origin, copy.Id);
+                foreach (var entry in projected)
+                    if (entry is { Native: { } copy, Origin: { } origin }) libraryCopies.TryAdd(origin, copy.Id);
                 var projectedSongs = projected.Where(item => item.Song != null).Select(item => item.Song!)
                     .Concat(libraryCopies.Keys).ToArray();
                 var knownDurationTitles = nativeSongs.Concat(projectedSongs)
@@ -258,26 +244,16 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                     row.Scores[query] = song != null ? relevance[song] : score;
                     items.Add(row);
                 }
+                // Every copy is listed; the snapshots join only proven ones into one row.
                 foreach (var song in projectedSongs.OrderByDescending(SongScore).Take(limit))
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    // Ranked snapshots list every copy and join only proven ones into one row; the per-service shape leaves repeats out.
-                    if (!ranked && (nativeSongs.Any(known => { cancellation.ThrowIfCancellationRequested(); return MusicSearchService.MetadataRecordingsMatch(known, song); }) ||
-                        sentSongs.Any(known =>
-                        {
-                            cancellation.ThrowIfCancellationRequested(); return known.Id == song.Id ||
-                            song.CanonicalRecordingId is { } recording && known.CanonicalRecordingId == recording ||
-                            MusicSearchService.MetadataRecordingsMatch(known, song);
-                        }))) continue;
-                    if (!sentIds.Add("Audio:" + song.Id)) continue;
-                    sentSongs.Add(song);
-                    Add(builder.ConvertSongToJellyfinItem(song), SongScore(song), "songs", song);
+                    if (sentIds.Add("Audio:" + song.Id)) Add(builder.ConvertSongToJellyfinItem(song), SongScore(song), "songs", song);
                 }
                 foreach (var album in results.Albums.OrderByDescending(AlbumScore).Take(limit))
-                    // Library albums and artists never hide a same-named service result. Ranked snapshots join another
-                    // service's copy of the same release into one row; the per-service shape leaves it out.
-                    if ((ranked || sentAlbums.Add(AlbumKey(album.Title, album.Artist))) &&
-                        sentIds.Add("MusicAlbum:" + album.Id)) Add(builder.ConvertAlbumToJellyfinItem(album), AlbumScore(album), "albums", album: album);
+                    // Library albums and artists never hide a same-named service result. The snapshots join another
+                    // service's copy of the same release into one row.
+                    if (sentIds.Add("MusicAlbum:" + album.Id)) Add(builder.ConvertAlbumToJellyfinItem(album), AlbumScore(album), "albums", album: album);
                 // An artist tied to a library artist is shown on that row. It never stands for the same-named artists
                 // nothing ties, or they would leave the results with it.
                 // The library's ties are read beside the services and are nearly always there first. A service that
@@ -308,28 +284,16 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 var shaped = new JsonResult(new { Items = items.OrderByDescending(item => item.Score).Select(item => item.Item).ToArray() });
                 await itemFilter.PrepareAsync(shaped, http).WaitAsync(cancellation);
                 var rows = JsonSerializer.SerializeToNode(shaped.Value)!["Items"];
-                if (snapshots == null)
-                {
-                    await WriteAsync(new { provider, items = rows }, cancellation);
-                    return Task.CompletedTask;
-                }
                 var byId = items.ToDictionary(item => item.Item["Id"]!.GetValue<string>());
                 var prepared = rows!.AsArray().OfType<JsonObject>().Select(row =>
                     byId[row["Id"]!.GetValue<string>()] with { Item = row }).ToArray();
                 return snapshots.AddAsync(provider, prepared, cancellation, alsoOn);
             }
-            if (libraryTask != null)
-            {
-                try { await libraryTask.WaitAsync(token); }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-                catch (Exception) { }
-            }
-            if (snapshots == null) await WriteAsync(new { done = true, late }, disconnected);
-            else
-            {
-                snapshots.Complete(late);
-                await publishing!.WaitAsync(publishingStop.Token);
-            }
+            try { await libraryTask.WaitAsync(token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception) { }
+            snapshots.Complete(late);
+            await publishing.WaitAsync(publishingStop.Token);
             LogAnswers(answers, late);
             if (!token.IsCancellationRequested)
                 http.Response.OnCompleted(async () =>
@@ -388,7 +352,6 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
     private static readonly TimeSpan TiesWait = TimeSpan.FromMilliseconds(150);
 
     private static string Normalize(string? value) => FuzzyMatcher.NormalizeForMatching(value ?? "");
-    private static string AlbumKey(string title, string? artist) => Normalize(title) + "\u001f" + Normalize(artist);
 
     private List<RankedSearchRow> BuildLibraryRows(ProtocolExecutionContext execution, string query,
         IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>> owned,
@@ -547,36 +510,35 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         public string? Spelled { get; private set; }
 
         public async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> ReadAsync(string query, int limit,
-            HashSet<string> types, CancellationToken token, bool includePlaylists = false)
+            HashSet<string> types, CancellationToken token)
         {
             // Both searches share the listener's choice of libraries, read once.
             if (libraries != null) chosen ??= ChosenAsync(token);
             // The media server can't split a joined word, so it is asked again with the library's own spelling, as soon
             // as that is known rather than after the typed word's answer. It starts first: it leaves this thread at once,
             // and the typed search may not.
-            var respelled = RespelledAsync(query, limit, types, token, includePlaylists);
-            var typed = QueryAsync(query, limit, types, token, includePlaylists);
+            var respelled = RespelledAsync(query, limit, types, token);
+            var typed = QueryAsync(query, limit, types, token);
             var found = await typed;
             var more = await respelled;
             return more.Count == 0 ? found : found.Concat(more).DistinctBy(item => item.Id, StringComparer.Ordinal).ToArray();
         }
 
         private async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> RespelledAsync(string query, int limit,
-            HashSet<string> types, CancellationToken token, bool includePlaylists)
+            HashSet<string> types, CancellationToken token)
         {
             if (spellings == null) return [];
             // The spelling is read from the database, which answers on the calling thread; the typed search is not held up.
             await Task.Yield();
             try { Spelled = await spellings.RespellAsync(context, query, token); }
             catch (Exception error) when (error is not OperationCanceledException) { Spelled = null; }
-            return Spelled == null ? [] : await QueryAsync(Spelled, limit, types, token, includePlaylists);
+            return Spelled == null ? [] : await QueryAsync(Spelled, limit, types, token);
         }
 
         private async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> QueryAsync(string query, int limit,
-            HashSet<string> types, CancellationToken token, bool includePlaylists)
+            HashSet<string> types, CancellationToken token)
         {
-            if (!includePlaylists && types.SetEquals(["Playlist"])) return [];
-            var queryTypes = (includePlaylists ? types : types.Where(type => !type.Equals("Playlist", StringComparison.OrdinalIgnoreCase))).ToArray();
+            var queryTypes = types.ToArray();
             var selected = await (chosen ??= ChosenAsync(token));
             if (selected == null) return await QueryAsync(query, limit, queryTypes, null, token);
             // Library results follow "Your music libraries", as mixes and Made for you do: one search per chosen library.

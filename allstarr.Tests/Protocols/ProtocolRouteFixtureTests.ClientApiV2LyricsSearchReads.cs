@@ -166,17 +166,12 @@ public sealed partial class ProtocolRouteFixtureTests
         const string twenty = "q=silver%20moon&limit=20";
         const string five = "q=golden%20river&limit=20";
         // Warm reads, as a listener's next search finds them.
-        foreach (var query in new[] { twenty, five })
-        {
-            await Read("v1", query);
-            await Read("v2", query);
-        }
+        foreach (var query in new[] { twenty, five }) await Read(query);
 
         var many = await Count(twenty);
         var few = await Count(five);
         var report = string.Join("\n", new[] { (Hits: 20, Read: many), (Hits: 5, Read: few) }.Select(item =>
-            $"{item.Hits} hits: v1 {item.Read.LegacyCommands} commands, {item.Read.LegacyCalls.Count} media server reads; " +
-            $"v2 {item.Read.Commands.Count} commands, media server {string.Join(", ", item.Read.Calls)}\n" +
+            $"{item.Hits} hits: {item.Read.Commands.Count} commands, media server {string.Join(", ", item.Read.Calls)}\n" +
             string.Join("\n", item.Read.Commands.GroupBy(LyricsSearchCommandTable).OrderByDescending(group => group.Count())
                 .Select(group => $"  {group.Count()} x {group.Key}")))) + $"\nTimings: {await Timings()}";
         _lyricsSearchOutput.WriteLine(report);
@@ -186,26 +181,24 @@ public sealed partial class ProtocolRouteFixtureTests
         // Four times the hits read nothing more, and the policy the request already holds is not read again.
         Assert.True(many.Commands.Count == few.Commands.Count, report);
         Assert.True(many.Commands.Count <= 42, report);
-        // Library hits need no media server read beyond the one that checks they are visible, as on the older route.
-        Assert.True(many.Calls.SequenceEqual(many.LegacyCalls) && few.Calls.SequenceEqual(few.LegacyCalls), report);
+        // Library hits need no media server read beyond the one that checks they are visible.
         Assert.Equal(new[] { "/Items" }, many.Calls);
+        Assert.Equal(new[] { "/Items" }, few.Calls);
 
-        async Task<(List<string> Hits, List<string> Commands, List<string> Calls, int LegacyCommands, List<string> LegacyCalls)> Count(string query)
+        async Task<(List<string> Hits, List<string> Commands, List<string> Calls)> Count(string query)
         {
-            probe.Start("/allstarr/v1/search/lyrics");
-            mediaServer.Clear();
-            var legacy = await Read("v1", query);
-            var legacyCommands = probe.Stop().Count;
-            var legacyCalls = mediaServer.ToList();
             probe.Start("/allstarr/v2/search/lyrics");
             mediaServer.Clear();
-            var native = await Read("v2", query);
+            var native = await Read(query);
             var commands = probe.Stop();
             var calls = mediaServer.ToList();
-            // Same hits in the same order as the older route, each with its full library track.
-            var legacyIds = legacy["results"]!.AsArray().Select(hit => hit!["itemId"]!.GetValue<string>()).ToList();
-            var tracks = native["results"]!.AsArray().Select(hit => hit!["track"]!).ToList();
-            Assert.Equal(legacyIds, tracks.Select(track => track["libraryItemId"]!.GetValue<string>()));
+            // Each hit is a different library song, best first, with its full library track.
+            var hits = native["results"]!.AsArray().Select(hit => hit!).ToList();
+            var scores = hits.Select(hit => hit["score"]!.GetValue<double>()).ToArray();
+            Assert.Equal(scores.OrderDescending(), scores);
+            var tracks = hits.Select(hit => hit["track"]!).ToList();
+            var ids = tracks.Select(track => track["libraryItemId"]!.GetValue<string>()).ToList();
+            Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
             foreach (var track in tracks)
             {
                 var number = songs[track["libraryItemId"]!.GetValue<string>()];
@@ -215,14 +208,13 @@ public sealed partial class ProtocolRouteFixtureTests
                 Assert.Equal(number % 2 == 0, track["saved"]!.GetValue<bool>());
                 Assert.NotNull(track["match"]);
             }
-            return (legacyIds, commands, calls, legacyCommands, legacyCalls);
+            return (ids, commands, calls);
         }
 
-        async Task<JsonNode> Read(string version, string query)
+        async Task<JsonNode> Read(string query)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"/allstarr/{version}/search/lyrics?{query}");
-            if (version == "v2") request.Headers.Authorization = new("Bearer", "listener-token");
-            else request.Headers.Add("X-Emby-Token", "listener-token");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/allstarr/v2/search/lyrics?{query}");
+            request.Headers.Authorization = new("Bearer", "listener-token");
             using var response = await client.SendAsync(request);
             var body = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, body + "\n" + string.Join("\n", errors));
@@ -231,20 +223,15 @@ public sealed partial class ProtocolRouteFixtureTests
 
         async Task<string> Timings()
         {
-            var result = new List<string>();
-            foreach (var version in new[] { "v1", "v2" })
+            var elapsed = new List<double>();
+            for (var run = 0; run < 7; run++)
             {
-                var elapsed = new List<double>();
-                for (var run = 0; run < 7; run++)
-                {
-                    var watch = Stopwatch.StartNew();
-                    await Read(version, twenty);
-                    elapsed.Add(watch.Elapsed.TotalMilliseconds);
-                }
-                elapsed.Sort();
-                result.Add($"{version} median {elapsed[elapsed.Count / 2]:F1} ms");
+                var watch = Stopwatch.StartNew();
+                await Read(twenty);
+                elapsed.Add(watch.Elapsed.TotalMilliseconds);
             }
-            return string.Join("; ", result);
+            elapsed.Sort();
+            return $"median {elapsed[elapsed.Count / 2]:F1} ms";
         }
     }
 

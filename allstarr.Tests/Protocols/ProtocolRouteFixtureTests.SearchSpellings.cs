@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
@@ -56,10 +58,11 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task ClientApi_RankedSearchRanksTheLibrarysSpellingAboveSongsThatOnlyMatchTheTypedWord()
+    public async Task ClientApiV2_SearchRanksTheLibrarysSpellingAboveSongsThatOnlyMatchTheTypedWord()
     {
-        var gateway = new Mock<IProtocolProviderGateway>();
+        var gateway = V2BatchGateway();
         gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Core.Capabilities.ProviderCapabilityKind>())).Returns(["applemusic"]);
+        gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(["applemusic"]);
         gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "cybersex", 20, true, true, true, true,
                 It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns(async (ProtocolExecutionContext context, string query, int limit, bool songs, bool albums, bool artists, bool playlists,
@@ -72,50 +75,43 @@ public sealed partial class ProtocolRouteFixtureTests
                 }, [], token);
                 return (IReadOnlyList<string>)[];
             });
-        var index = new Mock<ILibraryIndexService>();
-        index.Setup(item => item.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
-                It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, string>());
         var spellings = new Mock<ILibrarySpellings>();
         spellings.Setup(item => item.RespellAsync(It.IsAny<ProtocolExecutionContext>(), "cybersex", It.IsAny<CancellationToken>()))
             .ReturnsAsync("Cyber Sex");
-        using var factory = ClientApiFactory(request =>
+        using var factory = SearchV2Factory(gateway, request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (request.RequestUri.AbsolutePath == "/System/Info/Public") return Json(200, """{"Id":"native-server"}""");
-            if (request.RequestUri.AbsolutePath != "/Users/listener/Items") return Json(404, "{}");
-            var term = QueryHelpers.ParseQuery(request.RequestUri.Query).FirstOrDefault(pair =>
+            const string song = """{"Items":[{"Id":"native-cybersex","Name":"Cyber Sex","Type":"Audio","Artists":["Doja Cat"],"Album":"Hot Pink","RunTimeTicks":1950000000}],"TotalRecordCount":1}""";
+            var term = QueryHelpers.ParseQuery(request.RequestUri!.Query).FirstOrDefault(pair =>
                 pair.Key.Equals("SearchTerm", StringComparison.OrdinalIgnoreCase)).Value.ToString();
-            // The media server knows only the spaced title, as Jellyfin's own search does.
-            return Json(200, term == "Cyber Sex"
-                ? """{"Items":[{"Id":"native-cybersex","Name":"Cyber Sex","Type":"Audio","Artists":["Doja Cat"],"Album":"Hot Pink","RunTimeTicks":1950000000}],"TotalRecordCount":1}"""
-                : """{"Items":[],"TotalRecordCount":0}""");
+            // The song's own details, read by id for its track. The media server knows only the spaced title, as
+            // Jellyfin's own search does.
+            return Json(200, term.Length == 0 || term == "Cyber Sex" ? song : """{"Items":[],"TotalRecordCount":0}""");
         }, services =>
         {
-            services.RemoveAll<IProtocolProviderGateway>();
-            services.AddSingleton(gateway.Object);
-            services.RemoveAll<ILibraryIndexService>();
-            services.AddSingleton(index.Object);
             services.RemoveAll<ILibrarySpellings>();
             services.AddSingleton(spellings.Object);
         });
+        using var icons = new ProviderIconFiles();
         using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v1/search?q=cybersex&limit=20&shape=ranked", HttpCompletionOption.ResponseHeadersRead);
+        using var response = await client.GetAsync("/allstarr/v2/search?q=cybersex&limit=20", HttpCompletionOption.ResponseHeadersRead);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        var library = V2Ids.TrackSource("native-cybersex");
+        var service = V2Ids.TrackSource("ext-applemusic-song-other");
         string[] ids = [];
         // Snapshots arrive as sources answer; the last one that lists both songs is the ranking a client shows.
         while (await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15)) is { } line)
         {
             var snapshot = JsonNode.Parse(line)!;
-            var rows = snapshot["items"]!.AsArray().Select(row => row!["Id"]!.GetValue<string>()).ToArray();
-            if (rows.Contains("native-cybersex") && rows.Contains("ext-applemusic-song-other")) ids = rows;
+            var rows = snapshot["items"]!.AsArray().Select(row => row!["id"]!.GetValue<string>()).ToArray();
+            if (rows.Contains(library) && rows.Contains(service)) ids = rows;
             if (snapshot["done"]?.GetValue<bool>() == true) break;
         }
-        Assert.Equal("native-cybersex", ids.FirstOrDefault());
+        Assert.Equal(library, ids.FirstOrDefault());
     }
 
     [Fact]

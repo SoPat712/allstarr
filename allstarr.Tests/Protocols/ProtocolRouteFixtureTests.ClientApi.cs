@@ -117,7 +117,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("serverVersion").GetString()));
         AssertLibraryProvider(root.GetProperty("library"));
         var features = root.GetProperty("features");
-        Assert.Equal(["appearances", "dashboardLink", "events", "fixesMatch", "follow", "history", "historyImports", "historyRecheck", "itemDetails", "karaokeModel", "libraryAdditions", "lyricsRich", "lyricsSearch", "lyricsSources", "lyricsVersions", "mixes", "playActivity", "playCounts", "playback", "playlistKinds", "preferences", "releases", "reports", "searchStream", "searchStreamRanked", "searchStreamRankedLibrary", "searchStreamScores", "similarAlbums", "sound", "stats", "taste", "titleMarkers", "v2Albums", "v2ArtistLinks", "v2Autoplay", "v2Batch", "v2BatchConditional", "v2BulkLyrics", "v2Events", "v2LyricsTranslation", "v2Playback", "v2PlaybackServing", "v2TrackMetadata", "v2Tracks"],
+        Assert.Equal(["appearances", "dashboardLink", "events", "fixesMatch", "follow", "history", "historyImports", "historyRecheck", "itemDetails", "karaokeModel", "libraryAdditions", "lyricsRich", "lyricsSources", "lyricsVersions", "mixes", "playActivity", "playCounts", "playback", "playlistKinds", "preferences", "releases", "reports", "similarAlbums", "sound", "stats", "taste", "titleMarkers", "v2Albums", "v2ArtistLinks", "v2Autoplay", "v2Batch", "v2BatchConditional", "v2BulkLyrics", "v2Events", "v2LyricsTranslation", "v2Playback", "v2PlaybackServing", "v2TrackMetadata", "v2Tracks"],
             features.EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.All(features.EnumerateObject(), item => Assert.Equal(item.Name != "dashboardLink" && item.Name != "karaokeModel", item.Value.GetBoolean()));
         Assert.NotNull(observed?.Principal);
@@ -183,6 +183,26 @@ public sealed partial class ProtocolRouteFixtureTests
         }, backend: backend);
         using var client = CreateClientApiClient(factory);
         using var response = await client.GetAsync($"http://localhost:{port}{path}");
+        await AssertClientApiError(response, 404, "not_found");
+        Assert.Empty(upstream);
+    }
+
+    // Search and lyric search are v2 only; their v1 routes are gone, so even a signed-in listener is told they don't exist.
+    [Theory]
+    [InlineData("/allstarr/v1/search?q=a")]
+    [InlineData("/allstarr/v1/search?q=a&shape=ranked")]
+    [InlineData("/allstarr/v1/search/lyrics?q=words")]
+    public async Task ClientApi_RemovedV1SearchRoutesAreNotFound(string path)
+    {
+        var upstream = new List<string>();
+        using var factory = ClientApiFactory(request =>
+        {
+            upstream.Add(request.RequestUri!.AbsolutePath);
+            return Json(200, """{"Id":"listener"}""");
+        });
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        using var response = await client.GetAsync(path);
         await AssertClientApiError(response, 404, "not_found");
         Assert.Empty(upstream);
     }
@@ -324,7 +344,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("getProviderIcon", paths.GetProperty("/allstarr/v1/providers/{providerId}/icon").GetProperty("get").GetProperty("operationId").GetString());
         Assert.Equal("getPlayback", paths.GetProperty("/allstarr/v1/playback/{requestId}").GetProperty("get").GetProperty("operationId").GetString());
         Assert.Equal("getCurrentPlayback", paths.GetProperty("/allstarr/v1/playback/current").GetProperty("get").GetProperty("operationId").GetString());
-        Assert.Equal("searchLyrics", paths.GetProperty("/allstarr/v1/search/lyrics").GetProperty("get").GetProperty("operationId").GetString());
+        Assert.False(paths.TryGetProperty("/allstarr/v1/search", out _));
+        Assert.False(paths.TryGetProperty("/allstarr/v1/search/lyrics", out _));
         Assert.Equal("getItemLyrics", paths.GetProperty("/allstarr/v1/items/{itemId}/lyrics").GetProperty("get").GetProperty("operationId").GetString());
         var lyricsQuery = paths.GetProperty("/allstarr/v1/items/{itemId}/lyrics").GetProperty("get").GetProperty("parameters")
             .EnumerateArray().Single(parameter => parameter.GetProperty("name").GetString() == "sourceId");

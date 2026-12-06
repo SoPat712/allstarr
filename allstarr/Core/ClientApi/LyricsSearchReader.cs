@@ -22,9 +22,6 @@ public sealed class LyricsSearchReader(LyricsSearchIndex index, IDbContextFactor
     // A title search on the listener's services orders equal hits; the first search for a line may not wait for it.
     private static readonly TimeSpan OrderWait = TimeSpan.FromMilliseconds(300);
 
-    public Task<LyricsSearchResponse> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string query, int limit)
-        => ReadAsync(http, execution, query, limit, false, null);
-
     /// <summary>
     /// Also asks the media server for <paramref name="fields"/> in the same read that checks the hits are visible, and
     /// hands each library song it returned to <paramref name="libraryItems"/> by its id, so a caller needs no second read.

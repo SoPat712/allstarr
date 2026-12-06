@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using allstarr.Controllers.ClientApi;
@@ -139,7 +138,7 @@ public sealed class RankedSearchRecordingRowsTests
         internal Search(IReadOnlyList<string> sections)
         {
             snapshots = new("walk griff", 20, sections, "deezer", new ManualTimeProvider(),
-                (value, _) => { emitted.Writer.TryWrite(JsonSerializer.SerializeToNode(value)!); return Task.CompletedTask; });
+                (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
             running = snapshots.RunAsync(CancellationToken.None);
         }
 

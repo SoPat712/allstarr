@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using allstarr.Controllers.ClientApi;
@@ -33,7 +32,7 @@ public sealed class RankedSearchSnapshotsTests
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
         var snapshots = new RankedSearchSnapshots(query, 4, ["songs", "albums", "artists", "playlists"], "preferred", clock,
-            (value, _) => { emitted.Writer.TryWrite(JsonSerializer.SerializeToNode(value)!); return Task.CompletedTask; });
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
         var running = snapshots.RunAsync(CancellationToken.None);
         await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         await snapshots.AddAsync("first", rows, CancellationToken.None);
@@ -59,7 +58,7 @@ public sealed class RankedSearchSnapshotsTests
         var snapshots = new RankedSearchSnapshots("say now", 2, ["songs", "artists"], "preferred", clock,
             (value, _) =>
             {
-                emitted.Writer.TryWrite((clock.GetUtcNow(), JsonSerializer.SerializeToNode(value)!));
+                emitted.Writer.TryWrite((clock.GetUtcNow(), RankedSearchSnapshotJson.Of(value)));
                 return Task.CompletedTask;
             });
         var running = snapshots.RunAsync(CancellationToken.None);
@@ -110,7 +109,7 @@ public sealed class RankedSearchSnapshotsTests
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
         var snapshots = new RankedSearchSnapshots("say now", 1, ["songs"], "preferred", clock,
-            (value, _) => { emitted.Writer.TryWrite(JsonSerializer.SerializeToNode(value)!); return Task.CompletedTask; });
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
         var running = snapshots.RunAsync(CancellationToken.None);
         await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         await snapshots.AddAsync("other", [Row("old", "songs", 60)], CancellationToken.None);
@@ -133,7 +132,7 @@ public sealed class RankedSearchSnapshotsTests
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
         var snapshots = new RankedSearchSnapshots("juice wrld", 20, ["artists"], "preferred", clock,
-            (value, _) => { emitted.Writer.TryWrite(JsonSerializer.SerializeToNode(value)!); return Task.CompletedTask; });
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
         var running = snapshots.RunAsync(CancellationToken.None);
 
         await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
@@ -164,7 +163,7 @@ public sealed class RankedSearchSnapshotsTests
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
         var snapshots = new RankedSearchSnapshots("query", 10, ["songs"], "missing", clock,
-            (value, _) => { emitted.Writer.TryWrite(JsonSerializer.SerializeToNode(value)!); return Task.CompletedTask; });
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
         var running = snapshots.RunAsync(CancellationToken.None);
         await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         await snapshots.AddAsync("first", [Row("a", "songs", 60)], CancellationToken.None);
@@ -183,7 +182,7 @@ public sealed class RankedSearchSnapshotsTests
         var clock = new ManualTimeProvider();
         var emitted = new List<JsonNode>();
         var snapshots = new RankedSearchSnapshots("query", 10, ["songs"], "only", clock,
-            (value, _) => { emitted.Add(JsonSerializer.SerializeToNode(value)!); return Task.CompletedTask; });
+            (value, _) => { emitted.Add(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
         var running = snapshots.RunAsync(CancellationToken.None);
         await snapshots.AddAsync("only", [Row("song", "songs", 95)], CancellationToken.None);
         snapshots.Complete([]);
@@ -196,4 +195,25 @@ public sealed class RankedSearchSnapshotsTests
         Song? song = null, Album? album = null, ExternalPlaylist? playlist = null) => new(
         new JsonObject { ["Id"] = id, ["Name"] = artistName ?? id, ["score"] = score }, section,
         Song: song, Artist: artistName == null ? null : new Artist { Id = id, Name = artistName }, Album: album, Playlist: playlist);
+}
+
+/// <summary>A published snapshot as one JSON object of the rows it lists, in order, so a test reads every list at once.</summary>
+internal static class RankedSearchSnapshotJson
+{
+    internal static JsonNode Of(RankedSearchBatch batch)
+    {
+        static JsonArray Rows(IEnumerable<RankedSearchRow> rows) => new(rows.Select(row => (JsonNode?)row.Item.DeepClone()).ToArray());
+        static JsonArray Names(IEnumerable<string> names) => new(names.Select(name => (JsonNode?)name).ToArray());
+        var value = new JsonObject
+        {
+            ["revision"] = batch.Revision,
+            ["done"] = batch.Late != null,
+            ["providers"] = Names(batch.Providers),
+            ["top"] = batch.Top?.Item.DeepClone(),
+            ["items"] = Rows(batch.Items),
+            ["sections"] = new JsonObject(batch.Sections.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)Rows(pair.Value))))
+        };
+        if (batch.Late != null) value["late"] = Names(batch.Late);
+        return value;
+    }
 }

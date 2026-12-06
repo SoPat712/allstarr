@@ -1,12 +1,12 @@
 using System.IO.Compression;
 using System.Net;
 using System.Text.Json.Nodes;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using allstarr.Models.Subsonic;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -16,14 +16,13 @@ namespace allstarr.Tests;
 public sealed partial class ProtocolRouteFixtureTests
 {
     [Theory]
-    [InlineData("gzip", "ranked")]
-    [InlineData("br", "ranked")]
-    [InlineData(null, "ranked")]
-    [InlineData("gzip", null)]
-    public async Task ClientApi_SearchCompressionPreservesFlushedBatches(string? encoding, string? shape)
+    [InlineData("gzip")]
+    [InlineData("br")]
+    [InlineData(null)]
+    public async Task ClientApiV2_SearchCompressionPreservesFlushedSnapshots(string? encoding)
     {
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var gateway = new Mock<IProtocolProviderGateway>();
+        var gateway = V2BatchGateway();
         gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "cover", 40, true, true, true, true,
                 It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns(async (ProtocolExecutionContext _, string _, int _, bool _, bool _, bool _, bool _,
@@ -45,20 +44,12 @@ public sealed partial class ProtocolRouteFixtureTests
                 await finish.Task.WaitAsync(token);
                 return (IReadOnlyList<string>)[];
             });
-        using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath switch
-        {
-            "/Users/Me" => Json(200, """{"Id":"listener"}"""),
-            "/System/Info/Public" => Json(200, """{"Id":"native-server"}"""),
-            _ => Json(200, """{"Items":[]}""")
-        }, services =>
-        {
-            services.RemoveAll<IProtocolProviderGateway>();
-            services.AddSingleton(gateway.Object);
-        });
+        using var factory = SearchV2Factory(gateway, _ => Json(200, """{"Items":[]}"""));
+        using var icons = new ProviderIconFiles();
         using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v1/search?q=cover&limit=40" +
-            (shape == null ? "" : "&shape=" + shape));
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/allstarr/v2/search?q=cover&limit=40");
         if (encoding != null) request.Headers.AcceptEncoding.ParseAdd(encoding);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
@@ -76,16 +67,14 @@ public sealed partial class ProtocolRouteFixtureTests
             using var reader = new StreamReader(decoded);
             var first = JsonNode.Parse((await reader.ReadLineAsync(timeout.Token))!)!;
             Assert.False(finish.Task.IsCompleted);
-            Assert.Equal("ext-deezer-song-cover-0", shape == "ranked"
-                ? first["sections"]!["songs"]![0]!["Id"]!.GetValue<string>()
-                : first["items"]![0]!["Id"]!.GetValue<string>());
-            if (shape == "ranked") Assert.False(first["done"]!.GetValue<bool>());
-            _lyricsSearchOutput.WriteLine($"Search {shape ?? "batches"}: encoding={actual ?? "identity"}; first batch arrived while provider completion was held; {string.Join(", ", response.Headers.GetValues("Server-Timing"))}");
+            Assert.Equal(V2Ids.TrackSource("ext-deezer-song-cover-0"), first["sections"]!["songs"]![0]!["id"]!.GetValue<string>());
+            Assert.False(first["done"]!.GetValue<bool>());
+            _lyricsSearchOutput.WriteLine($"Search: encoding={actual ?? "identity"}; first snapshot arrived while provider completion was held; {string.Join(", ", response.Headers.GetValues("Server-Timing"))}");
             finish.TrySetResult();
             var remaining = await reader.ReadToEndAsync(timeout.Token);
             var last = JsonNode.Parse(remaining.Split('\n', StringSplitOptions.RemoveEmptyEntries)[^1])!;
             Assert.True(last["done"]!.GetValue<bool>());
-            if (shape == "ranked") Assert.Equal(40, last["sections"]!["songs"]!.AsArray().Count);
+            Assert.Equal(40, last["sections"]!["songs"]!.AsArray().Count);
             Assert.Equal(encoding, actual);
             using var completedRequest = new HttpRequestMessage(HttpMethod.Get, request.RequestUri);
             if (encoding != null) completedRequest.Headers.AcceptEncoding.ParseAdd(encoding);
@@ -100,7 +89,7 @@ public sealed partial class ProtocolRouteFixtureTests
             };
             using var contentReader = new StreamReader(content);
             var json = await contentReader.ReadToEndAsync(timeout.Token);
-            _lyricsSearchOutput.WriteLine($"Search {shape ?? "batches"}: wire={wire.Length} bytes; JSON={System.Text.Encoding.UTF8.GetByteCount(json)} bytes.");
+            _lyricsSearchOutput.WriteLine($"Search: wire={wire.Length} bytes; JSON={System.Text.Encoding.UTF8.GetByteCount(json)} bytes.");
             if (encoding != null) client.DefaultRequestHeaders.AcceptEncoding.ParseAdd(encoding);
             foreach (var concurrent in await ReadConcurrentTimingAsync(client, request.RequestUri!.PathAndQuery))
             {
@@ -115,19 +104,18 @@ public sealed partial class ProtocolRouteFixtureTests
                 var frames = (await batchReader.ReadToEndAsync(timeout.Token)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
                 var done = JsonNode.Parse(frames[^1])!;
                 Assert.True(done["done"]!.GetValue<bool>());
-                Assert.True(shape == "ranked" ? JsonNode.DeepEquals(last["sections"], done["sections"]) :
-                    JsonNode.DeepEquals(first["items"], JsonNode.Parse(frames[0])!["items"]));
+                Assert.True(JsonNode.DeepEquals(last["sections"], done["sections"]));
             }
         }
         finally { finish.TrySetResult(); }
     }
 
     [Fact]
-    public async Task ClientApi_RankedSearchAbortStopsSourcesAndReturnsTheHandler()
+    public async Task ClientApiV2_SearchAbortStopsSourcesAndReturnsTheHandler()
     {
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var gateway = new Mock<IProtocolProviderGateway>();
+        var gateway = V2BatchGateway();
         gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "cancel", 40, true, true, true, true,
                 It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns(async (ProtocolExecutionContext _, string _, int _, bool _, bool _, bool _, bool _,
@@ -145,17 +133,14 @@ public sealed partial class ProtocolRouteFixtureTests
                 }
                 finally { stopped.TrySetResult(); }
             });
-        using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
-            ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""), services =>
-        {
-            services.RemoveAll<IProtocolProviderGateway>();
-            services.AddSingleton(gateway.Object);
-            services.AddSingleton<IStartupFilter>(new SearchCompletionFilter(completed));
-        });
+        using var factory = SearchV2Factory(gateway, _ => Json(200, """{"Items":[]}"""), services =>
+            services.AddSingleton<IStartupFilter>(new SearchCompletionFilter(completed)));
+        using var icons = new ProviderIconFiles();
         using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         using var abort = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        using var response = await client.GetAsync("/allstarr/v1/search?q=cancel&limit=40&shape=ranked", HttpCompletionOption.ResponseHeadersRead, abort.Token);
+        using var response = await client.GetAsync("/allstarr/v2/search?q=cancel&limit=40", HttpCompletionOption.ResponseHeadersRead, abort.Token);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(abort.Token));
         Assert.NotNull(await reader.ReadLineAsync(abort.Token));
         abort.Cancel();
@@ -171,7 +156,7 @@ public sealed partial class ProtocolRouteFixtureTests
             app.Use(async (context, continuation) =>
             {
                 try { await continuation(); }
-                finally { if (context.Request.Path == "/allstarr/v1/search") completed.TrySetResult(); }
+                finally { if (context.Request.Path == "/allstarr/v2/search") completed.TrySetResult(); }
             });
             next(app);
         };

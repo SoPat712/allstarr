@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using allstarr.Controllers.ClientApi;
@@ -40,7 +39,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         }).ToArray();
         var snapshots = new RankedSearchSnapshots("Search artist", 10, ["artists"], ids[0], clock, (value, _) =>
         {
-            emitted.Writer.TryWrite((clock.GetUtcNow(), JsonSerializer.SerializeToNode(value)!));
+            emitted.Writer.TryWrite((clock.GetUtcNow(), RankedSearchSnapshotJson.Of(value)));
             return Task.CompletedTask;
         });
         var publishing = snapshots.RunAsync(guard.Token);

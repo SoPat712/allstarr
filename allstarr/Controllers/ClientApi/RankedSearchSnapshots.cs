@@ -75,14 +75,14 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
 internal sealed record RankedSearchBatch(int Revision, IReadOnlyList<string> Providers, RankedSearchRow? Top,
     IReadOnlyList<RankedSearchRow> Items, IReadOnlyDictionary<string, RankedSearchRow[]> Sections, IReadOnlyList<string>? Late);
 
+/// <param name="publish">Given each snapshot when it is due; the last one has its late providers set.</param>
 /// <param name="prepare">
 /// Told, whenever answers arrive, which songs now rank within the limit, so the caller can start on them before the next
 /// snapshot is due. It must return at once; a snapshot may still list songs it was not told about.
 /// </param>
 internal sealed partial class RankedSearchSnapshots(string query, int limit, IReadOnlyList<string> requested,
-    string? preferred, TimeProvider clock, Func<object, CancellationToken, Task> write,
+    string? preferred, TimeProvider clock, Func<RankedSearchBatch, CancellationToken, Task> publish,
     Func<IReadOnlyList<RankedSearchRow>, CancellationToken, Task>? refresh = null,
-    Func<RankedSearchBatch, CancellationToken, Task>? publish = null,
     Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null)
 {
     private sealed record Update(string? Provider, IReadOnlyList<RankedSearchRow> Rows,
@@ -403,23 +403,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         if (top != null && !visible[top.Section].Contains(top))
             visible[top.Section] = visible[top.Section].Take(limit - 1).Append(top).ToArray();
         ++revision;
-        if (publish != null)
-        {
-            await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late), token);
-            return;
-        }
-        var value = new Dictionary<string, object?>
-        {
-            ["revision"] = revision,
-            ["done"] = late != null,
-            ["providers"] = providers.ToArray(),
-            ["top"] = top?.Item,
-            ["items"] = mixed.Take(limit).Select(row => row.Item).ToArray(),
-            ["sections"] = visible.ToDictionary(pair => pair.Key, pair => pair.Value.Select(row => row.Item).ToArray())
-        };
-        if (late != null) value["late"] = late;
-        token.ThrowIfCancellationRequested();
-        await write(value, token);
+        await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late), token);
     }
 
     private static bool ShouldMoveUp(RankedSearchRow current, RankedSearchRow previous)

@@ -114,8 +114,8 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""));
         using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/search/lyrics?q=words");
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        using var response = await client.GetAsync("/allstarr/v2/search/lyrics?q=words");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         AssertTimingStages(response, "match", "lock");
     }

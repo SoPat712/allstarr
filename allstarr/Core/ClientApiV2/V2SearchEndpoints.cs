@@ -189,7 +189,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             }
         }
 
-        Task<IActionResult> Run() => stream.StreamAsync(http, execution, query, limit, requested, true, async (batch, token) =>
+        Task<IActionResult> Run() => stream.StreamAsync(http, execution, query, limit, requested, async (batch, token) =>
         {
             var rows = batch.Sections.Values.SelectMany(rows => rows).Concat(batch.Items)
                 .Concat(batch.Top == null ? [] : new[] { batch.Top }).DistinctBy(row => Id(row)).ToArray();

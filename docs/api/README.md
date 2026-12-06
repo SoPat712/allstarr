@@ -12,6 +12,7 @@ requests return `404`.
 Use [v2](v2.md) for new clients. It is the native API, with a shared track shape,
 optional views, batched reads and signed playback links. [v1](v1.md) remains
 available for existing clients and for operations that v2 does not yet expose.
+Search and lyric search are v2 only; their v1 routes have been removed.
 Both versions use the same listener permissions and core services.
 
 Endpoints are resources, not screens. A client combines resources to build its

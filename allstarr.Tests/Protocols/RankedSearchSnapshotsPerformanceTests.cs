@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using allstarr.Controllers.ClientApi;
@@ -31,7 +30,7 @@ public sealed class RankedSearchSnapshotsPerformanceTests(ITestOutputHelper outp
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
         var snapshots = new RankedSearchSnapshots(Query, rows.Length, ["songs"], "missing", clock,
-            (value, _) => { emitted.Writer.TryWrite(JsonSerializer.SerializeToNode(value)!); return Task.CompletedTask; });
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
         process.Refresh();
         cpu = process.TotalProcessorTime;
         watch.Restart();

@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
@@ -61,9 +61,9 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task SearchStream_KeepsSameNamedServiceReleasesBesideTheLibraryAndLabelsTheirSource()
+    public async Task ClientApiV2_SearchKeepsSameNamedServiceReleasesBesideTheLibraryAndLabelsTheirSource()
     {
-        var gateway = new Mock<IProtocolProviderGateway>();
+        var gateway = V2BatchGateway();
         gateway.Setup(service => service.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "charli", 20,
                 false, true, true, false,
                 It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
@@ -85,32 +85,28 @@ public sealed partial class ProtocolRouteFixtureTests
                 }, [], token);
                 return (IReadOnlyList<string>)[];
             });
-        using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath switch
-        {
-            "/Users/Me" => Json(200, """{"Id":"listener"}"""),
-            "/System/Info/Public" => Json(200, """{"Id":"native-server"}"""),
-            "/Users/listener/Items" => Json(200, "{\"Items\":[" + NativeCharliAlbum + "," +
-                """{"Id":"native-artist","Type":"MusicArtist","Name":"Charli-xcx"}]}"""),
-            _ => Json(404, "{}")
-        }, services =>
-        {
-            services.RemoveAll<IProtocolProviderGateway>();
-            services.AddSingleton(gateway.Object);
-        });
+        using var factory = SearchV2Factory(gateway, _ => Json(200, "{\"Items\":[" + NativeCharliAlbum + "," +
+            """{"Id":"native-artist","Type":"MusicArtist","Name":"Charli-xcx"}]}"""));
         using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/search?q=charli&types=MusicAlbum,MusicArtist");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var lines = (await response.Content.ReadAsStringAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => JsonNode.Parse(line)!).ToArray();
-        Assert.Equal(3, lines.Length);
-        // The library's Charli album and artist no longer hide Deezer's; a second service's repeat of Fresh still does.
-        var deezer = lines[0]["items"]!.AsArray();
-        Assert.Equal(["ext-deezer-album-charli", "ext-deezer-album-fresh", "ext-deezer-artist-charli"],
-            deezer.Select(item => item!["Id"]!.GetValue<string>()).Order(StringComparer.Ordinal).ToArray());
-        Assert.All(deezer, item => Assert.Equal("deezer", item!["source"]!.GetValue<string>()));
-        Assert.All(deezer, item => Assert.False(string.IsNullOrWhiteSpace(item!["sourceName"]!.GetValue<string>())));
-        Assert.Empty(lines[1]["items"]!.AsArray());
-        Assert.True(lines[2]["done"]!.GetValue<bool>());
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        using var response = await client.GetAsync("/allstarr/v2/search?q=charli&limit=20&types=albums,artists");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        var final = SearchV2Lines(text)[^1];
+        Assert.True(final["done"]!.GetValue<bool>());
+        var albums = final["sections"]!["albums"]!.AsArray().Select(hit => hit!).ToArray();
+        var artists = final["sections"]!["artists"]!.AsArray().Select(hit => hit!).ToArray();
+        // The library's Charli album and artist don't hide Deezer's; a second service's repeat of Fresh joins Deezer's
+        // instead of being a hit of its own.
+        Assert.Equal(new[] { "ext-deezer-album-charli", "ext-deezer-album-fresh", "native-charli" }.Select(V2Ids.Album).Order(StringComparer.Ordinal),
+            albums.Select(hit => hit["id"]!.GetValue<string>()).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { V2Ids.Artist("ext-deezer-artist-charli"), V2Ids.Artist("native-artist") }.Order(StringComparer.Ordinal),
+            artists.Select(hit => hit["id"]!.GetValue<string>()).Order(StringComparer.Ordinal));
+        var fresh = albums.Single(hit => hit["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-fresh"));
+        Assert.Equal(["deezer", "qobuz"], fresh["alsoOn"]!.AsArray().Select(part => part!["source"]!.GetValue<string>()));
+        var deezer = albums.Concat(artists).Where(hit => V2Ids.ServiceSource(hit["id"]!.GetValue<string>()) != null).ToArray();
+        Assert.Equal(3, deezer.Length);
+        Assert.All(deezer, hit => Assert.Equal("deezer", hit["source"]!.GetValue<string>()));
+        Assert.All(albums.Concat(artists), hit => Assert.False(string.IsNullOrWhiteSpace(hit["sourceName"]!.GetValue<string>())));
     }
 }

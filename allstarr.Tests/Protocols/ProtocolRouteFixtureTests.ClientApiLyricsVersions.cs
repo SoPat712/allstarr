@@ -104,14 +104,14 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("Concert fireworks", (await ReadClientLyricsJsonAsync(client, path))["lines"]![0]!["text"]!.GetValue<string>());
         var jellyfin = await ReadClientLyricsJsonAsync(client, "/Audio/ext-deezer-song-lyrics/Lyrics");
         Assert.Equal("Concert fireworks", jellyfin["Lyrics"]![0]!["Text"]!.GetValue<string>());
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=concert%20fireworks"))["results"]!.AsArray());
-        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=studio%20constellation"))["results"]!.AsArray());
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=concert%20fireworks"))["results"]!.AsArray());
+        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=studio%20constellation"))["results"]!.AsArray());
         using var stale = await client.PutAsJsonAsync(path + "/source", new { sourceId = "lrclib:102", expectedRevision = sources["revision"] });
         await AssertClientApiError(stale, 409, "conflict");
         results["lrclib"] = versions[0] with { Versions = versions.Take(2).ToArray() };
         Assert.Equal("Studio constellation", (await ReadClientLyricsJsonAsync(client, path))["lines"]![0]!["text"]!.GetValue<string>());
-        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=studio%20constellation"))["results"]!.AsArray());
-        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v1/search/lyrics?q=concert%20fireworks"))["results"]!.AsArray());
+        Assert.Single((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=studio%20constellation"))["results"]!.AsArray());
+        Assert.Empty((await ReadClientLyricsJsonAsync(client, "/allstarr/v2/search/lyrics?q=concert%20fireworks"))["results"]!.AsArray());
         using var disappeared = await client.GetAsync(path + "?sourceId=lrclib:103");
         await AssertClientApiError(disappeared, 404, "not_found");
         results["lrclib"] = null;

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
@@ -15,74 +16,55 @@ namespace allstarr.Tests;
 public sealed partial class ProtocolRouteFixtureTests
 {
     [Fact]
-    public async Task ClientApi_SearchStreamAcceptsSingleLetterDeduplicatesAndTerminates()
+    public async Task ClientApiV2_SearchAcceptsASingleLetterLabelsSourcesJoinsProvenCopiesAndTerminates()
     {
-        var gateway = new Mock<IProtocolProviderGateway>();
-        gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "a", 20,
-                true, true, true, true,
-                It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (ProtocolExecutionContext context, string query, int limit, bool songs, bool albums, bool artists, bool playlists,
-                Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task> write, CancellationToken token) =>
+        var batches = new List<(string, SearchResult)>
+        {
+            ("deezer", new SearchResult
             {
-                await write("deezer", new SearchResult
-                {
-                    Songs = [new Song { Id = "ext-deezer-song-one", ExternalProvider = "deezer", ExternalId = "one",
-                        Title = "Visible", Artist = "Artist", Album = "Release", Duration = 200 }],
-                    Albums = [new Album { Id = "ext-deezer-album-owned", Title = "Owned", Artist = "Artist" }],
-                    Artists = [new Artist { Id = "ext-deezer-artist-owned", Name = "Owned artist" }]
-                }, [], token);
-                await write("qobuz", new SearchResult
-                {
-                    Songs = [new Song { Id = "ext-qobuz-song-two", ExternalProvider = "qobuz", ExternalId = "two",
-                        Title = "Visible", Artist = "Artist", Album = "Release", Duration = 200 }]
-                }, [], token);
-                return (IReadOnlyList<string>)["slow"];
-            });
-        var index = new Mock<ILibraryIndexService>();
-        index.Setup(item => item.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
-                It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, string>());
-        using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath switch
-        {
-            "/Users/Me" => Json(200, """{"Id":"listener"}"""),
-            "/System/Info/Public" => Json(200, """{"Id":"native-server"}"""),
-            "/Users/listener/Items" => Json(200, """{"Items":[{"Id":"native-album","Type":"MusicAlbum","Name":"Owned","AlbumArtist":"Artist","Artists":["Artist"]},{"Id":"native-artist","Type":"MusicArtist","Name":"Owned artist"}]}"""),
-            _ => Json(404, "{}")
-        }, services =>
-        {
-            services.RemoveAll<IProtocolProviderGateway>();
-            services.AddSingleton(gateway.Object);
-            services.RemoveAll<ILibraryIndexService>();
-            services.AddSingleton(index.Object);
-        });
-        using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/search?q=a");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType!.MediaType);
-        var lines = (await response.Content.ReadAsStringAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => JsonNode.Parse(line)!).ToArray();
-        Assert.Equal(3, lines.Length);
-        Assert.Equal("deezer", lines[0]["provider"]!.GetValue<string>());
-        // The library's same-named album and artist no longer hide Deezer's; every item names its source.
-        var deezer = lines[0]["items"]!.AsArray();
-        Assert.Equal(["ext-deezer-album-owned", "ext-deezer-artist-owned", "ext-deezer-song-one"],
-            deezer.Select(row => row!["Id"]!.GetValue<string>()).Order(StringComparer.Ordinal).ToArray());
-        Assert.All(deezer, row => Assert.Equal("deezer", row!["source"]!.GetValue<string>()));
-        Assert.All(deezer, row => Assert.False(string.IsNullOrWhiteSpace(row!["sourceName"]!.GetValue<string>())));
-        var item = deezer.Single(row => row!["Id"]!.GetValue<string>() == "ext-deezer-song-one")!;
-        Assert.Equal("Audio", item["Type"]!.GetValue<string>());
+                Songs = [new Song { Id = "ext-deezer-song-one", ExternalProvider = "deezer", ExternalId = "one",
+                    Title = "Visible", Artist = "Artist", Album = "Release", Duration = 200 }],
+                Albums = [new Album { Id = "ext-deezer-album-owned", Title = "Owned", Artist = "Artist" }],
+                Artists = [new Artist { Id = "ext-deezer-artist-owned", Name = "Owned artist" }]
+            }),
+            ("qobuz", new SearchResult
+            {
+                Songs = [new Song { Id = "ext-qobuz-song-two", ExternalProvider = "qobuz", ExternalId = "two",
+                    Title = "Visible", Artist = "Artist", Album = "Release", Duration = 200 }]
+            })
+        };
+        const string library = """{"Items":[{"Id":"native-album","Type":"MusicAlbum","Name":"Owned","AlbumArtist":"Artist","Artists":["Artist"]},{"Id":"native-artist","Type":"MusicArtist","Name":"Owned artist"}]}""";
+
+        var lines = await ReadSearchStreamLinesAsync(new(), [], "a", 20, nativeItemsJson: library, batches: batches, late: ["slow"]);
+
+        var final = lines[^1];
+        Assert.True(final["done"]!.GetValue<bool>());
+        Assert.Equal("slow", Assert.Single(final["late"]!.AsArray())!.GetValue<string>());
+        // Qobuz's copy of the same song is no row of its own: it joins Deezer's, which lists both.
+        var song = Assert.Single(final["sections"]!["songs"]!.AsArray())!;
+        Assert.Equal(V2Ids.TrackSource("ext-deezer-song-one"), song["id"]!.GetValue<string>());
+        Assert.Equal("track", song["kind"]!.GetValue<string>());
         Assert.Equal(SearchRelevanceRanker.ScoreSong("a", "Visible", "Artist", "Release", durationSeconds: 200),
-            item["score"]!.GetValue<double>());
-        Assert.Null(item["Score"]);
-        Assert.Null(item["id"]);
-        Assert.Empty(lines[1]["items"]!.AsArray());
-        Assert.True(lines[2]["done"]!.GetValue<bool>());
-        Assert.Equal("slow", Assert.Single(lines[2]["late"]!.AsArray())!.GetValue<string>());
+            song["score"]!.GetValue<double>());
+        Assert.Equal([("deezer", V2Ids.TrackSource("ext-deezer-song-one")), ("qobuz", V2Ids.TrackSource("ext-qobuz-song-two"))],
+            song["alsoOn"]!.AsArray().Select(part => (part!["source"]!.GetValue<string>(), part["id"]!.GetValue<string>())));
+        // The library's same-named album and artist don't hide Deezer's; every hit names its source.
+        var albums = final["sections"]!["albums"]!.AsArray();
+        var artists = final["sections"]!["artists"]!.AsArray();
+        Assert.Contains(albums, hit => hit!["id"]!.GetValue<string>() == V2Ids.Album("native-album"));
+        Assert.Contains(artists, hit => hit!["id"]!.GetValue<string>() == V2Ids.Artist("native-artist"));
+        var deezer = new[]
+        {
+            song,
+            Assert.Single(albums, hit => hit!["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-owned"))!,
+            Assert.Single(artists, hit => hit!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-owned"))!
+        };
+        Assert.All(deezer, hit => Assert.Equal("deezer", hit["source"]!.GetValue<string>()));
+        Assert.All(deezer, hit => Assert.False(string.IsNullOrWhiteSpace(hit["sourceName"]!.GetValue<string>())));
     }
 
     [Fact]
-    public async Task ClientApi_SearchStreamScoresAndStablyRanksEveryKindTogether()
+    public async Task ClientApiV2_SearchScoresAndStablyRanksEveryKindTogether()
     {
         const string query = "say now";
         var songs = new[] { "Brick By Brick", "Supermarket", "Met my match" }.Select((title, index) => new Song
@@ -98,34 +80,30 @@ public sealed partial class ProtocolRouteFixtureTests
         var artists = new[] { "Now", "Say When", "Say Now" }.Select((name, index) =>
             new Artist { Id = $"ext-deezer-artist-{index}", Name = name }).ToList();
         var playlist = new ExternalPlaylist { Id = "ext-deezer-playlist-list", Name = "Say Now", CuratorName = "Curator", Provider = "deezer" };
-        var rows = await ReadSearchStreamRowsAsync(new() { Songs = songs, Albums = [album], Artists = artists }, [playlist], query);
+
+        var lines = await ReadSearchStreamLinesAsync(new() { Songs = songs, Albums = [album], Artists = artists }, [playlist], query, 20);
+
+        var rows = lines[^1]["items"]!.AsArray().Select(row => row!).ToArray();
+        Assert.Equal(8, rows.Length);
         var scores = rows.Select(row => row["score"]!.GetValue<double>()).ToArray();
         Assert.Equal(scores.OrderDescending(), scores);
-        Assert.All(rows, row =>
-        {
-            Assert.True(row["score"] is JsonValue value && value.TryGetValue<double>(out _));
-            Assert.Null(row["Score"]);
-        });
+        Assert.All(rows, row => Assert.True(row["score"] is JsonValue value && value.TryGetValue<double>(out _)));
+        double Score(string id) => rows.Single(row => row["id"]!.GetValue<string>() == id)["score"]!.GetValue<double>();
         foreach (var song in songs)
-            Assert.Equal(SearchRelevanceRanker.ScoreSong(query, song),
-                rows.Single(row => row["Id"]!.GetValue<string>() == song.Id)["score"]!.GetValue<double>());
-        Assert.Equal(SearchRelevanceRanker.ScoreAlbum(query, album), rows.Single(row => row["Id"]!.GetValue<string>() == album.Id)["score"]!.GetValue<double>());
-        Assert.Equal(SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName),
-            rows.Single(row => row["Id"]!.GetValue<string>() == playlist.Id)["score"]!.GetValue<double>());
+            Assert.Equal(SearchRelevanceRanker.ScoreSong(query, song), Score(V2Ids.TrackSource(song.Id)));
+        Assert.Equal(SearchRelevanceRanker.ScoreAlbum(query, album), Score(V2Ids.Album(album.Id)));
+        Assert.Equal(SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName), Score(V2Ids.Playlist(playlist.Id)));
         foreach (var artist in artists)
-            Assert.Equal(SearchRelevanceRanker.Score(query, artist.Name),
-                rows.Single(row => row["Id"]!.GetValue<string>() == artist.Id)["score"]!.GetValue<double>());
-        Assert.Equal(songs.Select(song => song.Id), rows.Where(row => row["Type"]!.GetValue<string>() == "Audio")
-            .Select(row => row["Id"]!.GetValue<string>()));
-        var lastSong = Array.FindLastIndex(rows, row => row["Type"]!.GetValue<string>() == "Audio");
+            Assert.Equal(SearchRelevanceRanker.Score(query, artist.Name), Score(V2Ids.Artist(artist.Id)));
+        Assert.Equal(songs.Select(song => V2Ids.TrackSource(song.Id)), rows.Where(row => row["kind"]!.GetValue<string>() == "track")
+            .Select(row => row["id"]!.GetValue<string>()));
+        var lastSong = Array.FindLastIndex(rows, row => row["kind"]!.GetValue<string>() == "track");
         Assert.All(artists.Take(2), artist => Assert.True(lastSong < Array.FindIndex(rows,
-            row => row["Id"]!.GetValue<string>() == artist.Id)));
+            row => row["id"]!.GetValue<string>() == V2Ids.Artist(artist.Id))));
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("ranked")]
-    public async Task ClientApi_SearchStreamCapsEachKindIncludingPlaylistAlbumRows(string? shape)
+    [Fact]
+    public async Task ClientApiV2_SearchCapsEachKindIncludingPlaylists()
     {
         var result = new SearchResult
         {
@@ -145,40 +123,41 @@ public sealed partial class ProtocolRouteFixtureTests
         };
         var playlists = Enumerable.Range(0, 4).Select(index => new ExternalPlaylist
         { Id = $"ext-deezer-playlist-{index}", Name = $"Playlist {index}", Provider = "deezer" }).ToArray();
-        var rows = await ReadSearchStreamRowsAsync(result, playlists, "a", 2, shape);
+
+        var lines = await ReadSearchStreamLinesAsync(result, playlists, "a", 2);
+
+        var final = lines[^1];
+        var rows = final["sections"]!.AsObject().SelectMany(section => section.Value!.AsArray()).OfType<JsonNode>().ToArray();
         Assert.Equal(8, rows.Length);
-        foreach (var kind in new[] { "song", "album", "artist", "playlist" })
-            Assert.Equal(2, rows.Count(row => row["Id"]!.GetValue<string>().StartsWith($"ext-deezer-{kind}-", StringComparison.Ordinal)));
-        Assert.All(rows.Where(row => row["Id"]!.GetValue<string>().Contains("-playlist-", StringComparison.Ordinal)),
-            row => Assert.Equal("MusicAlbum", row["Type"]!.GetValue<string>()));
+        foreach (var kind in new[] { "track", "album", "artist", "playlist" })
+            Assert.Equal(2, rows.Count(row => row["kind"]!.GetValue<string>() == kind));
+        Assert.All(final["sections"]!["playlists"]!.AsArray(), row => Assert.NotNull(row!["playlist"]));
+        Assert.True(final["items"]!.AsArray().Count <= 2);
     }
 
     [Fact]
-    public async Task ClientApi_SearchStreamRankedShapeUsesCompleteSectionsAndAnExactArtistTop()
+    public async Task ClientApiV2_SearchUsesCompleteSectionsAndAnExactArtistTop()
     {
         var artist = new Artist { Id = "ext-deezer-artist-exact", Name = "Say Now" };
-        var lines = await ReadSearchStreamLinesAsync(new() { Artists = [artist] }, [], "say now", 20, "ranked");
+        var id = V2Ids.Artist(artist.Id);
+        var lines = await ReadSearchStreamLinesAsync(new() { Artists = [artist] }, [], "say now", 20);
         Assert.NotEmpty(lines);
         Assert.Equal(Enumerable.Range(1, lines.Length), lines.Select(line => line["revision"]!.GetValue<int>()));
-        Assert.All(lines, line =>
-        {
-            Assert.Null(line["provider"]);
-            Assert.NotNull(line["items"]);
-        });
+        Assert.All(lines, line => Assert.NotNull(line["items"]));
         Assert.All(lines.Where(line => line["top"] != null), line =>
         {
-            Assert.Equal(artist.Id, Assert.Single(line["items"]!.AsArray())!["Id"]!.GetValue<string>());
+            Assert.Equal(id, Assert.Single(line["items"]!.AsArray())!["id"]!.GetValue<string>());
             Assert.Equal("deezer", Assert.Single(line["providers"]!.AsArray())!.GetValue<string>());
-            Assert.Equal(artist.Id, line["top"]!["Id"]!.GetValue<string>());
-            Assert.Equal(artist.Id, Assert.Single(line["sections"]!["artists"]!.AsArray())!["Id"]!.GetValue<string>());
+            Assert.Equal(id, line["top"]!["id"]!.GetValue<string>());
+            Assert.Equal(id, Assert.Single(line["sections"]!["artists"]!.AsArray())!["id"]!.GetValue<string>());
         });
-        Assert.Equal(artist.Id, lines[^1]["top"]!["Id"]!.GetValue<string>());
+        Assert.Equal(id, lines[^1]["top"]!["id"]!.GetValue<string>());
         Assert.True(lines[^1]["done"]!.GetValue<bool>());
         Assert.Empty(lines[^1]["late"]!.AsArray());
     }
 
     [Fact]
-    public async Task ClientApi_SearchStreamRankedListsASongLinkedServiceArtistOnTheLibraryArtist()
+    public async Task ClientApiV2_SearchListsASongLinkedServiceArtistOnTheLibraryArtist()
     {
         var libraryItemsJson = System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -197,34 +176,34 @@ public sealed partial class ProtocolRouteFixtureTests
         links.Setup(item => item.ReadSavedAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, IReadOnlyList<LibraryArtistLink>> { ["Juice WRLD"] = [new("deezer", "same")] });
 
-        var lines = await ReadSearchStreamLinesAsync(result, [], "juice wrld", 20, "ranked", nativeItemsJson: libraryItemsJson,
+        var lines = await ReadSearchStreamLinesAsync(result, [], "juice wrld", 20, nativeItemsJson: libraryItemsJson,
             artistLinks: links.Object);
 
         var final = lines[^1];
         var artists = final["sections"]!["artists"]!.AsArray();
-        // Matched songs prove Deezer's Juice WRLD is the library's, so it rides on the library artist instead of its own row.
-        Assert.DoesNotContain(artists, item => item!["Id"]!.GetValue<string>() == "ext-deezer-artist-same");
-        Assert.DoesNotContain(final["items"]!.AsArray(), item => item!["Id"]!.GetValue<string>() == "ext-deezer-artist-same");
-        var library = Assert.Single(artists, item => item!["Id"]!.GetValue<string>() == "lib-artist-juice")!;
-        // One combined entry: labelled Allstarr, with the library artist and then the service in alsoOn.
+        // Matched songs prove Deezer's Juice WRLD is the library's, so it rides on the library artist instead of its own hit.
+        Assert.DoesNotContain(artists, item => item!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-same"));
+        Assert.DoesNotContain(final["items"]!.AsArray(), item => item!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-same"));
+        var library = Assert.Single(artists, item => item!["id"]!.GetValue<string>() == V2Ids.Artist("lib-artist-juice"))!;
+        // One combined hit: labelled Allstarr, with the library artist and then the service in alsoOn.
         Assert.Equal("allstarr", library["source"]!.GetValue<string>());
-        var parts = library["alsoOn"]!.AsArray();
+        var parts = library["artist"]!["alsoOn"]!.AsArray();
         Assert.Equal(2, parts.Count);
         Assert.Equal("jellyfin", parts[0]!["source"]!.GetValue<string>());
-        Assert.Equal("lib-artist-juice", parts[0]!["id"]!.GetValue<string>());
+        Assert.Equal(V2Ids.Artist("lib-artist-juice"), parts[0]!["id"]!.GetValue<string>());
         var alsoOn = parts[1]!;
         Assert.Equal("deezer", alsoOn["source"]!.GetValue<string>());
-        Assert.Equal("ext-deezer-artist-same", alsoOn["id"]!.GetValue<string>());
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-same"), alsoOn["id"]!.GetValue<string>());
         Assert.False(string.IsNullOrWhiteSpace(alsoOn["sourceName"]!.GetValue<string>()));
-        Assert.Contains(artists, item => item!["Id"]!.GetValue<string>() == "ext-deezer-artist-999");
+        Assert.Contains(artists, item => item!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-999"));
         // Another act of the same name that nothing ties stays in the results: the tied one never stands for it.
-        var namesake = Assert.Single(artists, item => item!["Id"]!.GetValue<string>() == "ext-deezer-artist-namesake")!;
-        Assert.Equal("lib-artist-juice", Assert.Single(namesake["namesakes"]!.AsArray())!["id"]!.GetValue<string>());
+        var namesake = Assert.Single(artists, item => item!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-namesake"))!;
+        Assert.Equal(V2Ids.Artist("lib-artist-juice"), Assert.Single(namesake["artist"]!["namesakes"]!.AsArray())!["id"]!.GetValue<string>());
         links.Verify(item => item.RequestAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task ClientApi_SearchStreamRankedNamesTheLibraryArtistAnUnlinkedServiceArtistSharesANameWith()
+    public async Task ClientApiV2_SearchNamesTheLibraryArtistAnUnlinkedServiceArtistSharesANameWith()
     {
         var libraryItemsJson = System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -239,22 +218,20 @@ public sealed partial class ProtocolRouteFixtureTests
             ]
         };
 
-        var lines = await ReadSearchStreamLinesAsync(result, [], "say now", 20, "ranked", nativeItemsJson: libraryItemsJson);
+        var lines = await ReadSearchStreamLinesAsync(result, [], "say now", 20, nativeItemsJson: libraryItemsJson);
 
         var artists = lines[^1]["sections"]!["artists"]!.AsArray().Select(item => item!).ToArray();
-        // No songs tie them yet, so both stay and the service row names the library artist an app can offer "Same artist?" for.
-        var service = artists.Single(item => item["Id"]!.GetValue<string>() == "ext-deezer-artist-saynow");
-        var namesake = Assert.Single(service["namesakes"]!.AsArray())!;
-        Assert.Equal("lib-artist-saynow", namesake["id"]!.GetValue<string>());
+        JsonArray Namesakes(string id) => artists.Single(item => item["id"]!.GetValue<string>() == V2Ids.Artist(id))["artist"]!["namesakes"]!.AsArray();
+        // No songs tie them yet, so both stay and the service hit names the library artist an app can offer "Same artist?" for.
+        var namesake = Assert.Single(Namesakes("ext-deezer-artist-saynow"))!;
+        Assert.Equal(V2Ids.Artist("lib-artist-saynow"), namesake["id"]!.GetValue<string>());
         Assert.Equal("say now", namesake["name"]!.GetValue<string>());
-        Assert.Null(artists.Single(item => item["Id"]!.GetValue<string>() == "ext-deezer-artist-other")["namesakes"]);
-        Assert.Null(artists.Single(item => item["Id"]!.GetValue<string>() == "lib-artist-saynow")["namesakes"]);
+        Assert.Empty(Namesakes("ext-deezer-artist-other"));
+        Assert.Empty(Namesakes("lib-artist-saynow"));
     }
 
-    [Theory]
-    [InlineData("ranked")]
-    [InlineData(null)]
-    public async Task ClientApi_SearchStreamShowsOneStreamingArtistPerNameLabelledAllstarr(string? shape)
+    [Fact]
+    public async Task ClientApiV2_SearchShowsOneStreamingArtistPerNameLabelledAllstarr()
     {
         Artist SayNow(string provider, string id = "saynow") => new()
         {
@@ -266,41 +243,32 @@ public sealed partial class ProtocolRouteFixtureTests
         var batches = new List<(string, SearchResult)>
         {
             ("deezer", new SearchResult { Artists = [SayNow("deezer")] }),
-            // Apple has two same-named accounts; Songbird gets one Apple entry, not two.
+            // Apple has two same-named accounts; an app gets one Apple entry, not two.
             ("applemusic", new SearchResult { Artists = [SayNow("applemusic"), SayNow("applemusic", "reupload")] }),
             ("qobuz", new SearchResult { Artists = [SayNow("qobuz")] })
         };
 
-        var lines = await ReadSearchStreamLinesAsync(new(), [], "say now", 20, shape, batches: batches);
+        var lines = await ReadSearchStreamLinesAsync(new(), [], "say now", 20, batches: batches);
 
-        var artists = shape == "ranked"
-            ? lines[^1]["sections"]!["artists"]!.AsArray().Select(item => item!).ToArray()
-            : lines.Where(line => line["items"] != null).SelectMany(line => line["items"]!.AsArray())
-                .Where(item => item!["Type"]!.GetValue<string>() == "MusicArtist").Select(item => item!).ToArray();
-        var row = Assert.Single(artists);
-        Assert.Equal("ext-deezer-artist-saynow", row["Id"]!.GetValue<string>());
-        if (shape == "ranked")
-        {
-            Assert.Equal("allstarr", row["source"]!.GetValue<string>());
-            Assert.Equal("Allstarr", row["sourceName"]!.GetValue<string>());
-            Assert.Equal([("deezer", "ext-deezer-artist-saynow"), ("applemusic", "ext-applemusic-artist-saynow"), ("qobuz", "ext-qobuz-artist-saynow")],
-                row["alsoOn"]!.AsArray().Select(part => (part!["source"]!.GetValue<string>(), part["id"]!.GetValue<string>())));
-        }
-        else Assert.Equal("deezer", row["source"]!.GetValue<string>());
+        var row = Assert.Single(lines[^1]["sections"]!["artists"]!.AsArray())!;
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-saynow"), row["id"]!.GetValue<string>());
+        Assert.Equal("allstarr", row["source"]!.GetValue<string>());
+        Assert.Equal("Allstarr", row["sourceName"]!.GetValue<string>());
+        Assert.Equal([("deezer", V2Ids.Artist("ext-deezer-artist-saynow")), ("applemusic", V2Ids.Artist("ext-applemusic-artist-saynow")),
+                ("qobuz", V2Ids.Artist("ext-qobuz-artist-saynow"))],
+            row["artist"]!["alsoOn"]!.AsArray().Select(part => (part!["source"]!.GetValue<string>(), part["id"]!.GetValue<string>())));
     }
 
-    [Theory]
-    [InlineData(null, 20)]
-    [InlineData("ranked", 40)]
-    public async Task ClientApi_SearchStreamOmittedLimitKeepsTheShapeSpecificDefault(string? shape, int expected)
+    [Fact]
+    public async Task ClientApiV2_SearchOmittedLimitDefaultsToForty()
     {
-        var lines = await ReadSearchStreamLinesAsync(new(), [], "a", expected, shape, omitLimit: true);
+        var lines = await ReadSearchStreamLinesAsync(new(), [], "a", 40, omitLimit: true);
         Assert.NotEmpty(lines);
         Assert.True(lines[^1]["done"]!.GetValue<bool>());
     }
 
     [Fact]
-    public async Task ClientApi_SearchStreamRankedIncludesLibraryArtistTopSongsAndAlbums()
+    public async Task ClientApiV2_SearchIncludesLibraryArtistTopSongsAndAlbums()
     {
         const string query = "juice wrld";
         var libraryArtist = new { Id = "lib-artist-juice", Name = "Juice WRLD", Type = "MusicArtist" };
@@ -312,65 +280,66 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             Artists =
             [
-                new Artist { Id = "ext-artist-same", Name = "Juice WRLD" },
-                new Artist { Id = "ext-artist-baby", Name = "BABY juice WRLD [A]" },
-                new Artist { Id = "ext-artist-999", Name = "Juice WRLD 999" },
-                new Artist { Id = "ext-artist-type", Name = "Juice WRLD Type Beat" },
-                new Artist { Id = "ext-artist-dj", Name = "DJ Juice Wrld" }
+                new Artist { Id = "ext-deezer-artist-same", Name = "Juice WRLD" },
+                new Artist { Id = "ext-deezer-artist-baby", Name = "BABY juice WRLD [A]" },
+                new Artist { Id = "ext-deezer-artist-999", Name = "Juice WRLD 999" },
+                new Artist { Id = "ext-deezer-artist-type", Name = "Juice WRLD Type Beat" },
+                new Artist { Id = "ext-deezer-artist-dj", Name = "DJ Juice Wrld" }
             ],
             Albums =
             [
-                new Album { Id = "ext-album-tribute", Title = "Juice WRLD Tribute", Artist = "Tribute Band" }
+                new Album { Id = "ext-deezer-album-tribute", Title = "Juice WRLD Tribute", Artist = "Tribute Band" }
             ],
             Songs =
             [
-                new Song { Id = "ext-song-tribute", Title = "Juice WRLD Tribute Song", Artist = "Tribute Band", Duration = 200 }
+                new Song { Id = "ext-deezer-song-tribute", ExternalProvider = "deezer", ExternalId = "tribute",
+                    Title = "Juice WRLD Tribute Song", Artist = "Tribute Band", Duration = 200 }
             ]
         };
 
-        var lines = await ReadSearchStreamLinesAsync(lookalikes, [], query, 20, "ranked", nativeItemsJson: libraryItemsJson);
+        var lines = await ReadSearchStreamLinesAsync(lookalikes, [], query, 20, nativeItemsJson: libraryItemsJson);
         Assert.NotEmpty(lines);
         var final = lines[^1];
         Assert.True(final["done"]!.GetValue<bool>());
 
-        Assert.Equal("lib-artist-juice", final["top"]!["Id"]!.GetValue<string>());
+        Assert.Equal(V2Ids.Artist("lib-artist-juice"), final["top"]!["id"]!.GetValue<string>());
         Assert.Equal(100, final["top"]!["score"]!.GetValue<double>());
 
         var artistsSection = final["sections"]!["artists"]!.AsArray();
-        Assert.Equal("lib-artist-juice", artistsSection[0]!["Id"]!.GetValue<string>());
+        Assert.Equal(V2Ids.Artist("lib-artist-juice"), artistsSection[0]!["id"]!.GetValue<string>());
         Assert.True(artistsSection.Count > 1);
-        // A service artist with the library artist's name is its own row, labelled with where it came from.
-        var sameName = Assert.Single(artistsSection, item => item!["Id"]!.GetValue<string>() == "ext-artist-same")!;
+        // A service artist with the library artist's name is its own hit, labelled with where it came from.
+        var sameName = Assert.Single(artistsSection, item => item!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-same"))!;
         Assert.Equal("deezer", sameName["source"]!.GetValue<string>());
         Assert.Equal("jellyfin", artistsSection[0]!["source"]!.GetValue<string>());
         Assert.Equal("Jellyfin", artistsSection[0]!["sourceName"]!.GetValue<string>());
         Assert.All(final["items"]!.AsArray(), item => Assert.False(string.IsNullOrWhiteSpace(item!["sourceName"]?.GetValue<string>())));
 
         var albumsSection = final["sections"]!["albums"]!.AsArray();
-        Assert.Contains(albumsSection, item => item!["Id"]!.GetValue<string>() == "lib-album-goodbye");
+        Assert.Contains(albumsSection, item => item!["id"]!.GetValue<string>() == V2Ids.Album("lib-album-goodbye"));
 
-        var songsSection = final["sections"]!["songs"]!.AsArray();
-        Assert.Contains(songsSection, item => item!["Id"]!.GetValue<string>() == "lib-song-lucid");
+        static bool IsLibrarySong(JsonNode? item) => item!["track"]?["libraryItemId"]?.GetValue<string>() == "lib-song-lucid";
+        Assert.Contains(final["sections"]!["songs"]!.AsArray(), item => IsLibrarySong(item));
 
         var items = final["items"]!.AsArray();
-        Assert.Contains(items, item => item!["Id"]!.GetValue<string>() == "lib-artist-juice");
-        Assert.Contains(items, item => item!["Id"]!.GetValue<string>() == "lib-album-goodbye");
-        Assert.Contains(items, item => item!["Id"]!.GetValue<string>() == "lib-song-lucid");
+        Assert.Contains(items, item => item!["id"]!.GetValue<string>() == V2Ids.Artist("lib-artist-juice"));
+        Assert.Contains(items, item => item!["id"]!.GetValue<string>() == V2Ids.Album("lib-album-goodbye"));
+        Assert.Contains(items, item => IsLibrarySong(item));
         var scores = items.Select(item => item!["score"]!.GetValue<double>()).ToArray();
         Assert.Equal(scores.OrderDescending(), scores);
     }
 
     [Fact]
-    public async Task ClientApi_SearchStreamRankedSlowLibraryDoesNotDelayFirstExternalSnapshot()
+    public async Task ClientApiV2_SearchSlowLibraryDoesNotDelayFirstExternalSnapshot()
     {
         var releaseLibrary = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var lookalikes = new SearchResult
         {
-            Artists = [new Artist { Id = "ext-artist-fast", Name = "Fast External" }]
+            Artists = [new Artist { Id = "ext-deezer-artist-fast", Name = "Fast External" }]
         };
 
-        var gateway = new Mock<IProtocolProviderGateway>();
+        var gateway = V2BatchGateway();
         gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Core.Capabilities.ProviderCapabilityKind>()))
             .Returns(["deezer", "qobuz"]);
         gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "fast", 20, true, true, true, true,
@@ -383,34 +352,17 @@ public sealed partial class ProtocolRouteFixtureTests
                 return (IReadOnlyList<string>)[];
             });
 
-        var index = new Mock<ILibraryIndexService>();
-        index.Setup(item => item.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
-                It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, string>());
-
-        using var factory = ClientApiFactory(request =>
+        using var factory = SearchV2Factory(gateway, _ =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (request.RequestUri.AbsolutePath == "/System/Info/Public") return Json(200, """{"Id":"native-server"}""");
-            if (request.RequestUri.AbsolutePath == "/Users/listener/Items")
-            {
-                try { releaseLibrary.Task.Wait(TimeSpan.FromSeconds(5)); }
-                catch (Exception) { }
-                return Json(200, """{"Items":[{"Id":"lib-artist-slow","Name":"Fast External","Type":"MusicArtist"}]}""");
-            }
-            return Json(404, "{}");
-        }, services =>
-        {
-            services.RemoveAll<IProtocolProviderGateway>();
-            services.AddSingleton(gateway.Object);
-            services.RemoveAll<ILibraryIndexService>();
-            services.AddSingleton(index.Object);
+            try { releaseLibrary.Task.Wait(TimeSpan.FromSeconds(5)); }
+            catch (Exception) { }
+            return Json(200, """{"Items":[{"Id":"lib-artist-slow","Name":"Fast External","Type":"MusicArtist"}]}""");
         });
 
         using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
 
-        using var response = await client.GetAsync("/allstarr/v1/search?q=fast&limit=20&shape=ranked", HttpCompletionOption.ResponseHeadersRead);
+        using var response = await client.GetAsync("/allstarr/v2/search?q=fast&limit=20", HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         using var stream = await response.Content.ReadAsStreamAsync();
@@ -421,7 +373,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var firstSnapshot = JsonNode.Parse(firstLine)!;
         Assert.Equal(1, firstSnapshot["revision"]!.GetValue<int>());
         Assert.False(firstSnapshot["done"]!.GetValue<bool>());
-        Assert.Equal("ext-artist-fast", firstSnapshot["top"]!["Id"]!.GetValue<string>());
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-fast"), firstSnapshot["top"]!["id"]!.GetValue<string>());
 
         releaseLibrary.TrySetResult();
 
@@ -429,25 +381,16 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.NotNull(secondLine);
         var secondSnapshot = JsonNode.Parse(secondLine)!;
         Assert.Equal(2, secondSnapshot["revision"]!.GetValue<int>());
-        Assert.Equal("lib-artist-slow", secondSnapshot["top"]!["Id"]!.GetValue<string>());
+        Assert.Equal(V2Ids.Artist("lib-artist-slow"), secondSnapshot["top"]!["id"]!.GetValue<string>());
         Assert.True(secondSnapshot["done"]!.GetValue<bool>());
     }
 
-    private static async Task<JsonNode[]> ReadSearchStreamRowsAsync(SearchResult result,
-        IReadOnlyList<ExternalPlaylist> playlists, string query, int limit = 20, string? shape = null)
-    {
-        var lines = await ReadSearchStreamLinesAsync(result, playlists, query, limit, shape);
-        return shape == "ranked"
-            ? lines[^1]["sections"]!.AsObject().SelectMany(section => section.Value!.AsArray()).OfType<JsonNode>().ToArray()
-            : lines.Where(line => line["items"] != null).SelectMany(line => line["items"]!.AsArray()).OfType<JsonNode>().ToArray();
-    }
-
     private static async Task<JsonNode[]> ReadSearchStreamLinesAsync(SearchResult result,
-        IReadOnlyList<ExternalPlaylist> playlists, string query, int limit, string? shape, bool omitLimit = false,
+        IReadOnlyList<ExternalPlaylist> playlists, string query, int limit, bool omitLimit = false,
         string? nativeItemsJson = null, ILibraryArtistLinks? artistLinks = null,
-        IReadOnlyList<(string Provider, SearchResult Result)>? batches = null)
+        IReadOnlyList<(string Provider, SearchResult Result)>? batches = null, IReadOnlyList<string>? late = null)
     {
-        var gateway = new Mock<IProtocolProviderGateway>();
+        var gateway = V2BatchGateway();
         gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), query, limit, true, true, true, true,
                 It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns(async (ProtocolExecutionContext _, string _, int _, bool _, bool _, bool _, bool _,
@@ -455,39 +398,25 @@ public sealed partial class ProtocolRouteFixtureTests
             {
                 foreach (var (provider, batch) in batches ?? [("deezer", result)])
                     await write(provider, batch, provider == "deezer" ? playlists : [], token);
-                return (IReadOnlyList<string>)[];
+                return late ?? (IReadOnlyList<string>)[];
             });
-        var index = new Mock<ILibraryIndexService>();
-        index.Setup(item => item.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
-                It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, string>());
-        using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = SearchV2Factory(gateway, _ => Json(200, nativeItemsJson ?? """{"Items":[]}"""), services =>
         {
-            "/Users/Me" => Json(200, """{"Id":"listener"}"""),
-            "/System/Info/Public" => Json(200, """{"Id":"native-server"}"""),
-            "/Users/listener/Items" => Json(200, nativeItemsJson ?? """{"Items":[]}"""),
-            _ => Json(404, "{}")
-        }, services =>
-        {
-            services.RemoveAll<IProtocolProviderGateway>();
-            services.AddSingleton(gateway.Object);
-            services.RemoveAll<ILibraryIndexService>();
-            services.AddSingleton(index.Object);
-            if (artistLinks != null)
-            {
-                services.RemoveAll<ILibraryArtistLinks>();
-                services.AddSingleton(artistLinks);
-            }
+            if (artistLinks == null) return;
+            services.RemoveAll<ILibraryArtistLinks>();
+            services.AddSingleton(artistLinks);
         });
+        using var icons = new ProviderIconFiles();
         using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync($"/allstarr/v1/search?q={Uri.EscapeDataString(query)}" +
-            (omitLimit ? "" : $"&limit={limit}") +
-            (shape == null ? "" : $"&shape={shape}"));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        using var response = await client.GetAsync($"/allstarr/v2/search?q={Uri.EscapeDataString(query)}" +
+            (omitLimit ? "" : $"&limit={limit}"));
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType!.MediaType);
         gateway.Verify(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), query, limit, true, true, true, true,
             It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Once);
-        return (await response.Content.ReadAsStringAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => JsonNode.Parse(line)!).ToArray();
+        return SearchV2Lines(text);
     }
 }
