@@ -170,6 +170,59 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
                     songs.Length, took.TotalMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds - took.TotalMs, took.Header);
             return !full && result.Response.MatchesLeftOut;
         }
+        bool FullReadsPending(RankedSearchRow[] songs)
+        {
+            lock (gate) return songs.Any(row => !listed[Id(row)].Full.Task.IsCompletedSuccessfully);
+        }
+        async Task WaitAsync(RankedSearchRow[] songs, HashSet<string> shown, bool full, CancellationToken token)
+        {
+            Task[] waits;
+            int waiting, later = 0;
+            lock (gate)
+            {
+                var songReads = songs.Select(row => (Row: row, Read: listed[Id(row)])).ToArray();
+                if (full)
+                {
+                    var unfinished = songReads.Where(song => !song.Read.Full.Task.IsCompletedSuccessfully).ToArray();
+                    waiting = unfinished.Length;
+                    waits = unfinished.Select(song => song.Read.Full.Task).Distinct().ToArray();
+                }
+                else
+                {
+                    var unread = songReads.Where(song => !song.Read.First.Task.IsCompletedSuccessfully).ToArray();
+                    var needed = unread.Where(song => shown.Contains(Id(song.Row))).ToArray();
+                    (waiting, later) = (needed.Length, unread.Length - needed.Length);
+                    waits = needed.Select(song => song.Read.First.Task).Distinct().ToArray();
+                }
+            }
+            if (waits.Length > 0)
+            {
+                var waitStarted = Stopwatch.GetTimestamp();
+                await Task.WhenAll(waits).WaitAsync(token);
+                if (!published)
+                    logger?.Log(Stopwatch.GetElapsedTime(waitStarted) >= SlowFirstWait ? LogLevel.Information : LogLevel.Debug,
+                        "Search's first snapshot waited {WaitMs:0} ms for {Songs} songs' details, leaving {Later} for later, {AtMs:0} ms into the search",
+                        Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds, waiting, later,
+                        Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            }
+            published = true;
+        }
+        async Task WriteAsync(RankedSearchBatch batch, RankedSearchRow[] rows, int revision, IReadOnlyList<string>? late, CancellationToken token)
+        {
+            var hits = rows.Select(row => Project(row, read.GetValueOrDefault(Id(row)))).Where(hit => hit.HasValue)
+                .Select(hit => hit!.Value).ToDictionary(hit => hit.Key, hit => hit.Value);
+            V2SearchHit[] Hits(IEnumerable<RankedSearchRow> values) => OneHitPerTrack(values
+                .Select(row => (Source: Id(row), Hit: hits.GetValueOrDefault(Id(row)))).Where(pair => pair.Hit != null)
+                .Select(pair => (pair.Source, pair.Hit!)));
+            var items = Hits(batch.Items);
+            var sections = batch.Sections.ToDictionary(pair => pair.Key, pair => Hits(pair.Value));
+            var first = batch.Top == null ? null : hits.GetValueOrDefault(Id(batch.Top));
+            // The top hit carries the same alsoOn as its row in the lists.
+            var top = first == null ? null : sections.Values.SelectMany(values => values).Concat(items)
+                .FirstOrDefault(hit => hit.Kind == first.Kind && hit.Id == first.Id) ?? first;
+            await V2SearchStream.WriteResponseAsync(http, new V2SearchSnapshot(revision, late != null, batch.Providers,
+                top, items, sections, late), token);
+        }
         try
         {
             return await Run();
@@ -199,49 +252,17 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             // has had its first read, and the last snapshot waits for every song it lists to be read in full.
             var shown = (batch.Sections.GetValueOrDefault("songs") ?? []).Take(ShownFirst).Concat(batch.Items.Take(ShownFirst))
                 .Concat(batch.Top == null ? [] : new[] { batch.Top }).Select(Id).ToHashSet(StringComparer.Ordinal);
-            Task[] waits;
-            int waiting, later = 0;
-            lock (gate)
+            var revision = batch.Revision;
+            // When every service answered before anything was shown, as a repeated search's often do, the last snapshot is
+            // also the first. It is then sent twice: once after the first reads, as any first snapshot, and once more when
+            // the full reads are done.
+            if (batch.Late != null && !published && FullReadsPending(songs))
             {
-                var songReads = songs.Select(row => (Row: row, Read: listed[Id(row)])).ToArray();
-                if (batch.Late != null)
-                {
-                    var unfinished = songReads.Where(song => !song.Read.Full.Task.IsCompletedSuccessfully).ToArray();
-                    waiting = unfinished.Length;
-                    waits = unfinished.Select(song => song.Read.Full.Task).Distinct().ToArray();
-                }
-                else
-                {
-                    var unread = songReads.Where(song => !song.Read.First.Task.IsCompletedSuccessfully).ToArray();
-                    var needed = unread.Where(song => shown.Contains(Id(song.Row))).ToArray();
-                    (waiting, later) = (needed.Length, unread.Length - needed.Length);
-                    waits = needed.Select(song => song.Read.First.Task).Distinct().ToArray();
-                }
+                await WaitAsync(songs, shown, full: false, token);
+                await WriteAsync(batch, rows, revision++, null, token);
             }
-            if (waits.Length > 0)
-            {
-                var waitStarted = Stopwatch.GetTimestamp();
-                await Task.WhenAll(waits);
-                if (!published)
-                    logger?.Log(Stopwatch.GetElapsedTime(waitStarted) >= SlowFirstWait ? LogLevel.Information : LogLevel.Debug,
-                        "Search's first snapshot waited {WaitMs:0} ms for {Songs} songs' details, leaving {Later} for later, {AtMs:0} ms into the search",
-                        Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds, waiting, later,
-                        Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-            }
-            published = true;
-            var hits = rows.Select(row => Project(row, read.GetValueOrDefault(Id(row)))).Where(hit => hit.HasValue)
-                .Select(hit => hit!.Value).ToDictionary(hit => hit.Key, hit => hit.Value);
-            V2SearchHit[] Hits(IEnumerable<RankedSearchRow> values) => OneHitPerTrack(values
-                .Select(row => (Source: Id(row), Hit: hits.GetValueOrDefault(Id(row)))).Where(pair => pair.Hit != null)
-                .Select(pair => (pair.Source, pair.Hit!)));
-            var items = Hits(batch.Items);
-            var sections = batch.Sections.ToDictionary(pair => pair.Key, pair => Hits(pair.Value));
-            var first = batch.Top == null ? null : hits.GetValueOrDefault(Id(batch.Top));
-            // The top hit carries the same alsoOn as its row in the lists.
-            var top = first == null ? null : sections.Values.SelectMany(values => values).Concat(items)
-                .FirstOrDefault(hit => hit.Kind == first.Kind && hit.Id == first.Id) ?? first;
-            await V2SearchStream.WriteResponseAsync(http, new V2SearchSnapshot(batch.Revision, batch.Late != null, batch.Providers,
-                top, items, sections, batch.Late), token);
+            await WaitAsync(songs, shown, full: batch.Late != null, token);
+            await WriteAsync(batch, rows, revision, batch.Late, token);
         }, Queue, libraryItems);
     }
 
