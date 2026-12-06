@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Protocols;
@@ -65,6 +66,83 @@ public sealed partial class ProtocolRouteFixtureTests
         var songs = first["sections"]!["songs"]!.AsArray();
         Assert.Contains(songs, hit => hit!["track"]!["libraryItemId"]?.GetValue<string>() == "native1");
         Assert.Contains(songs, hit => hit!["track"]!["isExternal"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task ClientApiV2_TheFirstSearchSnapshotDoesNotWaitForTheSongsFurtherDown()
+    {
+        // Thirty library songs. Reading the details of any after the first read is slow, and the second service answers
+        // after the first snapshot is due.
+        var ids = Enumerable.Range(1, 30).Select(index => $"song{index:00}").ToArray();
+        var reads = new List<string[]>();
+        var slept = 0;
+        using var factory = SearchV2Factory(SearchV2Gateway(delayMs: 1100), request =>
+        {
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
+            if (query.ContainsKey("SearchTerm"))
+                return Json(200, JsonSerializer.Serialize(new
+                {
+                    Items = ids.Select(id => new
+                    {
+                        Id = id,
+                        Name = "Copper sky " + id,
+                        Type = "Audio",
+                        Artists = new[] { "Band " + id },
+                        Album = "Album " + id,
+                        RunTimeTicks = 2000000000
+                    })
+                }));
+            var asked = (query.GetValueOrDefault("ids").ToString() + "," + query.GetValueOrDefault("Ids").ToString())
+                .Split(',', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToArray();
+            bool later;
+            lock (reads)
+            {
+                if (asked.Length > 0 && (reads.Count == 0 || !asked.All(reads[0].Contains))) reads.Add(asked);
+                later = reads.Count > 1 && !asked.All(reads[0].Contains);
+            }
+            if (later && Interlocked.Exchange(ref slept, 1) == 0) Thread.Sleep(1000);
+            return Json(200, JsonSerializer.Serialize(new
+            {
+                Items = asked.Select(id => new
+                {
+                    Id = id,
+                    Type = "Audio",
+                    Name = "Copper sky " + id,
+                    ArtistItems = new[] { new { Name = "Band " + id, Id = "artist-" + id } },
+                    AlbumArtists = new[] { new { Name = "Band " + id, Id = "artist-" + id } },
+                    Album = "Album " + id,
+                    AlbumId = "album-" + id,
+                    RunTimeTicks = 2000000000,
+                    UserData = new { IsFavorite = false },
+                    MediaSources = new[] { new { Container = "flac", Bitrate = 1000000 } }
+                })
+            }));
+        });
+        using var icons = new ProviderIconFiles();
+        using var client = CreateClientApiClient(factory);
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+
+        using var response = await client.GetAsync("/allstarr/v2/search?q=copper%20sky&limit=40&types=songs");
+        var text = await response.Content.ReadAsStringAsync();
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        var lines = SearchV2Lines(text);
+        string[] Listed(JsonNode line) => line["sections"]!["songs"]!.AsArray()
+            .Select(hit => hit!["track"]!["libraryItemId"]!.GetValue<string>()).ToArray();
+        var seen = string.Join(" | ", lines.Select(line => $"{line["revision"]} done={line["done"]}: {string.Join(",", Listed(line))}")) +
+            " || reads: " + string.Join(" | ", reads.Select(read => string.Join(",", read)));
+        // The songs ranked first are read on their own, and the first snapshot lists them without waiting for the rest.
+        var firstRead = reads[0];
+        Assert.True(firstRead.Length == 12, seen);
+        var first = lines.First(line => Listed(line).Length > 0);
+        Assert.False(first["done"]!.GetValue<bool>(), seen);
+        Assert.True(firstRead.Order(StringComparer.Ordinal).SequenceEqual(Listed(first).Order(StringComparer.Ordinal)), seen);
+        // The songs further down join once read; the last snapshot lists them all, the first twelve still first.
+        var last = Listed(lines[^1]);
+        Assert.True(lines[^1]["done"]!.GetValue<bool>(), seen);
+        Assert.True(ids.SequenceEqual(last.Order(StringComparer.Ordinal)), seen);
+        Assert.True(last.Take(12).Order(StringComparer.Ordinal).SequenceEqual(firstRead.Order(StringComparer.Ordinal)), seen);
     }
 
     [Fact]

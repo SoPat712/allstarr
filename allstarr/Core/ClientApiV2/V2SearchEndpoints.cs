@@ -21,6 +21,9 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
     private static readonly TimeSpan SlowFirstRead = TimeSpan.FromMilliseconds(250);
     // What the first snapshot still waits for once the reads started early; anything above this is worth a line.
     private static readonly TimeSpan SlowFirstWait = TimeSpan.FromMilliseconds(100);
+    // About what an app shows before the listener scrolls: a top hit and a few songs, or a screenful of the songs list.
+    // Songs are read this many at a time, and a snapshot waits only for the details of the first this many it lists.
+    private const int ShownFirst = 12;
 
     public async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string? q, int limit, string? types)
     {
@@ -45,27 +48,40 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
                 catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return []; }
             };
         // Songs are read as the answers that list them arrive, not when a snapshot is due, so a snapshot rarely waits for
-        // them. The reads take turns, since one request's reads share state that is not safe to touch from two at once,
-        // and songs listed while one runs are read together next. Only the snapshot loop queues songs.
+        // them. The reads take turns, since one request's reads share state that is not safe to touch from two at once.
+        // Each read takes a few songs in the order they were listed, best ranked first, so the songs an app shows first
+        // are not held back by the details of the ones further down. Only the snapshot loop queues songs.
         var pending = new Dictionary<string, Task>(StringComparer.Ordinal);
         var gate = new object();
+        // The songs of the last read queued, while it has not started and has room for more.
         List<RankedSearchRow>? waiting = null;
         // Linking service songs to library artists needs the library's artists; they are read while the services answer.
         var queue = requested.Contains("Audio") ? tracks.WarmArtistLinksAsync(http, execution) : Task.CompletedTask;
         void Queue(IEnumerable<RankedSearchRow> rows, CancellationToken token)
         {
             var songs = rows.Where(row => !read.ContainsKey(Id(row)) && !pending.ContainsKey(Id(row))).DistinctBy(Id).ToArray();
-            if (songs.Length == 0) return;
             lock (gate)
-            {
-                var next = waiting == null;
-                (waiting ??= []).AddRange(songs);
-                if (next) queue = ReadNextAsync(queue, token);
-                foreach (var row in songs) pending[Id(row)] = queue;
-            }
+                for (var next = 0; next < songs.Length;)
+                {
+                    var open = waiting is { Count: < ShownFirst } room ? room : null;
+                    var part = songs[next..Math.Min(songs.Length, next + ShownFirst - (open?.Count ?? 0))];
+                    next += part.Length;
+                    if (open != null) open.AddRange(part);
+                    else
+                    {
+                        // A read can start at once, so it gets its songs before it is queued.
+                        List<RankedSearchRow> songsToRead = [.. part];
+                        waiting = songsToRead;
+                        queue = ReadNextAsync(queue, songsToRead, token);
+                    }
+                    foreach (var row in part) pending[Id(row)] = queue;
+                }
         }
-        async Task ReadNextAsync(Task previous, CancellationToken token)
+        async Task ReadNextAsync(Task previous, List<RankedSearchRow> listed, CancellationToken token)
         {
+            // Never on the snapshot loop that queued it: its database reads finish without yielding, and the loop would
+            // wait for them and every read after them before its next snapshot.
+            await Task.Yield();
             // A read that failed before this one is reported by the snapshot that needs its songs; this one still runs.
             try { await previous; }
             catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { }
@@ -73,8 +89,9 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             RankedSearchRow[] songs;
             lock (gate)
             {
-                songs = waiting!.ToArray();
-                waiting = null;
+                songs = listed.ToArray();
+                // Songs listed from now on go to a read of their own.
+                if (ReferenceEquals(waiting, listed)) waiting = null;
             }
             var metadata = songs.Where(row => row.Song != null).ToDictionary(Id, row => row.Song!, StringComparer.Ordinal);
             var current = new ProtocolExecutionContext(execution.Protocol, execution.BackendInstanceId, execution.VerifiedBackendPrincipalId,
@@ -109,15 +126,21 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             var rows = batch.Sections.Values.SelectMany(rows => rows).Concat(batch.Items)
                 .Concat(batch.Top == null ? [] : new[] { batch.Top }).DistinctBy(row => Id(row)).ToArray();
             var songs = rows.Where(row => row.Section == "songs" && !read.ContainsKey(Id(row))).ToArray();
-            if (songs.Length > 0)
+            Queue(songs, token);
+            // A snapshot waits for the details of the songs an app shows first. A song further down is left out until it
+            // has been read, and the last snapshot waits for every song it lists.
+            var shown = (batch.Sections.GetValueOrDefault("songs") ?? []).Take(ShownFirst).Concat(batch.Items.Take(ShownFirst))
+                .Concat(batch.Top == null ? [] : new[] { batch.Top }).Select(Id).ToHashSet(StringComparer.Ordinal);
+            var needed = batch.Late != null ? songs : songs.Where(row => shown.Contains(Id(row))).ToArray();
+            if (needed.Length > 0)
             {
-                Queue(songs, token);
                 var waitStarted = Stopwatch.GetTimestamp();
-                await Task.WhenAll(songs.Select(row => pending[Id(row)]).Distinct());
+                await Task.WhenAll(needed.Select(row => pending[Id(row)]).Distinct());
                 if (!published)
                     logger?.Log(Stopwatch.GetElapsedTime(waitStarted) >= SlowFirstWait ? LogLevel.Information : LogLevel.Debug,
-                        "Search's first snapshot waited {WaitMs:0} ms for {Songs} songs' details, {AtMs:0} ms into the search",
-                        Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds, songs.Length, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                        "Search's first snapshot waited {WaitMs:0} ms for {Songs} songs' details, leaving {Later} for later, {AtMs:0} ms into the search",
+                        Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds, needed.Length, songs.Length - needed.Length,
+                        Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             }
             published = true;
             var hits = rows.Select(row => Project(row, read.GetValueOrDefault(Id(row)))).Where(hit => hit.HasValue)
