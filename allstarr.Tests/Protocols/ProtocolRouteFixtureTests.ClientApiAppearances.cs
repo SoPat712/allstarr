@@ -45,6 +45,38 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task ClientApi_AnAlbumsAppearancesListTheMixesHoldingItsSongs()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(service => service.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "mix-album"))
+            .ReturnsAsync(new Album { Id = "ext-deezer-album-mix-album", Title = "Service album", Songs = [ClientMixSong()] });
+        using var factory = ClientMixFactory(gateway);
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        var mix = await SeedClientMixAsync(factory);
+
+        // An album page's "featured on": the album id, how many of its songs were looked for, and where they are.
+        foreach (var albumId in new[] { "ext-deezer-album-mix-album", V2Ids.Album("ext-deezer-album-mix-album") })
+        {
+            using var response = await client.GetAsync($"/allstarr/v1/albums/{albumId}/appearances");
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+            using var body = JsonDocument.Parse(text);
+            Assert.Equal(V2Ids.Album("ext-deezer-album-mix-album"), body.RootElement.GetProperty("albumId").GetString());
+            Assert.Equal(1, body.RootElement.GetProperty("songCount").GetInt32());
+            var appearance = Assert.Single(body.RootElement.GetProperty("appearances").EnumerateArray());
+            Assert.Equal(V2Ids.Mix(mix.Id), appearance.GetProperty("id").GetString());
+            Assert.Equal(1, appearance.GetProperty("matchedSongCount").GetInt32());
+        }
+        // A song or playlist id is not an album.
+        foreach (var itemId in new[] { "ext-deezer-song-mix-song", "ext-deezer-playlist-mix" })
+        {
+            using var response = await client.GetAsync($"/allstarr/v1/albums/{itemId}/appearances");
+            await AssertClientApiError(response, 400, "invalid_request");
+        }
+    }
+
+    [Fact]
     public async Task ClientApi_AppearancesAreOnlyForSongs()
     {
         using var factory = ClientMixFactory(new());

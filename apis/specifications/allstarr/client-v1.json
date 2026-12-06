@@ -5,6 +5,114 @@
     "version": "1"
   },
   "paths": {
+    "/allstarr/v1/albums/{id}/appearances": {
+      "get": {
+        "tags": [
+          "Albums"
+        ],
+        "description": "Lists this listener\u0027s mixes and synced playlists containing any of the album\u0027s songs, with their resource ids. Can also be read inside a batch.",
+        "operationId": "getAlbumAppearances",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2AlbumAppearances"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/allstarr/v1/albums/{id}/similar": {
       "get": {
         "tags": [
@@ -1707,7 +1815,7 @@
                 "$ref": "#/components/schemas/V2DatedPlaysRequest"
               }
             },
-            "application/*+json": {
+            "application/*\u002Bjson": {
               "schema": {
                 "$ref": "#/components/schemas/V2DatedPlaysRequest"
               }
@@ -7248,6 +7356,31 @@
           },
           "unit": {
             "type": "string"
+          }
+        }
+      },
+      "V2AlbumAppearances": {
+        "required": [
+          "albumId",
+          "songCount",
+          "appearances"
+        ],
+        "type": "object",
+        "properties": {
+          "albumId": {
+            "type": "string"
+          },
+          "songCount": {
+            "type": "integer",
+            "description": "How many of the album\u0027s songs were looked for.",
+            "format": "int32"
+          },
+          "appearances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2Appearance"
+            },
+            "description": "Mixes and playlists holding any of its songs; matchedSongCount says how many."
           }
         }
       },

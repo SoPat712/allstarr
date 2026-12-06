@@ -6,8 +6,15 @@ using Microsoft.AspNetCore.Mvc;
 namespace allstarr.Controllers.ClientApiV2;
 
 [Route("allstarr/v1/albums")]
-public sealed class AlbumsController(V2AlbumEndpoints albums) : ClientApiV2ControllerBase
+public sealed class AlbumsController(V2AlbumEndpoints albums, V2TrackResources tracks) : ClientApiV2ControllerBase
 {
+    [HttpGet("{id}/appearances")]
+    [EndpointName("getAlbumAppearances")]
+    [EndpointDescription("Lists this listener's mixes and synced playlists containing any of the album's songs, with their resource ids. Can also be read inside a batch.")]
+    [ProducesResponseType<V2AlbumAppearances>(200)]
+    [ProducesResponseType(304)]
+    public async Task<IActionResult> Appearances(string id) => Respond(await tracks.AlbumAppearancesAsync(HttpContext, Execution, id));
+
     [HttpGet("{id}/similar")]
     [EndpointName("getAlbumSimilar")]
     [EndpointDescription("Reads related artists' albums using the library copy when available, in the same album shape as album reads. Can also be read inside a batch.")]

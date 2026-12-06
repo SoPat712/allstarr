@@ -8,6 +8,12 @@ public sealed record V2TrackAppearances(
     [property: JsonPropertyName("songCount")] int SongCount,
     [property: JsonPropertyName("appearances")] IReadOnlyList<V2Appearance> Appearances);
 
+public sealed record V2AlbumAppearances(
+    [property: JsonPropertyName("albumId")] string AlbumId,
+    [property: JsonPropertyName("songCount"), Description("How many of the album's songs were looked for.")] int SongCount,
+    [property: JsonPropertyName("appearances"), Description("Mixes and playlists holding any of its songs; matchedSongCount says how many.")]
+    IReadOnlyList<V2Appearance> Appearances);
+
 public sealed record V2Appearance(
     [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("id")] string Id,
