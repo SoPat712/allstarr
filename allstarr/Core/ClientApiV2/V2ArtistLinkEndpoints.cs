@@ -6,6 +6,7 @@ using allstarr.Core.ClientApi;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Models.Domain;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;
 
@@ -28,7 +29,28 @@ public sealed record V2ArtistCandidate(
     [property: JsonPropertyName("sourceName")] string SourceName,
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("artwork")] V2Artwork? Artwork,
-    [property: JsonPropertyName("reason"), Description("What agrees and what is missing, as a short sentence to show.")] string Reason);
+    [property: JsonPropertyName("reason"), Description("What agrees and what is missing, as a short sentence to show.")] string Reason)
+{
+    [JsonPropertyName("albumCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("How many albums the service lists for the artist.")]
+    public int? AlbumCount { get; init; }
+
+    [JsonPropertyName("songCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("Its albums' song counts added up, when the service gives every one.")]
+    public int? SongCount { get; init; }
+
+    [JsonPropertyName("genres"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("The genres the service gave the artist.")]
+    public IReadOnlyList<string>? Genres { get; init; }
+
+    [JsonPropertyName("albums"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("Up to four of its albums on the service, newest first and those without a year last.")]
+    public IReadOnlyList<V2AlbumPreview>? Albums { get; init; }
+
+    [JsonPropertyName("inCommon"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("What it shares with the library artist; absent when nothing could be compared.")]
+    public V2ArtistInCommon? InCommon { get; init; }
+}
 
 public sealed record V2ArtistLinksResponse(
     [property: JsonPropertyName("links"), Description("Service artists shown as this library artist.")] IReadOnlyList<V2ArtistLink> Links,
@@ -51,7 +73,7 @@ public sealed record V2ArtistLinkRequest
 /// them; a listener's own answer wins over the household's for that listener.
 /// </summary>
 public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinProxyService jellyfin, IProviderRegistry registry,
-    IBackendLibraryAccessResolver libraryAccess)
+    IBackendLibraryAccessResolver libraryAccess, IProtocolProviderGateway providers)
 {
     public async Task<V2Result> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string libraryArtistId)
     {
@@ -60,7 +82,7 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         // The first read of an artist asks the services who answers to the name; a slow answer finishes for the next read.
         try { await index.DiscoverAsync(owner, name, CancellationToken.None).WaitAsync(DiscoverWait, http.RequestAborted); }
         catch (TimeoutException) { }
-        return new(200, await ResponseAsync(owner, name, http.RequestAborted));
+        return new(200, await ResponseAsync(execution, owner, name, readAlbums: true, http.RequestAborted));
     }
 
     public async Task<V2Result> SetAsync(HttpContext http, ProtocolExecutionContext execution, string libraryArtistId,
@@ -78,12 +100,16 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
                 return new(403, new ClientApiError("household_fix", "This was set for the whole household. Mark it as not the same to change it for you."));
         }
         if (!await index.SetFixAsync(owner, name, provider, artistId, same, http.RequestAborted)) return new(400, null);
-        return new(200, await ResponseAsync(owner, name, http.RequestAborted));
+        // An app answering several artists at once sends one answer each; none waits for the services' albums, which the
+        // read showed already.
+        return new(200, await ResponseAsync(execution, owner, name, readAlbums: false, http.RequestAborted));
     }
 
-    private async Task<V2ArtistLinksResponse> ResponseAsync(Guid owner, string name, CancellationToken token)
+    private async Task<V2ArtistLinksResponse> ResponseAsync(ProtocolExecutionContext execution, Guid owner, string name, bool readAlbums,
+        CancellationToken token)
     {
-        var proof = await index.ReadProofAsync(owner, name, token);
+        var comparison = await index.ReadComparisonAsync(owner, name, token);
+        var proof = comparison.Proof;
         var fixes = proof.Fixes;
         string SourceName(string provider) => registry.TryGet(provider, out var descriptor) ? descriptor!.DisplayName : provider;
         V2ArtistLink Shape(string provider, string artistId, LibraryArtistFix? fix)
@@ -102,23 +128,64 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         // A service lists an artist once: where one is already tied, its other same-named accounts are not offered, and
         // an untied service offers its first two at most.
         var tiedServices = links.Select(link => ServiceCatalog.Of(link.Source)).ToHashSet(StringComparer.Ordinal);
-        var candidates = (await index.ReadCandidatesAsync(owner, name, token))
+        var offered = (await index.ReadCandidatesAsync(owner, name, token))
             .Where(candidate => !settled.Contains(ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId)) &&
                 !tiedServices.Contains(ServiceCatalog.Of(candidate.ProviderId)))
             .DistinctBy(candidate => ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId), StringComparer.Ordinal)
             .GroupBy(candidate => ServiceCatalog.Of(candidate.ProviderId), StringComparer.Ordinal).SelectMany(service => service.Take(CandidatesPerService))
-            .Select(candidate =>
+            .ToArray();
+        var albums = readAlbums ? await AlbumsAsync(execution, offered, token) : new List<Album>?[offered.Length];
+        var candidates = offered.Select((candidate, at) =>
+        {
+            var legacy = ProtocolProviderGateway.ProtocolItemId(new(candidate.ProviderId, ProviderResourceKind.Artist, candidate.ArtistId));
+            var found = albums[at];
+            return new V2ArtistCandidate(V2Ids.Artist(legacy), [legacy], candidate.ProviderId, SourceName(candidate.ProviderId), candidate.Name,
+                V2ArtworkUrls.For(legacy, JellyfinItemArtwork.PrimaryImageTag(legacy, false)), CandidateReason)
             {
-                var legacy = ProtocolProviderGateway.ProtocolItemId(new(candidate.ProviderId, ProviderResourceKind.Artist, candidate.ArtistId));
-                return new V2ArtistCandidate(V2Ids.Artist(legacy), [legacy], candidate.ProviderId, SourceName(candidate.ProviderId), candidate.Name,
-                    V2ArtworkUrls.For(legacy, JellyfinItemArtwork.PrimaryImageTag(legacy, false)), CandidateReason);
-            }).ToArray();
+                AlbumCount = found?.Count ?? candidate.AlbumCount,
+                SongCount = V2ArtistComparison.SongCount(found),
+                Genres = candidate.Genres is { Count: > 0 } genres ? genres : null,
+                Albums = found == null ? null : V2ArtistComparison.Newest(found.Select(V2ArtistComparison.Preview)),
+                InCommon = V2ArtistComparison.InCommon(name, comparison.AlbumTitles, found,
+                    comparison.SharedSongs(candidate.ProviderId, candidate.ArtistId))
+            };
+        }).ToArray();
         return new(links, notSame) { Candidates = candidates };
+    }
+
+    /// <summary>
+    /// Each offered artist's albums on its service, read side by side for a person comparing it with the library artist.
+    /// An artist whose albums are not back within the wait is offered without them; the service's answer is still kept
+    /// by the provider gateway's metadata cache for the next read. An empty list says nothing, so it counts as unread.
+    /// </summary>
+    private async Task<List<Album>?[]> AlbumsAsync(ProtocolExecutionContext execution, IReadOnlyList<LibraryArtistEvidence> offered,
+        CancellationToken token)
+    {
+        var result = new List<Album>?[offered.Count];
+        if (offered.Count == 0) return result;
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var lookup = V2AutoplayReader.Bounded(execution, execution.Deadline, wait.Token);
+        var reads = offered.Select(candidate => Task.Run(() => providers.GetArtistAlbumsAsync(lookup, candidate.ProviderId, candidate.ArtistId),
+            wait.Token)).ToArray();
+        try { await Task.WhenAll(reads).WaitAsync(AlbumsWait, token); }
+        // A service that is slow or failing leaves its artist without albums; the others keep theirs.
+        catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { }
+        finally { await wait.CancelAsync(); }
+        for (var at = 0; at < reads.Length; at++)
+        {
+            if (reads[at].IsCompletedSuccessfully) result[at] = reads[at].Result is { Count: > 0 } albums ? albums : null;
+            // Reads still under way end with the wait; their failures are seen here so they are not left unobserved.
+            else _ = reads[at].ContinueWith(static read => { _ = read.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        return result;
     }
 
     internal const string CandidateReason = "Same name. No shared songs yet.";
     private const int CandidatesPerService = 2;
     private static readonly TimeSpan DiscoverWait = TimeSpan.FromSeconds(3);
+    // Long enough for a service that answers normally, short enough that a slow one does not hold the sheet.
+    private static readonly TimeSpan AlbumsWait = TimeSpan.FromSeconds(2);
 
     private static bool Is(LibraryArtistFix fix, string provider, string artistId) =>
         ServiceCatalog.Same(fix.ProviderId, fix.ArtistId, provider, artistId);

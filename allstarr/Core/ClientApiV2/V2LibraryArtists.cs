@@ -2,6 +2,7 @@ using System.Text.Json;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Capabilities;
+using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;
@@ -79,18 +80,22 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
     /// <summary>
     /// For a service artist: the library artist it is proven to be, or the same-named library artist it could be. Only
     /// shared songs or a person's answer prove it, and reading the page never saves a link; a person's "not the same"
-    /// leaves both empty.
+    /// leaves both empty. A library artist it could be comes with what a person compares the two by; the service
+    /// artist's albums are compared only when the page loaded them (<paramref name="serviceAlbums"/>).
     /// </summary>
     internal async Task<(V2LibraryArtistRef? Library, IReadOnlyList<V2LibraryArtistRef>? CouldBe)> IdentifyAsync(HttpContext http,
-        ProtocolExecutionContext execution, string provider, string artistId, string name)
+        ProtocolExecutionContext execution, string provider, string artistId, string name, V2AlbumEndpoints? albums = null,
+        IReadOnlyCollection<Album>? serviceAlbums = null)
     {
         if (links == null || execution.Actor?.EffectiveUserId is not { } owner) return (null, null);
         var key = FuzzyMatcher.NormalizeForMatching(name);
         if (key.Length == 0 || !(await ByNameAsync(http, execution)).TryGetValue(key, out var libraryId)) return (null, null);
         string? by;
+        LibraryArtistComparison comparison;
         try
         {
-            var proof = await links.ReadProofAsync(owner, name, execution.CancellationToken);
+            comparison = await links.ReadComparisonAsync(owner, name, execution.CancellationToken);
+            var proof = comparison.Proof;
             var fix = proof.Fixes.FirstOrDefault(item => ServiceCatalog.Same(item.ProviderId, item.ArtistId, provider, artistId));
             if (fix is { Same: false }) return (null, null);
             by = fix != null ? "fix" : proof.Songs.Any(link => ServiceCatalog.Same(link.ProviderId, link.ArtistId, provider, artistId)) ? "songs" : null;
@@ -100,24 +105,77 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
         {
             return (null, null);
         }
-        V2Artwork? artwork = null;
-        var shown = name;
+        // The library artist itself and, when it is only a possibility, its newest albums, read side by side.
+        var itemRead = LibraryArtistAsync(http, execution, libraryId);
+        var albumsRead = by == null && albums != null ? LibraryAlbumsAsync(http, execution, albums, libraryId)
+            : Task.FromResult<(IReadOnlyList<V2AlbumSummary>? Albums, int? Count)>((null, null));
+        await Task.WhenAll(itemRead, albumsRead);
+        var (shown, artwork, genres) = await itemRead;
+        var library = new V2LibraryArtistRef(V2Ids.Artist(libraryId), shown ?? name, artwork);
+        if (by != null) return (library with { By = by }, null);
+        var (newest, albumCount) = await albumsRead;
+        return (null, [library with
+        {
+            Reason = SameNameReason,
+            AlbumCount = albumCount ?? comparison.AlbumTitles?.Count,
+            SongCount = comparison.SongCount,
+            Genres = genres is { Count: > 0 } ? genres : null,
+            Albums = newest == null ? null : V2ArtistComparison.Newest(newest.Select(V2ArtistComparison.Preview)),
+            InCommon = V2ArtistComparison.InCommon(name, comparison.AlbumTitles, serviceAlbums, comparison.SharedSongs(provider, artistId))
+        }]);
+    }
+
+    // The library artist's name, picture and genres as the media server has them; nothing when it does not answer.
+    private async Task<(string? Name, V2Artwork? Artwork, IReadOnlyList<string>? Genres)> LibraryArtistAsync(HttpContext http,
+        ProtocolExecutionContext execution, string libraryId)
+    {
         try
         {
             var (body, status) = await jellyfin.GetJsonAsync(
                 $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(libraryId)}",
                 null, http.Request.Headers, execution.CancellationToken);
             using (body)
-                if (status == 200 && body != null)
-                {
-                    if (body.RootElement.TryGetProperty("Name", out var libraryName) && libraryName.GetString() is { Length: > 0 } value) shown = value;
-                    artwork = V2ArtworkUrls.For(libraryId, body.RootElement.TryGetProperty("ImageTags", out var tags) &&
-                        tags.ValueKind == JsonValueKind.Object && tags.TryGetProperty("Primary", out var primary) ? primary.GetString() : null);
-                }
+            {
+                if (status != 200 || body == null) return (null, null, null);
+                var root = body.RootElement;
+                return (root.TryGetProperty("Name", out var libraryName) && libraryName.ValueKind == JsonValueKind.String &&
+                        libraryName.GetString() is { Length: > 0 } value ? value : null,
+                    V2ArtworkUrls.For(libraryId, root.TryGetProperty("ImageTags", out var tags) && tags.ValueKind == JsonValueKind.Object &&
+                        tags.TryGetProperty("Primary", out var primary) ? primary.GetString() : null),
+                    V2ArtistEndpoints.Genres(root));
+            }
         }
-        catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested) { }
-        var library = new V2LibraryArtistRef(V2Ids.Artist(libraryId), shown, artwork);
-        return by != null ? (library with { By = by }, null) : (null, [library with { Reason = SameNameReason }]);
+        catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested)
+        {
+            return (null, null, null);
+        }
+    }
+
+    // The library artist's newest albums and how many it has, as its own page lists them; nothing when the media server
+    // does not answer, so the comparison falls back to what the library index knows.
+    private static async Task<(IReadOnlyList<V2AlbumSummary>? Albums, int? Count)> LibraryAlbumsAsync(HttpContext http,
+        ProtocolExecutionContext execution, V2AlbumEndpoints albums, string libraryId)
+    {
+        try
+        {
+            using var document = await albums.LibraryAsync(http, execution, new()
+            {
+                ["albumArtistIds"] = libraryId,
+                ["includeItemTypes"] = "MusicAlbum",
+                ["recursive"] = "true",
+                ["sortBy"] = "ProductionYear,SortName",
+                ["sortOrder"] = "Descending,Ascending",
+                ["limit"] = "4"
+            });
+            if (document == null) return (null, null);
+            var shown = V2AlbumEndpoints.LibraryAlbums(document);
+            return (shown, document.RootElement.TryGetProperty("TotalRecordCount", out var total) && total.TryGetInt32(out var count) && count >= shown.Count
+                ? count : null);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested)
+        {
+            return (null, null);
+        }
     }
 
     // One listing of the listener's library artists, kept briefly; a name two library artists share links to neither.

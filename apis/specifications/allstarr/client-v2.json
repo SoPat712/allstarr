@@ -7251,6 +7251,45 @@
           }
         }
       },
+      "V2AlbumPreview": {
+        "required": [
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The v2 album id; absent when the album can\u0027t be opened."
+          },
+          "year": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "artwork": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2Artwork"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "V2AlbumRef": {
         "required": [
           "id",
@@ -7559,6 +7598,57 @@
           "reason": {
             "type": "string",
             "description": "What agrees and what is missing, as a short sentence to show."
+          },
+          "albumCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "How many albums the service lists for the artist.",
+            "format": "int32"
+          },
+          "songCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Its albums\u0027 song counts added up, when the service gives every one.",
+            "format": "int32"
+          },
+          "genres": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The genres the service gave the artist."
+          },
+          "albums": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumPreview"
+            },
+            "description": "Up to four of its albums on the service, newest first and those without a year last."
+          },
+          "inCommon": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "What it shares with the library artist; absent when nothing could be compared.",
+                "$ref": "#/components/schemas/V2ArtistInCommon"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -7574,6 +7664,29 @@
           },
           "artist": {
             "$ref": "#/components/schemas/V2ReleaseArtist"
+          }
+        }
+      },
+      "V2ArtistInCommon": {
+        "type": "object",
+        "properties": {
+          "albums": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to five titles of albums both artists have, as the library names them, leaving out titles many acts use (such as Greatest Hits) and the artist\u0027s own name. Empty when they share none; absent when the service\u0027s albums were not read."
+          },
+          "songs": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "How many library songs carry the same ISRC as one of this service artist\u0027s songs; 0 when none do. Absent when the songs could not be compared.",
+            "format": "int32"
           }
         }
       },
@@ -8751,6 +8864,57 @@
               "string"
             ],
             "description": "On couldBe, what agrees and what is missing, as a short sentence to show."
+          },
+          "albumCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "On couldBe, how many albums the library artist has, as its own page lists them.",
+            "format": "int32"
+          },
+          "songCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "On couldBe, how many of the library\u0027s songs credit the artist.",
+            "format": "int32"
+          },
+          "genres": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "On couldBe, the library artist\u0027s genres."
+          },
+          "albums": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumPreview"
+            },
+            "description": "On couldBe, up to four of the library artist\u0027s albums, newest first and those without a year last."
+          },
+          "inCommon": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "On couldBe, what the library artist and this service artist share; absent when nothing could be compared.",
+                "$ref": "#/components/schemas/V2ArtistInCommon"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

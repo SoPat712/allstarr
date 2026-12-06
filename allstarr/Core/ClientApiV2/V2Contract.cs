@@ -245,6 +245,53 @@ public sealed record V2LibraryArtistRef(
     [JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("On couldBe, what agrees and what is missing, as a short sentence to show.")]
     public string? Reason { get; init; }
+
+    [JsonPropertyName("albumCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On couldBe, how many albums the library artist has, as its own page lists them.")]
+    public int? AlbumCount { get; init; }
+
+    [JsonPropertyName("songCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On couldBe, how many of the library's songs credit the artist.")]
+    public int? SongCount { get; init; }
+
+    [JsonPropertyName("genres"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On couldBe, the library artist's genres.")]
+    public IReadOnlyList<string>? Genres { get; init; }
+
+    [JsonPropertyName("albums"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On couldBe, up to four of the library artist's albums, newest first and those without a year last.")]
+    public IReadOnlyList<V2AlbumPreview>? Albums { get; init; }
+
+    [JsonPropertyName("inCommon"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On couldBe, what the library artist and this service artist share; absent when nothing could be compared.")]
+    public V2ArtistInCommon? InCommon { get; init; }
+}
+
+/// <summary>An album shown beside another artist's, so a person can tell whether the two artists are one act.</summary>
+public sealed record V2AlbumPreview([property: JsonPropertyName("title")] string Title)
+{
+    [JsonPropertyName("id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("The v2 album id; absent when the album can't be opened.")]
+    public string? Id { get; init; }
+
+    [JsonPropertyName("year"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Year { get; init; }
+
+    [JsonPropertyName("artwork"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public V2Artwork? Artwork { get; init; }
+}
+
+/// <summary>What two same-named artists share: hints for a person deciding, which never link the artists by themselves.</summary>
+public sealed record V2ArtistInCommon
+{
+    [JsonPropertyName("albums"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("Up to five titles of albums both artists have, as the library names them, leaving out titles many acts use " +
+        "(such as Greatest Hits) and the artist's own name. Empty when they share none; absent when the service's albums were not read.")]
+    public IReadOnlyList<string>? Albums { get; init; }
+
+    [JsonPropertyName("songs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("How many library songs carry the same ISRC as one of this service artist's songs; 0 when none do. " +
+        "Absent when the songs could not be compared.")]
+    public int? Songs { get; init; }
 }
 
 public sealed record V2ArtistResponse([property: JsonPropertyName("artist")] V2ArtistSummary Artist)

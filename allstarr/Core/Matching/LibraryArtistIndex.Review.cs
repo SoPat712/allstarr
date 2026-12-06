@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
@@ -17,16 +18,64 @@ public sealed record LibraryArtistEvidence(string ProviderId, string ArtistId, s
     public string Reason => SharedSongs == 0 ? SameName ? "same name, no shared songs" : "song credits disagree" :
         $"{(SameName ? "same name" : "name differs")}, {SharedSongs} shared song{(SharedSongs == 1 ? "" : "s")}" +
         (!SameName && SharedSongs < 2 ? " (needs 2)" : " (no majority of shared songs)");
+
+    /// <summary>For a saved candidate, how many albums its service said it has; null when the service did not say.</summary>
+    public int? AlbumCount { get; init; }
+
+    /// <summary>For a saved candidate, the genres its service gave it; null when it gave none.</summary>
+    public IReadOnlyList<string>? Genres { get; init; }
 }
 
 public sealed record LibraryArtistReviewParts(IReadOnlyList<LibraryArtistLink> Songs, IReadOnlyList<LibraryArtistFix> Fixes,
     IReadOnlyList<LibraryArtistEvidence> Candidates, IReadOnlyList<LibraryArtistEvidence> Evidence, DateTimeOffset? CheckedAt);
 
+/// <summary>
+/// A library artist as a person compares it with same-named artists elsewhere: the proof that links service artists,
+/// the titles of the albums the artist leads in the library, how many of its songs the library has, and for each
+/// service artist how many library songs share an ISRC with it. Everything beyond the proof is a hint and links
+/// nothing. A part that could not be read is null.
+/// </summary>
+public sealed record LibraryArtistComparison(LibraryArtistProof Proof, IReadOnlyList<string>? AlbumTitles, int? SongCount,
+    IReadOnlyList<LibraryArtistEvidence>? Evidence)
+{
+    /// <summary>
+    /// How many library songs share an ISRC with this service artist, on any of its service's sources; 0 when none do
+    /// and null when the songs were not compared.
+    /// </summary>
+    public int? SharedSongs(string providerId, string artistId) => Evidence?
+        .Where(item => ServiceCatalog.Same(item.ProviderId, item.ArtistId, providerId, artistId))
+        .Select(item => item.SharedSongs).DefaultIfEmpty(0).Max();
+}
+
 public sealed partial class LibraryArtistIndex
 {
     private const string CandidateKind = "library-artist-candidate";
+    private const int KeptGenres = 5;
     private static readonly TimeSpan LookedUpFor = TimeSpan.FromHours(6);
     private readonly ConcurrentDictionary<string, DateTimeOffset> lookups = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The library artist with what a person needs to compare it with same-named artists, worked out in the same pass
+    /// as its song links; it saves the song links as <see cref="ReadProofAsync"/> does and nothing else.
+    /// </summary>
+    public async Task<LibraryArtistComparison> ReadComparisonAsync(Guid owner, string name, CancellationToken token = default)
+    {
+        if (!ValidName(name)) return new(new([], []), null, null, null);
+        var access = await libraryAccess.ResolveUserAsync(owner, token);
+        if (access.Context == null || !access.Access.Succeeded) return new(new([], []), null, null, null);
+        await using var db = await factory.CreateDbContextAsync(token);
+        var tracks = await TracksAsync(db, access, name, token);
+        var evidence = new List<LibraryArtistEvidence>();
+        var computed = (await ComputedAsync(db, owner, access, name, token, evidence, savedOnly: false, saveInTurn: true, known: tracks))!;
+        var fixes = (await FixesAsync(db, owner, access.Context, [name], token)).GetValueOrDefault(name) ?? [];
+        var artistKey = FuzzyMatcher.NormalizeForMatching(name);
+        // Only albums the artist leads count as its own, so a guest spot on someone else's album is not compared.
+        var albums = tracks.Where(track => !string.IsNullOrWhiteSpace(track.Album) &&
+                MusicCatalogMerge.LeadArtistMatches(string.IsNullOrWhiteSpace(track.AlbumArtist) ? track.Artist : track.AlbumArtist, artistKey))
+            .Select(track => track.Album!).DistinctBy(FuzzyMatcher.NormalizeForMatching, StringComparer.Ordinal).ToArray();
+        return new(new(computed.Where(link => Usable(link.ArtistId)).ToArray(), fixes), albums,
+            tracks.Select(track => track.BackendItemId).Distinct(StringComparer.Ordinal).Count(), evidence);
+    }
 
     public async Task<IReadOnlyDictionary<string, int>> SongCountsAsync(Guid owner, IReadOnlyCollection<string> names, CancellationToken token)
     {
@@ -65,7 +114,8 @@ public sealed partial class LibraryArtistIndex
                     .OrderByDescending(row => row.SnapshotVersion).FirstOrDefaultAsync(token);
                 var saved = ReadCandidates(previous?.PayloadJson).ToList();
                 var unseen = artists.Where(artist => FuzzyMatcher.NormalizeForMatching(artist.Name) == FuzzyMatcher.NormalizeForMatching(name) &&
-                    !saved.Any(item => item.ProviderId == NormalizeProvider(artist.ExternalProvider!) && item.ArtistId == artist.ExternalId && item.Name == artist.Name)).ToArray();
+                    !saved.Any(item => item.ProviderId == NormalizeProvider(artist.ExternalProvider!) && item.ArtistId == artist.ExternalId &&
+                        item.Name == artist.Name && !Adds(item, artist))).ToArray();
                 if (unseen.Length == 0) continue;
                 var songs = await ComputedAsync(db, owner, access, name, token);
                 var changed = false;
@@ -77,9 +127,18 @@ public sealed partial class LibraryArtistIndex
                     var artistKey = ServiceCatalog.Key(provider, id);
                     if (songs.Any(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId) == artistKey) ||
                         (fixes.GetValueOrDefault(name) ?? []).Any(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId) == artistKey)) continue;
-                    var candidate = new LibraryArtistEvidence(provider, id, artist.Name, 0, [], true);
                     var old = saved.FindIndex(item => item.ProviderId == provider && item.ArtistId == id);
-                    if (old >= 0 && saved[old].Name == candidate.Name) continue;
+                    var before = old >= 0 ? saved[old] : null;
+                    // What the service said about the artist is kept for a person comparing it with the library's; an
+                    // answer that leaves something out keeps what an earlier one said.
+                    var genres = artist.Genres.Where(genre => !string.IsNullOrWhiteSpace(genre)).Select(genre => genre.Trim())
+                        .Distinct(StringComparer.OrdinalIgnoreCase).Take(KeptGenres).ToArray();
+                    var candidate = new LibraryArtistEvidence(provider, id, artist.Name, 0, [], true)
+                    {
+                        AlbumCount = artist.AlbumCount is >= 0 ? artist.AlbumCount : before?.AlbumCount,
+                        Genres = genres.Length > 0 ? genres : before?.Genres
+                    };
+                    if (before != null && before.Name == candidate.Name && !Adds(before, artist)) continue;
                     if (old >= 0) saved[old] = candidate;
                     else saved.Add(candidate);
                     changed = true;
@@ -90,6 +149,12 @@ public sealed partial class LibraryArtistIndex
             finally { Gate.Release(); }
         }
     }
+
+    // A saved candidate is written again only when a service tells something it lacks, so the same search seen again
+    // writes nothing.
+    private static bool Adds(LibraryArtistEvidence saved, Artist artist) =>
+        saved.AlbumCount == null && artist.AlbumCount is >= 0 ||
+        saved.Genres is not { Count: > 0 } && artist.Genres.Any(genre => !string.IsNullOrWhiteSpace(genre));
 
     /// <summary>
     /// Asks the listener's services who answers to a library artist's name and records them as candidates for a person

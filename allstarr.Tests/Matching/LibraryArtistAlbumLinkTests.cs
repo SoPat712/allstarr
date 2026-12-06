@@ -20,8 +20,26 @@ public sealed partial class TrackIdentityServiceTests
     [InlineData("Smoochies", "Someone Else", null)]
     [InlineData("Weedkiller", "Ashnikko", null)]
     public void LibraryArtist_SharedAlbumNeedsATitleOfItsOwnUnderTheSameArtist(string serviceTitle, string serviceArtist, string? expected) =>
-        Assert.Equal(expected, LibraryArtistIndex.SharedAlbum("Ashnikko", ["Smoochies", "Greatest Hits", "Ashnikko"],
-            [new Album { Title = serviceTitle, Artist = serviceArtist }]));
+        Assert.Equal(expected, LibraryArtistIndex.SharedAlbums("Ashnikko", ["Smoochies", "Greatest Hits", "Ashnikko"],
+            [new Album { Title = serviceTitle, Artist = serviceArtist }]).SingleOrDefault());
+
+    [Fact]
+    public void LibraryArtist_SharedAlbumsListEveryTitleBothHaveOnceAndUpToTheLimit()
+    {
+        string[] library = ["Smoochies", "Demidevil", "Weedkiller", "Greatest Hits", "Hi It's Me"];
+        Album[] service =
+        [
+            new() { Title = "Weedkiller", Artist = "Ashnikko" },
+            new() { Title = "Smoochies (Deluxe Edition)", Artist = "Ashnikko" },
+            new() { Title = "Smoochies", Artist = "Ashnikko" },
+            new() { Title = "Greatest Hits", Artist = "Ashnikko" },
+            new() { Title = "Demidevil", Artist = "Someone Else" },
+            new() { Title = "Hi It's Me", Artist = "Ashnikko" }
+        ];
+
+        Assert.Equal(["Weedkiller", "Smoochies", "Hi It's Me"], LibraryArtistIndex.SharedAlbums("Ashnikko", library, service));
+        Assert.Equal(["Weedkiller", "Smoochies"], LibraryArtistIndex.SharedAlbums("Ashnikko", library, service, limit: 2));
+    }
 
     [Fact]
     public async Task LibraryArtist_ASharedAlbumTieSavedByAnEarlierVersionNoLongerLinksTheArtists()

@@ -162,8 +162,10 @@ public sealed partial class ProtocolRouteFixtureTests
         var links = new Mock<ILibraryArtistLinks>();
         links.Setup(item => item.ReadPartsAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => ((IReadOnlyList<LibraryArtistLink>)[new("deezer", "1")], (IReadOnlyList<LibraryArtistFix>)fixes.ToArray()));
-        links.Setup(item => item.ReadProofAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new LibraryArtistProof([new("deezer", "1")], fixes.ToArray()));
+        // One library song shares an ISRC with the first Tidal artist, too few to tie them.
+        links.Setup(item => item.ReadComparisonAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new LibraryArtistComparison(new([new("deezer", "1")], fixes.ToArray()), ["Brick By Brick"], 3,
+                [new("tidal", "9", "Say Now", 1, ["Shared song"], true)]));
         // Candidates already tied or answered for are not offered again, whichever of a service's sources named them.
         links.Setup(item => item.ReadCandidatesAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new("tidal", "9", "Say Now", 0, [], true), new("spotiflac-deezer", "1", "Say Now", 0, [], true),
@@ -201,6 +203,12 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(["ext-tidal-artist-9"], candidate.GetProperty("aliases").EnumerateArray().Select(value => value.GetString()));
             Assert.Equal("Say Now", candidate.GetProperty("name").GetString());
             Assert.Equal("Same name. No shared songs yet.", candidate.GetProperty("reason").GetString());
+            // Songs with the same ISRC are counted for each artist; albums no service answered for are not compared.
+            Assert.Equal(1, candidate.GetProperty("inCommon").GetProperty("songs").GetInt32());
+            Assert.False(candidate.GetProperty("inCommon").TryGetProperty("albums", out _));
+            Assert.Equal(0, offered[1].GetProperty("inCommon").GetProperty("songs").GetInt32());
+            Assert.False(candidate.TryGetProperty("albums", out _));
+            Assert.False(candidate.TryGetProperty("albumCount", out _));
 
             // A listener can't take back the household's answer, only override it for themselves.
             using var undo = await client.DeleteAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-namesake");
@@ -208,6 +216,207 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal("household_fix", JsonDocument.Parse(await undo.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString());
             links.Verify(item => item.SetFixAsync(It.IsAny<Guid>(), It.IsAny<string>(), "deezer", "namesake", null, It.IsAny<CancellationToken>()), Times.Never);
         }
+    }
+
+    [Fact]
+    public async Task ClientApiV2_SameNamedArtistsComeWithWhatAPersonComparesThemByAndStillLinkNothing()
+    {
+        var access = new Mock<IBackendLibraryAccessResolver>();
+        access.Setup(item => item.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid owner, CancellationToken _) => new BackendLibraryAccessContext(
+                new(ProtocolKind.Jellyfin, "primary", "listener", new(owner, "jellyfin", "primary", "listener", "Listener", false),
+                    "fixture", DateTimeOffset.UtcNow.AddMinutes(1), default), new(true, ["music"])));
+        var gateway = V2BatchGateway();
+        var serviceArtist = new Artist
+        {
+            Id = "ext-deezer-artist-9",
+            Name = "Library artist",
+            ExternalProvider = "deezer",
+            ExternalId = "9",
+            Genres = ["Synthpop"]
+        };
+        gateway.Setup(item => item.GetStoredArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync(serviceArtist);
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 0, 0, 20, null))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Artists = [serviceArtist] });
+        static Album ServiceAlbum(int number, string title, int? year, int songs) => new()
+        {
+            Id = $"ext-deezer-album-{number}",
+            Title = title,
+            Year = year,
+            SongCount = songs,
+            Artist = "Library artist",
+            ArtistId = "ext-deezer-artist-9",
+            ExternalProvider = "deezer",
+            ExternalId = number.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync(() => new List<Album>
+        {
+            ServiceAlbum(1, "Lanterns Over Kelp (Deluxe Edition)", 2019, 14),
+            ServiceAlbum(2, "Greatest Hits", 2024, 20),
+            ServiceAlbum(3, "Tidepool Static", 2022, 10),
+            ServiceAlbum(4, "Undated Reel", null, 5),
+            ServiceAlbum(5, "Paper Harbors", 2016, 11),
+            ServiceAlbum(6, "Glass Weather", 2021, 9)
+        });
+        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"listener"}"""),
+            "/Artists" => Json(200, """{"Items":[{"Id":"artist1","Name":"Library artist"}]}"""),
+            "/Users/listener/Items/artist1" => Json(200,
+                """{"Id":"artist1","Type":"MusicArtist","Name":"Library artist","ImageTags":{"Primary":"face"},"Genres":["Dream Pop"]}"""),
+            "/Users/listener/Items" when request.RequestUri!.Query.Contains("albumArtistIds=artist1", StringComparison.Ordinal) => Json(200,
+                """{"Items":[{"Id":"album2","Type":"MusicAlbum","Name":"Greatest Hits","ProductionYear":2020,"ImageTags":{"Primary":"cover2"}},""" +
+                """{"Id":"album1","Type":"MusicAlbum","Name":"Lanterns Over Kelp","ProductionYear":2018,"ImageTags":{"Primary":"cover1"}}],"TotalRecordCount":2}"""),
+            _ => Json(200, """{"Items":[]}""")
+        }, services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+            services.RemoveAll<IBackendLibraryAccessResolver>();
+            services.AddSingleton(access.Object);
+        });
+        using var icons = new ProviderIconFiles();
+        using var client = CreateClientApiClient(factory);
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        var principal = await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new BackendIdentityDescriptor("Jellyfin", "listener"));
+        var databases = factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>();
+        await using (var db = await databases.CreateDbContextAsync())
+        {
+            // Two albums the artist leads, one of a title many acts use, and a guest spot on someone else's album.
+            foreach (var (item, album, albumArtist) in new[]
+            {
+                ("song1", "Lanterns Over Kelp", "Library artist"), ("song2", "Greatest Hits", "Library artist"), ("song3", "Tidepool Static", "Someone Else")
+            })
+                db.LibraryTracks.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    OwnerUserId = principal!.UserId,
+                    BackendLibraryId = "music",
+                    Protocol = "jellyfin",
+                    BackendInstanceId = "primary",
+                    BackendItemId = item,
+                    FilePath = $"/music/{item}.flac",
+                    Title = "Song on " + album,
+                    Artist = "Library artist",
+                    AlbumArtist = albumArtist,
+                    Album = album,
+                    IndexedAt = DateTimeOffset.UtcNow,
+                    SourceModifiedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                });
+            await db.SaveChangesAsync();
+        }
+        async Task<JsonNode> ReadAsync(string url)
+        {
+            using var response = await client.GetAsync(url);
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+            return JsonNode.Parse(text)!;
+        }
+
+        // The library artist's links: the same-named service artist with its albums, newest first and the undated last.
+        var candidate = Assert.Single((await ReadAsync("/allstarr/v2/artists/artist1/links"))["candidates"]!.AsArray())!;
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-9"), candidate["id"]!.GetValue<string>());
+        Assert.Equal(6, candidate["albumCount"]!.GetValue<int>());
+        Assert.Equal(69, candidate["songCount"]!.GetValue<int>());
+        Assert.Equal(["Synthpop"], candidate["genres"]!.AsArray().Select(genre => genre!.GetValue<string>()));
+        var albums = candidate["albums"]!.AsArray();
+        Assert.Equal(["Greatest Hits", "Tidepool Static", "Glass Weather", "Lanterns Over Kelp (Deluxe Edition)"],
+            albums.Select(album => album!["title"]!.GetValue<string>()));
+        Assert.Equal([2024, 2022, 2021, 2019], albums.Select(album => album!["year"]!.GetValue<int>()));
+        Assert.Equal(V2Ids.Album("ext-deezer-album-2"), albums[0]!["id"]!.GetValue<string>());
+        Assert.All(albums, album => Assert.StartsWith(V2ArtworkUrls.PathPrefix, album!["artwork"]!["url"]!.GetValue<string>()));
+        // A distinctive title both have is a hint; "Greatest Hits" and another act's album are not.
+        Assert.Equal(["Lanterns Over Kelp"], candidate["inCommon"]!["albums"]!.AsArray().Select(title => title!.GetValue<string>()));
+        Assert.Equal(0, candidate["inCommon"]!["songs"]!.GetValue<int>());
+        Assert.Equal("Same name. No shared songs yet.", candidate["reason"]!.GetValue<string>());
+
+        // The service artist's page: the library artist it could be, with the library's side of the comparison.
+        var page = await ReadAsync($"/allstarr/v2/artists/{V2Ids.Artist("ext-deezer-artist-9")}?include=albums");
+        Assert.Null(page["libraryArtist"]);
+        var could = Assert.Single(page["couldBe"]!.AsArray())!;
+        Assert.Equal(V2Ids.Artist("artist1"), could["id"]!.GetValue<string>());
+        Assert.Equal(2, could["albumCount"]!.GetValue<int>());
+        Assert.Equal(3, could["songCount"]!.GetValue<int>());
+        Assert.Equal(["Dream Pop"], could["genres"]!.AsArray().Select(genre => genre!.GetValue<string>()));
+        var owned = could["albums"]!.AsArray();
+        Assert.Equal(["Greatest Hits", "Lanterns Over Kelp"], owned.Select(album => album!["title"]!.GetValue<string>()));
+        Assert.Equal(V2Ids.Album("album2"), owned[0]!["id"]!.GetValue<string>());
+        Assert.Equal(2020, owned[0]!["year"]!.GetValue<int>());
+        Assert.NotNull(owned[0]!["artwork"]!["url"]);
+        Assert.Equal(["Lanterns Over Kelp"], could["inCommon"]!["albums"]!.AsArray().Select(title => title!.GetValue<string>()));
+        Assert.Equal(0, could["inCommon"]!["songs"]!.GetValue<int>());
+        // Without the page's albums there is nothing to set the library's albums against.
+        var plain = Assert.Single((await ReadAsync($"/allstarr/v2/artists/{V2Ids.Artist("ext-deezer-artist-9")}"))["couldBe"]!.AsArray())!;
+        Assert.Null(plain["inCommon"]!["albums"]);
+        Assert.Equal(2, plain["albumCount"]!.GetValue<int>());
+
+        // None of these reads tied the two artists or saved an answer.
+        Assert.Null((await ReadAsync($"/allstarr/v2/artists/{V2Ids.Artist("ext-deezer-artist-9")}?include=albums"))["libraryArtist"]);
+        Assert.Empty((await ReadAsync("/allstarr/v2/artists/artist1/links"))["links"]!.AsArray());
+        await using (var db = await databases.CreateDbContextAsync())
+        {
+            Assert.False(await db.ExternalMetadataSnapshots.AnyAsync(row => row.ResourceKind == "library-artist-album-link" || row.ResourceKind == "library-artist-fix"));
+            Assert.All(await db.ExternalMetadataSnapshots.Where(row => row.ResourceKind == "library-artist-index").ToArrayAsync(),
+                row => Assert.Equal("[]", row.PayloadJson));
+        }
+    }
+
+    [Fact]
+    public async Task ClientApiV2_ArtistLinksOfferAnArtistWhoseServiceIsSlowWithoutItsAlbumsAndWithinTheWait()
+    {
+        var links = new Mock<ILibraryArtistLinks>();
+        links.Setup(item => item.ReadComparisonAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LibraryArtistComparison(new([], []), ["Brick By Brick"], 4, [new("tidal", "9", "Say Now", 1, ["Shared song"], true)]));
+        links.Setup(item => item.ReadCandidatesAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new("tidal", "9", "Say Now", 0, [], true) { Genres = ["Synthpop"] }, new("deezer", "5", "Say Now", 0, [], true)]);
+        var gateway = V2BatchGateway();
+        var slow = new TaskCompletionSource<List<Album>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "tidal", "9")).Returns(slow.Task);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "5")).ReturnsAsync(() => new List<Album>
+        {
+            new() { Id = "ext-deezer-album-50", Title = "Brick By Brick", Year = 2015, Artist = "Say Now" }
+        });
+        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"listener"}"""),
+            "/Users/listener/Items/artist1" => Json(200, """{"Id":"artist1","Type":"MusicArtist","Name":"Say Now"}"""),
+            _ => Json(404, "{}")
+        }, services =>
+        {
+            services.RemoveAll<ILibraryArtistLinks>();
+            services.AddSingleton(links.Object);
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+        });
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        try
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            // The slow service never answers during the read; the read does not wait for it past its budget.
+            using var response = await client.GetAsync("/allstarr/v2/artists/artist1/links").WaitAsync(TimeSpan.FromSeconds(15));
+            clock.Stop();
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), $"The read took {clock.Elapsed}.");
+            var offered = JsonNode.Parse(text)!["candidates"]!.AsArray();
+            var waiting = offered.Single(item => item!["source"]!.GetValue<string>() == "tidal")!.AsObject();
+            Assert.False(waiting.ContainsKey("albums"));
+            Assert.False(waiting.ContainsKey("albumCount"));
+            Assert.False(waiting.ContainsKey("songCount"));
+            Assert.Equal(["Synthpop"], waiting["genres"]!.AsArray().Select(genre => genre!.GetValue<string>()));
+            Assert.Equal(1, waiting["inCommon"]!["songs"]!.GetValue<int>());
+            Assert.False(waiting["inCommon"]!.AsObject().ContainsKey("albums"));
+            var answered = offered.Single(item => item!["source"]!.GetValue<string>() == "deezer")!;
+            Assert.Equal(1, answered["albumCount"]!.GetValue<int>());
+            Assert.Equal("Brick By Brick", Assert.Single(answered["albums"]!.AsArray())!["title"]!.GetValue<string>());
+            Assert.Equal(["Brick By Brick"], answered["inCommon"]!["albums"]!.AsArray().Select(title => title!.GetValue<string>()));
+            // A service that does not give its albums' song counts leaves the song count out.
+            Assert.Null(answered["songCount"]);
+        }
+        finally { slow.TrySetResult([]); }
     }
 
     [Theory]

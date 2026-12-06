@@ -37,6 +37,13 @@ public interface ILibraryArtistLinks
         return new(songs, fixes);
     }
 
+    /// <summary>
+    /// The proof with what a person compares same-named artists by: the library's albums and songs of the artist and the
+    /// songs each service artist shares by ISRC. Parts that are not known are null.
+    /// </summary>
+    async Task<LibraryArtistComparison> ReadComparisonAsync(Guid owner, string name, CancellationToken token) =>
+        new(await ReadProofAsync(owner, name, token), null, null, null);
+
     /// <summary>Same-named service artists nothing ties to the library artist yet, for a person to decide.</summary>
     Task<IReadOnlyList<LibraryArtistEvidence>> ReadCandidatesAsync(Guid owner, string name, CancellationToken token) =>
         Task.FromResult<IReadOnlyList<LibraryArtistEvidence>>([]);
@@ -67,6 +74,9 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
         CancellationToken token) => index.RecordCandidatesAsync(owner, names, artists, token);
 
     public Task<LibraryArtistProof> ReadProofAsync(Guid owner, string name, CancellationToken token) => index.ReadProofAsync(owner, name, token);
+
+    public Task<LibraryArtistComparison> ReadComparisonAsync(Guid owner, string name, CancellationToken token) =>
+        index.ReadComparisonAsync(owner, name, token);
 
     public async Task<IReadOnlyList<LibraryArtistEvidence>> ReadCandidatesAsync(Guid owner, string name, CancellationToken token) =>
         (await index.ReadReviewAsync(owner, [name], token)).GetValueOrDefault(name)?.Candidates ?? [];

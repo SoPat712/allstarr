@@ -84,6 +84,46 @@ public sealed partial class NewReleasesTests
     }
 
     [Fact]
+    public async Task LibraryIndex_artist_comparison_counts_each_service_artists_shared_isrc_songs_and_the_albums_the_artist_leads()
+    {
+        // One shared song each is no majority, so neither service artist is tied and both stay open questions.
+        var first = await ArtistSongAsync("First", "one");
+        var second = await ArtistSongAsync("Second", "two");
+        await ArtistSongAsync("Unmatched", null);
+        await using (var db = _factory.CreateDbContext())
+        {
+            await db.LibraryTracks.Where(song => song.Id == first.Id).ExecuteUpdateAsync(update => update.SetProperty(song => song.Album, "Lanterns Over Kelp"));
+            // A guest spot on someone else's album is not one of the artist's albums.
+            await db.LibraryTracks.Where(song => song.Id == second.Id).ExecuteUpdateAsync(update => update
+                .SetProperty(song => song.Album, "Tidepool Static").SetProperty(song => song.AlbumArtist, "Someone Else"));
+        }
+        var index = ArtistIndex();
+
+        var comparison = await index.ReadComparisonAsync(_first, "Artist");
+        Assert.Empty(comparison.Proof.Songs);
+        Assert.Equal(3, comparison.SongCount);
+        Assert.Equal(["Lanterns Over Kelp"], comparison.AlbumTitles);
+        Assert.Equal(1, comparison.SharedSongs("deezer", "one"));
+        Assert.Equal(1, comparison.SharedSongs("deezer", "two"));
+        Assert.Equal(0, comparison.SharedSongs("deezer", "namesake"));
+
+        // A second shared song makes a majority: the artist is tied, and the count follows the songs.
+        await ArtistSongAsync("Third", "one");
+        var tied = await index.ReadComparisonAsync(_first, "Artist");
+        Assert.Equal(new LibraryArtistLink("deezer", "one"), Assert.Single(tied.Proof.Songs));
+        Assert.Equal(2, tied.SharedSongs("deezer", "one"));
+        Assert.Equal(4, tied.SongCount);
+
+        // While the songs are unchanged the evidence is reused rather than read again from every song's service copy:
+        // only a fresh index, with nothing kept, reads the copies made unreadable here.
+        await using (var db = _factory.CreateDbContext())
+            await db.ExternalMetadataSnapshots.Where(row => row.ResourceKind == "playback-metadata")
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.PayloadJson, "{}"));
+        Assert.Equal(2, (await index.ReadComparisonAsync(_first, "Artist")).SharedSongs("deezer", "one"));
+        Assert.Equal(0, (await ArtistIndex().ReadComparisonAsync(_first, "Artist")).SharedSongs("deezer", "one"));
+    }
+
+    [Fact]
     public async Task LibraryIndex_artist_links_saved_under_an_earlier_rule_are_not_trusted_until_worked_out_again()
     {
         var song = await ArtistSongAsync("Only", null);

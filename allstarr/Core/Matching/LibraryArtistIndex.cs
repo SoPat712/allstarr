@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Intelligence;
@@ -34,6 +35,10 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
     private const int SongRule = 5;
     private static readonly string SongRuleRevision = $"rule-{SongRule}:";
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    // Song evidence of the last full pass per listener and name, with the fingerprint it was worked out for. Bounded,
+    // since only the artists people are looking at need it.
+    private const int KeptEvidence = 1024;
+    private readonly ConcurrentDictionary<string, (string Fingerprint, LibraryArtistEvidence[] Evidence)> evidenceMemo = new(StringComparer.Ordinal);
     private sealed record Backfill(Guid JobId, Guid[] Tried, int Attempted);
 
     public async Task<IReadOnlyList<LibraryArtistLink>> ReadAsync(Guid owner, string name, CancellationToken token = default)
@@ -179,11 +184,15 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         string name, CancellationToken token, List<LibraryArtistEvidence>? evidence = null) =>
         (await ComputedAsync(db, owner, access, name, token, evidence, savedOnly: false))!;
 
-    /// <summary>With <paramref name="savedOnly"/>, the saved links while the songs behind them are unchanged, and null once they are not.</summary>
+    /// <summary>
+    /// With <paramref name="savedOnly"/>, the saved links while the songs behind them are unchanged, and null once they are
+    /// not. <paramref name="known"/> are the artist's library songs when the caller has read them already.
+    /// </summary>
     private async Task<IReadOnlyList<LibraryArtistLink>?> ComputedAsync(AllstarrDbContext db, Guid owner, BackendLibraryAccessContext access,
-        string name, CancellationToken token, List<LibraryArtistEvidence>? evidence, bool savedOnly, bool saveInTurn = false)
+        string name, CancellationToken token, List<LibraryArtistEvidence>? evidence, bool savedOnly, bool saveInTurn = false,
+        LibraryTrackRecord[]? known = null)
     {
-        var tracks = await TracksAsync(db, access, name, token);
+        var tracks = known ?? await TracksAsync(db, access, name, token);
         var recordings = tracks.Select(item => item.CanonicalRecordingId).OfType<Guid>().Distinct().ToArray();
         var soloRecordings = tracks.Where(item => FuzzyMatcher.NormalizeForMatching(item.Artist) == FuzzyMatcher.NormalizeForMatching(name))
             .Select(item => item.CanonicalRecordingId).OfType<Guid>().ToHashSet();
@@ -244,9 +253,18 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
             Snapshots = current.Select(item => item.Id)
         }));
         var key = Key(context, name);
+        var remembered = $"{owner:N}|{key}";
         var previous = await LatestAsync(db, owner, IndexKind, key, token);
-        if (previous?.ProviderRevision == fingerprint && evidence == null)
-            return JsonSerializer.Deserialize<LibraryArtistLink[]>(previous.PayloadJson) ?? [];
+        if (previous?.ProviderRevision == fingerprint)
+        {
+            if (evidence == null) return JsonSerializer.Deserialize<LibraryArtistLink[]>(previous.PayloadJson) ?? [];
+            // The songs are as they were when their evidence was last worked out, so it still stands.
+            if (evidenceMemo.TryGetValue(remembered, out var kept) && kept.Fingerprint == fingerprint)
+            {
+                evidence.AddRange(kept.Evidence);
+                return JsonSerializer.Deserialize<LibraryArtistLink[]>(previous.PayloadJson) ?? [];
+            }
+        }
         if (savedOnly) return null;
         var ids = current.Select(item => item.Id).ToArray();
         var metadata = await snapshots.Where(item => ids.Contains(item.Id)).ToArrayAsync(token);
@@ -271,6 +289,9 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
             }
         }
         var result = new List<LibraryArtistLink>();
+        // The evidence is gathered on every full pass and kept with the fingerprint, so a read that wants it while the
+        // songs are unchanged need not read each song's service copy again.
+        var found = new List<LibraryArtistEvidence>();
         foreach (var provider in votes.GroupBy(item => item.Provider))
         {
             // A song linked to several of the service's artists counts against the majority but votes for none.
@@ -278,14 +299,14 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
                 Recording: group.Key,
                 Ids: group.SelectMany(item => item.Artists).Distinct(StringComparer.Ordinal).ToArray(),
                 Named: group.Any(item => item.Named))).ToArray();
-            if (evidence != null)
-                foreach (var artist in provider.SelectMany(vote => vote.Artists).Distinct(StringComparer.Ordinal))
-                {
-                    var shared = songs.Where(song => song.Ids.Length == 1 && song.Ids[0] == artist).ToArray();
-                    evidence.Add(new(provider.Key, artist, provider.First(vote => vote.Artists.Contains(artist)).Name, shared.Length,
-                        tracks.Where(track => shared.Any(vote => vote.Recording == track.CanonicalRecordingId))
-                            .DistinctBy(track => track.CanonicalRecordingId).Take(5).Select(track => track.Title).ToArray(), shared.Any(vote => vote.Named)));
-                }
+            foreach (var artist in provider.SelectMany(vote => vote.Artists).Distinct(StringComparer.Ordinal))
+            {
+                var shared = songs.Where(song => song.Ids.Length == 1 && song.Ids[0] == artist).ToArray();
+                var recordingsShared = shared.Select(song => song.Recording).ToHashSet();
+                found.Add(new(provider.Key, artist, provider.First(vote => vote.Artists.Contains(artist)).Name, shared.Length,
+                    tracks.Where(track => track.CanonicalRecordingId is { } recording && recordingsShared.Contains(recording))
+                        .DistinctBy(track => track.CanonicalRecordingId).Take(5).Select(track => track.Title).ToArray(), shared.Any(vote => vote.Named)));
+            }
             var best = songs.Where(song => song.Ids.Length == 1).GroupBy(song => song.Ids[0])
                 .OrderByDescending(group => group.Count()).FirstOrDefault();
             if (best == null) continue;
@@ -293,6 +314,10 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
             var needed = best.Any(song => song.Named) ? 1 : 2;
             if (best.Count() >= needed && best.Count() * 2 > songs.Length) result.Add(new(provider.Key, best.Key));
         }
+        evidence?.AddRange(found);
+        if (evidenceMemo.Count >= KeptEvidence && !evidenceMemo.ContainsKey(remembered))
+            evidenceMemo.TryRemove(evidenceMemo.Keys.First(), out _);
+        evidenceMemo[remembered] = (fingerprint, found.ToArray());
         if (previous?.ProviderRevision != fingerprint)
         {
             if (!saveInTurn) await SaveAsync(db, context, IndexKind, key, result.ToArray(), fingerprint, previous, token);
