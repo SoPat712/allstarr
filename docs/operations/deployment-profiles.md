@@ -118,7 +118,7 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
    ```yaml
    services:
      allstarr:
-       image: ghcr.io/sopat712/allstarr:3.0.0-beta.6
+       image: ghcr.io/sopat712/allstarr:3.0.0-beta.7
    ```
 
    Compose reads this file on its own when you run it without `-f`. If you start Allstarr with `-f`, add `-f docker-compose.override.yml` after your own files.
