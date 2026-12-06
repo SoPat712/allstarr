@@ -221,11 +221,12 @@ public sealed partial class LibraryPromotionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task PromotionCatalog_RequiresAUniqueReleaseTrack(bool duplicateIdentity)
+    public async Task PromotionCatalog_AnAlbumNeedsAUniqueReleaseTrackButTheSongAloneUsesItsOwnDetails(bool duplicateIdentity)
     {
         var source = new Song
         {
             Title = "Song",
+            Artist = "Artist",
             AlbumId = "album",
             Year = 2026,
             Track = 3,
@@ -240,10 +241,20 @@ public sealed partial class LibraryPromotionTests
         };
         var providers = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         providers.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "album"))
-            .ReturnsAsync(new Album { Songs = tracks.ToList(), SongCount = 2, Year = 2026 });
+            .ReturnsAsync(new Album { Title = "Album", Artist = "Album artist", Songs = tracks.ToList(), SongCount = 2, Year = 2026 });
         var catalog = new PromotionCatalog(factory, CatalogIdentities(source).Object, providers.Object, Mock.Of<IMusicBrainzCatalogClient>(MockBehavior.Strict));
-        var failure = await Assert.ThrowsAsync<PromotionException>(() => catalog.ResolveAsync(Context, recordingId, "song", default));
+
+        // The listing can't say which of its songs this is, so the whole album can't be added.
+        var failure = await Assert.ThrowsAsync<PromotionException>(() => catalog.ResolveAsync(Context, recordingId, "album", default));
         Assert.Equal(PromotionFailure.ReleaseMetadataUnavailable, failure.Failure);
+        Assert.All(tracks, track => Assert.Null(track.CanonicalRecordingId));
+
+        // The song on its own keeps its details and takes the album's.
+        var song = Assert.Single(await catalog.ResolveAsync(Context, recordingId, "song", default));
+        Assert.Same(source, song);
+        Assert.Equal(recordingId, song.CanonicalRecordingId);
+        Assert.Equal(("Song", "Artist", 3, 2026), (song.Title, song.Artist, song.Track, song.Year));
+        Assert.Equal(("Album", "Album artist", 2), (song.Album, song.AlbumArtist, song.TotalTracks));
         Assert.All(tracks, track => Assert.Null(track.CanonicalRecordingId));
     }
 

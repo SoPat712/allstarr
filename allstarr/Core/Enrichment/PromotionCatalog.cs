@@ -165,10 +165,16 @@ public sealed class PromotionCatalog(IDbContextFactory<AllstarrDbContext> factor
 
         if (unit == "song")
         {
-            if (selected == null) throw new PromotionException(PromotionFailure.ReleaseMetadataUnavailable);
-            Name([selected], selected, found);
-            return [selected];
+            // A listing that can't say which of its songs this one is still names the album it is on: the song keeps its
+            // own details and takes the album's, as it does when the service lists no songs at all.
+            if (selected == null) InheritAlbumMetadata(providerAlbum, song);
+            var added = selected ?? song;
+            Name([added], added, found);
+            return [added];
         }
+        // The whole album needs to know which of its songs this one is; no recording is made for its songs before that.
+        if (selected == null)
+            throw new PromotionException(PromotionFailure.ReleaseMetadataUnavailable);
 
         foreach (var track in providerAlbum.Songs)
         {
@@ -179,8 +185,6 @@ public sealed class PromotionCatalog(IDbContextFactory<AllstarrDbContext> factor
                 track.CanonicalRecordingId = (await identities.CreateRecordingAsync(context.RequireActor(), context.CorrelationId,
                     track.Isrc, track.ProviderIds.GetValueOrDefault("musicbrainz_recordingid"), token)).Recording.Id;
         }
-        if (selected == null)
-            throw new PromotionException(PromotionFailure.ReleaseMetadataUnavailable);
         Name(providerAlbum.Songs, selected, found);
         return providerAlbum.Songs;
     }
@@ -381,18 +385,20 @@ public sealed class PromotionCatalog(IDbContextFactory<AllstarrDbContext> factor
 
     private static void InheritAlbumMetadata(Album album)
     {
-        foreach (var song in album.Songs)
-        {
-            if (string.IsNullOrWhiteSpace(song.Album)) song.Album = album.Title;
-            if (string.IsNullOrWhiteSpace(song.AlbumId) && !string.IsNullOrWhiteSpace(album.Id)) song.AlbumId = album.Id;
-            song.ReleaseDate ??= album.ReleaseDate;
-            if (song.Year is null or <= 0) song.Year = album.Year ?? ReleaseYear(album.ReleaseDate);
-            song.TotalTracks ??= album.SongCount;
-            if (string.IsNullOrWhiteSpace(song.AlbumArtist) && !string.IsNullOrWhiteSpace(album.Artist))
-                song.AlbumArtist = album.Artist;
-            if (song.AlbumArtists.Count == 0 && album.Artists.Count > 0)
-                song.AlbumArtists = album.Artists.ToList();
-        }
+        foreach (var song in album.Songs) InheritAlbumMetadata(album, song);
+    }
+
+    private static void InheritAlbumMetadata(Album album, Song song)
+    {
+        if (string.IsNullOrWhiteSpace(song.Album)) song.Album = album.Title;
+        if (string.IsNullOrWhiteSpace(song.AlbumId) && !string.IsNullOrWhiteSpace(album.Id)) song.AlbumId = album.Id;
+        song.ReleaseDate ??= album.ReleaseDate;
+        if (song.Year is null or <= 0) song.Year = album.Year ?? ReleaseYear(album.ReleaseDate);
+        song.TotalTracks ??= album.SongCount;
+        if (string.IsNullOrWhiteSpace(song.AlbumArtist) && !string.IsNullOrWhiteSpace(album.Artist))
+            song.AlbumArtist = album.Artist;
+        if (song.AlbumArtists.Count == 0 && album.Artists.Count > 0)
+            song.AlbumArtists = album.Artists.ToList();
     }
 
     private static void MergeMissing(Song target, Song source, bool allowTrack)
