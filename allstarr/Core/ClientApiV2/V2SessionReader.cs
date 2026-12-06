@@ -28,6 +28,7 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["lyricsSources"] = true,
                 ["trackMatch"] = true,
                 ["appearances"] = true,
+                ["albumAppearances"] = true,
                 ["similarAlbums"] = true,
                 ["playbackStatus"] = true,
                 ["mixes"] = true,
