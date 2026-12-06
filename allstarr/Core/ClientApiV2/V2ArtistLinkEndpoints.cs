@@ -145,7 +145,7 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
                 AlbumCount = found?.Count ?? candidate.AlbumCount,
                 SongCount = V2ArtistComparison.SongCount(found),
                 Genres = candidate.Genres is { Count: > 0 } genres ? genres : null,
-                Albums = found == null ? null : V2ArtistComparison.Newest(found.Select(V2ArtistComparison.Preview)),
+                Albums = found == null ? null : V2ArtistComparison.Newest(name, found),
                 InCommon = V2ArtistComparison.InCommon(name, comparison.AlbumTitles, found,
                     comparison.SharedSongs(candidate.ProviderId, candidate.ArtistId))
             };

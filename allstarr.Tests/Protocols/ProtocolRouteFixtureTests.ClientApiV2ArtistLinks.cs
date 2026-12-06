@@ -238,13 +238,13 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(item => item.GetStoredArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync(serviceArtist);
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 0, 0, 20, null))
             .ReturnsAsync(new allstarr.Models.Search.SearchResult { Artists = [serviceArtist] });
-        static Album ServiceAlbum(int number, string title, int? year, int songs) => new()
+        static Album ServiceAlbum(int number, string title, int? year, int songs, string artist = "Library artist") => new()
         {
             Id = $"ext-deezer-album-{number}",
             Title = title,
             Year = year,
             SongCount = songs,
-            Artist = "Library artist",
+            Artist = artist,
             ArtistId = "ext-deezer-artist-9",
             ExternalProvider = "deezer",
             ExternalId = number.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -256,7 +256,9 @@ public sealed partial class ProtocolRouteFixtureTests
             ServiceAlbum(3, "Tidepool Static", 2022, 10),
             ServiceAlbum(4, "Undated Reel", null, 5),
             ServiceAlbum(5, "Paper Harbors", 2016, 11),
-            ServiceAlbum(6, "Glass Weather", 2021, 9)
+            ServiceAlbum(6, "Glass Weather", 2021, 9),
+            // The newest is a compilation it only appears on; its own albums come first.
+            ServiceAlbum(7, "Harbor Lights Collection", 2025, 18, "Various Artists")
         });
         using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
         {
@@ -315,11 +317,12 @@ public sealed partial class ProtocolRouteFixtureTests
             return JsonNode.Parse(text)!;
         }
 
-        // The library artist's links: the same-named service artist with its albums, newest first and the undated last.
+        // The library artist's links: the same-named service artist with its albums, its own newest first and the undated
+        // last, before albums it only appears on.
         var candidate = Assert.Single((await ReadAsync("/allstarr/v2/artists/artist1/links"))["candidates"]!.AsArray())!;
         Assert.Equal(V2Ids.Artist("ext-deezer-artist-9"), candidate["id"]!.GetValue<string>());
-        Assert.Equal(6, candidate["albumCount"]!.GetValue<int>());
-        Assert.Equal(69, candidate["songCount"]!.GetValue<int>());
+        Assert.Equal(7, candidate["albumCount"]!.GetValue<int>());
+        Assert.Equal(87, candidate["songCount"]!.GetValue<int>());
         Assert.Equal(["Synthpop"], candidate["genres"]!.AsArray().Select(genre => genre!.GetValue<string>()));
         var albums = candidate["albums"]!.AsArray();
         Assert.Equal(["Greatest Hits", "Tidepool Static", "Glass Weather", "Lanterns Over Kelp (Deluxe Edition)"],

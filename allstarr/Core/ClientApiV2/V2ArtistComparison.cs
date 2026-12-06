@@ -1,5 +1,7 @@
 using allstarr.Core.Matching;
+using allstarr.Core.Music;
 using allstarr.Models.Domain;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.ClientApiV2;
 
@@ -16,6 +18,20 @@ internal static class V2ArtistComparison
     internal static IReadOnlyList<V2AlbumPreview> Newest(IEnumerable<V2AlbumPreview> albums) =>
         albums.Where(album => !string.IsNullOrWhiteSpace(album.Title)).OrderBy(album => album.Year == null)
             .ThenByDescending(album => album.Year).Take(AlbumsShown).ToArray();
+
+    /// <summary>
+    /// A service artist's albums: those it leads first, newest first, then features and compilations it only appears on,
+    /// which a service lists among its albums but say little about which act it is. An album without an artist counts as
+    /// its own.
+    /// </summary>
+    internal static IReadOnlyList<V2AlbumPreview> Newest(string name, IEnumerable<Album> albums)
+    {
+        var artist = FuzzyMatcher.NormalizeForMatching(name);
+        return albums.Where(album => !string.IsNullOrWhiteSpace(album.Title))
+            .OrderBy(album => !string.IsNullOrWhiteSpace(album.Artist) && !MusicCatalogMerge.LeadArtistMatches(album.Artist, artist))
+            .ThenBy(album => album.Year == null).ThenByDescending(album => album.Year)
+            .Take(AlbumsShown).Select(Preview).ToArray();
+    }
 
     internal static V2AlbumPreview Preview(V2AlbumSummary album) => new(album.Title) { Id = album.Id, Year = album.Year, Artwork = album.Artwork };
 
