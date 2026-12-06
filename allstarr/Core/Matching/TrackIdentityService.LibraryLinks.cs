@@ -360,7 +360,7 @@ public sealed partial class TrackIdentityService
         (LibraryMbid(track.MusicBrainzRecordingId) is { } mbid ? "mbid:" + mbid :
          NormalizeLibraryIsrc(track.Isrc) is { } isrc ? "isrc:" + isrc : "track:" + track.Id.ToString("D"));
 
-    private static string? NormalizeLibraryIsrc(string? value)
+    internal static string? NormalizeLibraryIsrc(string? value)
     {
         var cleaned = value?.Trim().Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
         return cleaned != null && IsrcPattern.IsMatch(cleaned) ? cleaned : null;

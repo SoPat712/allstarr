@@ -213,6 +213,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 var identity = Guid.CreateVersion7();
                 var track = "indexed-song-" + number;
                 var hash = CanonicalCatalogKeys.Hash(track);
+                // The library's copy and the service's song carry the same ISRC, which is what ties the two artists.
+                var isrc = $"XXTST26{number:D5}";
                 db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = owner, Title = track });
                 db.LibraryTracks.Add(new()
                 {
@@ -225,7 +227,8 @@ public sealed partial class ProtocolRouteFixtureTests
                     BackendItemId = track,
                     FilePath = "/music/" + track,
                     Title = track,
-                    Artist = "Release artist"
+                    Artist = "Release artist",
+                    Isrc = isrc
                 });
                 db.ProviderTrackIdentities.Add(new()
                 {
@@ -251,7 +254,7 @@ public sealed partial class ProtocolRouteFixtureTests
                     SnapshotVersion = 1,
                     ProviderRevision = "1",
                     PayloadJson = JsonSerializer.Serialize(new ProviderTrackMetadata(new("deezer", ProviderResourceKind.Track, track), track,
-                        [new("Release artist", new("deezer", ProviderResourceKind.Artist, "verified-artist"))])),
+                        [new("Release artist", new("deezer", ProviderResourceKind.Artist, "verified-artist"))], isrc: isrc)),
                     PayloadSha256 = new string('a', 64),
                     Protocol = "jellyfin",
                     BackendInstanceId = "primary",

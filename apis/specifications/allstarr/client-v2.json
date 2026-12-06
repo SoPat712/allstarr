@@ -7606,7 +7606,7 @@
           },
           "by": {
             "type": "string",
-            "description": "\u0060songs\u0060 when matched songs tie them, \u0060albums\u0060 when both have the same album, \u0060fix\u0060 when a person said so."
+            "description": "\u0060songs\u0060 when they share songs (the same ISRC in the library and on the service), \u0060fix\u0060 when a person said so."
           },
           "scope": {
             "type": [
@@ -7614,13 +7614,6 @@
               "string"
             ],
             "description": "For a fix: \u0060household\u0060 when an administrator set it for everyone, \u0060you\u0060 when it is this listener\u0027s own."
-          },
-          "album": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "For \u0060albums\u0060: the library album the service artist also has."
           }
         }
       },
@@ -7662,7 +7655,7 @@
             "items": {
               "$ref": "#/components/schemas/V2ArtistCandidate"
             },
-            "description": "Service artists with the same name that nothing ties to this artist: no matched song, no shared album and no answer. They could be the same artist; a person decides with the link routes."
+            "description": "Service artists with the same name that nothing ties to this artist: no shared song and no answer. They could be the same artist; a person decides with the link routes."
           }
         }
       },
@@ -8750,7 +8743,7 @@
               "null",
               "string"
             ],
-            "description": "On libraryArtist, why they are the same: \u0060songs\u0060 (matched songs), \u0060albums\u0060 (both have the same album) or \u0060fix\u0060 (a person said so)."
+            "description": "On libraryArtist, why they are the same: \u0060songs\u0060 (songs with the same ISRC in the library and on the service) or \u0060fix\u0060 (a person said so)."
           },
           "reason": {
             "type": [

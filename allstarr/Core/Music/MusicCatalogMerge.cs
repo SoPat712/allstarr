@@ -8,8 +8,9 @@ namespace allstarr.Core.Music;
 
 /// <summary>
 /// Extends native artists and albums with what providers hold beyond the library.
-/// A service artist joins a library artist when their songs match. Without matched songs, a same-named
-/// artist joins only when it shares an album with the library, so a namesake's discography never leaks in.
+/// A linked service artist (shared songs or a person's answer) adds its albums to the library artist's page. Without a
+/// link, a same-named artist's albums are shown there only when it has an album the library holds, so a namesake's
+/// discography never leaks in; that shared album only shapes this page and never links the two artists anywhere else.
 /// Every linked service contributes, and names alone never link.
 /// </summary>
 public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibraryArtistLinks? links = null, EmptyServiceArtists? emptyArtists = null)
@@ -84,10 +85,6 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
                 if (!catalog.Any(album => owned.Contains(FuzzyMatcher.NormalizeForMatching(album.Title)))) continue;
                 services.Add(Service(candidate.ExternalProvider!));
                 albums.AddRange(catalog);
-                // The shared album is kept as a tie, so search lists this artist as the library's too.
-                if (links != null && context.Actor?.EffectiveUserId is { } listener)
-                    try { await links.ProveByAlbumsAsync(listener, artistName, candidate.ExternalProvider!, candidate.ExternalId!, catalog, context.CancellationToken); }
-                    catch (Exception error) when (error is not OperationCanceledException) { }
             }
         }
         if (albums.Count == 0) return [];

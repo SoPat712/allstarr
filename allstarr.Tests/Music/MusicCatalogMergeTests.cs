@@ -135,7 +135,7 @@ public sealed class MusicCatalogMergeTests
     }
 
     [Fact]
-    public async Task ArtistAlbums_WithoutSongLinksQueueMatchingAndStillUseASharedAlbum()
+    public async Task ArtistAlbums_WithoutSongLinksQueueMatchingAndShowASharedAlbumsArtistWithoutLinkingIt()
     {
         var links = Links();
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
@@ -148,8 +148,14 @@ public sealed class MusicCatalogMergeTests
 
         var albums = await new MusicCatalogMerge(gateway.Object, links.Object).MissingArtistAlbumsAsync(_listener, "Grimes", [NativeAlbum("Visions")]);
 
+        // The shared album lets this page show their albums, but the artists stay a question for a person to answer.
         Assert.Equal(["ext-deezer-album-r2", "ext-applemusic-album-a3"], albums.Select(album => album.Id));
-        links.Verify(item => item.RequestAsync(_listener.Actor!.EffectiveUserId!.Value, "Grimes", It.IsAny<CancellationToken>()), Times.Once);
+        var owner = _listener.Actor!.EffectiveUserId!.Value;
+        links.Verify(item => item.ReadAsync(owner, "Grimes", It.IsAny<CancellationToken>()), Times.Once);
+        links.Verify(item => item.RequestAsync(owner, "Grimes", It.IsAny<CancellationToken>()), Times.Once);
+        links.Verify(item => item.RecordCandidatesAsync(owner, It.Is<IReadOnlyCollection<string>>(names => names.SequenceEqual(new[] { "Grimes" })),
+            It.Is<IReadOnlyCollection<Artist>>(artists => artists.Count == 2), It.IsAny<CancellationToken>()), Times.Once);
+        links.VerifyNoOtherCalls();
     }
 
     [Fact]

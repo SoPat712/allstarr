@@ -239,7 +239,7 @@ public sealed record V2LibraryArtistRef(
     public string? LibraryId => V2Ids.LibrarySource(Id, V2IdKind.Artist);
 
     [JsonPropertyName("by"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
-     Description("On libraryArtist, why they are the same: `songs` (matched songs), `albums` (both have the same album) or `fix` (a person said so).")]
+     Description("On libraryArtist, why they are the same: `songs` (songs with the same ISRC in the library and on the service) or `fix` (a person said so).")]
     public string? By { get; init; }
 
     [JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),

@@ -16,21 +16,24 @@ public sealed partial class TrackIdentityServiceTests
     [Fact]
     public async Task LibraryIndex_artist_backfill_uses_verified_recording_links_for_previously_unlinked_songs()
     {
-        foreach (var title in new[] { "Song One", "Song Two" })
-            await SeedLinkLibraryTrackAsync("FLO", null, 180000, title: title, createRecording: false);
+        // Artists are tied only by songs with the same ISRC in the library and on the service.
+        var isrcs = new Dictionary<string, string> { ["Song One"] = "XXTST2600011", ["Song Two"] = "XXTST2600012" };
+        foreach (var (title, isrc) in isrcs)
+            await SeedLinkLibraryTrackAsync("FLO", null, 180000, isrc: isrc, title: title, createRecording: false);
         var (_, context) = LinkLibraryIndex();
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(item => item.ResolveUserAsync(_userA, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BackendLibraryAccessContext(context, new(true, ["music"])));
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["deezer"]);
-        var songs = new[] { "Song One", "Song Two" }.Select(title => new Song
+        var songs = isrcs.Select(item => new Song
         {
-            Title = title,
+            Title = item.Key,
             Artist = "FLO",
             Duration = 180,
+            Isrc = item.Value,
             ExternalProvider = "deezer",
-            ExternalId = title,
+            ExternalId = item.Key,
             ArtistId = "ext-deezer-artist-flo"
         }).ToArray();
         gateway.Setup(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), 15))

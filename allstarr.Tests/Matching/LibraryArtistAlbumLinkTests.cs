@@ -1,6 +1,8 @@
+using System.Text.Json;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
+using allstarr.Models.Search;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 
@@ -22,59 +24,78 @@ public sealed partial class TrackIdentityServiceTests
             [new Album { Title = serviceTitle, Artist = serviceArtist }]));
 
     [Fact]
-    public async Task LibraryArtist_ASameNamedServiceArtistWithALibraryAlbumIsTiedUntilAPersonSaysOtherwise()
+    public async Task LibraryArtist_ASharedAlbumTieSavedByAnEarlierVersionNoLongerLinksTheArtists()
     {
-        await SeedArtistAlbumAsync("Ashnikko", "Smoochies");
+        await SeedArtistAlbumAsync("Velvet Harbor", "Lanterns Over Kelp");
         var index = ArtistAlbumIndex(new Mock<IProtocolProviderGateway>());
+        // The first read saves the name's song links; earlier versions kept album ties under the same key beside them.
+        Assert.Empty(await index.ReadAsync(_userA, "Velvet Harbor"));
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var songs = await db.ExternalMetadataSnapshots.SingleAsync(row => row.ResourceKind == "library-artist-index");
+            var payload = JsonSerializer.Serialize(new[] { new { ProviderId = "deezer", ArtistId = "namesake", Album = "Lanterns Over Kelp" } });
+            db.ExternalMetadataSnapshots.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = songs.OwnerUserId,
+                Protocol = songs.Protocol,
+                BackendInstanceId = songs.BackendInstanceId,
+                BackendPrincipalId = songs.BackendPrincipalId,
+                ProviderId = "allstarr",
+                ResourceKind = "library-artist-album-link",
+                ExternalIdHash = songs.ExternalIdHash,
+                SnapshotVersion = 1,
+                ProviderRevision = "album",
+                PayloadJson = payload,
+                PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
+                CorrelationId = "library-artist-link",
+                RetrievedAt = _clock.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
 
-        Assert.False(await index.ProveByAlbumsAsync(_userA, "Ashnikko", "deezer", "namesake", [new Album { Title = "Other Record", Artist = "Ashnikko" }]));
-        Assert.True(await index.ProveByAlbumsAsync(_userA, "Ashnikko", "apple-musickit", "721130075",
-            [new Album { Title = "Weedkiller", Artist = "Ashnikko" }, new Album { Title = "Smoochies", Artist = "Ashnikko" }]));
-
-        var tied = Assert.Single(await index.ReadAsync(_userA, "Ashnikko"));
-        Assert.Equal(new LibraryArtistLink("apple-musickit", "721130075"), tied);
-        var proof = await index.ReadProofAsync(_userA, "Ashnikko");
-        Assert.Empty(proof.Songs);
-        Assert.Equal("Smoochies", Assert.Single(proof.Albums).Album);
-        // Search reads the saved ties without rechecking them.
-        Assert.Equal(tied, Assert.Single((await index.ReadSavedAsync(_userA, ["Ashnikko"]))["Ashnikko"]));
-        // The same artist read through the service's other source is the same artist.
-        Assert.True(await index.ProveByAlbumsAsync(_userA, "Ashnikko", "spotiflac-apple-music", "721130075", []));
-
-        // "Not the same" for either source of the service removes the tie and keeps it from coming back.
-        Assert.True(await index.SetFixAsync(_userA, "Ashnikko", "spotiflac-apple-music", "721130075", false));
-        Assert.Empty(await index.ReadAsync(_userA, "Ashnikko"));
-        Assert.Empty((await index.ReadSavedAsync(_userA, ["Ashnikko"])).GetValueOrDefault("Ashnikko") ?? []);
-        Assert.False(await index.ProveByAlbumsAsync(_userA, "Ashnikko", "apple-musickit", "721130075", [new Album { Title = "Smoochies", Artist = "Ashnikko" }]));
+        Assert.Empty(await index.ReadAsync(_userA, "Velvet Harbor"));
+        Assert.Empty((await index.ReadProofAsync(_userA, "Velvet Harbor")).Songs);
+        Assert.Empty((await index.ReadSavedAsync(_userA, ["Velvet Harbor"])).GetValueOrDefault("Velvet Harbor") ?? []);
+        // The pair is an open question again, and a person's answer still settles it.
+        await index.RecordCandidatesAsync(_userA, ["Velvet Harbor"], [new Artist { Name = "Velvet Harbor", ExternalProvider = "deezer", ExternalId = "namesake" }]);
+        Assert.Equal("namesake", Assert.Single((await index.ReadReviewAsync(_userA, ["Velvet Harbor"]))["Velvet Harbor"].Candidates).ArtistId);
+        Assert.True(await index.SetFixAsync(_userA, "Velvet Harbor", "deezer", "namesake", true));
+        Assert.Equal(new LibraryArtistLink("deezer", "namesake"), Assert.Single(await index.ReadAsync(_userA, "Velvet Harbor")));
+        Assert.Empty((await index.ReadReviewAsync(_userA, ["Velvet Harbor"]))["Velvet Harbor"].Candidates);
     }
 
     [Fact]
-    public async Task LibraryArtist_ArtistsASearchShowedAreCheckedAgainstTheLibrarysAlbumsOnceEach()
+    public async Task LibraryArtist_LookingANameUpRecordsSameNamedArtistsWithoutCheckingTheirAlbumsOrLinkingThem()
     {
-        await SeedArtistAlbumAsync("Ashnikko", "Smoochies");
+        await SeedArtistAlbumAsync("Velvet Harbor", "Lanterns Over Kelp");
         var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Velvet Harbor", 0, 0, 20, null))
+            .ReturnsAsync(new SearchResult
+            {
+                Artists =
+                [
+                    new Artist { Name = "Velvet Harbor", ExternalProvider = "deezer", ExternalId = "same", AlbumCount = 9 },
+                    new Artist { Name = "VELVET HARBOR", ExternalProvider = "qobuz", ExternalId = "namesake" },
+                    // Another name is not this artist at all.
+                    new Artist { Name = "Velvet Harbor Tribute", ExternalProvider = "deezer", ExternalId = "tribute" }
+                ]
+            });
+        // This artist has the library's album, which once was enough to tie them.
         gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "same"))
-            .ReturnsAsync([new Album { Title = "Smoochies", Artist = "Ashnikko" }]);
-        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "namesake"))
-            .ReturnsAsync([new Album { Title = "Unrelated", Artist = "Ashnikko" }]);
+            .ReturnsAsync([new Album { Title = "Lanterns Over Kelp", Artist = "Velvet Harbor" }]);
         var index = ArtistAlbumIndex(gateway);
-        var shown = new[]
-        {
-            new Artist { Name = "Ashnikko", ExternalProvider = "deezer", ExternalId = "same", AlbumCount = 9 },
-            new Artist { Name = "ASHNIKKO", ExternalProvider = "qobuz", ExternalId = "namesake" },
-            // A different name is never checked, and neither is a second account on a service whose artist is already tied.
-            new Artist { Name = "Ashnikko Tribute", ExternalProvider = "deezer", ExternalId = "tribute" },
-            new Artist { Name = "Ashnikko", ExternalProvider = "spotiflac-deezer", ExternalId = "fan account", AlbumCount = 0 }
-        };
 
-        await index.ProveCandidatesAsync(_userA, ["Ashnikko"], shown);
-        await index.ProveCandidatesAsync(_userA, ["Ashnikko"], shown);
+        await index.DiscoverAsync(_userA, "Velvet Harbor");
+        await index.DiscoverAsync(_userA, "Velvet Harbor");
 
-        Assert.Equal(new LibraryArtistLink("deezer", "same"), Assert.Single(await index.ReadAsync(_userA, "Ashnikko")));
-        gateway.Verify(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "same"), Times.Once);
-        gateway.Verify(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "namesake"), Times.Once);
-        gateway.Verify(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "tribute"), Times.Never);
-        gateway.Verify(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "spotiflac-deezer", "fan account"), Times.Never);
+        Assert.Empty(await index.ReadAsync(_userA, "Velvet Harbor"));
+        Assert.Equal(["namesake", "same"], (await index.ReadReviewAsync(_userA, ["Velvet Harbor"]))["Velvet Harbor"].Candidates
+            .Select(candidate => candidate.ArtistId).Order(StringComparer.Ordinal));
+        gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 0, 0, 20, null), Times.Once);
+        gateway.Verify(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.False(await db.ExternalMetadataSnapshots.AnyAsync(row => row.ResourceKind == "library-artist-album-link"));
     }
 
     private LibraryArtistIndex ArtistAlbumIndex(Mock<IProtocolProviderGateway> gateway)

@@ -57,12 +57,12 @@ public sealed partial class ProtocolRouteFixtureTests
                 new(ProtocolKind.Jellyfin, "primary", "listener", new(owner, "jellyfin", "primary", "listener", "Listener", false),
                     "fixture", DateTimeOffset.UtcNow.AddMinutes(1), default), new(true, ["music"])));
         var gateway = V2BatchGateway();
-        gateway.Setup(item => item.GetStoredArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9"))
-            .ReturnsAsync(new Artist { Id = "ext-deezer-artist-9", Name = "LIBRARY ARTIST", ExternalProvider = "deezer", ExternalId = "9" });
+        var serviceArtist = new Artist { Id = "ext-deezer-artist-9", Name = "LIBRARY ARTIST", ExternalProvider = "deezer", ExternalId = "9" };
+        gateway.Setup(item => item.GetStoredArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync(serviceArtist);
         gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync([
             new Album { Id = "ext-deezer-album-7", Title = "Owned album (Deluxe)", Artist = "Library artist", ArtistId = "ext-deezer-artist-9" }]);
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 0, 0, 20, null))
-            .ReturnsAsync(new allstarr.Models.Search.SearchResult());
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Artists = [serviceArtist] });
         using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
@@ -97,11 +97,13 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("artist1", could["libraryId"]!.GetValue<string>());
         Assert.Equal("Library artist", could["name"]!.GetValue<string>());
         Assert.NotNull(could["artwork"]);
-        Assert.Equal("Same name. No matched song or shared album yet.", could["reason"]!.GetValue<string>());
+        Assert.Equal("Same name. No shared songs yet.", could["reason"]!.GetValue<string>());
 
-        // The library holds one of this artist's albums, so the album list proves they are one artist.
+        // The library holds an album of the same distinctive title. Different acts share titles, so reading the page with
+        // that album list proves nothing and saves no link.
         var principal = await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new BackendIdentityDescriptor("Jellyfin", "listener"));
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        var databases = factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>();
+        await using (var db = await databases.CreateDbContextAsync())
         {
             db.LibraryTracks.Add(new()
             {
@@ -122,18 +124,30 @@ public sealed partial class ProtocolRouteFixtureTests
             });
             await db.SaveChangesAsync();
         }
-        var proven = await ReadAsync(path + "?include=albums");
-        Assert.Null(proven["couldBe"]);
-        Assert.Equal(V2Ids.Artist("artist1"), proven["libraryArtist"]!["id"]!.GetValue<string>());
-        Assert.Equal("albums", proven["libraryArtist"]!["by"]!.GetValue<string>());
-        // Later reads need no album list, and the library artist's links say why.
-        Assert.Equal("albums", (await ReadAsync(path))["libraryArtist"]!["by"]!.GetValue<string>());
-        var link = Assert.Single((await ReadAsync("/allstarr/v2/artists/artist1/links"))["links"]!.AsArray())!;
-        Assert.Equal(V2Ids.Artist("ext-deezer-artist-9"), link["id"]!.GetValue<string>());
-        Assert.Equal("albums", link["by"]!.GetValue<string>());
-        Assert.Equal("Owned album", link["album"]!.GetValue<string>());
+        var albumsShown = await ReadAsync(path + "?include=albums");
+        Assert.Contains(albumsShown["albums"]!.AsArray(), album => album!["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-7"));
+        Assert.Null(albumsShown["libraryArtist"]);
+        Assert.Equal(V2Ids.Artist("artist1"), Assert.Single(albumsShown["couldBe"]!.AsArray())!["id"]!.GetValue<string>());
+        Assert.Null((await ReadAsync(path))["libraryArtist"]);
+        await using (var db = await databases.CreateDbContextAsync())
+        {
+            Assert.False(await db.ExternalMetadataSnapshots.AnyAsync(row => row.ResourceKind == "library-artist-album-link"));
+            Assert.All(await db.ExternalMetadataSnapshots.Where(row => row.ResourceKind == "library-artist-index").ToArrayAsync(),
+                row => Assert.Equal("[]", row.PayloadJson));
+        }
+        // The library artist's links list the pair as a question for a person, not as a link.
+        var links = await ReadAsync("/allstarr/v2/artists/artist1/links");
+        Assert.Empty(links["links"]!.AsArray());
+        var candidate = Assert.Single(links["candidates"]!.AsArray())!;
+        Assert.Equal(V2Ids.Artist("ext-deezer-artist-9"), candidate["id"]!.GetValue<string>());
+        Assert.Equal("Same name. No shared songs yet.", candidate["reason"]!.GetValue<string>());
 
-        // A person's "not the same" outranks the album, and the page stops suggesting it.
+        // A person's answer decides it either way.
+        using (var same = await client.PutAsJsonAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-9", new { same = true }))
+            same.EnsureSuccessStatusCode();
+        var joined = await ReadAsync(path + "?include=albums");
+        Assert.Equal("fix", joined["libraryArtist"]!["by"]!.GetValue<string>());
+        Assert.Null(joined["couldBe"]);
         using var refuse = await client.PutAsJsonAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-9", new { same = false });
         refuse.EnsureSuccessStatusCode();
         var apart = await ReadAsync(path + "?include=albums");
@@ -149,7 +163,7 @@ public sealed partial class ProtocolRouteFixtureTests
         links.Setup(item => item.ReadPartsAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => ((IReadOnlyList<LibraryArtistLink>)[new("deezer", "1")], (IReadOnlyList<LibraryArtistFix>)fixes.ToArray()));
         links.Setup(item => item.ReadProofAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new LibraryArtistProof([new("deezer", "1")], [new("qobuz", "7", "Shared album")], fixes.ToArray()));
+            .ReturnsAsync(() => new LibraryArtistProof([new("deezer", "1")], fixes.ToArray()));
         // Candidates already tied or answered for are not offered again, whichever of a service's sources named them.
         links.Setup(item => item.ReadCandidatesAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new("tidal", "9", "Say Now", 0, [], true), new("spotiflac-deezer", "1", "Say Now", 0, [], true),
@@ -176,9 +190,9 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(["ext-apple-download-artist-1680224047"], fixedLink.GetProperty("aliases").EnumerateArray().Select(value => value.GetString()));
             var notSame = Assert.Single(json.RootElement.GetProperty("notSame").EnumerateArray());
             Assert.Equal("household", notSame.GetProperty("scope").GetString());
-            var byAlbum = shown.Single(link => link.GetProperty("by").GetString() == "albums");
-            Assert.Equal(V2Ids.Artist("ext-qobuz-artist-7"), byAlbum.GetProperty("id").GetString());
-            Assert.Equal("Shared album", byAlbum.GetProperty("album").GetString());
+            // Songs and people are the only reasons a link stands.
+            Assert.Equal(2, shown.Length);
+            Assert.All(shown, link => Assert.False(link.TryGetProperty("album", out _)));
             // Deezer already has its artist, so its other accounts are not offered; an untied service offers two at most.
             var offered = json.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
             Assert.Equal(["ext-tidal-artist-9", "ext-tidal-artist-10"], offered.Select(item => item.GetProperty("aliases")[0].GetString()));
@@ -186,7 +200,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(V2Ids.Artist("ext-tidal-artist-9"), candidate.GetProperty("id").GetString());
             Assert.Equal(["ext-tidal-artist-9"], candidate.GetProperty("aliases").EnumerateArray().Select(value => value.GetString()));
             Assert.Equal("Say Now", candidate.GetProperty("name").GetString());
-            Assert.Equal("Same name. No matched song or shared album yet.", candidate.GetProperty("reason").GetString());
+            Assert.Equal("Same name. No shared songs yet.", candidate.GetProperty("reason").GetString());
 
             // A listener can't take back the household's answer, only override it for themselves.
             using var undo = await client.DeleteAsync("/allstarr/v2/artists/artist1/links/ext-deezer-artist-namesake");

@@ -53,6 +53,74 @@ public sealed partial class NewReleasesTests
     }
 
     [Fact]
+    public async Task LibraryIndex_artist_songs_link_only_when_the_library_and_the_service_report_the_same_isrc()
+    {
+        // Both songs are matched to the service's songs, but the library has no ISRC for one and the service reports
+        // another ISRC for the other, so neither shows that the service's song is the library's.
+        var first = await ArtistSongAsync("First", null, isrc: null);
+        var second = await ArtistSongAsync("Second", null, isrc: "XXTST2600002");
+        await ArtistIdentityAsync(first, "namesake", isrc: "XXTST2600001");
+        await ArtistIdentityAsync(second, "namesake", isrc: "XXTST2600099");
+        var index = ArtistIndex();
+
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        var unproven = (await index.ReadReviewAsync(_first, ["Artist"], detail: true))["Artist"];
+        Assert.Empty(unproven.Songs);
+        Assert.Empty(unproven.Evidence);
+
+        // The same songs once the library's tags carry the ISRCs the service reports, however they are written.
+        await using (var db = _factory.CreateDbContext())
+        {
+            foreach (var song in await db.LibraryTracks.ToArrayAsync())
+            {
+                song.Isrc = song.Title == "First" ? "xx-tst-26-00001" : "XXTST2600099";
+                song.Revision++;
+            }
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(new LibraryArtistLink("deezer", "namesake"), Assert.Single(await index.ReadAsync(_first, "Artist")));
+        var proven = Assert.Single((await index.ReadReviewAsync(_first, ["Artist"], detail: true))["Artist"].Evidence);
+        Assert.Equal(2, proven.SharedSongs);
+    }
+
+    [Fact]
+    public async Task LibraryIndex_artist_links_saved_under_an_earlier_rule_are_not_trusted_until_worked_out_again()
+    {
+        var song = await ArtistSongAsync("Only", null);
+        await ArtistIdentityAsync(song, "namesake", isrc: null);
+        var index = ArtistIndex();
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        await using (var db = _factory.CreateDbContext())
+        {
+            // The last save came from the earlier rule, which let a song matched without an ISRC tie the artists.
+            var current = await db.ExternalMetadataSnapshots.SingleAsync(row => row.ResourceKind == "library-artist-index");
+            var payload = JsonSerializer.Serialize(new[] { new LibraryArtistLink("deezer", "namesake") });
+            db.ExternalMetadataSnapshots.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = current.OwnerUserId,
+                ProviderId = current.ProviderId,
+                ResourceKind = current.ResourceKind,
+                ExternalIdHash = current.ExternalIdHash,
+                SnapshotVersion = current.SnapshotVersion + 1,
+                ProviderRevision = new string('c', 64),
+                PayloadJson = payload,
+                PayloadSha256 = new string('d', 64),
+                Protocol = current.Protocol,
+                BackendInstanceId = current.BackendInstanceId,
+                BackendPrincipalId = current.BackendPrincipalId,
+                RetrievedAt = _clock.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Search's quick read treats the name as never checked rather than trust the old tie.
+        Assert.False((await index.ReadSavedAsync(_first, ["Artist"])).ContainsKey("Artist"));
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        Assert.Empty((await index.ReadSavedAsync(_first, ["Artist"]))["Artist"]);
+    }
+
+    [Fact]
     public async Task LibraryIndex_artist_skips_an_ambiguous_song_instead_of_the_whole_service()
     {
         var first = await ArtistSongAsync("First", "winner");
@@ -242,7 +310,7 @@ public sealed partial class NewReleasesTests
                 SnapshotVersion = old.SnapshotVersion + 1,
                 ProviderRevision = "2",
                 PayloadSha256 = new string('b', 64),
-                PayloadJson = JsonSerializer.Serialize(new { Title = "First", Artist = "Artist", ArtistId = "ext-deezer-artist-changed" }),
+                PayloadJson = JsonSerializer.Serialize(new { Title = "First", Artist = "Artist", ArtistId = "ext-deezer-artist-changed", first.Isrc }),
                 Protocol = old.Protocol,
                 BackendInstanceId = old.BackendInstanceId,
                 BackendPrincipalId = old.BackendPrincipalId,
@@ -448,7 +516,11 @@ public sealed partial class NewReleasesTests
             gateway, identities ?? Mock.Of<ITrackIdentityService>(), emptyArtists: empty);
     }
 
-    private async Task<LibraryTrackRecord> ArtistSongAsync(string title, string? artistId, string artist = "Artist")
+    // Stands for "a fresh ISRC of the song's own" in the song helpers below; pass null for a song without one.
+    private const string OwnIsrc = "own";
+    private int _isrcs;
+
+    private async Task<LibraryTrackRecord> ArtistSongAsync(string title, string? artistId, string artist = "Artist", string? isrc = OwnIsrc)
     {
         await using var db = _factory.CreateDbContext();
         var recording = new CanonicalRecordingRecord
@@ -473,6 +545,7 @@ public sealed partial class NewReleasesTests
             Title = title,
             Artist = artist,
             DurationMilliseconds = 180000,
+            Isrc = isrc == OwnIsrc ? $"XXTST{Interlocked.Increment(ref _isrcs):D7}" : isrc,
             IndexedAt = _clock.UtcNow,
             SourceModifiedAt = _clock.UtcNow,
             UpdatedAt = _clock.UtcNow
@@ -483,8 +556,9 @@ public sealed partial class NewReleasesTests
         return song;
     }
 
+    // The service's song reports the library song's ISRC unless told otherwise.
     private async Task ArtistIdentityAsync(LibraryTrackRecord song, string artistId, string provider = "deezer", string? publicProvider = null,
-        Guid? accountId = null, string? creditedAs = null)
+        Guid? accountId = null, string? creditedAs = null, string? isrc = OwnIsrc)
     {
         await using var db = _factory.CreateDbContext();
         var external = Guid.CreateVersion7().ToString();
@@ -517,7 +591,13 @@ public sealed partial class NewReleasesTests
             ExternalIdHash = link.ExternalIdHash,
             SnapshotVersion = 1,
             ProviderRevision = "1",
-            PayloadJson = JsonSerializer.Serialize(new { song.Title, Artist = creditedAs ?? song.Artist, ArtistId = $"ext-{publicProvider ?? provider}-artist-{artistId}" }),
+            PayloadJson = JsonSerializer.Serialize(new
+            {
+                song.Title,
+                Artist = creditedAs ?? song.Artist,
+                ArtistId = $"ext-{publicProvider ?? provider}-artist-{artistId}",
+                Isrc = isrc == OwnIsrc ? song.Isrc : isrc
+            }),
             PayloadSha256 = new string('a', 64),
             Protocol = "subsonic",
             BackendInstanceId = "main",

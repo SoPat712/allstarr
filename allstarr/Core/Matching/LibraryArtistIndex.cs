@@ -6,6 +6,7 @@ using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,12 +14,8 @@ namespace allstarr.Core.Matching;
 
 public sealed record LibraryArtistLink(string ProviderId, string ArtistId);
 
-/// <summary>A service artist of the same name with an album the library also holds under that artist.</summary>
-public sealed record LibraryArtistAlbumLink(string ProviderId, string ArtistId, string Album);
-
-/// <summary>Why service artists count as a library artist: matched songs, a shared album, or a person's answer.</summary>
-public sealed record LibraryArtistProof(IReadOnlyList<LibraryArtistLink> Songs, IReadOnlyList<LibraryArtistAlbumLink> Albums,
-    IReadOnlyList<LibraryArtistFix> Fixes);
+/// <summary>Why service artists count as a library artist: shared songs (the same ISRC on both sides) or a person's answer.</summary>
+public sealed record LibraryArtistProof(IReadOnlyList<LibraryArtistLink> Songs, IReadOnlyList<LibraryArtistFix> Fixes);
 
 /// <summary>A person's own answer for one service artist: the same artist as the library one, or not. Household fixes come from administrators.</summary>
 public sealed record LibraryArtistFix(string ProviderId, string ArtistId, bool Same, bool Household);
@@ -28,8 +25,14 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
     IProtocolProviderGateway providers, ITrackIdentityService identities, IProviderRegistry? registry = null,
     EmptyServiceArtists? emptyArtists = null, ILogger<LibraryArtistIndex>? logger = null)
 {
-    private const string IndexKind = "library-artist-index", BackfillKind = "library-artist-backfill", FixKind = "library-artist-fix",
-        AlbumKind = "library-artist-album-link";
+    // Only songs the library and a service both identify by the same ISRC, or a person's answer, join two artists. Ties
+    // that earlier versions saved for a shared album title (kind "library-artist-album-link") stay in the database but
+    // are no longer read: many acts share a title, so a shared album is a hint and never proof.
+    private const string IndexKind = "library-artist-index", BackfillKind = "library-artist-backfill", FixKind = "library-artist-fix";
+    // Saved song links carry the rule they were worked out under. One saved under an earlier rule is not trusted, even
+    // by reads that skip rechecking the songs, until it has been worked out again.
+    private const int SongRule = 5;
+    private static readonly string SongRuleRevision = $"rule-{SongRule}:";
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private sealed record Backfill(Guid JobId, Guid[] Tried, int Attempted);
 
@@ -39,28 +42,27 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         return Apply(songs, fixes);
     }
 
-    /// <summary>The links matched songs prove, and the fixes people made on top of them, kept apart so apps can say which is which.</summary>
+    /// <summary>The links shared songs prove, and the fixes people made on top of them, kept apart so apps can say which is which.</summary>
     public async Task<(IReadOnlyList<LibraryArtistLink> Songs, IReadOnlyList<LibraryArtistFix> Fixes)> ReadPartsAsync(Guid owner, string name,
         CancellationToken token = default)
     {
         var proof = await ReadProofAsync(owner, name, token);
-        return (WithAlbums(proof.Songs, proof.Albums), proof.Fixes);
+        return (proof.Songs, proof.Fixes);
     }
 
-    /// <summary>Song links, shared-album links and people's answers, each on its own, so apps can say why a link stands.</summary>
+    /// <summary>Song links and people's answers, each on its own, so apps can say why a link stands.</summary>
     public async Task<LibraryArtistProof> ReadProofAsync(Guid owner, string name, CancellationToken token = default)
     {
-        if (!ValidName(name)) return new([], [], []);
+        if (!ValidName(name)) return new([], []);
         var access = await libraryAccess.ResolveUserAsync(owner, token);
-        if (access.Context == null || !access.Access.Succeeded) return new([], [], []);
+        if (access.Context == null || !access.Access.Succeeded) return new([], []);
         await using var db = await factory.CreateDbContextAsync(token);
         // Links whose songs have not changed are read as saved, side by side. Links that need working out again are
         // worked out side by side too; only saving the next version takes its turn, so one slow artist holds no one up.
         var computed = (await ComputedAsync(db, owner, access, name, token, null, savedOnly: false, saveInTurn: true))!;
         var songs = computed.Where(link => Usable(link.ArtistId)).ToArray();
-        var albums = (await AlbumLinksAsync(db, owner, access.Context, [name], token)).GetValueOrDefault(name) ?? [];
         var fixes = (await FixesAsync(db, owner, access.Context, [name], token)).GetValueOrDefault(name) ?? [];
-        return new(songs, albums, fixes);
+        return new(songs, fixes);
     }
 
     /// <summary>
@@ -77,11 +79,6 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         await using var db = await factory.CreateDbContextAsync(token);
         return await FixesAsync(db, owner, access.Context, valid, token);
     }
-
-    // A shared album ties a service artist as matched songs do; one a song already ties is listed once.
-    private static IReadOnlyList<LibraryArtistLink> WithAlbums(IReadOnlyList<LibraryArtistLink> songs, IReadOnlyList<LibraryArtistAlbumLink> albums) =>
-        albums.Count == 0 ? songs : songs.Concat(albums.Select(link => new LibraryArtistLink(link.ProviderId, link.ArtistId)))
-            .DistinctBy(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId), StringComparer.Ordinal).ToArray();
 
     /// <summary>
     /// Saves one person's answer for a service artist; null clears it. An administrator's answer applies to the whole
@@ -190,6 +187,11 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         var recordings = tracks.Select(item => item.CanonicalRecordingId).OfType<Guid>().Distinct().ToArray();
         var soloRecordings = tracks.Where(item => FuzzyMatcher.NormalizeForMatching(item.Artist) == FuzzyMatcher.NormalizeForMatching(name))
             .Select(item => item.CanonicalRecordingId).OfType<Guid>().ToHashSet();
+        // The library's own ISRC tags for each recording: a service song shares a library song only when it reports one
+        // of them. A recording can tie a library song to a service song by title, artist and length alone, which two
+        // namesakes' songs can both pass; an ISRC names one recording.
+        var libraryIsrcs = tracks.Where(item => item.CanonicalRecordingId != null && TrackIdentityService.NormalizeLibraryIsrc(item.Isrc) != null)
+            .ToLookup(item => item.CanonicalRecordingId!.Value, item => TrackIdentityService.NormalizeLibraryIsrc(item.Isrc)!);
         var links = (await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
             recordings.Contains(item.CanonicalRecordingId) && item.ResourceKind == ProviderResourceKind.Track &&
             (item.Scope == ProviderIdentityScope.Catalog || db.ProviderAccounts.Any(account =>
@@ -223,10 +225,10 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         var current = stamps.GroupBy(item => (item.ProviderId, item.ExternalIdHash, item.ProviderAccountId, item.ResourceKind))
             .Select(group => group.OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion).First())
             .OrderBy(item => item.Id).ToArray();
-        var fingerprint = CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
+        var fingerprint = SongRuleRevision + CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
         {
-            Rule = 4,
-            Tracks = tracks.Select(item => new { item.Id, item.CanonicalRecordingId, item.Artist, item.AlbumArtist, item.Revision }),
+            Rule = SongRule,
+            Tracks = tracks.Select(item => new { item.Id, item.CanonicalRecordingId, item.Artist, item.AlbumArtist, item.Isrc, item.Revision }),
             Links = links.Select(item => new
             {
                 item.Id,
@@ -256,11 +258,15 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
                 (link.Scope == ProviderIdentityScope.Catalog || item.ProviderAccountId == link.ProviderAccountId))
                 .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion))
             {
-                (string[] Ids, bool Named, string Name) artists;
-                try { artists = ArtistIds(snapshot.PayloadJson, link.ProviderId, name, soloRecordings.Contains(link.CanonicalRecordingId)); }
+                Song? song;
+                try { song = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, link.ProviderId, "stored"); }
                 catch (JsonException) { continue; }
+                var artists = ArtistIds(song, link.ProviderId, name, soloRecordings.Contains(link.CanonicalRecordingId));
                 if (artists.Ids.Length == 0) continue;
-                votes.Add((NormalizeProvider(link.ProviderId), link.CanonicalRecordingId, artists.Ids, artists.Named, artists.Name));
+                // The newest readable copy of the service's song speaks for it, and it votes only when it reports the
+                // library song's ISRC.
+                if (TrackIdentityService.NormalizeLibraryIsrc(song!.Isrc) is { } isrc && libraryIsrcs[link.CanonicalRecordingId].Contains(isrc))
+                    votes.Add((NormalizeProvider(link.ProviderId), link.CanonicalRecordingId, artists.Ids, artists.Named, artists.Name));
                 break;
             }
         }
@@ -319,8 +325,6 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         if (access.Context == null || !access.Access.Succeeded) return result;
         await using var db = await factory.CreateDbContextAsync(token);
         result = await ReadSavedAsync(db, owner, access.Context, valid, token);
-        foreach (var (name, albums) in await AlbumLinksAsync(db, owner, access.Context, valid, token))
-            result[name] = WithAlbums(result.GetValueOrDefault(name) ?? [], albums);
         foreach (var (name, fixes) in await FixesAsync(db, owner, access.Context, valid, token))
             result[name] = Apply(result.GetValueOrDefault(name) ?? [], fixes);
         return result;
@@ -334,12 +338,14 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         var hashes = keys.Values.Distinct(StringComparer.Ordinal).ToArray();
         var saved = (await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == owner &&
                 item.ProviderId == "allstarr" && item.ResourceKind == IndexKind && hashes.Contains(item.ExternalIdHash))
-            .Select(item => new { item.ExternalIdHash, item.SnapshotVersion, item.PayloadJson }).ToArrayAsync(token))
+            .Select(item => new { item.ExternalIdHash, item.SnapshotVersion, item.ProviderRevision, item.PayloadJson }).ToArrayAsync(token))
             .GroupBy(item => item.ExternalIdHash, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.MaxBy(item => item.SnapshotVersion)!.PayloadJson, StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.MaxBy(item => item.SnapshotVersion)!, StringComparer.Ordinal);
         foreach (var (name, key) in keys)
         {
-            if (!saved.TryGetValue(key, out var payload)) continue;
+            // Links saved under an earlier rule read as never checked until a full read works them out again.
+            if (!saved.TryGetValue(key, out var latest) || !latest.ProviderRevision.StartsWith(SongRuleRevision, StringComparison.Ordinal)) continue;
+            var payload = latest.PayloadJson;
             try { result[name] = (JsonSerializer.Deserialize<LibraryArtistLink[]>(payload) ?? []).Where(link => Usable(link.ArtistId)).ToArray(); }
             catch (JsonException) { }
         }
@@ -358,7 +364,8 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         var key = Key(context, name);
         var previous = await LatestAsync(db, owner, BackfillKind, key, token);
         var state = previous == null ? new Backfill(jobId, [], 0) : JsonSerializer.Deserialize<Backfill>(previous.PayloadJson)!;
-        var tracks = await TracksAsync(db, access, name, token);
+        // Only a song with an ISRC tag can show that a service's song is the library's, so only those are matched.
+        var tracks = (await TracksAsync(db, access, name, token)).Where(item => TrackIdentityService.NormalizeLibraryIsrc(item.Isrc) != null).ToArray();
         var tried = state.Tried.ToHashSet();
         var attempted = state.JobId == jobId ? state.Attempted : 0;
         if (state.JobId != jobId && tracks.All(item => tried.Contains(item.Id))) tried.Clear();
@@ -403,9 +410,8 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
                 .Any(credit => FuzzyMatcher.NormalizeForMatching(credit) == FuzzyMatcher.NormalizeForMatching(name))).ToArray();
     }
 
-    private (string[] Ids, bool Named, string Name) ArtistIds(string payload, string provider, string name, bool allowSingleArtist)
+    private (string[] Ids, bool Named, string Name) ArtistIds(Song? song, string provider, string name, bool allowSingleArtist)
     {
-        var song = TrackIdentityService.ReadDisplaySong(payload, provider, "stored");
         if (song == null) return ([], false, name);
         var named = song.Artists.Select((artist, index) => (Name: artist, Id: song.ArtistIds.ElementAtOrDefault(index)))
             .Where(item => FuzzyMatcher.NormalizeForMatching(item.Name) == FuzzyMatcher.NormalizeForMatching(name))

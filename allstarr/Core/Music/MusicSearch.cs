@@ -498,15 +498,9 @@ public sealed partial class MusicSearchService(
         if (artistLinks == null || context.Actor?.EffectiveUserId is not { } owner) return;
         var shown = artists.Where(artist => !IsEmptyArtist(artist)).ToArray();
         // This runs once the search has answered, when the app has often hung up already; its leaving stops nothing here.
+        // Same-named artists are only recorded for a person to decide; a search never links them.
         try { await artistLinks.RecordCandidatesAsync(owner, names, shown, CancellationToken.None); }
         catch (Exception error) when (error is not OperationCanceledException) { }
-        // Their albums are checked against the library's in the background, so the next search can list a proven one as
-        // the library artist.
-        _ = Task.Run(async () =>
-        {
-            try { await artistLinks.ProveCandidatesAsync(owner, names, shown, CancellationToken.None); }
-            catch (Exception error) { logger?.LogWarning("Checking same-named artists' albums failed ({ErrorType})", error.GetType().Name); }
-        }, CancellationToken.None);
     }
 
     public bool IsEmptyArtist(Artist artist) => emptyArtists?.IsEmpty(artist) == true;

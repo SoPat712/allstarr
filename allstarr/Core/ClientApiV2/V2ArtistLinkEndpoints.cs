@@ -17,12 +17,8 @@ public sealed record V2ArtistLink(
     [property: JsonPropertyName("aliases"), Description("The same artist's older id, as search and artist pages use it today.")] IReadOnlyList<string> Aliases,
     [property: JsonPropertyName("source")] string Source,
     [property: JsonPropertyName("sourceName")] string SourceName,
-    [property: JsonPropertyName("by"), Description("`songs` when matched songs tie them, `albums` when both have the same album, `fix` when a person said so.")] string By,
-    [property: JsonPropertyName("scope"), Description("For a fix: `household` when an administrator set it for everyone, `you` when it is this listener's own.")] string? Scope)
-{
-    [JsonPropertyName("album"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("For `albums`: the library album the service artist also has.")]
-    public string? Album { get; init; }
-}
+    [property: JsonPropertyName("by"), Description("`songs` when they share songs (the same ISRC in the library and on the service), `fix` when a person said so.")] string By,
+    [property: JsonPropertyName("scope"), Description("For a fix: `household` when an administrator set it for everyone, `you` when it is this listener's own.")] string? Scope);
 
 /// <summary>A service artist with the library artist's name that nothing ties to it yet.</summary>
 public sealed record V2ArtistCandidate(
@@ -38,7 +34,7 @@ public sealed record V2ArtistLinksResponse(
     [property: JsonPropertyName("links"), Description("Service artists shown as this library artist.")] IReadOnlyList<V2ArtistLink> Links,
     [property: JsonPropertyName("notSame"), Description("Service artists someone said are a different act; search keeps them apart.")] IReadOnlyList<V2ArtistLink> NotSame)
 {
-    [JsonPropertyName("candidates"), Description("Service artists with the same name that nothing ties to this artist: no matched song, no shared album and no answer. " +
+    [JsonPropertyName("candidates"), Description("Service artists with the same name that nothing ties to this artist: no shared song and no answer. " +
         "They could be the same artist; a person decides with the link routes.")]
     public IReadOnlyList<V2ArtistCandidate> Candidates { get; init; } = [];
 }
@@ -93,14 +89,10 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         V2ArtistLink Shape(string provider, string artistId, LibraryArtistFix? fix)
         {
             var legacy = ProtocolProviderGateway.ProtocolItemId(new(provider, ProviderResourceKind.Artist, artistId));
-            var album = fix != null || proof.Songs.Any(link => ServiceCatalog.Same(link.ProviderId, link.ArtistId, provider, artistId)) ? null
-                : proof.Albums.FirstOrDefault(link => ServiceCatalog.Same(link.ProviderId, link.ArtistId, provider, artistId))?.Album;
-            return new(V2Ids.Artist(legacy), [legacy], provider, SourceName(provider), fix != null ? "fix" : album != null ? "albums" : "songs",
-                fix == null ? null : fix.Household ? "household" : "you")
-            { Album = album };
+            return new(V2Ids.Artist(legacy), [legacy], provider, SourceName(provider), fix != null ? "fix" : "songs",
+                fix == null ? null : fix.Household ? "household" : "you");
         }
-        var tied = proof.Songs.Concat(proof.Albums.Select(link => new LibraryArtistLink(link.ProviderId, link.ArtistId)))
-            .DistinctBy(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId), StringComparer.Ordinal).ToArray();
+        var tied = proof.Songs.DistinctBy(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId), StringComparer.Ordinal).ToArray();
         var links = LibraryArtistIndex.Apply(tied, fixes).Select(link =>
             Shape(link.ProviderId, link.ArtistId, fixes.FirstOrDefault(fix => fix.Same && Is(fix, link.ProviderId, link.ArtistId)))).ToArray();
         var notSame = fixes.Where(fix => !fix.Same).Select(fix => Shape(fix.ProviderId, fix.ArtistId, fix)).ToArray();
@@ -124,7 +116,7 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         return new(links, notSame) { Candidates = candidates };
     }
 
-    internal const string CandidateReason = "Same name. No matched song or shared album yet.";
+    internal const string CandidateReason = "Same name. No shared songs yet.";
     private const int CandidatesPerService = 2;
     private static readonly TimeSpan DiscoverWait = TimeSpan.FromSeconds(3);
 

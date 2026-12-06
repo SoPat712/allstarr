@@ -41,18 +41,17 @@ public sealed class V2ArtistEndpoints(V2TrackReader tracks, IProtocolProviderGat
                     V2ArtworkUrls.For(source, JellyfinItemArtwork.PrimaryImageTag(source, false)), metadata.Genres, following)
                 { Provider = libraryArtists?.ServiceProvider(V2Ids.Artist(source), V2IdKind.Artist) };
                 // A service artist's page also lists the same artist's albums from the listener's other services.
-                List<Album>? found = null;
                 if (included.Contains("albums"))
                 {
-                    found = catalog != null
+                    var found = catalog != null
                         ? await catalog.AlbumsAsync(execution, parsed.provider!, parsed.externalId!, Task.FromResult<Artist?>(metadata))
                         : await providers.GetArtistAlbumsAsync(execution, parsed.provider!, parsed.externalId!, AlbumLimit);
                     artistAlbums = found.Where(item => V2Ids.IsValidSource(item.Id, V2IdKind.Album)).Select(item => V2AlbumEndpoints.Summary(item.Id, item))
                         .DistinctBy(item => item.Id).Take(AlbumLimit).ToArray();
                 }
-                // The listener's own artist of this name: the same one when songs, an album or a person say so.
+                // The listener's own artist of this name: the same one when shared songs or a person say so.
                 if (libraryArtists != null)
-                    (libraryArtist, couldBe) = await libraryArtists.IdentifyAsync(http, execution, parsed.provider!, parsed.externalId!, metadata.Name, found);
+                    (libraryArtist, couldBe) = await libraryArtists.IdentifyAsync(http, execution, parsed.provider!, parsed.externalId!, metadata.Name);
                 if (included.Contains("tracks"))
                     songIds = (await providers.GetArtistTracksAsync(execution, parsed.provider!, parsed.externalId!, TrackLimit))
                         .Where(song => execution.Policy?.Includes(song) != false).Select(song => song.Id).ToArray();

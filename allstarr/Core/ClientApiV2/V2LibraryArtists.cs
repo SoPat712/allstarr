@@ -74,14 +74,15 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
     /// <summary>Reads the listener's library artists ahead of a track read that will need them; kept as usual.</summary>
     internal Task WarmAsync(HttpContext http, ProtocolExecutionContext execution) => ByNameAsync(http, execution);
 
-    internal const string SameNameReason = "Same name. No matched song or shared album yet.";
+    internal const string SameNameReason = "Same name. No shared songs yet.";
 
     /// <summary>
-    /// For a service artist: the library artist it is proven to be, or the same-named library artist it could be. A
-    /// shared album among the albums the page already loaded is proof; a person's "not the same" leaves both empty.
+    /// For a service artist: the library artist it is proven to be, or the same-named library artist it could be. Only
+    /// shared songs or a person's answer prove it, and reading the page never saves a link; a person's "not the same"
+    /// leaves both empty.
     /// </summary>
     internal async Task<(V2LibraryArtistRef? Library, IReadOnlyList<V2LibraryArtistRef>? CouldBe)> IdentifyAsync(HttpContext http,
-        ProtocolExecutionContext execution, string provider, string artistId, string name, IReadOnlyCollection<Models.Domain.Album>? albums)
+        ProtocolExecutionContext execution, string provider, string artistId, string name)
     {
         if (links == null || execution.Actor?.EffectiveUserId is not { } owner) return (null, null);
         var key = FuzzyMatcher.NormalizeForMatching(name);
@@ -92,10 +93,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
             var proof = await links.ReadProofAsync(owner, name, execution.CancellationToken);
             var fix = proof.Fixes.FirstOrDefault(item => ServiceCatalog.Same(item.ProviderId, item.ArtistId, provider, artistId));
             if (fix is { Same: false }) return (null, null);
-            by = fix != null ? "fix" : proof.Songs.Any(link => ServiceCatalog.Same(link.ProviderId, link.ArtistId, provider, artistId)) ? "songs"
-                : proof.Albums.Any(link => ServiceCatalog.Same(link.ProviderId, link.ArtistId, provider, artistId)) ? "albums" : null;
-            if (by == null && albums is { Count: > 0 } &&
-                await links.ProveByAlbumsAsync(owner, name, provider, artistId, albums, execution.CancellationToken)) by = "albums";
+            by = fix != null ? "fix" : proof.Songs.Any(link => ServiceCatalog.Same(link.ProviderId, link.ArtistId, provider, artistId)) ? "songs" : null;
         }
         // Without the saved ties, say nothing rather than suggest one a person refused.
         catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested)
