@@ -146,11 +146,18 @@ public partial class JellyfinController
             using var reader = new StreamReader(Request.Body, leaveOpen: true);
             var body = await reader.ReadToEndAsync(HttpContext.RequestAborted);
             Request.Body.Position = 0;
-            if (!string.IsNullOrWhiteSpace(body)) dto = JsonNode.Parse(body) as JsonObject;
+            // A body that is not JSON, or nests past the reader's depth, is the client's mistake, as the media server says too.
+            try { if (!string.IsNullOrWhiteSpace(body)) dto = JsonNode.Parse(body) as JsonObject; }
+            catch (JsonException) { return BadRequest(new { error = "The playlist body is not valid JSON." }); }
         }
-        var ids = dto?["Ids"] is JsonArray array
-            ? array.Select(item => item!.GetValue<string>()).ToArray()
-            : Request.Query["Ids"].SelectMany(value => (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)).ToArray();
+        string[] ids;
+        if (dto?["Ids"] is JsonArray array)
+        {
+            if (array.Any(item => item is not JsonValue value || value.GetValueKind() != JsonValueKind.String))
+                return BadRequest(new { error = "Every playlist item id must be a string." });
+            ids = array.Select(item => item!.GetValue<string>()).ToArray();
+        }
+        else ids = Request.Query["Ids"].SelectMany(value => (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)).ToArray();
         if (saved == null && !WritablePlaylistMembership.HasProviderIds(ids))
             return id != originalId ? await RelayCurrentRequestAsync(path) : null;
         if (protocol.Actor == null) return StatusCode(StatusCodes.Status403Forbidden);
