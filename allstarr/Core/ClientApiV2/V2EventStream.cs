@@ -226,8 +226,13 @@ public sealed class V2EventStream : BackgroundService
             var result = await http.RequestServices.GetRequiredService<V2TrackReader>().ReadAsync(http, execution, [value.Key], false);
             var track = result.Tracks.FirstOrDefault();
             if (track == null) return [ClientEvent.Create("resync", "", new { })];
-            // The whole track comes along, so its new trackGainDb is there without another read.
-            if (value.Type == "loudness.updated") return [ClientEvent.Create("track.updated", track.Id, new { track, changed = new[] { "loudness" } })];
+            // The whole track comes along, so its new trackGainDb and transitions are there without another read.
+            if (value.Type == "loudness.updated")
+            {
+                var changed = data.TryGetProperty("changed", out var names) && names.ValueKind == JsonValueKind.Array
+                    ? names.EnumerateArray().Select(name => name.GetString()).OfType<string>().ToArray() : ["loudness"];
+                return [ClientEvent.Create("track.updated", track.Id, new { track, changed })];
+            }
             return
             [
                 ClientEvent.Create("track.updated", track.Id, new { track }),

@@ -151,6 +151,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(track.GetProperty("isExternal").GetBoolean());
         Assert.Equal("Library song", track.GetProperty("title").GetString());
         Assert.Contains("ext-deezer-song-shown", track.GetProperty("aliases").EnumerateArray().Select(value => value.GetString()!));
+        // Allstarr never read this library file, so it has no measured fade points.
+        Assert.False(track.TryGetProperty("transitions", out _));
     }
 
     [Fact]
@@ -173,7 +175,8 @@ public sealed partial class ProtocolRouteFixtureTests
             Year = 2019,
             ExternalProvider = "deezer",
             ExternalId = "known",
-            ReplayGain = new() { TrackGain = -6.25 }
+            ReplayGain = new() { TrackGain = -6.25 },
+            Transitions = new(400, 2500, 194000, 199300, 200000, 250, [-70, -42, -20], [-21, -45, -70])
         };
         gateway.Setup(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(StoredSong);
@@ -214,6 +217,14 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(featured.TryGetProperty("libraryId", out _));
         Assert.Equal(200000, track.GetProperty("durationMs").GetInt64());
         Assert.Equal(-6.25, track.GetProperty("trackGainDb").GetDouble());
+        var transitions = track.GetProperty("transitions");
+        Assert.Equal(400, transitions.GetProperty("audioStartMs").GetInt64());
+        Assert.Equal(2500, transitions.GetProperty("fadeInEndMs").GetInt64());
+        Assert.Equal(194000, transitions.GetProperty("fadeOutStartMs").GetInt64());
+        Assert.Equal(199300, transitions.GetProperty("audioEndMs").GetInt64());
+        Assert.Equal(250, transitions.GetProperty("stepMs").GetInt32());
+        Assert.Equal([-70, -42, -20], transitions.GetProperty("startLoudness").EnumerateArray().Select(value => value.GetInt32()).ToArray());
+        Assert.Equal([-21, -45, -70], transitions.GetProperty("endLoudness").EnumerateArray().Select(value => value.GetInt32()).ToArray());
         Assert.True(track.GetProperty("explicit").GetBoolean());
         Assert.True(track.GetProperty("saved").GetBoolean());
         Assert.Equal("kept", track.GetProperty("keep").GetProperty("state").GetString());

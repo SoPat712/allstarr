@@ -1,3 +1,4 @@
+using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using System.Diagnostics;
 using System.Globalization;
@@ -7,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace allstarr.Core.Enrichment;
 
-public sealed record PromotionReplayGainTrack(string Path, double GainDb, double Peak)
+public sealed record PromotionReplayGainTrack(string Path, double GainDb, double Peak, TrackTransitions? Transitions = null)
 {
     public IReadOnlyDictionary<string, string> Tags => new Dictionary<string, string>
     {
@@ -54,10 +55,13 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
             {
                 deadline.Token.ThrowIfCancellationRequested();
                 if (sources.Length > 1) mappings.Add(await ReadChannelMapAsync(source, deadline.Token));
+                // The same pass logs each 100 ms frame, which marks where the song fades in and out.
+                var frames = new List<(double Seconds, double Momentary)>();
                 var measured = await MeasureAsync(
                     ["-threads", "1", "-protocol_whitelist", "file,pipe", "-i", source,
-                        "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=verbose"], deadline.Token);
-                tracks.Add(new(source, measured.GainDb, measured.Peak));
+                        "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=info"], deadline.Token, frames);
+                tracks.Add(new(source, measured.GainDb, measured.Peak,
+                    measured.Loudness is { } loudness ? TrackTransitions.FromFrames(frames, loudness) : null));
             }
 
             if (tracks.Count == 1) return new(tracks, tracks[0].GainDb, tracks[0].Peak);
@@ -82,6 +86,13 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
 
     internal static (double GainDb, double Peak) ParseSummary(string output)
     {
+        var (gain, peak, _) = ParseLoudness(output);
+        return (gain, peak);
+    }
+
+    /// <summary>The gain and true peak, plus the integrated loudness itself when the audio is not silent.</summary>
+    internal static (double GainDb, double Peak, double? Loudness) ParseLoudness(string output)
+    {
         var matches = Regex.Matches(output,
             @"Integrated loudness:\s*I:\s*(?<loudness>\S+)\s+LUFS[\s\S]*?True peak:\s*Peak:\s*(?<peak>\S+)\s+dBFS",
             RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
@@ -91,11 +102,11 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
         if (!double.TryParse(summary.Groups["loudness"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var loudness) ||
             !double.IsFinite(loudness) || loudness is < -120 or > 30)
             throw new InvalidDataException("ReplayGain returned invalid integrated loudness.");
-        if (peakText.Equals("-inf", StringComparison.OrdinalIgnoreCase)) return (0, 0);
+        if (peakText.Equals("-inf", StringComparison.OrdinalIgnoreCase)) return (0, 0, null);
         if (!double.TryParse(peakText, NumberStyles.Float, CultureInfo.InvariantCulture, out var peakDb) ||
             !double.IsFinite(peakDb) || peakDb is < -1000 or > 100)
             throw new InvalidDataException("ReplayGain returned invalid true peak.");
-        return (loudness <= -70 ? 0 : TargetLufs - loudness, Math.Pow(10, peakDb / 20));
+        return (loudness <= -70 ? 0 : TargetLufs - loudness, Math.Pow(10, peakDb / 20), loudness <= -70 ? null : loudness);
     }
 
     internal static string BuildAlbumFilter(int tracks) =>
@@ -153,18 +164,20 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
             stream.GetProperty("channels").GetInt32());
     }
 
-    private async Task<(double GainDb, double Peak)> MeasureAsync(IEnumerable<string> input, CancellationToken token)
+    private async Task<(double GainDb, double Peak, double? Loudness)> MeasureAsync(IEnumerable<string> input, CancellationToken token,
+        List<(double Seconds, double Momentary)>? frames = null)
     {
         List<string> arguments = ["-hide_banner", "-nostdin", "-v", "info", "-nostats", "-xerror",
             "-filter_threads", "1", "-filter_complex_threads", "1"];
         arguments.AddRange(input);
         arguments.AddRange(["-vn", "-sn", "-dn", "-threads", "1", "-f", "null", "-"]);
-        var output = await RunAsync("ffmpeg", arguments, TimeSpan.FromMinutes(15), token);
-        return ParseSummary(output.Errors);
+        var output = await RunAsync("ffmpeg", arguments, TimeSpan.FromMinutes(15), token, frames);
+        return ParseLoudness(output.Errors);
     }
 
     private async Task<(string Output, string Errors)> RunAsync(
-        string executable, IEnumerable<string> arguments, TimeSpan duration, CancellationToken token)
+        string executable, IEnumerable<string> arguments, TimeSpan duration, CancellationToken token,
+        List<(double Seconds, double Momentary)>? frames = null)
     {
         token.ThrowIfCancellationRequested();
         using var capacity = executable == "ffmpeg" ? await conversionGate.EnterAsync(token) : null;
@@ -178,7 +191,7 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
         using var process = Process.Start(start) ?? throw new IOException("The ReplayGain process could not start.");
         using var registration = timeout.Token.Register(() => Stop(process));
         var output = ReadProcessOutputAsync(process.StandardOutput, false, process, timeout.Token);
-        var errors = ReadProcessOutputAsync(process.StandardError, true, process, timeout.Token);
+        var errors = ReadProcessOutputAsync(process.StandardError, true, process, timeout.Token, frames);
         try
         {
             await process.WaitForExitAsync(timeout.Token);
@@ -199,9 +212,10 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
         }
     }
 
-    private static async Task<string> ReadProcessOutputAsync(StreamReader reader, bool keepTail, Process process, CancellationToken token)
+    private static async Task<string> ReadProcessOutputAsync(StreamReader reader, bool keepTail, Process process, CancellationToken token,
+        List<(double Seconds, double Momentary)>? frames = null)
     {
-        try { return await ReadBoundedAsync(reader, keepTail, token); }
+        try { return await ReadBoundedAsync(reader, keepTail, token, frames); }
         catch
         {
             Stop(process);
@@ -209,9 +223,11 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
         }
     }
 
-    private static async Task<string> ReadBoundedAsync(StreamReader reader, bool keepTail, CancellationToken token)
+    internal static async Task<string> ReadBoundedAsync(TextReader reader, bool keepTail, CancellationToken token,
+        List<(double Seconds, double Momentary)>? frames = null)
     {
         var result = new StringBuilder();
+        var line = new StringBuilder();
         var buffer = new char[4096];
         int count;
         while ((count = await reader.ReadAsync(buffer, token)) > 0)
@@ -220,7 +236,20 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
                 throw new InvalidDataException("The ReplayGain process output exceeded its limit.");
             result.Append(buffer, 0, count);
             if (result.Length > MaximumOutputCharacters) result.Remove(0, result.Length - MaximumOutputCharacters);
+            // Frame lines are read as they pass, since only the tail of the whole log is kept.
+            if (frames != null)
+                for (var index = 0; index < count; index++)
+                {
+                    var character = buffer[index];
+                    if (character is '\n' or '\r')
+                    {
+                        if (line.Length > 0 && TrackTransitions.ParseFrame(line.ToString()) is { } frame) frames.Add(frame);
+                        line.Clear();
+                    }
+                    else if (line.Length < 1024) line.Append(character);
+                }
         }
+        if (frames != null && line.Length > 0 && TrackTransitions.ParseFrame(line.ToString()) is { } final) frames.Add(final);
         return result.ToString();
     }
 

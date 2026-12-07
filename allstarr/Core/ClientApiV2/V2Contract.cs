@@ -45,7 +45,31 @@ public sealed record V2Track(
     [JsonPropertyName("canonicalRecordingId"), Description("The recording identity, when known, shared by library and service copies.")]
     public string? CanonicalRecordingId { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("transitions"),
+     Description("Where the song fades in and out and how loud its first and last seconds are, once Allstarr has measured a complete copy; absent until then.")]
+    public V2TrackTransitions? Transitions { get; init; }
+
     internal string? SourceVersion { get; init; }
+}
+
+/// <summary>
+/// Measured fade points for blending one song into the next. Times are milliseconds from the start of the file. The
+/// loudness lists are momentary loudness in whole LUFS (quietest −70), one value every <c>stepMs</c>: the first list
+/// starts one step into the song, the last list ends at the file's end.
+/// </summary>
+public sealed record V2TrackTransitions(
+    [property: JsonPropertyName("audioStartMs"), Description("Where the audio rises out of near-silence (30 LU under the song's own loudness).")] long AudioStartMs,
+    [property: JsonPropertyName("fadeInEndMs"), Description("Where the song first holds its full level (within 10 LU of its own loudness) for a second.")] long FadeInEndMs,
+    [property: JsonPropertyName("fadeOutStartMs"), Description("Where the song last holds its full level; after this it falls away.")] long FadeOutStartMs,
+    [property: JsonPropertyName("audioEndMs"), Description("Where the audio falls into near-silence for the rest of the file.")] long AudioEndMs,
+    [property: JsonPropertyName("durationMs"), Description("The measured file's length.")] long DurationMs,
+    [property: JsonPropertyName("stepMs")] int StepMs,
+    [property: JsonPropertyName("startLoudness")] IReadOnlyList<int> StartLoudness,
+    [property: JsonPropertyName("endLoudness")] IReadOnlyList<int> EndLoudness)
+{
+    internal static V2TrackTransitions? From(allstarr.Core.Music.TrackTransitions? value) => value == null ? null :
+        new(value.SoundStartMs, value.FadeInEndMs, value.FadeOutStartMs, value.SoundEndMs, value.DurationMs, value.StepMs,
+            value.StartLoudness, value.EndLoudness);
 }
 
 /// <summary>A named reference; <c>id</c> is null when the source names something it can't identify.</summary>

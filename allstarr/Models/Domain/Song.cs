@@ -51,6 +51,8 @@ public sealed class Song
     public string? MusicalKey { get; set; }
     public string? Notes { get; set; }
     public allstarr.Core.Capabilities.ProviderReplayGain? ReplayGain { get; set; }
+    /// <summary>Where the song fades in and out, measured from a complete copy Allstarr read.</summary>
+    public allstarr.Core.Music.TrackTransitions? Transitions { get; set; }
     public List<string> Genres { get; set; } = [];
     public int? Year { get; set; }
     public string? Genre { get; set; }

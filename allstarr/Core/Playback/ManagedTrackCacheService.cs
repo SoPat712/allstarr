@@ -791,12 +791,17 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 var expectedSeconds = FileFacts.ExpectedDurationSeconds ?? FileFacts.Measured?.DurationSeconds ?? song?.PreciseDuration?.TotalSeconds ?? song?.Duration;
                 var measured = await owner.mediaVerifier.VerifyFileAsync(path, Media, expectedSeconds, cancel.Token, FileFacts.DurationIsDerived);
                 // Service copies rarely carry ReplayGain tags, and apps level songs by it, so a complete copy is measured once.
-                if (measured.ReplayGain == null && owner.loudness != null && !originalDownload)
+                // The same pass finds where the song fades in and out, which no tag carries.
+                if ((measured.ReplayGain == null || measured.Transitions == null) && owner.loudness != null && !originalDownload)
                 {
                     try
                     {
                         var level = (await owner.loudness.AnalyzeAsync([path], cancel.Token)).Tracks[0];
-                        measured = measured with { ReplayGain = new() { TrackGain = level.GainDb, TrackPeak = level.Peak } };
+                        measured = measured with
+                        {
+                            ReplayGain = measured.ReplayGain ?? new() { TrackGain = level.GainDb, TrackPeak = level.Peak },
+                            Transitions = level.Transitions
+                        };
                     }
                     catch (Exception error) when (error is not OperationCanceledException || !cancel.IsCancellationRequested)
                     { owner.logger.LogDebug("Could not measure the cached copy's loudness ({ErrorType})", error.GetType().Name); }
@@ -958,7 +963,8 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 {
                     await owner.audioFinalizer(path, candidate, Media, cancel.Token);
                     var finalized = await owner.mediaVerifier.VerifyFileAsync(candidate, Media, cacheFacts.DurationSeconds, cancel.Token);
-                    cacheFacts = finalized.ReplayGain == null ? finalized with { ReplayGain = cacheFacts.ReplayGain } : finalized;
+                    cacheFacts = (finalized.ReplayGain == null ? finalized with { ReplayGain = cacheFacts.ReplayGain } : finalized) with
+                    { Transitions = finalized.Transitions ?? cacheFacts.Transitions };
                     await owner.GrowAudioAsync(allocation, checked(available + new FileInfo(candidate).Length), cancel.Token);
                     finalizedAnchor = new(candidate, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     finalizedHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(finalizedAnchor, cancel.Token));

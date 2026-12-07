@@ -119,6 +119,13 @@ public sealed class V2TrackReader(
         Dictionary<string, LibraryItem> library;
         using (RequestTiming.Current?.Stage("library"))
             library = await ReadLibraryAsync(http, execution, targetIds.Where(id => !IsExternal(id) && facts.ContainsKey(id)).ToArray(), libraryItems);
+        // Library songs Allstarr added carry the transitions it measured then; it never reads the media server's other files.
+        IReadOnlyDictionary<Guid, Music.TrackTransitions>? libraryTransitions = null;
+        var libraryRecordings = library.Keys.Select(id => Guid.TryParse(facts.GetValueOrDefault(id)?.CanonicalRecordingId, out var recording) ? recording : (Guid?)null)
+            .OfType<Guid>().Distinct().ToArray();
+        if (libraryRecordings.Length > 0 && identities is ITrackMediaFactsStore transitionsStore)
+            using (RequestTiming.Current?.Stage("transitions"))
+                libraryTransitions = await transitionsStore.ReadRecordingTransitionsAsync(libraryRecordings, token);
 
         var tracks = new List<V2Track>();
         var albums = includeAlbums ? new Dictionary<string, V2AlbumSummary>(StringComparer.Ordinal) : null;
@@ -129,7 +136,8 @@ public sealed class V2TrackReader(
         {
             var target = targets.GetValueOrDefault(id);
             var item = target == null ? null : facts.GetValueOrDefault(target);
-            var built = item == null ? null : library.TryGetValue(target!, out var local) ? FromLibrary(target!, local, item, albums)
+            var built = item == null ? null : library.TryGetValue(target!, out var local)
+                ? FromLibrary(target!, local, item, albums) with { Transitions = MeasuredOnAdding(item.CanonicalRecordingId) }
                 : songs.TryGetValue(target!, out var song) ? FromSong(target!, song, item, albums) : null;
             if (built == null)
             {
@@ -152,6 +160,9 @@ public sealed class V2TrackReader(
             using (RequestTiming.Current?.Stage("linked"))
                 linked = await libraryArtists.LinkAsync(http, execution, tracks);
         return (new(linked, missing) { Albums = albums, MatchesLeftOut = matchesLeftOut }, readFrom);
+
+        V2TrackTransitions? MeasuredOnAdding(string? recording) =>
+            Guid.TryParse(recording, out var parsed) ? V2TrackTransitions.From(libraryTransitions?.GetValueOrDefault(parsed)) : null;
 
         async Task<IReadOnlyDictionary<string, string>> KeptAsync(IReadOnlyDictionary<string, string> found)
         {
@@ -285,7 +296,8 @@ public sealed class V2TrackReader(
             ? FormatOf(song.Container, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, song.Channels) : null;
         return Compose(TrackId(target, item.CanonicalRecordingId), item, null, externalIds, song.Title, artists, albumArtists, album,
             song.DiscNumber is > 0 ? song.DiscNumber : null, song.Track is > 0 ? song.Track : null, duration, song.Year, artwork, format,
-            song.ReplayGain?.TrackGain, song.ReplayGain?.AlbumGain);
+            song.ReplayGain?.TrackGain, song.ReplayGain?.AlbumGain) with
+        { Transitions = V2TrackTransitions.From(song.Transitions) };
     }
 
     /// <summary>The first artist leads the track, so a compilation's lead artist is never listed as featured.</summary>

@@ -1952,8 +1952,11 @@ public sealed partial class ProtocolProviderGateway(
                         execution.Policy, execution.OperationId, execution.CorrelationId, clock.GetUtcNow().AddSeconds(30),
                         writing.Token, execution.IdempotencyKey);
                     await store.RememberMediaFactsAsync(recording, servingTrack, facts, writing.Token);
-                    if (facts.ReplayGain?.TrackGain is not null && execution.Actor.EffectiveUserId is { } listener)
-                        clientEvents?.Publish(listener, ClientEvents.ClientEvent.Loudness(itemId));
+                    var changed = new List<string>(2);
+                    if (facts.ReplayGain?.TrackGain is not null) changed.Add("loudness");
+                    if (facts.Transitions is not null) changed.Add("transitions");
+                    if (changed.Count > 0 && execution.Actor.EffectiveUserId is { } listener)
+                        clientEvents?.Publish(listener, ClientEvents.ClientEvent.Loudness(itemId, changed));
                 };
             var prefixFacts = PrefetchedStream.Facts(stream.Response.Content);
             var measured = stream.FileFacts.Measured ?? prefixFacts;
@@ -1969,7 +1972,8 @@ public sealed partial class ProtocolProviderGateway(
                     {
                         var saved = new TrackMediaFacts(new(AudioMediaFacts.Mime(retained.Container ?? "unknown"), retained.Container ?? "unknown",
                             retained.Codec ?? "unknown", retained.Bitrate, retained.SampleRate, retained.BitDepth, retained.Channels),
-                            retained.Size, retained.PreciseDuration?.TotalSeconds, retained.ReplayGain);
+                            retained.Size, retained.PreciseDuration?.TotalSeconds, retained.ReplayGain)
+                        { Transitions = retained.Transitions };
                         measured = measured?.WithFallback(saved) ?? saved;
                     }
                 }

@@ -8,6 +8,9 @@ public sealed record TrackAudioTags(string? Title = null, string? Artist = null,
 public sealed record TrackMediaFacts(ProviderMediaFormat Media, long? Size = null,
     double? DurationSeconds = null, ProviderReplayGain? ReplayGain = null, TrackAudioTags? Tags = null)
 {
+    /// <summary>Measured from the same complete copy as the gain; absent until one has been measured.</summary>
+    public TrackTransitions? Transitions { get; init; }
+
     public TrackMediaFacts WithFallback(TrackMediaFacts fallback)
     {
         var compatible = (Media.Container == "unknown" || fallback.Media.Container == "unknown" ||
@@ -23,7 +26,8 @@ public sealed record TrackMediaFacts(ProviderMediaFormat Media, long? Size = nul
             Size ?? (compatible ? fallback.Size : null),
             DurationSeconds ?? (compatible ? fallback.DurationSeconds : null),
             ReplayGain ?? (compatible ? fallback.ReplayGain : null),
-            Tags ?? (compatible ? fallback.Tags : null));
+            Tags ?? (compatible ? fallback.Tags : null))
+        { Transitions = Transitions ?? (compatible ? fallback.Transitions : null) };
     }
 
     public void Apply(Song song)
@@ -40,6 +44,7 @@ public sealed record TrackMediaFacts(ProviderMediaFormat Media, long? Size = nul
         song.BitDepth = Media.Codec is "mp3" or "aac" or "opus" or "vorbis" ? null : Media.BitDepth ?? (compatible ? song.BitDepth : null);
         song.Channels = Media.Channels ?? (compatible ? song.Channels : null);
         if (ReplayGain != null) song.ReplayGain = ReplayGain;
+        if (Transitions != null) song.Transitions = Transitions;
         if (DurationSeconds is > 0 and < 86400)
         {
             song.PreciseDuration = TimeSpan.FromSeconds(DurationSeconds.Value);

@@ -14,6 +14,10 @@ public interface ITrackMediaFactsStore
         TrackMediaFacts facts, CancellationToken cancellationToken = default);
     Task ApplyStoredMediaFactsAsync(ProviderActorContext actor, IReadOnlyList<Song> songs,
         CancellationToken cancellationToken = default);
+
+    /// <summary>The transitions measured when Allstarr added these recordings to the library.</summary>
+    Task<IReadOnlyDictionary<Guid, TrackTransitions>> ReadRecordingTransitionsAsync(IReadOnlyCollection<Guid> recordings,
+        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Guid, TrackTransitions>>(new Dictionary<Guid, TrackTransitions>());
 }
 
 public sealed partial class TrackIdentityService
@@ -119,6 +123,15 @@ public sealed partial class TrackIdentityService
             try { JsonSerializer.Deserialize<TrackMediaFacts>(snapshot.PayloadJson)?.Apply(candidate.Song); }
             catch (JsonException) { }
         }
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, TrackTransitions>> ReadRecordingTransitionsAsync(IReadOnlyCollection<Guid> recordings,
+        CancellationToken cancellationToken = default)
+    {
+        if (recordings.Count == 0) return new Dictionary<Guid, TrackTransitions>();
+        EnsureStorageReady();
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        return await RecordingTransitionsStore.ReadAsync(db, recordings, cancellationToken);
     }
 
     private static bool SameProvider(string left, string right) =>

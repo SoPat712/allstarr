@@ -557,6 +557,7 @@ public sealed partial class LibraryPromotionService
                 var gain = await (replayGain ?? new PromotionReplayGain(conversions)).AnalyzeAsync(ready.Select(track => TrackPath(run.Id, track)).ToArray(), token);
                 album.ReplayGainTags = ready.Select((track, index) => (track.RecordingId, Tags: gain.Tracks[index].Tags.Concat(gain.AlbumTags).ToDictionary(item => item.Key, item => item.Value)))
                     .ToDictionary(item => item.RecordingId, item => item.Tags);
+                await RememberTransitionsAsync(run.OwnerUserId, ready.Select(track => track.RecordingId).ToArray(), gain, token);
                 await Persist();
             }
             foreach (var track in ready.Where(item => !item.Steps.Any(step => step.Name == "ReplayGain")))
@@ -794,6 +795,19 @@ public sealed partial class LibraryPromotionService
     }
 
     private static Task WritePrivateAsync(string path, string content, CancellationToken token) => WritePrivateBytesAsync(path, System.Text.Encoding.UTF8.GetBytes(content), token);
+
+    /// <summary>
+    /// Keeps the fade points the loudness pass found, so apps can blend the library copy into the next song. Losing them
+    /// costs only smoother transitions, so a failure here never holds up the addition.
+    /// </summary>
+    private async Task RememberTransitionsAsync(Guid owner, IReadOnlyList<Guid> recordings, PromotionReplayGainResult gain, CancellationToken token)
+    {
+        var measured = new Dictionary<Guid, TrackTransitions>();
+        for (var index = 0; index < recordings.Count && index < gain.Tracks.Count; index++)
+            if (gain.Tracks[index].Transitions is { } transitions) measured.TryAdd(recordings[index], transitions);
+        try { await RecordingTransitionsStore.RememberAsync(factory, owner, measured, (time ?? TimeProvider.System).GetUtcNow(), token); }
+        catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { }
+    }
 
     private static async Task WritePrivateBytesAsync(string path, byte[] content, CancellationToken token)
     {

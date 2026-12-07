@@ -66,6 +66,8 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["albumIdentity"] = true,
                 // A service song's measured loudness arrives as trackGainDb, announced by track.updated with changed ["loudness"].
                 ["trackLoudness"] = true,
+                // Tracks carry measured fade points as transitions, announced by track.updated with changed ["transitions"].
+                ["trackTransitions"] = true,
                 // Plays heard offline are sent once each to /me/plays with their real time.
                 ["datedPlays"] = true,
                 // A follow has a rule for its new releases at /artists/{id}/follow/rule, with a preview of the last year.
