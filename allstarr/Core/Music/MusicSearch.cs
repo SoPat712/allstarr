@@ -130,7 +130,7 @@ public sealed partial class MusicSearchService(
     ILogger<MusicSearchService>? logger = null,
     TimeProvider? timeProvider = null, IRuntimeSettingsChangeSignal? settings = null,
     IDbContextFactory<AllstarrDbContext>? factory = null, ILibraryArtistLinks? artistLinks = null,
-    EmptyServiceArtists? emptyArtists = null)
+    EmptyServiceArtists? emptyArtists = null, SearchLinkResolver? searchLinks = null)
 {
     private const int LinkedArtistLookups = 50;
     // Library songs found by the search's words join the media server's own results; they are read as one batch.
@@ -276,6 +276,8 @@ public sealed partial class MusicSearchService(
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(native);
+        if (searchLinks != null && SearchLink.Parse(request.Query) is { } link)
+            return await SearchLinkAsync(context, request, native, link, cancellationToken);
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         long Elapsed() => (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -399,6 +401,32 @@ public sealed partial class MusicSearchService(
                     linkedArtists);
             }
         }
+    }
+
+    /// <summary>
+    /// A pasted link answers with the thing it names: search looks for it by its words, without asking the media server
+    /// about the link itself, and keeps only the rows that are it. A link nothing can read finds nothing.
+    /// </summary>
+    private async Task<MusicSearchResult<TPayload>> SearchLinkAsync<TPayload>(ProtocolExecutionContext context,
+        MusicSearchRequest request, INativeMusicSearch<TPayload> native, SearchLink link, CancellationToken cancellationToken)
+    {
+        if (link.Kind == SearchLinkKind.Playlist)
+            return request.Playlists.Fetch > 0 && await searchLinks!.PlaylistAsync(context, link, cancellationToken) is { } playlist
+                ? new([], [new() { Playlist = playlist }], []) : new([], [], []);
+        var target = await searchLinks!.ResolveAsync(context, link, cancellationToken);
+        if (target == null || target.Text.Length == 0) return new([], [], []);
+        var found = await SearchAsync(context, request with { Query = target.Text }, new LibraryReadsOnly<TPayload>(native),
+            cancellationToken);
+        return SearchLinkResolver.Keep(found, target);
+    }
+
+    private sealed class LibraryReadsOnly<TPayload>(INativeMusicSearch<TPayload> inner) : INativeMusicSearch<TPayload>
+    {
+        public Task<IReadOnlyList<NativeMusicItem<TPayload>>> SearchAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<NativeMusicItem<TPayload>>>([]);
+        public Task<NativeMusicItem<TPayload>?> GetSongAsync(string id, CancellationToken cancellationToken) => inner.GetSongAsync(id, cancellationToken);
+        public Task<IReadOnlyList<NativeMusicItem<TPayload>>> GetSongsAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken) =>
+            inner.GetSongsAsync(ids, cancellationToken);
     }
 
     /// <summary>

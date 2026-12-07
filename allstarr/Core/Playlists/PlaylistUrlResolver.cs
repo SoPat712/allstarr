@@ -14,6 +14,15 @@ public sealed record PlaylistUrlResolution(
     string? ErrorCode = null,
     string? Error = null);
 
+public sealed record PlaylistUrlPreview(
+    PlaylistUrlResolution Resolution,
+    ProviderPlaylistSummary? Playlist = null,
+    Guid? ProviderAccountId = null,
+    ProviderError? ReadError = null,
+    bool Unavailable = false,
+    string? ErrorCode = null,
+    string? Error = null);
+
 public sealed class PlaylistUrlResolver(
     IProviderRegistry registry,
     IProviderRouter router,
@@ -90,6 +99,41 @@ public sealed class PlaylistUrlResolver(
             return new(source, value, context, context.Account?.AccountId);
         }
         return unavailable ?? NoSource();
+    }
+
+    /// <summary>
+    /// The playlist a link names, read from its source as an import would read it: the source, the account it is read
+    /// with, and the playlist's name, owner and size. A link to anything but a playlist answers with why.
+    /// </summary>
+    public async Task<PlaylistUrlPreview> PreviewAsync(string url, ProviderActorContext actor,
+        IReadOnlyList<ProviderAccountRecord> accounts, string correlationId, CancellationToken cancellationToken = default)
+    {
+        var resolved = await ResolveAsync(url, actor, accounts, correlationId, cancellationToken);
+        if (resolved.Resource == null) return new(resolved, ErrorCode: resolved.ErrorCode, Error: resolved.Error);
+        if (resolved.Resource.ResourceKind == ProviderResourceKind.Album)
+            return new(resolved, ErrorCode: "album-not-supported", Error: "Albums are not supported yet.");
+        if (resolved.Resource.ResourceKind != ProviderResourceKind.Playlist)
+            return new(resolved, ErrorCode: "playlist-required", Error: "Use a playlist or album link.");
+        var descriptor = resolved.Source!.Capabilities.FirstOrDefault(item =>
+            item.Capability == ProviderCapabilityKind.Playlist && item.HasUsableImplementation);
+        if (descriptor == null)
+            return new(resolved, ErrorCode: "playlist-read-unavailable", Error: "No source can read this link.");
+        var request = new ProviderRouteRequest(ProviderCapabilityKind.Playlist, actor,
+            resolved.Context!.Policy, "playlist-url-preview", correlationId, DateTimeOffset.UtcNow.AddMinutes(2),
+            [resolved.Source.Id], resolved.ProviderAccountId is { } accountId ? [new(resolved.Source.Id, requestedAccountId: accountId)] : [],
+            cancellationToken: cancellationToken, purpose: ProviderRoutePurpose.ManualSelection);
+        var candidate = (await router.PlanAsync<IProviderPlaylistCapability>(request)).Candidates.FirstOrDefault();
+        if (candidate == null)
+            return new(resolved, Unavailable: true, ErrorCode: "source-unavailable",
+                Error: $"{resolved.Source.DisplayName} cannot currently read this link.");
+        var context = candidate.Context;
+        if (context.Account == null && descriptor.SupportsPublicRead)
+            context = new(new ProviderActorContext(ProviderActorKind.PublicRead, null), resolved.Source.Id, null,
+                context.Policy, context.OperationId, context.CorrelationId, context.Deadline, cancellationToken);
+        var outcome = await candidate.Implementation.GetPlaylistTracksAsync(context, new(resolved.Resource, new ProviderPageRequest(1)));
+        return outcome.IsSuccess
+            ? new(resolved, outcome.RequireValue().Playlist, candidate.Context.Account?.AccountId)
+            : new(resolved, ReadError: outcome.Error);
     }
 
     private static PlaylistUrlResolution NoSource() => new(ErrorCode: "no-source", Error: "No source can read this link.");
