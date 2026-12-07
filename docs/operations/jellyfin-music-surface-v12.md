@@ -64,9 +64,10 @@ Allstarr forwards always take the current form: an `Emby` authorization scheme
 is renamed `MediaBrowser`, a token sent alone in `X-Emby-Token` or
 `X-MediaBrowser-Token` becomes a `MediaBrowser` authorization header, and an
 `api_key` or `access_token` in an address (live socket included) becomes
-`ApiKey`. Requests Allstarr makes of its own for library artists ask `Items`
-for the `MusicArtist` type rather than the `Artists` routes Jellyfin 12 marks
-obsolete. The HLS playlist of a service song that is in the listener's library
+`ApiKey`. Requests Allstarr makes of its own for library artists still use the
+`Artists` routes, which Jellyfin 12 marks obsolete but serves: asking `Items`
+for the `MusicArtist` type inside one library lists other artists and other song
+counts. The HLS playlist of a service song that is in the listener's library
 is built by Allstarr from the copy's plain stream, since Jellyfin 12 serves no
 audio playlists. A client's own requests keep the routes the client chose.
 
