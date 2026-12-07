@@ -65,8 +65,10 @@ public sealed partial class TasteService
     private static ListeningExclusions Exclusions(TasteDocument document)
     {
         var pauses = document.Pauses.ToList();
-        // Private listening turned on before stretches were kept began when learning last paused.
-        if (document.Paused && pauses.LastOrDefault()?.To != null || document.Paused && pauses.Count == 0) pauses.Add(new(document.LearnAfter, null));
+        // Private listening turned on before stretches were kept began when learning last paused. A pause with no known
+        // start leaves the history as it was rather than hiding all of it.
+        if (document.Paused && document.LearnAfter > DateTimeOffset.MinValue &&
+            (pauses.LastOrDefault()?.To != null || pauses.Count == 0)) pauses.Add(new(document.LearnAfter, null));
         return pauses.Count == 0 && document.Uncounted.Count == 0 ? ListeningExclusions.None
             : new(pauses, document.Uncounted.Values.SelectMany(playlist => playlist.Items).ToHashSet(StringComparer.Ordinal));
     }

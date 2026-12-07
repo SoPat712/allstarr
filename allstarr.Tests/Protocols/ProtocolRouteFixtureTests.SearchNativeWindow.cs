@@ -276,7 +276,8 @@ public sealed partial class ProtocolRouteFixtureTests
             {
                 var path = request.RequestUri!.AbsolutePath;
                 if (path == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
-                if (path is "/Users/user-1/Views" or "/UserViews") return Json(200,
+                // The playlists folder lookup names the user; the search's own library views read below does not.
+                if (path == "/Users/user-1/Views" || path == "/UserViews" && request.RequestUri.Query.Contains("userId=", StringComparison.OrdinalIgnoreCase)) return Json(200,
                     """{"Items":[{"Id":"playlists-folder","Type":"PlaylistsFolder","CollectionType":"playlists"}]}""");
                 requests.Add(request.RequestUri.PathAndQuery);
                 if (path == "/UserViews")
