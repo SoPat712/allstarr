@@ -191,14 +191,15 @@ public partial class JellyfinController
 
             var (browseResult, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
 
-            // Preserve upstream error bodies and status codes.
-            if (browseResult == null)
+            // Preserve upstream error bodies and status codes. A refusal (such as a library the listener cannot open)
+            // carries a body that is not a list, so it is relayed before anything reads it as one.
+            if (browseResult == null || statusCode != StatusCodes.Status200OK)
             {
                 _logger.LogDebug("Jellyfin returned {StatusCode}, passing through to client", statusCode);
                 return HandleProxyResponse(browseResult, statusCode);
             }
 
-            if (statusCode == 200) await RememberNativeCatalogTypesAsync(browseResult.RootElement);
+            await RememberNativeCatalogTypesAsync(browseResult.RootElement);
 
             if (ShouldProcessSpotifyPlaylistCounts(browseResult, includeItemTypes))
             {

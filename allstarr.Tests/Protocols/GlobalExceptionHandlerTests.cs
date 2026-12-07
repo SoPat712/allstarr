@@ -4,6 +4,7 @@ using allstarr.Middleware;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;
@@ -29,6 +30,33 @@ public sealed class GlobalExceptionHandlerTests
         context.Response.Body.Position = 0;
         using var body = await JsonDocument.ParseAsync(context.Response.Body);
         Assert.Equal(40, body.RootElement.GetProperty("subsonic-response").GetProperty("error").GetProperty("code").GetInt32());
+    }
+
+    [Fact]
+    public async Task ClientMistakesAreWarningsAndServerFaultsStayErrors()
+    {
+        var logger = new LevelLogger();
+        var handler = new GlobalExceptionHandler(logger);
+        var mistake = new DefaultHttpContext();
+        mistake.Request.Path = "/Items";
+        mistake.Response.Body = new MemoryStream();
+        Assert.True(await handler.TryHandleAsync(mistake, new InvalidOperationException("fixture"), default));
+        Assert.Equal(400, mistake.Response.StatusCode);
+        var fault = new DefaultHttpContext();
+        fault.Request.Path = "/Items";
+        fault.Response.Body = new MemoryStream();
+        Assert.True(await handler.TryHandleAsync(fault, new NotSupportedException("fixture"), default));
+        Assert.Equal(500, fault.Response.StatusCode);
+        Assert.Equal([LogLevel.Warning, LogLevel.Error], logger.Levels);
+    }
+
+    private sealed class LevelLogger : ILogger<GlobalExceptionHandler>
+    {
+        public List<LogLevel> Levels { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Levels.Add(logLevel);
     }
 
     [Theory]

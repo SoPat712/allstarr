@@ -57,7 +57,9 @@ public class GlobalExceptionHandler : IExceptionHandler
         var (statusCode, subsonicErrorCode, errorMessage) = MapExceptionToResponse(exception);
         if (jellyfin && exception is UnauthorizedAccessException) statusCode = StatusCodes.Status403Forbidden;
         var routePattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched";
-        _logger.LogError(
+        // An answer in the 400s blames the request, so it is a warning; the stack stays for finding the cause.
+        _logger.Log(
+            statusCode < 500 ? LogLevel.Warning : LogLevel.Error,
             exception,
             "Unhandled {ErrorKind} on route {RoutePattern}; returning {StatusCode}",
             exception.GetType().Name,

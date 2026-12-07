@@ -1145,6 +1145,14 @@ public class JellyfinProxyService : IDisposable
             return;
         }
 
+        // A refusal of the client's own request (a library it cannot open, a malformed query) is relayed as the media
+        // server gave it; only the media server failing is an error here.
+        if ((int)statusCode < 500)
+        {
+            _logger.LogInformation("Jellyfin {Method} answered {StatusCode} for {Url}", method.Method, statusCode, url);
+            return;
+        }
+
         _logger.LogError("Jellyfin {Method} request failed: {StatusCode} for {Url}",
             method.Method, statusCode, url);
     }
