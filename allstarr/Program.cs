@@ -70,7 +70,8 @@ ContainerStorageLayout.Configure(builder.Configuration,
     OperatingSystem.IsLinux() && File.Exists("/proc/self/mountinfo")
         ? ContainerStorageLayout.PersistentMounts(File.ReadAllText("/proc/self/mountinfo")) : []);
 builder.Logging.ClearProviders();
-builder.Logging.AddProvider(new RedactingConsoleLoggerProvider(builder.Configuration));
+builder.Logging.AddProvider(new RedactingConsoleLoggerProvider(builder.Configuration, recent: RecentLogLines.Shared));
+builder.Services.AddSingleton(RecentLogLines.Shared);
 var preparedStorage = await StartupConfiguration.PrepareAsync(builder.Configuration, builder.Environment);
 builder.Services.AddDurableStorage(
     builder.Configuration,

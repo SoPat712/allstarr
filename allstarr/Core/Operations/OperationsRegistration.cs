@@ -18,6 +18,7 @@ public static class OperationsRegistration
         services.AddSingleton<PlatformReadinessService>();
         services.AddSingleton<BackgroundTaskActivity>();
         services.AddSingleton<ProblemReportService>();
+        services.AddSingleton<SupportBundleService>();
         services.AddHostedService<SidecarHealthMonitor>();
         return services;
     }

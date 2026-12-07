@@ -14,7 +14,7 @@ public static class StartupConfiguration
         CancellationToken token = default, IBackendConnectionVerifier? serviceVerifier = null)
     {
         var services = new ServiceCollection();
-        services.AddLogging(logging => logging.AddProvider(new RedactingConsoleLoggerProvider(configuration)));
+        services.AddLogging(logging => logging.AddProvider(new RedactingConsoleLoggerProvider(configuration, recent: RecentLogLines.Shared)));
         services.AddDurableStorage(configuration, environment);
         services.AddEncryptedSecretStore(configuration);
         services.AddHttpClient(BackendConnectionVerifier.HttpClientName).RemoveAllLoggers()

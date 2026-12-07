@@ -8,11 +8,13 @@ public sealed class RedactingConsoleLoggerProvider : ILoggerProvider
     private readonly IReadOnlyDictionary<string, LogLevel> _levels;
     private readonly TextWriter _output;
     private readonly TextWriter _error;
+    private readonly RecentLogLines? _recent;
 
     public RedactingConsoleLoggerProvider(
         IConfiguration configuration,
         TextWriter? output = null,
-        TextWriter? error = null)
+        TextWriter? error = null,
+        RecentLogLines? recent = null)
     {
         _levels = configuration.GetSection("Logging:LogLevel")
             .GetChildren()
@@ -26,10 +28,11 @@ public sealed class RedactingConsoleLoggerProvider : ILoggerProvider
             .ToDictionary(item => item.Key, item => item.Parsed, StringComparer.OrdinalIgnoreCase);
         _output = output ?? Console.Out;
         _error = error ?? Console.Error;
+        _recent = recent;
     }
 
     public ILogger CreateLogger(string categoryName) =>
-        new RedactingConsoleLogger(categoryName, MinimumLevel(categoryName), _output, _error);
+        new RedactingConsoleLogger(categoryName, MinimumLevel(categoryName), _output, _error, _recent);
 
     public void Dispose()
     {
@@ -53,7 +56,8 @@ internal sealed partial class RedactingConsoleLogger(
     string category,
     LogLevel minimumLevel,
     TextWriter output,
-    TextWriter error) : ILogger
+    TextWriter error,
+    RecentLogLines? recent = null) : ILogger
 {
     private static readonly object WriteGate = new();
     private static readonly AsyncLocal<LogScope?> CurrentScope = new();
@@ -114,11 +118,13 @@ internal sealed partial class RedactingConsoleLogger(
             ["exceptionType"] = exception?.GetType().Name
         };
         var writer = logLevel >= LogLevel.Warning ? error : output;
+        var line = JsonSerializer.Serialize(payload);
         lock (WriteGate)
         {
-            writer.WriteLine(JsonSerializer.Serialize(payload));
+            writer.WriteLine(line);
             writer.Flush();
         }
+        recent?.Add(new((DateTimeOffset)payload["timestamp"]!, logLevel, category, template, line));
     }
 
     private static object? SafeValue(object? value)

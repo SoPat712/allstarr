@@ -44,6 +44,19 @@ export const listenerSupport = {
       `/api/admin/problem-reports/${encodeURIComponent(id)}/status`, { method: "PATCH", ...body({ status, expectedRevision }) }),
 };
 
+export type SupportBundlePart = { name: string; description: string; bytes: number };
+export type SupportBundlePreview = { createdAt: string; parts: SupportBundlePart[]; totalBytes: number };
+/** Redacted archive for a bug report; the dashboard lists parts, shows one on request, then downloads the zip. */
+export const supportBundle = {
+  preview: () => json<SupportBundlePreview>("/api/admin/support-bundle"),
+  part: async (name: string) => {
+    const response = await fetch(`/api/admin/support-bundle/parts/${encodeURIComponent(name)}`, { credentials: "same-origin" });
+    if (!response.ok) throw new ApiError(response.status, response.statusText, null);
+    return response.text();
+  },
+  downloadUrl: "/api/admin/support-bundle/download",
+};
+
 export const reportKinds: Array<{ value: ReportKind; label: string }> = [
   { value: "playback", label: "Playback" }, { value: "seek", label: "Seeking" },
   { value: "wrong-match", label: "Wrong match" }, { value: "wrong-lyrics", label: "Wrong lyrics" },
