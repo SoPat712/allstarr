@@ -339,10 +339,10 @@ public class JellyfinProxyService : IDisposable
             }
 
             // Some Jellyfin clients authenticate through the query string.
-            if (!authHeaderAdded && url.Contains("api_key=", StringComparison.OrdinalIgnoreCase))
+            if (!authHeaderAdded && url.Contains("ApiKey=", StringComparison.Ordinal))
             {
                 authHeaderAdded = true;
-                _logger.LogTrace("Using api_key from query string");
+                _logger.LogTrace("Using the query string credential");
             }
         }
 

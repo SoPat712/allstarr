@@ -101,17 +101,7 @@ public class WebSocketProxyMiddleware
                 _logger.LogDebug("🔍 WEBSOCKET: Client WebSocket for device {DeviceId}", deviceId);
             }
 
-            // Build Jellyfin WebSocket URL
-            var jellyfinUrl = _settings.Url?.TrimEnd('/') ?? "";
-            var wsScheme = jellyfinUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "wss://" : "ws://";
-            var jellyfinHost = jellyfinUrl.Replace("https://", "").Replace("http://", "");
-            var jellyfinWsUrl = $"{wsScheme}{jellyfinHost}/socket";
-
-            // Add query parameters if present (e.g., ?api_key=xxx or ?deviceId=xxx)
-            if (context.Request.QueryString.HasValue)
-            {
-                jellyfinWsUrl += context.Request.QueryString.Value;
-            }
+            var jellyfinWsUrl = BuildUpstreamSocketUrl(_settings.Url, context.Request.QueryString.Value);
 
             // Build masked query string for safe logging
             var maskedQuery = BuildMaskedQuery(context.Request.QueryString.Value);
@@ -256,6 +246,21 @@ public class WebSocketProxyMiddleware
         }
     }
 
+    /// <summary>
+    /// The backend socket address with the client's query, its credential renamed to the ApiKey parameter as the
+    /// HTTP relay does: Jellyfin 12 no longer reads api_key or access_token unless legacy authorization is on.
+    /// </summary>
+    internal static string BuildUpstreamSocketUrl(string? backendUrl, string? queryString)
+    {
+        var jellyfinUrl = backendUrl?.TrimEnd('/') ?? "";
+        var wsScheme = jellyfinUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "wss://" : "ws://";
+        var jellyfinHost = jellyfinUrl.Replace("https://", "").Replace("http://", "");
+        var socketUrl = $"{wsScheme}{jellyfinHost}/socket";
+        return string.IsNullOrEmpty(queryString) || queryString == "?"
+            ? socketUrl
+            : JellyfinProxyService.NormalizeQueryCredentials(socketUrl + (queryString.StartsWith('?') ? queryString : "?" + queryString));
+    }
+
     // Helper for building a masked query string for logging. Redacts sensitive keys.
     public static string BuildMaskedQuery(string? queryString)
     {
@@ -268,6 +273,8 @@ public class WebSocketProxyMiddleware
             var key = kv.Key;
             var value = kv.Value.ToString();
             if (string.Equals(key, "api_key", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "ApiKey", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "access_token", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(key, "token", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(key, "auth", StringComparison.OrdinalIgnoreCase))
             {

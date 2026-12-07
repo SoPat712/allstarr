@@ -541,25 +541,11 @@ public partial class JellyfinSessionManager : IDisposable
                 key, string.Join(", ", sessionHeaders.Keys));
 
             bool authFound = false;
-            if (sessionHeaders.TryGetValue("Authorization", out var auth))
+            if (AuthHeaderHelper.BuildForwardedAuthorization(
+                    sessionHeaders, key.DeviceId, session.Client, session.Device, session.Version) is { } authorization)
             {
-                webSocket.Options.SetRequestHeader("Authorization", auth.ToString());
-                _logger.LogDebug("🔑 WEBSOCKET: Using Authorization for {DeviceId}", key);
-                authFound = true;
-            }
-            else if (sessionHeaders.TryGetValue("X-Emby-Authorization", out var embyAuth))
-            {
-                webSocket.Options.SetRequestHeader("Authorization", embyAuth.ToString());
-                _logger.LogDebug("🔑 WEBSOCKET: Upgraded legacy authorization for {DeviceId}", key);
-                authFound = true;
-            }
-            else if (sessionHeaders.TryGetValue("X-Emby-Token", out var token))
-            {
-                webSocket.Options.SetRequestHeader(
-                    "Authorization",
-                    AuthHeaderHelper.CreateAuthHeader(
-                        token.ToString(), session.Client, session.Device, key.DeviceId, session.Version));
-                _logger.LogDebug("🔑 WEBSOCKET: Upgraded legacy token for {DeviceId}", key);
+                webSocket.Options.SetRequestHeader("Authorization", authorization);
+                _logger.LogDebug("🔑 WEBSOCKET: Using client authorization for {DeviceId}", key);
                 authFound = true;
             }
 

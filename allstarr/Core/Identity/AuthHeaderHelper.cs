@@ -4,9 +4,12 @@ namespace allstarr.Core.Identity;
 
 public static class AuthHeaderHelper
 {
+    // Jellyfin accepts its token on either header name; the MediaBrowser one is the current spelling.
+    private static readonly string[] TokenHeaderNames = ["X-Emby-Token", "X-MediaBrowser-Token"];
+
     public static bool HasAuthentication(IHeaderDictionary headers) =>
         headers.ContainsKey("X-Emby-Authorization") ||
-        headers.ContainsKey("X-Emby-Token") ||
+        TokenHeaderNames.Any(headers.ContainsKey) ||
         headers.ContainsKey("Authorization");
 
     public static bool ForwardAuthHeaders(IHeaderDictionary sourceHeaders, HttpRequestMessage targetRequest)
@@ -18,27 +21,46 @@ public static class AuthHeaderHelper
 
     public static string? BuildForwardedAuthorization(
         IHeaderDictionary sourceHeaders,
-        string? fallbackDeviceId = null)
+        string? fallbackDeviceId = null,
+        string? client = null,
+        string? device = null,
+        string? version = null)
     {
         if (FirstValue(sourceHeaders, "Authorization") is { } authorization)
         {
-            return authorization;
+            return NormalizeScheme(authorization);
         }
 
         if (FirstValue(sourceHeaders, "X-Emby-Authorization") is { } legacyAuthorization)
         {
-            return legacyAuthorization;
+            return NormalizeScheme(legacyAuthorization);
         }
 
-        return FirstValue(sourceHeaders, "X-Emby-Token") is { } token
+        return HeaderToken(sourceHeaders) is { } token
             ? CreateAuthHeader(
                 token,
-                "Allstarr",
-                "Proxy",
+                string.IsNullOrWhiteSpace(client) ? "Allstarr" : client,
+                string.IsNullOrWhiteSpace(device) ? "Proxy" : device,
                 string.IsNullOrWhiteSpace(fallbackDeviceId) ? "allstarr-proxy" : fallbackDeviceId,
-                AppVersion.Version)
+                string.IsNullOrWhiteSpace(version) ? AppVersion.Version : version)
             : null;
     }
+
+    /// <summary>
+    /// Jellyfin 12 turns legacy authorization off by default, which refuses the old "Emby" scheme; the parameters
+    /// are the same, so only the scheme name changes.
+    /// </summary>
+    public static string NormalizeScheme(string authorization)
+    {
+        var trimmed = authorization.TrimStart();
+        return trimmed.StartsWith("Emby ", StringComparison.OrdinalIgnoreCase)
+            ? "MediaBrowser " + trimmed["Emby ".Length..].TrimStart()
+            : authorization;
+    }
+
+    /// <summary>The token a client sent on its own in a token header, if any.</summary>
+    public static string? HeaderToken(IHeaderDictionary headers) =>
+        TokenHeaderNames.Select(name => FirstValue(headers, name)).FirstOrDefault(value => value is not null);
 
     public static string? ExtractDeviceId(IHeaderDictionary headers) =>
         MediaBrowserAuthorization(headers) is { } value ? ExtractDeviceIdFromAuthString(value) : null;
@@ -99,9 +121,9 @@ public static class AuthHeaderHelper
 
     public static string? ExtractToken(IHeaderDictionary headers)
     {
-        if (headers.TryGetValue("X-Emby-Token", out var directToken))
+        if (HeaderToken(headers) is { } directToken)
         {
-            return directToken.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            return directToken;
         }
 
         foreach (var name in new[] { "X-Emby-Authorization", "Authorization" })
@@ -178,7 +200,8 @@ public static class AuthHeaderHelper
     private static string? MediaBrowserAuthorization(IHeaderDictionary headers)
     {
         if (FirstValue(headers, "Authorization") is { } authorization &&
-            authorization.Contains("MediaBrowser", StringComparison.OrdinalIgnoreCase))
+            (authorization.Contains("MediaBrowser", StringComparison.OrdinalIgnoreCase) ||
+             authorization.TrimStart().StartsWith("Emby ", StringComparison.OrdinalIgnoreCase)))
         {
             return authorization;
         }

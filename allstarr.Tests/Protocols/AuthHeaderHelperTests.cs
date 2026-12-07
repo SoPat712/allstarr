@@ -116,6 +116,54 @@ public class AuthHeaderHelperTests
         Assert.Contains("Token=\"abc\"", authorization, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Authorization")]
+    [InlineData("X-Emby-Authorization")]
+    public void Forwarded_authorization_rewrites_the_Emby_scheme_to_MediaBrowser(string header)
+    {
+        var headers = new HeaderDictionary
+        {
+            [header] = "Emby Client=\"Old Player\", DeviceId=\"device-1\", Token=\"abc\""
+        };
+
+        Assert.Equal(
+            "MediaBrowser Client=\"Old Player\", DeviceId=\"device-1\", Token=\"abc\"",
+            AuthHeaderHelper.BuildForwardedAuthorization(headers));
+        Assert.Equal("device-1", AuthHeaderHelper.ExtractDeviceId(headers));
+        Assert.Equal("Old Player", AuthHeaderHelper.ExtractClientName(headers));
+    }
+
+    [Fact]
+    public void MediaBrowser_token_header_is_honoured_like_the_Emby_token_header()
+    {
+        var headers = new HeaderDictionary
+        {
+            ["X-MediaBrowser-Token"] = "abc"
+        };
+
+        Assert.True(AuthHeaderHelper.HasAuthentication(headers));
+        Assert.Equal("abc", AuthHeaderHelper.ExtractToken(headers));
+        using var request = new HttpRequestMessage();
+        Assert.True(AuthHeaderHelper.ForwardAuthHeaders(headers, request));
+        Assert.True(request.Headers.TryGetValues("Authorization", out var values));
+        Assert.Contains(values, value =>
+            value.StartsWith("MediaBrowser ", StringComparison.Ordinal) &&
+            value.Contains("Token=\"abc\"", StringComparison.Ordinal));
+        Assert.False(request.Headers.Contains("X-MediaBrowser-Token"));
+    }
+
+    [Fact]
+    public void Token_upgrade_keeps_the_client_name_the_session_reported()
+    {
+        var headers = new HeaderDictionary { ["X-Emby-Token"] = "abc" };
+
+        var authorization = AuthHeaderHelper.BuildForwardedAuthorization(headers, "device-1", "Player", "Phone", "2.0");
+
+        Assert.Equal(
+            "MediaBrowser Client=\"Player\", Device=\"Phone\", DeviceId=\"device-1\", Version=\"2.0\", Token=\"abc\"",
+            authorization);
+    }
+
     [Fact]
     public void ForwardAuthHeaders_ShouldForwardStandardAuthorization()
     {

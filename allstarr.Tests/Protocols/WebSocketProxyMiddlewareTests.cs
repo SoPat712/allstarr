@@ -35,6 +35,33 @@ public class WebSocketProxyMiddlewareTests
         Assert.Equal(string.Empty, allstarr.Middleware.WebSocketProxyMiddleware.BuildMaskedQuery(string.Empty));
     }
 
+    [Theory]
+    [InlineData("?api_key=client-token&deviceId=phone-1", "ws://jellyfin.test:8096/socket?ApiKey=client-token&deviceId=phone-1")]
+    [InlineData("?access_token=client-token", "ws://jellyfin.test:8096/socket?ApiKey=client-token")]
+    [InlineData("?deviceId=phone-1", "ws://jellyfin.test:8096/socket?deviceId=phone-1")]
+    [InlineData("", "ws://jellyfin.test:8096/socket")]
+    public void Socket_address_renames_the_client_query_credential_to_ApiKey(string query, string expected)
+    {
+        Assert.Equal(expected, WebSocketProxyMiddleware.BuildUpstreamSocketUrl("http://jellyfin.test:8096/", query));
+    }
+
+    [Fact]
+    public void Socket_address_uses_a_secure_socket_for_an_https_backend()
+    {
+        Assert.Equal(
+            "wss://jellyfin.test/socket?ApiKey=client-token",
+            WebSocketProxyMiddleware.BuildUpstreamSocketUrl("https://jellyfin.test", "?api_key=client-token"));
+    }
+
+    [Fact]
+    public void Masked_socket_query_hides_every_credential_spelling()
+    {
+        var masked = WebSocketProxyMiddleware.BuildMaskedQuery("?access_token=one&ApiKey=two");
+
+        Assert.DoesNotContain("one", masked);
+        Assert.DoesNotContain("two", masked);
+    }
+
     [Fact]
     public async Task ProxyMessagesAsync_ReassemblesTextAndBinaryFramesAndForwardsClose()
     {

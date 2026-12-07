@@ -241,6 +241,7 @@ public class JellyfinAuthFilter : IAsyncActionFilter
     {
         if (HasHeaderValue(request, "X-Emby-Authorization") ||
             HasHeaderValue(request, "X-Emby-Token") ||
+            HasHeaderValue(request, "X-MediaBrowser-Token") ||
             HasHeaderValue(request, "Authorization"))
         {
             return true;
