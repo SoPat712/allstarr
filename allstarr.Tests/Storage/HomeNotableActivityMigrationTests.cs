@@ -36,7 +36,8 @@ public sealed class HomeNotableActivityMigrationTests
         var tables = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type = 'table' ORDER BY name").ToArrayAsync();
         var columns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('audit_events') ORDER BY name").ToArrayAsync();
 
-        await migrator.MigrateAsync();
+        // Up to the migration under test only: later migrations add tables of their own.
+        await migrator.MigrateAsync("20261107120000_HomeNotableActivity");
 
         Assert.Equal(tables, await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type = 'table' ORDER BY name").ToArrayAsync());
         Assert.Equal(columns, await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('audit_events') ORDER BY name").ToArrayAsync());
