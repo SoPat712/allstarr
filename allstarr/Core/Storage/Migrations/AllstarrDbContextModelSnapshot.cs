@@ -2969,6 +2969,61 @@ namespace allstarr.Core.Storage.Migrations
                     b.ToTable("legacy_env_imports", (string)null);
                 });
 
+            modelBuilder.Entity("allstarr.Core.Storage.LibraryListenerMarkRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BackendInstanceId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BackendItemId")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("CarriedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CarryAttempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsFavorite")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LastPlayedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MovedToItemId")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ObservedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PlayCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Protocol")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Protocol", "BackendInstanceId", "BackendItemId");
+
+                    b.HasIndex("OwnerUserId", "Protocol", "BackendInstanceId", "BackendItemId")
+                        .IsUnique();
+
+                    b.ToTable("library_listener_marks", (string)null);
+                });
+
             modelBuilder.Entity("allstarr.Core.Storage.LibraryTrackRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5796,6 +5851,15 @@ namespace allstarr.Core.Storage.Migrations
                         .WithMany()
                         .HasForeignKey("AuditEventId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("allstarr.Core.Storage.LibraryListenerMarkRecord", b =>
+                {
+                    b.HasOne("allstarr.Core.Storage.UserRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

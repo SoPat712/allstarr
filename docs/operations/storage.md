@@ -159,6 +159,9 @@ Approve a writable Jellyfin music folder in **Settings → Library → Where add
 
 Library permissions and approval apply to each request and again while the work runs. Quality checks can pause a run for review. Existing media-server files are never changed. Back up approved library folders separately from database archives.
 
+An addition copies each song into the hidden `.allstarr-staging` folder of the library folder, checks it, and moves it into place only when every song of the batch is ready, so the media server never scans half an album.
+
+
 ## Imported version 2 media
 
 A version 2 installation started with its unchanged Compose file uses this layout:

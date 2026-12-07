@@ -108,6 +108,11 @@ public sealed partial class LibraryIndexService
             }
             // Until its own tags say otherwise, the new copy is the recording the old one was.
             replacement.CanonicalRecordingId ??= gone.Select(item => item.CanonicalRecordingId).FirstOrDefault(item => item != null);
+            // Listeners' hearts on the old copy follow it at the next index pass.
+            var goneItems = gone.Where(item => item.BackendItemId != replacement.BackendItemId).Select(item => item.BackendItemId).Distinct().ToArray();
+            await db.LibraryListenerMarks.Where(item => item.Protocol == replacement.Protocol &&
+                    item.BackendInstanceId == replacement.BackendInstanceId && goneItems.Contains(item.BackendItemId) && item.CarriedAt == null)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.MovedToItemId, replacement.BackendItemId), cancellationToken);
             foreach (var row in gone)
             {
                 db.LibraryTracks.Remove(row);

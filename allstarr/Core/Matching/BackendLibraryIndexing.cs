@@ -256,6 +256,45 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
         var scan = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages);
         return scan;
     }
+    // A song is gone only when the server says it has no such song (error 70) while still listing the music folder.
+    // Each is one request, so a pass asks about a bounded number.
+    public async Task<IReadOnlySet<string>> GoneAsync(ProtocolExecutionContext context, string backendLibraryId,
+        IReadOnlyCollection<string> backendItemIds, CancellationToken cancellationToken)
+    {
+        var gone = new HashSet<string>(StringComparer.Ordinal);
+        if (backendItemIds.Count == 0 || context.Protocol != ProtocolKind.Subsonic || string.IsNullOrWhiteSpace(_settings.Url) ||
+            context.BackendCredentialReferenceId is not { } credential) return gone;
+        var authentication = await _authentication.ResolveAsync(new(context.BackendInstanceId, context.VerifiedBackendPrincipalId,
+            credential.ToString()), cancellationToken);
+        async Task<JsonElement?> CallAsync(string endpoint, params KeyValuePair<string, string>[] parameters)
+        {
+            var form = new List<KeyValuePair<string, string>>(authentication.FormParameters) { new("f", "json") };
+            form.AddRange(parameters);
+            using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(_settings.Url.TrimEnd('/') + "/"), $"rest/{endpoint}.view"))
+            { Content = new FormUrlEncodedContent(form) };
+            foreach (var header in authentication.Headers) message.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            using var response = await _http.SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+            return document.RootElement.Clone();
+        }
+        static JsonElement Envelope(JsonElement root) => root.TryGetProperty("subsonic-response", out var envelope) ? envelope : root;
+        var folders = await CallAsync("getMusicFolders");
+        try
+        {
+            if (folders is not { } listed || Text(Envelope(listed), "status") != "ok" ||
+                !BackendMusicLibraries.Read(Protocol, listed).Contains(backendLibraryId, StringComparer.Ordinal)) return gone;
+        }
+        catch (InvalidOperationException) { return gone; }
+        foreach (var id in backendItemIds.Distinct(StringComparer.Ordinal).Take(200))
+        {
+            var song = await CallAsync("getSong", new KeyValuePair<string, string>("id", id));
+            if (song is { } answer && Text(Envelope(answer), "status") == "failed" && Envelope(answer).TryGetProperty("error", out var error) &&
+                Number(error, "code") == 70) gone.Add(id);
+        }
+        return gone;
+    }
+
     private static void Add(IDictionary<string, string> values, string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) values[key] = value; }
 }
 
@@ -268,7 +307,7 @@ public sealed record LibraryIndexJobPayload(
 
 public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> factory,
     BackendLibraryCatalogScannerResolver scanners, IPlatformClock clock, LibraryIndexDiagnostics? diagnostics = null,
-    LibraryGoneTracks? goneTracks = null) : IDurableJobHandler
+    LibraryGoneTracks? goneTracks = null, LibraryMovedTracks? movedTracks = null) : IDurableJobHandler
 {
     private readonly LibraryIndexDiagnostics _diagnostics = diagnostics ?? new(factory, clock,
         Microsoft.Extensions.Logging.Abstractions.NullLogger<LibraryIndexDiagnostics>.Instance);
@@ -318,11 +357,19 @@ public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> 
                 execution,
                 new(payload.BackendLibraryId, payload.CredentialReferenceId, payload.PageSize),
                 cancellationToken);
-            if (goneTracks != null && protocol == ProtocolKind.Jellyfin)
+            if (goneTracks != null)
             {
                 // The listing is complete; a song it did not show is asked about. A server that cannot say leaves it.
                 try { await goneTracks.SweepAsync(execution, started, cancellationToken); }
                 catch (HttpRequestException) { }
+            }
+            if (movedTracks != null)
+            {
+                // Hearts and plays on a song the server now lists under a new id follow it there.
+                try { await movedTracks.RunAsync(protocol, identity.BackendInstanceId, cancellationToken); }
+                catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or DbUpdateException ||
+                    error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                { }
             }
             await using var summaryDb = await factory.CreateDbContextAsync(cancellationToken);
             summaryDb.AuditEvents.Add(new AuditEventRecord
@@ -532,6 +579,9 @@ public static class BackendLibraryIndexingRegistration
         services.AddSingleton<IBackendLibraryCatalogScanner, SubsonicLibraryCatalogScanner>();
         services.AddSingleton<BackendLibraryCatalogScannerResolver>();
         services.AddSingleton<LibraryGoneTracks>();
+        services.AddSingleton<ILibraryListenerMarksBackend, allstarr.Services.Jellyfin.JellyfinListenerMarks>();
+        services.AddSingleton<ILibraryListenerMarksBackend, allstarr.Services.Subsonic.SubsonicListenerMarks>();
+        services.AddSingleton<LibraryMovedTracks>();
         services.AddSingleton<LibraryIndexDiagnostics>();
         services.AddSingleton<IDurableJobHandler, LibraryIndexJobHandler>();
         services.AddHostedService<LibraryIndexMaintenanceService>();
