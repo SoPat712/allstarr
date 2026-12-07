@@ -1510,14 +1510,23 @@ export type HistoryImport = {
   preview: ListeningHistoryImportPreview & { songs: number };
 };
 
-export type FollowedReleaseArtist = { providerId: string; artistId: string; displayName: string; musicBrainzArtistId?: string | null; libraryArtistId?: string | null; libraryImageTag?: string | null; listenerConfirmed?: boolean; resolutionReason?: string | null };
+export type FollowedReleaseArtist = { providerId: string; artistId: string; displayName: string; musicBrainzArtistId?: string | null; libraryArtistId?: string | null; libraryImageTag?: string | null; listenerConfirmed?: boolean; resolutionReason?: string | null; rule?: ReleaseFollowRule | null; ruleSince?: string | null };
+export type ReleaseFollowTarget = Pick<FollowedReleaseArtist, "providerId" | "artistId" | "libraryArtistId">;
+/** What happens to a followed artist's new releases; a follow without one uses the household default. */
+export type ReleaseFollowRule = { action: "notify" | "addToLibrary"; types: Array<"album" | "ep" | "single">; includeLive: boolean; includeRemixes: boolean; includeCompilations: boolean };
+export type ReleaseRulePreviewItem = { title: string; type: string; releaseDate: string | null; reason?: string | null };
+export type ReleaseRulePreview = { rule: ReleaseFollowRule; added: ReleaseRulePreviewItem[]; skipped: ReleaseRulePreviewItem[]; status: "known" | "unavailable" };
+export type UpcomingRelease = { id: string; title: string; artist: string; releaseDate: string; datePrecision: "day" | "month"; type: string; source: string; providerId?: string | null; albumId?: string | null; musicBrainzReleaseGroupId?: string | null; secondaryTypes: string[]; preAdded: boolean };
+export type ReleaseCalendarAddress = { path: string; url?: string | null };
+export type FollowedReleaseLabel = { musicBrainzLabelId: string; name: string; country?: string | null; disambiguation?: string | null };
+export type FollowedReleaseLabelStatus = { label: FollowedReleaseLabel; status: string; checkedAt: string | null; releases: number };
 export type ReleaseArtistCandidate = { providerId: string; artistId: string; displayName: string; serviceName: string; imageUrl: string | null; hints: string[] };
 export type ReleaseArtistCandidates = { artist: FollowedReleaseArtist; candidates: ReleaseArtistCandidate[]; currentChoice?: ReleaseArtistCandidate | null };
-export type ReleaseSource = { providerId: string; albumId: string; title: string; artist: string; releaseDate: string | null; datePrecision: string; type: string; isExplicit: boolean | null; edition: string; upc: string | null; isrcs: string[]; aliases: string[]; exclusionReason: string | null };
-export type ReleaseInboxEntry = { id: string; title: string; artist: string; releaseDate: string | null; datePrecision: string; type: string; isExplicit: boolean | null; edition: string; exclusionReason: string | null; sources: ReleaseSource[]; artworkUrl: string };
+export type ReleaseSource = { providerId: string; albumId: string; title: string; artist: string; releaseDate: string | null; datePrecision: string; type: string; isExplicit: boolean | null; edition: string; upc: string | null; isrcs: string[]; aliases: string[]; exclusionReason: string | null; label?: string | null };
+export type ReleaseInboxEntry = { id: string; title: string; artist: string; releaseDate: string | null; datePrecision: string; type: string; isExplicit: boolean | null; edition: string; exclusionReason: string | null; sources: ReleaseSource[]; artworkUrl: string; editions?: ReleaseInboxEntry[] };
 export type ReleaseTrack = { number: number; title: string; artists: string; durationMs: number | null; isExplicit: boolean };
 export type ReleaseTracks = { providerId: string | null; tracks: ReleaseTrack[] };
-export type ReleaseInbox = { entries: ReleaseInboxEntry[]; excluded: ReleaseInboxEntry[]; coverage: Array<{ artist: FollowedReleaseArtist; status: string; checkedAt: string | null; reason?: string | null }> };
+export type ReleaseInbox = { entries: ReleaseInboxEntry[]; excluded: ReleaseInboxEntry[]; coverage: Array<{ artist: FollowedReleaseArtist; status: string; checkedAt: string | null; reason?: string | null }>; upcoming?: UpcomingRelease[] };
 
 export type ListeningHistoryStats = {
   completedListens: number;
@@ -2595,6 +2604,26 @@ export const releaseInbox = {
   tracks: (id: string) => json<ReleaseTracks>(`/api/admin/releases/${encodeURIComponent(id)}/tracks`),
   addToApps: (id: string) => json<{ mixId: string; songCount: number }>(`/api/admin/releases/${encodeURIComponent(id)}/apps`, { method: "POST" }),
   keep: (id: string) => json<{ queued: number; skipped: number }>(`/api/admin/releases/${encodeURIComponent(id)}/keep`, { method: "POST" }),
+  defaultRule: () => json<ReleaseFollowRule>("/api/admin/releases/rules/default"),
+  setRule: (artist: ReleaseFollowTarget, rule: ReleaseFollowRule | null) => json<FollowedReleaseArtist>("/api/admin/releases/artists/rule", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ providerId: artist.providerId, artistId: artist.artistId, libraryArtistId: artist.libraryArtistId ?? null, rule }),
+  }),
+  previewRule: (artist: ReleaseFollowTarget, rule: ReleaseFollowRule | null) => json<ReleaseRulePreview>("/api/admin/releases/artists/rule/preview", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ providerId: artist.providerId, artistId: artist.artistId, libraryArtistId: artist.libraryArtistId ?? null, rule }),
+  }),
+  preAdd: (id: string) => json<UpcomingRelease>(`/api/admin/releases/upcoming/${encodeURIComponent(id)}/pre-add`, { method: "PUT" }),
+  cancelPreAdd: (id: string) => json<UpcomingRelease>(`/api/admin/releases/upcoming/${encodeURIComponent(id)}/pre-add`, { method: "DELETE" }),
+  calendar: () => json<ReleaseCalendarAddress>("/api/admin/releases/calendar"),
+  resetCalendar: () => json<ReleaseCalendarAddress>("/api/admin/releases/calendar/reset", { method: "POST" }),
+  labels: () => json<FollowedReleaseLabelStatus[]>("/api/admin/releases/labels"),
+  searchLabels: (query: string) => json<FollowedReleaseLabel[]>(`/api/admin/releases/labels/search?${new URLSearchParams({ query })}`),
+  followLabel: (label: FollowedReleaseLabel) => json<void>("/api/admin/releases/labels", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(label),
+  }),
+  unfollowLabel: (labelId: string) => json<void>(`/api/admin/releases/labels/${encodeURIComponent(labelId)}`, { method: "DELETE" }),
 };
 
 export const playlistLinks = {

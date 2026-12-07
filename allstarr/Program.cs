@@ -134,6 +134,9 @@ builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequir
 builder.Services.AddFavoriteActions();
 builder.Services.AddSingleton<allstarr.Core.Releases.NewReleasesService>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Releases.NewReleasesJobHandler>();
+// Release announcements go nowhere until a notifications feature replaces this registration.
+builder.Services.AddSingleton<allstarr.Core.Releases.IReleaseNotifications, allstarr.Core.Releases.NoReleaseNotifications>();
+builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Releases.ReleaseAdditionJob>();
 builder.Services.AddSingleton<IScopedRecommendationAccountAccessor, ScopedRecommendationAccountAccessor>();
 builder.Services.AddListeningHistoryImport(builder.Configuration);
 if (releaseComposition.IntelligenceEnabled)

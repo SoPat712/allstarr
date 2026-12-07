@@ -24,7 +24,16 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         var inbox = await InboxAsync(http, execution);
         using var serialization = RequestTiming.Current?.Stage("serialize");
         var follows = inbox.Coverage.Select(item => item.Artist).ToArray();
-        return new(inbox.Entries.Select(entry =>
+        ClientReleaseArtist UpcomingArtist(UpcomingRelease release)
+        {
+            var library = follows.FirstOrDefault(artist => artist.LibraryArtistId != null && release.ArtistId != null &&
+                artist.ProviderId == release.ArtistProviderId && artist.ArtistId == release.ArtistId);
+            var id = library?.LibraryArtistId ?? (release.ArtistId == null || release.ArtistProviderId == null ? null
+                : ClientCatalogIds.Resource(release.ArtistProviderId, ProviderResourceKind.Artist, release.ArtistId));
+            return new(id, library?.DisplayName ?? release.Artist, library == null ? null : ArtistImage(library.LibraryArtistId, library.LibraryImageTag));
+        }
+        // A release known only from MusicBrainz (through a followed label) has no album an app can open, so apps get the rest.
+        return new(inbox.Entries.Where(entry => ReleaseInboxProjection.PrimarySource(entry.Sources).ProviderId != "musicbrainz").Select(entry =>
         {
             var source = ReleaseInboxProjection.PrimarySource(entry.Sources);
             var artistId = source.ArtistId ?? follows.FirstOrDefault(artist => artist.ProviderId == source.ProviderId &&
@@ -39,8 +48,27 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         {
             var id = artist.LibraryArtistId ?? ClientCatalogIds.Resource(artist.ProviderId, ProviderResourceKind.Artist, artist.ArtistId);
             return new ClientReleaseArtist(id, artist.DisplayName, ArtistImage(id, artist.LibraryImageTag));
-        }).ToArray());
+        }).ToArray())
+        {
+            Upcoming = inbox.Upcoming.Select(release => new ClientUpcomingRelease(release.Id, release.Title, release.Type,
+                release.ReleaseDate, release.DatePrecision, UpcomingArtist(release),
+                release.ProviderId == null || release.AlbumId == null ? null : ClientCatalogIds.Resource(release.ProviderId, ProviderResourceKind.Album, release.AlbumId),
+                release.PreAdded)).ToArray()
+        };
     }
+
+    public async Task<ClientUpcomingRelease?> PreAddAsync(HttpContext http, ProtocolExecutionContext execution, string releaseId, bool add)
+    {
+        var release = await releases.PreAddAsync(execution.RequireActor().EffectiveUserId!.Value, releaseId, add, execution.CancellationToken);
+        if (release == null) return null;
+        var listed = await ListAsync(http, execution);
+        return listed.Upcoming.FirstOrDefault(item => item.ReleaseId == releaseId) is { } current ? current with { PreAdded = add }
+            : new(release.Id, release.Title, release.Type, release.ReleaseDate, release.DatePrecision, new(null, release.Artist), null, add);
+    }
+
+    public Task<ReleaseCalendarAddress> CalendarAsync(HttpContext http, ProtocolExecutionContext execution, bool reset) =>
+        releases.CalendarAddressAsync(execution.RequireActor().EffectiveUserId!.Value, reset,
+            $"{http.Request.Scheme}://{http.Request.Host}", execution.CancellationToken);
 
     // The picture the artist's own item shows, by the same image path, so apps load it through their usual artwork cache
     // instead of reading each artist first.
@@ -88,6 +116,35 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         if (!parsed.isExternal) return follows.Any(item => SameNativeId(item.LibraryArtistId, artistId));
         var provider = registry.TryGet(parsed.provider!, out var descriptor) ? descriptor!.Id : parsed.provider;
         return follows.Any(item => item.LibraryArtistId == null && registry.ResolveProviderId(item.ProviderId) == provider && item.ArtistId == parsed.externalId);
+    }
+
+    /// <summary>This listener's follow of a library or service artist, or null when they do not follow it.</summary>
+    public async Task<FollowedReleaseArtist?> FindFollowAsync(ProtocolExecutionContext execution, string artistId)
+    {
+        if (artistId.Length > 500 || artistId.Any(char.IsControl)) return null;
+        var follows = await releases.ListAsync(execution.RequireActor().EffectiveUserId!.Value, execution.CancellationToken);
+        var parsed = LocalLibraryService.ParseExternalResource(artistId);
+        if (!parsed.isExternal) return follows.FirstOrDefault(item => SameNativeId(item.LibraryArtistId, artistId));
+        var provider = registry.TryGet(parsed.provider!, out var descriptor) ? descriptor!.Id : parsed.provider;
+        return follows.FirstOrDefault(item => item.LibraryArtistId == null && registry.ResolveProviderId(item.ProviderId) == provider &&
+            item.ArtistId == parsed.externalId);
+    }
+
+    public async Task<ReleaseFollowRule> HouseholdRuleAsync(CancellationToken token) => await releases.HouseholdRuleAsync(token);
+
+    public async Task<FollowedReleaseArtist?> SetRuleAsync(ProtocolExecutionContext execution, string artistId, ReleaseFollowRule? rule)
+    {
+        if (await FindFollowAsync(execution, artistId) is not { } follow) return null;
+        return await releases.SetRuleAsync(execution.RequireActor().EffectiveUserId!.Value, follow.ProviderId, follow.ArtistId,
+            follow.LibraryArtistId, rule, execution.CancellationToken);
+    }
+
+    public async Task<ReleaseRulePreview?> PreviewRuleAsync(ProtocolExecutionContext execution, string artistId, ReleaseFollowRule? rule)
+    {
+        if (await FindFollowAsync(execution, artistId) is not { } follow) return null;
+        var access = await libraryAccess.ResolveAsync(execution, execution.CancellationToken);
+        return await releases.PreviewRuleAsync(execution.RequireActor().EffectiveUserId!.Value, follow.ProviderId, follow.ArtistId,
+            follow.LibraryArtistId, rule, execution.CancellationToken, new(execution, access));
     }
 
     private async Task<FollowedReleaseArtist?> ResolveArtistAsync(HttpContext http, ProtocolExecutionContext execution, string artistId, bool followed)

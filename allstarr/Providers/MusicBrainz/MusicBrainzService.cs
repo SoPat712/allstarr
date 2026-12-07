@@ -43,6 +43,18 @@ public interface IMusicBrainzCatalogClient
     /// <summary>The recordings a search by title and artist finds, each with the releases it is on.</summary>
     Task<IReadOnlyList<MusicBrainzRecording>> SearchRecordingsAsync(string title, string artist, int limit = 10,
         CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<MusicBrainzRecording>>([]);
+
+    /// <summary>One page of a release-group search (Lucene syntax), or null when the source is switched off.</summary>
+    Task<MusicBrainzReleaseGroupSearchResponse?> SearchReleaseGroupsAsync(string query, int offset = 0,
+        CancellationToken cancellationToken = default) => Task.FromResult<MusicBrainzReleaseGroupSearchResponse?>(null);
+
+    /// <summary>One page of a release search (Lucene syntax), or null when the source is switched off.</summary>
+    Task<MusicBrainzReleaseSearchResponse?> SearchReleasesAsync(string query, int offset = 0,
+        CancellationToken cancellationToken = default) => Task.FromResult<MusicBrainzReleaseSearchResponse?>(null);
+
+    /// <summary>Record labels found by name, or null when the source is switched off.</summary>
+    Task<IReadOnlyList<MusicBrainzLabel>?> SearchLabelsAsync(string name, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<MusicBrainzLabel>?>(null);
 }
 
 public sealed class MusicBrainzService : IMusicBrainzCatalogClient
@@ -143,6 +155,54 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         return await GetCachedListAsync(key,
             token => SearchUncachedAsync(normalizedTitle, normalizedArtist, limit, token), cancellationToken);
     }
+
+    public const int SearchPageSize = 100;
+
+    public async Task<MusicBrainzReleaseGroupSearchResponse?> SearchReleaseGroupsAsync(string query, int offset = 0,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeQuery(query, offset);
+        if (!await SourceAvailableAsync(true, cancellationToken)) return null;
+        // A page that finds nothing is an answer too, so it is cached like one rather than asked again.
+        return await GetCachedAsync(SearchKey("release-group-search", normalized, offset),
+            async token => await GetJsonAsync<MusicBrainzReleaseGroupSearchResponse>(
+                $"release-group?query={Uri.EscapeDataString(normalized)}&fmt=json&limit={SearchPageSize}&offset={offset}", token)
+                ?? new MusicBrainzReleaseGroupSearchResponse(), cancellationToken);
+    }
+
+    public async Task<MusicBrainzReleaseSearchResponse?> SearchReleasesAsync(string query, int offset = 0,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeQuery(query, offset);
+        if (!await SourceAvailableAsync(true, cancellationToken)) return null;
+        return await GetCachedAsync(SearchKey("release-search", normalized, offset),
+            async token => await GetJsonAsync<MusicBrainzReleaseSearchResponse>(
+                $"release?query={Uri.EscapeDataString(normalized)}&fmt=json&limit={SearchPageSize}&offset={offset}", token)
+                ?? new MusicBrainzReleaseSearchResponse(), cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MusicBrainzLabel>?> SearchLabelsAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeRequiredText(name, nameof(name));
+        if (!await SourceAvailableAsync(false, cancellationToken)) return null;
+        var query = $"label:\"{EscapeLucene(normalized)}\"";
+        var result = await GetCachedAsync(SearchKey("label-search", query, 0),
+            async token => await GetJsonAsync<MusicBrainzLabelSearchResponse>(
+                $"label?query={Uri.EscapeDataString(query)}&fmt=json&limit=10", token) ?? new MusicBrainzLabelSearchResponse(),
+            cancellationToken);
+        return result?.Labels ?? [];
+    }
+
+    private static string NormalizeQuery(string query, int offset)
+    {
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 4000 || query.Any(char.IsControl))
+            throw new ArgumentException("A MusicBrainz search query is required.", nameof(query));
+        if (offset is < 0 or > 10_000) throw new ArgumentOutOfRangeException(nameof(offset));
+        return query.Trim();
+    }
+
+    private string SearchKey(string kind, string query, int offset) => CacheKeyBuilder.BuildMusicBrainzResourceKey(_sourceId, kind,
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(query + "|" + offset))));
 
     public async Task<MusicBrainzRecording?> LookupByMbidAsync(
         string mbid,
@@ -589,6 +649,28 @@ public sealed class MusicBrainzSearchResponse
     public DateTimeOffset? Created { get; set; }
 }
 
+public sealed class MusicBrainzReleaseGroupSearchResponse
+{
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+    [JsonPropertyName("release-groups")]
+    public List<MusicBrainzReleaseGroup>? ReleaseGroups { get; set; }
+}
+
+public sealed class MusicBrainzReleaseSearchResponse
+{
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+    [JsonPropertyName("releases")]
+    public List<MusicBrainzRelease>? Releases { get; set; }
+}
+
+public sealed class MusicBrainzLabelSearchResponse
+{
+    [JsonPropertyName("labels")]
+    public List<MusicBrainzLabel>? Labels { get; set; }
+}
+
 public sealed class MusicBrainzRecording
 {
     [JsonPropertyName("id")]
@@ -759,6 +841,10 @@ public sealed class MusicBrainzLabel
     public string? Id { get; set; }
     [JsonPropertyName("name")]
     public string? Name { get; set; }
+    [JsonPropertyName("disambiguation")]
+    public string? Disambiguation { get; set; }
+    [JsonPropertyName("country")]
+    public string? Country { get; set; }
 }
 
 public sealed class MusicBrainzGenre

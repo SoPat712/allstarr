@@ -119,7 +119,9 @@ public sealed partial class NewReleasesService
             DisplayName = artist.DisplayName,
             LibraryArtistId = artist.LibraryArtistId,
             LibraryImageTag = artist.LibraryImageTag,
-            LibraryMusicBrainzArtistId = artist.LibraryMusicBrainzArtistId
+            LibraryMusicBrainzArtistId = artist.LibraryMusicBrainzArtistId,
+            Rule = artist.Rule,
+            RuleSince = artist.RuleSince
         };
     }
 

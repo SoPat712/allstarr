@@ -9,7 +9,13 @@ namespace allstarr.Core.Releases;
 public sealed record FollowedReleaseArtist(string ProviderId, string ArtistId, string DisplayName,
     string? MusicBrainzArtistId = null, string? LibraryArtistId = null, string? LibraryImageTag = null,
     bool? IsDirectFollow = null, bool FromSongLinks = false, bool FromCatalogEvidence = false,
-    bool ListenerConfirmed = false, string? ResolutionReason = null, string? LibraryMusicBrainzArtistId = null);
+    bool ListenerConfirmed = false, string? ResolutionReason = null, string? LibraryMusicBrainzArtistId = null)
+{
+    /// <summary>What happens to this artist's new releases; null follows the household default.</summary>
+    public ReleaseFollowRule? Rule { get; init; }
+    /// <summary>When adding was switched on for this follow, so earlier releases are never added.</summary>
+    public DateTimeOffset? RuleSince { get; init; }
+}
 public sealed record ReleaseSource(string ProviderId, string AlbumId, string Title, string Artist,
     string? ReleaseDate, string DatePrecision, string Type, bool? IsExplicit, string Edition,
     string? Upc, string[] Isrcs, string[] Aliases, string? ExclusionReason)
@@ -19,6 +25,8 @@ public sealed record ReleaseSource(string ProviderId, string AlbumId, string Tit
     public string? ArtistProviderId { get; init; }
     /// <summary>The songs of a short release, so a single already on an album the listener has can be left out.</summary>
     public ReleaseSong[]? Songs { get; init; }
+    /// <summary>The followed record label a release came from, for releases found through a label.</summary>
+    public string? Label { get; init; }
 }
 public sealed record ReleaseSong(string Title, string? Isrc, long? DurationMs);
 public sealed record ReleaseInboxEntry(string Id, string Title, string Artist, string? ReleaseDate,
@@ -35,6 +43,21 @@ public sealed record ReleaseInbox(IReadOnlyList<ReleaseInboxEntry> Entries,
     /// <summary>A release by id, whether it is listed, left out or shown as another's edition.</summary>
     public ReleaseInboxEntry? Find(string id) => Entries.Concat(Excluded).SelectMany(item => item.Editions.Prepend(item))
         .FirstOrDefault(item => item.Id == id);
+
+    /// <summary>Announced releases with a date after today, soonest first.</summary>
+    public IReadOnlyList<UpcomingRelease> Upcoming { get; init; } = [];
+}
+/// <summary>An announced release of a followed artist. Source is musicbrainz or the service that lists it; a service
+/// release has its album id, which "add when it's out" and covers use.</summary>
+public sealed record UpcomingRelease(string Id, string Title, string Artist, string ReleaseDate, string DatePrecision,
+    string Type, string Source, string? ProviderId = null, string? AlbumId = null, string? MusicBrainzReleaseGroupId = null)
+{
+    public string[] SecondaryTypes { get; init; } = [];
+    public string? ArtistId { get; init; }
+    public string? ArtistProviderId { get; init; }
+    public string? ArtistMusicBrainzId { get; init; }
+    /// <summary>The listener asked for it to be added to the library on release day.</summary>
+    public bool PreAdded { get; init; }
 }
 internal sealed record ReleaseCatalog(string Status, DateTimeOffset CheckedAt, DateTimeOffset NextCheckAt,
     ReleaseSource[] Releases, string? Cursor = null, string[]? SeenCursors = null);
@@ -75,14 +98,15 @@ internal static class ReleaseInboxProjection
         };
     }
 
-    internal static IReadOnlyList<ReleaseInboxEntry> Group(IEnumerable<ReleaseSource> sources, DateTimeOffset now)
+    internal static IReadOnlyList<ReleaseInboxEntry> Group(IEnumerable<ReleaseSource> sources, DateTimeOffset now, int pastDays = 60,
+        bool includeFuture = false)
     {
         var groups = new List<List<ReleaseSource>>();
         foreach (var source in sources.OrderBy(item => item.ExclusionReason == "appearance").DistinctBy(item => item.Key)
                      .OrderBy(item => item.Key, StringComparer.Ordinal))
         {
             var dated = Dates(source.ReleaseDate, out var start, out var end, out _);
-            if (dated && (end < DateOnly.FromDateTime(now.UtcDateTime).AddDays(-60) || start > DateOnly.FromDateTime(now.UtcDateTime))) continue;
+            if (dated && (end < DateOnly.FromDateTime(now.UtcDateTime).AddDays(-pastDays) || !includeFuture && start > DateOnly.FromDateTime(now.UtcDateTime))) continue;
             var item = !dated && source.ExclusionReason == null ? source with { ExclusionReason = "date-unknown" } : source;
             var matches = groups.Where(group => group.All(other => Compatible(item, other)) && group.Any(other => Proven(item, other))).ToArray();
             if (matches.Length == 0) groups.Add([item]);
@@ -127,7 +151,7 @@ internal static class ReleaseInboxProjection
         first.Aliases.Intersect(second.Aliases, StringComparer.Ordinal).Any() || first.Upc != null && first.Upc == second.Upc ||
         first.Isrcs.Length > 0 && first.Isrcs.SequenceEqual(second.Isrcs);
 
-    private static bool Dates(string? value, out DateOnly start, out DateOnly end, out string precision)
+    internal static bool Dates(string? value, out DateOnly start, out DateOnly end, out string precision)
     {
         start = end = default;
         precision = "unknown";

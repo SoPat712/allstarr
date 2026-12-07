@@ -2,6 +2,7 @@ using allstarr.Core.ClientApi;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
+using allstarr.Core.Releases;
 using allstarr.Core.Storage;
 using allstarr.Services.Local;
 
@@ -52,7 +53,23 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
         return new(200, new V2Releases(result.Releases.Select(release => new V2Release(release.ReleaseId,
             release.Title, release.Kind, release.ReleaseDate, Artist(release.Artist), V2Ids.Album(release.AlbumId),
             $"/allstarr/v1/releases/{Uri.EscapeDataString(release.ReleaseId)}/cover")).ToArray(),
-            result.FollowedArtists.Select(Artist).ToArray()));
+            result.FollowedArtists.Select(Artist).ToArray(), result.Upcoming.Select(Upcoming).ToArray()));
+    });
+
+    private static V2UpcomingRelease Upcoming(ClientUpcomingRelease release) => new(release.ReleaseId, release.Title, release.Kind,
+        release.ReleaseDate, release.DatePrecision, Artist(release.Artist), release.AlbumId == null ? null : V2Ids.Album(release.AlbumId), release.PreAdded);
+
+    public Task<V2Result> PreAddAsync(HttpContext http, ProtocolExecutionContext execution, string id, bool add) => ExecuteAsync(async () =>
+    {
+        if (!IsReleaseId(id)) return new(400, null);
+        var release = await releases.PreAddAsync(http, execution, id, add);
+        return release == null ? new(404, null) : new(200, Upcoming(release));
+    });
+
+    public Task<V2Result> CalendarAsync(HttpContext http, ProtocolExecutionContext execution, bool reset) => ExecuteAsync(async () =>
+    {
+        var address = await releases.CalendarAsync(http, execution, reset);
+        return new(200, new V2ReleaseCalendar(address.Path, address.Url));
     });
 
     public Task<V2Result> FollowAsync(HttpContext http, ProtocolExecutionContext execution, string id, bool followed) => ExecuteAsync(async () =>
@@ -61,6 +78,38 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
         var result = await releases.FollowAsync(http, execution, artist.Source!, followed);
         return result == null ? new(404, null) : new(200, new V2ArtistFollow(result.Followed, Artist(result.Artist)));
     });
+
+    public Task<V2Result> FollowRuleAsync(ProtocolExecutionContext execution, string id) => ExecuteAsync(async () =>
+    {
+        if (!V2Ids.TryDecode(id, V2IdKind.Artist, out var artist)) return new(400, null);
+        var follow = await releases.FindFollowAsync(execution, artist.Source!);
+        if (follow == null) return new(404, null);
+        return new(200, new V2ArtistFollowRule(Rule(follow.Rule ?? await releases.HouseholdRuleAsync(execution.CancellationToken)), follow.Rule == null));
+    });
+
+    public Task<V2Result> SetFollowRuleAsync(ProtocolExecutionContext execution, string id, V2SetFollowRule request) => ExecuteAsync(async () =>
+    {
+        if (!V2Ids.TryDecode(id, V2IdKind.Artist, out var artist)) return new(400, null);
+        var follow = await releases.SetRuleAsync(execution, artist.Source!, request.Rule == null ? null : Rule(request.Rule));
+        if (follow == null) return new(404, null);
+        return new(200, new V2ArtistFollowRule(Rule(follow.Rule ?? await releases.HouseholdRuleAsync(execution.CancellationToken)), follow.Rule == null));
+    });
+
+    public Task<V2Result> PreviewFollowRuleAsync(ProtocolExecutionContext execution, string id, V2SetFollowRule? request) => ExecuteAsync(async () =>
+    {
+        if (!V2Ids.TryDecode(id, V2IdKind.Artist, out var artist)) return new(400, null);
+        var preview = await releases.PreviewRuleAsync(execution, artist.Source!, request?.Rule == null ? null : Rule(request.Rule));
+        if (preview == null) return new(404, null);
+        static V2FollowRulePreviewItem Item(ReleaseRulePreviewItem item) => new(item.Title, item.Type, item.ReleaseDate, item.Reason);
+        return new(200, new V2FollowRulePreview(Rule(preview.Rule), preview.Added.Select(Item).ToArray(),
+            preview.Skipped.Select(Item).ToArray(), preview.Status));
+    });
+
+    private static V2FollowRule Rule(ReleaseFollowRule rule) =>
+        new(rule.Action, rule.Types, rule.IncludeLive, rule.IncludeRemixes, rule.IncludeCompilations);
+
+    private static ReleaseFollowRule Rule(V2FollowRule rule) =>
+        new(rule.Action, (rule.Types ?? []).ToArray(), rule.IncludeLive, rule.IncludeRemixes, rule.IncludeCompilations);
 
     public Task<V2Result> AdditionsAsync(ProtocolExecutionContext execution) => ExecuteAsync(async () =>
         new(200, (await additions.ListAsync(execution, execution.CancellationToken)).Select(Addition).ToArray()));

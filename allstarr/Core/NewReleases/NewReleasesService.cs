@@ -21,7 +21,9 @@ namespace allstarr.Core.Releases;
 
 public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock,
     IProviderRouter router, IDurableRuntimeSettings settings, IClientEventPublisher? events = null, ILogger<NewReleasesService>? logger = null,
-    LibraryArtistIndex? artistIndex = null, IProviderRegistry? registry = null)
+    LibraryArtistIndex? artistIndex = null, IProviderRegistry? registry = null, DurableJobQueue? jobs = null,
+    IBackendLibraryAccessResolver? libraryAccess = null, IReleaseNotifications? notifications = null,
+    allstarr.Services.MusicBrainz.IMusicBrainzCatalogClient? musicBrainz = null)
 {
     public const string JobType = "releases.poll";
     private static readonly SemaphoreSlim Gate = new(1, 1);
@@ -100,8 +102,12 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
                     item.DisplayName.Equals(artist.DisplayName, StringComparison.OrdinalIgnoreCase) &&
                     !serviceIds.Contains((AppleMusicClient.NormalizeProviderId(item.ProviderId), item.ArtistId)));
             }
-            artists.RemoveAll(item => artist.LibraryArtistId != null ? SameLibraryId(item.LibraryArtistId, artist.LibraryArtistId) :
-                item.LibraryArtistId == null && item.ProviderId == id.ProviderId && item.ArtistId == id.Value);
+            bool Same(FollowedReleaseArtist item) => artist.LibraryArtistId != null ? SameLibraryId(item.LibraryArtistId, artist.LibraryArtistId) :
+                item.LibraryArtistId == null && item.ProviderId == id.ProviderId && item.ArtistId == id.Value;
+            // Following again or refreshing the artist's details keeps the listener's rule for its new releases.
+            var kept = artists.FirstOrDefault(Same) ?? legacy;
+            if (followed.Rule == null && kept != null) followed = followed with { Rule = kept.Rule, RuleSince = kept.RuleSince };
+            artists.RemoveAll(Same);
             artists.Add(followed);
             await SaveAsync(db, user, FollowsKind, Scope(user), artists.ToArray(), token);
             await EnsureScheduleAsync(db, user, token);
@@ -145,7 +151,7 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
                 ? !SameLibraryId(item.LibraryArtistId, libraryArtistId)
                 : item.LibraryArtistId != null || item.ProviderId != provider || item.ArtistId != artistId).ToArray();
             await SaveAsync(db, user, FollowsKind, Scope(user), artists, token);
-            if (artists.Length == 0)
+            if (artists.Length == 0 && (Read<FollowedReleaseLabel[]>(await LatestAsync(db, LabelFollowsKind, Scope(user), token)) ?? []).Length == 0)
             {
                 var schedule = await db.JobSchedules.SingleOrDefaultAsync(item => item.Id == ScheduleId(user), token);
                 if (schedule != null) { schedule.Enabled = false; schedule.Revision++; schedule.UpdatedAt = clock.UtcNow; }
@@ -475,32 +481,28 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
             coverage.Add(new(artist, catalog == null || catalog.Status == "retry" || catalog.NextCheckAt <= clock.UtcNow && catalog.Cursor == null
                 ? "unknown" : catalog.Status, catalog?.CheckedAt, artist.ResolutionReason));
         }
+        sources.AddRange(await LabelSourcesAsync(db, user, token));
         var dismissed = await ReleaseRows(db).Where(item => item.OwnerUserId == owner &&
             item.ResourceKind == DismissKind && item.Protocol == user.BackendType && item.BackendInstanceId == user.BackendInstanceId &&
             item.BackendPrincipalId == user.BackendPrincipalId).Select(item => item.PayloadJson).ToArrayAsync(token);
         var dismissedSources = dismissed.SelectMany(json => JsonSerializer.Deserialize<ReleaseSource[]>(json) ?? []).ToArray();
         var cleanOnly = (await settings.GetPreferencesAsync(owner, token)).Values.ExplicitFilter == "CleanOnly";
         using var grouping = RequestTiming.Current?.Stage("merge");
-        var switches = await HouseholdSwitchesAsync(token);
+        var household = await HouseholdRuleAsync(token);
         var entries = ReleaseInboxProjection.Group(sources, clock.UtcNow)
             .Where(item => (!cleanOnly || item.IsExplicit == false) &&
                 !item.Sources.Any(source => dismissedSources.Any(dismissed => ReleaseInboxProjection.Dismissed(source, dismissed))))
-            .Select(item => ReleaseQuieting.Switch(item, switches)).ToArray();
+            .Select(item => ReleaseQuieting.Switch(item, (FollowFor(item, artists)?.Rule ?? household).Switches)).ToArray();
         var listed = entries.Where(item => item.ExclusionReason == null).ToArray();
         var singles = listed.Where(item => item.Type == "single").ToArray();
         var owned = await LibrarySongsAsync(db, library, singles.SelectMany(ReleaseQuieting.Songs), token);
         var covered = singles.Where(item => ReleaseQuieting.Covered(item, listed, owned)).Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         return new(ReleaseQuieting.CollapseEditions(listed.Where(item => !covered.Contains(item.Id))),
             entries.Where(item => item.ExclusionReason != null)
-                .Concat(listed.Where(item => covered.Contains(item.Id)).Select(item => item with { ExclusionReason = "covered" })).ToArray(), coverage);
-    }
-
-    private async Task<ReleaseContentSwitches> HouseholdSwitchesAsync(CancellationToken token)
-    {
-        var values = await settings.GetManyAsync([ReleaseSettingKeys.IncludeLive, ReleaseSettingKeys.IncludeRemixes,
-            ReleaseSettingKeys.IncludeCompilations], token);
-        bool On(string key) => values != null && values.TryGetValue(key, out var value) && value.Value is true;
-        return new(On(ReleaseSettingKeys.IncludeLive), On(ReleaseSettingKeys.IncludeRemixes), On(ReleaseSettingKeys.IncludeCompilations));
+                .Concat(listed.Where(item => covered.Contains(item.Id)).Select(item => item with { ExclusionReason = "covered" })).ToArray(), coverage)
+        {
+            Upcoming = await UpcomingAsync(db, user, sources, artists, household, token)
+        };
     }
 
     // Only the library songs that could match are read: the same ISRC or the same title.
@@ -538,6 +540,27 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
     }
 
     public async Task<DurableJobCompletion> PollAsync(Guid owner, Guid jobId, CancellationToken token)
+    {
+        var completion = await PollCatalogsAsync(owner, jobId, token);
+        try { await RefreshLabelReleasesAsync(owner, token); }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger?.LogWarning(exception, "Could not read a listener's label releases");
+        }
+        try { await RefreshUpcomingAsync(owner, token); }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger?.LogWarning(exception, "Could not read a listener's upcoming releases");
+        }
+        try { await ActOnNewReleasesAsync(owner, token); }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger?.LogWarning(exception, "Could not act on a listener's new releases");
+        }
+        return completion;
+    }
+
+    private async Task<DurableJobCompletion> PollCatalogsAsync(Guid owner, Guid jobId, CancellationToken token)
     {
         if (artistIndex != null)
             foreach (var artist in (await ListAsync(owner, token)).Where(item => item.LibraryArtistId != null && !item.ListenerConfirmed))
@@ -601,7 +624,8 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
                 var gathered = (cursor == null ? [] : catalog?.Releases ?? []).Concat(page.Items
                     .Where(album => album.Id.ProviderId == context.ProviderId)
                     .Select(album => ReleaseInboxProjection.From(album, artist))).DistinctBy(item => item.Key).ToArray();
-                var releases = ReleaseInboxProjection.Group(gathered, now).SelectMany(item => item.Sources).ToArray();
+                // Announced releases are kept too, for Upcoming; the inbox shows each one once its date has come.
+                var releases = ReleaseInboxProjection.Group(gathered, now, includeFuture: true).SelectMany(item => item.Sources).ToArray();
                 var seen = cursor == null ? [] : catalog?.SeenCursors?.ToList() ?? [];
                 var next = page.NextCursor;
                 var stopped = next != null && (seen.Contains(next, StringComparer.Ordinal) || seen.Count >= 19);

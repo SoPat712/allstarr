@@ -126,6 +126,10 @@ public sealed partial class AllstarrDbContext
                             break;
                         case "release-follows":
                         case "release-dismissal":
+                        case "release-upcoming":
+                        case "release-preadds":
+                        case "release-label-follows":
+                        case "release-label-catalog":
                             changed.Add((snapshot.OwnerUserId, "releases"));
                             break;
                         case "release-catalog":
@@ -134,6 +138,9 @@ public sealed partial class AllstarrDbContext
                             break;
                         case "personal-mixes-preview":
                         case "release-rate":
+                        case "release-notices":
+                        case "release-calendar":
+                        case "release-rule-additions":
                         case "library-artist-index":
                         case "library-artist-backfill":
                         case "library-artist-candidate":

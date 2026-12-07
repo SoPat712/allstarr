@@ -517,6 +517,334 @@
         }
       }
     },
+    "/allstarr/v1/artists/{id}/follow/rule": {
+      "get": {
+        "tags": [
+          "ArtistFollowRule"
+        ],
+        "description": "Reads what happens to a followed artist\u0027s new releases for this listener (session feature followRules). An artist the listener does not follow returns 404.",
+        "operationId": "getV2ArtistFollowRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ArtistFollowRule"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ArtistFollowRule"
+        ],
+        "description": "Sets the follow\u0027s own rule, or with rule null returns it to the household default. Adding starts from now: releases dated before adding was switched on are never added. An artist the listener does not follow returns 404.",
+        "operationId": "setV2ArtistFollowRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SetFollowRule"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SetFollowRule"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SetFollowRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ArtistFollowRule"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/artists/{id}/follow/rule/preview": {
+      "post": {
+        "tags": [
+          "ArtistFollowRule"
+        ],
+        "description": "Lists what a rule (the body\u0027s, else the follow\u0027s current one) would have added from the artist\u0027s releases of the last year, and what it would have skipped and why. Reads the artist\u0027s service live; nothing is saved or added.",
+        "operationId": "previewV2ArtistFollowRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/V2SetFollowRule"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/V2SetFollowRule"
+                  }
+                ]
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/V2SetFollowRule"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2FollowRulePreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/allstarr/v1/artists/{libraryArtistId}/links": {
       "get": {
         "tags": [
@@ -3979,6 +4307,308 @@
                 "description": "Representation validator, also returned by the batch entry.",
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/releases/upcoming/{id}/pre-add": {
+      "put": {
+        "tags": [
+          "Releases"
+        ],
+        "description": "Asks for an upcoming release to be added to the library on release day, through the listener\u0027s usual library additions and approval. Repeating the request has the same result. A release that is not upcoming for this listener returns 404.",
+        "operationId": "preAddV2UpcomingRelease",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2UpcomingRelease"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Releases"
+        ],
+        "description": "Takes back the request to add an upcoming release on release day. Repeating the request is safe.",
+        "operationId": "cancelV2UpcomingReleasePreAdd",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2UpcomingRelease"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/releases/calendar": {
+      "get": {
+        "tags": [
+          "Releases"
+        ],
+        "description": "Returns this listener\u0027s private calendar feed address (iCalendar: recent and upcoming releases), made on first use (session feature releaseCalendar). The address needs no sign-in, so share it only with a calendar app.",
+        "operationId": "getV2ReleaseCalendar",
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ReleaseCalendar"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/releases/calendar/reset": {
+      "post": {
+        "tags": [
+          "Releases"
+        ],
+        "description": "Replaces this listener\u0027s calendar address; the old one stops working at once.",
+        "operationId": "resetV2ReleaseCalendar",
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ReleaseCalendar"
                 }
               }
             }
@@ -7800,6 +8430,22 @@
           }
         }
       },
+      "V2ArtistFollowRule": {
+        "required": [
+          "rule",
+          "householdDefault"
+        ],
+        "type": "object",
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/V2FollowRule"
+          },
+          "householdDefault": {
+            "type": "boolean",
+            "description": "True when this follow uses the household default rather than its own rule."
+          }
+        }
+      },
       "V2ArtistInCommon": {
         "type": "object",
         "properties": {
@@ -8288,6 +8934,97 @@
               "$ref": "#/components/schemas/V2DatedPlayResult"
             },
             "description": "One result per play, in request order."
+          }
+        }
+      },
+      "V2FollowRule": {
+        "required": [
+          "action",
+          "types",
+          "includeLive",
+          "includeRemixes",
+          "includeCompilations"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeLive": {
+            "type": "boolean"
+          },
+          "includeRemixes": {
+            "type": "boolean"
+          },
+          "includeCompilations": {
+            "type": "boolean"
+          }
+        },
+        "description": "What happens to a followed artist\u0027s new releases: action notify lists them; addToLibrary also adds each one of the chosen kinds on release day through the usual library approval. The include switches bring live, remix and compilation releases into the list."
+      },
+      "V2FollowRulePreview": {
+        "required": [
+          "rule",
+          "added",
+          "skipped",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/V2FollowRule"
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2FollowRulePreviewItem"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2FollowRulePreviewItem"
+            }
+          },
+          "status": {
+            "type": "string",
+            "description": "known, or unavailable when no service could list the artist\u0027s releases."
+          }
+        }
+      },
+      "V2FollowRulePreviewItem": {
+        "required": [
+          "title",
+          "kind",
+          "releaseDate",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "releaseDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why it would be skipped: type, edition, covered, live, remix, compilation, appearance, reissue or date-unknown."
           }
         }
       },
@@ -10242,10 +10979,30 @@
           }
         }
       },
+      "V2ReleaseCalendar": {
+        "required": [
+          "path",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The full address to give a calendar app, when the music address is known."
+          }
+        }
+      },
       "V2Releases": {
         "required": [
           "releases",
-          "followedArtists"
+          "followedArtists",
+          "upcoming"
         ],
         "type": "object",
         "properties": {
@@ -10260,6 +11017,13 @@
             "items": {
               "$ref": "#/components/schemas/V2ReleaseArtist"
             }
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2UpcomingRelease"
+            },
+            "description": "Announced releases of followed artists with a date after today, soonest first (session feature upcomingReleases)."
           }
         }
       },
@@ -10801,6 +11565,29 @@
             "type": [
               "null",
               "string"
+            ]
+          }
+        }
+      },
+      "V2SetFollowRule": {
+        "required": [
+          "rule"
+        ],
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "The follow\u0027s own rule, or null to use the household default.",
+                "$ref": "#/components/schemas/V2FollowRule"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
@@ -11670,6 +12457,51 @@
             ]
           }
         }
+      },
+      "V2UpcomingRelease": {
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "releaseDate",
+          "datePrecision",
+          "artist",
+          "albumId",
+          "preAdded"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "releaseDate": {
+            "type": "string"
+          },
+          "datePrecision": {
+            "type": "string",
+            "description": "day or month."
+          },
+          "artist": {
+            "$ref": "#/components/schemas/V2ReleaseArtist"
+          },
+          "albumId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The service album when a service already lists the release."
+          },
+          "preAdded": {
+            "type": "boolean",
+            "description": "True when the listener asked for it to be added to the library on release day."
+          }
+        }
       }
     }
   },
@@ -11679,6 +12511,9 @@
     },
     {
       "name": "ArtistFollow"
+    },
+    {
+      "name": "ArtistFollowRule"
     },
     {
       "name": "ArtistLinks"

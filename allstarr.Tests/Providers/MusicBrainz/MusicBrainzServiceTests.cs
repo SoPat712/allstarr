@@ -381,6 +381,29 @@ public sealed class MusicBrainzServiceTests
         Assert.Equal("brainzmash:ws2", occurrence.MusicBrainzSourceRevision);
     }
 
+    [Fact]
+    public async Task ReleaseGroupAndLabelSearchesPageThroughTheSearchApiAndCacheEachPage()
+    {
+        var handler = new QueueHandler(
+            _ => Json("""{"count":1,"release-groups":[{"id":"31e68c1d-31f9-432c-a3a4-13aef4a53833","title":"Next Album","primary-type":"Album","first-release-date":"2026-12-01"}]}"""),
+            _ => Json("""{"labels":[{"id":"41e68c1d-31f9-432c-a3a4-13aef4a53833","name":"Example Records","country":"GB"}]}"""));
+        var service = Create(new RecordingFactory(handler));
+
+        var page = await service.SearchReleaseGroupsAsync("arid:(a OR b)", 100);
+        Assert.Equal("Next Album", Assert.Single(page!.ReleaseGroups!).Title);
+        Assert.Equal("2026-12-01", page.ReleaseGroups![0].FirstReleaseDate);
+        await service.SearchReleaseGroupsAsync("arid:(a OR b)", 100);
+        var label = Assert.Single((await service.SearchLabelsAsync("Example: Records"))!);
+        Assert.Equal(("Example Records", "GB"), (label.Name, label.Country));
+
+        Assert.Equal(2, handler.Calls);
+        Assert.Equal("/ws/2/release-group", handler.RequestUris[0].AbsolutePath);
+        Assert.Contains("limit=100&offset=100", handler.RequestUris[0].Query);
+        Assert.Equal("arid:(a OR b)", Uri.UnescapeDataString(handler.RequestUris[0].Query.Split('&')[0]["?query=".Length..]));
+        Assert.Equal("label:\"Example\\: Records\"", Uri.UnescapeDataString(handler.RequestUris[1].Query.Split('&')[0]["?query=".Length..]));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SearchReleaseGroupsAsync(" "));
+    }
+
     private static MusicBrainzService Create(
         RecordingFactory factory,
         MusicBrainzSettings? settings = null,

@@ -61,6 +61,35 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
     public Task<IActionResult> Choose([FromBody] ChooseReleaseArtistRequest request, CancellationToken cancellationToken) => ExecuteAsync(async owner =>
         Ok(await releases.ChooseArtistAsync(owner, request.LibraryArtistId, request.ProviderId, request.ArtistId, cancellationToken)));
 
+    // The household default every follow without its own rule uses; it is changed in settings.
+    [HttpGet("rules/default")]
+    public Task<IActionResult> DefaultRule(CancellationToken cancellationToken) => ExecuteAsync(async _ =>
+        Ok(await releases.HouseholdRuleAsync(cancellationToken)));
+
+    [HttpPut("artists/rule")]
+    public Task<IActionResult> SetRule([FromBody] ReleaseFollowRuleRequest request, CancellationToken cancellationToken) =>
+        ExecuteAsync(async owner =>
+        {
+            try
+            {
+                return Ok(await releases.SetRuleAsync(owner, request.ProviderId, request.ArtistId, request.LibraryArtistId,
+                    request.Rule, cancellationToken));
+            }
+            catch (KeyNotFoundException) { return NotFound(new { error = "This artist is not followed." }); }
+        });
+
+    [HttpPost("artists/rule/preview")]
+    public Task<IActionResult> PreviewRule([FromBody] ReleaseFollowRuleRequest request, CancellationToken cancellationToken) =>
+        ExecuteAsync(async owner =>
+        {
+            try
+            {
+                return Ok(await releases.PreviewRuleAsync(owner, request.ProviderId, request.ArtistId, request.LibraryArtistId,
+                    request.Rule, cancellationToken, await LibraryAsync(cancellationToken)));
+            }
+            catch (KeyNotFoundException) { return NotFound(new { error = "This artist is not followed." }); }
+        });
+
     [HttpPost("artists/from-history")]
     public Task<IActionResult> FollowFromHistory(CancellationToken cancellationToken) => ExecuteAsync(async owner =>
         Ok(new { followed = await releases.FollowTopArtistsAsync(owner, cancellationToken) }));
@@ -188,6 +217,48 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
     private static Guid ReleaseGuid(Guid owner, string entryId, string action) =>
         new(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{owner:N}:{entryId}:{action}")).AsSpan(0, 16));
 
+    [HttpGet("labels")]
+    public Task<IActionResult> Labels(CancellationToken cancellationToken) => ExecuteAsync(async owner =>
+        Ok(await releases.ListLabelsAsync(owner, cancellationToken)));
+
+    [HttpGet("labels/search")]
+    public Task<IActionResult> SearchLabels([FromQuery] string? query, CancellationToken cancellationToken) => ExecuteAsync(async _ =>
+    {
+        try { return Ok(await releases.SearchLabelsAsync(query ?? "", cancellationToken)); }
+        catch (HttpRequestException) { return StatusCode(503, new { error = "MusicBrainz is unavailable. Try again later." }); }
+    });
+
+    [HttpPut("labels")]
+    public Task<IActionResult> FollowLabel([FromBody] FollowedReleaseLabel label, CancellationToken cancellationToken) => ExecuteAsync(async owner =>
+    {
+        await releases.FollowLabelAsync(owner, label, true, cancellationToken);
+        return NoContent();
+    });
+
+    [HttpDelete("labels/{labelId}")]
+    public Task<IActionResult> UnfollowLabel(string labelId, CancellationToken cancellationToken) => ExecuteAsync(async owner =>
+    {
+        await releases.FollowLabelAsync(owner, new(labelId, ""), false, cancellationToken);
+        return NoContent();
+    });
+
+    [HttpPut("upcoming/{id}/pre-add")]
+    public Task<IActionResult> PreAdd(string id, CancellationToken cancellationToken) => ExecuteAsync(async owner =>
+        await releases.PreAddAsync(owner, id, true, cancellationToken) is { } release ? Ok(release) : NotFound());
+
+    [HttpDelete("upcoming/{id}/pre-add")]
+    public Task<IActionResult> CancelPreAdd(string id, CancellationToken cancellationToken) => ExecuteAsync(async owner =>
+        await releases.PreAddAsync(owner, id, false, cancellationToken) is { } release ? Ok(release) : NotFound());
+
+    // The calendar is served on the music port; the dashboard shows its path and, when the music address is set, the full address.
+    [HttpGet("calendar")]
+    public Task<IActionResult> Calendar(CancellationToken cancellationToken) => ExecuteAsync(async owner =>
+        Ok(await releases.CalendarAddressAsync(owner, false, null, cancellationToken)));
+
+    [HttpPost("calendar/reset")]
+    public Task<IActionResult> ResetCalendar(CancellationToken cancellationToken) => ExecuteAsync(async owner =>
+        Ok(await releases.CalendarAddressAsync(owner, true, null, cancellationToken)));
+
     [HttpDelete("{entryId}")]
     public Task<IActionResult> Dismiss(string entryId, CancellationToken cancellationToken) => ExecuteAsync(async owner =>
         await releases.DismissAsync(owner, entryId, cancellationToken) ? NoContent() : NotFound());
@@ -205,4 +276,6 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
 }
 
 public sealed record FollowReleaseArtistRequest(string ProviderId, string ArtistId, string DisplayName);
+/// <summary>A follow, named as in unfollow, and its rule; a null rule means the household default.</summary>
+public sealed record ReleaseFollowRuleRequest(string ProviderId, string ArtistId, string? LibraryArtistId, ReleaseFollowRule? Rule);
 public sealed record ChooseReleaseArtistRequest(string LibraryArtistId, string? ProviderId, string? ArtistId);

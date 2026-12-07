@@ -14,6 +14,9 @@ public static class ReleaseSettingKeys
     public const string IncludeLive = "Releases:IncludeLive";
     public const string IncludeRemixes = "Releases:IncludeRemixes";
     public const string IncludeCompilations = "Releases:IncludeCompilations";
+    /// <summary>The household default for follows without their own rule: notify (list only) or addToLibrary.</summary>
+    public const string NewReleaseAction = "Releases:NewReleaseAction";
+    public const string AddTypes = "Releases:AddTypes";
 }
 
 /// <summary>Keeps New releases to what is new to the listener: editions under one release, a single whose songs they

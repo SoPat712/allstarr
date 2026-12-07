@@ -16,9 +16,15 @@ public sealed record ClientRelease(
     [property: JsonPropertyName("albumId")] string AlbumId,
     [property: JsonPropertyName("coverUrl")] string CoverUrl);
 
+public sealed record ClientUpcomingRelease(string ReleaseId, string Title, string Kind, string ReleaseDate, string DatePrecision,
+    ClientReleaseArtist Artist, string? AlbumId, bool PreAdded);
+
 public sealed record ClientReleases(
     [property: JsonPropertyName("releases")] IReadOnlyList<ClientRelease> Releases,
-    [property: JsonPropertyName("followedArtists")] IReadOnlyList<ClientReleaseArtist> FollowedArtists);
+    [property: JsonPropertyName("followedArtists")] IReadOnlyList<ClientReleaseArtist> FollowedArtists)
+{
+    public IReadOnlyList<ClientUpcomingRelease> Upcoming { get; init; } = [];
+}
 
 public sealed record ClientArtistFollow(
     [property: JsonPropertyName("followed")] bool Followed,

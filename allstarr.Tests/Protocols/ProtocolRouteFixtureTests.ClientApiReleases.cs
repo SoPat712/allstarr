@@ -73,7 +73,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(0, searches);
         Assert.Equal(0, nativeReads);
         using var body = JsonDocument.Parse(payload);
-        Assert.Equal(["releases", "followedArtists"], body.RootElement.EnumerateObject().Select(item => item.Name));
+        Assert.Equal(["releases", "followedArtists", "upcoming"], body.RootElement.EnumerateObject().Select(item => item.Name));
         Assert.Equal("New record", Assert.Single(body.RootElement.GetProperty("releases").EnumerateArray()).GetProperty("title").GetString());
         Assert.Equal("native-release-artist", Assert.Single(body.RootElement.GetProperty("followedArtists").EnumerateArray()).GetProperty("libraryId").GetString());
         timer.Restart();

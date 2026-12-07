@@ -17,6 +17,30 @@ public sealed class ReleasesController(V2LibraryEndpoints library, ReleaseReader
     [ProducesResponseType(304)]
     public async Task<IActionResult> List() => Respond(await library.ReleasesAsync(HttpContext, Execution));
 
+    [HttpPut("upcoming/{id}/pre-add")]
+    [EndpointName("preAddV2UpcomingRelease")]
+    [EndpointDescription("Asks for an upcoming release to be added to the library on release day, through the listener's usual library additions and approval. Repeating the request has the same result. A release that is not upcoming for this listener returns 404.")]
+    [ProducesResponseType<V2UpcomingRelease>(200)]
+    public async Task<IActionResult> PreAdd(string id) => Respond(await library.PreAddAsync(HttpContext, Execution, id, true));
+
+    [HttpDelete("upcoming/{id}/pre-add")]
+    [EndpointName("cancelV2UpcomingReleasePreAdd")]
+    [EndpointDescription("Takes back the request to add an upcoming release on release day. Repeating the request is safe.")]
+    [ProducesResponseType<V2UpcomingRelease>(200)]
+    public async Task<IActionResult> CancelPreAdd(string id) => Respond(await library.PreAddAsync(HttpContext, Execution, id, false));
+
+    [HttpGet("calendar")]
+    [EndpointName("getV2ReleaseCalendar")]
+    [EndpointDescription("Returns this listener's private calendar feed address (iCalendar: recent and upcoming releases), made on first use (session feature releaseCalendar). The address needs no sign-in, so share it only with a calendar app.")]
+    [ProducesResponseType<V2ReleaseCalendar>(200)]
+    public async Task<IActionResult> Calendar() => Respond(await library.CalendarAsync(HttpContext, Execution, false));
+
+    [HttpPost("calendar/reset")]
+    [EndpointName("resetV2ReleaseCalendar")]
+    [EndpointDescription("Replaces this listener's calendar address; the old one stops working at once.")]
+    [ProducesResponseType<V2ReleaseCalendar>(200)]
+    public async Task<IActionResult> ResetCalendar() => Respond(await library.CalendarAsync(HttpContext, Execution, true));
+
     [HttpGet("{id}/cover")]
     [EndpointName("getV2ReleaseCover")]
     [EndpointDescription("Serves a release's stored artwork after checking the listener's release inbox. Hidden releases return 404; absent artwork returns 204.")]

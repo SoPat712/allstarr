@@ -139,6 +139,12 @@ public static class RuntimeSettingCatalog
         foreach (var key in new[] { allstarr.Core.Releases.ReleaseSettingKeys.IncludeLive, allstarr.Core.Releases.ReleaseSettingKeys.IncludeRemixes,
                      allstarr.Core.Releases.ReleaseSettingKeys.IncludeCompilations })
             items.Add(new(key, RuntimeSettingValueType.Boolean, key, DefaultValue: "false"));
+        // Follows only list new releases unless someone chooses to add them, so nothing arrives that nobody asked for.
+        items.Add(new(allstarr.Core.Releases.ReleaseSettingKeys.NewReleaseAction, RuntimeSettingValueType.String,
+            allstarr.Core.Releases.ReleaseSettingKeys.NewReleaseAction, DefaultValue: allstarr.Core.Releases.ReleaseFollowRule.Notify,
+            Choices: new HashSet<string>([allstarr.Core.Releases.ReleaseFollowRule.Notify, allstarr.Core.Releases.ReleaseFollowRule.AddToLibrary], StringComparer.Ordinal)));
+        items.Add(new(allstarr.Core.Releases.ReleaseSettingKeys.AddTypes, RuntimeSettingValueType.StringList,
+            allstarr.Core.Releases.ReleaseSettingKeys.AddTypes, DefaultValue: "album,ep,single"));
         items.Add(new("Promotion:Roots", RuntimeSettingValueType.String, "Promotion:Roots", MaximumLength: 4000, DefaultValue: "[]"));
         items.Add(new("Storage:BackupEnabled", RuntimeSettingValueType.Boolean, "Storage:BackupEnabled", DefaultValue: "true"));
         items.Add(new("Storage:BackupTimeUtc", RuntimeSettingValueType.String, "Storage:BackupTimeUtc", MaximumLength: 5, DefaultValue: "03:00"));
