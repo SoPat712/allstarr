@@ -45,6 +45,26 @@ public sealed class LyricsCreditsTests
         Assert.Equal("Check me", LyricsCleanup.Clean(new LyricsInfo { TrackName = "Check", PlainLyrics = "Check - FLO\nCheck me" }).PlainLyrics);
     }
 
+    [Fact]
+    public void TheTitleAndTheArtistOnLinesOfTheirOwnGoBeforeTheFirstSungLine()
+    {
+        const string synced = "[00:00.00]9 to 5\n[00:00.50]Dolly Parton\n[00:01.20]作曲 : Dolly Parton\n[00:05.00]Tumble outta bed\n[00:07.00]And stumble to the kitchen";
+        var lyrics = new LyricsInfo { TrackName = "9 to 5", ArtistName = "Dolly Parton", SyncedLyrics = synced };
+        Assert.Equal("[00:05.000]Tumble outta bed\n[00:07.000]And stumble to the kitchen", LyricsCleanup.Clean(lyrics).SyncedLyrics);
+        Assert.Equal("[00:05.00]Tumble outta bed\n[00:07.00]And stumble to the kitchen", LyricsTiming.SidecarContent(lyrics));
+        Assert.Equal("Tumble outta bed\nAnd stumble", LyricsCleanup.Clean(new LyricsInfo
+        { TrackName = "9 to 5", ArtistName = "Dolly Parton", PlainLyrics = "9 to 5\nDolly Parton\nTumble outta bed\nAnd stumble" }).PlainLyrics);
+    }
+
+    [Theory]
+    [InlineData("Jolene\nJolene, Jolene, Jolene, Jolene\nI'm begging of you")]
+    [InlineData("Jolene\nYour beauty is beyond compare\nWith flaming locks")]
+    [InlineData("Dolly Parton\nJolene\nI'm begging of you")]
+    public void ASongThatOpensBySingingItsTitleKeepsIt(string plain)
+    {
+        Assert.Equal(plain, LyricsCleanup.Clean(new LyricsInfo { TrackName = "Jolene", ArtistName = "Dolly Parton", PlainLyrics = plain }).PlainLyrics);
+    }
+
     [Theory]
     [InlineData("Note to self: don't call\nI know you won't")]
     [InlineData("Left - right, we go\nSecond line")]

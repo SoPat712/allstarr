@@ -9,11 +9,11 @@ internal static partial class LyricsCleanup
 {
     internal static LyricsInfo Clean(LyricsInfo lyrics)
     {
-        var lines = WithoutCredits(CleanTimed(ReadTimed(lyrics)), line => line.Text, lyrics.TrackName);
+        var lines = WithoutCredits(CleanTimed(ReadTimed(lyrics)), line => line.Text, lyrics.TrackName, lyrics.ArtistName);
         var synced = string.IsNullOrWhiteSpace(lyrics.SyncedLyrics) ? null : lines;
         if (lyrics.TimedLines is { Count: > 0 } && !LyricsTiming.IsTimedText(lyrics.SyncedLyrics) &&
             MusicLyrics.ParseSyncedLines(lyrics.SyncedLyrics).Count > 0)
-            synced = WithoutCredits(CleanTimed(ReadTimed(new() { SyncedLyrics = lyrics.SyncedLyrics })), line => line.Text, lyrics.TrackName);
+            synced = WithoutCredits(CleanTimed(ReadTimed(new() { SyncedLyrics = lyrics.SyncedLyrics })), line => line.Text, lyrics.TrackName, lyrics.ArtistName);
         var plain = lyrics.PlainLyrics?.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
             .Split('\n').Select(text => CleanParts([text])[0]).Where(text => !Marker().IsMatch(text.Trim())).ToList();
         if (plain != null)
@@ -24,7 +24,7 @@ internal static partial class LyricsCleanup
             for (var index = plain.Count - 1; index > 0; index--)
                 if (IsBreak(plain[index]) && IsBreak(plain[index - 1])) plain.RemoveAt(index);
         }
-        var plainLines = WithoutCredits(plain, text => text, lyrics.TrackName);
+        var plainLines = WithoutCredits(plain, text => text, lyrics.TrackName, lyrics.ArtistName);
         return new()
         {
             Id = lyrics.Id,
@@ -61,29 +61,36 @@ internal static partial class LyricsCleanup
 
     /// <summary>
     /// Some providers time the song's title and its credits ("Check - FLO", "Lyrics by：…", "作词：…") before the first
-    /// sung line, and sometimes credits again after the last one. Only those leading and trailing blocks are removed,
-    /// never a line between sung ones, and lyrics that are nothing but credits stay as they are.
+    /// sung line, and sometimes credits again after the last one; others put the title and the artist on lines of their
+    /// own first ("9 to 5", "Dolly Parton"). Only those leading and trailing blocks are removed, never a line between
+    /// sung ones, and lyrics that are nothing but credits stay as they are.
     /// </summary>
-    internal static string? WithoutCredits(string? text, string? title)
+    internal static string? WithoutCredits(string? text, string? title, string? artist = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return text;
         var rows = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         var remove = CreditLines(rows.Select(row => LrcTime().IsMatch(row) ? LrcTime().Replace(row, string.Empty) :
-            LrcTag().IsMatch(row) ? null : row).ToArray(), title);
+            LrcTag().IsMatch(row) ? null : row).ToArray(), title, artist);
         return remove == null ? text : string.Join('\n', rows.Where((_, index) => !remove[index]));
     }
 
-    internal static IReadOnlyList<T>? WithoutCredits<T>(IReadOnlyList<T>? items, Func<T, string?> text, string? title) =>
-        items == null || CreditLines(items.Select(text).ToArray(), title) is not { } remove
+    internal static IReadOnlyList<T>? WithoutCredits<T>(IReadOnlyList<T>? items, Func<T, string?> text, string? title,
+        string? artist = null) =>
+        items == null || CreditLines(items.Select(text).ToArray(), title, artist) is not { } remove
             ? items : items.Where((_, index) => !remove[index]).ToArray();
 
     // Null entries (LRC tags) are kept and skipped over; blank and break lines go only with the block they sit in.
-    private static bool[]? CreditLines(IReadOnlyList<string?> texts, string? title)
+    private static bool[]? CreditLines(IReadOnlyList<string?> texts, string? title, string? artist)
     {
         var lines = Enumerable.Range(0, texts.Count).Where(index => texts[index]?.Any(char.IsLetterOrDigit) == true).ToArray();
         if (lines.Length < 2) return null;
         var lead = 0;
-        if (TitleLine().Match(texts[lines[0]]!.Trim()) is { Success: true } named &&
+        // The title alone and then the artist alone: a song that opens by singing its title keeps that line, since the
+        // next line is then sung, not the artist's name.
+        if (lines.Length > 2 && TitleKey(title) is { Length: > 0 } titleKey && TitleKey(artist) is { Length: > 0 } artistKey &&
+            TitleKey(texts[lines[0]]) == titleKey && TitleKey(texts[lines[1]]) == artistKey)
+            lead = 2;
+        else if (TitleLine().Match(texts[lines[0]]!.Trim()) is { Success: true } named &&
             (TitleKey(named.Groups[1].Value) is { Length: > 0 } key && key == TitleKey(title) || IsCredit(texts[lines[1]]!)))
             lead = 1;
         while (lead < lines.Length && IsCredit(texts[lines[lead]]!)) lead++;

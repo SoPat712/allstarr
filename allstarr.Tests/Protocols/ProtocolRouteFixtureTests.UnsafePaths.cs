@@ -33,4 +33,22 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(observed);
     }
+
+    // Apps percent-encode the colon in service ids; the server decodes it before the guard looks, so it passes.
+    [Theory]
+    [InlineData("/allstarr/v1/tracks/ext-spotiflac-deezer-song-deezer%3A4251187721/lyrics")]
+    [InlineData("/Items/ext-spotiflac-tidal-web-album-tidal%3A95084809")]
+    [InlineData("/Artists/Sigur%20R%C3%B3s")]
+    public async Task EncodedCharactersThatAreSafeOnceDecodedAreNotRefusedByThePathGuard(string path)
+    {
+        using var factory = new ProtocolFactory("Jellyfin", _ => Json(200, "{\"Id\":\"user-1\"}"));
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.TryAddWithoutValidation("Authorization", "MediaBrowser fixture");
+
+        using var response = await client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.False(response.StatusCode == HttpStatusCode.BadRequest && body.Contains("invalid_request"), body);
+    }
 }
