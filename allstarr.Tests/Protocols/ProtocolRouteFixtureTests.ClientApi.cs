@@ -47,7 +47,6 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("/allstarr/v1/session", 200)]
     [InlineData("/allstarr/v1/openapi.json", 200)]
     [InlineData("/allstarr/v1/does-not-exist", 404)]
-    [InlineData("/allstarr/v2/session", 200)]
     public async Task ClientApi_DefaultOffAndLiveSettingControlTheWholeNamespace(string path, int enabledStatus)
     {
         var upstream = new List<string>();

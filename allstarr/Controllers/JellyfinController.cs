@@ -825,7 +825,15 @@ public partial class JellyfinController : ControllerBase
             }
             return null;
         }
-        var url = await GetProviderImageUrlAsync(provider, "artist", id, token);
+        string? url;
+        try { url = await GetProviderImageUrlAsync(provider, "artist", id, token); }
+        catch (ProtocolProviderUnavailableException error)
+        {
+            // A source that cannot describe the artist now (not signed in, not ready, no artist pages at all) leaves the
+            // picture missing: apps show their own placeholder at once instead of retrying an optional image.
+            _logger.LogDebug("Artist picture unavailable from {Provider}: {Reason}", provider, error.Message);
+            return null;
+        }
         var created = await ArtistArtworkCache.ReadResourceAsync(_cache, provider, id) ?? new Artist
         { Id = $"ext-{provider}-artist-{id}", ExternalProvider = provider, ExternalId = id, ImageUrl = url };
         var lookup = await LookupArtistReleasesAsync(ImageContext(token), provider, id, token);
