@@ -161,32 +161,53 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
     }
 
+    /// <summary>
+    /// getLyricsBySongId. Without <paramref name="enhanced"/> the shape is songLyrics version 1; with it, the entry is
+    /// marked <c>kind="main"</c> and word timing is added as <c>cueLine</c> entries (songLyrics version 2).
+    /// </summary>
     public IActionResult CreateLyricsBySongIdResponse(
         string format,
-        SubsonicStructuredLyrics? lyrics)
+        SubsonicStructuredLyrics? lyrics,
+        bool enhanced = false)
     {
         var hasContent = lyrics is { Lines.Count: > 0 };
+        var cueLines = CueLines(hasContent && enhanced && lyrics!.Synced ? lyrics : null);
         if (format.Equals("json", StringComparison.OrdinalIgnoreCase))
         {
-            object lyricsList = hasContent
-                ? new
+            object lyricsList = new { };
+            if (hasContent)
+            {
+                var entry = new Dictionary<string, object?>
                 {
-                    structuredLyrics = new[]
+                    ["displayArtist"] = lyrics!.DisplayArtist,
+                    ["displayTitle"] = lyrics.DisplayTitle,
+                    ["lang"] = string.IsNullOrWhiteSpace(lyrics.Language) ? "xxx" : lyrics.Language,
+                    ["offset"] = lyrics.OffsetMilliseconds,
+                    ["synced"] = lyrics.Synced,
+                    ["line"] = lyrics.Lines.Select(line => lyrics.Synced
+                        ? (object)new { start = line.StartMilliseconds, value = line.Text }
+                        : new { value = line.Text }).ToList()
+                };
+                if (enhanced) entry["kind"] = "main";
+                if (cueLines.Count > 0)
+                    entry["cueLine"] = cueLines.Select(item =>
                     {
-                        new
+                        var cueLine = new Dictionary<string, object?> { ["index"] = item.Index, ["start"] = item.Line.StartMilliseconds };
+                        if (item.End is { } end) cueLine["end"] = end;
+                        cueLine["value"] = item.Line.Text;
+                        cueLine["cue"] = item.Line.Cues!.Select(cue =>
                         {
-                            displayArtist = lyrics!.DisplayArtist,
-                            displayTitle = lyrics.DisplayTitle,
-                            lang = string.IsNullOrWhiteSpace(lyrics.Language) ? "xxx" : lyrics.Language,
-                            offset = lyrics.OffsetMilliseconds,
-                            synced = lyrics.Synced,
-                            line = lyrics.Lines.Select(line => lyrics.Synced
-                                ? (object)new { start = line.StartMilliseconds, value = line.Text }
-                                : new { value = line.Text }).ToList()
-                        }
-                    }
-                }
-                : new { };
+                            var value = new Dictionary<string, object?> { ["start"] = cue.StartMilliseconds };
+                            if (item.End != null) value["end"] = cue.EndMilliseconds;
+                            value["value"] = cue.Text;
+                            value["byteStart"] = cue.ByteStart;
+                            value["byteEnd"] = cue.ByteEnd;
+                            return value;
+                        }).ToList();
+                        return cueLine;
+                    }).ToList();
+                lyricsList = new { structuredLyrics = new[] { entry } };
+            }
 
             return CreateJsonResponse(new
             {
@@ -206,6 +227,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 new XAttribute("lang", string.IsNullOrWhiteSpace(lyrics.Language) ? "xxx" : lyrics.Language),
                 new XAttribute("offset", lyrics.OffsetMilliseconds),
                 new XAttribute("synced", lyrics.Synced.ToString().ToLowerInvariant()));
+            if (enhanced) structured.Add(new XAttribute("kind", "main"));
             foreach (var line in lyrics.Lines)
             {
                 var element = new XElement(ns + "line", line.Text);
@@ -215,6 +237,22 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 }
 
                 structured.Add(element);
+            }
+
+            foreach (var item in cueLines)
+            {
+                var cueLine = new XElement(ns + "cueLine", new XAttribute("index", item.Index),
+                    new XAttribute("start", item.Line.StartMilliseconds));
+                if (item.End is { } end) cueLine.Add(new XAttribute("end", end));
+                cueLine.Add(new XAttribute("value", item.Line.Text));
+                foreach (var cue in item.Line.Cues!)
+                {
+                    var element = new XElement(ns + "cue", cue.Text, new XAttribute("start", cue.StartMilliseconds));
+                    if (item.End != null) element.Add(new XAttribute("end", cue.EndMilliseconds!.Value));
+                    element.Add(new XAttribute("byteStart", cue.ByteStart), new XAttribute("byteEnd", cue.ByteEnd));
+                    cueLine.Add(element);
+                }
+                structured.Add(cueLine);
             }
 
             lyricsListElement.Add(structured);
@@ -230,6 +268,14 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
             ContentType = "application/xml"
         };
     }
+
+    // The spec puts "end" on every cue of a cue line or on none, so a line whose last word has no end time gets none.
+    private static List<(int Index, SubsonicLyricLine Line, long? End)> CueLines(SubsonicStructuredLyrics? lyrics) =>
+        (lyrics?.Lines ?? []).Select((line, index) => (Index: index, Line: line))
+            .Where(item => item.Line.Cues is { Count: > 0 })
+            .Select(item => (item.Index, item.Line, item.Line.Cues!.All(cue => cue.EndMilliseconds.HasValue)
+                ? item.Line.Cues![^1].EndMilliseconds : null))
+            .ToList();
 
     public IActionResult CreateAlbumResponse(string format, Album album)
     {

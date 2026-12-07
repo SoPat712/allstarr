@@ -35,6 +35,8 @@ These work with a Subsonic server:
 
 Other Subsonic apps may work too; see [reporting a client problem](#reporting-a-client-problem).
 
+Allstarr advertises the OpenSubsonic `songLyrics` extension at versions 1 and 2: with `enhanced=true`, `getLyricsBySongId` marks the lyrics `kind="main"` and adds word timing as `cueLine` entries with UTF-8 byte offsets when the lyrics have it. It also advertises `transcodeOffset`, since `stream` honours `timeOffset` in seconds for library and service songs. API keys (`apiKeyAuthentication`) work when the media server offers them; Allstarr asks the media server whose key it is.
+
 The Subsonic surface accepts query and form-post requests and keeps XML or JSON responses. It handles integrated search, item lookup, streaming, cover art, structured lyrics, stars, ratings, playlists and playback reports, and relays the media server's other music methods unchanged. Methods outside music library access (video, podcasts, internet radio, shares, chat, user administration, starting library scans and jukebox control) return Subsonic error 70 with HTTP 404 and never reach the media server.
 
 `star` and `unstar` handle service songs, albums, artists and service playlists through the shared favorites workflow. A starred service song queues the same kept-copy download as a Jellyfin heart. Mixed requests relay only the library IDs, keeping the other parameters and body. Service actions need a linked Allstarr user; for an unlinked user, mixed requests relay library IDs and return error 50 for the refused service actions. Requests with only service items return a plain `ok`. Library `id` favorites are also recorded in Allstarr; library `albumId` and `artistId` actions are only relayed.

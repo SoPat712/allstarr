@@ -40,14 +40,18 @@ internal static class SubsonicLyricsDiscovery
                         extensions.Remove(report);
                     var lyrics = extensions.OfType<JsonObject>()
                         .Where(item => item["name"]?.GetValue<string>() == "songLyrics").ToArray();
+                    // Allstarr answers enhanced=true itself with word cues; a backend that only knows version 1
+                    // ignores the flag and returns the version 1 shape, which version 2 still allows.
                     if (lyrics.Length == 0)
-                        extensions.Add(new JsonObject { ["name"] = "songLyrics", ["versions"] = new JsonArray(1) });
+                        extensions.Add(new JsonObject { ["name"] = "songLyrics", ["versions"] = new JsonArray(1, 2) });
                     else
                     {
-                        // Provider projection supports line timing; backend versions cannot promise enhanced cues.
-                        lyrics[0]["versions"] = new JsonArray(1);
+                        lyrics[0]["versions"] = new JsonArray(1, 2);
                         foreach (var duplicate in lyrics.Skip(1)) extensions.Remove(duplicate);
                     }
+                    // stream honours timeOffset (seconds) for songs from every source.
+                    if (!extensions.OfType<JsonObject>().Any(item => item["name"]?.GetValue<string>() == "transcodeOffset"))
+                        extensions.Add(new JsonObject { ["name"] = "transcodeOffset", ["versions"] = new JsonArray(1) });
                     root["openSubsonicExtensions"] = extensions;
                 }
                 return Response(Encoding.UTF8.GetBytes(document!.ToJsonString()), format);
@@ -83,8 +87,11 @@ internal static class SubsonicLyricsDiscovery
                     element.Add(extension);
                 }
                 extension.Elements(element.Name.Namespace + "versions").Remove();
-                extension.Add(new XElement(element.Name.Namespace + "versions", 1));
+                extension.Add(new XElement(element.Name.Namespace + "versions", 1), new XElement(element.Name.Namespace + "versions", 2));
                 foreach (var duplicate in lyrics.Skip(1)) duplicate.Remove();
+                if (!element.Elements(element.Name.Namespace + "openSubsonicExtensions").Any(item => item.Attribute("name")?.Value == "transcodeOffset"))
+                    element.Add(new XElement(element.Name.Namespace + "openSubsonicExtensions", new XAttribute("name", "transcodeOffset"),
+                        new XElement(element.Name.Namespace + "versions", 1)));
             }
             return Response(Encoding.UTF8.GetBytes(xml!.ToString()), format);
         }

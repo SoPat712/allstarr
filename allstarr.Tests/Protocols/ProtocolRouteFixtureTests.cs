@@ -2398,7 +2398,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(["songLyrics", "sonicSimilarity", "indexBasedQueue"], body.RootElement
+        Assert.Equal(["songLyrics", "transcodeOffset", "sonicSimilarity", "indexBasedQueue"], body.RootElement
             .GetProperty("subsonic-response").GetProperty("openSubsonicExtensions")
             .EnumerateArray().Select(item => item.GetProperty("name").GetString()!).ToArray());
         audioMuse.VerifyAll();

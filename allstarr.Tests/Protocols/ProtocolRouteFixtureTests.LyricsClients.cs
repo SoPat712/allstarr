@@ -60,6 +60,64 @@ public sealed partial class ProtocolRouteFixtureTests
         resolver.VerifyAll();
     }
 
+    // Shape from the OpenSubsonic getLyricsBySongId page, songLyrics version 2: cueLine { index, start, end, value,
+    // cue [{ start, end, value, byteStart, byteEnd }] } with inclusive UTF-8 byte offsets into cueLine.value.
+    [Theory]
+    [InlineData("json")]
+    [InlineData("xml")]
+    public async Task LyricsClients_EnhancedRequestReturnsWordCuesWithUtf8ByteOffsets(string format)
+    {
+        var gateway = LyricsClientGateway();
+        var resolver = new Mock<IProtocolLyricsResolver>(MockBehavior.Strict);
+        SetupLyricsClientResolver(resolver, new LyricsInfo
+        {
+            SyncedLyrics = "[00:01.234]café 世界",
+            TimedLines = [new("café 世界", TimeSpan.FromMilliseconds(1234), TimeSpan.FromMilliseconds(1766), segments:
+                [new("café ", TimeSpan.FromMilliseconds(1234), TimeSpan.FromMilliseconds(766)),
+                 new("世界", TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1))])]
+        });
+        using var factory = new ProtocolFactory("Subsonic", _ => Json(200, """{"subsonic-response":{"status":"ok"}}"""),
+            services => ReplaceLyricsClientServices(services, gateway.Object, resolver.Object));
+        using var client = factory.CreateClient();
+        using var request = LyricsClientRequest("getLyricsBySongId", "Feishin", format, false, "&id=ext-deezer-song-42&enhanced=true");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        if (format == "json")
+        {
+            using var document = JsonDocument.Parse(body);
+            var lyrics = Assert.Single(document.RootElement.GetProperty("subsonic-response").GetProperty("lyricsList")
+                .GetProperty("structuredLyrics").EnumerateArray());
+            Assert.Equal("main", lyrics.GetProperty("kind").GetString());
+            var cueLine = Assert.Single(lyrics.GetProperty("cueLine").EnumerateArray());
+            Assert.Equal(0, cueLine.GetProperty("index").GetInt32());
+            Assert.Equal(1234, cueLine.GetProperty("start").GetInt64());
+            Assert.Equal(3000, cueLine.GetProperty("end").GetInt64());
+            Assert.Equal("café 世界", cueLine.GetProperty("value").GetString());
+            var cues = cueLine.GetProperty("cue").EnumerateArray().ToArray();
+            Assert.Equal(2, cues.Length);
+            Assert.Equal((1234L, 2000L, "café ", 0, 5), (cues[0].GetProperty("start").GetInt64(), cues[0].GetProperty("end").GetInt64(),
+                cues[0].GetProperty("value").GetString(), cues[0].GetProperty("byteStart").GetInt32(), cues[0].GetProperty("byteEnd").GetInt32()));
+            Assert.Equal((2000L, 3000L, "世界", 6, 11), (cues[1].GetProperty("start").GetInt64(), cues[1].GetProperty("end").GetInt64(),
+                cues[1].GetProperty("value").GetString(), cues[1].GetProperty("byteStart").GetInt32(), cues[1].GetProperty("byteEnd").GetInt32()));
+        }
+        else
+        {
+            var root = XDocument.Parse(body).Root!;
+            var ns = root.Name.Namespace;
+            var lyrics = Assert.Single(root.Element(ns + "lyricsList")!.Elements());
+            Assert.Equal("main", lyrics.Attribute("kind")!.Value);
+            var cueLine = Assert.Single(lyrics.Elements(ns + "cueLine"));
+            Assert.Equal(("0", "1234", "3000", "café 世界"), (cueLine.Attribute("index")!.Value, cueLine.Attribute("start")!.Value,
+                cueLine.Attribute("end")!.Value, cueLine.Attribute("value")!.Value));
+            var cue = cueLine.Elements(ns + "cue").Last();
+            Assert.Equal(("世界", "2000", "3000", "6", "11"), (cue.Value, cue.Attribute("start")!.Value, cue.Attribute("end")!.Value,
+                cue.Attribute("byteStart")!.Value, cue.Attribute("byteEnd")!.Value));
+        }
+        gateway.VerifyAll();
+        resolver.VerifyAll();
+    }
+
     [Theory]
     [InlineData("Audio")]
     [InlineData("Items")]
@@ -104,7 +162,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Theory]
     [InlineData("json")]
     [InlineData("xml")]
-    public async Task LyricsClients_MergeDiscoveryWithoutPromisingEnhancedProjection(string format)
+    public async Task LyricsClients_MergeDiscoveryAdvertisesEnhancedLyricsAndTranscodeOffsetOnce(string format)
     {
         using var factory = new ProtocolFactory("Subsonic", _ => LyricsBackendResponse(format,
             """{"subsonic-response":{"status":"ok","version":"1.16.1","type":"Fixture","serverVersion":"2.3.4","custom":7,"openSubsonicExtensions":[{"name":"songLyrics","versions":[1,2]},{"name":"playbackReport","versions":[1]},{"name":"future","versions":[7],"custom":true},{"name":"songLyrics","versions":[2]},{"name":"playbackReport","versions":[1,2]}]}}""",
@@ -122,7 +180,9 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal("2.3.4", root.GetProperty("serverVersion").GetString());
             var extensions = root.GetProperty("openSubsonicExtensions");
             var lyrics = Assert.Single(extensions.EnumerateArray(), item => item.GetProperty("name").GetString() == "songLyrics");
-            Assert.Equal([1], lyrics.GetProperty("versions").EnumerateArray().Select(item => item.GetInt32()));
+            Assert.Equal([1, 2], lyrics.GetProperty("versions").EnumerateArray().Select(item => item.GetInt32()));
+            var offset = Assert.Single(extensions.EnumerateArray(), item => item.GetProperty("name").GetString() == "transcodeOffset");
+            Assert.Equal([1], offset.GetProperty("versions").EnumerateArray().Select(item => item.GetInt32()));
             Assert.True(Assert.Single(extensions.EnumerateArray(), item => item.GetProperty("name").GetString() == "future")
                 .GetProperty("custom").GetBoolean());
         }
@@ -132,7 +192,8 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal("2.3.4", root.Attribute("serverVersion")!.Value);
             var extensions = root.Elements(root.Name.Namespace + "openSubsonicExtensions");
             var lyrics = Assert.Single(extensions, item => item.Attribute("name")!.Value == "songLyrics");
-            Assert.Equal(["1"], lyrics.Elements(root.Name.Namespace + "versions").Select(item => item.Value));
+            Assert.Equal(["1", "2"], lyrics.Elements(root.Name.Namespace + "versions").Select(item => item.Value));
+            Assert.Single(extensions, item => item.Attribute("name")!.Value == "transcodeOffset");
             Assert.Equal("true", Assert.Single(extensions, item => item.Attribute("name")!.Value == "future").Attribute("custom")!.Value);
         }
     }

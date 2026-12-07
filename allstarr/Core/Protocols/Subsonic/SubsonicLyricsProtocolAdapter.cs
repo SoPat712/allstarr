@@ -58,7 +58,7 @@ public static partial class SubsonicStructuredLyricsMapper
             var lines = ParseSynced(lyrics.SyncedLyrics);
             if (lines.Count > 0)
             {
-                return CreateLyrics(song, true, lines);
+                return CreateLyrics(song, true, WithWordTiming(lines, lyrics));
             }
         }
 
@@ -89,7 +89,40 @@ public static partial class SubsonicStructuredLyricsMapper
         lines);
 
     private static List<SubsonicLyricLine> ParseSynced(string value) =>
-        MusicLyrics.ParseSyncedLines(value).Select(line => new SubsonicLyricLine(line.StartMilliseconds, line.Text)).ToList();
+        MusicLyrics.ParseSyncedLines(value).Select(line => new SubsonicLyricLine(line.StartMilliseconds, line.Text,
+            Cues(line.Text, (line.Cues ?? []).Select(cue => (cue.Position, cue.EndPosition, cue.StartMilliseconds, cue.EndMilliseconds))))).ToList();
+
+    // Word timing kept as structured lines (rather than enhanced LRC) is matched to the line with the same start and text.
+    private static List<SubsonicLyricLine> WithWordTiming(List<SubsonicLyricLine> lines, LyricsInfo lyrics)
+    {
+        var timed = LyricsTiming.ReadLines(lyrics);
+        if (timed is not { Count: > 0 }) return lines;
+        var lead = LyricsTiming.VocalLines(timed).Where(line => line.IsBackground != true && line.Segments is { Count: > 0 })
+            .GroupBy(line => ((long)line.Start.TotalMilliseconds, line.Text))
+            .ToDictionary(group => group.Key, group => group.First());
+        return lines.Select(line => line.Cues == null && lead.TryGetValue((line.StartMilliseconds, line.Text), out var words)
+            ? line with
+            {
+                Cues = Cues(line.Text, LyricsTiming.Cues(words, null).Select(cue => (cue.Position, cue.EndPosition,
+                    (long)cue.Start.TotalMilliseconds, cue.End is { } end ? (long?)end.TotalMilliseconds : null)))
+            }
+            : line).ToList();
+    }
+
+    // songLyrics 2 cues address the line by inclusive UTF-8 byte offsets.
+    private static IReadOnlyList<SubsonicLyricCue>? Cues(string line,
+        IEnumerable<(int Position, int EndPosition, long Start, long? End)> source)
+    {
+        var cues = new List<SubsonicLyricCue>();
+        foreach (var cue in source)
+        {
+            if (cue.Position < 0 || cue.EndPosition > line.Length || cue.EndPosition <= cue.Position) continue;
+            var text = line[cue.Position..cue.EndPosition];
+            var byteStart = System.Text.Encoding.UTF8.GetByteCount(line.AsSpan(0, cue.Position));
+            cues.Add(new(cue.Start, cue.End, byteStart, byteStart + System.Text.Encoding.UTF8.GetByteCount(text) - 1, text));
+        }
+        return cues.Count > 0 ? cues : null;
+    }
 }
 
 public sealed class SubsonicLyricsProtocolAdapter
@@ -121,6 +154,7 @@ public sealed class SubsonicLyricsProtocolAdapter
     {
         var id = parameters.GetValueOrDefault("id", string.Empty);
         var format = parameters.GetValueOrDefault("f", "xml");
+        var enhanced = parameters.GetValueOrDefault("enhanced", "false").Equals("true", StringComparison.OrdinalIgnoreCase);
         if (string.IsNullOrWhiteSpace(id))
         {
             return _responseBuilder.CreateError(format, 10, "Missing id parameter");
@@ -148,11 +182,11 @@ public sealed class SubsonicLyricsProtocolAdapter
             if ((selected == null || selected.Source == "backend" && !LyricsCleanup.NeedsCleanup(selected)) && backendLyrics != null)
                 return new SubsonicRelayResult(backendLyrics.Body,
                     backendLyrics.ContentType ?? $"application/{format}", (int)backendLyrics.StatusCode);
-            return _responseBuilder.CreateLyricsBySongIdResponse(format, SubsonicStructuredLyricsMapper.Map(song, selected));
+            return _responseBuilder.CreateLyricsBySongIdResponse(format, SubsonicStructuredLyricsMapper.Map(song, selected), enhanced);
         }
 
         var lyrics = await _lyricsLookup.FindAsync(protocol, provider!, externalId!, cancellationToken);
-        return _responseBuilder.CreateLyricsBySongIdResponse(format, lyrics);
+        return _responseBuilder.CreateLyricsBySongIdResponse(format, lyrics, enhanced);
     }
 
     private static Song? ParseNativeSong(byte[] body, string expectedId)

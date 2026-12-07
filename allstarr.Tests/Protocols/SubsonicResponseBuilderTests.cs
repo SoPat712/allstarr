@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 using allstarr.Services.Subsonic;
+using allstarr.Core.Protocols.Subsonic;
 using System.Text.Json;
 using System.Xml.Linq;
 
@@ -65,6 +66,56 @@ public class SubsonicResponseBuilderTests
         var line = Assert.Single(structured.Elements(ns + "line"));
         Assert.Null(line.Attribute("start"));
         Assert.Equal("plain line", line.Value);
+    }
+
+    [Fact]
+    public void CreateLyricsBySongIdResponse_WithoutEnhancedKeepsVersionOneShape()
+    {
+        var lyrics = new SubsonicStructuredLyrics("Artist", "Title", "xxx", 0, true,
+            [new SubsonicLyricLine(1_000, "Hello", [new SubsonicLyricCue(1_000, 1_400, 0, 1, "He"), new SubsonicLyricCue(1_400, 1_800, 2, 4, "llo")])]);
+        var structured = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(_builder.CreateLyricsBySongIdResponse("json", lyrics)).Value))
+            .RootElement.GetProperty("subsonic-response").GetProperty("lyricsList").GetProperty("structuredLyrics")[0];
+        Assert.False(structured.TryGetProperty("kind", out _));
+        Assert.False(structured.TryGetProperty("cueLine", out _));
+    }
+
+    [Fact]
+    public void CreateLyricsBySongIdResponse_EnhancedLeavesEveryEndOffWhenOneWordHasNoEnd()
+    {
+        var lyrics = new SubsonicStructuredLyrics("Artist", "Title", "xxx", 0, true,
+        [
+            new SubsonicLyricLine(1_000, "Hello", [new SubsonicLyricCue(1_000, 1_400, 0, 1, "He"), new SubsonicLyricCue(1_400, null, 2, 4, "llo")]),
+            new SubsonicLyricLine(3_000, "No words")
+        ]);
+        var structured = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(
+                _builder.CreateLyricsBySongIdResponse("json", lyrics, enhanced: true)).Value))
+            .RootElement.GetProperty("subsonic-response").GetProperty("lyricsList").GetProperty("structuredLyrics")[0];
+        var cueLine = Assert.Single(structured.GetProperty("cueLine").EnumerateArray());
+        Assert.False(cueLine.TryGetProperty("end", out _));
+        Assert.All(cueLine.GetProperty("cue").EnumerateArray(), cue => Assert.False(cue.TryGetProperty("end", out _)));
+        Assert.Equal(["start", "value", "byteStart", "byteEnd"], cueLine.GetProperty("cue")[1].EnumerateObject().Select(item => item.Name));
+    }
+
+    [Fact]
+    public void CreateLyricsBySongIdResponse_EnhancedUnsyncedLyricsHaveNoCueLines()
+    {
+        var lyrics = new SubsonicStructuredLyrics("Artist", "Title", "xxx", 0, false,
+            [new SubsonicLyricLine(0, "Hello", [new SubsonicLyricCue(1_000, 1_400, 0, 4, "Hello")])]);
+        var document = XDocument.Parse(Assert.IsType<ContentResult>(_builder.CreateLyricsBySongIdResponse("xml", lyrics, enhanced: true)).Content!);
+        XNamespace ns = "http://subsonic.org/restapi";
+        var structured = document.Root!.Element(ns + "lyricsList")!.Element(ns + "structuredLyrics")!;
+        Assert.Equal("main", structured.Attribute("kind")!.Value);
+        Assert.Empty(structured.Elements(ns + "cueLine"));
+    }
+
+    [Fact]
+    public void StructuredLyricsMapperReadsEnhancedLrcWordTagsAsByteOffsetCues()
+    {
+        var lyrics = SubsonicStructuredLyricsMapper.Map(new Song { Title = "Title", Artist = "Artist" },
+            new allstarr.Models.Lyrics.LyricsInfo { SyncedLyrics = "[00:01.00]<00:01.00>Café <00:01.50>olé<00:02.00>" });
+        var line = Assert.Single(lyrics!.Lines);
+        Assert.Equal("Café olé", line.Text);
+        Assert.Equal([new SubsonicLyricCue(1_000, 1_500, 0, 5, "Café "), new SubsonicLyricCue(1_500, 2_000, 6, 9, "olé")], line.Cues!);
     }
 
     [Theory]
