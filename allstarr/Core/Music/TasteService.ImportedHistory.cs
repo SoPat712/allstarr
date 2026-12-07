@@ -79,9 +79,11 @@ public sealed partial class TasteService
             ? await events.Where(item => item.CanonicalRecordingId != null).Select(item => item.CanonicalRecordingId!.Value).Distinct().ToArrayAsync(token)
             : history.Select(item => item.CanonicalRecordingId).OfType<Guid>().Distinct().ToArray();
         var profiles = recordingIds.Length == 0 ? new Dictionary<Guid, SharedSongTags>() : await tags.GetTags(recordingIds, token);
+        var excluded = Exclusions(document);
         var batch = new List<ListeningEventRecord>(500);
         await foreach (var item in (history == null ? events.AsAsyncEnumerable() : Captured()).WithCancellation(token))
         {
+            if (excluded.Excludes(item)) continue;
             batch.Add(item);
             if (batch.Count == 500) await ApplyBatch();
         }

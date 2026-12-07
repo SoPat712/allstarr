@@ -51,6 +51,13 @@ public sealed partial class PersonalMixService
                 _ => MixRecipes.RecipeReads
             });
         internal string[] Playable = [];
+        internal string? TimeZoneId;
+        internal IReadOnlyDictionary<string, bool> SeasonalMarks = new Dictionary<string, bool>();
+        internal bool InSeason;
+        internal Dictionary<string, TogetherPartner> Partners = [];
+        internal Dictionary<string, string> PartnerNames = [];
+        // Library songs the other listener of a shared mix plays, read through this listener's own library access.
+        internal HashSet<Guid> HouseholdTracks = [];
         internal Dictionary<string, int> Excluded = [];
         internal Dictionary<string, DateTimeOffset> ReleaseDates = [];
         internal Dictionary<string, HashSet<string>> ChartTags = [];
@@ -123,6 +130,12 @@ public sealed partial class PersonalMixService
         }));
         rows.AddRange(library.Select(track => (LibrarySong(track), "library", (DateTimeOffset?)null)));
         inputs ??= new();
+        if (inputs.HouseholdTracks.Count > 0)
+        {
+            var shared = inputs.HouseholdTracks.Except(library.Select(track => track.Id)).ToArray();
+            rows.AddRange((await query.Where(item => shared.Contains(item.Id)).OrderBy(item => item.BackendItemId).Take(300).ToArrayAsync(token))
+                .Select(track => (LibrarySong(track), "household", (DateTimeOffset?)null)));
+        }
         inputs.Diagnostics.Count("library", library.Length);
         inputs.Diagnostics.Count("hearts", hearts.Length);
         inputs.Diagnostics.Count("saved", (saved ?? []).Count);
@@ -254,7 +267,7 @@ public sealed partial class PersonalMixService
                 group.Max(play => play.ListenedAt ?? play.UpdatedAt) <= clock.UtcNow.AddMonths(-MixRecipes.LostMonths))
             .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.Ordinal).Take(PersonalMixRules.TopSongs);
         var metadataProviders = providers.GetProviderOrder(allstarr.Core.Capabilities.ProviderCapabilityKind.Metadata) ?? [];
-        foreach (var group in rotation.Concat(lost).DistinctBy(group => group.Key))
+        foreach (var group in rotation.Concat(lost).Concat(TimeHistory(history, inputs.TimeZoneId)).DistinctBy(group => group.Key))
         {
             var play = group.OrderByDescending(item => item.ListenedAt).First();
             var existing = rows.Where(item => item.Song.Id == play.TrackReference || play.CanonicalRecordingId != null &&

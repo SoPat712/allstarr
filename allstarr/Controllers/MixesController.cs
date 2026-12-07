@@ -105,6 +105,17 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
         return new { removed = request.SongId };
     }, token);
 
+    [HttpGet("together")]
+    public Task<IActionResult> Together(CancellationToken token) => ExecuteAsync(async user =>
+        new { listeners = await mixes.TogetherListenersAsync(user.Id, token) }, token);
+
+    [HttpPut("together/{listenerId:guid}")]
+    public Task<IActionResult> SetTogether(Guid listenerId, MixTogetherRequest request, CancellationToken token) => ExecuteAsync(async user =>
+    {
+        await mixes.SetTogetherAsync(user.Id, listenerId, request.Enabled, token);
+        return new { listeners = await mixes.TogetherListenersAsync(user.Id, token) };
+    }, token);
+
     [HttpGet("publish-setting")]
     public Task<IActionResult> PublishSetting(CancellationToken token) => ExecuteAsync(async _ =>
         new { enabled = (bool)(await settings.GetAsync(PersonalMixService.PublishKey, token)).Value, name = "Let listeners add mixes to their apps" }, token, true);
@@ -174,5 +185,7 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
 }
 
 public sealed record MixPublishSetting(bool Enabled);
+
+public sealed record MixTogetherRequest(bool Enabled);
 
 public sealed record MixSaveRequest(string Name);

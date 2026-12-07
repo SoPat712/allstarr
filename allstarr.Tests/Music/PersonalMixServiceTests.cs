@@ -545,9 +545,9 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Rewind_HeartsDoNotReplaceFiveCompletedPlays()
+    public async Task Rewind_CountsHeartedSongsPlayedBeforeButNotForSixMonths()
     {
-        await Seed(count: 1, plays: 1, age: 200);
+        await Seed(count: 2, plays: 1, age: 200);
         var options = new DurableJobOptions();
         var queue = new DurableJobQueue(factory, options, new(options), clock);
         var job = await queue.EnqueueAsync(new DurableJobEnqueueRequest<object>("favorite.change", "heart", new { }, owner));
@@ -582,7 +582,9 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
         var rewind = (await service.GenerateAsync(owner)).Single(item => item.Kind == "rewind");
-        Assert.Empty(rewind.Songs);
+        var song = Assert.Single(rewind.Songs);
+        Assert.Equal(songs["0"].Id, song.Song.Id);
+        Assert.Equal("Hearted · played once, last in Apr 2026", song.Reason);
     }
 
     [Fact]
@@ -706,7 +708,8 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         await service.EnsureSchedulesAsync(default);
         await using var db = factory.CreateDbContext();
         var schedules = await db.JobSchedules.Where(item => item.OwnerUserId == owner).ToArrayAsync();
-        Assert.Equal(10, schedules.Length);
+        Assert.Equal(13, schedules.Length);
+        Assert.Single(schedules, item => item.CronExpression == "0 5,12,17,22 * * *");
         Assert.All(schedules.Where(item => item.CronExpression == "0 5 * * *"), item => Assert.Equal(DateTimeOffset.Parse(next), item.NextRunAt));
         Assert.Equal(7, schedules.Count(item => item.CronExpression == "0 5 * * 1"));
         Assert.Single(schedules, item => item.CronExpression == "0 5 * * 5");
@@ -715,7 +718,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         var queue = new DurableJobQueue(factory, options, new(options), clock);
         var result = await new DurableScheduleEngine(factory, queue, clock).TickAsync();
         Assert.True(result.Enqueued >= 2);
-        Assert.Equal(2, await db.Jobs.CountAsync(item => item.OwnerUserId == owner));
+        Assert.Equal(5, await db.Jobs.CountAsync(item => item.OwnerUserId == owner));
         Assert.Equal(0, (await new DurableScheduleEngine(factory, queue, clock).TickAsync()).Enqueued);
     }
 

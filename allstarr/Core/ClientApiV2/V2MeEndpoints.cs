@@ -68,7 +68,8 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
                         year = parsed;
                     }
                     var listening = await stats.GetAsync(execution, Value("period"), year, token, Value("timeZoneId"));
-                    return new(200, new V2ListeningStats(listening, await StatsSongsAsync(http, execution, listening)));
+                    return new(200, new V2ListeningStats(listening, await StatsSongsAsync(http, execution, listening),
+                        listening.FirstSong == null ? null : (await StatsSongsAsync(http, execution, listening with { TopSongs = [listening.FirstSong] }, remember: false)).Single()));
                 case "sound":
                     var profile = await sound.GetAsync(owner, token);
                     return profile == null ? new(404, null) : new(200, profile);
@@ -89,7 +90,7 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
     /// <summary>Changes only the fields sent: the heart action, the chosen libraries, the starting artists, or several.</summary>
     public async Task<V2Result> UpdatePreferencesAsync(ProtocolExecutionContext execution, V2Preferences request)
     {
-        if (request.HeartAction == null && request.Libraries == null && request.StartingArtists == null ||
+        if (request.HeartAction == null && request.Libraries == null && request.StartingArtists == null && request.PrivateListening == null ||
             request.HeartAction is not (null or "heart" or "keep" or "addToLibrary")) return new(400, null);
         try
         {
@@ -97,6 +98,8 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
                 await settings.UpdateHeartActionAsync(execution.Principal!.UserId, request.HeartAction, execution.CancellationToken);
             if (request.StartingArtists != null)
                 await settings.UpdateStartingArtistsAsync(execution.Principal!.UserId, request.StartingArtists, execution.CancellationToken);
+            if (request.PrivateListening is { } privateListening)
+                await taste.SetPausedAsync(execution.Principal!.UserId, privateListening, execution.CancellationToken);
             if (request.Libraries != null && await libraries.UpdateAsync(execution, request.Libraries.Selected, execution.CancellationToken) == null)
                 return new(503, null);
             return new(200, await PreferencesAsync(execution));
@@ -111,11 +114,12 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
         var token = execution.CancellationToken;
         var heart = (await settings.GetPreferencesAsync(execution.Principal!.UserId, token)).Values.HeartAction ?? "keep";
         var starting = (await settings.GetStartingArtistsAsync(execution.Principal!.UserId, token))?.Names ?? [];
+        var privateListening = (await taste.GetCachedAsync(execution.Principal!.UserId, token)).Paused;
         ListeningLibraryChoice? choice;
         try { choice = await libraries.ReadAsync(execution, token); }
         catch (HttpRequestException) { choice = null; }
         return new(heart, choice == null ? null
-            : new(choice.Selected, choice.Available.Select(library => new V2MusicLibrary(library.Id, library.Name)).ToArray(), choice.Revision), starting);
+            : new(choice.Selected, choice.Available.Select(library => new V2MusicLibrary(library.Id, library.Name)).ToArray(), choice.Revision), starting, privateListening);
     }
 
     // Plays as light rows: the ids a track read gives each song, beside what the play recorded, so a long history shows
@@ -142,10 +146,10 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
 
     // A recap stays the same until the listener plays again, so its rows are worked out once for it, not on every open.
     // The warm-up works them out afresh after each play, for the app's next open to find.
-    private async Task<IReadOnlyList<V2StatsSong>> StatsSongsAsync(HttpContext http, ProtocolExecutionContext execution, ListeningStats listening)
+    private async Task<IReadOnlyList<V2StatsSong>> StatsSongsAsync(HttpContext http, ProtocolExecutionContext execution, ListeningStats listening, bool remember = true)
     {
         var owner = execution.RequireActor().EffectiveUserId!.Value;
-        if (!http.Items.ContainsKey(FreshRows) && songMemo?.Get(owner, listening) is { } known) return known;
+        if (remember && !http.Items.ContainsKey(FreshRows) && songMemo?.Get(owner, listening) is { } known) return known;
         // Top songs are light rows, as history is: a recap reads them on every open, so their ids are remembered.
         var songRows = await RowsAsync(http, execution, listening.TopSongs.Select(song => song.ItemId), remembered: true);
         var songs = listening.TopSongs.Select(song =>
@@ -160,7 +164,7 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
                 row.Refs.Artists.Count > 0 ? row.Refs.Artists : counted,
                 string.IsNullOrWhiteSpace(song.Album) ? row.Refs.Album : new(row.Refs.Album?.Id, song.Album), song.PlayCount, row.Refs.Artwork ?? byName);
         }).ToArray();
-        songMemo?.Set(owner, listening, songs);
+        if (remember) songMemo?.Set(owner, listening, songs);
         return songs;
     }
 

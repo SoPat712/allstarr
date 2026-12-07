@@ -11,12 +11,12 @@ public sealed class PersonalMixRecipeTests
         new Dictionary<string, double> { ["rock"] = 1 }, plays, plays, Now.AddMonths(-8), false, "library", 0);
 
     [Fact]
-    public void LongLost_requires_five_plays_even_for_hearts_and_allows_three_per_artist()
+    public void LongLost_takes_hearted_songs_after_five_play_ones_and_allows_three_per_artist()
     {
         var rows = new[] { Row(1, 20, "Same"), Row(2, 10, "Same"), Row(3, 5, "Same"), Row(4, 5, "Same"),
             Row(5, 1) with { Loved = true } };
         var selected = PersonalMixRules.Select("rewind", rows, Now, []);
-        Assert.Equal(["001", "002", "003"], selected.Select(row => row.Song.Id));
+        Assert.Equal(["001", "002", "003", "005"], selected.Select(row => row.Song.Id));
         Assert.Contains("5", MixRecipes.For("rewind").Filters);
         Assert.Equal(3, MixRecipes.For("rewind").ArtistLimit);
     }

@@ -145,7 +145,7 @@ You can start an addition with **Add to library…** in a mix song's menu (admin
 
 ### Mixes
 
-**For you** shows your mixes: **Made for you**, **Moods**, **Your mixes**, **From your services** and a shelf of **New releases**. Mixes refresh every morning.
+**For you** shows your mixes: **Made for you**, **Moods**, **Your mixes**, **From your services** and a shelf of **New releases**. Mixes refresh every morning. Made for you also holds a mix for this time of day (**Your Mornings**, **Your Afternoons**, **Your Evenings** or **Your Late Nights**, rebuilt as each part of the day begins), **This Week in** an earlier year once that week holds enough of your listening, and **Your** year: your most played songs of the year from December, and of the year before until then. **Long Lost** brings back songs you played often, and hearted songs you played before, once you haven't played them for six months. **Together with** another listener appears once you have both agreed to share a mix; each song says whose pick it is, and either of you can stop sharing at any time.
 
 - Open a mix and turn on **Show in my apps** to see it as a playlist in your music apps. **✓ In your apps** confirms it. **Manage in Playlists** removes it. "Your admin hasn't allowed adding mixes" means an administrator turned this off for the household.
 - **Update now** refreshes a mix. Its last songs stay available while it refreshes, and a failed refresh keeps them.
@@ -164,7 +164,7 @@ The list stays short: deluxe, clean and remastered editions of a release are sho
 
 ### Your taste
 
-**Your taste** shows what Allstarr has learned from your listening. Under **Steer your mixes**, tap a style or artist to hear more or less of it, **Today only** or **Until I change it**, or hide it. **Private listening (pause learning)** stops learning without losing what it knows. **Reset taste** starts again. **See the details** shows recent (**Lately**) and long-term (**Usually**) preferences.
+**Your taste** shows what Allstarr has learned from your listening. Under **Steer your mixes**, tap a style or artist to hear more or less of it, **Today only** or **Until I change it**, or hide it. **Private listening (pause learning)** stops learning without losing what it knows; plays while it is on stay in your history but don't shape your mixes, taste or Recap. A playlist can be left out the same way (sleep, children's or party music): its songs stay in history but don't count toward mixes, taste or Recap, wherever you play them. Christmas and other seasonal songs stay out of mixes outside 15 November to 6 January; mark a song seasonal from a mix's menu if the rules miss it. **Reset taste** starts again. **See the details** shows recent (**Lately**) and long-term (**Usually**) preferences.
 
 ### Recap
 

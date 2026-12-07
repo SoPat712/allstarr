@@ -48,6 +48,22 @@ public sealed class TasteController(TasteService taste, IDbContextFactory<Allsta
         return await taste.GetAsync(user, token);
     });
 
+    // Songs in a playlist left out stay in history but don't shape mixes, taste or Recap.
+    [HttpPut("playlists/{playlistId}")]
+    public Task<IActionResult> SetPlaylistCounted(string playlistId, [FromBody] TastePlaylistRequest request, CancellationToken token) => ExecuteAsync(async user =>
+    {
+        await taste.SetPlaylistCountedAsync(user, playlistId, request.Counted,
+            HttpContext.RequestServices.GetService<allstarr.Core.Playlists.IBackendPlaylistTargetResolver>(), token);
+        return await taste.GetAsync(user, token);
+    });
+
+    [HttpPut("seasonal")]
+    public Task<IActionResult> MarkSeasonal([FromBody] TasteSeasonalRequest request, CancellationToken token) => ExecuteAsync(async user =>
+    {
+        await taste.MarkSeasonalAsync(user, request.SongKey, request.Seasonal, token);
+        return await taste.GetAsync(user, token);
+    });
+
     [HttpPost("reset")]
     public Task<IActionResult> Reset([FromBody] TasteResetRequest request, CancellationToken token) => ExecuteAsync(async user =>
     {
@@ -86,9 +102,12 @@ public sealed class TasteController(TasteService taste, IDbContextFactory<Allsta
         if (session.AllstarrUserId is not { } user) return StatusCode(403, new { error = "A linked backend user is required." });
         try { return Ok(await action(user)); }
         catch (UnauthorizedAccessException) { return StatusCode(403, new { error = "This listener is unavailable." }); }
+        catch (KeyNotFoundException) { return NotFound(new { error = "The playlist could not be read." }); }
         catch (ArgumentException) { return BadRequest(new { error = "The taste request is invalid." }); }
     }
 }
 
 public sealed record TasteResetRequest(bool ClearNudges = false);
 public sealed record TasteImportedHistoryRequest(bool Enabled);
+public sealed record TastePlaylistRequest(bool Counted);
+public sealed record TasteSeasonalRequest(string SongKey, bool? Seasonal);

@@ -16,7 +16,14 @@ public sealed record TasteNudgeRequest(string Kind, string Name, string Mode, bo
 public sealed record TasteNudge(string Kind, string Name, string Mode, DateTimeOffset? ExpiresAt);
 public sealed record TasteStrength(string Name, int Strength, double Value);
 public sealed record TasteLayer(IReadOnlyList<TasteStrength> Tags, IReadOnlyList<TasteStrength> Artists);
-public sealed record TasteProfile(TasteLayer Lately, TasteLayer Usually, double LatelyWeight, IReadOnlyList<TasteNudge> Nudges, bool Paused, bool UseImportedHistory = true);
+public sealed record TasteProfile(TasteLayer Lately, TasteLayer Usually, double LatelyWeight, IReadOnlyList<TasteNudge> Nudges, bool Paused, bool UseImportedHistory = true)
+{
+    /// <summary>Playlists whose songs don't count toward mixes, taste and Recap.</summary>
+    public IReadOnlyList<TasteUncountedPlaylistSummary> UncountedPlaylists { get; init; } = [];
+    /// <summary>Songs this listener marked as seasonal (true) or as ordinary all year (false).</summary>
+    public IReadOnlyDictionary<string, bool> SeasonalMarks { get; init; } = new Dictionary<string, bool>();
+}
+public sealed record TasteUncountedPlaylistSummary(string Id, string Name, int Songs);
 public sealed record TasteScore(double Score, IReadOnlyList<string> Reasons, bool Blocked = false);
 internal sealed record TasteAffinity(string Name, double Lately, double Usually, DateTimeOffset At);
 internal sealed record TasteOccurrence(DateTimeOffset At, double Position, double Listened, bool Done = false, bool Interrupted = false);
@@ -37,6 +44,9 @@ internal sealed class TasteDocument
     public Dictionary<Guid, DateTimeOffset> Plays { get; set; } = [];
     public Dictionary<string, TastePlaybackLearning> PlaybackLearning { get; set; } = [];
     public Dictionary<string, TasteOccurrence> Occurrences { get; set; } = [];
+    public List<TastePause> Pauses { get; set; } = [];
+    public Dictionary<string, TasteUncountedPlaylist> Uncounted { get; set; } = [];
+    public Dictionary<string, bool> Seasonal { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TasteProfileSnapshot? Snapshot { get; set; }
 }
 
@@ -173,7 +183,12 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             }
             return new(Top("tag"), Top("artist"));
         }
-        return new(Layer(true), Layer(false), Blend(document), document.Nudges, document.Paused, document.UseImportedHistory);
+        return new(Layer(true), Layer(false), Blend(document), document.Nudges, document.Paused, document.UseImportedHistory)
+        {
+            UncountedPlaylists = document.Uncounted.Values.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(item => new TasteUncountedPlaylistSummary(item.Id, item.Name, item.Items.Count)).ToArray(),
+            SeasonalMarks = document.Seasonal
+        };
     }
 
     public Task PutNudgeAsync(Guid user, TasteNudgeRequest request, CancellationToken token = default)
@@ -241,6 +256,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
     {
         if (document.Paused == paused) return;
         document.Paused = paused;
+        Pause(document, paused);
         document.LearnAfter = clock.UtcNow;
         document.Occurrences.Clear();
     }, token);
@@ -266,6 +282,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
     {
         if (payload.SourceKind != "protocol" || track?.CanonicalRecordingId == null ||
             await ExcludedAsync(payload.Scope.OwnerUserId, token)) return;
+        if ((await ExclusionsAsync(payload.Scope.OwnerUserId, token)).Items.Contains(payload.ItemId)) return;
         var song = new Song { CanonicalRecordingId = track.CanonicalRecordingId, Artist = track.Artist };
         var features = await FeaturesAsync([song], token);
         var occurrence = payload.OccurrenceKey ?? payload.SignalKey;

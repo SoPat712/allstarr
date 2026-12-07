@@ -14,9 +14,21 @@ internal static class PersonalMixRules
     // Qualified completed plays include enabled imports.
     internal const int RepeatPlays = MixRecipes.RecentDays, TopSongs = 300;
     internal const int SkipDays = MixRecipes.RecentDays, RefreshMinutes = 15, ReleaseDays = MixRecipes.ReleaseDays;
-    internal static readonly string[] Kinds = ["on-repeat", "rewind", "release-radar", "discover-weekly", "daily-1", "daily-2", "daily-3", "daily-4", .. PersonalMixMoods.Kinds];
+    internal const string TimeOfDay = "time-of-day", OnThisDay = "on-this-day", YourYear = "your-year", TogetherPrefix = "together-";
+    internal static readonly string[] Kinds = ["on-repeat", "rewind", "release-radar", "discover-weekly", "daily-1", "daily-2", "daily-3", "daily-4",
+        TimeOfDay, OnThisDay, YourYear, .. PersonalMixMoods.Kinds];
+    /// <summary>Mixes built from when the listener played: the hour, this week in an earlier year, or the year so far.</summary>
+    internal static readonly string[] TimeKinds = [TimeOfDay, OnThisDay, YourYear];
+    internal static bool IsTogether(string kind) => kind.StartsWith(TogetherPrefix, StringComparison.Ordinal);
+    internal static string Together(Guid partner) => TogetherPrefix + partner.ToString("N");
     internal static string Name(string kind, string? style = null)
     {
+        // A shared mix is named for the other listener, so it can't be taken for one of the listener's own Blends.
+        if (IsTogether(kind)) return string.IsNullOrWhiteSpace(style) ? "Together" : "Together with " + style.Trim();
+        if (kind == TimeOfDay) return style switch
+        { "morning" => "Your Mornings", "afternoon" => "Your Afternoons", "evening" => "Your Evenings", "late night" => "Your Late Nights", _ => "Right Now" };
+        if (kind == OnThisDay) return string.IsNullOrWhiteSpace(style) ? "This Week Back Then" : "This Week in " + style;
+        if (kind == YourYear) return string.IsNullOrWhiteSpace(style) ? "Your Year" : "Your " + style;
         if (kind.StartsWith("daily-", StringComparison.Ordinal))
         {
             if (string.IsNullOrWhiteSpace(style)) return "Blend " + kind[^1];
@@ -30,7 +42,10 @@ internal static class PersonalMixRules
         { "on-repeat" => "Heavy Rotation", "rewind" => "Long Lost", "release-radar" => "Just Dropped", _ => "Uncharted" };
     }
     internal static string Cron(string kind) => PersonalMixMoods.Kinds.Contains(kind) ? "0 5 * * 1" : kind switch
-    { "release-radar" => "0 5 * * 5", "discover-weekly" or "rewind" => "0 5 * * 1", _ => "0 5 * * *" };
+    { "release-radar" => "0 5 * * 5", "discover-weekly" or "rewind" => "0 5 * * 1", TimeOfDay => "0 5,12,17,22 * * *", _ => "0 5 * * *" };
+
+    /// <summary>The part of the day an hour belongs to; each part's mix is rebuilt as it begins.</summary>
+    internal static string Daypart(int hour) => hour is >= 5 and < 12 ? "morning" : hour is >= 12 and < 17 ? "afternoon" : hour is >= 17 and < 22 ? "evening" : "late night";
 
     internal static IReadOnlyList<MixCandidate> Select(string kind, IReadOnlyList<MixCandidate> candidates,
         DateTimeOffset now, IReadOnlyCollection<string> previous, int? length = null, SeedMixDiagnostics? diagnostics = null, int? selectionLimit = null, bool includeUnqualified = false)
@@ -41,7 +56,7 @@ internal static class PersonalMixRules
         IEnumerable<MixCandidate> rows = candidates.Where(item => !item.EarlySkipped).DistinctBy(item => Key(item.Song)).Where(item => kind switch
         {
             "on-repeat" => item.RecentPlays > 0 || item.NinetyPlays > 0,
-            "rewind" => item.Plays >= recipe.MinimumPlays && item.LastPlayed <= now.AddMonths(-recipe.InactiveMonths),
+            "rewind" => LongLost(item, now),
             "discover-weekly" => !item.Heard && !item.Loved && item.Plays == 0 && !IdentityKeys(item.Song).Any(previous.Contains),
             "release-radar" => item.ReleasedAt >= now.AddDays(-recipe.WindowDays) && item.ReleasedAt <= now,
             _ => true
@@ -50,8 +65,8 @@ internal static class PersonalMixRules
             .ThenBy(item => kind.StartsWith("daily-", StringComparison.Ordinal) && item.Plays == 0 && !item.Loved)
             .ThenBy(item => kind == "on-repeat" && item.RecentPlays == 0 ? 1 : 0)
             .ThenByDescending(item => kind == "release-radar" ? item.ReleasedAt : null)
-            .ThenByDescending(item => kind == "on-repeat" ? item.RecentPlays > 0 ? item.RecentPlays : item.NinetyPlays : kind == "custom" || kind == "release-radar" ? 0 : item.Plays)
-            .ThenByDescending(item => kind == "custom" ? item.Score : 0)
+            .ThenByDescending(item => kind == "on-repeat" ? item.RecentPlays > 0 ? item.RecentPlays : item.NinetyPlays : kind == "custom" || kind == "release-radar" || IsTogether(kind) ? 0 : item.Plays)
+            .ThenByDescending(item => kind == "custom" || IsTogether(kind) || TimeKinds.Contains(kind) ? item.Score : 0)
             .ThenBy(item => item.ReleaseKey, StringComparer.Ordinal)
             .ThenBy(item => kind == "release-radar" ? item.Song.Track ?? int.MaxValue : 0).ThenBy(item => item.Song.Id, StringComparer.Ordinal);
         if (diagnostics != null)
@@ -90,6 +105,13 @@ internal static class PersonalMixRules
         diagnostics?.Selected(candidates, selected, length ?? recipe.Target);
         return selected;
     }
+
+    /// <summary>
+    /// Long Lost: songs played often that have gone quiet, and hearted songs played before but not for as long. A heart
+    /// stands in for the play count, never for the gap.
+    /// </summary>
+    internal static bool LongLost(MixCandidate item, DateTimeOffset now) =>
+        (item.Plays >= MixRecipes.LostPlays || item.Loved && item.Plays > 0) && item.LastPlayed <= now.AddMonths(-MixRecipes.LostMonths);
 
     private static IEnumerable<MixCandidate> CustomOrder(IEnumerable<MixCandidate> rows, int length)
     {

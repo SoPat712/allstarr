@@ -48,6 +48,10 @@ public sealed record ListeningStats(ListeningStatsPeriod Period, long PlayCount,
     public IReadOnlyList<ListeningStatsGenre> TopGenres { get; init; } = [];
     public long NewArtistCount { get; init; }
     public IReadOnlyList<ListeningStatsArtist> NewArtists { get; init; } = [];
+    /// <summary>The first song counted in the period.</summary>
+    public ListeningStatsSong? FirstSong { get; init; }
+    /// <summary>The month with the most plays, as yyyy-MM.</summary>
+    public ListeningStatsPoint? TopMonth { get; init; }
 }
 
 public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock, SharedTagStore? tags = null,
@@ -213,13 +217,16 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
             { Plays = group.LongCount(), Finished = group.LongCount(item => item.State == ListeningEventState.Completed) }).SingleOrDefaultAsync(token);
         var plays = stamp?.Plays ?? 0;
         var finished = stamp?.Finished ?? 0;
-        var key = new RecapKey(scope, interval, listener.IsSynthetic, cleanOnly, policy?.PreferenceRevision,
+        // Private listening and left-out playlists change what a recap counts, so a kept recap is only reused under the same ones.
+        var exclusions = await allstarr.Core.Music.TasteService.ExclusionsAsync(db, owner, token);
+        var key = new RecapKey(scope, interval, listener.IsSynthetic, cleanOnly,
+            exclusions.IsEmpty ? policy?.PreferenceRevision : policy?.PreferenceRevision + "|" + allstarr.Core.Matching.CanonicalCatalogKeys.Hash(exclusions.Stamp),
             historyEdits.GetValueOrDefault(owner));
         var last = cleanOnly ? null : cache.Get<KeptRecap>(key);
         if (last != null && last.Plays == plays && last.Finished == finished && last.FreshUntil > clock.UtcNow + ahead)
         { RequestTiming.Current?.NoteCache(true); artwork?.Queue(listener, last.Stats); return last.Stats; }
         RequestTiming.Current?.NoteCache(false);
-        var read = Read(key, plays, finished, zone, listener, http?.HttpContext?.Request.Headers);
+        var read = Read(key, plays, finished, zone, listener, http?.HttpContext?.Request.Headers, exclusions);
         // While listening, every play makes a new read; a visit shows the last recap rather than wait on it.
         if (visit && last != null && last.FreshUntil - KeptFor + StaleFor > clock.UtcNow)
         {
@@ -231,7 +238,8 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
 
     // One read per recap and play count, apart from the visit that asked: a visit that gives up leaves it running, and the
     // next one shares it instead of starting over.
-    private Task<ListeningStats> Read(RecapKey key, long plays, long finished, TimeZoneInfo zone, UserRecord listener, IHeaderDictionary? requestHeaders)
+    private Task<ListeningStats> Read(RecapKey key, long plays, long finished, TimeZoneInfo zone, UserRecord listener, IHeaderDictionary? requestHeaders,
+        allstarr.Core.Music.ListeningExclusions exclusions)
     {
         var headers = requestHeaders == null ? null
             : new HeaderDictionary(requestHeaders.ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase));
@@ -250,7 +258,7 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
                 limit.CancelAfter(BuildLimit);
                 await using var db = await factory.CreateDbContextAsync(limit.Token);
                 var result = await ReadAsync(db, key.Scope, key.Interval, zone, limit.Token, clock.UtcNow, tags,
-                    key.CleanOnly, jellyfin, libraryAccess, headers);
+                    key.CleanOnly, jellyfin, libraryAccess, headers, exclusions);
                 cache.Set(key, new KeptRecap(result, plays, finished, clock.UtcNow + KeptFor), new MemoryCacheEntryOptions
                 {
                     Size = 1,
@@ -317,9 +325,12 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
 
     internal static async Task<ListeningStats> ReadAsync(AllstarrDbContext db, IntelligenceScope scope,
         ListeningStatsPeriod period, TimeZoneInfo zone, CancellationToken token, DateTimeOffset? now = null, SharedTagStore? tags = null,
-        bool cleanOnly = false, JellyfinProxyService? jellyfin = null, IBackendLibraryAccessResolver? libraryAccess = null, IHeaderDictionary? headers = null)
+        bool cleanOnly = false, JellyfinProxyService? jellyfin = null, IBackendLibraryAccessResolver? libraryAccess = null, IHeaderDictionary? headers = null,
+        allstarr.Core.Music.ListeningExclusions? exclusions = null)
     {
         var listened = ListenedQuery(db, scope);
+        // Plays during private listening, or of songs in a playlist left out, stay in history but not in Recap.
+        if (exclusions is { IsEmpty: false }) listened = exclusions.Apply(listened);
         if (cleanOnly) listened = listened.Where(item => db.CanonicalRecordings.Any(recording =>
             recording.Id == item.CanonicalRecordingId && recording.IsExplicit == false));
         // A play counts once it finished or reached 30 seconds, the rule streaming services use.
@@ -409,7 +420,16 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
             LongestStreakDays = LongestStreak(days.Keys),
             TopGenres = tags == null ? [] : await GenresAsync(tags, plays, token),
             NewArtistCount = newArtistCount,
-            NewArtists = newArtists
+            NewArtists = newArtists,
+            TopMonth = days.GroupBy(item => item.Key.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture))
+                .Select(group => new ListeningStatsPoint(group.Key, group.Sum(item => item.Value)))
+                .OrderByDescending(item => item.Plays).ThenBy(item => item.Key, StringComparer.Ordinal).FirstOrDefault(),
+            FirstSong = knownSongs.OrderBy(item => item.At).ThenBy(item => item.TrackReference, StringComparer.Ordinal).FirstOrDefault() is { } first
+                ? new ListeningStatsSong(first.Title!.Trim(), first.Artist!.Trim(), first.Album?.Trim(), 1)
+                {
+                    ArtworkUrl = ArtworkByName(first.Artist!.Trim(), title: first.Title!.Trim()),
+                    ItemId = first.CanonicalRecordingId is { } recording ? CanonicalRecordingRecord.DefaultPublicId(recording) : first.TrackReference
+                } : null
         };
     }
 

@@ -32,7 +32,14 @@ public sealed partial class TasteService
         document.Nudges.RemoveAll(item => item.ExpiresAt <= clock.UtcNow);
         if (snapshot == null) document.Scales = Scales(document);
         return (snapshot?.Profile ?? Profile(document)) with
-        { Nudges = document.Nudges.ToArray(), Paused = document.Paused, UseImportedHistory = document.UseImportedHistory };
+        {
+            Nudges = document.Nudges.ToArray(),
+            Paused = document.Paused,
+            UseImportedHistory = document.UseImportedHistory,
+            UncountedPlaylists = document.Uncounted.Values.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(item => new TasteUncountedPlaylistSummary(item.Id, item.Name, item.Items.Count)).ToArray(),
+            SeasonalMarks = document.Seasonal
+        };
     }
 
     internal Task RefreshProfileAsync(Guid user, CancellationToken token = default)

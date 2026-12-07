@@ -1452,7 +1452,14 @@ export type AudioMusePreview = { reason: string | null; tracks: AudioMuseSong[];
 export type TasteStrength = { name: string; strength: number; value: number };
 export type TasteLayer = { tags: TasteStrength[]; artists: TasteStrength[] };
 export type TasteNudge = { kind: "tag" | "artist" | "song"; name: string; mode: "more" | "less" | "never"; expiresAt: string | null };
-export type TasteProfile = { lately: TasteLayer; usually: TasteLayer; latelyWeight: number; nudges: TasteNudge[]; paused: boolean; useImportedHistory?: boolean };
+export type TasteProfile = {
+  lately: TasteLayer; usually: TasteLayer; latelyWeight: number; nudges: TasteNudge[]; paused: boolean; useImportedHistory?: boolean;
+  // Playlists whose songs don't count toward mixes, taste and Recap.
+  uncountedPlaylists?: Array<{ id: string; name: string; songs: number }>;
+  // Song keys marked seasonal (true) or ordinary all year (false).
+  seasonalMarks?: Record<string, boolean>;
+};
+export type TogetherListener = { id: string; name: string; youShare: boolean; theyShare: boolean };
 
 export type MixSong = { mixId: string; generation: number; source: string; reason: string; score: number; song: { id: string; canonicalRecordingId: string | null; title: string; artist: string; album: string; genre?: string | null; genres?: string[] | null } };
 export type MixRecipeEvidence = {
@@ -1490,6 +1497,8 @@ export type ListeningStats = {
   topGenres?: Array<{ genre: string; plays: number }>;
   newArtistCount?: number;
   newArtists?: Array<{ artist: string; playCount: number }>;
+  firstSong?: { title: string; artist: string; album?: string | null; playCount: number; artworkUrl?: string | null } | null;
+  topMonth?: { key: string; plays: number } | null;
 };
 
 export type HistoryImport = {
@@ -2508,13 +2517,15 @@ export const mixes = {
   refresh: (id: string) => json<{ jobId: string }>(`/api/admin/mixes/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
   add: (id: string) => json<unknown>(`/api/admin/mixes/${encodeURIComponent(id)}/in-apps`, { method: "POST" }),
   remove: (id: string) => json<unknown>(`/api/admin/mixes/${encodeURIComponent(id)}/in-apps`, { method: "DELETE" }),
-  feedback: (id: string, songId: string, kind: "moreLikeThis" | "notForMe" | "neverArtist", todayOnly = false) => json<{ removed: string }>(`/api/admin/mixes/${encodeURIComponent(id)}/feedback`, intelligenceBody({ songId, kind, todayOnly })),
+  feedback: (id: string, songId: string, kind: "moreLikeThis" | "notForMe" | "neverArtist" | "seasonal", todayOnly = false) => json<{ removed: string }>(`/api/admin/mixes/${encodeURIComponent(id)}/feedback`, intelligenceBody({ songId, kind, todayOnly })),
   start: (seed: MixSeed, length: number) => json<MixPreview>("/api/admin/mixes/start", intelligenceBody({ seedKind: seed.kind, seedId: seed.id, length })),
   save: (id: string, name: string) => json<{ id: string }>(`/api/admin/mixes/start/${encodeURIComponent(id)}/save`, intelligenceBody({ name })),
   delete: (id: string) => json<unknown>(`/api/admin/mixes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   external: (source: string, kind: string) => json<MixCard & { initialJobId: string }>("/api/admin/mixes/external", intelligenceBody({ source, kind })),
   publishSetting: () => json<{ enabled: boolean }>("/api/admin/mixes/publish-setting"),
   setPublishSetting: (enabled: boolean) => json<unknown>("/api/admin/mixes/publish-setting", intelligenceBody({ enabled }, "PUT")),
+  together: () => json<{ listeners: TogetherListener[] }>("/api/admin/mixes/together"),
+  setTogether: (listenerId: string, enabled: boolean) => json<{ listeners: TogetherListener[] }>(`/api/admin/mixes/together/${encodeURIComponent(listenerId)}`, intelligenceBody({ enabled }, "PUT")),
   // The library answers in a moment while services can take seconds, so library rows are handed to onLibrary first.
   // The full list keeps those rows in place and adds service rows after them.
   seeds: async (query: string, onLibrary?: (rows: MixSeed[]) => void): Promise<MixSeed[]> => {
@@ -2540,6 +2551,12 @@ export const taste = {
   }),
   remove: (kind: TasteNudge["kind"], name: string) => json<TasteProfile>(`/api/admin/taste/nudge?${new URLSearchParams({ kind, name })}`, { method: "DELETE" }),
   pause: (paused: boolean) => json<TasteProfile>(`/api/admin/taste/${paused ? "pause" : "resume"}`, { method: "POST" }),
+  playlistCounted: (playlistId: string, counted: boolean) => json<TasteProfile>(`/api/admin/taste/playlists/${encodeURIComponent(playlistId)}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ counted }),
+  }),
+  seasonal: (songKey: string, seasonal: boolean | null) => json<TasteProfile>("/api/admin/taste/seasonal", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ songKey, seasonal }),
+  }),
   importedHistory: (enabled: boolean) => json<TasteProfile>("/api/admin/taste/imported-history", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }),
   }),

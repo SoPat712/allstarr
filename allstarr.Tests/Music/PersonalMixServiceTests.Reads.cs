@@ -336,7 +336,7 @@ public sealed partial class PersonalMixServiceTests
         taste = new(factory, tags, clock);
         service = NewService();
         var cards = await service.ListAsync(owner, "UTC");
-        Assert.Equal(15, cards.Count);
+        Assert.Equal(18, cards.Count);
         Assert.Equal(1, probe.MixDocuments);
         Assert.Equal(0, probe.HistoryReads);
         Assert.Equal(0, probe.FullHistoryReads);

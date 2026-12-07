@@ -132,6 +132,32 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty((await cleared.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("startingArtists").EnumerateArray());
     }
 
+    [Fact]
+    public async Task ClientApi_PrivateListeningIsTheListenersOwnSwitch()
+    {
+        using var factory = ClientMeFactory(administrator: true);
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        using var initial = await client.GetAsync("/allstarr/v1/me/preferences");
+        Assert.False((await initial.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("privateListening").GetBoolean());
+
+        using var on = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences", new { privateListening = true });
+        Assert.Equal(HttpStatusCode.OK, on.StatusCode);
+        Assert.True((await on.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("privateListening").GetBoolean());
+        using var taste = await client.GetAsync("/allstarr/v1/me/taste");
+        Assert.True((await taste.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("paused").GetBoolean());
+
+        client.DefaultRequestHeaders.Remove("X-Emby-Token");
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "other-token");
+        using var other = await client.GetAsync("/allstarr/v1/me/preferences");
+        Assert.False((await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("privateListening").GetBoolean());
+
+        client.DefaultRequestHeaders.Remove("X-Emby-Token");
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        using var off = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences", new { privateListening = false });
+        Assert.False((await off.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("privateListening").GetBoolean());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

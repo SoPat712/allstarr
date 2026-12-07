@@ -11,6 +11,7 @@ internal static class MixRecipes
 {
     internal const int RecipeReads = 30, GenerationReads = 240, HistoryLookupReads = 60, PlaybackCheckReads = 120;
     internal const int RecentDays = 30, RotationDays = 90, LostPlays = 5, LostMonths = 6, ReleaseDays = 14, FrequentPlays = 10, TopArtists = 20, TopStyles = 10;
+    internal const int DaypartPlays = 20, TimeReady = 10, TogetherDays = 180;
     private const string Common = "Leaves out songs you can't play, explicit songs on clean-only accounts, anything you marked Never, songs you skipped early 3 times in 30 days, and repeats. Songs you marked Less come later.";
     internal static MixRecipe For(string kind, string? style = null) => kind switch
     {
@@ -18,9 +19,22 @@ internal static class MixRecipes
             "Completed plays from your library and connected services, including enabled imports.", Common,
             "Most plays in the last 30 days first, then the last 90 days.",
             50, 2, "Updates every day", "Keep the eligible songs when fewer than 50 qualify. Under 30 live plays, use the latest imported 30-day window; its actual dates are shown.", WindowDays: RecentDays, FallbackDays: RotationDays),
-        "rewind" => new("lost-v2", $"Songs played at least {LostPlays} times, with no play in {LostMonths} months.",
-            "Full retained completed-play history from your library and connected services, including enabled imports.", Common + " At least 5 plays; last play at least 6 months ago; hearts do not replace plays.",
-            "Most plays first. Songs you marked Less come later.", 50, 3, "Updates every Monday", "Keep the eligible songs when fewer than 50 qualify.", MinimumPlays: LostPlays, InactiveMonths: LostMonths),
+        "rewind" => new("lost-v3", $"Songs played at least {LostPlays} times, or hearted and played before, with no play in {LostMonths} months.",
+            "Full retained completed-play history and hearts from your library and connected services, including enabled imports.", Common + " At least 5 plays, or a heart and at least one play; last play at least 6 months ago.",
+            "Most plays first, so hearted songs played less come later. Songs you marked Less come later.", 50, 3, "Updates every Monday", "Keep the eligible songs when fewer than 50 qualify.", MinimumPlays: LostPlays, InactiveMonths: LostMonths),
+        PersonalMixRules.TimeOfDay => new("daypart-v1", $"Songs you play at this time of day: morning, afternoon, evening or late night, from the last {RotationDays} days.",
+            "Completed plays in your time zone from your library and connected services, including enabled imports.", Common + $" Played in this part of the day; all your history is used when the last {RotationDays} days hold fewer than {DaypartPlays} such plays.",
+            "Songs you play more at this hour than at others first.", 40, 2, "Updates at 5:00, 12:00, 17:00 and 22:00", $"At least {TimeReady} songs make the mix ready."),
+        PersonalMixRules.OnThisDay => new("this-week-v1", "Songs you played this week, three days either side of today, in the earlier year with the most of them.",
+            "Completed plays in your time zone, including enabled imports.", Common + $" That year needs at least {TimeReady} different songs.",
+            "Most plays that week first.", 40, 3, "Updates every day", $"Not shown until an earlier year holds {TimeReady} songs from this week."),
+        PersonalMixRules.YourYear => new("your-year-v1", "Your most played songs of the year, from December; until then, of the year before.",
+            "Completed plays in your time zone, including enabled imports.", Common, "Most plays first.", 50, 50, "Updates every day",
+            $"At least {TimeReady} songs make the mix ready."),
+        _ when PersonalMixRules.IsTogether(kind) => new("together-v1", $"A mix for two listeners who both agreed: songs you both play, then each one's favourites by artists you share, from the last {TogetherDays} days.",
+            "Both listeners' completed plays, without private listening or playlists either of you left out; the other listener's songs from the music you can both play.",
+            Common + " Each song is labelled with whose pick it is.", "Songs you both play first, then one pick from each of you in turn.", 50, 3, "Updates every day",
+            "Keep the eligible songs when fewer than 50 qualify; nothing is made until both listeners agree."),
         "discover-weekly" => new("uncharted-v2", $"Unplayed songs by artists related to your top {TopArtists} played artists; known styles must include one of your top {TopStyles}.",
             "Completed plays, canonical styles, provider artist relationships.", Common + " Never played or hearted; related artist, with a shared top style when styles are known; no pick repeated within 14 days.",
             "Songs from your music first, then your services.", 50, 2, "Updates every Monday", "Keep only evidenced relationships and styles; keep the eligible songs if fewer than 50 qualify."),

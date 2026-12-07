@@ -25,7 +25,8 @@ public sealed record PersonalMix(Guid Id, string Kind, string Name, string Descr
     DateTimeOffset? UpdatedAt, MixReadiness Readiness, bool Added, IReadOnlyList<PersonalMixItem> Songs)
 {
     public string Section => Kind == "custom" ? "custom" : Kind == "external" ? "yourServices" : PersonalMixMoods.Kinds.Contains(Kind) ? "moods" : "madeForYou";
-    public int SortOrder => Kind == "external" || Kind == "custom" ? 0 : Array.IndexOf(PersonalMixRules.Kinds, Kind);
+    public int SortOrder => Kind == "external" || Kind == "custom" ? 0 : PersonalMixRules.IsTogether(Kind)
+        ? Array.IndexOf(PersonalMixRules.Kinds, PersonalMixRules.YourYear) + 1 : Array.IndexOf(PersonalMixRules.Kinds, Kind);
     public string? SourceLabel { get; init; }
     public string? Source { get; init; }
     public string? SourcePlaylistId { get; init; }
@@ -54,6 +55,8 @@ internal sealed class PersonalMixDocument
     public Dictionary<Guid, PersonalMix> Previews { get; set; } = [];
     public List<MixFillSong> FillSongs { get; set; } = [];
     public Dictionary<string, DateTimeOffset> FillReadAt { get; set; } = [];
+    /// <summary>Other listeners of the household this listener agreed to share a mix with.</summary>
+    public List<Guid> Together { get; set; } = [];
 }
 
 internal sealed record MixFillSong(Song Song, DateTimeOffset ReadAt, string Source, bool Filled,
@@ -140,7 +143,13 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         }
         foreach (var kind in PersonalMixRules.Kinds.Where(kind => !kind.StartsWith("daily-", StringComparison.Ordinal)))
             if (document.Mixes.TryGetValue(kind, out var named))
-                document.Mixes[kind] = named with { Name = PersonalMixRules.Name(kind), Description = PersonalMixDescriptions.OnRead(named, null) };
+            {
+                // The time mixes keep what they were built for (the part of the day, or the year) as their style.
+                var style = PersonalMixRules.TimeKinds.Contains(kind) ? named.CoverTag : null;
+                document.Mixes[kind] = named with { Name = PersonalMixRules.Name(kind, style), Description = PersonalMixDescriptions.OnRead(named, style) };
+            }
+        foreach (var kind in document.Mixes.Keys.Where(PersonalMixRules.IsTogether).ToArray())
+            if (!document.Together.Any(partner => PersonalMixRules.Together(partner) == kind)) document.Mixes.Remove(kind);
         foreach (var kind in PersonalMixRules.Kinds.Where(kind => kind.StartsWith("daily-", StringComparison.Ordinal)))
             if (document.Mixes.TryGetValue(kind, out var blend))
             {
@@ -154,10 +163,11 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 };
             }
         if (publishedOnly) return document;
-        foreach (var kind in PersonalMixRules.Kinds.Where(kind => !document.Mixes.ContainsKey(kind)))
+        foreach (var kind in PersonalMixRules.Kinds.Concat(document.Together.Select(PersonalMixRules.Together)).Where(kind => !document.Mixes.ContainsKey(kind)))
             document.Mixes[kind] = new(Id(user, kind), kind, PersonalMixRules.Name(kind),
                 PersonalMixDescriptions.Tagline(kind), 0, null,
-                new(false, "Refresh this mix to look for songs from your music and services."), false, []);
+                new(false, PersonalMixRules.IsTogether(kind) ? "Made once you both agree to share it."
+                    : "Refresh this mix to look for songs from your music and services."), false, []);
         return document;
     }
 
@@ -177,7 +187,9 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             var before = JsonSerializer.Deserialize<PersonalMixDocument>(saved.PayloadJson)!;
             var hasNewHistory = await Events(db, user, await taste.UseImportedHistoryAsync(owner, token))
                 .AnyAsync(item => item.State == ListeningEventState.Completed, token);
-            if (hasNewHistory && before.Mixes.Values.Any(mix => PersonalMixRules.Kinds.Contains(mix.Kind) && (!mix.Readiness.Ready || mix.Songs.Count == 0)))
+            // A time mix waits for its hour or its week, not for history, so it never asks for a rebuild here.
+            if (hasNewHistory && before.Mixes.Values.Any(mix => PersonalMixRules.Kinds.Contains(mix.Kind) && !PersonalMixRules.TimeKinds.Contains(mix.Kind) &&
+                (!mix.Readiness.Ready || mix.Songs.Count == 0)))
                 await queue.EnqueueAsync(new DurableJobEnqueueRequest<Guid>(JobType,
                     $"history-resolution:{owner:N}:{clock.UtcNow.ToUnixTimeSeconds() / 900}", Guid.Empty, owner,
                     Priority: -100, AvailableAt: clock.UtcNow.AddMinutes(15)), token);
@@ -250,9 +262,12 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
     private async Task<(ListeningEventRecord[] Events, string Stamp)> HistoryAsync(AllstarrDbContext db, UserRecord user, CancellationToken token)
     {
         var imported = await taste.UseImportedHistoryAsync(user.Id, token);
-        var events = await Events(db, user, imported).Where(item => item.UpdatedAt <= clock.UtcNow &&
+        var exclusions = await TasteService.ExclusionsAsync(db, user.Id, token);
+        // Plays during private listening, or of songs in a playlist left out, stay in history but don't shape mixes.
+        var all = await Events(db, user, imported).Where(item => item.UpdatedAt <= clock.UtcNow &&
             (item.ListenedAt == null || item.ListenedAt <= clock.UtcNow)).ToArrayAsync(token);
-        return (events, ImportedStamp(imported, events.Where(item => item.SourceKind != "protocol")));
+        // The stamp covers every imported play, as the save check reads them; a change to what is left out changes the taste revision instead.
+        return (all.Where(item => !exclusions.Excludes(item)).ToArray(), ImportedStamp(imported, all.Where(item => item.SourceKind != "protocol")));
     }
 
     private static string ImportedStamp(bool imported, IEnumerable<ListeningEventRecord> events) =>
@@ -409,8 +424,10 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             ListeningEventRecord[] events;
             string history;
             using (diagnostics.Phase("history")) (events, history) = await HistoryAsync(db, user, token);
-            var kinds = requested == null ? PersonalMixRules.Kinds : scheduled && requested.Kind.StartsWith("daily-", StringComparison.Ordinal)
-                ? PersonalMixRules.Kinds.Where(kind => kind.StartsWith("daily-", StringComparison.Ordinal)).ToArray() : [requested.Kind];
+            var together = captured.Together.Select(PersonalMixRules.Together).ToArray();
+            // Shared mixes refresh with the daily ones, on the first daily mix's schedule.
+            string[] kinds = requested == null ? [.. PersonalMixRules.Kinds, .. together] : scheduled && requested.Kind.StartsWith("daily-", StringComparison.Ordinal)
+                ? [.. PersonalMixRules.Kinds.Where(kind => kind.StartsWith("daily-", StringComparison.Ordinal)), .. together] : [requested.Kind];
             generatedKinds = kinds;
             diagnostics.Count("history.events", events.Length);
             var due = kinds.Where(kind => !scheduled || !captured.FillReadAt.TryGetValue(kind, out var lastRead) ||
@@ -425,8 +442,19 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 Diagnostics = diagnostics,
                 Kind = readKinds.FirstOrDefault() ?? kinds[0],
                 ReadKinds = readKinds,
-                ReusePicks = readKinds.Count == 0
+                ReusePicks = readKinds.Count == 0,
+                TimeZoneId = captured.TimeZoneId,
+                InSeason = HolidaySongs.InSeason(clock.UtcNow, captured.TimeZoneId),
+                SeasonalMarks = await taste.SeasonalMarksAsync(owner, token)
             };
+            if (kinds.Any(PersonalMixRules.IsTogether)) await LoadPartnersAsync(db, user, captured, inputs, token);
+            if (scheduled && playlistTargets != null)
+            {
+                // A left-out playlist's songs are read again so songs added to it since stay out too; a failed read keeps the last list.
+                try { await taste.RefreshUncountedAsync(owner, playlistTargets, token); }
+                catch (Exception error) when (error is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
+                { logger?.LogDebug("Left-out playlists could not be read again; the last songs read are kept."); }
+            }
             foreach (var saved in captured.FillSongs)
             {
                 inputs.CachedTags[saved.Song.Id] = saved.Tags;
@@ -480,8 +508,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 {
                     if (!dryRun)
                     {
-                        foreach (var kind in kinds) clientEvents?.Publish(owner, ClientEvent.Mix(document.Mixes[kind].Id));
-                        _ = artwork?.Warm(context, kinds.SelectMany(kind => document.Mixes[kind].Songs).Select(item => item.Song));
+                        foreach (var kind in kinds.Where(document.Mixes.ContainsKey)) clientEvents?.Publish(owner, ClientEvent.Mix(document.Mixes[kind].Id));
+                        _ = artwork?.Warm(context, kinds.Where(document.Mixes.ContainsKey).SelectMany(kind => document.Mixes[kind].Songs).Select(item => item.Song));
                         if (scheduled) await NotifyWeeklyMixesAsync(owner, due, token);
                     }
                     return document.Mixes.Values.ToArray();
@@ -492,7 +520,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         finally
         {
             generations.Release();
-            foreach (var kind in generatedKinds) diagnostics.Log(logger, kind, generated?.Mixes[kind].Evidence, completed);
+            foreach (var kind in generatedKinds) diagnostics.Log(logger, kind, generated?.Mixes.GetValueOrDefault(kind)?.Evidence, completed);
         }
     }
 
@@ -561,7 +589,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         return rows.Where(row => kind switch
         {
             "on-repeat" => row.RecentPlays > 0 || row.NinetyPlays > 0,
-            "rewind" => row.Plays >= MixRecipes.For(kind).MinimumPlays && row.LastPlayed <= clock.UtcNow.AddMonths(-MixRecipes.For(kind).InactiveMonths),
+            "rewind" => PersonalMixRules.LongLost(row, clock.UtcNow),
             "discover-weekly" => row.RelatedTo != null && (!row.Tags.Keys.Except(row.ChartTags ?? []).Any() || row.Tags.Keys.Any(styles.Contains)) && !row.Heard && !row.Loved && row.Plays == 0,
             "release-radar" => row.ReleasedAt >= clock.UtcNow.AddDays(-PersonalMixRules.ReleaseDays) && row.ReleasedAt <= clock.UtcNow,
             _ when kind.StartsWith("daily-", StringComparison.Ordinal) => style != null && (row.Tags.ContainsKey(style) || row.Plays == 0 && !row.Heard &&
@@ -588,12 +616,22 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         foreach (var key in document.DiscoverPicks.Where(item => item.Value < clock.UtcNow.AddDays(-14)).Select(item => item.Key).ToArray()) document.DiscoverPicks.Remove(key);
         foreach (var kind in kinds)
         {
+            if (!document.Mixes.ContainsKey(kind) || !captured.Mixes.ContainsKey(kind)) continue;
             var mix = document.Mixes[kind];
             var style = mix.CoverTag ?? captured.Mixes[kind].CoverTag;
+            TimePick? timed = null;
+            IReadOnlyDictionary<string, string> labels = new Dictionary<string, string>();
+            if (PersonalMixRules.TimeKinds.Contains(kind)) timed = TimePool(kind, candidates, completed, document.TimeZoneId, inputs);
+            else if (PersonalMixRules.IsTogether(kind)) (timed, labels) = TogetherPool(kind, candidates, completed, inputs);
+            if (timed != null) style = timed.Style;
             var recipe = MixRecipes.For(kind, style);
             var removed = captured.Mixes[kind].Songs.Select(item => PersonalMixRules.Key(item.Song))
                 .Except(mix.Songs.Select(item => PersonalMixRules.Key(item.Song))).ToHashSet(StringComparer.Ordinal);
-            var pool = RecipePool(kind, style, candidates, features, candidates)
+            var recipePool = timed?.Pool ?? RecipePool(kind, style, candidates, features, candidates);
+            // Seasonal songs are kept for their season; in season they may come up like any other song.
+            var inSeason = recipePool.Where(item => inputs.InSeason || !HolidaySongs.Seasonal(item.Song, item.Tags.Keys, inputs.SeasonalMarks)).ToArray();
+            var outOfSeason = recipePool.Count - inSeason.Length;
+            var pool = inSeason
                 .Where(item => kind != "release-radar" || inputs.ReleaseArtists.Contains(item.Song.Artist) ||
                     item.ReleaseKey != null && inputs.EligibleReleases.Contains(item.ReleaseKey))
                 .Where(item => kind != "discover-weekly" || relatedSeeds.Contains(item.RelatedTo))
@@ -601,26 +639,34 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                     (kind != "discover-weekly" || !PersonalMixRules.IdentityKeys(item.Song).Any(previous.Contains))).ToArray();
             var selected = PersonalMixRules.Select(kind, pool, clock.UtcNow, previous);
             var mood = PersonalMixMoods.Kinds.Contains(kind);
-            var ready = selected.Count >= (mood ? 25 : 1);
+            var timeKind = PersonalMixRules.TimeKinds.Contains(kind);
+            var ready = selected.Count >= (mood ? 25 : timeKind ? MixRecipes.TimeReady : 1);
             var shortfall = selected.Count >= recipe.Target ? null : inputs.Playable.Length == 0
                 ? "No music service is enabled; only your eligible music was available."
                 : inputs.SharedReads >= MixRecipes.GenerationReads || inputs.RecipeReads.GetValueOrDefault(kind) >= MixRecipes.RecipeReads ? "No more songs were found within this mix’s service allowance."
                 : inputs.Failures > 0 ? "Some music services did not respond; eligible songs from the other sources are kept."
                 : "No more songs met this recipe's rules in the available music and services.";
             if (kind == "release-radar" && selected.Count == 0) shortfall = $"Your release inbox contained {inputs.InboxEntries} entries. No playable release track met this recipe and your listening policy.";
+            if (timed != null && !ready) shortfall = timed.Waiting ?? shortfall;
             var generation = mix.Generation + 1;
             var items = selected.Select(item => new PersonalMixItem(mix.Id, generation, SafeSong(item.Song), item.Source,
                 mood ? PersonalMixMoods.Reason(kind, item, item.Song.IsLocal ? "your library" : SourceName(item.Song.ExternalProvider)) : kind switch
                 {
                     "on-repeat" => item.RecentPlays > 0 ? $"Played {item.RecentPlays} times · " + (historical == null ? "last 30 days" : "live last 30 days and imported " + historical)
                         : $"Played {item.NinetyPlays} times · last 90 days",
-                    "rewind" => $"Played {item.Plays} times, last in {item.LastPlayed:MMM yyyy}",
+                    "rewind" => item.Plays >= MixRecipes.LostPlays ? $"Played {item.Plays} times, last in {item.LastPlayed:MMM yyyy}"
+                        : $"Hearted · played {Times(item.Plays)}, last in {item.LastPlayed:MMM yyyy}",
+                    PersonalMixRules.TimeOfDay => $"Played {Times(item.Plays)} " + (style == "late night" ? "late at night" : "in the " + style),
+                    PersonalMixRules.OnThisDay => $"Played {Times(item.Plays)} this week in {style}",
+                    PersonalMixRules.YourYear => $"Played {Times(item.Plays)} in {style}",
+                    _ when PersonalMixRules.IsTogether(kind) => labels.GetValueOrDefault(item.Song.Id, "Your pick"),
                     "release-radar" => $"New from {item.Song.Artist} · released {item.ReleasedAt:dd MMM yyyy}",
                     "discover-weekly" => $"Similar to {item.RelatedTo}" + (item.Tags.Keys.FirstOrDefault(TopStyles(candidates).Contains) is { } tag ? " · " + tag : "") + $" · via {SourceName(item.EvidenceSource)}",
                     _ => (item.Plays > 0 || item.Loved ? "Familiar" : "New to you") + " · " + style
                 }, 0)).ToArray();
             var excluded = new Dictionary<string, int>(inputs.Excluded);
-            excluded["Outside this recipe"] = candidates.Count - pool.Length;
+            excluded["Outside this recipe"] = candidates.Count - pool.Length - outOfSeason;
+            excluded["Out of season"] = outOfSeason;
             excluded["Artist, release, tier and size limits"] = pool.Length - selected.Count;
             if (kind == "release-radar")
                 foreach (var entry in inputs.Diagnostics.Inbox)
@@ -642,7 +688,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 CoverTag = style,
                 RecipeVersion = recipe.Version,
                 Readiness = new(ready, ready ? "Ready" : mood && inputs.Playable.Length == 0 ? PersonalMixMoods.Readiness(selected.Count).Message : shortfall ?? "No eligible songs yet."),
-                Songs = items,
+                // Not-ready time mixes show nothing; a few songs from a thin week would read as the whole story.
+                Songs = ready || !timeKind ? items : [],
                 Evidence = new(recipe, completed.Count(item => item.SourceKind == "protocol"), completed.Count(item => item.SourceKind != "protocol"),
                     completed.Select(item => item.ListenedAt).Min(), completed.Select(item => item.ListenedAt).Max(), kind == "on-repeat" ? historical : null,
                     kind == "on-repeat" ? primary : 0, kind == "on-repeat" ? fallback.Length : 0, inputs.Offered, pool.Length, selected.Count,
@@ -672,6 +719,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             foreach (var song in picks) MixCoverArt.Show(song, shown);
         }
     }
+
+    private static string Times(int count) => count == 1 ? "once" : count == 2 ? "twice" : $"{count} times";
 
     private string SourceName(string? source) => source != null && registry?.TryGet(source, out var descriptor) == true
         ? descriptor!.DisplayName : source switch { "Last.fm" or "lastfm" => "Last.fm", "deezer" or "Deezer" => "Deezer", "spotify" => "Spotify", "listenbrainz" or "ListenBrainz" => "ListenBrainz", "qobuz" => "Qobuz", "apple-download" or "apple-musickit" => "Apple Music", _ => "your music service" };
@@ -752,14 +801,15 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             var mix = document.Mixes.Values.SingleOrDefault(item => item.Id == id) ?? throw new KeyNotFoundException();
             var song = mix.Songs.SingleOrDefault(item => item.Song.Id == feedback.SongId)?.Song ?? throw new KeyNotFoundException();
             var topTag = song.CanonicalRecordingId is { } recording ? (await tags.GetTags(recording, token)).Tags.FirstOrDefault()?.Tag : null;
-            var nudge = feedback.Kind switch
+            // A seasonal song the rules missed is marked by hand; it leaves this mix now and the others until its season.
+            if (feedback.Kind == "seasonal") await taste.MarkSeasonalAsync(owner, PersonalMixRules.Key(song), true, token);
+            else await taste.PutNudgeAsync(owner, feedback.Kind switch
             {
                 "notForMe" => new TasteNudgeRequest("song", PersonalMixRules.Key(song), "less", feedback.TodayOnly, document.TimeZoneId),
                 "neverArtist" => new("artist", song.Artist, "never", feedback.TodayOnly, document.TimeZoneId),
                 "moreLikeThis" => new(topTag == null ? "artist" : "tag", topTag ?? song.Artist, "more", feedback.TodayOnly, document.TimeZoneId),
                 _ => throw new ArgumentException("Unknown feedback kind.")
-            };
-            await taste.PutNudgeAsync(owner, nudge, token);
+            }, token);
             document.Mixes[document.Mixes.First(item => item.Value.Id == id).Key] = mix with { Songs = mix.Songs.Where(item => item.Song.Id != song.Id).ToArray() };
             await SaveAsync(db, user, document, token);
             clientEvents?.Publish(owner, ClientEvent.Mix(id));

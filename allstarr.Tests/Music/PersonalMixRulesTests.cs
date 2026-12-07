@@ -35,12 +35,12 @@ public sealed class PersonalMixRulesTests
     }
 
     [Fact]
-    public void Rewind_RequiresOldLovedHistoryAndNoRecentPlay()
+    public void Rewind_RequiresOldHistoryOrAHeartedPlayAndNoRecentPlay()
     {
         var rows = new[] { Candidate(1, plays: 5, age: 190), Candidate(2, plays: 2, age: 200),
             Candidate(3, plays: 10, age: 179), Candidate(4, plays: 10, age: 200) with { EarlySkipped = true },
             Candidate(5, plays: 1, age: 200) with { Loved = true } };
-        Assert.Equal(["0001"], PersonalMixRules.Select("rewind", rows, Now, []).Select(item => item.Song.Id));
+        Assert.Equal(["0001", "0005"], PersonalMixRules.Select("rewind", rows, Now, []).Select(item => item.Song.Id));
     }
 
     [Fact]

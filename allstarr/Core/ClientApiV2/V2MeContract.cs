@@ -77,7 +77,7 @@ public sealed record V2StatsAlbum(
     [property: JsonPropertyName("playCount")] long PlayCount,
     [property: JsonPropertyName("artwork")] V2Artwork Artwork);
 
-public sealed class V2ListeningStats(ListeningStats stats, IReadOnlyList<V2StatsSong> songs)
+public sealed class V2ListeningStats(ListeningStats stats, IReadOnlyList<V2StatsSong> songs, V2StatsSong? firstSong = null)
 {
     public ListeningStatsPeriod Period => stats.Period;
     public long PlayCount => stats.PlayCount;
@@ -102,6 +102,10 @@ public sealed class V2ListeningStats(ListeningStats stats, IReadOnlyList<V2Stats
     public IReadOnlyList<ListeningStatsGenre> TopGenres => stats.TopGenres;
     public long NewArtistCount => stats.NewArtistCount;
     public IReadOnlyList<V2StatsArtist> NewArtists { get; } = Artists(stats.NewArtists);
+    [Description("The first song counted in the period, for a year story's opening card (session feature yearStory).")]
+    public V2StatsSong? FirstSong => firstSong;
+    [Description("The month with the most plays, as yyyy-MM, with its play count.")]
+    public ListeningStatsPoint? TopMonth => stats.TopMonth;
 
     private static V2StatsArtist[] Artists(IReadOnlyList<ListeningStatsArtist> artists) => artists.Select(item =>
         new V2StatsArtist(item.Id is { } id && V2Ids.TryDecode(id, V2IdKind.Artist, out _) ? V2Ids.Artist(id) : null,
@@ -128,7 +132,9 @@ public sealed record V2Preferences(
     V2LibraryChoice? Libraries = null,
     [property: JsonPropertyName("startingArtists"), Description("Up to 10 artist names this listener picked to start their mixes (session feature startingArtists). Until they have listening history their mixes are seeded from these artists, with chart songs as filler; an empty list clears them.")]
     [MaxLength(10)]
-    IReadOnlyList<string>? StartingArtists = null);
+    IReadOnlyList<string>? StartingArtists = null,
+    [property: JsonPropertyName("privateListening"), Description("Private listening (session feature privateListening): while on, plays stay in history but don't shape mixes, taste or Recap, and nothing new is learned.")]
+    bool? PrivateListening = null);
 
 public sealed record V2LibraryChoice(
     [property: JsonPropertyName("selected"), Description("The chosen library ids, or null for every library this listener can open.")] IReadOnlyList<string>? Selected,

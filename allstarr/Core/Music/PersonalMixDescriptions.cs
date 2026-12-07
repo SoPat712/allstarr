@@ -19,6 +19,10 @@ internal static class PersonalMixDescriptions
             "rewind" => "Songs you loved and haven't played lately",
             "release-radar" => "New from artists you play",
             "discover-weekly" => "New to you, based on your taste",
+            PersonalMixRules.TimeOfDay => style == null ? "What you play at this time of day" : $"What you play {(style == "late night" ? "late at night" : "in the " + style)}",
+            PersonalMixRules.OnThisDay => style == null ? "What you played this week in an earlier year" : $"What you played this week back in {style}",
+            PersonalMixRules.YourYear => style == null ? "Your most played songs of the year" : $"Your most played songs of {style}",
+            _ when PersonalMixRules.IsTogether(kind) => style == null ? "Songs you both play, and each one's favourites" : $"Songs you and {style} both play, and each one's favourites",
             _ => throw new ArgumentException("Unknown mix kind.")
         };
     }
