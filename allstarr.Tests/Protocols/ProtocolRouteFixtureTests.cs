@@ -831,9 +831,32 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(
             [
                 "/Users/Me?ApiKey=fixture-valid-key",
-                "/Items?IncludeItemTypes=Audio&ApiKey=fixture-valid-key&Fields=MediaSources"
+                "/Items?IncludeItemTypes=Audio&ApiKey=fixture-valid-key"
             ],
             observedRequests);
+    }
+
+    [Fact]
+    public async Task JellyfinSongBrowse_AsksTheMediaServerOnlyForTheFieldsTheClientAsked()
+    {
+        var observedRequests = new List<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            observedRequests.Add(request.RequestUri!.PathAndQuery);
+            return request.RequestUri.AbsolutePath.Equals("/Users/Me", StringComparison.Ordinal)
+                ? Json(StatusCodes.Status200OK, """{"Id":"user-1","Name":"Fixture User"}""")
+                : Json(StatusCodes.Status200OK, """{"Items":[{"Id":"song-1","Type":"Audio","Genres":["Rock"]}],"TotalRecordCount":1,"StartIndex":0}""");
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(
+            "/Items?Recursive=true&IncludeItemTypes=Audio&Fields=Genres&api_key=fixture-valid-key");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var relayed = observedRequests.Where(path => path.StartsWith("/Items?", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(relayed);
+        Assert.All(relayed, path => Assert.DoesNotContain("MediaSources", path, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("MediaSources", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

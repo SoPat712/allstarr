@@ -167,8 +167,8 @@ public partial class JellyfinController
 
             var endpoint = userId != null ? $"Users/{userId}/Items" : "Items";
 
-            // Include MediaSources only for audio-oriented browse requests (bitrate needs).
-            // Album/artist browse requests should stay as close to raw Jellyfin responses as possible.
+            // The answer is the media server's own: only the fields the client asked for. Adding MediaSources to song
+            // lists nearly tripled a whole library's answer for nothing, since this route reads none of them.
             var queryString = Request.QueryString.Value ?? "";
             var browseQueryParams = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(queryString);
             if (!browseQueryParams.TryGetValue("IncludeItemTypes", out var browseTypes) ||
@@ -182,49 +182,6 @@ public partial class JellyfinController
                 queryString = "?" + string.Join("&", constrained.Select(pair =>
                     $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}"));
                 _logger.LogDebug("Constrained untyped browse request to music item types");
-            }
-            var requestedTypes = ParseItemTypes(includeItemTypes);
-            var shouldIncludeMediaSources = requestedTypes != null &&
-                                            requestedTypes.Contains("Audio", StringComparer.OrdinalIgnoreCase);
-
-            if (shouldIncludeMediaSources && !string.IsNullOrEmpty(queryString))
-            {
-                var queryParams = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(queryString);
-
-                if (queryParams.ContainsKey("Fields"))
-                {
-                    var fieldsValue = queryParams["Fields"].ToString();
-                    if (!fieldsValue.Contains("MediaSources", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var newFields = string.IsNullOrEmpty(fieldsValue)
-                            ? "MediaSources"
-                            : $"{fieldsValue},MediaSources";
-
-                        var newQueryParams = new Dictionary<string, string>();
-                        foreach (var kvp in queryParams)
-                        {
-                            if (kvp.Key == "Fields")
-                            {
-                                newQueryParams[kvp.Key] = newFields;
-                            }
-                            else
-                            {
-                                newQueryParams[kvp.Key] = kvp.Value.ToString();
-                            }
-                        }
-
-                        queryString = "?" + string.Join("&", newQueryParams.Select(kvp =>
-                            $"{Uri.EscapeDataString(kvp.Key)}={Uri.EscapeDataString(kvp.Value)}"));
-                    }
-                }
-                else
-                {
-                    queryString = $"{queryString}&Fields=MediaSources";
-                }
-            }
-            else if (shouldIncludeMediaSources)
-            {
-                queryString = "?Fields=MediaSources";
             }
 
             if (!string.IsNullOrEmpty(queryString))
