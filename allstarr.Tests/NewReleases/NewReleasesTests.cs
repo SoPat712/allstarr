@@ -191,10 +191,10 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Proven_copies_group_but_unknown_identity_and_editions_stay_separate()
+    public async Task Proven_copies_group_and_other_editions_show_under_the_standard_explicit_release()
     {
         await Follow(_first);
-        _albums = [Album(), Album(id: "clean", explicitValue: true), Album(id: "deluxe", edition: "Deluxe"),
+        _albums = [Album(), Album(id: "explicit", explicitValue: true), Album(id: "deluxe", edition: "Deluxe"),
             Album(id: "unproven", upc: null)];
         await Poll(_first);
         await Follow(_first, "qobuz");
@@ -202,8 +202,12 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
         _albums = [Album("qobuz"), Album("qobuz", "other", upc: null)];
         await Poll(_first);
         var inbox = await _service.ReadAsync(_first);
-        Assert.Equal(5, inbox.Entries.Count);
-        Assert.Equal(2, inbox.Entries.Single(item => item.Sources.Count == 2).Sources.Count);
+        var release = Assert.Single(inbox.Entries);
+        Assert.Equal("explicit", release.Sources.Single().AlbumId);
+        Assert.Equal(4, release.Editions.Count);
+        var proven = release.Editions.Single(item => item.Sources.Count == 2);
+        Assert.Same(proven, inbox.Find(proven.Id));
+        Assert.Equal("Deluxe", release.Editions.Last().Edition);
     }
 
     [Fact]
@@ -292,7 +296,7 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
         var clean = Assert.Single((await _service.ReadAsync(_second)).Entries);
         Assert.True(await _service.DismissAsync(_second, clean.Id));
         Assert.Empty((await _service.ReadAsync(_second)).Entries);
-        Assert.Equal(3, (await _service.ReadAsync(_first)).Entries.Count);
+        Assert.Equal(3, (await _service.ReadAsync(_first)).Entries.SelectMany(item => item.Editions.Prepend(item)).Count());
         await _service.UnfollowAsync(_first, "deezer", "a");
         Assert.Empty(await _service.ListAsync(_first));
         Assert.Empty((await _service.ReadAsync(_first)).Entries);
@@ -388,7 +392,7 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
         Assert.Equal("partial", Assert.Single((await _service.ReadAsync(_first)).Coverage).Status);
         _clock.UtcNow += TimeSpan.FromSeconds(3);
         await Poll(_first);
-        Assert.Equal(2, (await _service.ReadAsync(_first)).Entries.Count);
+        Assert.Equal(2, (await _service.ReadAsync(_first)).Entries.SelectMany(item => item.Editions.Prepend(item)).Count());
         _clock.UtcNow = new DateTimeOffset(_clock.UtcNow.UtcDateTime.Date.AddDays(1).AddHours(4), TimeSpan.Zero);
         Assert.Equal(DurableJobCompletionKind.Deferred, (await Poll(_first)).Kind);
         _clock.UtcNow += TimeSpan.FromSeconds(3);
@@ -551,7 +555,7 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Guest_credits_are_recorded_as_appearances_and_title_editions_remain_distinct()
+    public async Task Guest_credits_are_recorded_as_appearances_and_title_editions_show_under_the_release()
     {
         await Follow(_first);
         _albums = [Album(), new(new("deezer", ProviderResourceKind.Album, "guest"), "Guest release",
@@ -561,7 +565,7 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
                 releaseDate: "2026-10-20", releaseType: "album", upc: "0123456789012", isExplicit: false)];
         await Poll(_first);
         var inbox = await _service.ReadAsync(_first);
-        Assert.Equal(2, inbox.Entries.Count);
+        Assert.Equal("Release (Deluxe)", Assert.Single(Assert.Single(inbox.Entries).Editions).Title);
         Assert.Equal("appearance", Assert.Single(inbox.Excluded).ExclusionReason);
     }
 
@@ -617,15 +621,16 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
         await Follow(_first);
         _albums = [Album(), Album(id: "explicit", explicitValue: true), Album(id: "deluxe", edition: "Deluxe")];
         await Poll(_first);
-        var entry = (await _service.ReadAsync(_first)).Entries.Single(item => item.IsExplicit == false && item.Edition == "");
+        var entry = (await _service.ReadAsync(_first)).Entries.SelectMany(item => item.Editions.Prepend(item))
+            .Single(item => item.IsExplicit == false && item.Edition == "");
         Assert.True(await _service.DismissAsync(_first, entry.Id));
         await _service.UnfollowAsync(_first, "deezer", "a");
         await Follow(_first, "qobuz");
         _albums = [Album("qobuz"), Album("qobuz", "explicit", explicitValue: true), Album("qobuz", "deluxe", edition: "Deluxe")];
         await Poll(_first);
-        var inbox = await _service.ReadAsync(_first);
-        Assert.Equal(2, inbox.Entries.Count);
-        Assert.All(inbox.Entries, item => Assert.True(item.IsExplicit == true || item.Edition == "Deluxe"));
+        var shown = (await _service.ReadAsync(_first)).Entries.SelectMany(item => item.Editions.Prepend(item)).ToArray();
+        Assert.Equal(2, shown.Length);
+        Assert.All(shown, item => Assert.True(item.IsExplicit == true || item.Edition == "Deluxe"));
     }
 
     [Fact]

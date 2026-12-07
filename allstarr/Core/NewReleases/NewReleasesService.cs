@@ -9,6 +9,7 @@ using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
+using allstarr.Core.Protocols;
 using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
@@ -432,7 +433,9 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
             .OrderBy(item => Array.IndexOf(sources, item.Provider.Id)).ToArray();
     }
 
-    public async Task<ReleaseInbox> ReadAsync(Guid owner, CancellationToken token = default)
+    /// <summary>The listener's release inbox. With the listener's library access, a single whose songs are already in
+    /// the library is listed as left out.</summary>
+    public async Task<ReleaseInbox> ReadAsync(Guid owner, CancellationToken token = default, BackendLibraryAccessContext? library = null)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var user = await UserAsync(db, owner, token);
@@ -478,24 +481,55 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
         var dismissedSources = dismissed.SelectMany(json => JsonSerializer.Deserialize<ReleaseSource[]>(json) ?? []).ToArray();
         var cleanOnly = (await settings.GetPreferencesAsync(owner, token)).Values.ExplicitFilter == "CleanOnly";
         using var grouping = RequestTiming.Current?.Stage("merge");
+        var switches = await HouseholdSwitchesAsync(token);
         var entries = ReleaseInboxProjection.Group(sources, clock.UtcNow)
             .Where(item => (!cleanOnly || item.IsExplicit == false) &&
-                !item.Sources.Any(source => dismissedSources.Any(dismissed => ReleaseInboxProjection.Dismissed(source, dismissed)))).ToArray();
-        return new(entries.Where(item => item.ExclusionReason == null).ToArray(),
-            entries.Where(item => item.ExclusionReason != null).ToArray(), coverage);
+                !item.Sources.Any(source => dismissedSources.Any(dismissed => ReleaseInboxProjection.Dismissed(source, dismissed))))
+            .Select(item => ReleaseQuieting.Switch(item, switches)).ToArray();
+        var listed = entries.Where(item => item.ExclusionReason == null).ToArray();
+        var singles = listed.Where(item => item.Type == "single").ToArray();
+        var owned = await LibrarySongsAsync(db, library, singles.SelectMany(ReleaseQuieting.Songs), token);
+        var covered = singles.Where(item => ReleaseQuieting.Covered(item, listed, owned)).Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        return new(ReleaseQuieting.CollapseEditions(listed.Where(item => !covered.Contains(item.Id))),
+            entries.Where(item => item.ExclusionReason != null)
+                .Concat(listed.Where(item => covered.Contains(item.Id)).Select(item => item with { ExclusionReason = "covered" })).ToArray(), coverage);
+    }
+
+    private async Task<ReleaseContentSwitches> HouseholdSwitchesAsync(CancellationToken token)
+    {
+        var values = await settings.GetManyAsync([ReleaseSettingKeys.IncludeLive, ReleaseSettingKeys.IncludeRemixes,
+            ReleaseSettingKeys.IncludeCompilations], token);
+        bool On(string key) => values != null && values.TryGetValue(key, out var value) && value.Value is true;
+        return new(On(ReleaseSettingKeys.IncludeLive), On(ReleaseSettingKeys.IncludeRemixes), On(ReleaseSettingKeys.IncludeCompilations));
+    }
+
+    // Only the library songs that could match are read: the same ISRC or the same title.
+    private static async Task<IReadOnlyCollection<LibrarySongHint>> LibrarySongsAsync(AllstarrDbContext db,
+        BackendLibraryAccessContext? library, IEnumerable<ReleaseSong> songs, CancellationToken token)
+    {
+        var wanted = songs.ToArray();
+        if (library?.Context?.Principal == null || wanted.Length == 0) return [];
+        var isrcs = wanted.Select(item => item.Isrc).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        var titles = wanted.Select(item => item.Title.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
+        return await LibraryTrackAccess.Query(db, library)
+            .Where(item => item.Isrc != null && isrcs.Contains(item.Isrc.ToUpper()) || titles.Contains(item.Title.ToLower()))
+            .Select(item => new LibrarySongHint(item.Title, item.AlbumArtist ?? item.Artist, item.Isrc, item.DurationMilliseconds))
+            .Take(500).ToArrayAsync(token);
     }
 
     public async Task<bool> DismissAsync(Guid owner, string entryId, CancellationToken token = default)
     {
         var inbox = await ReadAsync(owner, token);
-        var entry = inbox.Entries.Concat(inbox.Excluded).SingleOrDefault(item => item.Id == entryId);
+        var entry = inbox.Find(entryId);
         if (entry == null) return false;
         await Gate.WaitAsync(token);
         try
         {
             await using var db = await factory.CreateDbContextAsync(token);
             var user = await UserAsync(db, owner, token);
-            await SaveAsync(db, user, DismissKind, Hash(Scope(user) + entryId), entry.Sources.ToArray(), token);
+            // Dismissing a release dismisses the editions shown under it too.
+            await SaveAsync(db, user, DismissKind, Hash(Scope(user) + entryId),
+                entry.Editions.Prepend(entry).SelectMany(item => item.Sources).ToArray(), token);
             await db.SaveChangesAsync(token);
             await PublishInboxChangeAsync(owner, inbox, token);
             return true;

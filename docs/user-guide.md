@@ -159,6 +159,8 @@ Each recipe draws on your own listening and fills from your services when it run
 
 **New releases** lists new music from artists you follow. Use **Follow more artists** to find artists, or the menu for **Follow my top artists** and **Follow artists from my hearts**. Filter by **Albums**, **EPs** or **Singles**. Open a release for **Add to apps** or **Dismiss release**. Just Dropped collects new releases every Friday.
 
+The list stays short: deluxe, clean and remastered editions of a release are shown once, under the standard edition; a single whose songs you already have on an album or in your library is left out; and live, remix and compilation releases are left out unless the household turns them on with the `Releases:IncludeLive`, `Releases:IncludeRemixes` and `Releases:IncludeCompilations` settings.
+
 ### Your taste
 
 **Your taste** shows what Allstarr has learned from your listening. Under **Steer your mixes**, tap a style or artist to hear more or less of it, **Today only** or **Until I change it**, or hide it. **Private listening (pause learning)** stops learning without losing what it knows. **Reset taste** starts again. **See the details** shows recent (**Lately**) and long-term (**Usually**) preferences.

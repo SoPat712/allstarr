@@ -135,6 +135,10 @@ public static class RuntimeSettingCatalog
         items.Add(new(allstarr.Core.ClientApi.ClientApiAvailability.SettingKey, RuntimeSettingValueType.Boolean,
             allstarr.Core.ClientApi.ClientApiAvailability.SettingKey, DefaultValue: "false"));
         items.Add(new("Mixes:PublishToApps", RuntimeSettingValueType.Boolean, "Mixes:PublishToApps", DefaultValue: "true"));
+        // New releases leaves live, remix and compilation releases out unless the household switches them on.
+        foreach (var key in new[] { allstarr.Core.Releases.ReleaseSettingKeys.IncludeLive, allstarr.Core.Releases.ReleaseSettingKeys.IncludeRemixes,
+                     allstarr.Core.Releases.ReleaseSettingKeys.IncludeCompilations })
+            items.Add(new(key, RuntimeSettingValueType.Boolean, key, DefaultValue: "false"));
         items.Add(new("Promotion:Roots", RuntimeSettingValueType.String, "Promotion:Roots", MaximumLength: 4000, DefaultValue: "[]"));
         items.Add(new("Storage:BackupEnabled", RuntimeSettingValueType.Boolean, "Storage:BackupEnabled", DefaultValue: "true"));
         items.Add(new("Storage:BackupTimeUtc", RuntimeSettingValueType.String, "Storage:BackupTimeUtc", MaximumLength: 5, DefaultValue: "03:00"));

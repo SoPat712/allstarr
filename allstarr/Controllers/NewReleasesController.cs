@@ -16,7 +16,7 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class NewReleasesController(NewReleasesService releases, AdminProtocolExecutionContextFactory? protocolContexts = null,
     IProtocolProviderGateway? providers = null, PersonalMixService? mixes = null, RecordingKeptFiles? kept = null,
-    IDurableRuntimeSettings? settings = null) : ControllerBase
+    IDurableRuntimeSettings? settings = null, IBackendLibraryAccessResolver? libraryAccess = null) : ControllerBase
 {
     [HttpGet("artists")]
     public Task<IActionResult> List(CancellationToken cancellationToken) => ExecuteAsync(async owner =>
@@ -69,8 +69,21 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
     public Task<IActionResult> Inbox(CancellationToken cancellationToken) => ExecuteAsync(async owner =>
     {
         await releases.EnsurePollingAsync(owner, cancellationToken);
-        return Ok(await releases.ReadAsync(owner, cancellationToken));
+        return Ok(await releases.ReadAsync(owner, cancellationToken, await LibraryAsync(cancellationToken)));
     });
+
+    // The listener's library, so singles already in it are left out; the inbox still opens when it cannot be read.
+    private async Task<BackendLibraryAccessContext?> LibraryAsync(CancellationToken cancellationToken)
+    {
+        if (protocolContexts == null || libraryAccess == null ||
+            HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return null;
+        try
+        {
+            var execution = await protocolContexts.CreateAsync(session, HttpContext.TraceIdentifier, cancellationToken);
+            return new(execution, await libraryAccess.ResolveAsync(execution, cancellationToken));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException) { return null; }
+    }
 
     // The songs on a release, from the first source that can list them.
     [HttpGet("{entryId}/tracks")]
@@ -157,7 +170,7 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
     private async Task<ReleaseAlbum> ReleaseAlbumAsync(Guid owner, string entryId, CancellationToken cancellationToken)
     {
         var inbox = await releases.ReadAsync(owner, cancellationToken);
-        var entry = inbox.Entries.Concat(inbox.Excluded).FirstOrDefault(item => item.Id == entryId);
+        var entry = inbox.Find(entryId);
         if (entry == null) return new(null, null, null, null, NotFound());
         if (protocolContexts == null || providers == null) return new(entry, null, null, null, StatusCode(503, new { error = "Track lists are unavailable." }));
         var session = (AdminAuthSession)HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey]!;

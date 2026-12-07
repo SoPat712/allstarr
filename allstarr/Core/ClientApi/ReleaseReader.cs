@@ -57,7 +57,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
                 var service = request!.RequestServices.GetRequiredService<NewReleasesService>();
                 var owner = context.RequireActor().EffectiveUserId!.Value;
                 await service.EnsurePollingAsync(owner, context.CancellationToken);
-                return (await service.ReadAsync(owner, context.CancellationToken)) with { Excluded = [] };
+                return (await service.ReadAsync(owner, context.CancellationToken, new(context, access))) with { Excluded = [] };
             }))!;
     }
 
@@ -65,7 +65,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
     {
         using var matching = RequestTiming.Current?.Stage("match");
         var inbox = await InboxAsync(http, execution);
-        var entry = inbox.Entries.FirstOrDefault(item => item.Id == releaseId);
+        var entry = inbox.Find(releaseId);
         return entry == null ? null : ReleaseInboxProjection.PrimarySource(entry.Sources);
     }
 
