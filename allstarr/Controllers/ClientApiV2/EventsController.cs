@@ -24,7 +24,7 @@ public sealed class EventsController(V2EventStream events, ClientEventOptions op
         "Payloads: ready {} (every connection, after any replay), track.updated {track: V2Track}, " +
         "lyrics.updated {trackId, aliases, revision} (read views=lyrics), match.updated {trackId, aliases, state}, " +
         "keep.updated {trackId, aliases, state, progress}, mix.updated {mixId, playlistId, playlistLibraryId}, playback.updated {trackId, aliases}, " +
-        "releases.updated {count}, libraryAddition.updated {row}, libraryRequest.updated {row}, preferences.updated {field}, track.renamed {old, new}. " +
+        "releases.updated {count}, libraryAddition.updated {row}, libraryRequest.updated {row}, preferences.updated {field}, wanted.updated {id, kind, state}, track.renamed {old, new}. " +
         "Renames reach currently connected listeners. Takes the Authorization header as a Bearer token or the media server's own form.")]
     [ProducesResponseType<string>(200, "text/event-stream")]
     public async Task<IActionResult> Get(

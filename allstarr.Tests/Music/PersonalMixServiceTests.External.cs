@@ -406,6 +406,7 @@ public sealed partial class PersonalMixServiceTests
         await service.SetInAppsAsync(owner, link.Id, true, default);
         Assert.Equal(4, (await virtualization.ReadAsync(Context(owner), id))!.Tracks.Count);
         Assert.Equal(4, (await service.ListAsync(owner)).Single(item => item.Id == link.Id).Songs.Count);
+        Assert.Equal(new allstarr.Core.ClientApi.ClientMixCoverage(4, 4), (await service.ListAsync(owner)).Single(item => item.Id == link.Id).Coverage);
         await taste.PutNudgeAsync(owner, new("artist", "Artist 2", "never"));
         filter = "CleanOnly";
         songs["0"] = new() { Id = "ext-deezer-song-0", Title = "Song 0 (Clean)", ExternalProvider = "deezer", ExternalId = "0", ExplicitContentLyrics = 0 };
@@ -417,6 +418,8 @@ public sealed partial class PersonalMixServiceTests
         songs["0"].ExplicitContentLyrics = null;
         Assert.Empty((await virtualization.ReadAsync(Context(owner), id))!.Tracks);
         Assert.Empty((await service.ListAsync(owner)).Single(item => item.Id == link.Id).Songs);
+        // Coverage counts what a source can play; the listener's own filters only hide songs from the mix.
+        Assert.Equal(new allstarr.Core.ClientApi.ClientMixCoverage(4, 4), (await service.ListAsync(owner)).Single(item => item.Id == link.Id).Coverage);
     }
 
     [Theory]

@@ -191,6 +191,7 @@ public sealed partial class PersonalMixService
                 SourcePlaylistId = link.SourcePlaylistId,
                 ProviderAccountId = link.ProviderAccountId,
                 AppsUnavailableReason = appsUnavailable,
+                Coverage = projection == null ? null : new(projection.PlayableCount, projection.TotalCount),
                 PlaylistId = link.TargetPlaylistId ?? nativeAlias ?? PlaylistVirtualizationService.CreateProtocolId(link.Id),
                 SourceLabel = ExternalSourceLabel(link),
                 ArtworkUrl = projection?.ArtworkReferenceKey == null ? null : ServiceArtworkUrl(link.ProviderAccountId,

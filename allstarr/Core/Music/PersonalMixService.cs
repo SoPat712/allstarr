@@ -41,6 +41,8 @@ public sealed record PersonalMix(Guid Id, string Kind, string Name, string Descr
     /// <summary>The songs this mix's cover shows, when they were chosen beside other mixes' covers.</summary>
     public IReadOnlyList<string>? CoverSongIds { get; init; }
     public MixRecipeEvidence? Evidence { get; init; }
+    /// <summary>For a synced playlist: how many of its songs some source can play, of all its songs.</summary>
+    public allstarr.Core.ClientApi.ClientMixCoverage? Coverage { get; init; }
 }
 public sealed record MixFeedback(string SongId, string Kind, bool TodayOnly = false);
 internal sealed class PersonalMixDocument

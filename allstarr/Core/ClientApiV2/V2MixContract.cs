@@ -28,6 +28,10 @@ public sealed record V2Mix(
 
     [JsonPropertyName("artworkUrls"), System.ComponentModel.Description("Covers of the mix's songs, for tiling when the mix has no cover of its own.")]
     public IReadOnlyList<string> ArtworkUrls { get; init; } = [];
+
+    [JsonPropertyName("coverage"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     System.ComponentModel.Description("For a synced playlist: how many of its songs some source can play, of all its songs. The rest are on /me/wanted.")]
+    public ClientMixCoverage? Coverage { get; init; }
 }
 
 public sealed record V2MixTracks(

@@ -73,7 +73,8 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
                 mix.Kind == "external" && mix.ArtworkUrl != null
                     ? [$"/allstarr/v1/mixes/{mix.Id}/cover?v={MixCoverImageService.Version(covers[mix.Id])}"]
                     : songs.Select(item => ArtworkUrl(item.Song, native)).OfType<string>().Distinct(StringComparer.Ordinal).Take(4).ToArray(), mix.Section, mix.Source, mix.SourcePlaylistId,
-                mix.AppsUnavailableReason);
+                mix.AppsUnavailableReason)
+            { Coverage = mix.Coverage };
         }).ToArray());
     }
 

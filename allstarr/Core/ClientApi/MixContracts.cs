@@ -30,7 +30,16 @@ public sealed record ClientMix(
     [property: JsonPropertyName("section")] string Section = "madeForYou",
     [property: JsonPropertyName("source")] string? Source = null,
     [property: JsonPropertyName("sourcePlaylistId")] string? SourcePlaylistId = null,
-    [property: JsonPropertyName("appsUnavailableReason")] string? AppsUnavailableReason = null);
+    [property: JsonPropertyName("appsUnavailableReason")] string? AppsUnavailableReason = null)
+{
+    [JsonPropertyName("coverage"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ClientMixCoverage? Coverage { get; init; }
+}
+
+/// <summary>How many of a synced playlist's songs some source can play, of all its songs.</summary>
+public sealed record ClientMixCoverage(
+    [property: JsonPropertyName("playable")] int Playable,
+    [property: JsonPropertyName("total")] int Total);
 
 public sealed record ClientMixItems(
     [property: JsonPropertyName("mixId")] Guid MixId,

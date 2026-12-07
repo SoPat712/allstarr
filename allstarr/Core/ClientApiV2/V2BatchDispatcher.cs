@@ -119,6 +119,8 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
             ["me", "history", "imports"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "history/imports"),
             ["me", "history", "imports", "recheck"] when Allowed(query, ["examples"]) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "history/imports/recheck"),
             ["me", "stats"] when Allowed(query, ["period", "year", "timeZoneId"]) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "stats"),
+            ["me", "wanted"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2WantedEndpoints>().ListAsync(execution),
+            ["me", "wanted"] => new(400, null),
             ["me", var resource] when resource is "sound" or "taste" or "preferences" && Allowed(query, []) =>
                 await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, resource),
             ["search", "lyrics"] when Allowed(query, ["q", "limit"]) && int.TryParse(Value(query, "limit") ?? "20",

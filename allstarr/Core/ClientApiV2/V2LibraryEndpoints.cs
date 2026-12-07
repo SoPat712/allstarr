@@ -22,6 +22,7 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
             mix.Source, mix.SourcePlaylistId, mix.AppsUnavailableReason)
         {
             PlaylistLibraryId = mix.PlaylistId,
+            Coverage = mix.Coverage,
             ArtworkUrls = (mix.ArtworkUrls ?? []).Select(Artwork).OfType<string>().ToArray()
         }).ToArray()));
     });

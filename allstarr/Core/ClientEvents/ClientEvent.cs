@@ -25,6 +25,8 @@ public sealed record ClientEvent(string Type, string Key, string Json)
     public static ClientEvent Loudness(string itemId) => Create("loudness.updated", itemId, new { itemId });
     public static ClientEvent LibraryAddition(ClientLibraryAddition value) => Create("libraryAddition.updated", value.Id.ToString("D"), value);
     public static ClientEvent LibraryRequest(ClientLibraryAddition value) => Create("libraryRequest.updated", value.Id.ToString("D"), value);
+    // A song joined the wanted list or changed there (`wanted`), became playable or added (`resolved`), or left it (`removed`).
+    public static ClientEvent Wanted(Guid id, string kind, string state) => Create("wanted.updated", id.ToString("D"), new { id, kind, state });
     internal static ClientEvent Create(string type, string key, object data) => new(type, key,
         JsonSerializer.Serialize(data, ClientApiContract.JsonOptions));
 }
