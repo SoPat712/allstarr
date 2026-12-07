@@ -44,6 +44,45 @@ public sealed class FilePlacementServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PlacePromotionBatch_StagesEverySongBeforeAnyMovesIntoTheLibrary()
+    {
+        var targetRoot = Path.Combine(testRoot, "library");
+        var operations = new RecordingOperations(hardLinkResult: false, reflinkResult: false);
+        var service = new FilePlacementService(new MemoryOwnershipStore(), operations);
+        var root = new ManagedFileRoot(Guid.NewGuid(), Path.GetFullPath(targetRoot), Guid.NewGuid());
+        PromotionPlacement Song(string title, string content) => new(new(root, CreateSource($"source/{title}.flac", content),
+            "{title}", new(title, "Artist", "Album", Extension: ".flac"), Guid.NewGuid(),
+            ManagedFileScopeKey.Create(root.OwnerUserId, root.Id), false)
+        { ReferenceKey = "song:" + title }, $"Artist/Album/{title}.flac");
+
+        var outcomes = await service.PlacePromotionBatchAsync([Song("One", "first song"), Song("Two", "second song")], default);
+
+        Assert.Equal(["copy", "copy", "move", "move"], operations.Calls);
+        Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+        Assert.Equal("first song", await File.ReadAllTextAsync(Path.Combine(targetRoot, "Artist", "Album", "One.flac")));
+        Assert.Equal("second song", await File.ReadAllTextAsync(Path.Combine(targetRoot, "Artist", "Album", "Two.flac")));
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(targetRoot, ".allstarr-staging")));
+    }
+
+    [Fact]
+    public async Task PlacePromotionBatch_TwoSongsWithOneNameEachGetTheirOwnFile()
+    {
+        var targetRoot = Path.Combine(testRoot, "library");
+        var service = new FilePlacementService(new MemoryOwnershipStore(), new RecordingOperations(false, false));
+        var root = new ManagedFileRoot(Guid.NewGuid(), Path.GetFullPath(targetRoot), Guid.NewGuid());
+        PromotionPlacement Song(string key, string content) => new(new(root, CreateSource($"source/{key}.flac", content),
+            "{title}", new("Intro", "Artist", "Album", Extension: ".flac"), Guid.NewGuid(),
+            ManagedFileScopeKey.Create(root.OwnerUserId, root.Id), false)
+        { ReferenceKey = key }, "Artist/Album/Intro.flac");
+
+        var outcomes = await service.PlacePromotionBatchAsync([Song("disc-one", "one"), Song("disc-two", "two")], default);
+
+        Assert.All(outcomes, outcome => Assert.Null(outcome.Error));
+        Assert.Equal(2, outcomes.Select(outcome => outcome.Result!.File.CanonicalPath).Distinct().Count());
+        Assert.Equal("two", await File.ReadAllTextAsync(Path.Combine(targetRoot, "Artist", "Album", "Intro (2).flac")));
+    }
+
+    [Fact]
     public async Task PlaceAsync_RendersSafeTemplateAndCopiesUnownedSource()
     {
         var source = CreateSource("source/song.flac", "audio-payload");
@@ -575,15 +614,22 @@ public sealed class FilePlacementServiceTests : IDisposable
             return File.Exists(path);
         }
 
+        public List<string> Calls { get; } = [];
+
         public async Task CopyAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken)
         {
             CopyCalls++;
+            Calls.Add("copy");
             await using var source = File.OpenRead(sourcePath);
             await using var destination = new FileStream(destinationPath, FileMode.CreateNew);
             await source.CopyToAsync(destination, cancellationToken);
         }
 
-        public void MoveNoReplace(string sourcePath, string destinationPath) => File.Move(sourcePath, destinationPath, false);
+        public void MoveNoReplace(string sourcePath, string destinationPath)
+        {
+            Calls.Add("move");
+            File.Move(sourcePath, destinationPath, false);
+        }
     }
 
     private sealed class MemoryOwnershipStore : IManagedFileOwnershipStore

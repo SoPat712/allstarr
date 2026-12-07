@@ -34,7 +34,7 @@ public sealed partial class LibraryPromotionTests
 
         var held = await batch.GetAsync(Context, run.Id);
         Assert.Equal("Needs review", held.Outcome);
-        Assert.Equal("Ready songs were placed; review the held songs individually.", held.Reason);
+        Assert.Equal("Ready songs were placed; review the held songs individually. Not added yet: \"Second\".", held.Reason);
         var placed = Assert.Single(held.Tracks, track => track.RecordingId == recordingId);
         Assert.Equal("Placed", placed.Outcome);
         var waiting = Assert.Single(held.Tracks, track => track.RecordingId == second);

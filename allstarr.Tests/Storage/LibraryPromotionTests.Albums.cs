@@ -126,6 +126,67 @@ public sealed partial class LibraryPromotionTests
     }
 
     [Fact]
+    public async Task Album_ReachesTheLibraryOnlyOnceEverySongIsReady()
+    {
+        await SaveBatchProfileAsync();
+        var second = Guid.NewGuid();
+        var catalog = new Mock<IPromotionCatalog>();
+        catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), recordingId, "album", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new Song { CanonicalRecordingId = recordingId, Title = "Slow", Artist = "Artist", Album = "Album", Track = 1 },
+                new Song { CanonicalRecordingId = second, Title = "Quick", Artist = "Artist", Album = "Album", Track = 2 }
+            });
+        var source = await WaveSourceAsync();
+        var slowTries = 0;
+        var acquisition = new Mock<IPromotionAcquisition>();
+        acquisition.Setup(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(), It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid, Guid, PromotionTrack, PromotionProfile, CancellationToken>((_, _, track, _, _) => Task.FromResult(
+                track.RecordingId == recordingId && ++slowTries == 1
+                    ? new PromotionAcquisitionResult(null, true, "Waiting for download.")
+                    : new PromotionAcquisitionResult(source, false, "Verified source.")));
+        var batch = BatchService(catalog.Object, acquisition.Object);
+        var run = await batch.StartAsync(Context, Request() with { ArtifactId = Guid.Empty });
+
+        await ExecuteBatchAsync(batch);
+
+        var waiting = await batch.GetAsync(Context, run.Id);
+        Assert.Equal("Running", waiting.Outcome);
+        Assert.Equal("1 of 2 songs are ready; they go into the library together once the rest are.", waiting.Reason);
+        Assert.Equal("Ready", Assert.Single(waiting.Tracks, track => track.RecordingId == second).Outcome);
+        Assert.Null(Assert.Single(waiting.Tracks, track => track.RecordingId == second).DestinationPath);
+        var library = Path.Combine(directory, "library", "music");
+        Assert.DoesNotContain(Directory.EnumerateFileSystemEntries(library), path => Path.GetFileName(path) != ".allstarr-staging");
+        await using (var db = factory.CreateDbContext())
+        {
+            Assert.Empty(await db.ManagedFiles.ToArrayAsync());
+            Assert.Empty(await db.Jobs.Where(item => item.Type == "library.refresh").ToArrayAsync());
+            (await db.Jobs.SingleAsync(item => item.Id == run.JobId)).AvailableAt = DateTimeOffset.UtcNow.AddSeconds(-1);
+            await db.SaveChangesAsync();
+        }
+
+        await ExecuteBatchAsync(batch);
+
+        var placed = await batch.GetAsync(Context, run.Id);
+        Assert.Equal("Placed", placed.Outcome);
+        Assert.All(placed.Tracks, track => Assert.True(File.Exists(track.DestinationPath)));
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(library, ".allstarr-staging"), "*.partial"));
+        await using var verify = factory.CreateDbContext();
+        Assert.Equal(2, await verify.ManagedFiles.CountAsync());
+        var refresh = await verify.Jobs.SingleAsync(item => item.Type == "library.refresh");
+        Assert.Equal(2, System.Text.Json.JsonSerializer.Deserialize<BackendLibraryRefreshJobPayload>(refresh.PayloadJson)!.RecordingIds!.Length);
+    }
+
+    [Fact]
+    public void Album_HeldSongsAreNamedInTheReason()
+    {
+        var held = Enumerable.Range(1, 7).Select(index => new PromotionTrack { Song = new Song { Title = $"Song {index}" } });
+
+        Assert.Equal("Not added yet: \"Song 1\", \"Song 2\", \"Song 3\", \"Song 4\", \"Song 5\" and 2 more.",
+            LibraryPromotionService.MissingSongs(held));
+    }
+
+    [Fact]
     public async Task Album_ChecksTheReadyBatchBeforePlacingAnyTrack()
     {
         await SaveBatchProfileAsync();

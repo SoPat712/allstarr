@@ -25,6 +25,21 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         ManagedFilePlacementRequest request, bool reuseExisting, CancellationToken cancellationToken, bool exactDestination = false,
         string? relativePath = null, bool numberedCollisions = false)
     {
+        var prepared = await PrepareAsync(request, reuseExisting, cancellationToken, exactDestination, relativePath, numberedCollisions);
+        return prepared.Done ?? await FinishAsync(prepared.Staged!, cancellationToken);
+    }
+
+    // A placement that found its file already there (Done), or one copied into the hidden staging folder and verified,
+    // waiting to be moved into place (Staged).
+    private sealed record PreparedPlacement(ManagedFilePlacementResult? Done, StagedPlacement? Staged);
+
+    private sealed record StagedPlacement(ManagedFilePlacementRequest Request, string Root, string Target, string Staging,
+        string Journal, string ReferenceKey, string Fingerprint, long Length, ManagedFilePlacementMethod Method);
+
+    private async Task<PreparedPlacement> PrepareAsync(
+        ManagedFilePlacementRequest request, bool reuseExisting, CancellationToken cancellationToken, bool exactDestination = false,
+        string? relativePath = null, bool numberedCollisions = false, ISet<string>? claimed = null)
+    {
         ArgumentNullException.ThrowIfNull(request);
         if (!StringComparer.Ordinal.Equals(
                 request.ScopeKey,
@@ -54,7 +69,7 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
             var reused = await ownership.AddReferenceAsync(compatible.Id,
                 CreateReference(request, compatible.Id, referenceKey), cancellationToken);
             DeleteJournal(journal);
-            return new(reused, true);
+            return new(new(reused, true), null);
         }
 
         var requestedRecord = reuseExisting ? await ownership.FindByPathAsync(requestedTarget, cancellationToken) : null;
@@ -65,7 +80,7 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
             var reused = await ownership.AddReferenceAsync(requestedRecord.Id,
                 CreateReference(request, requestedRecord.Id, referenceKey), cancellationToken);
             DeleteJournal(journal);
-            return new(reused, true);
+            return new(new(reused, true), null);
         }
 
         Directory.CreateDirectory(root);
@@ -77,7 +92,7 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
             if (exactDestination && pending.TargetPath != requestedTarget)
                 throw new IOException("The saved promotion destination differs from the preview.");
             if (File.Exists(pending.TargetPath))
-                return await AdoptFinalizedJournalAsync(pending, request, root, referenceKey, journal, cancellationToken);
+                return new(await AdoptFinalizedJournalAsync(pending, request, root, referenceKey, journal, cancellationToken), null);
             if (File.Exists(pending.StagingPath)) File.Delete(pending.StagingPath);
             DeleteJournal(journal);
             pending = null;
@@ -91,14 +106,13 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         if (exactDestination && (File.Exists(requestedTarget) || Directory.Exists(requestedTarget) ||
             await ownership.IsPathReservedAsync(requestedTarget, cancellationToken)))
             throw new IOException("The promotion destination already exists; no existing file was overwritten.");
-        var target = exactDestination ? requestedTarget : await ResolveCollisionAsync(requestedTarget, fingerprint, cancellationToken, numberedCollisions ? root : null);
-        var created = LibraryFileOwner.Missing(root, Path.GetDirectoryName(target)!);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var target = exactDestination ? requestedTarget : await ResolveCollisionAsync(requestedTarget, fingerprint, cancellationToken, numberedCollisions ? root : null, claimed);
+        claimed?.Add(target);
+        // The song's folder is made only when the song moves in, so the media server never meets an empty album folder.
         RejectSymlinksUnder(root, Path.GetDirectoryName(target)!);
-        LibraryFileOwner.MatchParent(created);
 
         var stagingDirectory = ContainedPath(root, ".allstarr-staging");
-        created = LibraryFileOwner.Missing(root, stagingDirectory);
+        var created = LibraryFileOwner.Missing(root, stagingDirectory);
         Directory.CreateDirectory(stagingDirectory);
         RejectSymlinksUnder(root, stagingDirectory);
         LibraryFileOwner.MatchParent(created);
@@ -107,24 +121,37 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
             1, request.Root.Id, request.Root.OwnerUserId, request.ScopeKey, referenceKey, root, target, staging,
             fingerprint, length, request.SourceJobId, null, DateTimeOffset.UtcNow);
         await WriteJournalAsync(journal, pending, cancellationToken);
-        ManagedFilePlacementMethod method;
-        var finalized = false;
         try
         {
-            method = await MaterializeAsync(request, source, staging, cancellationToken);
+            var method = await MaterializeAsync(request, source, staging, cancellationToken);
             var stagedFingerprint = await FingerprintAsync(staging, cancellationToken);
             if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(fingerprint), Convert.FromHexString(stagedFingerprint)))
                 throw new IOException("The staged managed file failed content verification.");
 
             pending = pending with { PlacementMethod = method };
             await WriteJournalAsync(journal, pending, cancellationToken);
+            return new(null, new(request, root, target, staging, journal, referenceKey, fingerprint, length, method));
+        }
+        catch
+        {
+            if (File.Exists(staging)) File.Delete(staging);
+            throw;
+        }
+    }
 
+    private async Task<ManagedFilePlacementResult> FinishAsync(StagedPlacement staged, CancellationToken cancellationToken)
+    {
+        var (request, root, target, staging, journal) = (staged.Request, staged.Root, staged.Target, staged.Staging, staged.Journal);
+        try
+        {
+            var created = LibraryFileOwner.Missing(root, Path.GetDirectoryName(target)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             RejectSymlinksUnder(root, Path.GetDirectoryName(target)!);
+            LibraryFileOwner.MatchParent(created);
             files.MoveNoReplace(staging, target);
-            finalized = true;
             LibraryFileOwner.MatchParent(target);
             var identity = files.TryGetFileIdentity(target, out var currentIdentity) ? currentIdentity : null;
-            var record = new ManagedFileRecord(Guid.NewGuid(), request.Root.Id, target, fingerprint, length, method,
+            var record = new ManagedFileRecord(Guid.NewGuid(), request.Root.Id, target, staged.Fingerprint, staged.Length, staged.Method,
                 request.Root.OwnerUserId, request.SourceJobId,
                 request.ScopeKey, 1, true, DateTimeOffset.UtcNow)
             {
@@ -135,14 +162,14 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
             };
             try
             {
-                var placed = await ownership.AddAsync(record, CreateReference(request, record.Id, referenceKey), cancellationToken);
+                var placed = await ownership.AddAsync(record, CreateReference(request, record.Id, staged.ReferenceKey), cancellationToken);
                 DeleteJournal(journal);
                 return new(placed, false);
             }
             catch
             {
+                // A finalized file is removed only when its ownership record failed.
                 File.Delete(target);
-                finalized = false;
                 DeleteJournal(journal);
                 throw;
             }
@@ -150,8 +177,6 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         finally
         {
             if (File.Exists(staging)) File.Delete(staging);
-            // A finalized file is removed only above when its ownership record failed.
-            _ = finalized;
         }
     }
 
@@ -283,9 +308,10 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         return ManagedFilePlacementMethod.Copy;
     }
 
-    private async Task<string> ResolveCollisionAsync(string requested, string fingerprint, CancellationToken cancellationToken, string? numberedRoot = null)
+    private async Task<string> ResolveCollisionAsync(string requested, string fingerprint, CancellationToken cancellationToken, string? numberedRoot = null,
+        ISet<string>? claimed = null)
     {
-        if (!File.Exists(requested) && !Directory.Exists(requested) &&
+        if (!File.Exists(requested) && !Directory.Exists(requested) && claimed?.Contains(requested) != true &&
             !await ownership.IsPathReservedAsync(requested, cancellationToken)) return requested;
         var directory = Path.GetDirectoryName(requested)!;
         var stem = Path.GetFileNameWithoutExtension(requested);
@@ -297,7 +323,7 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
                 ? allstarr.Core.Enrichment.PromotionNaming.ContainedPath(numberedRoot,
                     allstarr.Core.Enrichment.PromotionNaming.AddCollisionSuffix(Path.GetRelativePath(numberedRoot, requested), attempt + 2))
                 : Path.Combine(directory, $"{stem} [{suffix}]{extension}");
-            if (!File.Exists(candidate) && !Directory.Exists(candidate) &&
+            if (!File.Exists(candidate) && !Directory.Exists(candidate) && claimed?.Contains(candidate) != true &&
                 !await ownership.IsPathReservedAsync(candidate, cancellationToken)) return candidate;
         }
         throw new IOException("Unable to resolve a safe managed-file name collision.");

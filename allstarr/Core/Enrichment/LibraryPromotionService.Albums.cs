@@ -541,8 +541,11 @@ public sealed partial class LibraryPromotionService
                 }
             }
         }
+        // An album reaches the library whole: while any song still has tries left, the ready ones wait in the addition's
+        // own folder. Once every song is ready, or has had its tries, the ready ones are placed together.
+        if (album.Tracks.Any(item => item.Outcome == "Queued")) return await AwaitRemainingSongsAsync(run, album, Persist);
         var ready = album.Tracks.Where(item => item.Outcome == "Ready").ToArray();
-        var partialAlbum = album.Tracks.Any(item => item.Outcome is "Queued" or "Needs review" or "Placed");
+        var partialAlbum = album.Tracks.Any(item => item.Outcome is "Needs review" or "Placed");
         if (album.Profile.ReplayGain && ready.Any(item => !item.Steps.Any(step => step.Name == "ReplayGain")))
         {
             if (album.ReplayGainTags != null && ready.Any(item => !album.ReplayGainTags.ContainsKey(item.RecordingId)))
@@ -573,45 +576,65 @@ public sealed partial class LibraryPromotionService
         }
         var unplaced = ready.Where(item => item.ManagedFileId == null).ToArray();
         if (unplaced.Length > 0) roots.RequireFreeSpace(root.Path, unplaced.Sum(item => item.Length));
-        foreach (var track in ready)
+        async Task Hold(PromotionTrack track, Exception error)
+        {
+            track.Outcome = "Needs review";
+            await Step(track, "Placement", "Needs review", error is PromotionException held ? held.Message :
+                "This song could not be written to the library folder. Check the folder, then resume the addition.");
+        }
+        // One song the library folder will not take is held on its own; the others are still placed and the addition
+        // can be resumed once the folder is sorted out.
+        static bool Holdable(Exception error) => error is IOException || error is PromotionException
+        {
+            Failure: PromotionFailure.DestinationChoiceRequired or PromotionFailure.ExistingAlbumLayoutMismatch or
+                PromotionFailure.NamingMetadataMissing or PromotionFailure.DestinationExists or PromotionFailure.SourceChanged
+        };
+        var batch = new List<(PromotionTrack Track, PromotionPlacement Placement)>();
+        foreach (var track in unplaced)
         {
             try
             {
-                if (track.ManagedFileId == null)
+                var current = await libraryAccess.ResolveUserAsync(run.OwnerUserId, token);
+                if (current.Context == null || !current.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
+                await VerifyAsync(TrackPath(run.Id, track), track.ContentSha256!, track.Length, token);
+                var destination = await PromotionDestinationNaming.ResolveAsync(db, current.Context, current.Access, root, album.Profile, track.Song, request.NamingYear, token);
+                if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
+                var relative = PromotionNaming.RenderForPromotion(album.Profile.NamingScript, PromotionSongFields.FromSong(track.Song, track.Extension, namingYear: request.NamingYear)).RelativePath
+                    ?? throw new ArgumentException("The naming script does not produce a safe path.");
+                batch.Add((track, new(new(
+                    new(root.Id, root.Path, run.OwnerUserId), TrackPath(run.Id, track), album.Profile.NamingScript,
+                    new(track.Song.Title, track.Song.Artist, track.Song.Album, track.Song.AlbumArtist, Year: track.Song.Year, Track: track.Song.Track, Extension: track.Extension!),
+                    execution.Claim.JobId, ManagedFileScopeKey.Create(run.OwnerUserId, root.Id), true, false, track.ContentSha256!, track.Length)
+                { ReferenceKey = $"promotion:{run.Id:N}:{track.RecordingId:N}" }, relative)));
+            }
+            catch (Exception error) when (Holdable(error)) { await Hold(track, error); }
+        }
+        if (batch.Count > 0)
+        {
+            using var scope = scopes.CreateScope();
+            var outcomes = await scope.ServiceProvider.GetRequiredService<FilePlacementService>()
+                .PlacePromotionBatchAsync(batch.Select(item => item.Placement).ToArray(), token);
+            for (var index = 0; index < batch.Count; index++)
+            {
+                if (outcomes[index].Result is { } placed)
                 {
-                    var current = await libraryAccess.ResolveUserAsync(run.OwnerUserId, token);
-                    if (current.Context == null || !current.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
-                    await VerifyAsync(TrackPath(run.Id, track), track.ContentSha256!, track.Length, token);
-                    var destination = await PromotionDestinationNaming.ResolveAsync(db, current.Context, current.Access, root, album.Profile, track.Song, request.NamingYear, token);
-                    if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
-                    var relative = PromotionNaming.RenderForPromotion(album.Profile.NamingScript, PromotionSongFields.FromSong(track.Song, track.Extension, namingYear: request.NamingYear)).RelativePath
-                        ?? throw new ArgumentException("The naming script does not produce a safe path.");
-                    using var scope = scopes.CreateScope();
-                    var placed = await scope.ServiceProvider.GetRequiredService<FilePlacementService>().PlacePromotionAsync(new(
-                        new(root.Id, root.Path, run.OwnerUserId), TrackPath(run.Id, track), album.Profile.NamingScript,
-                        new(track.Song.Title, track.Song.Artist, track.Song.Album, track.Song.AlbumArtist, Year: track.Song.Year, Track: track.Song.Track, Extension: track.Extension!),
-                        execution.Claim.JobId, ManagedFileScopeKey.Create(run.OwnerUserId, root.Id), true, false, track.ContentSha256!, track.Length)
-                    { ReferenceKey = $"promotion:{run.Id:N}:{track.RecordingId:N}" }, token, relative, collisionSafe: true);
-                    track.ManagedFileId = placed.File.Id;
-                    track.DestinationPath = placed.File.CanonicalPath;
-                    await Persist();
+                    batch[index].Track.ManagedFileId = placed.File.Id;
+                    batch[index].Track.DestinationPath = placed.File.CanonicalPath;
                 }
+            }
+            await Persist();
+            for (var index = 0; index < batch.Count; index++)
+                if (outcomes[index].Error is { } error) await Hold(batch[index].Track, error);
+        }
+        foreach (var track in ready.Where(item => item.ManagedFileId != null && item.Outcome == "Ready"))
+        {
+            try
+            {
                 await PlaceSidecarsAsync(run.Id, track, token);
                 track.Outcome = "Placed";
                 await Step(track, "Placement", "Complete", "Placed with a durable library reference.");
             }
-            // One song the library folder will not take is held on its own; the others are still placed and the
-            // addition can be resumed once the folder is sorted out.
-            catch (Exception error) when (error is IOException || error is PromotionException
-            {
-                Failure: PromotionFailure.DestinationChoiceRequired or PromotionFailure.ExistingAlbumLayoutMismatch or
-                    PromotionFailure.NamingMetadataMissing or PromotionFailure.DestinationExists or PromotionFailure.SourceChanged
-            })
-            {
-                track.Outcome = "Needs review";
-                await Step(track, "Placement", "Needs review", error is PromotionException held ? held.Message :
-                    "This song could not be written to the library folder. Check the folder, then resume the addition.");
-            }
+            catch (Exception error) when (Holdable(error)) { await Hold(track, error); }
         }
         var handoverTracks = album.Tracks.Where(item => item.RefreshJobId == null &&
             (item.Outcome == "Placed" || item.Steps.Any(step => step.Name == "Dedupe"))).ToArray();
@@ -627,27 +650,11 @@ public sealed partial class LibraryPromotionService
             foreach (var track in handoverTracks) track.RefreshJobId = queued.JobId;
         }
         run.ManagedFileId = album.Tracks.FirstOrDefault(item => item.ManagedFileId != null)?.ManagedFileId;
-        if (album.Tracks.Any(item => item.Outcome == "Queued"))
-        {
-            var naming = album.MusicBrainzUnansweredAt != null &&
-                album.Tracks.Where(item => item.Outcome == "Queued").All(item => item.Step == "Tags");
-            run.Outcome = "Running";
-            if (naming) run.Step = "Tags";
-            run.Reason = naming ? MusicBrainzWaitReason : "Ready songs were placed; waiting for the remaining managed downloads.";
-            await Persist();
-            // Songs that wait their turn on a paced account start at known times; the addition checks back then
-            // without spending its waiting budget, however long the turn.
-            var waiting = album.Tracks.Where(item => item.Outcome == "Queued").ToArray();
-            if (!naming && waiting.All(item => item.WaitingUntil != null))
-                return DurableJobCompletion.WaitUntil("promotion_download_waiting_turn", run.Reason,
-                    waiting.Min(item => item.WaitingUntil!.Value));
-            return naming ? DurableJobCompletion.Defer("promotion_musicbrainz_pending", run.Reason, MusicBrainzAskEvery)
-                : DurableJobCompletion.Defer("promotion_download_pending", run.Reason, TimeSpan.FromSeconds(10));
-        }
         if (album.Tracks.Any(item => item.Outcome == "Needs review"))
         {
             run.Outcome = "Needs review";
-            run.Reason = "Ready songs were placed; review the held songs individually.";
+            run.Reason = "Ready songs were placed; review the held songs individually. " +
+                MissingSongs(album.Tracks.Where(item => item.Outcome == "Needs review"));
             await Persist();
             return DurableJobCompletion.Success();
         }
@@ -674,6 +681,34 @@ public sealed partial class LibraryPromotionService
             Known = tracks.Where(item => item.Outcome != "Placed" && item.LibraryCopyItemId != null)
                 .GroupBy(item => item.RecordingId).ToDictionary(group => group.Key, group => group.First().LibraryCopyItemId!)
         };
+
+    private static async Task<DurableJobCompletion> AwaitRemainingSongsAsync(PromotionRunRecord run, PromotionAlbumPlan album, Func<Task> persist)
+    {
+        var waiting = album.Tracks.Where(item => item.Outcome == "Queued").ToArray();
+        var naming = album.MusicBrainzUnansweredAt != null && waiting.All(item => item.Step == "Tags");
+        run.Outcome = "Running";
+        if (naming) run.Step = "Tags";
+        var ready = album.Tracks.Count(item => item.Outcome == "Ready");
+        run.Reason = naming ? MusicBrainzWaitReason : ready == 0 ? "Waiting for the managed downloads." :
+            $"{ready} of {album.Tracks.Count(item => item.Outcome != "Skipped")} songs are ready; they go into the library together once the rest are.";
+        await persist();
+        // Songs that wait their turn on a paced account start at known times; the addition checks back then without
+        // spending its waiting budget, however long the turn.
+        if (!naming && waiting.All(item => item.WaitingUntil != null))
+            return DurableJobCompletion.WaitUntil("promotion_download_waiting_turn", run.Reason,
+                waiting.Min(item => item.WaitingUntil!.Value));
+        return naming ? DurableJobCompletion.Defer("promotion_musicbrainz_pending", run.Reason, MusicBrainzAskEvery)
+            : DurableJobCompletion.Defer("promotion_download_pending", run.Reason, TimeSpan.FromSeconds(10));
+    }
+
+    // Names the songs an addition placed without, for the run's reason; the wanted list tries them again.
+    internal static string MissingSongs(IEnumerable<PromotionTrack> held)
+    {
+        var titles = held.Select(item => $"\"{item.Song.Title}\"").ToArray();
+        if (titles.Length == 0) return "";
+        var shown = string.Join(", ", titles.Take(5)) + (titles.Length > 5 ? $" and {titles.Length - 5} more" : "");
+        return $"Not added yet: {shown}.";
+    }
 
     // Plans from before each song kept its own refresh shared one for the album.
     private static void CarryAlbumRefresh(PromotionAlbumPlan album)
