@@ -39,6 +39,9 @@ public sealed partial class LibraryPromotionService
         if (request.RecordingId == Guid.Empty || string.IsNullOrWhiteSpace(request.BackendLibraryId) ||
             string.IsNullOrWhiteSpace(request.RequestKey) || request.RequestKey.Length > 100)
             throw new ArgumentException("A recording, library and request key are required.");
+        // Everything that only reads comes before the gate, the release lookup (services and MusicBrainz, seconds) above
+        // all, so adds no longer queue behind each other's lookups; the gate covers deciding what to create and creating it.
+        var prepared = await PrepareStartAsync(context, request, requestApproval, skipIfStarted: true, token);
         await requestGate.WaitAsync(token);
         try
         {
@@ -54,24 +57,8 @@ public sealed partial class LibraryPromotionService
                 await db.SaveChangesAsync(token);
                 return new(await GetAsync(context, previous.Id, token), null);
             }
-            var access = await libraryAccess.ResolveAsync(context, token);
-            if (!access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
-            var profile = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values;
-            var root = await roots.RequireAsync(request.RootId == Guid.Empty ? profile.LibraryRootId ?? Guid.Empty : request.RootId,
-                token, backendLibraryId: request.BackendLibraryId);
-            if (!profile.NamingConfirmed) throw new PromotionException(PromotionFailure.NamingPatternNotSelected);
-            var unit = Unit(request, profile);
-            var songs = await RequestSongsAsync(db, context, request, unit, token);
-            if (promotionCatalog != null)
-                foreach (var song in songs)
-                {
-                    var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
-                    if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
-                    if (PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear)).RelativePath == null)
-                        throw new PromotionException(PromotionFailure.InvalidRequest);
-                }
-            var identity = RequestIdentity(context, request, unit, songs);
-            var direct = !requestApproval && await CanAddDirectlyAsync(context, token);
+            prepared ??= await PrepareStartAsync(context, request, requestApproval, skipIfStarted: false, token);
+            var (unit, songs, identity, direct) = prepared!;
             await SynchronizeRequestsAsync(db, user.Id, token);
             var open = await db.PromotionRequests.Where(item => item.RequesterUserId == user.Id &&
                 (item.State == "pending" || item.State == "approved")).OrderBy(item => item.CreatedAt).ToArrayAsync(token);
@@ -135,6 +122,42 @@ public sealed partial class LibraryPromotionService
             return new(direct && covering != null ? SharedRunReceipt(covering) : null, pending);
         }
         finally { requestGate.Release(); }
+    }
+
+    private sealed record PreparedStart(string Unit, IReadOnlyList<Song> Songs, string Identity, bool Direct);
+
+    // The checks and lookups an add needs before anything is created, none of which writes. Null when an addition with
+    // this request key already exists, which is answered without them.
+    private async Task<PreparedStart?> PrepareStartAsync(ProtocolExecutionContext context, PromoteSongRequest request,
+        bool requestApproval, bool skipIfStarted, CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        var user = await PromotionProfiles.RequireUserAsync(db, context, token);
+        if (skipIfStarted && await db.Set<PromotionRunRecord>().AsNoTracking().AnyAsync(item =>
+                item.OwnerUserId == user.Id && item.RequestKey == request.RequestKey, token)) return null;
+        var access = await libraryAccess.ResolveAsync(context, token);
+        if (!access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
+        var profile = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values;
+        var root = await roots.RequireAsync(request.RootId == Guid.Empty ? profile.LibraryRootId ?? Guid.Empty : request.RootId,
+            token, backendLibraryId: request.BackendLibraryId);
+        if (!profile.NamingConfirmed) throw new PromotionException(PromotionFailure.NamingPatternNotSelected);
+        var unit = Unit(request, profile);
+        var direct = !requestApproval && await CanAddDirectlyAsync(context, token);
+        IReadOnlyList<Song> songs;
+        // An add that starts at once and tags from MusicBrainz gives it only a moment while the listener waits: the add
+        // asks again before writing tags. Anything that keeps what is found now (a request for approval) waits as long
+        // as it always did.
+        using (direct && profile.MusicBrainzTags ? PromotionCatalog.ListenerWaiting() : null)
+            songs = await RequestSongsAsync(db, context, request, unit, token);
+        if (promotionCatalog != null)
+            foreach (var song in songs)
+            {
+                var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
+                if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
+                if (PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear)).RelativePath == null)
+                    throw new PromotionException(PromotionFailure.InvalidRequest);
+            }
+        return new(unit, songs, RequestIdentity(context, request, unit, songs), direct);
     }
 
     private static void AttachClientReceipt(AllstarrDbContext db, AuditEventRecord? receipt, Guid additionId)

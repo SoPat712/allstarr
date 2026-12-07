@@ -4,6 +4,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using allstarr.Core.ClientEvents;
@@ -205,12 +206,121 @@ public sealed partial class LibraryPromotionTests
         gateway.VerifyAll();
     }
 
-    private ClientLibraryAdditions ClientAdditions(LibraryPromotionService promotions, IProtocolProviderGateway? gateway = null)
+    [Fact]
+    public async Task ClientApi_ASongNobodyHasPlayedYetIsAddedFromItsService()
     {
+        // Straight from search: the service song has no recording until it is remembered, as playing it would.
+        await SetPromotionRoleAsync(false, true);
+        var remembered = 0;
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.RememberTrackAsync(It.IsAny<ProtocolExecutionContext>(), "ext-deezer-song-unplayed"))
+            .Callback(() => remembered++).Returns(Task.CompletedTask);
+        var identities = new Mock<allstarr.Core.Matching.ITrackIdentityService>();
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<ProviderActorContext>(), "ext-deezer-song-unplayed", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => remembered > 0 ? new allstarr.Core.Matching.CanonicalRecordingIdentity(recordingId, owner, null, null, 0) : null);
+        var additions = ClientAdditions(RequestService(), gateway.Object, identities.Object);
+
+        var added = await additions.AddAsync(Context, new("ext-deezer-song-unplayed", "song"));
+
+        Assert.Equal("adding", added.State);
+        Assert.Equal("ext-deezer-song-unplayed", added.RequestedItemId);
+        Assert.Equal($"ext-allstarr-song-{recordingId:D}", added.ItemId);
+        Assert.Equal(1, remembered);
+        // A song its service does not know is still not found.
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => additions.AddAsync(Context, new("ext-deezer-song-missing", "song")));
+    }
+
+    [Fact]
+    public async Task ClientApi_AnAddWhoseLibraryPermissionsCannotBeReadIsUnavailableNotMissing()
+    {
+        // The listener's request ran out of time before the media server said which libraries they may open.
+        await SetPromotionRoleAsync(false, true);
+        var access = new Mock<IBackendLibraryAccessResolver>();
+        access.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BackendLibraryAccess.Unavailable);
         var identities = new Mock<allstarr.Core.Matching.ITrackIdentityService>();
         identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new allstarr.Core.Matching.CanonicalRecordingIdentity(recordingId, owner, null, null, 0));
-        return new(factory, promotions, new PromotionProfiles(factory), roots, identities.Object,
+        var additions = new ClientLibraryAdditions(factory, RequestService(), new PromotionProfiles(factory), roots, identities.Object,
+            access.Object, Mock.Of<IProtocolProviderGateway>());
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => additions.AddAsync(Context, new($"ext-allstarr-song-{recordingId:D}", "song")));
+    }
+
+    [Fact]
+    public async Task PromotionStart_IsNotHeldUpByAnotherAdditionsPass()
+    {
+        // The first addition's pass waits in its download, as a long album does, while a second one is added.
+        await SetPromotionRoleAsync(true, false);
+        var other = Guid.CreateVersion7();
+        var catalog = new Mock<IPromotionCatalog>();
+        foreach (var id in new[] { recordingId, other })
+            catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), id, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new[] { new Song { CanonicalRecordingId = id, Title = "Song " + id, Artist = "Artist", Album = "Album " + id, Year = 2022, Track = 1 } });
+        var acquiring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acquisition = new Mock<IPromotionAcquisition>();
+        acquisition.Setup(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(), It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                acquiring.TrySetResult();
+                await release.Task;
+                return new PromotionAcquisitionResult(null, true, "Waiting for download.");
+            });
+        var batch = BatchService(catalog.Object, acquisition.Object);
+        var first = await batch.StartAsync(Context, Request("first") with { Unit = "song", ArtifactId = Guid.Empty });
+        var pass = ExecuteBatchAsync(batch);
+        try
+        {
+            await acquiring.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var second = await batch.StartAsync(Context, new PromoteSongRequest(other, Guid.Empty, rootId, "music", "second") { Unit = "song" })
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotEqual(first.Id, second.Id);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await pass;
+        }
+    }
+
+    [Fact]
+    public async Task PromotionStart_LooksUpTwoReleasesAtOnce()
+    {
+        // Each release lookup goes on only once both have started, so lookups taken one at a time would never finish.
+        await SetPromotionRoleAsync(true, false);
+        var other = Guid.CreateVersion7();
+        var started = 0;
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var catalog = new Mock<IPromotionCatalog>();
+        foreach (var id in new[] { recordingId, other })
+            catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), id, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns(async () =>
+                {
+                    if (Interlocked.Increment(ref started) == 2) both.TrySetResult();
+                    await both.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    return (IReadOnlyList<Song>)[new Song { CanonicalRecordingId = id, Title = "Song " + id, Artist = "Artist", Album = "Album " + id, Year = 2022, Track = 1 }];
+                });
+        var batch = BatchService(catalog.Object, Mock.Of<IPromotionAcquisition>());
+
+        var runs = await Task.WhenAll(
+            batch.StartAsync(Context, Request("first") with { Unit = "song", ArtifactId = Guid.Empty }),
+            batch.StartAsync(Context, new PromoteSongRequest(other, Guid.Empty, rootId, "music", "second") { Unit = "song" }));
+
+        Assert.NotEqual(runs[0].Id, runs[1].Id);
+    }
+
+    private ClientLibraryAdditions ClientAdditions(LibraryPromotionService promotions, IProtocolProviderGateway? gateway = null,
+        allstarr.Core.Matching.ITrackIdentityService? identities = null)
+    {
+        if (identities == null)
+        {
+            var known = new Mock<allstarr.Core.Matching.ITrackIdentityService>();
+            known.Setup(item => item.ResolveRecordingAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new allstarr.Core.Matching.CanonicalRecordingIdentity(recordingId, owner, null, null, 0));
+            identities = known.Object;
+        }
+        return new(factory, promotions, new PromotionProfiles(factory), roots, identities,
             new TestBackendLibraryAccess(factory, "music"), gateway ?? Mock.Of<IProtocolProviderGateway>());
     }
 

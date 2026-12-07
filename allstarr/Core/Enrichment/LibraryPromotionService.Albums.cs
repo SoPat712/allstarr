@@ -162,8 +162,9 @@ public sealed partial class LibraryPromotionService
         if (request.RecordingId == Guid.Empty || string.IsNullOrWhiteSpace(request.BackendLibraryId) ||
             string.IsNullOrWhiteSpace(request.RequestKey) || request.RequestKey.Length > 100)
             throw new ArgumentException("A recording, library and request key are required.");
-        await gate.WaitAsync(token);
-        try
+        // Creating a run never waits for the gate a running addition holds for its whole pass, which kept a listener's
+        // add waiting until another album was done. Its callers hold the request gate, which keeps two creations of one
+        // addition apart.
         {
             await using var db = await factory.CreateDbContextAsync(token);
             await AuthorizeAsync(db, context, token);
@@ -231,7 +232,6 @@ public sealed partial class LibraryPromotionService
             await PublishRunAsync(run, token);
             return run;
         }
-        finally { gate.Release(); }
     }
 
     private async Task<bool> AlreadyInLibraryAsync(AllstarrDbContext db, ProtocolExecutionContext context, string library,

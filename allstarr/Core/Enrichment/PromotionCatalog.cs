@@ -192,6 +192,23 @@ public sealed class PromotionCatalog(IDbContextFactory<AllstarrDbContext> factor
     // MusicBrainz answers one request a second and the add is waiting: three releases by ISRC, three by name.
     private const int MaximumReleaseLookups = 3;
     private static readonly TimeSpan ReleaseLookupTime = TimeSpan.FromSeconds(20);
+    // While a listener waits for an add to be accepted. An add MusicBrainz did not answer in time asks again before it
+    // writes tags, so the wait is short and the tags are not worse for it.
+    private static readonly TimeSpan WaitingLookupTime = TimeSpan.FromSeconds(3);
+    private static readonly AsyncLocal<bool> listenerWaiting = new();
+
+    /// <summary>Until disposed, lookups on this flow give MusicBrainz <see cref="WaitingLookupTime"/> rather than the full time.</summary>
+    internal static IDisposable ListenerWaiting()
+    {
+        var before = listenerWaiting.Value;
+        listenerWaiting.Value = true;
+        return new Restore(before);
+    }
+
+    private sealed class Restore(bool before) : IDisposable
+    {
+        public void Dispose() => listenerWaiting.Value = before;
+    }
     private const int BusyRetries = 3;
 
     // MusicBrainz often answers "busy" and takes the same question a moment later. Without asking again, one busy
@@ -218,9 +235,10 @@ public sealed class PromotionCatalog(IDbContextFactory<AllstarrDbContext> factor
     {
         var album = FuzzyMatcher.NormalizeAlbumForMatching(song.Album);
         if (album.Length == 0) return null;
-        // The listener is waiting for the add to be accepted, so MusicBrainz gets twenty seconds and no more.
+        // Someone is waiting for the answer, so MusicBrainz gets twenty seconds and no more, or a few while a listener
+        // waits for an add that asks again later.
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limited.CancelAfter(ReleaseLookupTime);
+        limited.CancelAfter(listenerWaiting.Value ? WaitingLookupTime : ReleaseLookupTime);
         try
         {
             var total = providerAlbum?.SongCount is > 0 and var counted ? counted : providerAlbum?.Songs.Count is > 0 and var listed ? listed : song.TotalTracks;

@@ -50,7 +50,38 @@ public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> 
     PromotionProfiles profiles, PromotionRoots roots, ITrackIdentityService identities, IBackendLibraryAccessResolver access,
     IProtocolProviderGateway providers)
 {
-    private static readonly SemaphoreSlim additionGate = new(1, 1);
+    // One add per request key at a time, so a retried tap is answered from the first one. Adds with other keys never wait
+    // for it: one gate for every key kept each add waiting for all the adds before it, and the last were refused.
+    private sealed class KeyGate
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public int Users;
+    }
+    private static readonly Dictionary<string, KeyGate> keyGates = new(StringComparer.Ordinal);
+
+    private static async Task<KeyGate> EnterKeyAsync(string hash, CancellationToken token)
+    {
+        KeyGate entry;
+        lock (keyGates)
+        {
+            if (!keyGates.TryGetValue(hash, out entry!)) keyGates[hash] = entry = new();
+            entry.Users++;
+        }
+        try { await entry.Gate.WaitAsync(token); }
+        catch
+        {
+            LeaveKey(hash, entry, entered: false);
+            throw;
+        }
+        return entry;
+    }
+
+    private static void LeaveKey(string hash, KeyGate entry, bool entered = true)
+    {
+        if (entered) entry.Gate.Release();
+        lock (keyGates)
+            if (--entry.Users == 0) keyGates.Remove(hash);
+    }
 
     public async Task<(ClientLibraryAddition Addition, bool Replayed)> AddIdempotentAsync(ProtocolExecutionContext context,
         AddClientLibraryItem request, string? key, CancellationToken token = default)
@@ -58,7 +89,7 @@ public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> 
         if (key == null) return (await AddAsync(context, request, token), false);
         if (string.IsNullOrWhiteSpace(key) || key.Length > 300) throw new ArgumentException("Choose a valid request key.");
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
-        await additionGate.WaitAsync(token);
+        var keyGate = await EnterKeyAsync(hash, token);
         try
         {
             await using var db = await factory.CreateDbContextAsync(token);
@@ -92,7 +123,7 @@ public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> 
             };
             return (await AddAsync(context, request, token, clientReceipt: receipt), false);
         }
-        finally { additionGate.Release(); }
+        finally { LeaveKey(hash, keyGate); }
     }
 
     public async Task<ClientLibraryAdditionCapabilities> CapabilitiesAsync(ProtocolExecutionContext context, CancellationToken token = default)
@@ -136,16 +167,30 @@ public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> 
         var song = LocalLibraryService.ParseExternalResource(itemId);
         var recording = await identities.ResolveRecordingAsync(context.RequireActor(), itemId, token) ??
             (song.isExternal ? await providers.ResolveRecordingOnlySongAsync(context, song.provider!, song.externalId!) : null) ??
+            (song.isExternal ? await RememberUnseenSongAsync(context, itemId, token) : null) ??
             throw new KeyNotFoundException();
         var profile = (await profiles.GetMineAsync(context, token)).Values;
         var root = await roots.RequireAsync(profile.LibraryRootId ?? Guid.Empty, token);
-        if (string.IsNullOrWhiteSpace(root.BackendLibraryId) || !(await access.ResolveAsync(context, token)).Allows(root.BackendLibraryId))
-            throw new UnauthorizedAccessException();
+        if (string.IsNullOrWhiteSpace(root.BackendLibraryId)) throw new UnauthorizedAccessException();
+        var libraries = await access.ResolveAsync(context, token);
+        // Permissions the media server did not give in time say nothing about the song: the app may try again.
+        if (!libraries.Succeeded && libraries.ErrorCode == null)
+            throw new HttpRequestException("The media server's library permissions are temporarily unavailable.");
+        if (!libraries.Allows(root.BackendLibraryId)) throw new UnauthorizedAccessException();
         var result = await promotions.StartOrRequestAsync(context,
             new(recording.Id, Guid.Empty, root.Id, root.BackendLibraryId, requestKey ?? $"client:{Guid.CreateVersion7():N}")
             { Unit = request.Unit, RequestedItemId = request.ItemId }, token, clientReceipt: clientReceipt);
         var value = result.Request is { } pending ? From(pending, result.Run) : From(result.Run!);
         return (await ResolveLibraryItemsAsync(context, [(value, root.BackendLibraryId)], token)).Single();
+    }
+
+    // A service song only shown so far, in search or on an album page, has no recording until it is played, kept or
+    // synced. Adding it remembers it the way playing it would, and then it has one.
+    private async Task<CanonicalRecordingIdentity?> RememberUnseenSongAsync(ProtocolExecutionContext context, string itemId,
+        CancellationToken token)
+    {
+        await providers.RememberTrackAsync(context, itemId);
+        return await identities.ResolveRecordingAsync(context.RequireActor(), itemId, token);
     }
 
     public async Task<ClientLibraryAddition[]> ListAsync(ProtocolExecutionContext context, CancellationToken token = default)
