@@ -28,6 +28,16 @@ public sealed class BackendSetupController(BackendSetupService setup, DurableSto
         });
     }
 
+    /// <summary>Media servers answering at the usual Docker addresses, offered only until setup is done.</summary>
+    [HttpGet("discover")]
+    public async Task<IActionResult> Discover([FromServices] BackendDiscovery discovery, CancellationToken token)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (setup.IsConfigured)
+            return NotFound(new { error = "A media server is already configured.", code = "backend_already_configured" });
+        return Ok(new { candidates = await discovery.FindAsync(token) });
+    }
+
     [HttpPost]
     [EnableRateLimiting(AdminSignInRateLimiting.PolicyName)]
     [RequestSizeLimit(8192)]

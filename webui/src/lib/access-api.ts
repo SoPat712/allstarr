@@ -31,8 +31,13 @@ export const onboarding = {
   reopen: () => json<OnboardingState>("/api/admin/onboarding/reopen", { method: "POST" }),
 };
 
+/** A media server found at one of the usual Docker addresses during first-run setup. */
+export type BackendCandidate = { backend: "Jellyfin" | "Subsonic"; url: string; product: string | null;
+  version: string | null; serverName: string | null; openSubsonic: boolean };
+
 export const setupAccess = {
   initial: () => json<{ configured: boolean; storageReady: boolean; csrfToken: string }>("/api/admin/auth/setup"),
+  discover: () => json<{ candidates: BackendCandidate[] }>("/api/admin/auth/setup/discover"),
   connect: (value: object, csrf: string) => json<{ requiresRestart: boolean }>("/api/admin/auth/setup", accessBody(value, csrf, "POST")),
   oidc: () => json<{ settings: OidcAccess; csrfToken: string }>("/api/admin/access/oidc"),
   backend: () => json<{ settings: BackendAccess; csrfToken: string }>("/api/admin/access/backend"),

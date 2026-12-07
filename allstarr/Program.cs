@@ -87,6 +87,7 @@ builder.Services.AddSingleton<MountedLegacyEnvironment>();
 builder.Services.AddSingleton<IBackendConnectionVerifier, BackendConnectionVerifier>();
 builder.Services.AddHostedService<AutomaticLegacyImport>();
 builder.Services.AddSingleton<BackendSetupService>();
+builder.Services.AddSingleton<allstarr.Core.Configuration.BackendDiscovery>();
 builder.Services.AddSingleton<AdminOidcSettingsService>();
 builder.Services.AddSingleton<LinkServiceKeySettingsService>();
 builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseSettings>();

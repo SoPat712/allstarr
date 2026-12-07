@@ -207,6 +207,18 @@ public sealed partial class BackendSetupServiceTests : IAsyncLifetime
         Assert.False(result.TryGetProperty("url", out _));
     }
 
+    [Fact]
+    public async Task Controller_DiscoveryStopsOnceAMediaServerIsConfigured()
+    {
+        var probes = new Mock<IHttpClientFactory>(MockBehavior.Strict);
+        var controller = new BackendSetupController(Service(), storage, Mock.Of<IAntiforgery>(), Mock.Of<IHostApplicationLifetime>())
+        { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        configuration["Setup:BackendConfigured"] = "true";
+        var result = Assert.IsType<NotFoundObjectResult>(await controller.Discover(new BackendDiscovery(probes.Object, () => null), default));
+        Assert.Contains("backend_already_configured", JsonSerializer.Serialize(result.Value), StringComparison.Ordinal);
+        probes.VerifyNoOtherCalls();
+    }
+
     private sealed class CompletionFeature : HttpResponseFeature
     {
         public List<Func<Task>> Callbacks { get; } = [];
