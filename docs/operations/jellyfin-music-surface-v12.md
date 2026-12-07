@@ -8,6 +8,10 @@ live server; see [qualification evidence](#qualification-evidence).
 
 ## Request flow
 
+0. Refuse (400) a path that the media server would read as another route than
+   the one classified here: one containing a backslash, a control character, a
+   decoded `?` or `#`, or a `%` followed by two hex digits other than an encoded
+   slash. The upstream address builder also refuses a `.` or `..` segment.
 1. Classify the method, route, and any requested item types.
 2. For opaque item routes, resolve the item with Allstarr's internal Jellyfin
    credential and require `Audio`, `MusicAlbum`, `MusicArtist`, `Playlist`, or

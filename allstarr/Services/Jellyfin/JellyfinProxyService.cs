@@ -980,6 +980,7 @@ public class JellyfinProxyService : IDisposable
 
     private string BuildUrl(string endpoint, Dictionary<string, string>? queryParams = null)
     {
+        if (FoldsIntoAnotherPath(endpoint)) throw new ArgumentException("The media server path is not valid.", nameof(endpoint));
         var baseUrl = _settings.Url?.TrimEnd('/') ?? "";
         var url = $"{baseUrl}/{endpoint}";
 
@@ -991,6 +992,21 @@ public class JellyfinProxyService : IDisposable
         }
 
         return NormalizeQueryCredentials(url);
+    }
+
+    /// <summary>
+    /// True when parsing the address would turn the path into a different one: a backslash is read as a slash and
+    /// a "." or ".." segment, encoded or not, is folded away. The route that was checked must be the route asked for.
+    /// </summary>
+    internal static bool FoldsIntoAnotherPath(string endpoint)
+    {
+        var end = endpoint.AsSpan().IndexOfAny('?', '#');
+        var path = end < 0 ? endpoint : endpoint[..end];
+        if (path.Contains('\\')) return true;
+        if (!path.Contains('.') && !path.Contains('%')) return false;
+        foreach (var segment in path.Split('/'))
+            if (Uri.UnescapeDataString(segment) is "." or "..") return true;
+        return false;
     }
 
     internal static string NormalizeQueryCredentials(string url)

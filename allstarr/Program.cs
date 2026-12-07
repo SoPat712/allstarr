@@ -821,6 +821,8 @@ CacheExtensions.InitializeCacheSettings(app.Services);
 // Temporary, until apps built before the client API moved to /allstarr/v1 have updated; first, so nothing sees /allstarr/v2.
 app.UseMiddleware<LegacyClientApiPathMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
+// Before anything reads the path: a path that would mean another route to the media server is refused.
+app.UseMiddleware<RequestPathGuardMiddleware>();
 app.UseMiddleware<AdminResponseHeadersMiddleware>();
 
 // Downstream policies must see only the forwarded identity accepted by the trust policy.
