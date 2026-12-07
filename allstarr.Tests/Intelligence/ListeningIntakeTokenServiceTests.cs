@@ -32,20 +32,6 @@ public sealed class ListeningIntakeTokenServiceTests : IAsyncLifetime
             db.Users.AddRange(
                 User(_user, "main", "listener", now),
                 User(_otherUser, "other", "other-listener", now));
-            db.IntelligencePolicies.Add(new()
-            {
-                Id = Guid.CreateVersion7(),
-                OwnerUserId = _user,
-                Protocol = "jellyfin",
-                BackendInstanceId = "main",
-                Enabled = true,
-                RetentionDays = 30,
-                AllowedSignalTypesJson = "[\"complete\"]",
-                EnabledProvidersJson = "[\"local-rules\"]",
-                CreatedAt = now,
-                UpdatedAt = now,
-                Revision = 1
-            });
             await db.SaveChangesAsync();
         }
 

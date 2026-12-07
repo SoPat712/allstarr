@@ -26,7 +26,11 @@ public sealed record V2HistoryRow(
     [property: JsonPropertyName("artwork")] V2Artwork? Artwork,
     [property: JsonPropertyName("playedAt")] DateTimeOffset PlayedAt,
     [property: JsonPropertyName("isExternal")] bool IsExternal,
-    [property: JsonPropertyName("provider")] string? Provider);
+    [property: JsonPropertyName("provider")] string? Provider)
+{
+    [JsonPropertyName("playId"), Description("This play, for PATCH or DELETE /me/plays/{playId} (session feature playEdits).")]
+    public string? PlayId { get; init; }
+}
 
 public sealed record V2HistoryPlay(
     [property: JsonPropertyName("track"), Description("Current track, or null when the recorded song is unavailable.")] V2Track? Track,
@@ -37,7 +41,11 @@ public sealed record V2HistoryPlay(
     [property: JsonPropertyName("artwork")] V2Artwork? Artwork,
     [property: JsonPropertyName("playedAt")] DateTimeOffset PlayedAt,
     [property: JsonPropertyName("isExternal")] bool IsExternal,
-    [property: JsonPropertyName("provider")] string? Provider);
+    [property: JsonPropertyName("provider")] string? Provider)
+{
+    [JsonPropertyName("playId"), Description("This play, for PATCH or DELETE /me/plays/{playId} (session feature playEdits).")]
+    public string? PlayId { get; init; }
+}
 
 public sealed record V2StatsSong(
     [property: JsonPropertyName("trackId"), Description("The id a track read gives this song, or null when the song is unavailable.")] string? TrackId,
@@ -147,3 +155,32 @@ public sealed record V2DatedPlaysResponse(
 public sealed record V2DatedPlayResult(
     [property: JsonPropertyName("playSessionId")] string PlaySessionId,
     [property: JsonPropertyName("state"), Description("counted, tooShort, duplicate or unknownTrack. Every state is final.")] string State);
+
+public sealed record V2PlayEdit(
+    [property: JsonPropertyName("title"), StringLength(500), Description("The song's title.")] string? Title = null,
+    [property: JsonPropertyName("artist"), StringLength(500), Description("The song's artist.")] string? Artist = null,
+    [property: JsonPropertyName("album"), StringLength(500), Description("The song's album; an empty string clears it.")] string? Album = null,
+    [property: JsonPropertyName("playedAt"), Description("When the play happened.")] DateTimeOffset? PlayedAt = null);
+
+public sealed record V2EditedPlay(
+    [property: JsonPropertyName("playId")] string PlayId,
+    [property: JsonPropertyName("title")] string? Title,
+    [property: JsonPropertyName("artist")] string? Artist,
+    [property: JsonPropertyName("album")] string? Album,
+    [property: JsonPropertyName("playedAt")] DateTimeOffset PlayedAt,
+    [property: JsonPropertyName("matched"), Description("False until the corrected song is matched again.")] bool Matched);
+
+public sealed record V2ListeningApp(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("sendToConnectedServices"), Description("Plays it sends are also scrobbled to the listener's Last.fm or ListenBrainz.")] bool SendToConnectedServices,
+    [property: JsonPropertyName("createdAt")] DateTimeOffset CreatedAt)
+{
+    [JsonPropertyName("token"), Description("Shown once, when the token is made.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Token { get; init; }
+}
+
+public sealed record V2ListeningApps([property: JsonPropertyName("apps")] IReadOnlyList<V2ListeningApp> Apps);
+
+public sealed record V2ListeningAppRequest(
+    [property: JsonPropertyName("sendToConnectedServices")] bool SendToConnectedServices = false);

@@ -84,7 +84,11 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // A keep or an addition whose download waits its turn on a paced account says when it starts (waitingUntil).
                 ["downloadTurns"] = true,
                 // A listener's own ntfy, Discord, Telegram, Gotify or webhook channels at /me/preferences/notifications.
-                ["notificationChannels"] = true
+                ["notificationChannels"] = true,
+                // A play in history carries playId, which PATCH and DELETE /me/plays/{playId} correct or remove.
+                ["playEdits"] = true,
+                // Personal tokens let other players send plays to /allstarr/listenbrainz.
+                ["listeningApps"] = true
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

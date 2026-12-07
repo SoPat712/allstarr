@@ -16,7 +16,11 @@ namespace allstarr.Core.ClientApi;
 public sealed record ClientHistoryPage(IReadOnlyList<ClientHistoryPlay> Plays,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next);
 public sealed record ClientHistoryPlay(string? ItemId, string Title, string Artist, string? Album,
-    long? DurationMs, DateTimeOffset PlayedAt, bool IsExternal, string? Provider);
+    long? DurationMs, DateTimeOffset PlayedAt, bool IsExternal, string? Provider)
+{
+    /// <summary>The play itself, which an edit or removal names.</summary>
+    public string? PlayId { get; init; }
+}
 
 public sealed class ClientListeningHistory(IDbContextFactory<AllstarrDbContext> factory, ILibraryIndexService library,
     IBackendLibraryAccessResolver libraryAccess, IEffectiveProviderPolicyResolver policies, IProtocolProviderGateway providers)
@@ -84,7 +88,8 @@ public sealed class ClientListeningHistory(IDbContextFactory<AllstarrDbContext> 
                 ? recordings.GetValueOrDefault(recording)?.PublicId : null);
             var external = local == null;
             return new ClientHistoryPlay(id, item.Title ?? "", item.Artist ?? "", item.Album, item.DurationMilliseconds,
-                (item.ListenedAt ?? item.StartedAt)!.Value, external, external ? item.ProviderId ?? parsed.provider : null);
+                (item.ListenedAt ?? item.StartedAt)!.Value, external, external ? item.ProviderId ?? parsed.provider : null)
+            { PlayId = item.Id.ToString("N") };
         }).ToArray();
         var last = rows.LastOrDefault();
         return new(plays, more && last != null ? WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(

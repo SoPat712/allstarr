@@ -62,7 +62,7 @@ public sealed class ListenBrainzIntakeControllerTests
         var limit = Assert.Single(submit.GetCustomAttributes(typeof(RequestSizeLimitAttribute), false)
             .Cast<RequestSizeLimitAttribute>());
 
-        Assert.Equal("apis/listenbrainz/1", route.Template);
+        Assert.Equal("allstarr/listenbrainz/1", route.Template);
         Assert.Equal(1_048_576, ((IRequestSizeLimitMetadata)limit).MaxRequestBodySize);
     }
 

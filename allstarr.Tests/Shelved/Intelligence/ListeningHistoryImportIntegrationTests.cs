@@ -448,6 +448,52 @@ public sealed partial class ListeningHistoryImportIntegrationTests : IAsyncLifet
         Assert.Equal(1, record.NextSequence);
     }
 
+    [Fact]
+    public async Task ABasicSpotifyExportLeavesOutAPlayAlreadyHeardWithinItsMinuteWindow()
+    {
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.ListeningEvents.Add(new ListeningEventRecord
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = _scope.OwnerUserId,
+                Protocol = _scope.Protocol,
+                BackendInstanceId = _scope.BackendInstanceId,
+                OccurrenceKey = "heard-here",
+                State = ListeningEventState.Completed,
+                StartedAt = new DateTimeOffset(2026, 7, 1, 11, 57, 0, TimeSpan.Zero),
+                ListenedAt = new DateTimeOffset(2026, 7, 1, 12, 0, 40, TimeSpan.Zero),
+                UpdatedAt = _clock.UtcNow,
+                SourceKind = "protocol",
+                TrackReference = "library-item",
+                Title = "Get Lucky",
+                Artist = "Daft Punk"
+            });
+            await db.SaveChangesAsync();
+        }
+        var importers = new ListeningHistoryImporterRegistry([new SpotifyListeningHistoryImporter(), new SpotifyBasicListeningHistoryImporter()]);
+        var service = new ListeningHistoryImportService(_factory, importers, _artifacts, _importOptions, _clock, _jobs);
+        var source = JsonSerializer.SerializeToUtf8Bytes(new[]
+        {
+            new { endTime = "2026-07-01 12:00", artistName = "Daft Punk", trackName = "Get Lucky", msPlayed = 180_000 },
+            new { endTime = "2026-07-01 13:00", artistName = "Daft Punk", trackName = "Get Lucky", msPlayed = 180_000 }
+        });
+        await using var stream = new MemoryStream(source);
+        var preview = await service.PreviewAsync(_scope, "StreamingHistory_music_0.json", stream, source.Length, CancellationToken.None);
+        await service.ApplyAsync(_scope, preview.ImportId, preview.Revision, CancellationToken.None);
+        var claim = await _jobs.ClaimNextAsync("history-basic-test", [ListeningHistoryImportJobHandler.JobTypeName], CancellationToken.None);
+        var handler = new ListeningHistoryImportJobHandler(_factory, importers, _artifacts, _importOptions, _clock, _jobs);
+        using var services = new ServiceCollection().BuildServiceProvider();
+        await _jobs.CompleteAsync(claim!, await handler.ExecuteAsync(new(claim!, services), CancellationToken.None), CancellationToken.None);
+
+        await using var saved = await _factory.CreateDbContextAsync();
+        var import = await saved.ListeningHistoryImports.SingleAsync();
+        Assert.Equal(SpotifyBasicListeningHistoryImporter.FormatName, import.Format);
+        Assert.Equal(1, import.ImportedRows);
+        Assert.Equal(1, import.DuplicateRows);
+        Assert.Equal(2, await saved.ListeningEvents.CountAsync());
+    }
+
     private async Task<ListeningHistoryImportPreviewResult> PreviewAsync(
         ListeningHistoryImportService service,
         string title,

@@ -68,7 +68,13 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
     private const int RememberedRecaps = 24;
     private static readonly TimeSpan RememberedFor = TimeSpan.FromDays(1);
     private sealed record OpenedRecap(IntelligenceScope Scope, string? Period, int? Year, TimeZoneInfo Zone);
-    private sealed record RecapKey(IntelligenceScope Scope, ListeningStatsPeriod Interval, bool Synthetic, bool CleanOnly, string? Revision);
+    private sealed record RecapKey(IntelligenceScope Scope, ListeningStatsPeriod Interval, bool Synthetic, bool CleanOnly, string? Revision,
+        long Edits = 0);
+    // An edited play leaves the counts as they were, so each edit moves the listener's answers to a new key.
+    private readonly ConcurrentDictionary<Guid, long> historyEdits = new();
+
+    /// <summary>A listener's plays changed without changing how many there are (an edited play): answers are read again.</summary>
+    public void HistoryEdited(Guid owner) => historyEdits.AddOrUpdate(owner, 1, (_, edits) => edits + 1);
     private sealed record KeptRecap(ListeningStats Stats, long Plays, long Finished, DateTimeOffset FreshUntil);
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 256 });
     private readonly ConcurrentDictionary<OpenedRecap, DateTimeOffset> opened = new();
@@ -207,7 +213,8 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
             { Plays = group.LongCount(), Finished = group.LongCount(item => item.State == ListeningEventState.Completed) }).SingleOrDefaultAsync(token);
         var plays = stamp?.Plays ?? 0;
         var finished = stamp?.Finished ?? 0;
-        var key = new RecapKey(scope, interval, listener.IsSynthetic, cleanOnly, policy?.PreferenceRevision);
+        var key = new RecapKey(scope, interval, listener.IsSynthetic, cleanOnly, policy?.PreferenceRevision,
+            historyEdits.GetValueOrDefault(owner));
         var last = cleanOnly ? null : cache.Get<KeptRecap>(key);
         if (last != null && last.Plays == plays && last.Finished == finished && last.FreshUntil > clock.UtcNow + ahead)
         { RequestTiming.Current?.NoteCache(true); artwork?.Queue(listener, last.Stats); return last.Stats; }

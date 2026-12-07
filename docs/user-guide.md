@@ -62,6 +62,7 @@ For a first listen, play a song, seek ahead, heart it, add it to a playlist and 
 Your music apps show your own library as usual. Songs from connected services appear in search, in playlists you import, in mixes and in your favorites. They do not appear when you browse your media-server library.
 
 - Songs from outside your library are marked **[A]** and explicit songs **[E]**. You can turn either marker off in [Listening settings](#listening-settings).
+- Paste a Spotify, Apple Music, Deezer, Qobuz, Tidal or YouTube Music link to a song, album or artist into search in any app to find exactly that. A song from a service your household doesn't use is found on one it does, by its ISRC or by its title, artist and length.
 - When a song exists in your library, it plays from there. Otherwise Allstarr plays it from a connected service. If the first source is slow to start, Allstarr also tries the next one and keeps whichever starts first.
 - Each service has a **Use this source** switch on its page in **Sources**: **On** (used automatically), **Manual only** (shown in search and matching for you to choose, never used on its own), or **Off**. **Follow** uses the household setting.
 - Services can rate-limit requests or ask for verification. If a song won't play, try again in a few minutes or pick another source, and [report it](#report-a-problem) with the song and app version if it keeps failing.
@@ -171,7 +172,7 @@ The list stays short: deluxe, clean and remastered editions of a release are sho
 
 ### Import listening history
 
-Open **For you → Recap → Bring in your history → Import history** and choose one or more files. Allstarr reads exports from Spotify (request **Extended streaming history** in Spotify's privacy settings), Apple (request a copy of your Apple Media Services information and import the ZIP), Last.fm, ListenBrainz, Maloja and Koito. Files can be up to 500 MB unless your administrator set a lower limit.
+Open **For you → Recap → Bring in your history → Import history** and choose one or more files. Allstarr reads exports from Spotify (request **Extended streaming history** in Spotify's privacy settings, or import the basic **Account data** export), YouTube Music (a Google Takeout of **YouTube and YouTube Music** history in JSON), Apple (request a copy of your Apple Media Services information and import the ZIP), Last.fm, ListenBrainz, Maloja and Koito. Spotify's basic export dates plays to the minute and Takeout keeps no song lengths, so a play from those files within 90 seconds (Spotify) or 4 minutes (YouTube Music) of the same song already in your history counts once. Files can be up to 500 MB unless your administrator set a lower limit.
 
 Review each file's preview before you confirm it. Imports run in the background and never scrobble, download music or create hearts. Imported plays appear in Recap at their original dates. **Use imported history** in **Your taste** decides whether they shape your long-term taste; it is on by default. Deleting an import removes its plays.
 

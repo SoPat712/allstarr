@@ -1,18 +1,21 @@
 using System.Text.Json.Serialization;
 using allstarr.Core.Intelligence;
-using allstarr.Core.Configuration;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
 
+/// <summary>
+/// A ListenBrainz-compatible address other players and scrobblers send plays to, with a listener's personal token. A
+/// play Allstarr already heard itself is left out.
+/// </summary>
 [ApiController]
-[ReleaseFeature(ReleaseFeatureKind.Intelligence)]
-[Route("apis/listenbrainz/1")]
+[Route("allstarr/listenbrainz/1")]
 public sealed class ListenBrainzIntakeController(
     ListeningIntakeTokenService tokens,
     IPlaybackSignalPipeline playback,
+    ListeningHistoryEdits history,
     TimeProvider timeProvider) : ControllerBase
 {
     private const int MaxRows = 100;
@@ -44,6 +47,10 @@ public sealed class ListenBrainzIntakeController(
         for (var index = 0; index < listens.Count; index++)
         {
             var listen = listens[index];
+            // A player that also plays through Allstarr reports the same play here; one copy is kept.
+            if (!listen.PlayingNow && await history.HeardHereAsync(grant.Scope, listen.Title, listen.Artist, listen.Isrc,
+                    listen.RecordingMusicBrainzId, listen.ObservedAt, cancellationToken))
+                continue;
             var principal = grant.Principal;
             var context = new ProtocolExecutionContext(
                 grant.Protocol,

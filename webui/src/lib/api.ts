@@ -2591,6 +2591,30 @@ export const historyImports = {
   }),
 };
 
+export type HistoryPlay = {
+  id: string; title: string | null; artist: string | null; album: string | null; playedAt: string; source: string; matched: boolean;
+};
+export type HistoryPlayEdit = { title?: string; artist?: string; album?: string; playedAt?: string };
+
+/** The listener's own plays, one at a time: list newest first, correct or remove one. */
+export const historyPlays = {
+  list: (before = "", limit = 50) => json<{ plays: HistoryPlay[]; next: string | null }>(
+    `/api/admin/history/plays?${new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) })}`),
+  edit: (id: string, edit: HistoryPlayEdit) => json<HistoryPlay>(`/api/admin/history/plays/${encodeURIComponent(id)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit),
+  }),
+  remove: (id: string) => json<void>(`/api/admin/history/plays/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
+/** Personal tokens other players and scrobblers send plays with, at `<address>/allstarr/listenbrainz`. */
+export const listeningApps = {
+  list: () => json<{ items: ListeningApp[] }>("/api/admin/history/listening-apps"),
+  create: (sendToConnectedServices: boolean) => json<ListeningAppCreated>("/api/admin/history/listening-apps", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sendToConnectedServices }),
+  }),
+  revoke: (id: string) => json<void>(`/api/admin/history/listening-apps/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
 export const releaseInbox = {
   get: () => json<ReleaseInbox>("/api/admin/releases"),
   artists: () => json<FollowedReleaseArtist[]>("/api/admin/releases/artists"),
@@ -2724,7 +2748,11 @@ export const playlistLinks = {
     const response = await request(`/api/admin/playlist-links/${encodeURIComponent(id)}/missing-songs?format=${format}`);
     return response.blob();
   },
-  publicUserPlaylists: (providerId: string, sourceUserId: string, cursor = "") => {
+  exportPlaylist: async (id: string, format: "m3u8" | "csv" | "json") => {
+    const response = await request(`/api/admin/playlist-links/${encodeURIComponent(id)}/export?format=${format}`);
+    return response.blob();
+  },
+  publicUserPlaylists:(providerId: string, sourceUserId: string, cursor = "") => {
     const params = new URLSearchParams({ limit: "100", sourceUserId });
     if (cursor) params.set("cursor", cursor);
     return json<{ items: PlaylistDiscoveryItem[]; nextCursor?: string; isPartial: boolean }>(

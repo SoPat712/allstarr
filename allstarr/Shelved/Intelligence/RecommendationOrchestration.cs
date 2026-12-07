@@ -478,7 +478,6 @@ public static class IntelligenceRegistration
         services.AddSingleton<ListeningProfileService>(); services.AddSingleton<ISmartPlaylistService, SmartPlaylistService>();
         services.AddSingleton<IRecommendationRunService, RecommendationRunService>(); services.AddSingleton<IDurableJobHandler, RecommendationRunJobHandler>();
         services.AddSingleton<IRecommendationProviderStatusService, RecommendationProviderStatusService>();
-        services.AddSingleton<ListeningIntakeTokenService>();
         services.AddSingleton<IDurableJobHandler, GeneratedSetMaterializationJobHandler>(); return services;
     }
 }

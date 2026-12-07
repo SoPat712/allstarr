@@ -95,6 +95,20 @@ public sealed class ListeningHistoryImporterRegistry(IEnumerable<IListeningHisto
             "The previewed listening-history format is no longer supported.");
 }
 
+public static class ListeningHistoryDuplicateWindows
+{
+    /// <summary>
+    /// How near in time a play from an export without exact times may sit to a play already in history and still be that
+    /// play: Spotify's basic export rounds to the minute and YouTube Music's Takeout keeps no lengths.
+    /// </summary>
+    public static TimeSpan? For(string format) => format switch
+    {
+        SpotifyBasicListeningHistoryImporter.FormatName => TimeSpan.FromSeconds(90),
+        YouTubeMusicListeningHistoryImporter.FormatName => TimeSpan.FromSeconds(240),
+        _ => null
+    };
+}
+
 public sealed class ListeningHistoryImportException(string code, string message, Exception? inner = null)
     : Exception(message, inner)
 {
@@ -115,9 +129,13 @@ public static class ListeningHistoryImportRegistration
         services.AddSingleton<IListeningHistoryImporter, ListenBrainzListeningHistoryImporter>();
         services.AddSingleton<IListeningHistoryImporter, KoitoListeningHistoryImporter>();
         services.AddSingleton<IListeningHistoryImporter, MalojaListeningHistoryImporter>();
+        services.AddSingleton<IListeningHistoryImporter, SpotifyBasicListeningHistoryImporter>();
+        services.AddSingleton<IListeningHistoryImporter, YouTubeMusicListeningHistoryImporter>();
         services.AddSingleton<ListeningHistoryImporterRegistry>();
         services.AddSingleton<ListeningHistoryImportArtifactStore>();
         services.AddSingleton<ListeningHistoryImportService>();
+        services.AddSingleton<ListeningIntakeTokenService>();
+        services.AddSingleton<ListeningHistoryEdits>();
         services.AddSingleton<ListeningHistoryRetentionSweeper>();
         services.AddSingleton<IDurableJobHandler, ListeningHistoryImportJobHandler>();
         services.AddSingleton<ListeningHistoryResolution>();

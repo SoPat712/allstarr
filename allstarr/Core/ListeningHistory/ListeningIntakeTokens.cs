@@ -117,12 +117,10 @@ public sealed class ListeningIntakeTokenService(
                 protocol == ProtocolKind.Unknown)
                 return null;
             var scope = new IntelligenceScope(record.OwnerUserId, record.Protocol, record.BackendInstanceId);
-            var enabled = await IntelligencePolicyService.Query(db, scope).AsNoTracking()
-                .AnyAsync(item => item.Enabled, cancellationToken);
             var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(item =>
                 item.Id == record.OwnerUserId && item.Enabled && item.BackendType == record.Protocol &&
                 item.BackendInstanceId == record.BackendInstanceId, cancellationToken);
-            if (!enabled || user == null) return null;
+            if (user == null) return null;
             using var stored = await secrets.OpenAsync(record.SecretReferenceId,
                 new(record.OwnerUserId, Purpose), cancellationToken);
             if (stored.Value.Length != supplied.Length ||

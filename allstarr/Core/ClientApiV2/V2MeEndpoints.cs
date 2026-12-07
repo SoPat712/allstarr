@@ -43,7 +43,8 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
                     return new(200, new V2HistoryPage(page.Plays.Select(play => play.ItemId == null ? null : historyTracks.GetValueOrDefault(play.ItemId))
                         .Zip(page.Plays, (track, play) => new V2HistoryPlay(track, play.Title, play.Artist, play.Album, play.DurationMs,
                             track?.Artwork ?? (string.IsNullOrWhiteSpace(play.Artist) ? null : V2ListeningStats.Artwork(play.Artist, title: play.Title)),
-                            play.PlayedAt, play.IsExternal, play.Provider)).ToArray(), page.Next));
+                            play.PlayedAt, play.IsExternal, play.Provider)
+                        { PlayId = play.PlayId }).ToArray(), page.Next));
                 case "history/rows":
                     if (!int.TryParse(Value("limit") ?? "50", NumberStyles.None, CultureInfo.InvariantCulture, out var rowLimit)) return new(400, null);
                     return new(200, await HistoryRowsAsync(http, execution, await history.ReadAsync(execution, rowLimit, Value("before"))));
@@ -127,13 +128,15 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
             var byName = string.IsNullOrWhiteSpace(play.Artist) ? null : V2ListeningStats.Artwork(play.Artist, title: play.Title);
             if (play.ItemId == null || !rows.TryGetValue(play.ItemId, out var row))
                 return new V2HistoryRow(null, [], null, play.Title, string.IsNullOrWhiteSpace(play.Artist) ? [] : [new(null, play.Artist)],
-                    string.IsNullOrWhiteSpace(play.Album) ? null : new(null, play.Album), play.DurationMs, byName, play.PlayedAt, play.IsExternal, play.Provider);
+                    string.IsNullOrWhiteSpace(play.Album) ? null : new(null, play.Album), play.DurationMs, byName, play.PlayedAt, play.IsExternal, play.Provider)
+                { PlayId = play.PlayId };
             var inLibrary = row.Id.LibraryItemId != null;
             // A service song's current details can lack an album or artist the play recorded; the recorded one stands in, without an id.
             IReadOnlyList<V2Ref> artists = row.Refs.Artists.Count > 0 || string.IsNullOrWhiteSpace(play.Artist) ? row.Refs.Artists : [new(null, play.Artist)];
             var album = row.Refs.Album ?? (string.IsNullOrWhiteSpace(play.Album) ? null : new V2AlbumRef(null, play.Album));
             return new V2HistoryRow(row.Id.Id, row.Id.Aliases, row.Id.LibraryItemId, play.Title, artists, album, play.DurationMs,
-                inLibrary ? row.Refs.Artwork : row.Refs.Artwork ?? byName, play.PlayedAt, !inLibrary, inLibrary ? null : play.Provider);
+                inLibrary ? row.Refs.Artwork : row.Refs.Artwork ?? byName, play.PlayedAt, !inLibrary, inLibrary ? null : play.Provider)
+            { PlayId = play.PlayId };
         }).ToArray(), page.Next);
     }
 

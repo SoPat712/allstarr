@@ -138,7 +138,7 @@ public sealed class HostCompositionTests
         Assert.Contains(expectedProtocolController, controllerTypes);
         Assert.DoesNotContain(excludedProtocolController, controllerTypes);
         Assert.DoesNotContain(typeof(IntelligenceController), controllerTypes);
-        Assert.DoesNotContain(typeof(ListenBrainzIntakeController), controllerTypes);
+        Assert.Contains(typeof(ListenBrainzIntakeController), controllerTypes);
 
         var routes = descriptors.Select(item => item.AttributeRouteInfo?.Template).OfType<string>().ToArray();
         Assert.Contains("api/admin/config", routes);

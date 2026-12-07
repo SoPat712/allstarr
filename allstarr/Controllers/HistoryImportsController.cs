@@ -16,8 +16,41 @@ public sealed class HistoryImportsController(
     IDbContextFactory<AllstarrDbContext> factory,
     IPlatformClock clock,
     ListeningHistoryImportOptions options,
-    ListeningHistoryResolution? resolution = null) : ControllerBase
+    ListeningHistoryResolution? resolution = null,
+    ListeningHistoryEdits? plays = null,
+    ListeningIntakeTokenService? listeningApps = null) : ControllerBase
 {
+    // The listener's own plays, newest first, each with the id that edits or removes it.
+    [HttpGet("/api/admin/history/plays")]
+    public Task<IActionResult> Plays([FromQuery] int limit = 50, [FromQuery] DateTimeOffset? before = null,
+        CancellationToken token = default) => ExecuteAsync(async scope =>
+        plays == null ? NotFound() : Ok(await plays.ListAsync(scope, limit, before, token)), token);
+
+    [HttpPatch("/api/admin/history/plays/{playId:guid}")]
+    public Task<IActionResult> EditPlay(Guid playId, [FromBody] ListeningPlayEdit edit, CancellationToken token) => ExecuteAsync(async scope =>
+        plays == null ? NotFound() : await plays.EditAsync(scope, playId, edit, token) is { } edited ? Ok(edited) : NotFound(), token);
+
+    [HttpDelete("/api/admin/history/plays/{playId:guid}")]
+    public Task<IActionResult> RemovePlay(Guid playId, CancellationToken token) => ExecuteAsync(async scope =>
+        plays != null && await plays.RemoveAsync(scope, playId, token) ? NoContent() : NotFound(), token);
+
+    // Personal tokens other players and scrobblers send plays with (ListenBrainz-compatible, at /allstarr/listenbrainz).
+    [HttpGet("/api/admin/history/listening-apps")]
+    public Task<IActionResult> ListeningApps(CancellationToken token) => ExecuteAsync(async scope =>
+        listeningApps == null ? NotFound() : Ok(new { items = await listeningApps.ListAsync(scope, token) }), token);
+
+    [HttpPost("/api/admin/history/listening-apps")]
+    public Task<IActionResult> CreateListeningApp([FromBody] ListeningAppRequest request, CancellationToken token) => ExecuteAsync(async scope =>
+    {
+        if (listeningApps == null) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await listeningApps.CreateAsync(scope, request.SendToConnectedServices, token));
+    }, token);
+
+    [HttpDelete("/api/admin/history/listening-apps/{id:guid}")]
+    public Task<IActionResult> RevokeListeningApp(Guid id, CancellationToken token) => ExecuteAsync(async scope =>
+        listeningApps != null && await listeningApps.RevokeAsync(scope, id, token) ? NoContent() : NotFound(), token);
+
     // Lists past plays whose matched song no longer passes the matcher, without changing anything.
     [HttpGet("recheck")]
     public Task<IActionResult> Recheck(CancellationToken token) => ExecuteAsync(async scope =>
@@ -81,3 +114,5 @@ public sealed class HistoryImportsController(
 }
 
 public sealed record HistoryImportConfirmation(string Revision);
+
+public sealed record ListeningAppRequest(bool SendToConnectedServices = false);

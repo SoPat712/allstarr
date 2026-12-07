@@ -1,3 +1,4 @@
+using allstarr.Services.Common;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Enrichment;
@@ -409,11 +410,13 @@ public sealed class ListeningHistoryImportJobHandler(
             var libraryByCanonical = libraryTracks.GroupBy(item => item.CanonicalRecordingId!.Value)
                 .ToDictionary(group => group.Key, group => group.First());
 
+            // A play another source already brought in counts once, when this export's times are too rough to tell them apart.
+            var nearby = await NearbyPlaysAsync(db, import.Format, retainedRows, own, cancellationToken);
             long imported = 0, duplicates = 0, resolved = 0, unresolved = 0;
             foreach (var row in retainedRows)
             {
                 var occurrenceKey = ListeningHistoryImportService.OccurrenceKey(payload.Scope, row);
-                if (existing.Contains(occurrenceKey))
+                if (existing.Contains(occurrenceKey) || nearby?.Invoke(row) == true)
                 {
                     duplicates++;
                     continue;
@@ -453,5 +456,27 @@ public sealed class ListeningHistoryImportJobHandler(
             _rows.Clear();
         }
 
+        private async Task<Func<ListeningHistoryImportRow, bool>?> NearbyPlaysAsync(AllstarrDbContext db, string format,
+            IReadOnlyList<ListeningHistoryImportRow> rows, string own, CancellationToken cancellationToken)
+        {
+            if (ListeningHistoryDuplicateWindows.For(format) is not { } window || rows.Count == 0) return null;
+            var from = rows.Min(row => row.ListenedAt) - window;
+            var to = rows.Max(row => row.ListenedAt) + window;
+            var scope = payload.Scope;
+            var plays = (await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == scope.OwnerUserId &&
+                    item.Protocol == scope.Protocol && item.BackendInstanceId == scope.BackendInstanceId &&
+                    (item.ImportProvenance == null || !item.ImportProvenance.StartsWith(own)) &&
+                    (item.ListenedAt >= from && item.ListenedAt <= to || item.StartedAt >= from && item.StartedAt <= to))
+                .Select(item => new { item.Title, item.Artist, item.ListenedAt, item.StartedAt }).ToListAsync(cancellationToken))
+                .GroupBy(item => SongKey(item.Title, item.Artist), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Select(item => item.ListenedAt ?? item.StartedAt).OfType<DateTimeOffset>().ToArray(),
+                    StringComparer.Ordinal);
+            return row => plays.TryGetValue(SongKey(row.Title, row.Artist), out var times) &&
+                times.Any(time => (time - row.ListenedAt).Duration() <= window);
+        }
+
+        private static string SongKey(string? title, string? artist) =>
+            FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(title ?? "")) + "\u001f" +
+            FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SplitCredits(artist).FirstOrDefault() ?? "");
     }
 }
