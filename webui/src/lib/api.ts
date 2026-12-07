@@ -2731,6 +2731,14 @@ export const playlistLinks = {
       `/api/admin/playlist-sources/public/${encodeURIComponent(providerId)}/playlists?${params}`,
     );
   },
+  /** Public charts a playlist can follow without an account: "deezer", "apple" or "all". Follow one with sourceProviderId "charts". */
+  publicCharts: (source: "deezer" | "apple" | "all" = "all", cursor = "") => {
+    const params = new URLSearchParams({ limit: "100", sourceUserId: source });
+    if (cursor) params.set("cursor", cursor);
+    return json<{ items: PlaylistDiscoveryItem[]; nextCursor?: string; isPartial: boolean }>(
+      `/api/admin/playlist-sources/public/charts/playlists?${params}`,
+    );
+  },
   sourcePlaylists: (accountId: string, query = "", cursor = "") => {
     const params = new URLSearchParams({ limit: "100" });
     if (query) params.set("query", query);

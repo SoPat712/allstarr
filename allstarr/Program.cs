@@ -652,6 +652,11 @@ builder.Services.AddSpotifyPlaylistCapability();
 allstarr.Core.Providers.ListenBrainz.ListenBrainzPlaylistCapabilityRegistration.AddListenBrainzPlaylistCapability(builder.Services);
 builder.Services.AddAppleMusicProvider();
 builder.Services.AddLastFmPlaylistCapability();
+builder.Services.AddHttpClient(allstarr.Core.Providers.Charts.PublicChartsPlaylistCapabilityAdapter.AppleClientName,
+    client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddSingleton<allstarr.Core.Providers.Charts.PublicChartsPlaylistCapabilityAdapter>();
+builder.Services.AddSingleton<ProviderRegistration>(services => allstarr.Core.Providers.Charts.PublicChartsPlaylistCapabilityAdapter.CreateRegistration(
+    services.GetRequiredService<allstarr.Core.Providers.Charts.PublicChartsPlaylistCapabilityAdapter>()));
 builder.Services.AddBuiltInLyricsCapabilities();
 
 
