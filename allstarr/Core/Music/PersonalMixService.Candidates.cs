@@ -464,7 +464,8 @@ public sealed partial class PersonalMixService
                         var failures = inputs.Failures;
                         var suggestions = await inputs.ReadAsync(context,
                             c => similarTracks.FindWithOutcomeAsync(c, seed.Key, track.Song.Title, 10, c.CancellationToken), token, "lastfm");
-                        if (suggestions?.Error is { } error)
+                        // A key without Last.fm Pro cannot read suggestions; the mix keeps what the other sources found.
+                        if (suggestions?.Error is { } error && error.Code != ProviderError.LastFmProRequiredCode)
                         {
                             inputs.Failure("lastfm", error.Kind.ToString());
                             throw new PlaylistSourceUnavailableException("source_unavailable", error, "lastfm");

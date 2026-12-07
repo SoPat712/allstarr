@@ -66,6 +66,10 @@ const checkGuides: Record<string, CheckGuide> = {
   timeout: { label: "Timed out", step: "The service took too long to answer. It is checked again every 6 hours." },
   unreachable: { label: "Can't reach the service", step: "Check the server's internet connection, then use Test." },
   administrator_required: { label: "Needs an administrator", step: "Add an administrator in Settings so checks can run." },
+  "lastfm-pro-required": {
+    label: "Reads need Last.fm Pro",
+    step: "Since 1 December 2026 Last.fm answers reads only for API keys whose owner has Last.fm Pro. Scrobbling is not affected; similar songs and tags come from the other sources until then.",
+  },
 };
 // Playback checks can also report the provider's error kind.
 checkGuides.TransientFailure = checkGuides["transient-failure"] = checkGuides.service_unavailable;

@@ -69,6 +69,23 @@ public sealed partial class PersonalMixServiceTests
         Assert.NotNull(await DiscoveryReadAt());
     }
 
+    [Fact]
+    public async Task ProRequiredSimilarReadsStillCompleteDiscoveryFromTheOtherSources()
+    {
+        await Seed(count: 1, plays: 10);
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 0, 0, 5, "deezer"))
+            .ReturnsAsync(new SearchResult());
+        using var handler = new SimilarReadHandler("pro");
+        service = WithSimilarReads(handler);
+        var id = (await service.ListAsync(owner)).Single(item => item.Kind == "discover-weekly").Id;
+
+        var result = (await service.GenerateAsync(owner, id)).Single(item => item.Id == id);
+
+        Assert.Equal(1, result.Generation);
+        Assert.Equal(1, handler.Reads);
+        Assert.NotNull(await DiscoveryReadAt());
+    }
+
     [Theory]
     [InlineData("rate", "rate-limited")]
     [InlineData("http", "transient-failure")]
@@ -141,11 +158,17 @@ public sealed partial class PersonalMixServiceTests
         {
             Reads++;
             if (mode == "timeout") throw new OperationCanceledException();
-            var response = new HttpResponseMessage(mode == "http" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+            var response = new HttpResponseMessage(mode switch
+            {
+                "http" => HttpStatusCode.ServiceUnavailable,
+                "pro" => HttpStatusCode.Forbidden,
+                _ => HttpStatusCode.OK
+            })
             {
                 Content = new StringContent(mode switch
                 {
                     "rate" => "{\"error\":29}",
+                    "pro" => "{\"message\":\"Pro Required\",\"error\":33}",
                     "malformed" => "not json",
                     "partial" => "{\"similartracks\":{\"track\":[{\"name\":\"Valid\",\"artist\":{\"name\":\"Artist\"}},{\"name\":\"Incomplete\"}]}}",
                     _ => "{\"similartracks\":{\"track\":[]}}"

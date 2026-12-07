@@ -1175,8 +1175,17 @@ public class ProviderStatusManager
             cancellationToken);
         if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests) return new(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        var readAccess = _services?.GetService<allstarr.Core.Providers.LastFm.LastFmReadAccess>();
+        // A key without Last.fm Pro is refused this read, but scrobbling with it still works: not a failure.
+        if (allstarr.Core.Providers.LastFm.LastFmReadAccess.IsProRequired(document.RootElement))
+        {
+            readAccess?.Refused(apiKey!);
+            return new(false, ProviderError.LastFmProRequiredCode, IsNeutral: true);
+        }
         if (document.RootElement.TryGetProperty("error", out var error) && error.TryGetInt32(out var code))
             return new(false, code is 4 or 9 or 14 ? "account-needs-reauthentication" : "probe_failed");
+        if (response.IsSuccessStatusCode && readAccess?.IsRefused(apiKey!) == true)
+            return new(false, ProviderError.LastFmProRequiredCode, IsNeutral: true);
         return new(response.IsSuccessStatusCode);
     }
 

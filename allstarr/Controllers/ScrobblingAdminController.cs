@@ -252,6 +252,16 @@ public sealed class ScrobblingAdminController : ControllerBase
             using var response = await _httpClient.PostAsync("https://ws.audioscrobbler.com/2.0/", content, cancellationToken);
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
+            // A key without Last.fm Pro cannot read the profile, but scrobbling with it still works.
+            if (IsLastFmProRequired(responseBody))
+            {
+                return Ok(new
+                {
+                    Success = true,
+                    Message = ProviderError.LastFmProRequired().SafeMessage
+                });
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 return BuildProviderConnectionError(
@@ -632,6 +642,21 @@ public sealed class ScrobblingAdminController : ControllerBase
         {
             error = $"{provider} is unavailable or returned an unexpected response (HTTP {status}). Try again later."
         });
+    }
+
+    private static bool IsLastFmProRequired(string body)
+    {
+        try
+        {
+            if (body.TrimStart().StartsWith('{'))
+            {
+                using var document = JsonDocument.Parse(body);
+                return allstarr.Core.Providers.LastFm.LastFmReadAccess.IsProRequired(document.RootElement);
+            }
+            var root = XDocument.Parse(body).Root;
+            return root?.Attribute("status")?.Value == "failed" && root.Element("error")?.Attribute("code")?.Value == "33";
+        }
+        catch (Exception error) when (error is JsonException or System.Xml.XmlException) { return false; }
     }
 
     private static string GenerateSignature(Dictionary<string, string> parameters, string sharedSecret)

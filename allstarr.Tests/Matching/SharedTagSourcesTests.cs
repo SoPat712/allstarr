@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Diagnostics;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Operations;
+using allstarr.Core.Providers.LastFm;
 using allstarr.Models.Settings;
 using allstarr.Services.MusicBrainz;
 using Microsoft.Extensions.Options;
@@ -170,6 +171,29 @@ public sealed class SharedTagSourcesTests
     }
 
     [Fact]
+    public async Task CollectArtist_ProRequiredKeySkipsLastFmUntilTheRefusalExpires()
+    {
+        var handler = new QueueHandler("""{"message":"Pro Required","error":33}""", """{"toptags":{"tag":[]}}""");
+        var clock = new ManualTime(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero));
+        var readAccess = new LastFmReadAccess(clock);
+        var source = new SharedTagSources(Mock.Of<IMusicBrainzCatalogClient>(), new ClientFactory(handler),
+            new StaticOptionsMonitor<ScrobblingSettings>(new ScrobblingSettings { LastFm = new() { ApiKey = "household-key" } }),
+            new FixedClock(DateTimeOffset.UnixEpoch), readAccess: readAccess);
+
+        Assert.Empty(await source.CollectArtistAsync(null, "Artist", default));
+        Assert.Empty(await source.CollectArtistAsync(null, "Artist", default));
+        Assert.Single(handler.RequestUris);
+        Assert.True(readAccess.IsRefused("household-key"));
+
+        clock.Now += LastFmReadAccess.RefusalLifetime + TimeSpan.FromMinutes(1);
+        var batch = Assert.Single(await source.CollectArtistAsync(null, "Artist", default));
+
+        Assert.Equal("lastfm-artist", batch.Source);
+        Assert.Equal(2, handler.RequestUris.Count);
+        Assert.False(readAccess.IsRefused("household-key"));
+    }
+
+    [Fact]
     public async Task CollectArtist_LastFmRateLimitErrorIsRetryable()
     {
         var musicBrainz = new Mock<IMusicBrainzCatalogClient>(MockBehavior.Strict);
@@ -218,6 +242,12 @@ public sealed class SharedTagSourcesTests
         ScrobblingSettings settings, IHttpClientFactory clients, DateTimeOffset now) =>
         new(musicBrainz, clients, new StaticOptionsMonitor<ScrobblingSettings>(settings),
             new FixedClock(now));
+
+    private sealed class ManualTime(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 
     private sealed class FixedClock(DateTimeOffset now) : IPlatformClock
     {

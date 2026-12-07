@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
+using allstarr.Core.Providers.LastFm;
 using allstarr.Models.Settings;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -207,6 +208,85 @@ public sealed class LastFmSimilarTracksTests
             service.FindAsync(MusicObservationsTests.Context(), "Artist", "Title", 5, cancellation.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             service.FindWithOutcomeAsync(MusicObservationsTests.Context(), "Artist", "Title", 5, cancellation.Token));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.OK)]
+    public async Task ProRequiredAnswerIsRememberedAndTheNextReadIsNotSent(HttpStatusCode status)
+    {
+        using var handler = new ProRequiredHandler { Status = status };
+        using var client = new HttpClient(handler);
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(client);
+        var readAccess = new LastFmReadAccess();
+        var service = new LastFmSimilarTracks(clients.Object, new FixtureAccounts(), NullLogger<LastFmSimilarTracks>.Instance,
+            readAccess: readAccess);
+
+        var first = await service.FindWithOutcomeAsync(MusicObservationsTests.Context(), "Artist", "Title", 5, default);
+        var second = await service.FindWithOutcomeAsync(MusicObservationsTests.Context(), "Artist", "Title", 5, default);
+
+        Assert.Equal("lastfm: pro-required", first.Outcome);
+        Assert.Equal("lastfm-pro-required", first.Error!.Code);
+        Assert.Contains("Last.fm Pro", first.Error.SafeMessage, StringComparison.Ordinal);
+        Assert.Empty(first.Suggestions);
+        Assert.Equal("lastfm: pro-required", second.Outcome);
+        Assert.Equal(1, handler.Calls);
+        Assert.True(readAccess.IsRefused("fixture-key"));
+        Assert.False(readAccess.IsRefused("other-fixture-key"));
+    }
+
+    [Fact]
+    public async Task ProRequiredRefusalExpiresAndALaterSuccessClearsIt()
+    {
+        using var handler = new ProRequiredHandler { Status = HttpStatusCode.Forbidden };
+        using var client = new HttpClient(handler);
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(client);
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero));
+        var readAccess = new LastFmReadAccess(clock);
+        var service = new LastFmSimilarTracks(clients.Object, new FixtureAccounts(), NullLogger<LastFmSimilarTracks>.Instance,
+            readAccess: readAccess);
+        Assert.Equal("lastfm: pro-required", (await service.FindWithOutcomeAsync(MusicObservationsTests.Context(), "Artist", "Title", 5, default)).Outcome);
+
+        clock.Now += LastFmReadAccess.RefusalLifetime - TimeSpan.FromMinutes(1);
+        Assert.Equal("lastfm: pro-required", (await service.FindWithOutcomeAsync(MusicObservationsTests.Context(), "Artist", "Title", 5, default)).Outcome);
+        Assert.Equal(1, handler.Calls);
+
+        clock.Now += TimeSpan.FromMinutes(2);
+        handler.Refuse = false;
+        var recovered = await service.FindWithOutcomeAsync(MusicObservationsTests.Context(), "Artist", "Title", 5, default);
+
+        Assert.Equal("lastfm: ok", recovered.Outcome);
+        Assert.Null(recovered.Error);
+        Assert.Equal(2, handler.Calls);
+        Assert.False(readAccess.IsRefused("fixture-key"));
+    }
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class ProRequiredHandler : HttpMessageHandler
+    {
+        public HttpStatusCode Status { get; init; }
+        public bool Refuse { get; set; } = true;
+        public int Calls { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(Refuse
+                ? new HttpResponseMessage(Status)
+                {
+                    Content = new StringContent("""{"message":"Pro Required - The owner of this API key must have an active Pro subscription to call this method","error":33}""")
+                }
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"similartracks":{"track":{"name":"Only song","artist":{"name":"Only artist"}}}}""")
+                });
+        }
     }
 
     private sealed class FixtureAccounts(string secretJson = """{"apiKey":"fixture-key"}""") : IScopedRecommendationAccountAccessor

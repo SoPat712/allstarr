@@ -14,12 +14,14 @@ namespace allstarr.Core.Providers.LastFm;
 public sealed class LastFmPlaylistCapabilityAdapter(
     HttpClient http,
     IProviderAccountSecretAccessor secrets,
-    IApplicationCache cache) : IProviderPlaylistCapability
+    IApplicationCache cache,
+    LastFmReadAccess? readAccess = null) : IProviderPlaylistCapability
 {
     public const string StableProviderId = "lastfm";
     private static readonly string[] Periods = ["7day", "1month", "3month", "12month", "overall"];
     public string ProviderId => StableProviderId;
     public ProviderCapabilityKind Capability => ProviderCapabilityKind.Playlist;
+    private readonly LastFmReadAccess _readAccess = readAccess ?? new();
 
     public Task<ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>> GetUserPlaylistsAsync(
         ProviderExecutionContext context, ProviderUserPlaylistsRequest request)
@@ -199,10 +201,12 @@ public sealed class LastFmPlaylistCapabilityAdapter(
 
     private async Task<JsonDocument> GetAsync(string apiKey, string method, string query, CancellationToken ct)
     {
+        if (_readAccess.IsRefused(apiKey)) throw new SourceFailure(ProviderError.LastFmProRequired());
         using var response = await http.GetAsync(
             $"https://ws.audioscrobbler.com/2.0/?method={method}&format=json&api_key={Uri.EscapeDataString(apiKey)}{query}",
             HttpCompletionOption.ResponseHeadersRead, ct);
         var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30);
+        if (await LastFmReadAccess.IsProRequiredAsync(response, ct)) throw ProRequired(apiKey);
         if (!response.IsSuccessStatusCode)
             throw new SourceFailure(response.StatusCode switch
             {
@@ -229,6 +233,11 @@ public sealed class LastFmPlaylistCapabilityAdapter(
             document.Dispose();
             throw new JsonException("Last.fm response is malformed.");
         }
+        if (LastFmReadAccess.IsProRequired(document.RootElement))
+        {
+            document.Dispose();
+            throw ProRequired(apiKey);
+        }
         if (document.RootElement.TryGetProperty("error", out var error))
         {
             var validCode = int.TryParse(error.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var code);
@@ -244,7 +253,14 @@ public sealed class LastFmPlaylistCapabilityAdapter(
                 _ => new(ProviderErrorKind.PermanentFailure)
             });
         }
+        _readAccess.Succeeded(apiKey);
         return document;
+    }
+
+    private SourceFailure ProRequired(string apiKey)
+    {
+        _readAccess.Refused(apiKey);
+        return new(ProviderError.LastFmProRequired());
     }
 
     private static IEnumerable<Track> ParseTracks(JsonElement container) => LastFmSimilarTracks.TrackElements(container).Select(item =>

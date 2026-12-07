@@ -224,6 +224,25 @@ public sealed class LastFmPlaylistCapabilityAdapterTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.OK)]
+    public async Task ProRequiredFailsWithItsClearReasonAndTheNextReadIsNotSent(HttpStatusCode status)
+    {
+        var handler = new Handler(_ => "{\"message\":\"Pro Required - fixture-key\",\"error\":33}") { Status = status };
+        var adapter = Adapter(handler);
+
+        var first = await adapter.GetPlaylistTracksAsync(Context(), new(Id("loved"), new()));
+        var second = await adapter.GetPlaylistTracksAsync(Context(), new(Id("top:1month"), new()));
+
+        Assert.Equal("lastfm-pro-required", first.Error!.Code);
+        Assert.Equal(ProviderErrorKind.Forbidden, first.Error.Kind);
+        Assert.Contains("Last.fm Pro", first.Error.SafeMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture-", first.Error.ToString());
+        Assert.Equal("lastfm-pro-required", second.Error!.Code);
+        Assert.Single(handler.Queries);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.TooManyRequests, ProviderErrorKind.RateLimited)]
     [InlineData(HttpStatusCode.ServiceUnavailable, ProviderErrorKind.TransientFailure)]
     public async Task HttpFailuresUseExistingRetryClassifications(HttpStatusCode status, ProviderErrorKind kind)

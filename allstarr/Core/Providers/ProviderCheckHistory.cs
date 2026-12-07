@@ -62,7 +62,7 @@ public sealed class ProviderCheckHistory(IDbContextFactory<AllstarrDbContext> fa
         "http-404" or "http-410" or "circuit_open" or "missing_provider_account_secret" or
         "unsupported_capability" or "provider_disabled" or "provider_account_required" or
         "account_disabled" or "sign_in_needed" or "apple-download-sign-in-required" or
-        "apple-download-gateway-update-required" => reason,
+        "apple-download-gateway-update-required" or allstarr.Core.Capabilities.ProviderError.LastFmProRequiredCode => reason,
         _ => "probe_failed"
     };
 

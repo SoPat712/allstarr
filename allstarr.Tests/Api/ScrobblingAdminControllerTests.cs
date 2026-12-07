@@ -144,6 +144,25 @@ public class ScrobblingAdminControllerTests
         Assert.Contains("re-authenticate", payload, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("{\"message\":\"Pro Required\",\"error\":33}")]
+    [InlineData("<lfm status=\"failed\"><error code=\"33\">Pro Required</error></lfm>")]
+    public async Task TestLastFmConnection_ProRequired_KeepsTheConnectionWorking(string body)
+    {
+        var settings = CreateSettings("testuser", "password123");
+        settings.LastFm.SessionKey = "configured-session";
+        var controller = CreateController(
+            settings,
+            new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(body, Encoding.UTF8) });
+
+        var result = await controller.TestLastFmConnection();
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var payload = JsonSerializer.Serialize(ok.Value);
+        Assert.Contains("\"Success\":true", payload, StringComparison.Ordinal);
+        Assert.Contains("Scrobbling is not affected", payload, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task TestListenBrainzConnection_UpstreamFailure_ReturnsActionableGatewayError()
     {

@@ -3,6 +3,7 @@ using System.Text.Json;
 using allstarr.Core.Operations;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Protocols;
+using allstarr.Core.Providers.LastFm;
 using allstarr.Models.Settings;
 using allstarr.Services.MusicBrainz;
 using Microsoft.Extensions.Options;
@@ -12,13 +13,14 @@ namespace allstarr.Core.Enrichment;
 public sealed class SharedTagSources(
     IMusicBrainzCatalogClient musicBrainz, IHttpClientFactory clients,
     IOptionsMonitor<ScrobblingSettings> settings, IPlatformClock clock, TimeProvider? timeProvider = null,
-    IScopedRecommendationAccountAccessor? accounts = null)
+    IScopedRecommendationAccountAccessor? accounts = null, LastFmReadAccess? readAccess = null)
 {
     private const string LastFmClientName = nameof(SharedTagSources);
     private const int MaximumLastFmResponseBytes = 256 * 1024;
     private static readonly TimeSpan LastFmTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan LastFmInterval = TimeSpan.FromSeconds(1);
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly LastFmReadAccess _readAccess = readAccess ?? new(timeProvider);
     private readonly SemaphoreSlim _lastFmRateLimit = new(1, 1);
     private DateTimeOffset _lastLastFmRequestAt = DateTimeOffset.MinValue;
 
@@ -96,7 +98,7 @@ public sealed class SharedTagSources(
     }
 
     public Task<bool> HasTagChartKeyAsync(ProtocolExecutionContext context, CancellationToken token) =>
-        UseTagChartKeyAsync(context, _ => Task.FromResult(true), false, token);
+        UseTagChartKeyAsync(context, key => Task.FromResult(!_readAccess.IsRefused(key)), false, token);
 
     private async Task<T> UseTagChartKeyAsync<T>(ProtocolExecutionContext? context, Func<string, Task<T>> use, T missing, CancellationToken token)
     {
@@ -119,15 +121,19 @@ public sealed class SharedTagSources(
 
     private async Task<IReadOnlyList<allstarr.Core.Music.SimilarTrackSuggestion>> ReadTagChartAsync(string tag, string key, CancellationToken token)
     {
+        if (_readAccess.IsRefused(key)) return [];
         await LastFmTurnAsync(token);
         using var timeout = new CancellationTokenSource(LastFmTimeout, _timeProvider);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         using var response = await clients.CreateClient(LastFmClientName).GetAsync(
             "https://ws.audioscrobbler.com/2.0/?method=tag.gettoptracks&format=json&limit=100" +
             $"&tag={Uri.EscapeDataString(tag)}&api_key={Uri.EscapeDataString(key)}", HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (await LastFmReadAccess.IsProRequiredAsync(response, deadline.Token)) { _readAccess.Refused(key); return []; }
         response.EnsureSuccessStatusCode();
         using var document = await ReadJsonAsync(response, deadline.Token);
+        if (LastFmReadAccess.IsProRequired(document.RootElement)) { _readAccess.Refused(key); return []; }
         if (!document.RootElement.TryGetProperty("tracks", out var tracks)) return [];
+        _readAccess.Succeeded(key);
         return allstarr.Core.Music.LastFmSimilarTracks.TrackElements(tracks).Select(track =>
             new allstarr.Core.Music.SimilarTrackSuggestion(track.GetProperty("artist").GetProperty("name").GetString() ?? "",
                 track.GetProperty("name").GetString() ?? ""))
@@ -149,6 +155,7 @@ public sealed class SharedTagSources(
     private async Task<SharedTagBatch?> GetLastFmBatchAsync(string method, string firstKey, string firstValue,
         string? secondKey, string? secondValue, string source, string apiKey, CancellationToken cancellationToken)
     {
+        if (_readAccess.IsRefused(apiKey)) return null;
         await LastFmTurnAsync(cancellationToken);
 
         using var timeout = new CancellationTokenSource(LastFmTimeout, _timeProvider);
@@ -165,14 +172,17 @@ public sealed class SharedTagSources(
             if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests ||
                 (int)response.StatusCode >= 500)
                 throw TemporarilyUnavailable(RetryAfter(response));
+            if (await LastFmReadAccess.IsProRequiredAsync(response, deadline.Token)) { _readAccess.Refused(apiKey); return null; }
             if (!response.IsSuccessStatusCode) return null;
             using var document = await ReadJsonAsync(response, deadline.Token);
+            if (LastFmReadAccess.IsProRequired(document.RootElement)) { _readAccess.Refused(apiKey); return null; }
             if (LastFmError(document.RootElement) is { } error)
             {
                 if (error == 6) return new(source, [], clock.UtcNow);
                 if (error is 11 or 16 or 29) throw TemporarilyUnavailable(null);
                 return null;
             }
+            _readAccess.Succeeded(apiKey);
             return ParseLastFmBatch(document.RootElement, source);
         }
         catch (MusicBrainzLookupException) { throw; }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Protocols;
+using allstarr.Core.Providers.LastFm;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Options;
 
@@ -20,11 +21,13 @@ public sealed class LastFmSimilarTracks(
     IHttpClientFactory httpClients,
     IScopedRecommendationAccountAccessor accounts,
     ILogger<LastFmSimilarTracks> logger,
-    IOptions<PlaybackSettings>? playback = null)
+    IOptions<PlaybackSettings>? playback = null,
+    LastFmReadAccess? readAccess = null)
 {
     private const string ProviderId = "lastfm";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     private readonly PlaybackSettings _playback = playback?.Value ?? new();
+    private readonly LastFmReadAccess _readAccess = readAccess ?? new();
 
     internal static IEnumerable<JsonElement> TrackElements(JsonElement container)
     {
@@ -79,12 +82,14 @@ public sealed class LastFmSimilarTracks(
                 if (secret.ValueKind != JsonValueKind.Object || !secret.TryGetProperty("apiKey", out var apiKey) ||
                     apiKey.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(apiKey.GetString()))
                     return Empty("no-key");
+                if (_readAccess.IsRefused(apiKey.GetString()!)) return Empty("pro-required", ProviderError.LastFmProRequired());
                 var url = "https://ws.audioscrobbler.com/2.0/?method=track.getsimilar&autocorrect=1&format=json" +
                           $"&limit={Math.Clamp(limit, 1, 50)}" +
                           $"&artist={Uri.EscapeDataString(artist)}&track={Uri.EscapeDataString(title)}" +
                           $"&api_key={Uri.EscapeDataString(apiKey.GetString()!)}";
                 using var response = await httpClients.CreateClient(nameof(LastFmSimilarTracks)).GetAsync(url, token);
                 var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30);
+                if (await LastFmReadAccess.IsProRequiredAsync(response, token)) return ProRequired(apiKey.GetString()!);
                 if (!response.IsSuccessStatusCode) return Empty($"http-{(int)response.StatusCode}", response.StatusCode switch
                 {
                     System.Net.HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, retryAfter),
@@ -96,6 +101,7 @@ public sealed class LastFmSimilarTracks(
                 using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
                 if (document.RootElement.ValueKind != JsonValueKind.Object)
                     throw new JsonException("Last.fm response is malformed.");
+                if (LastFmReadAccess.IsProRequired(document.RootElement)) return ProRequired(apiKey.GetString()!);
                 if (document.RootElement.TryGetProperty("error", out var error))
                 {
                     if (!int.TryParse(error.ToString(), System.Globalization.NumberStyles.None,
@@ -114,6 +120,7 @@ public sealed class LastFmSimilarTracks(
                 if (!document.RootElement.TryGetProperty("similartracks", out var similar))
                     throw new JsonException("Last.fm track list is missing.");
                 var suggestions = TrackElements(similar).Select(Suggestion).ToArray().Take(limit).ToList();
+                _readAccess.Succeeded(apiKey.GetString()!);
                 return new LastFmSimilarTracksResult(suggestions, suggestions.Count > 0 ? "lastfm: ok" : "lastfm: empty");
             }, deadline.Token);
         }
@@ -130,6 +137,12 @@ public sealed class LastFmSimilarTracks(
             logger.LogDebug("Last.fm similar tracks were unavailable ({ExceptionType})", error.GetType().Name);
             return Empty("unavailable", new(ProviderErrorKind.TransientFailure));
         }
+    }
+
+    private LastFmSimilarTracksResult ProRequired(string apiKey)
+    {
+        _readAccess.Refused(apiKey);
+        return Empty("pro-required", ProviderError.LastFmProRequired());
     }
 
     private static LastFmSimilarTracksResult Empty(string outcome, ProviderError? error = null) => new([], $"lastfm: {outcome}", error);

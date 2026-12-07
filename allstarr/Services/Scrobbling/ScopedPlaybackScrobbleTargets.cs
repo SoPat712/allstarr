@@ -15,7 +15,7 @@ using allstarr.Core.Playback;
 namespace allstarr.Services.Scrobbling;
 
 public sealed partial class LastFmScopedPlaybackScrobbleTarget(HttpClient http, IScopedRecommendationAccountAccessor accounts,
-    ILogger<LastFmScopedPlaybackScrobbleTarget>? logger = null)
+    ILogger<LastFmScopedPlaybackScrobbleTarget>? logger = null, allstarr.Core.Providers.LastFm.LastFmReadAccess? readAccess = null)
     : IVerifiablePlaybackScrobbleTarget
 {
     public string ProviderId => "lastfm";

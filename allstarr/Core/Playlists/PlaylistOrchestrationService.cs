@@ -1893,6 +1893,8 @@ public sealed class PlaylistMaterializationJobHandler(
         {
             if (payload.ArtworkOnly)
                 return DurableJobCompletion.Retry(exception.Code, exception.Message, exception.Error?.RetryAfter ?? TimeSpan.FromMinutes(2));
+            if (exception.Error is { Code: ProviderError.LastFmProRequiredCode } refused)
+                return DurableJobCompletion.Failure(refused.Code, refused.SafeMessage);
             if (link.SourceProviderId == "listenbrainz" && exception.Error is { } error)
                 return error.Kind is ProviderErrorKind.AccountNeedsReauthentication or ProviderErrorKind.AccountNeedsConfiguration or ProviderErrorKind.Forbidden
                     ? DurableJobCompletion.Failure(error.Code, error.SafeMessage)

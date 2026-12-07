@@ -991,6 +991,30 @@ public sealed partial class ProviderStatusManagerTests
         Assert.True(tested.IsReady);
     }
 
+    [Fact]
+    public async Task ManagedLastFmAccount_ProRequiredReadIsShownWithoutFailingScrobbling()
+    {
+        var manager = CreateManager(
+            new Dictionary<string, string?>(),
+            httpClientFactory: new HandlerHttpClientFactory(new QueuedResponseHandler(Json(HttpStatusCode.Forbidden,
+                "{\"message\":\"Pro Required\",\"error\":33}")), "LastFm"));
+        var accountId = Guid.CreateVersion7();
+        var secrets = new Dictionary<string, string>
+        {
+            ["apikey"] = "api-key",
+            ["sharedsecret"] = "shared-secret",
+            ["sessionkey"] = "session-key"
+        };
+
+        var tested = await manager.TestManagedProviderCapabilityAsync(
+            "lastfm", ProviderCapabilities.Scrobbling, accountId, secrets);
+
+        Assert.Equal("lastfm-pro-required", tested.ReasonCode);
+        Assert.NotEqual(ProviderHealthState.Degraded, tested.Health);
+        Assert.True(tested.CanAttempt);
+        Assert.True(ProviderRuntimeStatus.IsNeutralReason(tested.ReasonCode));
+    }
+
     [Theory]
     [InlineData("multi-scrobbler")]
     [InlineData("koito")]

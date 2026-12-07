@@ -21,6 +21,12 @@ Public addresses need HTTPS. HTTP is allowed for private IPv4 ranges, loopback, 
 
 A connection test checks the endpoint without sending a listen. Some compatible servers check less strictly than the public service, so a passing test doesn't prove that a relay will deliver further. When a relay forwards to another account, use one path to that account: sending directly and through a relay to the same account can duplicate listens.
 
+### Last.fm reads need Last.fm Pro
+
+Since 1 December 2026 Last.fm answers read methods only for API keys whose owner has an active Last.fm Pro subscription. Scrobbling, now-playing, love and sign-in still work with a free key. With a free key these Last.fm features stop until the key's owner has Pro: similar-song suggestions for radio, autoplay and mixes; Last.fm tags and tag charts; the Last.fm playlist sources (**Loved tracks**, **Top tracks**, **Similar tracks**); and the history lookup that confirms an uncertain send, so such a listen goes to review instead. Similar songs and tags then come from the other sources.
+
+When Last.fm refuses a read this way, Allstarr logs it once, pauses Last.fm reads for that key for six hours, and shows **Reads need Last.fm Pro** on the account's scrobbling check in **Sources** without marking scrobbling as failing. A Last.fm playlist source fails with the same reason. The first read that succeeds again, for example after the key's owner subscribes, clears the pause.
+
 Songs streamed from services are always scrobbled. **Scrobble songs from your own library** in Settings → History and scrobbling is off by default; leave it off when your media server already scrobbles them (for example with Jellyfin's Last.fm or ListenBrainz plugin), so each play counts once.
 
 ## Retries and uncertain sends

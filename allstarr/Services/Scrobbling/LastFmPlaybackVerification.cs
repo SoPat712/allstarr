@@ -3,12 +3,15 @@ using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Playback;
+using allstarr.Core.Providers.LastFm;
 using allstarr.Services.Common;
 
 namespace allstarr.Services.Scrobbling;
 
 public sealed partial class LastFmScopedPlaybackScrobbleTarget
 {
+    private readonly LastFmReadAccess _readAccess = readAccess ?? new();
+
     public Task<PlaybackScrobbleVerification> VerifyAsync(IntelligenceScope scope, ProviderAccountContext account,
         PlaybackScrobbleSubmission submission, CancellationToken token) => accounts.UseExactAsync(scope, account,
             (secret, ct) => VerifyHistoryAsync(secret, submission, ct), token);
@@ -19,19 +22,29 @@ public sealed partial class LastFmScopedPlaybackScrobbleTarget
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         var username = Required(secret, "username");
+        var apiKey = Required(secret, "apiKey");
+        // Checking a delivered scrobble reads recent tracks, which Last.fm refuses for keys without Pro.
+        if (_readAccess.IsRefused(apiKey)) return PlaybackScrobbleVerification.Unavailable;
         var timestamp = submission.OccurredAt.ToUnixTimeSeconds();
         var url = "https://ws.audioscrobbler.com/2.0/?method=user.getRecentTracks&format=json&limit=200&page=1" +
-            $"&user={Uri.EscapeDataString(username)}&api_key={Uri.EscapeDataString(Required(secret, "apiKey"))}" +
+            $"&user={Uri.EscapeDataString(username)}&api_key={Uri.EscapeDataString(apiKey)}" +
             $"&from={(timestamp - 2).ToString(CultureInfo.InvariantCulture)}&to={(timestamp + 2).ToString(CultureInfo.InvariantCulture)}";
         using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (await LastFmReadAccess.IsProRequiredAsync(response, deadline.Token)) _readAccess.Refused(apiKey);
         if (!response.IsSuccessStatusCode) return PlaybackScrobbleVerification.Unavailable;
         await response.Content.LoadIntoBufferAsync(256 * 1024, deadline.Token);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
         var root = document.RootElement;
+        if (LastFmReadAccess.IsProRequired(root))
+        {
+            _readAccess.Refused(apiKey);
+            return PlaybackScrobbleVerification.Unavailable;
+        }
         if (root.TryGetProperty("error", out _) || !root.TryGetProperty("recenttracks", out var recent) ||
             !recent.TryGetProperty("@attr", out var attributes) ||
             !string.Equals(Text(attributes, "user"), username, StringComparison.OrdinalIgnoreCase) ||
             !recent.TryGetProperty("track", out var tracks)) return PlaybackScrobbleVerification.Unavailable;
+        _readAccess.Succeeded(apiKey);
         var items = tracks.ValueKind == JsonValueKind.Array ? tracks.EnumerateArray().ToArray() :
             tracks.ValueKind == JsonValueKind.Object ? [tracks] : Array.Empty<JsonElement>();
         if (tracks.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object)) return PlaybackScrobbleVerification.Unavailable;

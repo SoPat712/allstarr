@@ -69,6 +69,12 @@ public sealed record ProviderError
     public static ProviderError LastFmPrivateProfile() => new(ProviderErrorKind.Forbidden,
         "lastfm-private-profile", "Your Last.fm profile does not allow these tracks to be read.");
 
+    public const string LastFmProRequiredCode = "lastfm-pro-required";
+
+    public static ProviderError LastFmProRequired() => new(ProviderErrorKind.Forbidden, LastFmProRequiredCode,
+        "Since 1 December 2026 Last.fm answers reads only for API keys whose owner has Last.fm Pro. " +
+        "Scrobbling is not affected; similar songs and tags come from the other sources until then.");
+
     public static ProviderError AppleDownloadGatewayUpdateRequired() => new(
         ProviderErrorKind.CapabilityUnavailable,
         "apple-download-gateway-update-required",

@@ -280,6 +280,21 @@ public sealed class ScopedLastFmTargetTests
         Assert.Equal(32, form["api_sig"].Length);
     }
 
+    [Fact]
+    public async Task ProRequiredReadRefusalDoesNotStopScrobbles()
+    {
+        var handler = new CaptureHandler();
+        var readAccess = new allstarr.Core.Providers.LastFm.LastFmReadAccess();
+        readAccess.Refused("key");
+        var target = new LastFmScopedPlaybackScrobbleTarget(new HttpClient(handler), new AccountAccessor(), readAccess: readAccess);
+
+        await target.DeliverAsync(Scope(), PlaybackTransition.Stop, new ScopedPlaybackTrack("Track", "Artist", "Album", 180_000),
+            null, DateTimeOffset.FromUnixTimeSeconds(123456), "signal", CancellationToken.None);
+
+        Assert.Equal("track.scrobble", ParseForm(handler.Body!)["method"]);
+        Assert.True(readAccess.IsRefused("key"));
+    }
+
     [Theory]
     [InlineData("Nicky Youre, dazy", "Nicky Youre", "Nicky Youre")]
     [InlineData("XXXTENTACION, Lil Pump, Maluma, Swae Lee", "XXXTENTACION", "XXXTENTACION")]

@@ -11,9 +11,11 @@ public static class LastFmPlaylistCapabilityRegistration
     public static IServiceCollection AddLastFmPlaylistCapability(this IServiceCollection services)
     {
         services.TryAddSingleton<IProviderAccountSecretAccessor, EncryptedProviderAccountSecretAccessor>();
+        services.TryAddSingleton<LastFmReadAccess>();
         services.AddSingleton(provider => new LastFmPlaylistCapabilityAdapter(
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("LastFm"),
-            provider.GetRequiredService<IProviderAccountSecretAccessor>(), provider.GetRequiredService<IApplicationCache>()));
+            provider.GetRequiredService<IProviderAccountSecretAccessor>(), provider.GetRequiredService<IApplicationCache>(),
+            provider.GetRequiredService<LastFmReadAccess>()));
         services.AddSingleton(provider => CreateRegistration(provider.GetRequiredService<LastFmPlaylistCapabilityAdapter>()));
         return services;
     }
