@@ -276,7 +276,7 @@ public sealed partial class ProtocolRouteFixtureTests
             {
                 var path = request.RequestUri!.AbsolutePath;
                 if (path == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
-                if (path == "/Users/user-1/Views") return Json(200,
+                if (path is "/Users/user-1/Views" or "/UserViews") return Json(200,
                     """{"Items":[{"Id":"playlists-folder","Type":"PlaylistsFolder","CollectionType":"playlists"}]}""");
                 requests.Add(request.RequestUri.PathAndQuery);
                 if (path == "/UserViews")

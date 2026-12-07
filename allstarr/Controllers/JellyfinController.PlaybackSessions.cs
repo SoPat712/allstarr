@@ -765,12 +765,6 @@ public partial class JellyfinController
         var endpoint = $"UserPlayedItems/{Uri.EscapeDataString(itemId)}?userId={Uri.EscapeDataString(userId)}";
         var (_, statusCode) = await _proxyService.PostJsonAsync(endpoint, "{}", Request.Headers);
 
-        if (statusCode == 404)
-        {
-            var legacyEndpoint = $"Users/{Uri.EscapeDataString(userId)}/PlayedItems/{Uri.EscapeDataString(itemId)}";
-            (_, statusCode) = await _proxyService.PostJsonAsync(legacyEndpoint, "{}", Request.Headers);
-        }
-
         if (statusCode == 200 || statusCode == 204)
         {
             _sessionManager.MarkLocalPlayedSignalSent(PlaybackSessionKey(deviceId), itemId);

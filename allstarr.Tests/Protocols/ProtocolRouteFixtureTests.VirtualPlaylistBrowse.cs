@@ -187,7 +187,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(4, rows.Count(row => row.GetProperty("Id").GetString()!.StartsWith("allstarr-vpl-", StringComparison.Ordinal)));
         Assert.DoesNotContain(requests, request => QueryHelpers.ParseQuery(new Uri("http://fixture" + request).Query).ContainsKey("ParentId"));
         using var repeat = await client.GetAsync($"/Users/user-1/Items?ParentId=music-library&IncludeItemTypes=Playlist&SortBy={sort}&api_key=fixture-key");
-        Assert.Single(requests, request => request.StartsWith("/Users/user-1/Views", StringComparison.Ordinal));
+        Assert.Single(requests, request => request.StartsWith("/UserViews?userId=user-1", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed partial class ProtocolRouteFixtureTests
             var row = body.RootElement.GetProperty("Items")[0];
             Assert.Equal(id, row.GetProperty("Id").GetString());
         }
-        Assert.Equal(views, requests.Count(request => request.StartsWith("/Users/user-1/Views", StringComparison.Ordinal)));
+        Assert.Equal(views, requests.Count(request => request.StartsWith("/UserViews?userId=user-1", StringComparison.Ordinal)));
     }
 
     [Theory]

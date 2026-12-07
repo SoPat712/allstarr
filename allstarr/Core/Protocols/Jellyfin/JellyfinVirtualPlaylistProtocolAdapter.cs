@@ -154,7 +154,7 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
             if (!_musicLibraries.TryGetValue(key, out cached) || cached.Expires <= DateTimeOffset.UtcNow)
             {
                 var (body, status) = await proxyService.GetJsonAsync(
-                    $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Views",
+                    $"UserViews?userId={Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}",
                     clientHeaders: httpContexts?.HttpContext?.Request.Headers, cancellationToken: token);
                 using (body)
                 {

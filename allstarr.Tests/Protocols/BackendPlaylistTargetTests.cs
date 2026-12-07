@@ -157,10 +157,10 @@ public sealed partial class BackendPlaylistTargetTests
         }
         else
         {
-            Assert.Equal("/Users/user-1/FavoriteItems/native-one", handler.Path);
+            Assert.Equal("/UserFavoriteItems/native-one?userId=user-1", handler.PathAndQuery);
             Assert.True(await target.UnfavoriteAsync(Context(), "native-one", default));
             Assert.Equal(HttpMethod.Delete, handler.Method);
-            Assert.Equal("/Users/user-1/FavoriteItems/native-one", handler.Path);
+            Assert.Equal("/UserFavoriteItems/native-one?userId=user-1", handler.PathAndQuery);
         }
     }
 
@@ -168,11 +168,13 @@ public sealed partial class BackendPlaylistTargetTests
     {
         public HttpMethod? Method { get; private set; }
         public string? Path { get; private set; }
+        public string? PathAndQuery { get; private set; }
         public string Body { get; private set; } = "";
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Method = request.Method;
             Path = request.RequestUri!.AbsolutePath;
+            PathAndQuery = request.RequestUri.PathAndQuery;
             Body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
             return new(HttpStatusCode.OK) { Content = new StringContent("{\"subsonic-response\":{\"status\":\"ok\"}}") };
         }

@@ -53,7 +53,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1","Name":"Owner"}"""),
-            "/Users/user-1/Views" => Json(200, """{"Items":[{"Id":"music-library","CollectionType":"music"},{"Id":"playlists-folder","Type":"PlaylistsFolder"}]}"""),
+            "/Users/user-1/Views" or "/UserViews" => Json(200, """{"Items":[{"Id":"music-library","CollectionType":"music"},{"Id":"playlists-folder","Type":"PlaylistsFolder"}]}"""),
             _ => Json(200, """{"Items":[],"TotalRecordCount":0}""")
         }, services =>
         {

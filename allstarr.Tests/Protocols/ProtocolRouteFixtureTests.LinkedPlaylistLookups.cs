@@ -176,7 +176,7 @@ public sealed partial class ProtocolRouteFixtureTests
             requests?.Add(path);
             var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
             if (path == "/Users/Me") return Json(200, """{"Id":"user-1","Name":"Owner"}""");
-            if (path == "/Users/user-1/Views") return Json(200, """{"Items":[{"Id":"music-library","CollectionType":"music"},{"Id":"playlists-folder","Type":"PlaylistsFolder"}]}""");
+            if (path is "/Users/user-1/Views" or "/UserViews") return Json(200, """{"Items":[{"Id":"music-library","CollectionType":"music"},{"Id":"playlists-folder","Type":"PlaylistsFolder"}]}""");
             if (path == "/Users/user-1/Items" || path == "/Items")
             {
                 var ids = query.GetValueOrDefault("Ids").ToString();
