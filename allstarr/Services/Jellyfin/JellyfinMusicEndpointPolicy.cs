@@ -138,6 +138,11 @@ public static class JellyfinMusicEndpointPolicy
     public static bool IsMusicItemType(string? itemType) =>
         !string.IsNullOrWhiteSpace(itemType) && MusicItemTypes.Contains(itemType);
 
+    /// <summary>A music library's own folder, as the media server's views list it.</summary>
+    public static bool IsMusicLibraryFolder(string? itemType, string? collectionType) =>
+        string.Equals(itemType, "CollectionFolder", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(collectionType, "music", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsSynthesizedMusicItemId(string itemId) =>
         itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase) ||
         itemId.StartsWith("vplaylist-", StringComparison.OrdinalIgnoreCase) ||

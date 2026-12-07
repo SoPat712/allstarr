@@ -66,7 +66,8 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
                     JellyfinMusicEndpointPolicy.IsSynthesizedMusicItemId(itemId)
                         ? JellyfinMusicEndpointPolicy.SupportsSynthesizedItemRoute(context.Request, itemId)
                         : (await GetItemTypeAsync(itemId, proxyService, cache,
-                            listenerHeaders: ListenerHeaders(context.Request))).IsMusic,
+                            listenerHeaders: ListenerHeaders(context.Request))) is var known &&
+                          (known.IsMusic || known.IsMusicLibrary && IsRead(context.Request)),
                 JellyfinEndpointAccess.RequiresPlaylistItem =>
                     !JellyfinMusicEndpointPolicy.IsSynthesizedMusicItemId(itemId) &&
                     (await GetItemTypeAsync(
@@ -113,12 +114,13 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         // Preserve client scope when present; public artwork has no client token and
         // uses Allstarr's internal credential. JellyfinAuthFilter still verifies the
         // client after this policy gate.
-        var itemType = await ReadItemTypeAsync(itemId, proxyService, clientHeaders);
+        var (itemType, collectionType) = await ReadItemTypeAsync(itemId, proxyService, clientHeaders);
         // A new installation has no media-server key of its own unless library scans were turned on, so that lookup
         // found nothing and every library song was refused. The listener's own sign-in can still say what the item is.
         if (itemType == null && clientHeaders == null && listenerHeaders != null)
-            itemType = await ReadItemTypeAsync(itemId, proxyService, listenerHeaders);
-        var result = new ItemTypeCacheEntry(JellyfinMusicEndpointPolicy.IsMusicItemType(itemType), itemType);
+            (itemType, collectionType) = await ReadItemTypeAsync(itemId, proxyService, listenerHeaders);
+        var result = new ItemTypeCacheEntry(JellyfinMusicEndpointPolicy.IsMusicItemType(itemType), itemType,
+            JellyfinMusicEndpointPolicy.IsMusicLibraryFolder(itemType, collectionType));
         if (itemType != null)
         {
             await cache.SetAsync(cacheKey, result, ItemTypeCacheDuration);
@@ -126,7 +128,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         return result;
     }
 
-    private static async Task<string?> ReadItemTypeAsync(
+    private static async Task<(string? Type, string? CollectionType)> ReadItemTypeAsync(
         string itemId,
         JellyfinProxyService proxyService,
         IHeaderDictionary? headers)
@@ -134,12 +136,14 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         var (item, statusCode) = await proxyService.GetItemAsync(Uri.EscapeDataString(itemId), headers);
         using (item)
         {
-            return statusCode == StatusCodes.Status200OK && item != null &&
-                   item.RootElement.TryGetProperty("Type", out var type)
-                ? type.GetString()
-                : null;
+            if (statusCode != StatusCodes.Status200OK || item == null || !item.RootElement.TryGetProperty("Type", out var type))
+                return (null, null);
+            return (type.GetString(), item.RootElement.TryGetProperty("CollectionType", out var collection) &&
+                collection.ValueKind == JsonValueKind.String ? collection.GetString() : null);
         }
     }
+
+    private static bool IsRead(HttpRequest request) => HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
 
     // The listener's sign-in from its headers or, as many players send it, from the stream address.
     private static IHeaderDictionary? ListenerHeaders(HttpRequest request)
@@ -181,5 +185,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
             ? request.Headers
             : null;
 
-    private sealed record ItemTypeCacheEntry(bool IsMusic, string? ItemType = null);
+    // A music library's own folder is read like music (its item and picture, which the views list advertises) but is
+    // never changed through this proxy.
+    private sealed record ItemTypeCacheEntry(bool IsMusic, string? ItemType = null, bool IsMusicLibrary = false);
 }
