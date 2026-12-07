@@ -7,7 +7,7 @@ namespace allstarr.Core.ClientApiV2;
 public sealed class V2TrackViewReader(ItemLyricsReader lyrics, ItemMatchReader matches, ILogger<V2TrackViewReader> logger)
 {
     // Reading a track never opens its audio; a stream link comes only from POST /playback/resolve.
-    public static readonly IReadOnlySet<string> Names = new HashSet<string>(StringComparer.Ordinal) { "lyrics", "lyricsSources", "match", "autoplay" };
+    public static readonly IReadOnlySet<string> Names = new HashSet<string>(StringComparer.Ordinal) { "lyrics", "lyricsSources", "match", "autoplay", "credits" };
 
     /// <param name="source">The library or service item the track was read from.</param>
     public async Task<(V2TrackViews Views, IReadOnlyDictionary<string, string> Status)> ReadAsync(HttpContext http,

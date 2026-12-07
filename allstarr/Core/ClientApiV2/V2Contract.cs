@@ -421,6 +421,10 @@ public sealed record V2TrackViews
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("autoplay")]
     public V2AutoplayResponse? Autoplay { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("credits")]
+    public V2TrackCreditsView? Credits { get; init; }
 }
 
 public sealed record V2AutoplayResponse(

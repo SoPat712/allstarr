@@ -21,7 +21,8 @@ public readonly record struct V2Result(int Status, object? Body, string? ETag = 
 
 /// <summary>The track routes, shared by their controller and the batch call so both answer the same way.</summary>
 public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader views, ItemLyricsReader lyrics,
-    LyricsTranslation translation, IDurableRuntimeSettings settings, V2AutoplayReader autoplay, TimeProvider clock)
+    LyricsTranslation translation, IDurableRuntimeSettings settings, V2AutoplayReader autoplay, TimeProvider clock,
+    V2TrackCredits? credits = null, ILogger<V2TrackEndpoints>? logger = null)
 {
     public static readonly IReadOnlySet<string> Includes = new HashSet<string>(StringComparer.Ordinal) { "album" };
 
@@ -83,9 +84,15 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
         try { readViews = await views.ReadAsync(http, bounded, sources[track.Id], requested).WaitAsync(stop.Token); }
         catch (OperationCanceledException) when (!execution.CancellationToken.IsCancellationRequested)
         {
-            readViews = (new(), requested.Where(name => name != "autoplay").ToDictionary(name => name, _ => "unavailable", StringComparer.Ordinal));
+            readViews = (new(), requested.Where(name => name is not ("autoplay" or "credits")).ToDictionary(name => name, _ => "unavailable", StringComparer.Ordinal));
         }
         var (read, status) = readViews;
+        if (requested.Contains("credits"))
+        {
+            var (value, state) = await CreditsAsync(execution, track, sources[track.Id]);
+            read = read with { Credits = value };
+            status = new Dictionary<string, string>(status) { ["credits"] = state };
+        }
         if (requested.Contains("autoplay"))
         {
             var (page, partial) = await autoplay.ReadAsync(http, V2AutoplayReader.Bounded(execution, deadline, execution.CancellationToken), track, sources[track.Id], new(id, 0, 0, []), 25);
@@ -111,6 +118,24 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
         if (cursor != null && position.Seed != V2AutoplayReader.Identity(track)) return new(400, null);
         var (page, _) = await autoplay.ReadAsync(http, V2AutoplayReader.Bounded(execution, deadline, execution.CancellationToken), track, sources[track.Id], position, limit);
         return new(200, page);
+    }
+
+    private async Task<(V2TrackCreditsView? Value, string Status)> CreditsAsync(ProtocolExecutionContext execution, V2Track track, string source)
+    {
+        if (credits == null) return (null, "unavailable");
+        try
+        {
+            var value = await credits.ReadAsync(execution, track, source);
+            return value == null || value.Samples.Count + value.SampledBy.Count + value.Covers.Count + value.CoveredBy.Count == 0
+                ? (null, "none") : (value, "ok");
+        }
+        catch (Exception error) when (error is allstarr.Services.MusicBrainz.MusicBrainzLookupException or HttpRequestException ||
+            error is OperationCanceledException && !execution.CancellationToken.IsCancellationRequested)
+        {
+            // MusicBrainz refused, was down or too slow; the track still answers and the app can ask again later.
+            logger?.LogInformation("Track credits are unavailable ({ErrorType})", error.GetType().Name);
+            return (null, "unavailable");
+        }
     }
 
     private DateTimeOffset PageDeadline(ProtocolExecutionContext execution) =>

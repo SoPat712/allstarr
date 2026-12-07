@@ -404,6 +404,45 @@ public sealed class MusicBrainzServiceTests
         await Assert.ThrowsAsync<ArgumentException>(() => service.SearchReleaseGroupsAsync(" "));
     }
 
+    [Fact]
+    public async Task RecordingRelations_AskForSamplesAndWorksOnceAndCacheTheAnswer()
+    {
+        const string mbid = "31e68c1d-31f9-432c-a3a4-13aef4a53833";
+        var handler = new QueueHandler(_ => Json("""
+            {"id":"31e68c1d-31f9-432c-a3a4-13aef4a53833","title":"Song","relations":[
+              {"type":"samples material","direction":"forward","attributes":[],"target-type":"recording",
+               "recording":{"id":"41e68c1d-31f9-432c-a3a4-13aef4a53833","title":"Sampled","artist-credit":[{"name":"Older Band","joinphrase":""}]}},
+              {"type":"performance","direction":"forward","attributes":["cover"],"target-type":"work",
+               "work":{"id":"51e68c1d-31f9-432c-a3a4-13aef4a53833","title":"Song"}}]}
+            """));
+        var service = Create(new RecordingFactory(handler));
+
+        var relations = await service.LookupRecordingRelationsAsync(mbid.ToUpperInvariant());
+        Assert.NotNull(await service.LookupRecordingRelationsAsync(mbid));
+
+        Assert.Equal(1, handler.Calls);
+        Assert.Equal($"/ws/2/recording/{mbid}", handler.RequestUris.Single().AbsolutePath);
+        Assert.Equal("?fmt=json&inc=artists+recording-rels+work-rels", handler.RequestUris.Single().Query);
+        Assert.Equal(MusicBrainzService.UserAgent, handler.UserAgents.Single());
+        var sample = relations!.Relations![0];
+        Assert.Equal(("samples material", "forward"), (sample.Type, sample.Direction));
+        Assert.Equal("Older Band", sample.Recording!.ArtistCredit!.Single().Name);
+        Assert.Equal(["cover"], relations.Relations[1].Attributes);
+        Assert.Equal("51e68c1d-31f9-432c-a3a4-13aef4a53833", relations.Relations[1].Work!.Id);
+    }
+
+    [Fact]
+    public async Task WorkRecordings_AreReadWithTheirRecordingRelationships()
+    {
+        const string work = "51e68c1d-31f9-432c-a3a4-13aef4a53833";
+        var handler = new QueueHandler(_ => Json("""{"id":"51e68c1d-31f9-432c-a3a4-13aef4a53833","relations":[]}"""));
+
+        Assert.NotNull(await Create(new RecordingFactory(handler)).LookupWorkRecordingsAsync(work));
+
+        Assert.Equal($"/ws/2/work/{work}", handler.RequestUris.Single().AbsolutePath);
+        Assert.Equal("?fmt=json&inc=recording-rels", handler.RequestUris.Single().Query);
+    }
+
     private static MusicBrainzService Create(
         RecordingFactory factory,
         MusicBrainzSettings? settings = null,

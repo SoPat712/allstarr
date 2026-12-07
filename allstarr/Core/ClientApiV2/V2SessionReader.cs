@@ -68,6 +68,8 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["trackLoudness"] = true,
                 // Tracks carry measured fade points as transitions, announced by track.updated with changed ["transitions"].
                 ["trackTransitions"] = true,
+                // GET /tracks/{id}?views=credits lists samples and covers from MusicBrainz.
+                ["trackCredits"] = true,
                 // Plays heard offline are sent once each to /me/plays with their real time.
                 ["datedPlays"] = true,
                 // A follow has a rule for its new releases at /artists/{id}/follow/rule, with a preview of the last year.

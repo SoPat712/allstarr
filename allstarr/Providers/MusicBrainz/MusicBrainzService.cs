@@ -40,6 +40,14 @@ public interface IMusicBrainzCatalogClient
     Task<MusicBrainzReleaseGroup?> LookupReleaseGroupByMbidAsync(string mbid, CancellationToken cancellationToken = default);
     Task<MusicBrainzRelease?> LookupReleaseByMbidAsync(string mbid, CancellationToken cancellationToken = default);
 
+    /// <summary>A recording's relationships to other recordings (samples) and to the works it performs (covers).</summary>
+    Task<MusicBrainzRelations?> LookupRecordingRelationsAsync(string mbid, CancellationToken cancellationToken = default) =>
+        Task.FromResult<MusicBrainzRelations?>(null);
+
+    /// <summary>A work's recordings, each marked when it is a cover.</summary>
+    Task<MusicBrainzRelations?> LookupWorkRecordingsAsync(string mbid, CancellationToken cancellationToken = default) =>
+        Task.FromResult<MusicBrainzRelations?>(null);
+
     /// <summary>The recordings a search by title and artist finds, each with the releases it is on.</summary>
     Task<IReadOnlyList<MusicBrainzRecording>> SearchRecordingsAsync(string title, string artist, int limit = 10,
         CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<MusicBrainzRecording>>([]);
@@ -261,6 +269,29 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
                 $"release/{normalized}?fmt=json&inc=artist-credits+release-groups+recordings+media+labels",
                 token),
             cancellationToken);
+    }
+
+    // A credits view waits on these while a listener looks at a song, so a slow answer is given up on instead of held.
+    private static readonly TimeSpan RelationsTimeout = TimeSpan.FromSeconds(6);
+
+    public async Task<MusicBrainzRelations?> LookupRecordingRelationsAsync(string mbid, CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeMbid(mbid) ??
+            throw new ArgumentException("MusicBrainz recording ID must be a non-empty UUID.", nameof(mbid));
+        if (!await SourceAvailableAsync(false, cancellationToken)) return null;
+        var key = CacheKeyBuilder.BuildMusicBrainzResourceKey(_sourceId, "recording-relations", normalized);
+        return await GetCachedAsync(key, token => GetJsonAsync<MusicBrainzRelations>(
+            $"recording/{normalized}?fmt=json&inc=artists+recording-rels+work-rels", token, RelationsTimeout), cancellationToken);
+    }
+
+    public async Task<MusicBrainzRelations?> LookupWorkRecordingsAsync(string mbid, CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeMbid(mbid) ??
+            throw new ArgumentException("MusicBrainz work ID must be a non-empty UUID.", nameof(mbid));
+        if (!await SourceAvailableAsync(false, cancellationToken)) return null;
+        var key = CacheKeyBuilder.BuildMusicBrainzResourceKey(_sourceId, "work-recordings", normalized);
+        return await GetCachedAsync(key, token => GetJsonAsync<MusicBrainzRelations>(
+            $"work/{normalized}?fmt=json&inc=recording-rels", token, RelationsTimeout), cancellationToken);
     }
 
     public async Task<IReadOnlyList<string>> LookupPlatformLinksAsync(string? isrc, string? title, string? artist,
@@ -883,4 +914,47 @@ internal sealed class MusicBrainzUrlResource
 {
     [JsonPropertyName("resource")]
     public string? Resource { get; set; }
+}
+
+/// <summary>A recording or work with its relationships to other recordings and works.</summary>
+public sealed class MusicBrainzRelations
+{
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+    [JsonPropertyName("relations")]
+    public List<MusicBrainzRelation>? Relations { get; set; }
+}
+
+public sealed class MusicBrainzRelation
+{
+    [JsonPropertyName("type")]
+    public string? Type { get; set; }
+    [JsonPropertyName("direction")]
+    public string? Direction { get; set; }
+    [JsonPropertyName("attributes")]
+    public List<string>? Attributes { get; set; }
+    [JsonPropertyName("recording")]
+    public MusicBrainzRelatedRecording? Recording { get; set; }
+    [JsonPropertyName("work")]
+    public MusicBrainzRelatedWork? Work { get; set; }
+}
+
+public sealed class MusicBrainzRelatedRecording
+{
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+    [JsonPropertyName("artist-credit")]
+    public List<MusicBrainzArtistCredit>? ArtistCredit { get; set; }
+}
+
+public sealed class MusicBrainzRelatedWork
+{
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
 }
