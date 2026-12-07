@@ -34,6 +34,14 @@ public sealed class ClientApiMiddleware(RequestDelegate next, BackendSelectionAu
         }
         // A client that left before its answer is noted by the request log as having given up; nothing failed here.
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested && !context.Response.HasStarted) { }
+        // A request the server would not read, such as a body over the route's size limit, is the client's mistake and
+        // will never succeed: it is answered as such (413 becomes 400), not as a failure to retry, and not logged as one.
+        catch (BadHttpRequestException exception) when (!context.Response.HasStarted)
+        {
+            logger.LogDebug("Client request refused with {StatusCode}: {Reason}", exception.StatusCode, exception.Message);
+            context.Response.Clear();
+            await ClientApiError.WriteAsync(context, ClientApiError.NormalizeStatus(exception.StatusCode) == 503 ? 400 : exception.StatusCode);
+        }
         catch (Exception exception) when (!context.Response.HasStarted)
         {
             logger.LogError(exception, "Client request failed");
