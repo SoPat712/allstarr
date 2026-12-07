@@ -161,6 +161,11 @@ Library permissions and approval apply to each request and again while the work 
 
 An addition copies each song into the hidden `.allstarr-staging` folder of the library folder, checks it, and moves it into place only when every song of the batch is ready, so the media server never scans half an album.
 
+### Duplicate songs
+
+`GET /api/admin/library/duplicates` lists songs the library holds more than once, found by ISRC, MusicBrainz recording, identical audio, or title, artist and length within two seconds. Another part, a live take, a remix or edit, another disc or track of the same album, and one file seen twice (one item, one file on disk, or the same artist, album and file name under two mounts) are never duplicates. The first copy in each group is the one kept: the copy a playlist uses, then one someone chose, then the best format, then the album over a single, then the library's own file over Allstarr's.
+
+Only copies Allstarr placed can be acted on. `POST …/duplicates/{key}/quarantine` moves them, with their lyrics sidecar, to `.allstarr-quarantine/<id>/` inside the same library folder, where media servers do not look; nothing is deleted. Playlists, matches, plays and hearts move to the kept copy. Every other copy is listed with its path and what to do by hand. `GET …/duplicates/quarantine` lists held copies and `POST …/duplicates/quarantine/{id}/restore` puts one back where it was, refusing when another file has taken its place. Delete held copies yourself once you no longer want them.
 
 ## Imported version 2 media
 
