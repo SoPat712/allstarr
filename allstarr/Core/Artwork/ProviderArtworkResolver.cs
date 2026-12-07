@@ -83,6 +83,8 @@ internal static class ProviderArtworkResolver
         ["artistgrid"] = "artistgrid",
         ["koito"] = "koito",
         ["allstarr"] = "allstarr",
+        // Public charts come from several services; the playlist's own cover says which.
+        ["charts"] = "allstarr",
     };
 
     internal static string Brand(string id) => Brands.GetValueOrDefault(id) ??
