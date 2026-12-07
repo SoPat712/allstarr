@@ -8,7 +8,8 @@ namespace allstarr.Core.Enrichment;
 public sealed record PromotionLibraryFolderSource(string Name, string BackendPath, string? BackendLibraryId = null);
 public sealed record PromotionLibraryFolderDiscovery(bool Available, string? Reason, PromotionLibraryFolderSource[] Folders);
 public sealed record PromotionLibraryFolder(string Name, string BackendPath, string Path, bool Mapped,
-    bool Reachable, bool Writable, string Status, Guid? RootId, long? FreeBytes = null, bool Linked = false);
+    bool Reachable, bool Writable, string Status, Guid? RootId, long? FreeBytes = null, bool Linked = false,
+    FolderAccessExplanation? Access = null);
 public sealed record PromotionLibraryFolderList(bool Available, string? Reason, PromotionLibraryFolder[] Folders);
 
 public sealed class PromotionLibraryFolders(JellyfinProxyService jellyfin, PromotionRoots roots)
@@ -89,6 +90,7 @@ public sealed class PromotionLibraryFolders(JellyfinProxyService jellyfin, Promo
             var writable = false;
             var status = "unreachable";
             long? free = null;
+            FolderAccessExplanation? access = null;
             if (System.IO.Path.IsPathFullyQualified(path))
             {
                 if (!roots.IsWithinAllowedBase(path)) status = "outside-allowed-base";
@@ -108,11 +110,13 @@ public sealed class PromotionLibraryFolders(JellyfinProxyService jellyfin, Promo
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
                     { status = reachable ? "not-writable" : "unreachable"; }
+                    // A folder that exists but refuses writes is almost always an ownership mismatch; name the owner and the fix.
+                    if (status == "not-writable") access = FolderOwnership.Describe(path);
                 }
             }
             return new PromotionLibraryFolder(source.Name, source.BackendPath, path,
                 path != source.BackendPath, reachable, writable, status, mapped?.Id, free,
-                followed != source.BackendPath && path == followed);
+                followed != source.BackendPath && path == followed, access);
         }).ToArray();
         var linked = await roots.LinkDiscoveredAsync(folders.Where(folder => folder.Writable && folder.RootId == null)
             .Select(folder => new PromotionRoot(Guid.NewGuid(), folder.Name[..Math.Min(folder.Name.Length, 100)], folder.Path, folder.BackendPath,

@@ -33,7 +33,11 @@ export type NamingPreview = {
   errors: NamingError[];
 };
 export type PromotionRoot = { id: string; name: string; path?: string; backendPath?: string | null };
-export type PromotionFolder = { name: string; backendPath: string; path: string; mapped: boolean; reachable: boolean; writable: boolean; status: string; rootId: string | null; freeBytes?: number | null; linked?: boolean };
+export type PromotionFolder = { name: string; backendPath: string; path: string; mapped: boolean; reachable: boolean; writable: boolean; status: string; rootId: string | null; freeBytes?: number | null; linked?: boolean;
+  access?: FolderAccess | null };
+/** Why a reachable folder refused a write: its owner and mode, the user Allstarr runs as, and the exact fix. */
+export type FolderAccess = { ownerUid: number; ownerGid: number; mode: string; processUid: number; processGid: number;
+  problem: string; fix: string; composeUser: string | null };
 export type PromotionFolders = { available: boolean; reason: string | null; folders: PromotionFolder[] };
 /** The naming script that reproduces the files already in a library folder; script is null when none fits well. */
 export type NamingDetection = { script: string | null; matched: number; sampled: number; examples: { path: string }[]; reason: string | null };
