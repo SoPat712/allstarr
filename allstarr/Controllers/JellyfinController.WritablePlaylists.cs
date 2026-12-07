@@ -196,9 +196,13 @@ public partial class JellyfinController
         {
             var entries = Request.Query["EntryIds"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
             var removed = current.Where(member => entries.Contains(member.OccurrenceId)).ToArray();
-            if (removed.Length != entries.Count) return BadRequest(new { error = "A playlist occurrence is unavailable." });
+            // The media server can give a song added twice one entry id for both rows; removing that entry removes every row
+            // that carries it, as the media server itself does.
+            if (removed.Select(member => member.OccurrenceId).Distinct(StringComparer.Ordinal).Count() != entries.Count)
+                return BadRequest(new { error = "A playlist occurrence is unavailable." });
             desired = current.Where(member => !entries.Contains(member.OccurrenceId)).ToArray();
-            var nativeEntries = removed.Where(member => !member.IsProvider).Select(member => member.NativeEntryId).ToArray();
+            var nativeEntries = removed.Where(member => !member.IsProvider).Select(member => member.NativeEntryId)
+                .Distinct(StringComparer.Ordinal).ToArray();
             if (nativeEntries.Length == 0)
             {
                 await WritablePlaylists.SaveAsync(protocol, id!, desired, token);
