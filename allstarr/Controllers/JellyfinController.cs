@@ -1074,8 +1074,10 @@ public partial class JellyfinController : ControllerBase
         _logger.LogDebug("MarkFavorite called: userId={UserId}, itemId={ItemId}, route={Route}",
             userId, itemId, Request.Path);
 
-        var (isExternal, _, _, _) =
+        var (isExternal, provider, type, externalId) =
             _localLibraryService.ParseExternalId(itemId);
+        if (isExternal && type == "song" && !await KnownExternalSongAsync(provider, externalId))
+            return NotFound(new { error = "The song was not found." });
         if (isExternal || PlaylistIdHelper.IsExternalPlaylist(itemId))
         {
             await RecordFavoriteEventSafelyAsync(itemId, FavoriteOperation.Favorite);
@@ -1151,6 +1153,27 @@ public partial class JellyfinController : ControllerBase
     {
         if (HttpContext.GetProtocolExecutionContext() is { } context && !string.IsNullOrEmpty(context.VerifiedBackendPrincipalId))
             _sessionManager.NoteFavoriteChange(context.BackendInstanceId, context.VerifiedBackendPrincipalId, itemId, favorite);
+    }
+
+    // A heart on a song a service says does not exist would only leave a placeholder row in favourites, so it is refused
+    // as a made-up library id is. A service that cannot be reached right now still takes the heart, and so does an id of a
+    // source no installed service reads any more (version 2's default source), so a favourites sync never stalls on it.
+    private async Task<bool> KnownExternalSongAsync(string? provider, string? externalId)
+    {
+        if (string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(externalId)) return false;
+        if (HttpContext.RequestServices.GetService<IProviderRegistry>() is not { } registry ||
+            !registry.TryGet(registry.ResolveProviderId(provider), out _)) return true;
+        var protocol = HttpContext.RequireProtocolExecutionContext();
+        try
+        {
+            return await _providerGateway.GetSongAsync(protocol, provider, externalId) != null;
+        }
+        catch (HttpRequestException) { return true; }
+        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException or
+            InvalidOperationException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private async Task RecordFavoriteEventSafelyAsync(string itemId, FavoriteOperation operation)

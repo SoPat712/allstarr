@@ -155,7 +155,8 @@ public sealed partial class ProtocolRouteFixtureTests
         using var accepted = await client.PostAsync("/UserFavoriteItems/ext-deezer-song-snapshot?ApiKey=fixture",
             new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
-        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "snapshot"), Times.Once);
+        // Once to check the heart names a song, once for the display snapshot the heart keeps.
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "snapshot"), Times.Exactly(2));
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "snapshot"))
             .ThrowsAsync(new HttpRequestException("Provider unavailable"));
 
@@ -169,7 +170,33 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("Accepted favorite [A]", saved.GetProperty("Name").GetString());
         Assert.Equal("Accepted artist [A]", saved.GetProperty("Artists")[0].GetString());
         Assert.DoesNotContain("/untrusted/fixture", body, StringComparison.Ordinal);
-        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "snapshot"), Times.Once);
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "snapshot"), Times.Exactly(2));
+    }
+
+    [Theory]
+    [InlineData("ext-deezer-song-999999999999999")]
+    [InlineData("ext-deezer-song-")]
+    public async Task FavoriteOnAServiceSongThatNamesNothingIsRefusedAndNeverListed(string itemId)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var storage = new FavoriteViewFactory(database.Options);
+        await SeedFavoriteViewsAsync(storage, "jellyfin");
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync((allstarr.Models.Domain.Song?)null);
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+            request.RequestUri!.AbsolutePath == "/Users/Me"
+                ? Json(200, """{"Id":"user-1","Name":"Fixture user","Policy":{"IsAdministrator":false}}""")
+                : Json(200, """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""), services => ConfigureFavoriteViews(services, storage, gateway.Object));
+        using var client = factory.CreateClient();
+
+        using var refused = await client.PostAsync($"/UserFavoriteItems/{itemId}?ApiKey=fixture",
+            new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        using var response = await client.GetAsync("/Items?ApiKey=fixture&Filters=IsFavorite&IncludeItemTypes=Audio&Recursive=true");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain($"\"{itemId}\"", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

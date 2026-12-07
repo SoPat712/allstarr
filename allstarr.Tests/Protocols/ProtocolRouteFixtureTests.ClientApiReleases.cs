@@ -399,6 +399,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(service => service.GetArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "release-artist"))
             .ReturnsAsync(new Artist { Id = "ext-deezer-artist-release-artist", Name = "Release artist", ExternalProvider = "deezer", ExternalId = "release-artist" });
+        gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "release-song"))
+            .ReturnsAsync(new Song { Id = "ext-deezer-song-release-song", Title = "Release song", Artist = "Release artist", ExternalProvider = "deezer", ExternalId = "release-song" });
         using var factory = ClientReleaseFactory(metadata, gateway);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");

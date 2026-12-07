@@ -184,8 +184,9 @@ public sealed partial class ProtocolRouteFixtureTests
             using var mutation = await client.PostAsync($"/UserFavoriteItems/{song.Id}?ApiKey={viewer}", null);
             Assert.Equal(HttpStatusCode.OK, mutation.StatusCode);
         }
-        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "saved"), Times.Once);
-        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "foreign-track"), Times.Once);
+        // Each heart checks that its song exists, then reads it for the display snapshot it keeps.
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "saved"), Times.Exactly(2));
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "foreign-track"), Times.Exactly(2));
         gateway.VerifyNoOtherCalls();
         gateway.Invocations.Clear();
         await using var db = storage.CreateDbContext();

@@ -1804,6 +1804,9 @@ public sealed partial class ProtocolRouteFixtureTests
         using var fixture = ReadFixture("jellyfin-favorite-playback.json");
         var observedPaths = new List<string>();
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        // A heart on a service song first checks that the song exists.
+        gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42"))
+            .ReturnsAsync(new Song { Id = "ext-deezer-song-42", ExternalProvider = "deezer", ExternalId = "42", Title = "Fixture song", Artist = "Fixture artist" });
         var interaction = new RecordingInteractionAdapter();
         var local = fixture.RootElement.GetProperty("favorite").GetProperty("local");
         var upstream = local.GetProperty("upstream");
@@ -1858,6 +1861,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.NotNull(interaction.LastContext);
         Assert.Equal("verified-user", interaction.LastContext!.VerifiedBackendPrincipalId);
         Assert.Null(interaction.LastContext.Actor);
+        gateway.Verify(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42"), Times.Once);
         gateway.VerifyNoOtherCalls();
     }
 
