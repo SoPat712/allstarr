@@ -24,8 +24,6 @@ public sealed class MeController(V2MeEndpoints me, RecapArtworkReader artwork, J
     [EndpointName("editMyPlayV2")]
     [EndpointDescription("Corrects one play from this listener's history: the song it was (title, artist, album) or when it happened (session feature playEdits). Fields left out stay as recorded. A corrected song is matched again; stats and mixes follow. Cannot be batched.")]
     [ProducesResponseType<V2EditedPlay>(200)]
-    [ProducesResponseType(400)]
-    [ProducesResponseType(404)]
     [RequestSizeLimit(4096)]
     public async Task<IActionResult> EditPlay(string playId, [FromBody] V2PlayEdit request, [FromServices] ListeningHistoryEdits plays)
     {
@@ -44,7 +42,6 @@ public sealed class MeController(V2MeEndpoints me, RecapArtworkReader artwork, J
     [EndpointName("removeMyPlayV2")]
     [EndpointDescription("Removes one play from this listener's history (session feature playEdits); stats and mixes follow. Cannot be batched.")]
     [ProducesResponseType(204)]
-    [ProducesResponseType(404)]
     public async Task<IActionResult> RemovePlay(string playId, [FromServices] ListeningHistoryEdits plays) =>
         Respond(new(Guid.TryParseExact(playId, "N", out var id) && await plays.RemoveAsync(Scope, id, Execution.CancellationToken) ? 204 : 404, null));
 
@@ -71,7 +68,6 @@ public sealed class MeController(V2MeEndpoints me, RecapArtworkReader artwork, J
     [EndpointName("revokeMyListeningAppV2")]
     [EndpointDescription("Revokes a personal token; the player using it can no longer send plays. Cannot be batched.")]
     [ProducesResponseType(204)]
-    [ProducesResponseType(404)]
     public async Task<IActionResult> RevokeListeningApp(string id, [FromServices] ListeningIntakeTokenService tokens) =>
         Respond(new(Guid.TryParseExact(id, "N", out var app) && await tokens.RevokeAsync(Scope, app, Execution.CancellationToken) ? 204 : 404, null));
 

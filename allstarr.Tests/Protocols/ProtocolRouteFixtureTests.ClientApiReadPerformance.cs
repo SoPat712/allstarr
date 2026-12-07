@@ -106,9 +106,10 @@ public sealed partial class ProtocolRouteFixtureTests
         const string path = "/allstarr/v1/me/stats?period=all&timeZoneId=UTC";
         var cold = await ReadAsync(path);
 
-        // A warm read checks the history has not changed and finds the top songs' remembered rows; it never works the
-        // recap or its rows out again, so its reads stay at the few it needs however long the history is.
-        const int warmReads = 3;
+        // A warm read checks the history has not changed, reads the listener's listening exclusions (private listening,
+        // left-out playlists) that are part of the recap's key, and finds the top songs' remembered rows; it never works
+        // the recap or its rows out again, so its reads stay at the few it needs however long the history is.
+        const int warmReads = 4;
         var warm = await CountAsync(path);
         Assert.Equal(cold, warm.Body);
         Assert.True(warm.Reads <= warmReads, $"The warm read made {warm.Reads} database reads.");

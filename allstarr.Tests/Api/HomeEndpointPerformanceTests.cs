@@ -81,7 +81,7 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
             ExplicitContentLyrics = 0
         }).ToArray();
         var mixes = PersonalMixRules.Kinds.Select((kind, index) => new PersonalMix(Guid.NewGuid(), kind, kind, "Stored mix", 1,
-            clock.UtcNow, new(true, "Ready"), true, songs.Skip(index * 40).Take(40)
+            clock.UtcNow, new(true, "Ready"), true, songs.Skip(index * 40 % songs.Length).Take(40)
                 .Select(song => new PersonalMixItem(Guid.Empty, 1, song, "history", "Stored pick", 1)).ToArray())).ToDictionary(mix => mix.Kind);
         db.ExternalMetadataSnapshots.Add(new()
         {

@@ -180,7 +180,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(5, few.Hits.Count);
         // Four times the hits read nothing more, and the policy the request already holds is not read again.
         Assert.True(many.Commands.Count == few.Commands.Count, report);
-        Assert.True(many.Commands.Count <= 42, report);
+        // The library access check (a listener reads only songs of libraries open to them) adds a fixed two reads.
+        Assert.True(many.Commands.Count <= 44, report);
         // Library hits need no media server read beyond the one that checks they are visible.
         Assert.Equal(new[] { "/Items" }, many.Calls);
         Assert.Equal(new[] { "/Items" }, few.Calls);

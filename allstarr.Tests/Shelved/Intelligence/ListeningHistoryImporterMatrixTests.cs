@@ -34,7 +34,9 @@ public sealed class ListeningHistoryImporterMatrixTests
             item => Assert.Equal(typeof(LastFmListeningHistoryImporter), item.ImplementationType),
             item => Assert.Equal(typeof(ListenBrainzListeningHistoryImporter), item.ImplementationType),
             item => Assert.Equal(typeof(KoitoListeningHistoryImporter), item.ImplementationType),
-            item => Assert.Equal(typeof(MalojaListeningHistoryImporter), item.ImplementationType));
+            item => Assert.Equal(typeof(MalojaListeningHistoryImporter), item.ImplementationType),
+            item => Assert.Equal(typeof(SpotifyBasicListeningHistoryImporter), item.ImplementationType),
+            item => Assert.Equal(typeof(YouTubeMusicListeningHistoryImporter), item.ImplementationType));
     }
 
     [Theory]
