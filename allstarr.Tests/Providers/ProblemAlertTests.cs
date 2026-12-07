@@ -474,7 +474,7 @@ public sealed class ProblemAlertTests : IAsyncLifetime
     [Fact]
     public async Task SettingsApiRedactsDestinationsAndRejectsForeignSessions()
     {
-        var controller = new ProblemAlertsController(_service) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        var controller = new ProblemAlertsController(_service, new(_factory, _service, _clock.Object)) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_owner);
         var result = await controller.Create(new("Push", "discord", true, false, "http://notification-fixture/private-token"), default);
         Assert.DoesNotContain("private-token", JsonSerializer.Serialize(Assert.IsType<ObjectResult>(result).Value));

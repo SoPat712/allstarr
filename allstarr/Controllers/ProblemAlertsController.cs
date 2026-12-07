@@ -1,4 +1,5 @@
 using allstarr.Core.Health;
+using allstarr.Core.Notifications;
 using allstarr.Filters;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;
@@ -8,13 +9,14 @@ namespace allstarr.Controllers;
 
 public sealed record ProblemAlertNetworkRequest(string[] PermittedDestinations, long ExpectedRevision);
 public sealed record ProblemAlertThresholdRequest(ProblemAlertThresholds Thresholds, long ExpectedRevision);
+public sealed record NotificationPreviewRequest(string Kind, NotificationTemplate? Template = null);
 
 [ApiController]
 [Route("api/admin/alerts")]
 [ServiceFilter(typeof(AdminPortFilter), Order = -4000)]
 [RequestSizeLimit(8192)]
 [TypeFilter(typeof(ProblemAlertInputFilter), Order = -3000)]
-public sealed class ProblemAlertsController(ProblemAlertService alerts) : ControllerBase
+public sealed class ProblemAlertsController(ProblemAlertService alerts, ListenerNotificationService notifications) : ControllerBase
 {
     [HttpGet]
     public Task<IActionResult> Read(CancellationToken token) => ExecuteAsync(async session => Ok(await alerts.ReadAsync(session, token)));
@@ -44,13 +46,33 @@ public sealed class ProblemAlertsController(ProblemAlertService alerts) : Contro
         return Ok(await alerts.ReadAsync(session, token));
     });
 
+    // With ?kind= a good-news event's wording is sent, filled with example values.
     [HttpPost("channels/{id:guid}/test")]
-    public Task<IActionResult> Test(Guid id, CancellationToken token) => ExecuteAsync(async session =>
+    public Task<IActionResult> Test(Guid id, [FromQuery] string? kind, CancellationToken token) => ExecuteAsync(async session =>
         Accepted(new
         {
-            deliveryId = await alerts.TestAsync(session, id, token),
-            preview = new { message = "This is a test notification from Allstarr.", action = "Review notification delivery in alert settings." }
+            deliveryId = await alerts.TestAsync(session, id, token, kind),
+            preview = kind == null ? new { message = "This is a test notification from Allstarr.", action = "Review notification delivery in alert settings." } : null
         }));
+
+    [HttpPost("deliveries/{id:guid}/resend")]
+    public Task<IActionResult> Resend(Guid id, CancellationToken token) => ExecuteAsync(async session =>
+    {
+        await alerts.ResendAsync(session, id, token);
+        return Ok(await alerts.ReadAsync(session, token));
+    });
+
+    [HttpGet("notifications")]
+    public Task<IActionResult> Notifications(CancellationToken token) =>
+        ExecuteAsync(async session => Ok(await notifications.ReadSettingsAsync(session, token)));
+
+    [HttpPut("notifications")]
+    public Task<IActionResult> SaveNotifications(NotificationTemplateSettings request, CancellationToken token) =>
+        ExecuteAsync(async session => Ok(await notifications.SaveSettingsAsync(session, request, token)));
+
+    [HttpPost("notifications/preview")]
+    public Task<IActionResult> Preview(NotificationPreviewRequest request, CancellationToken token) =>
+        ExecuteAsync(async session => Ok(await notifications.PreviewAsync(session, request.Kind, request.Template, token)));
 
     private async Task<IActionResult> ExecuteAsync(Func<AdminAuthSession, Task<IActionResult>> action)
     {

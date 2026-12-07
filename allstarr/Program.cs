@@ -133,7 +133,6 @@ builder.Services.AddSingleton<IPromotionAcquisition, PromotionAcquisition>();
 builder.Services.AddSingleton<PromotionReplayGain>();
 builder.Services.AddSingleton<IDurableJobHandler, PromotionDownloadJobHandler>();
 builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<LibraryPromotionService>());
-builder.Services.AddSingleton<allstarr.Core.Wanted.IListenerNotifications, allstarr.Core.Wanted.NoListenerNotifications>();
 builder.Services.AddSingleton<allstarr.Core.Wanted.IWantedPlaylistSource, allstarr.Core.Wanted.ProjectedWantedPlaylists>();
 builder.Services.AddSingleton<allstarr.Core.Wanted.WantedSongs>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Wanted.WantedSongsJobHandler>();
@@ -142,7 +141,7 @@ builder.Services.AddFavoriteActions();
 builder.Services.AddSingleton<allstarr.Core.Releases.NewReleasesService>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Releases.NewReleasesJobHandler>();
 // Release announcements go nowhere until a notifications feature replaces this registration.
-builder.Services.AddSingleton<allstarr.Core.Releases.IReleaseNotifications, allstarr.Core.Releases.NoReleaseNotifications>();
+builder.Services.AddSingleton<allstarr.Core.Releases.IReleaseNotifications, allstarr.Core.Notifications.ReleaseNotifications>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Releases.ReleaseAdditionJob>();
 builder.Services.AddSingleton<IScopedRecommendationAccountAccessor, ScopedRecommendationAccountAccessor>();
 builder.Services.AddListeningHistoryImport(builder.Configuration);
@@ -172,6 +171,9 @@ builder.Services.AddHostedService<AuditEventRetentionService>();
 builder.Services.AddSingleton<ProblemAlertService>();
 builder.Services.AddSingleton<IProblemDiskSampler, ProblemDiskSampler>();
 builder.Services.AddHostedService<ProblemAlertMonitor>();
+builder.Services.AddSingleton<allstarr.Core.Notifications.ListenerNotificationService>();
+builder.Services.AddSingleton<allstarr.Core.Notifications.IListenerNotifications>(provider =>
+    provider.GetRequiredService<allstarr.Core.Notifications.ListenerNotificationService>());
 builder.Services.AddSingleton<IDurableJobHandler, ProblemAlertDeliveryHandler>();
 builder.Services.AddHttpClient("problem-alerts", client => client.Timeout = TimeSpan.FromSeconds(10))
     .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, MaxResponseHeadersLength = 16 });
@@ -510,6 +512,7 @@ builder.Services.AddScoped<LyricsTranslation>();
 builder.Services.AddScoped<V2ArtistLinkEndpoints>();
 builder.Services.AddScoped<V2BatchDispatcher>();
 builder.Services.AddScoped<V2MeEndpoints>();
+builder.Services.AddScoped<V2NotificationEndpoints>();
 builder.Services.AddScoped<V2DatedPlays>();
 builder.Services.AddScoped<V2StatsWarmUp>();
 builder.Services.AddSingleton<V2StatsRowsWarmer>();

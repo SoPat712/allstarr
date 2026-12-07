@@ -82,7 +82,9 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // /me/preferences reads and saves startingArtists, which seed a new listener's mixes until they have history.
                 ["startingArtists"] = true,
                 // A keep or an addition whose download waits its turn on a paced account says when it starts (waitingUntil).
-                ["downloadTurns"] = true
+                ["downloadTurns"] = true,
+                // A listener's own ntfy, Discord, Telegram, Gotify or webhook channels at /me/preferences/notifications.
+                ["notificationChannels"] = true
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

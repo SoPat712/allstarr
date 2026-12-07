@@ -12,6 +12,9 @@ public sealed class NotificationChannelRecord
     public bool Household { get; set; }
     public Guid DestinationReferenceId { get; set; }
     public Guid? HealthScheduleId { get; set; }
+    // Events this channel turned on or off, by name; events left out follow their defaults.
+    public string EventsJson { get; set; } = "{}";
+    public string? QuietHoursJson { get; set; }
     public long Revision { get; set; }
 }
 
@@ -61,7 +64,26 @@ public sealed class ProblemAlertConfigurationRecord
     public int Id { get; set; }
     public string ThresholdsJson { get; set; } = "{}";
     public string AllowedAuthoritiesJson { get; set; } = "[]";
+    // Edited message templates by event name; events left out use the built-in wording.
+    public string TemplatesJson { get; set; } = "{}";
+    public int BatchMinutes { get; set; } = 5;
     public long Revision { get; set; }
+}
+
+/// <summary>One piece of good news waiting in, or sent with, a channel's delivery. Several share a delivery when batched.</summary>
+public sealed class ListenerNotificationRecord
+{
+    public Guid Id { get; set; }
+    public Guid ChannelId { get; set; }
+    public Guid DeliveryId { get; set; }
+    public string Kind { get; set; } = "";
+    public Guid? SubjectUserId { get; set; }
+    public string? Title { get; set; }
+    public string? Artist { get; set; }
+    public int Count { get; set; } = 1;
+    public int Removed { get; set; }
+    public string? KeyHash { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 public sealed partial class AllstarrDbContext
@@ -70,6 +92,7 @@ public sealed partial class AllstarrDbContext
     public DbSet<ProblemIncidentRecord> ProblemIncidents => Set<ProblemIncidentRecord>();
     public DbSet<NotificationDeliveryRecord> NotificationDeliveries => Set<NotificationDeliveryRecord>();
     public DbSet<ProblemAlertConfigurationRecord> ProblemAlertConfigurations => Set<ProblemAlertConfigurationRecord>();
+    public DbSet<ListenerNotificationRecord> ListenerNotifications => Set<ListenerNotificationRecord>();
 
     private static void ConfigureProblemAlerts(ModelBuilder modelBuilder)
     {
@@ -108,6 +131,16 @@ public sealed partial class AllstarrDbContext
             entity.HasKey(item => item.Id);
             entity.Property(item => item.Id).ValueGeneratedNever();
             entity.Property(item => item.Revision).IsConcurrencyToken();
+        });
+        modelBuilder.Entity<ListenerNotificationRecord>(entity =>
+        {
+            entity.ToTable("listener_notifications");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).ValueGeneratedNever();
+            entity.HasIndex(item => item.DeliveryId);
+            entity.HasIndex(item => new { item.ChannelId, item.KeyHash }).IsUnique();
+            entity.HasOne<NotificationChannelRecord>().WithMany().HasForeignKey(item => item.ChannelId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<NotificationDeliveryRecord>().WithMany().HasForeignKey(item => item.DeliveryId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

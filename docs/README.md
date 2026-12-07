@@ -12,6 +12,7 @@ Start with the guide for your task. These pages describe the current implementat
 - [Upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2): steps, what comes across, playlists, going back and tidying up.
 - [Legacy `.env` import](operations/legacy-env-import.md): bringing settings over from version 2.
 - [Lyrics sources](operations/lyrics.md): where lyrics come from and how to set their order.
+- [Alerts and notifications](operations/notifications.md): channels, events, batching, quiet hours, message wording and the webhook JSON.
 - [Scrobble delivery and recovery](operations/scrobbling.md): Last.fm and ListenBrainz delivery, retries and repair.
 - [Client compatibility](operations/client-compatibility.md): which music apps work and their known limits.
 - [Music Assistant](operations/music-assistant.md): connecting Music Assistant's Jellyfin or OpenSubsonic provider.

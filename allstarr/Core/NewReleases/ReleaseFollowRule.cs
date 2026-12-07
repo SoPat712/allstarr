@@ -29,8 +29,8 @@ public sealed record ReleaseFollowRule(string Action, string[] Types, bool Inclu
 public sealed record ReleaseNotice(Guid OwnerUserId, string ReleaseId, string Title, string Artist, string Type,
     string? ReleaseDate, string ProviderId, string AlbumId);
 
-/// <summary>Where "new release from a followed artist" and "release added" are announced. The built-in one does
-/// nothing; a notifications feature replaces it.</summary>
+/// <summary>Where "new release from a followed artist" and "release added" are announced; the listener notifications
+/// owner implements it.</summary>
 public interface IReleaseNotifications
 {
     /// <summary>A followed artist's release came out (or reached a catalogue late) in the last two weeks.</summary>
@@ -39,12 +39,6 @@ public interface IReleaseNotifications
     /// <summary>A follow rule or an "add when it's out" started adding a release; <paramref name="state"/> is the
     /// library addition's state (adding, waitingForApproval, done).</summary>
     Task ReleaseAddedAsync(ReleaseNotice release, Guid additionId, string state, CancellationToken cancellationToken);
-}
-
-public sealed class NoReleaseNotifications : IReleaseNotifications
-{
-    public Task NewReleaseAsync(ReleaseNotice release, CancellationToken cancellationToken) => Task.CompletedTask;
-    public Task ReleaseAddedAsync(ReleaseNotice release, Guid additionId, string state, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 public sealed record ReleaseCalendarAddress(string Path, string? Url);

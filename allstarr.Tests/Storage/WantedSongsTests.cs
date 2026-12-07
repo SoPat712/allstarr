@@ -23,7 +23,7 @@ public sealed class WantedSongsTests : IAsyncLifetime
     private readonly Clock clock = new(new DateTimeOffset(2026, 3, 2, 12, 0, 0, TimeSpan.Zero));
     private readonly Playlists playlists = new();
     private readonly Events events = new();
-    private readonly Notices notices = new();
+    private readonly RecordingListenerNotifications notices = new();
     private readonly List<(Guid Owner, Guid Run)> resumed = [];
     private SqliteTestDatabase database = null!;
     private Factory factory = null!;
@@ -138,9 +138,9 @@ public sealed class WantedSongsTests : IAsyncLifetime
         // The other song left the playlist; it is gone from the list, but nothing became playable.
         var gone = songs.Single(song => song.Cause == "needsReview");
         Assert.Contains(events.Published, item => item.Key == gone.Id.ToString("D") && item.Json.Contains("\"state\":\"removed\"", StringComparison.Ordinal));
-        var notice = Assert.Single(notices.Sent);
-        Assert.Equal((listener, played.Id, "playable", "Road trip", link), (notice.Listener, notice.Notice.WantedId, notice.Notice.Outcome,
-            notice.Notice.PlaylistName, notice.Notice.PlaylistLinkId));
+        var notice = Assert.Single(notices.Raised);
+        Assert.Equal((allstarr.Core.Notifications.ListenerNotificationKind.WantedSongPlayable, listener, $"wanted:{played.Id:N}:playable"),
+            (notice.Kind, notice.UserId, notice.Key));
     }
 
     [Fact]
@@ -164,7 +164,8 @@ public sealed class WantedSongsTests : IAsyncLifetime
 
         await SetOutcomeAsync(run, "Placed");
         Assert.Empty(await wanted.ListAsync(listener));
-        Assert.Equal(("added", "Blue Album"), (Assert.Single(notices.Sent).Notice.Outcome, notices.Sent[0].Notice.Title));
+        // The placed addition announces itself, so the wanted list adds no second notice.
+        Assert.Empty(notices.Raised);
         // A cancelled addition was the listener's choice, so it never joins the list.
         await AddRunAsync(Guid.CreateVersion7(), "Cancelled");
         Assert.Empty(await wanted.ListAsync(listener));
@@ -265,13 +266,4 @@ public sealed class WantedSongsTests : IAsyncLifetime
         public void Publish(Guid userId, ClientEvent value, string? deviceId = null) => Published.Add(value);
     }
 
-    private sealed class Notices : IListenerNotifications
-    {
-        public List<(Guid Listener, WantedSongNotice Notice)> Sent { get; } = [];
-        public Task WantedSongResolvedAsync(Guid listenerId, WantedSongNotice notice, CancellationToken token)
-        {
-            Sent.Add((listenerId, notice));
-            return Task.CompletedTask;
-        }
-    }
 }

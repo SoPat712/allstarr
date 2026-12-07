@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using allstarr.Core.Jobs;
+using allstarr.Core.Notifications;
 using allstarr.Core.Operations;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
@@ -10,7 +11,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Health;
 
 public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbContext> factory,
-    EncryptedSecretStore secrets, IHttpClientFactory clients, ProblemAlertService alerts, IPlatformClock clock) : IDurableJobHandler
+    EncryptedSecretStore secrets, IHttpClientFactory clients, ProblemAlertService alerts, IPlatformClock clock,
+    ListenerNotificationService? listener = null) : IDurableJobHandler
 {
     public string JobType => ProblemAlertService.DeliveryJobType;
 
@@ -26,7 +28,12 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
         if (row.Status == "failed") return DurableJobCompletion.Failure("alert_delivery_failed", row.SafeError);
         var channel = await db.NotificationChannels.SingleOrDefaultAsync(item => item.Id == row.ChannelId &&
             item.OwnerUserId == context.Claim.OwnerUserId, token);
-        var authorized = channel != null && channel.Revision == row.ChannelRevision && await alerts.ChannelAuthorizedAsync(db, channel, token);
+        var goodNews = row.Event == ListenerNotificationService.ListenerEvent || row.Event == "test" && NotificationEvents.IsGoodNews(row.Kind);
+        // Batched news outlives edits to its channel (events, quiet hours, a fixed address); problems are tied to the
+        // channel as it was when they opened.
+        var authorized = channel != null && (goodNews || channel.Revision == row.ChannelRevision) && await alerts.ChannelAuthorizedAsync(db, channel, token);
+        if (authorized && row.Event == ListenerNotificationService.ListenerEvent)
+            authorized = ProblemAlertService.ReadEvents(channel!).GetValueOrDefault(row.Kind, true);
         if (authorized && channel!.HealthScheduleId is { } scheduleId)
         {
             var schedule = await db.JobSchedules.AsNoTracking().SingleOrDefaultAsync(item => item.Id == scheduleId &&
@@ -63,6 +70,22 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
             await db.SaveChangesAsync(token);
             return DurableJobCompletion.Success();
         }
+        // Quiet hours chosen after the news was queued still hold it; it stays open so later news can join it.
+        if (row.Event == ListenerNotificationService.ListenerEvent && ProblemAlertService.ReadQuietHours(channel!) is { } quiet &&
+            quiet.Release(clock.UtcNow) is var release && release > clock.UtcNow)
+        {
+            row.NextAttemptAt = release;
+            await db.SaveChangesAsync(token);
+            return DurableJobCompletion.Continue(release - clock.UtcNow);
+        }
+        var text = goodNews ? listener == null ? null : await listener.RenderAsync(db, row, token) : ProblemText(row);
+        if (text == null)
+        {
+            row.Status = "cancelled";
+            row.NextAttemptAt = null;
+            await db.SaveChangesAsync(token);
+            return DurableJobCompletion.Success();
+        }
         row.Attempt = context.Claim.AttemptNumber;
         row.Status = "sending";
         await db.SaveChangesAsync(token);
@@ -74,8 +97,9 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
             using var lease = await secrets.OpenAsync(channel!.DestinationReferenceId,
                 channel.HealthScheduleId == null ? new(channel.OwnerUserId, ProblemAlertService.DestinationPurpose) :
                     new(null, HealthSmokeService.WebhookPurpose, AllowShared: true), deadline.Token);
-            var uri = ProblemAlertService.ValidateDestination(lease.ReadUtf8());
-            if (!await alerts.DestinationPermittedAsync(db, channel.OwnerUserId, uri, token))
+            var endpoint = channel.HealthScheduleId.HasValue ? new NotificationEndpoint("webhook", ProblemAlertService.ValidateDestination(lease.ReadUtf8()))
+                : NotificationDestination.Parse(channel.Kind, lease.ReadUtf8());
+            if (!await alerts.DestinationPermittedAsync(db, channel.OwnerUserId, endpoint.Uri, token))
             {
                 row.Status = "cancelled";
                 row.NextAttemptAt = null;
@@ -83,31 +107,21 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
                 return DurableJobCompletion.Success();
             }
             using var client = clients.CreateClient("problem-alerts");
-            using var request = new HttpRequestMessage(HttpMethod.Post, uri);
-            var message = new ProblemAlertMessage(1, row.Id, row.IncidentId, row.Event, row.Kind, row.Severity,
-                ProblemAlertService.Message(row.Kind, row.Event), ProblemAlertService.Action(row.Kind), row.CreatedAt, JsonSerializer.Deserialize<ProblemAlertDetail>(row.DetailJson, ProblemAlertService.Json));
-            var details = message.Detail?.FreeBytes is { } free ? $" Free bytes: {free}. Roots: {string.Join(", ", message.Detail.Roots ?? [])}." :
-                message.Detail?.HealthSteps is { Length: > 0 } steps ? $" Failed checks: {string.Join(", ", steps)}." : "";
-            request.Content = channel.HealthScheduleId.HasValue ? JsonContent.Create(new
+            using var request = NotificationDestination.Build(endpoint, text, row.Id);
+            if (channel.HealthScheduleId.HasValue)
             {
-                eventType = row.Event == "resolved" ? "allstarr.health.recovered" : "allstarr.health.failed",
-                protocol = message.Detail?.Protocol,
-                changes = (message.Detail?.HealthSteps ?? []).Select(step => new { step, state = row.Event == "resolved" ? "recovered" : "failed" }),
-                occurredAt = row.CreatedAt,
-                incidentId = row.IncidentId,
-                deliveryId = row.Id
-            }) : channel.Kind switch
-            {
-                "discord" => JsonContent.Create(new
+                var detail = JsonSerializer.Deserialize<ProblemAlertDetail>(row.DetailJson, ProblemAlertService.Json);
+                request.Content?.Dispose();
+                request.Content = JsonContent.Create(new
                 {
-                    content = $"Allstarr: {message.Event} ({message.Severity}) — {message.Message}{details} {message.Action}",
-                    allowed_mentions = new { parse = Array.Empty<string>() }
-                }),
-                "ntfy" => new StringContent($"Allstarr: {message.Event} ({message.Severity})\n{message.Message}{details}\n{message.Action}"),
-                _ => JsonContent.Create(message, options: ProblemAlertService.Json)
-            };
-            request.Headers.TryAddWithoutValidation("Idempotency-Key", row.Id.ToString("N"));
-            if (channel.Kind == "ntfy") request.Headers.TryAddWithoutValidation("Title", "Allstarr problem alert");
+                    eventType = row.Event == "resolved" ? "allstarr.health.recovered" : "allstarr.health.failed",
+                    protocol = detail?.Protocol,
+                    changes = (detail?.HealthSteps ?? []).Select(step => new { step, state = row.Event == "resolved" ? "recovered" : "failed" }),
+                    occurredAt = row.CreatedAt,
+                    incidentId = row.IncidentId,
+                    deliveryId = row.Id
+                });
+            }
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (response.IsSuccessStatusCode)
             {
@@ -151,5 +165,15 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
             await db.HealthSmokeRuns.Where(item => item.Id == healthRunId).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AlertStatus, "failed"), token);
         await db.SaveChangesAsync(token);
         return DurableJobCompletion.Retry("alert_delivery_failed", row.SafeError, delay);
+    }
+
+    private static NotificationText ProblemText(NotificationDeliveryRecord row)
+    {
+        var message = new ProblemAlertMessage(1, row.Id, row.IncidentId, row.Event, row.Kind, row.Severity,
+            ProblemAlertService.Message(row.Kind, row.Event), ProblemAlertService.Action(row.Kind), row.CreatedAt,
+            JsonSerializer.Deserialize<ProblemAlertDetail>(row.DetailJson, ProblemAlertService.Json));
+        var details = message.Detail?.FreeBytes is { } free ? $" Free bytes: {free}. Roots: {string.Join(", ", message.Detail.Roots ?? [])}." :
+            message.Detail?.HealthSteps is { Length: > 0 } steps ? $" Failed checks: {string.Join(", ", steps)}." : "";
+        return new("Allstarr problem alert", $"Allstarr: {message.Event} ({message.Severity})\n{message.Message}{details}\n{message.Action}", null, message);
     }
 }

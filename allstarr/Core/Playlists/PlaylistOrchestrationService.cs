@@ -294,8 +294,10 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
         IEffectiveProviderPolicyResolver? effectivePolicies = null,
         IProtocolProviderGateway? providerGateway = null, IProviderRegistry? registry = null,
         allstarr.Core.ManagedFiles.RecordingKeptFiles? kept = null, DurableJobQueue? jobs = null,
-        allstarr.Core.Music.PublicArtworkWarmer? artwork = null, ITrackIdentityService? trackIdentities = null)
+        allstarr.Core.Music.PublicArtworkWarmer? artwork = null, ITrackIdentityService? trackIdentities = null,
+        allstarr.Core.Notifications.IListenerNotifications? notifications = null)
     {
+        _notifications = notifications;
         (_factory, _source, _targets, _planner, _matcher, _trackMatches, _clock, _logger) =
             (factory, source, targets, planner, matcher, trackMatches, clock, logger);
         _artwork = artwork;
@@ -311,6 +313,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
     }
 
     private readonly IEffectiveProviderPolicyResolver? _effectivePolicies;
+    private readonly allstarr.Core.Notifications.IListenerNotifications? _notifications;
     private readonly allstarr.Core.Music.PublicArtworkWarmer? _artwork;
 
     public async Task<PlaylistOrchestrationResult> RunAsync(
@@ -612,7 +615,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
         PlaylistLinkRecord link,
         CancellationToken cancellationToken)
     {
-        if (_logger == null) return;
+        if (_logger == null && _notifications == null) return;
         var projection = await new DurablePlaylistProjectionReader(_factory, _libraryAccess)
             .ReadByLinkIdAsync(
                 link.OwnerUserId,
@@ -620,6 +623,13 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                 cancellationToken);
         var value = projection?.Reconciliation;
         if (projection == null || value == null) return;
+        // A first sync adds every song, which is not news; neither is a sync that changed nothing.
+        if (_notifications != null && (value.AddedPositions.Count > 0 || value.RemovedPositions.Count > 0) &&
+            !(value.RemovedPositions.Count == 0 && value.AddedPositions.Count >= value.PublishedRows))
+            await _notifications.RaiseAsync(new(allstarr.Core.Notifications.ListenerNotificationKind.PlaylistChanged, link.OwnerUserId,
+                projection.Name, Count: value.AddedPositions.Count, Removed: value.RemovedPositions.Count,
+                Key: $"playlist:{link.Id:N}:{projection.SnapshotId:N}"), cancellationToken);
+        if (_logger == null) return;
         _logger.LogInformation(
             "Playlist reconciliation completed. PlaylistLink: {PlaylistLink}. SnapshotVersion: {SnapshotVersion}. ProviderRows: {ProviderRows}. RawRows: {RawRows}. MappedRows: {MappedRows}. PersistedRows: {PersistedRows}. PublishedRows: {PublishedRows}. Accepted: {Accepted}. Tentative: {Tentative}. Rejected: {Rejected}. Unresolved: {Unresolved}. PlayableRoutes: {PlayableRoutes}. MaterializedRows: {MaterializedRows}. ProtocolVisibleRows: {ProtocolVisibleRows}. AddedPositions: {AddedPositions}. RemovedPositions: {RemovedPositions}. MovedPositions: {MovedPositions}. DuplicatedPositions: {DuplicatedPositions}. ChangedPositions: {ChangedPositions}",
             Hash(link.Id.ToString("N"))[..12],

@@ -686,7 +686,7 @@ public sealed partial class LibraryPromotionTests
     private LibraryPromotionService BatchService(IPromotionCatalog catalog, IPromotionAcquisition acquisition, IManagedMetadataWriter? writer = null,
         IProtocolLyricsResolver? lyricsResolver = null, ITrackIdentityService? identityService = null, PromotionRoots? promotionRoots = null,
         allstarr.Core.ClientEvents.IClientEventPublisher? clientEvents = null, BackendLibraryCatalogScannerResolver? catalogScanners = null,
-        TimeProvider? clock = null, IProtocolProviderGateway? gateway = null)
+        TimeProvider? clock = null, IProtocolProviderGateway? gateway = null, allstarr.Core.Notifications.IListenerNotifications? notifications = null)
     {
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(directory, "workspaces") };
         var resolver = new ProviderDownloadArtifactResolver(new EfProviderDownloadArtifactStore(factory), options);
@@ -695,6 +695,6 @@ public sealed partial class LibraryPromotionTests
         return new(factory, queue, promotionRoots ?? roots, resolver, options, services.GetRequiredService<IServiceScopeFactory>(),
             writer ?? new TagLibManagedMetadataWriter(new TagLibManagedTagFileMutator(), new PhysicalManagedFileOperations()), new allstarr.Core.Playback.AudioQualityAnalyzer(cache), new TestBackendLibraryAccess(factory, "music"),
             identities: identityService, promotionCatalog: catalog, promotionAcquisition: acquisition, lyrics: lyricsResolver, events: clientEvents,
-            scanners: catalogScanners, time: clock, providers: gateway);
+            scanners: catalogScanners, time: clock, providers: gateway, notifications: notifications);
     }
 }

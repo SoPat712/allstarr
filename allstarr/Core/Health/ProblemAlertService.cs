@@ -4,6 +4,7 @@ using System.Text.Json;
 using allstarr.Core.Configuration;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
+using allstarr.Core.Notifications;
 using allstarr.Core.Operations;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
@@ -12,10 +13,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Health;
 
+// Token and ChatId are only for Telegram (bot token, chat id) and Gotify (application token). Events and QuietHours left
+// out keep what the channel has.
 public sealed record NotificationChannelRequest(string DisplayName, string Kind, bool Enabled, bool Household,
-    string? Destination = null, long ExpectedRevision = 0);
+    string? Destination = null, long ExpectedRevision = 0, Dictionary<string, bool>? Events = null,
+    NotificationQuietHours? QuietHours = null, string? Token = null, string? ChatId = null);
 public sealed record NotificationChannelView(Guid Id, string DisplayName, string Kind, bool Enabled, bool Household,
-    bool HasDestination, long Revision);
+    bool HasDestination, long Revision, IReadOnlyDictionary<string, bool> Events, NotificationQuietHours? QuietHours);
+/// <summary>A listener's channel with its latest delivery, for the client API.</summary>
+public sealed record NotificationChannelSummary(NotificationChannelView Channel, string? LastEvent, string? LastStatus,
+    DateTimeOffset? LastAt, string? LastError);
 public sealed record ProblemAlertThresholds(long WarningBytes = 5368709120, double WarningPercent = 5,
     long CriticalBytes = 1073741824, double CriticalPercent = 1, long HysteresisBytes = 1073741824,
     double HysteresisPercent = 1, int CooldownMinutes = 30);
@@ -46,6 +53,12 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             user.IsAdmin == session.IsAdministrator, token) ?? throw new UnauthorizedAccessException();
     }
 
+    // A listener signed in through the client API manages only their own channels.
+    internal async Task<UserRecord> RequireListenerAsync(AllstarrDbContext db, Guid userId, CancellationToken token) =>
+        await db.Users.SingleOrDefaultAsync(user => user.Id == userId && user.Enabled && !user.IsSynthetic &&
+            user.BackendType == backend.EffectiveValue.ToLower() && user.BackendInstanceId == identity.BackendInstanceId, token)
+            ?? throw new UnauthorizedAccessException();
+
     internal async Task<bool> ChannelAuthorizedAsync(AllstarrDbContext db, NotificationChannelRecord channel, CancellationToken token)
     {
         if (!channel.Enabled) return false;
@@ -57,7 +70,11 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
     public async Task<object> ReadAsync(AdminAuthSession session, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
-        var user = await RequireSessionAsync(db, session, token);
+        return await ReadWithinAsync(db, await RequireSessionAsync(db, session, token), token);
+    }
+
+    private async Task<object> ReadWithinAsync(AllstarrDbContext db, UserRecord user, CancellationToken token)
+    {
         var channels = await db.NotificationChannels.AsNoTracking().Where(item => item.OwnerUserId == user.Id && item.HealthScheduleId == null)
             .OrderBy(item => item.DisplayName).ToArrayAsync(token);
         var ids = channels.Select(item => item.Id).ToArray();
@@ -66,6 +83,10 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         var jobIds = rows.Select(item => item.JobId).ToArray();
         var states = await db.Jobs.AsNoTracking().Where(item => jobIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.State, token);
+        var deliveryIds = rows.Select(item => item.Id).ToArray();
+        var batched = await db.ListenerNotifications.AsNoTracking().Where(item => deliveryIds.Contains(item.DeliveryId))
+            .GroupBy(item => item.DeliveryId).Select(group => new { group.Key, Count = group.Count() })
+            .ToDictionaryAsync(item => item.Key, item => item.Count, token);
         var deliveries = rows.Select(item =>
         {
             var status = states.GetValueOrDefault(item.JobId) switch
@@ -86,7 +107,9 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
                 item.Attempt,
                 nextAttemptAt = status is "failed" or "cancelled" ? null : item.NextAttemptAt,
                 safeError = status == "failed" ? item.SafeError ?? "The notification work could not complete." : item.SafeError,
-                item.CreatedAt
+                item.CreatedAt,
+                items = batched.GetValueOrDefault(item.Id),
+                canResend = status == "failed"
             };
         }).ToArray();
         var config = user.IsAdmin ? await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token) : null;
@@ -100,32 +123,69 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         };
     }
 
-    public async Task<NotificationChannelView> SaveChannelAsync(AdminAuthSession session, Guid? id,
-        NotificationChannelRequest request, CancellationToken token)
+    public Task<NotificationChannelView> SaveChannelAsync(AdminAuthSession session, Guid? id,
+        NotificationChannelRequest request, CancellationToken token) =>
+        SaveChannelCoreAsync(db => RequireSessionAsync(db, session, token), id, request, token);
+
+    // From an app a listener reaches only their personal channels, even when they are also an administrator.
+    public Task<NotificationChannelView> SaveListenerChannelAsync(Guid listener, Guid? id,
+        NotificationChannelRequest request, CancellationToken token) =>
+        SaveChannelCoreAsync(db => RequireListenerAsync(db, listener, token), id, request with { Household = false }, token, personalOnly: true);
+
+    public async Task<IReadOnlyList<NotificationChannelSummary>> ListListenerChannelsAsync(Guid listener, CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        var user = await RequireListenerAsync(db, listener, token);
+        var channels = await db.NotificationChannels.AsNoTracking().Where(item => item.OwnerUserId == user.Id && !item.Household &&
+            item.HealthScheduleId == null).OrderBy(item => item.DisplayName).ThenBy(item => item.Id).ToArrayAsync(token);
+        var result = new List<NotificationChannelSummary>(channels.Length);
+        foreach (var channel in channels)
+        {
+            var last = await db.NotificationDeliveries.AsNoTracking().Where(item => item.ChannelId == channel.Id)
+                .OrderByDescending(item => item.CreatedAt).FirstOrDefaultAsync(token);
+            var state = last == null ? null : await db.Jobs.AsNoTracking().Where(item => item.Id == last.JobId)
+                .Select(item => (DurableJobState?)item.State).SingleOrDefaultAsync(token);
+            var status = state switch { DurableJobState.Failed => "failed", DurableJobState.Cancelled => "cancelled", _ => last?.Status };
+            result.Add(new(View(channel), last?.Kind, status, last?.CreatedAt,
+                status == "failed" ? last?.SafeError ?? "The notification work could not complete." : null));
+        }
+        return result;
+    }
+
+    private async Task<NotificationChannelView> SaveChannelCoreAsync(Func<AllstarrDbContext, Task<UserRecord>> resolve, Guid? id,
+        NotificationChannelRequest request, CancellationToken token, bool personalOnly = false)
     {
         if (string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Length > 80 || request.DisplayName.Any(char.IsControl) ||
-            request.Kind is not ("ntfy" or "discord" or "webhook")) throw new ArgumentException("Enter a channel name and supported channel kind.");
-        if (request.Destination != null) ValidateDestination(request.Destination);
+            !NotificationDestination.Kinds.Contains(request.Kind)) throw new ArgumentException("Enter a channel name and supported channel kind.");
+        var replacing = request.Destination != null || request.Token != null || request.ChatId != null;
+        var destination = replacing ? NotificationDestination.Compose(request.Kind, request.Destination, request.Token, request.ChatId) : null;
+        if (request.Events != null && (request.Events.Count > 64 || request.Events.Keys.Any(kind => NotificationEvents.Find(kind) == null)))
+            throw new ArgumentException("Choose only listed notification events.");
+        var quiet = request.QuietHours?.Validated();
         await _gate.WaitAsync(token);
         try
         {
             await using var db = await factory.CreateDbContextAsync(token);
-            var user = await RequireSessionAsync(db, session, token);
+            var user = await resolve(db);
             if (request.Household && !user.IsAdmin) throw new UnauthorizedAccessException();
-            if (request.Destination != null && !await DestinationPermittedAsync(db, user.Id, ValidateDestination(request.Destination), token))
+            if (destination != null && !await DestinationPermittedAsync(db, user.Id, NotificationDestination.Parse(request.Kind, destination).Uri, token))
                 throw new ArgumentException("An administrator must permit this destination before it can be used.");
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
             var channel = id == null ? null : await db.NotificationChannels.SingleOrDefaultAsync(item => item.Id == id &&
-                item.OwnerUserId == user.Id && item.HealthScheduleId == null, token) ?? throw new UnauthorizedAccessException();
+                item.OwnerUserId == user.Id && item.HealthScheduleId == null && (!personalOnly || !item.Household), token) ?? throw new UnauthorizedAccessException();
             if ((channel?.Revision ?? 0) != request.ExpectedRevision) throw new InvalidOperationException("Channel settings changed. Reload before saving.");
-            if (channel == null && request.Destination == null) throw new ArgumentException("Enter a destination.");
+            if (channel == null && destination == null) throw new ArgumentException("Enter a destination.");
+            // A Telegram or Gotify destination holds more than an address, so it can't carry over to another kind.
+            if (channel != null && destination == null && channel.Kind != request.Kind &&
+                (NotificationDestination.HasCredentials(channel.Kind) || NotificationDestination.HasCredentials(request.Kind)))
+                throw new ArgumentException("Enter the destination again when changing the channel kind.");
             if (channel == null && await db.NotificationChannels.CountAsync(item => item.OwnerUserId == user.Id, token) >= 12)
                 throw new ArgumentException("The channel limit has been reached.");
             var reference = channel?.DestinationReferenceId ?? Guid.Empty;
-            if (request.Destination != null)
+            if (destination != null)
             {
                 var stored = await secrets.StoreWithinTransactionAsync(db, user.Id, DestinationPurpose,
-                    Encoding.UTF8.GetBytes(request.Destination.Trim()), cancellationToken: token);
+                    Encoding.UTF8.GetBytes(destination), cancellationToken: token);
                 if (reference != Guid.Empty)
                     (await db.SecretReferences.SingleAsync(item => item.Id == reference, token)).RevokedAt = clock.UtcNow;
                 reference = stored.Id;
@@ -140,6 +200,13 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             channel.Enabled = request.Enabled;
             channel.Household = request.Household;
             channel.DestinationReferenceId = reference;
+            if (request.Events != null)
+            {
+                var events = ReadEvents(channel);
+                foreach (var (kind, enabled) in request.Events) events[kind] = enabled;
+                channel.EventsJson = JsonSerializer.Serialize(events, Json);
+            }
+            if (request.QuietHours != null) channel.QuietHoursJson = JsonSerializer.Serialize(quiet, Json);
             channel.Revision++;
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
@@ -335,6 +402,7 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         var destinations = new HashSet<string>(StringComparer.Ordinal);
         foreach (var channel in channels.OrderByDescending(item => item.HealthScheduleId.HasValue))
         {
+            if (channel.HealthScheduleId == null && !NotificationEvents.Wants(ReadEvents(channel), channel.Household, evidence.Kind)) continue;
             if (!await ChannelAuthorizedAsync(db, channel, token)) continue;
             var destinationKey = channel.Id.ToString("N");
             try
@@ -342,7 +410,7 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
                 using var destination = await secrets.OpenAsync(channel.DestinationReferenceId,
                     channel.HealthScheduleId == null ? new(channel.OwnerUserId, DestinationPurpose) :
                         new(null, HealthSmokeService.WebhookPurpose, AllowShared: true), token);
-                destinationKey = channel.Kind + ":" + ValidateDestination(destination.ReadUtf8()).AbsoluteUri;
+                destinationKey = NotificationDestination.Parse(channel.Kind, destination.ReadUtf8()).Key;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception) { }
@@ -350,8 +418,9 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         }
     }
 
-    private async Task<Guid> EnqueueWithinAsync(AllstarrDbContext db, NotificationChannelRecord channel,
-        ProblemIncidentRecord? incident, string change, CancellationToken token, Guid? healthRunId = null)
+    internal async Task<NotificationDeliveryRecord> EnqueueWithinAsync(AllstarrDbContext db, NotificationChannelRecord channel,
+        ProblemIncidentRecord? incident, string change, CancellationToken token, Guid? healthRunId = null, string? kind = null,
+        DateTimeOffset? availableAt = null)
     {
         var delivery = new NotificationDeliveryRecord
         {
@@ -361,18 +430,19 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             ChannelRevision = channel.Revision,
             Transition = incident?.Transition ?? 0,
             Event = change,
-            Kind = incident?.Kind ?? "test",
+            Kind = incident?.Kind ?? kind ?? "test",
             Severity = incident?.Severity ?? "warning",
             CreatedAt = clock.UtcNow,
             HealthRunId = healthRunId,
-            DetailJson = incident?.DetailJson ?? "null"
+            DetailJson = incident?.DetailJson ?? "null",
+            NextAttemptAt = availableAt
         };
         var queued = await jobs.EnqueueInExistingTransactionAsync(db,
             new DurableJobEnqueueRequest<ProblemAlertDeliveryPayload>(DeliveryJobType, $"problem-alert:{delivery.Id:N}",
-                new(delivery.Id), channel.OwnerUserId, MaxAttempts: 5), token);
+                new(delivery.Id), channel.OwnerUserId, MaxAttempts: 5, AvailableAt: availableAt), token);
         delivery.JobId = queued.JobId;
         db.NotificationDeliveries.Add(delivery);
-        return delivery.Id;
+        return delivery;
     }
 
     internal async Task ReconcileHealthChannelWithinAsync(AllstarrDbContext db, Guid scheduleId, Guid? reference, CancellationToken token)
@@ -442,7 +512,43 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             "warning", completed.CompletedAt, Detail: new(HealthSteps: steps, Protocol: binding.Protocol)), token, runId, binding.ScheduleId);
     }
 
-    public async Task<Guid> TestAsync(AdminAuthSession session, Guid channelId, CancellationToken token)
+    public Task<Guid> TestAsync(AdminAuthSession session, Guid channelId, CancellationToken token, string? kind = null) =>
+        TestCoreAsync(db => RequireSessionAsync(db, session, token), channelId, kind, token);
+
+    public Task<Guid> TestListenerAsync(Guid listener, Guid channelId, string? kind, CancellationToken token) =>
+        TestCoreAsync(db => RequireListenerAsync(db, listener, token), channelId, kind, token, personalOnly: true);
+
+    // A test without an event sends the plain test message; with a good-news event it sends that event's template
+    // filled with example values.
+    private async Task<Guid> TestCoreAsync(Func<AllstarrDbContext, Task<UserRecord>> resolve, Guid channelId, string? kind, CancellationToken token,
+        bool personalOnly = false)
+    {
+        if (kind != null && !NotificationEvents.IsGoodNews(kind)) throw new ArgumentException("Choose a listed good-news event to test.");
+        await _gate.WaitAsync(token);
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync(token);
+            var user = await resolve(db);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+            var channel = await db.NotificationChannels.SingleOrDefaultAsync(item => item.Id == channelId &&
+                item.OwnerUserId == user.Id && item.HealthScheduleId == null && (!personalOnly || !item.Household), token) ?? throw new UnauthorizedAccessException();
+            if (!await ChannelAuthorizedAsync(db, channel, token)) throw new ArgumentException("Enable the channel before sending a test.");
+            var cutoff = clock.UtcNow.AddMinutes(-1);
+            if (await db.NotificationDeliveries.AnyAsync(item => item.ChannelId == channelId && item.Event == "test" && item.CreatedAt > cutoff, token))
+                throw new InvalidOperationException("Wait one minute before sending another test.");
+            var delivery = await EnqueueWithinAsync(db, channel, null, "test", token, kind: kind);
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return delivery.Id;
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>
+    /// Sends a failed delivery again with a fresh job, usually after its channel was fixed. The same delivery row is
+    /// reused, so the log keeps one line and a problem that has moved on still cancels rather than arriving late.
+    /// </summary>
+    public async Task ResendAsync(AdminAuthSession session, Guid deliveryId, CancellationToken token)
     {
         await _gate.WaitAsync(token);
         try
@@ -450,16 +556,23 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             await using var db = await factory.CreateDbContextAsync(token);
             var user = await RequireSessionAsync(db, session, token);
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-            var channel = await db.NotificationChannels.SingleOrDefaultAsync(item => item.Id == channelId &&
+            var row = await db.NotificationDeliveries.SingleOrDefaultAsync(item => item.Id == deliveryId, token) ?? throw new UnauthorizedAccessException();
+            var channel = await db.NotificationChannels.SingleOrDefaultAsync(item => item.Id == row.ChannelId &&
                 item.OwnerUserId == user.Id && item.HealthScheduleId == null, token) ?? throw new UnauthorizedAccessException();
-            if (!await ChannelAuthorizedAsync(db, channel, token)) throw new ArgumentException("Enable the channel before sending a test.");
-            var cutoff = clock.UtcNow.AddMinutes(-1);
-            if (await db.NotificationDeliveries.AnyAsync(item => item.ChannelId == channelId && item.Event == "test" && item.CreatedAt > cutoff, token))
-                throw new InvalidOperationException("Wait one minute before sending another test.");
-            var id = await EnqueueWithinAsync(db, channel, null, "test", token);
+            var job = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(item => item.Id == row.JobId, token);
+            if (row.Status != "failed" && job?.State != DurableJobState.Failed) throw new ArgumentException("Only a failed notification can be sent again.");
+            if (!await ChannelAuthorizedAsync(db, channel, token)) throw new ArgumentException("Enable the channel before sending again.");
+            var queued = await jobs.EnqueueInExistingTransactionAsync(db,
+                new DurableJobEnqueueRequest<ProblemAlertDeliveryPayload>(DeliveryJobType, $"problem-alert:{row.Id:N}:{Guid.CreateVersion7():N}",
+                    new(row.Id), channel.OwnerUserId, MaxAttempts: 5), token);
+            row.JobId = queued.JobId;
+            row.ChannelRevision = channel.Revision;
+            row.Status = "pending";
+            row.Attempt = 0;
+            row.SafeError = null;
+            row.NextAttemptAt = null;
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
-            return id;
         }
         finally { _gate.Release(); }
     }
@@ -476,7 +589,14 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
     }
 
     internal static NotificationChannelView View(NotificationChannelRecord channel) =>
-        new(channel.Id, channel.DisplayName, channel.Kind, channel.Enabled, channel.Household, true, channel.Revision);
+        new(channel.Id, channel.DisplayName, channel.Kind, channel.Enabled, channel.Household, true, channel.Revision,
+            NotificationEvents.Effective(ReadEvents(channel), channel.Household), ReadQuietHours(channel));
+
+    internal static Dictionary<string, bool> ReadEvents(NotificationChannelRecord channel) =>
+        JsonSerializer.Deserialize<Dictionary<string, bool>>(channel.EventsJson, Json) ?? new(StringComparer.Ordinal);
+
+    internal static NotificationQuietHours? ReadQuietHours(NotificationChannelRecord channel) =>
+        channel.QuietHoursJson == null ? null : JsonSerializer.Deserialize<NotificationQuietHours>(channel.QuietHoursJson, Json);
     internal static string Action(string kind) => kind switch
     {
         "provider-login" => "Reconnect the affected source in Sources.",

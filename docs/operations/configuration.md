@@ -53,7 +53,7 @@ Use **Find a setting** at the top of Settings to search by name.
 | AudioMuse, mixes in apps, similar-song fallbacks | Settings → Mixes and discovery |
 | Scrobbling songs from your own library, activity history retention | Settings → History and scrobbling |
 | Listeners, explicit songs for everyone, media-server access, single sign-on, dashboard network | Settings → People and sign-in |
-| Email and ntfy alerts | Settings → Alerts |
+| Alert and notification channels, events, quiet hours, message wording ([details](notifications.md)) | Settings → Alerts |
 | Song cache, streams per listener, conversions, search wait | Settings → Storage and speed |
 | Backups, health checks, request logging, setup guide | Settings → Backups and health |
 | Song links, extension installs, challenge solver | Settings → Advanced |

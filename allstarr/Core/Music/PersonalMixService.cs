@@ -68,7 +68,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
     IPlaylistPersistenceService? playlistStore = null, DurableJobQueue? jobQueue = null, IPlaylistOrchestrationService? playlistSync = null, TrackMatchDecisionEngine? feedMatcher = null, MixCoverImageService? coverImages = null,
     allstarr.Core.Caching.IApplicationCache? recordingCache = null, IBackendPlaylistTargetResolver? playlistTargets = null,
     Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.SpotifyImportSettings>? spotifyImportSettings = null,
-    TrackMatchPlayableSearch? feedSearch = null)
+    TrackMatchPlayableSearch? feedSearch = null, allstarr.Core.Notifications.IListenerNotifications? notifications = null)
 {
     public const string PublishKey = "Mixes:PublishToApps", JobType = "mixes.refresh";
     // Saved songs carry dozens of empty fields; leaving them out keeps a listener's mixes well under the 1 MB a stored
@@ -482,6 +482,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                     {
                         foreach (var kind in kinds) clientEvents?.Publish(owner, ClientEvent.Mix(document.Mixes[kind].Id));
                         _ = artwork?.Warm(context, kinds.SelectMany(kind => document.Mixes[kind].Songs).Select(item => item.Song));
+                        if (scheduled) await NotifyWeeklyMixesAsync(owner, due, token);
                     }
                     return document.Mixes.Values.ToArray();
                 }
@@ -493,6 +494,15 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             generations.Release();
             foreach (var kind in generatedKinds) diagnostics.Log(logger, kind, generated?.Mixes[kind].Evidence, completed);
         }
+    }
+
+    // Only the weekly mixes are news; daily blends change every morning.
+    internal async Task NotifyWeeklyMixesAsync(Guid owner, IReadOnlyCollection<string> due, CancellationToken token)
+    {
+        var weekly = due.Where(kind => PersonalMixRules.Cron(kind) != "0 5 * * *").Order(StringComparer.Ordinal).ToArray();
+        if (notifications == null || weekly.Length == 0) return;
+        await notifications.RaiseAsync(new(allstarr.Core.Notifications.ListenerNotificationKind.WeeklyMixesReady, owner,
+            Count: weekly.Length, Key: $"mixes:{clock.UtcNow:yyyy-MM-dd}:{string.Join(',', weekly)}"), token);
     }
 
     private async Task SaveFillAsync(UserRecord capturedUser, IReadOnlyList<MixCandidate>? rows, IEnumerable<string> readKinds, CancellationToken token,

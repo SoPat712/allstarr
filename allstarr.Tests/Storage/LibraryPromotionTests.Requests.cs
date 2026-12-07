@@ -440,13 +440,14 @@ public sealed partial class LibraryPromotionTests
         Assert.IsType<UnauthorizedResult>(await controller.Requests(null, default));
     }
 
-    private LibraryPromotionService RequestService(IPromotionAcquisition? acquisition = null, allstarr.Core.ClientEvents.IClientEventPublisher? clientEvents = null)
+    private LibraryPromotionService RequestService(IPromotionAcquisition? acquisition = null, allstarr.Core.ClientEvents.IClientEventPublisher? clientEvents = null,
+        allstarr.Core.Notifications.IListenerNotifications? notifications = null)
     {
         var catalog = new Mock<IPromotionCatalog>();
         catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), recordingId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { new Song { CanonicalRecordingId = recordingId, Title = "Song", Artist = "Artist", Album = "Album", Year = 2022, Track = 1,
                 AlbumId = "release", ExternalProvider = "source", CoverArtUrl = "cover-reference" } });
-        return BatchService(catalog.Object, acquisition ?? Mock.Of<IPromotionAcquisition>(), clientEvents: clientEvents);
+        return BatchService(catalog.Object, acquisition ?? Mock.Of<IPromotionAcquisition>(), clientEvents: clientEvents, notifications: notifications);
     }
 
     private async Task SetPromotionRoleAsync(bool admin, bool trusted)

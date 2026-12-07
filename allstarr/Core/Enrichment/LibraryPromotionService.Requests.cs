@@ -244,6 +244,10 @@ public sealed partial class LibraryPromotionService
                 return await GetRequestAsync(context, id, token);
             }
             await StartRunAsync(ownerContext, start with { RequestKey = $"request:{pending.Id:N}" }, token, songs, pending.Id, administrator.Id);
+            // The new run approves the request inside its own transaction, so the listener hears about it here.
+            await using (var after = await factory.CreateDbContextAsync(token))
+                if (await after.PromotionRequests.AsNoTracking().SingleOrDefaultAsync(item => item.Id == pending.Id, token) is { } approved)
+                    await NotifyRequestAsync(approved, token);
             return await GetRequestAsync(context, id, token);
         }
         finally { requestGate.Release(); }

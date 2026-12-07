@@ -227,7 +227,7 @@ Open your name in the sidebar, or **More → Listening settings** on a phone. Th
 
 Reload search results, playlists or queues in your app to see changes.
 
-Other settings for you are under **Settings**: **Appearance** (theme on this device), **Adding to the library** (your own file naming, quality and tags for library copies) and **Alerts** (where Allstarr tells you when your own accounts need attention, by ntfy, Discord or webhook).
+Other settings for you are under **Settings**: **Appearance** (theme on this device), **Adding to the library** (your own file naming, quality and tags for library copies) and **Alerts** (where Allstarr tells you when your own accounts need attention, and the good news you choose, by ntfy, Discord, Telegram, Gotify or webhook).
 
 ## Report a problem
 
@@ -339,7 +339,7 @@ Settings saves as you change it. Settings marked **Restarts Allstarr** restart i
 
 **Alerts**
 
-**Open problems** lists what needs attention now. **Household alerts** sends disk-space and health problems to ntfy, Discord or a webhook; listeners add their own channels for their accounts. **Low disk space** sets the warning and critical limits. Use **Send test** in a channel's menu to check it.
+**Open problems** lists what needs attention now. **Household alerts** sends problems and chosen good news to ntfy, Discord, Telegram, Gotify or a webhook; listeners add their own channels for their accounts and their own news. Each channel picks its events and can set quiet hours. **Messages** changes the wording of each good-news event, with a preview, and the batching window that gathers news into one message. **Low disk space** sets the warning and critical limits. Use **Send test** in a channel's menu to check it, and **Send again** on a failed delivery after fixing its channel. [Alerts and notifications](operations/notifications.md) has the details.
 
 **Storage and speed**
 

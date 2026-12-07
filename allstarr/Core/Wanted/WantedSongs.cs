@@ -43,13 +43,13 @@ public sealed class WantedSongs
     private readonly IPlatformClock clock;
     private readonly ProviderRuntimeHealth? health;
     private readonly IClientEventPublisher? events;
-    private readonly IListenerNotifications notifications;
+    private readonly allstarr.Core.Notifications.IListenerNotifications notifications;
     private readonly ILogger<WantedSongs>? logger;
     private readonly Func<ProtocolExecutionContext, Guid, CancellationToken, Task> resume;
 
     public WantedSongs(IDbContextFactory<AllstarrDbContext> factory, IWantedPlaylistSource playlists, DurableJobQueue jobs,
         IBackendLibraryAccessResolver libraryAccess, IPlatformClock clock, LibraryPromotionService promotions,
-        IListenerNotifications notifications, ProviderRuntimeHealth? health = null, IClientEventPublisher? events = null,
+        allstarr.Core.Notifications.IListenerNotifications notifications, ProviderRuntimeHealth? health = null, IClientEventPublisher? events = null,
         ILogger<WantedSongs>? logger = null)
         : this(factory, playlists, jobs, libraryAccess, clock, (context, id, token) => promotions.ResumeAsync(context, id, token),
             notifications, health, events, logger)
@@ -58,7 +58,7 @@ public sealed class WantedSongs
 
     internal WantedSongs(IDbContextFactory<AllstarrDbContext> factory, IWantedPlaylistSource playlists, DurableJobQueue jobs,
         IBackendLibraryAccessResolver libraryAccess, IPlatformClock clock, Func<ProtocolExecutionContext, Guid, CancellationToken, Task> resume,
-        IListenerNotifications notifications, ProviderRuntimeHealth? health = null, IClientEventPublisher? events = null,
+        allstarr.Core.Notifications.IListenerNotifications notifications, ProviderRuntimeHealth? health = null, IClientEventPublisher? events = null,
         ILogger<WantedSongs>? logger = null)
     {
         this.factory = factory;
@@ -208,18 +208,11 @@ public sealed class WantedSongs
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException) { return 0; }
         foreach (var (row, state) in changes) events?.Publish(owner, ClientEvent.Wanted(row.Id, row.Kind, state));
-        foreach (var row in resolved)
-        {
-            try
-            {
-                await notifications.WantedSongResolvedAsync(owner, new(row.Id, row.Kind, row.Kind == Playlist ? "playable" : "added",
-                    row.Title, row.Artist, row.PlaylistName, row.PlaylistLinkId, row.PromotionRunId), token);
-            }
-            catch (Exception error) when (error is not OperationCanceledException)
-            {
-                logger?.LogWarning("A wanted-song notice could not be sent ({ErrorType})", error.GetType().Name);
-            }
-        }
+        // A finished addition is already announced by the addition itself; only a playlist song that a service can now
+        // play is news of its own.
+        foreach (var row in resolved.Where(item => item.Kind == Playlist))
+            await notifications.RaiseAsync(new(allstarr.Core.Notifications.ListenerNotificationKind.WantedSongPlayable, owner,
+                row.Title, row.Artist, Key: $"wanted:{row.Id:N}:playable"), token);
         return created;
     }
 
