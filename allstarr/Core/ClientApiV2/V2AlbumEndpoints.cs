@@ -11,7 +11,7 @@ namespace allstarr.Core.ClientApiV2;
 
 /// <summary>Native album reads shared by the standalone route and batch dispatcher.</summary>
 public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGateway providers, JellyfinProxyService jellyfin,
-    SimilarAlbumsReader similar, V2LibraryAlbums? libraryAlbums = null)
+    SimilarAlbumsReader similar, ILibraryItemAccess libraryAccess, V2LibraryAlbums? libraryAlbums = null)
 {
     private static readonly IReadOnlySet<string> Includes = new HashSet<string>(StringComparer.Ordinal) { "tracks" };
     private static readonly IReadOnlySet<string> Views = new HashSet<string>(StringComparer.Ordinal) { "more-by-artist" };
@@ -62,27 +62,27 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
             album = (await LibraryAlbumsAsync(http, execution, new() { ["ids"] = source }))
                 .FirstOrDefault(item => SameItem(V2Ids.LibrarySource(item.Id, V2IdKind.Album), source));
             if (album == null) return new(404, null);
-            if (included.Contains("tracks"))
+            // The media server reads an album of any library by id, so the album counts only when the listener may read
+            // its songs: an album of a library closed to them answers as missing.
+            var ids = new List<string>();
+            for (var offset = 0; ; offset += 1000)
             {
-                var ids = new List<string>();
-                for (var offset = 0; ; offset += 1000)
+                using var document = await LibraryAsync(http, execution, new()
                 {
-                    using var document = await LibraryAsync(http, execution, new()
-                    {
-                        ["parentId"] = source,
-                        ["includeItemTypes"] = "Audio",
-                        ["recursive"] = "true",
-                        ["sortBy"] = "ParentIndexNumber,IndexNumber",
-                        ["sortOrder"] = "Ascending",
-                        ["limit"] = "1000",
-                        ["startIndex"] = offset.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    });
-                    var page = Items(document).Select(item => String(item, "Id")).OfType<string>().ToArray();
-                    ids.AddRange(page);
-                    if (page.Length < 1000) break;
-                }
-                songIds = ids;
+                    ["parentId"] = source,
+                    ["includeItemTypes"] = "Audio",
+                    ["recursive"] = "true",
+                    ["sortBy"] = "ParentIndexNumber,IndexNumber",
+                    ["sortOrder"] = "Ascending",
+                    ["limit"] = "1000",
+                    ["startIndex"] = offset.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                });
+                var page = Items(document).Select(item => String(item, "Id")).OfType<string>().ToArray();
+                ids.AddRange(page);
+                if (page.Length < 1000 || !included.Contains("tracks")) break;
             }
+            if ((await libraryAccess.ReadableSongsAsync(execution, ids)).Count == 0) return new(404, null);
+            if (included.Contains("tracks")) songIds = ids;
         }
         var response = new V2AlbumResponse(album);
         V2TracksResponse? read = null;

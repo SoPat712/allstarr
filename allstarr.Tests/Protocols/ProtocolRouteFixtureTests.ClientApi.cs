@@ -476,6 +476,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Action<IServiceCollection>? configure = null, string backend = "Jellyfin") => new(backend, responder, services =>
         {
             services.AddSingleton<IStartupFilter, ClientApiPortStartupFilter>();
+            // Most client API fixtures answer for library songs no index knows; the library check has tests of its own.
+            OpenLibraryItems(services);
             configure?.Invoke(services);
         }, new Dictionary<string, string?> { ["Cors:AllowedOrigins"] = "https://client.example" });
 

@@ -7,19 +7,19 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.ClientApiV2;
 
 public sealed class V2TrackResources(ItemLyricsReader lyrics, ItemMatchReader matches, ItemAppearancesReader appearances,
-    V2RowIds? rowIds = null)
+    V2RowIds? rowIds = null, ILibraryItemAccess? libraryAccess = null)
 {
     public Task<V2Result> LyricsAsync(HttpContext http, ProtocolExecutionContext execution, string id, string? sourceId) =>
-        WithSourceAsync(id, async source => await lyrics.ReadAsync(http, execution, await ReadFromAsync(execution, source), sourceId));
+        WithSourceAsync(execution, id, async source => await lyrics.ReadAsync(http, execution, await ReadFromAsync(execution, source), sourceId));
 
     public Task<V2Result> LyricsSourcesAsync(HttpContext http, ProtocolExecutionContext execution, string id, bool includeLyrics) =>
-        WithSourceAsync(id, async source => await lyrics.SourcesAsync(http, execution, await ReadFromAsync(execution, source), includeLyrics));
+        WithSourceAsync(execution, id, async source => await lyrics.SourcesAsync(http, execution, await ReadFromAsync(execution, source), includeLyrics));
 
     public Task<V2Result> ChooseLyricsAsync(HttpContext http, ProtocolExecutionContext execution, string id, SetClientLyricsSourceRequest request) =>
-        WithSourceAsync(id, async source => await lyrics.SetAsync(http, execution, await ReadFromAsync(execution, source), request));
+        WithSourceAsync(execution, id, async source => await lyrics.SetAsync(http, execution, await ReadFromAsync(execution, source), request));
 
     public Task<V2Result> ResetLyricsAsync(HttpContext http, ProtocolExecutionContext execution, string id, ClearClientLyricsSourceRequest request) =>
-        WithSourceAsync(id, async source => await lyrics.ClearAsync(http, execution, await ReadFromAsync(execution, source), request));
+        WithSourceAsync(execution, id, async source => await lyrics.ClearAsync(http, execution, await ReadFromAsync(execution, source), request));
 
     // A track read reads a service song or recording the listener has in the library from the library copy, and so do its
     // lyrics views; lyrics and appearances do the same, so lyrics answer from what is stored for that copy instead of
@@ -29,19 +29,19 @@ public sealed class V2TrackResources(ItemLyricsReader lyrics, ItemMatchReader ma
             : (await rowIds.ResolveAsync(execution, [source])).GetValueOrDefault(source)?.LibraryItemId ?? source;
 
     public Task<V2Result> MatchAsync(HttpContext http, ProtocolExecutionContext execution, string id) =>
-        WithSourceAsync(id, source => matches.ReadAsync(http, execution, source));
+        WithSourceAsync(execution, id, source => matches.ReadAsync(http, execution, source));
 
     public Task<V2Result> ChooseMatchAsync(HttpContext http, ProtocolExecutionContext execution, string id, SetClientMatchRequest request) =>
-        WithSourceAsync(id, source => matches.SetAsync(http, execution, source, request));
+        WithSourceAsync(execution, id, source => matches.SetAsync(http, execution, source, request));
 
     public Task<V2Result> ResetMatchAsync(HttpContext http, ProtocolExecutionContext execution, string id, string expectedRevision) =>
-        WithSourceAsync(id, source => matches.ClearAsync(http, execution, source, expectedRevision));
+        WithSourceAsync(execution, id, source => matches.ClearAsync(http, execution, source, expectedRevision));
 
     public Task<V2Result> RejectMatchAsync(HttpContext http, ProtocolExecutionContext execution, string id, RejectClientMatchRequest request) =>
-        WithSourceAsync(id, source => matches.RejectAsync(http, execution, source, request));
+        WithSourceAsync(execution, id, source => matches.RejectAsync(http, execution, source, request));
 
     public Task<V2Result> AppearancesAsync(HttpContext http, ProtocolExecutionContext execution, string id) =>
-        WithSourceAsync(id, async source =>
+        WithSourceAsync(execution, id, async source =>
         {
             var result = await appearances.ReadAsync(http, execution, await ReadFromAsync(execution, source));
             V2Ids.TryDecode(id, V2IdKind.Track, out var decoded);
@@ -65,10 +65,14 @@ public sealed class V2TrackResources(ItemLyricsReader lyrics, ItemMatchReader ma
         item.Kind == "mix" ? $"/allstarr/v1/mixes/{V2Ids.Mix(Guid.Parse(item.Id))}/cover" : item.CoverUrl,
         item.MatchedSongCount, item.PlaylistId == null ? null : V2Ids.Playlist(item.PlaylistId))).ToArray();
 
-    internal static async Task<V2Result> WithSourceAsync<T>(string id, Func<string, Task<T?>> read) where T : class
+    private async Task<V2Result> WithSourceAsync<T>(ProtocolExecutionContext execution, string id, Func<string, Task<T?>> read) where T : class
     {
         if (!V2Ids.TryDecode(id, V2IdKind.Track, out var decoded)) return new(400, null);
-        return await ReadAsync(() => read(decoded.Recording is { } recording ? CanonicalRecordingRecord.DefaultPublicId(recording) : decoded.Source!));
+        var source = decoded.Recording is { } recording ? CanonicalRecordingRecord.DefaultPublicId(recording) : decoded.Source!;
+        // A library song in a library closed to the listener answers as missing, like an id that names nothing.
+        if (libraryAccess != null && !V2RowIds.IsExternal(source) && !await libraryAccess.ReadableSongAsync(execution, source))
+            return new(404, null);
+        return await ReadAsync(() => read(source));
     }
 
     internal static async Task<V2Result> ReadAsync<T>(Func<Task<T?>> read) where T : class

@@ -22,6 +22,7 @@ public sealed class V2TrackReader(
     ITrackIdentityService identities,
     IProviderRegistry registry,
     ILibraryIndexService libraryIndex,
+    ILibraryItemAccess libraryAccess,
     V2LibraryArtists? libraryArtists = null,
     V2RowIds? rowIds = null)
 {
@@ -304,10 +305,15 @@ public sealed class V2TrackReader(
     internal sealed record LibraryRefs(IReadOnlyList<V2Ref> Artists, V2AlbumRef? Album, V2Artwork? Artwork);
 
     /// <summary>Each library song's artists, album and picture as a track read shows them, from one media-server read.</summary>
-    internal async Task<IReadOnlyDictionary<string, LibraryRefs>> LibraryRefsAsync(HttpContext http, ProtocolExecutionContext execution, string[] ids) =>
-        ids.Length == 0 ? new Dictionary<string, LibraryRefs>() : (await ReadLibraryAsync(http, execution, ids)).ToDictionary(pair => pair.Key,
+    internal async Task<IReadOnlyDictionary<string, LibraryRefs>> LibraryRefsAsync(HttpContext http, ProtocolExecutionContext execution, string[] ids)
+    {
+        // Only songs in the listener's own libraries: the media server reads any library's song by id.
+        var readable = await libraryAccess.ReadableSongsAsync(execution, ids);
+        ids = ids.Where(readable.Contains).ToArray();
+        return ids.Length == 0 ? new Dictionary<string, LibraryRefs>() : (await ReadLibraryAsync(http, execution, ids)).ToDictionary(pair => pair.Key,
             pair => new LibraryRefs(pair.Value.Artists, LibraryAlbum(pair.Value),
                 V2ArtworkUrls.For(pair.Key, pair.Value.ImageTag) ?? V2ArtworkUrls.For(pair.Value.AlbumId, pair.Value.AlbumImageTag)), StringComparer.Ordinal);
+    }
 
     private static V2AlbumRef? LibraryAlbum(LibraryItem local) =>
         local.AlbumId is { } albumId && V2Ids.IsValidSource(albumId, V2IdKind.Album) && local.Album is { } albumName

@@ -477,6 +477,7 @@ builder.Services.AddHttpClient(LibraryBackendBrandResolver.HttpClientName, clien
 builder.Services.AddScoped<LibraryBackendBrandResolver>();
 builder.Services.AddScoped<LibraryProviderResolver>();
 builder.Services.AddScoped<ItemDetailsReader>();
+builder.Services.AddScoped<ILibraryItemAccess, LibraryItemAccess>();
 builder.Services.AddSingleton<V2LibraryArtists>();
 builder.Services.AddSingleton<V2LibraryAlbums>();
 builder.Services.AddScoped<V2TrackReader>();
