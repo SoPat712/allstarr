@@ -876,14 +876,20 @@ public sealed partial class LibraryPromotionService
         await VerifyAsync(oldPath, track.ContentSha256!, track.Length, token);
         var converted = Path.Combine(TrackWorkspace(run.Id, track), "converted.flac");
         PromotionRoots.RejectLinks(converted);
-        using var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(File.OpenRead(oldPath)) };
-        var outgoing = new DefaultHttpContext().Response;
-        await ProviderAudioTranscoder.ApplyAsync(response, outgoing, plan, conversions, token);
-        await using (var output = new FileStream(converted, FileMode.Create, FileAccess.Write, FileShare.None)) await response.Content.CopyToAsync(output, token);
+        if (File.Exists(converted)) File.Delete(converted);
+        // Written to a file rather than a pipe, so the header carries the song's length.
+        await ProviderAudioTranscoder.ConvertFileAsync(oldPath, converted, plan, conversions, token);
+        var expected = TimeSpan.Zero;
+        try { using var original = TagLib.File.Create(oldPath); expected = original.Properties.Duration; }
+        catch (Exception error) when (error is TagLib.UnsupportedFormatException or TagLib.CorruptFileException) { }
         using (var file = TagLib.File.Create(converted))
         {
             if (!PromotionQuality.Accepts(profile, file.Properties.Codecs.OfType<TagLib.IAudioCodec>().FirstOrDefault()?.Description.Contains("FLAC", StringComparison.OrdinalIgnoreCase) == true ? "flac" : plan.Media.Codec,
                     file.Properties.BitsPerSample, file.Properties.AudioSampleRate)) throw new IOException("The converted file failed its quality floor.");
+            // A file whose header gives no length, or one far from the source's, would reach the library without a
+            // length: no seek bar, no lyrics that fit, no end-of-song scrobble.
+            if (!ConvertedLengthFits(expected, file.Properties.Duration))
+                throw new IOException("The converted file's length does not match its source.");
         }
         var newPath = Path.Combine(TrackWorkspace(run.Id, track), "ceiling.flac");
         PromotionRoots.RejectLinks(newPath);
@@ -897,6 +903,11 @@ public sealed partial class LibraryPromotionService
         track.ContentSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
         track.Length = stream.Length;
     }
+
+    // A converted song keeps its length to within a second, or a fiftieth of a long one; one whose header gives no length
+    // never fits. A source that gives none itself only needs the converted file to give one.
+    internal static bool ConvertedLengthFits(TimeSpan source, TimeSpan converted) => converted > TimeSpan.Zero &&
+        (source <= TimeSpan.Zero || Math.Abs((converted - source).TotalSeconds) <= Math.Max(1, source.TotalSeconds * 0.02));
 
     private async Task PlaceSidecarsAsync(Guid runId, PromotionTrack track, CancellationToken token)
     {

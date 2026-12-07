@@ -128,6 +128,49 @@ public static class ProviderAudioTranscoder
         catch { await conversion.DisposeAsync(); throw; }
     }
 
+    // What the encoder is asked for, the same whether it writes to a pipe or a file.
+    private static List<string> EncodeArguments(ProviderAudioConversion plan)
+    {
+        List<string> arguments = ["-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "1", "-c:a", plan.Encoder];
+        if (plan.Encoder == "aac") arguments.AddRange(["-profile:a", "aac_low"]);
+        if (plan.Media.Bitrate is { } bitrate) arguments.AddRange(["-b:a", bitrate.ToString(CultureInfo.InvariantCulture)]);
+        if (plan.Media.SampleRate is { } sampleRate) arguments.AddRange(["-ar", sampleRate.ToString(CultureInfo.InvariantCulture)]);
+        if (plan.Media.Channels is { } channels) arguments.AddRange(["-ac", channels.ToString(CultureInfo.InvariantCulture)]);
+        if (plan.Media.BitDepth is { } bitDepth && plan.Media.Codec is "flac" or "alac")
+            arguments.AddRange(["-sample_fmt", bitDepth <= 16 ? "s16" : "s32"]);
+        return arguments;
+    }
+
+    /// <summary>
+    /// Converts a complete file into a new file. Unlike a pipe, a file lets the encoder go back to its header once the
+    /// audio is written, so the header states the audio's length: a FLAC written to a pipe says it holds no samples, and
+    /// everything that reads its length from the header (the media server, tag readers) then sees none.
+    /// </summary>
+    public static async Task ConvertFileAsync(string input, string output, ProviderAudioConversion plan, MediaConversionGate? gate,
+        CancellationToken token)
+    {
+        using var capacity = await (gate ?? DefaultGate).EnterAsync(token);
+        var start = new ProcessStartInfo("ffmpeg")
+        { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };
+        List<string> arguments = ["-v", "error", "-nostdin", "-nostats", "-y", "-threads", "1", "-protocol_whitelist", "file",
+            "-xerror", "-err_detect", "explode", "-i", Path.GetFullPath(input)];
+        arguments.AddRange(EncodeArguments(plan));
+        arguments.AddRange(["-f", plan.Muxer, Path.GetFullPath(output)]);
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new IOException("The audio conversion process could not start.");
+        var drained = Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, CancellationToken.None),
+            process.StandardError.BaseStream.CopyToAsync(Stream.Null, CancellationToken.None));
+        try { await process.WaitForExitAsync(token); }
+        catch (OperationCanceledException)
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw;
+        }
+        finally { await drained; }
+        if (process.ExitCode != 0) throw new IOException("The audio conversion could not finish.");
+    }
+
     internal static void ApplyHead(HttpResponseMessage source, HttpResponse outgoing, ProviderAudioConversion plan,
         long startTimeTicks = 0, double? durationSeconds = null)
     {
@@ -261,13 +304,8 @@ public static class ProviderAudioTranscoder
                 { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = path == null, CreateNoWindow = true };
                 List<string> arguments = ["-v", "error", "-nostdin", "-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1", "-protocol_whitelist", "file,pipe", "-probesize", "32768", "-analyzeduration", "0", "-xerror", "-err_detect", "explode", "-i", path ?? "pipe:0"];
                 if (ticks > 0) arguments.AddRange(["-ss", (ticks / (double)TimeSpan.TicksPerSecond).ToString("0.#######", CultureInfo.InvariantCulture)]);
-                arguments.AddRange(["-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1", "-nostats", "-stats_period", "1", "-progress", "pipe:2", "-threads", "1", "-c:a", plan.Encoder]);
-                if (plan.Encoder == "aac") arguments.AddRange(["-profile:a", "aac_low"]);
-                if (plan.Media.Bitrate is { } bitrate) arguments.AddRange(["-b:a", bitrate.ToString(CultureInfo.InvariantCulture)]);
-                if (plan.Media.SampleRate is { } sampleRate) arguments.AddRange(["-ar", sampleRate.ToString(CultureInfo.InvariantCulture)]);
-                if (plan.Media.Channels is { } channels) arguments.AddRange(["-ac", channels.ToString(CultureInfo.InvariantCulture)]);
-                if (plan.Media.BitDepth is { } bitDepth && plan.Media.Codec is "flac" or "alac")
-                    arguments.AddRange(["-sample_fmt", bitDepth <= 16 ? "s16" : "s32"]);
+                arguments.AddRange(["-nostats", "-stats_period", "1", "-progress", "pipe:2"]);
+                arguments.AddRange(EncodeArguments(plan));
                 if (plan.Media.Container == "mp4") arguments.AddRange(["-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "250000"]);
                 arguments.AddRange(["-flush_packets", "1", "-f", plan.Muxer, "pipe:1"]);
                 foreach (var argument in arguments) start.ArgumentList.Add(argument);

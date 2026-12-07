@@ -409,6 +409,39 @@ public sealed partial class LibraryPromotionTests
         using var file = TagLib.File.Create(track.DestinationPath!);
         Assert.Equal(16, file.Properties.BitsPerSample);
         Assert.Equal(48000, file.Properties.AudioSampleRate);
+        // The header gives the song's length (one second of audio), as the media server and tag readers need.
+        Assert.InRange(file.Properties.Duration.TotalSeconds, 0.95, 1.05);
+        Assert.InRange(FlacTotalSamples(track.DestinationPath!), 47000, 49000);
+    }
+
+    [Theory]
+    [InlineData(200.0, 200.4, true)]
+    [InlineData(200.0, 0.0, false)]
+    [InlineData(200.0, 150.0, false)]
+    [InlineData(600.0, 609.0, true)]
+    [InlineData(0.0, 180.0, true)]
+    [InlineData(0.0, 0.0, false)]
+    public void PromotionCeiling_RefusesAConvertedFileWithoutItsSourcesLength(double source, double converted, bool fits) =>
+        Assert.Equal(fits, LibraryPromotionService.ConvertedLengthFits(TimeSpan.FromSeconds(source), TimeSpan.FromSeconds(converted)));
+
+    // The total samples a FLAC file's STREAMINFO block states; zero when the encoder never went back to fill it in.
+    private static long FlacTotalSamples(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var offset = 4;
+        while (offset + 4 <= bytes.Length)
+        {
+            var type = bytes[offset] & 0x7F;
+            var length = bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3];
+            if (type == 0)
+            {
+                var info = bytes.AsSpan(offset + 4, length);
+                return (long)(info[13] & 0x0F) << 32 | (long)info[14] << 24 | (long)info[15] << 16 | (long)info[16] << 8 | info[17];
+            }
+            if ((bytes[offset] & 0x80) != 0) break;
+            offset += 4 + length;
+        }
+        throw new InvalidDataException("The file has no STREAMINFO block.");
     }
 
     [Fact]
