@@ -34,6 +34,8 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
         if (types == null) selected = new(Types, StringComparer.Ordinal);
         var requested = selected.Select(type => type switch { "songs" => "Audio", "albums" => "MusicAlbum", "artists" => "MusicArtist", _ => "Playlist" })
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Snapshots are written until the listener leaves; the stream swaps the request's own token for its search deadline.
+        var disconnected = http.RequestAborted;
         var read = new ConcurrentDictionary<string, V2Track?>(StringComparer.Ordinal);
         // The library songs the search found, read with what their tracks need, so building the tracks asks for none again.
         var libraryItems = new ConcurrentDictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -198,7 +200,16 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             if (waits.Length > 0)
             {
                 var waitStarted = Stopwatch.GetTimestamp();
-                await Task.WhenAll(waits).WaitAsync(token);
+                try { await Task.WhenAll(waits).WaitAsync(token); }
+                // Past the search's deadline a snapshot lists what is read by then: a song without its full read keeps what
+                // its first read gave, and one without a first read waits for no one.
+                catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
+                {
+                    logger?.LogInformation("Search stopped waiting for {Songs} songs' details at its deadline, {AtMs:0} ms into the search",
+                        waiting, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                    published = true;
+                    return;
+                }
                 if (!published)
                     logger?.Log(Stopwatch.GetElapsedTime(waitStarted) >= SlowFirstWait ? LogLevel.Information : LogLevel.Debug,
                         "Search's first snapshot waited {WaitMs:0} ms for {Songs} songs' details, leaving {Later} for later, {AtMs:0} ms into the search",
@@ -207,7 +218,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             }
             published = true;
         }
-        async Task WriteAsync(RankedSearchBatch batch, RankedSearchRow[] rows, int revision, IReadOnlyList<string>? late, CancellationToken token)
+        async Task WriteAsync(RankedSearchBatch batch, RankedSearchRow[] rows, int revision, IReadOnlyList<string>? late)
         {
             var hits = rows.Select(row => Project(row, read.GetValueOrDefault(Id(row)))).Where(hit => hit.HasValue)
                 .Select(hit => hit!.Value).ToDictionary(hit => hit.Key, hit => hit.Value);
@@ -221,7 +232,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             var top = first == null ? null : sections.Values.SelectMany(values => values).Concat(items)
                 .FirstOrDefault(hit => hit.Kind == first.Kind && hit.Id == first.Id) ?? first;
             await V2SearchStream.WriteResponseAsync(http, new V2SearchSnapshot(revision, late != null, batch.Providers,
-                top, items, sections, late), token);
+                top, items, sections, late), disconnected);
         }
         try
         {
@@ -249,7 +260,8 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             var songs = rows.Where(row => row.Section == "songs").ToArray();
             Queue(songs, token);
             // A snapshot waits for the first read of the songs an app shows first. A song further down is left out until it
-            // has had its first read, and the last snapshot waits for every song it lists to be read in full.
+            // has had its first read, and the last snapshot waits for every song it lists to be read in full. Waits end at the
+            // search's deadline (the token's end); the snapshot is still written then, with what has been read.
             var shown = (batch.Sections.GetValueOrDefault("songs") ?? []).Take(ShownFirst).Concat(batch.Items.Take(ShownFirst))
                 .Concat(batch.Top == null ? [] : new[] { batch.Top }).Select(Id).ToHashSet(StringComparer.Ordinal);
             var revision = batch.Revision;
@@ -259,10 +271,10 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             if (batch.Late != null && !published && FullReadsPending(songs))
             {
                 await WaitAsync(songs, shown, full: false, token);
-                await WriteAsync(batch, rows, revision++, null, token);
+                await WriteAsync(batch, rows, revision++, null);
             }
             await WaitAsync(songs, shown, full: batch.Late != null, token);
-            await WriteAsync(batch, rows, revision, batch.Late, token);
+            await WriteAsync(batch, rows, revision, batch.Late);
         }, Queue, libraryItems);
     }
 

@@ -1,4 +1,5 @@
 using allstarr.Core.Caching;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -35,7 +36,8 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
     {
         var disconnected = http.RequestAborted;
         using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(2750), clock);
-        // The final response can outlive provider work, but still stops when the client disconnects.
+        // Past this nothing a snapshot waits for (song reads, artwork) is waited for any more: the final snapshot goes out
+        // with what is known. Only the listener leaving stops it.
         using var publishingDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3), clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(disconnected, deadline.Token);
         var token = stop.Token;
@@ -58,7 +60,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         var seenArtists = new List<Artist>();
         // Per listed artist row: the services already shown on it, its own first.
         var alsoOnSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        using var publishingStop = CancellationTokenSource.CreateLinkedTokenSource(disconnected, publishingDeadline.Token);
+        using var publishingStop = CancellationTokenSource.CreateLinkedTokenSource(disconnected);
         var queuedLinks = new HashSet<string>(StringComparer.Ordinal);
         // Service artists that matched songs tie to a library artist are listed on it as alsoOn rather than as rows.
         var savedLinks = Task.Run(async () => await music.SavedArtistLinksAsync(execution, (await nativeTask)
@@ -93,7 +95,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception) { }
         }, token);
-        var publishing = snapshots.RunAsync(publishingStop.Token);
+        var publishing = snapshots.RunAsync(publishingStop.Token, publishingDeadline.Token);
         var firstTies = FirstTiesAsync();
         async Task<IReadOnlySet<string>?> FirstTiesAsync()
         {
@@ -311,6 +313,22 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         catch (IOException) when (disconnected.IsCancellationRequested) { }
         finally
         {
+            // However the search ended, a listener still there gets the final snapshot: its waits end by the publishing
+            // deadline, so this does not take long.
+            if (!publishing.IsCompleted && !disconnected.IsCancellationRequested)
+            {
+                snapshots.Complete(late);
+                try { await publishing.WaitAsync(publishingStop.Token); }
+                catch (Exception) { }
+            }
+            // The final snapshot is the last line, so the app sees the stream end now rather than once reads it no longer
+            // needs have wound down.
+            if (publishing.IsCompletedSuccessfully && !disconnected.IsCancellationRequested)
+                try { await http.Response.CompleteAsync(); }
+                catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
+                {
+                    logger?.LogDebug("Search could not end its response early ({ErrorType})", error.GetType().Name);
+                }
             await publishingStop.CancelAsync();
             if (publishing is { IsCompleted: false })
                 try { await publishing; }
@@ -324,11 +342,15 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         return new EmptyResult();
     }
 
+    // A line goes out whole or not at all: it is serialized in full before any of it is written, in one write, so a
+    // cancellation can never leave half a snapshot for the app to choke on.
     internal static async Task WriteResponseAsync(HttpContext http, object value, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await JsonSerializer.SerializeAsync(http.Response.Body, value, cancellationToken: cancellationToken);
-        await http.Response.WriteAsync("\n", cancellationToken);
+        var line = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(line)) JsonSerializer.Serialize(writer, value, value.GetType());
+        line.Write("\n"u8);
+        await http.Response.Body.WriteAsync(line.WrittenMemory, cancellationToken);
         await http.Response.Body.FlushAsync(cancellationToken);
     }
 

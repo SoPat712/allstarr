@@ -129,8 +129,15 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         updates.Writer.TryComplete();
     }
 
-    internal async Task RunAsync(CancellationToken token)
+    /// <param name="token">Stops the snapshots outright: the listener left.</param>
+    /// <param name="waitLimit">
+    /// After this nothing a snapshot waits for (artwork, the caller's reads) is waited for any more, but snapshots, the
+    /// final one above all, are still published with what is known. <c>refresh</c>, <c>prepare</c> and <c>publish</c>
+    /// are given a token that ends at either.
+    /// </param>
+    internal async Task RunAsync(CancellationToken token, CancellationToken waitLimit = default)
     {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token, waitLimit);
         var firstPaint = clock.GetUtcNow().AddMilliseconds(400);
         DateTimeOffset? last = null;
         IReadOnlyList<string>? late = null;
@@ -190,13 +197,13 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                 if (unprepared && prepare != null && sections.TryGetValue("songs", out var songs) && songs.Count > 0)
                     prepare(songs.OrderByDescending(row => spelled == null ? row.ScoreFor(query, token)
                             : Math.Max(row.ScoreFor(query, token), row.ScoreFor(spelled, token)))
-                        .ThenBy(row => row.Native == null).Take(limit).ToArray(), token);
+                        .ThenBy(row => row.Native == null).Take(limit).ToArray(), waiting.Token);
                 unprepared = false;
                 var ready = providers.Count >= 2 && (preferred == null || providers.Contains(preferred, StringComparer.Ordinal));
                 var due = last?.AddMilliseconds(250) ?? (ready ? clock.GetUtcNow() : firstPaint);
                 if (dirty && (late != null || clock.GetUtcNow() >= due))
                 {
-                    await EmitAsync(late, token);
+                    await EmitAsync(late, token, waiting.Token);
                     last = clock.GetUtcNow();
                     dirty = false;
                     if (late != null) return;
@@ -218,7 +225,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         finally
         {
             updates.Writer.TryComplete();
-            while (updates.Reader.TryRead(out var waiting)) waiting.Accepted?.TrySetCanceled();
+            while (updates.Reader.TryRead(out var unread)) unread.Accepted?.TrySetCanceled();
         }
     }
 
@@ -329,10 +336,13 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     }
 
 
-    private async Task EmitAsync(IReadOnlyList<string>? late, CancellationToken token)
+    private async Task EmitAsync(IReadOnlyList<string>? late, CancellationToken token, CancellationToken waiting)
     {
         var all = sections.Values.SelectMany(rows => rows).ToArray();
-        if (refresh != null) await refresh(all, token);
+        if (refresh != null)
+            // Past the wait limit a snapshot goes out without what the refresh would have added.
+            try { await refresh(all, waiting); }
+            catch (OperationCanceledException) when (waiting.IsCancellationRequested && !token.IsCancellationRequested) { }
         token.ThrowIfCancellationRequested();
         LabelEditions();
         var knownDurationTitles = all.Where(row => (row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds) is > 0)
@@ -403,7 +413,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         if (top != null && !visible[top.Section].Contains(top))
             visible[top.Section] = visible[top.Section].Take(limit - 1).Append(top).ToArray();
         ++revision;
-        await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late), token);
+        await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late), waiting);
     }
 
     private static bool ShouldMoveUp(RankedSearchRow current, RankedSearchRow previous)

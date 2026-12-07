@@ -173,6 +173,49 @@ public sealed class PlaybackStartTimingTests
     }
 
     [Fact]
+    public async Task ARouteThatEndsItsResponseEarlyReachesTheServer()
+    {
+        // As a search does once its final line is out while reads it no longer needs wind down: the server must hear of
+        // it, or the app waits for those reads.
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new ProviderCheckServiceTests.Factory(database.Options);
+        var clock = new ManualTimeProvider();
+        var server = new ServerBody();
+        var context = new DefaultHttpContext();
+        context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>(server);
+        var completedInside = false;
+
+        await new PlaybackStartTimingMiddleware(async http =>
+        {
+            await http.Response.WriteAsync("last line\n");
+            await http.Response.CompleteAsync();
+            completedInside = server.Completed;
+        }, Store(factory, clock), clock).InvokeAsync(context);
+
+        Assert.True(completedInside);
+        Assert.Equal("last line\n", Encoding.UTF8.GetString(server.Written.ToArray()));
+        // The server's own body is back in place once the request is done.
+        Assert.Same(server, context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>());
+    }
+
+    private sealed class ServerBody : Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature
+    {
+        public MemoryStream Written { get; } = new();
+        public bool Completed { get; private set; }
+        public Stream Stream => Written;
+        public System.IO.Pipelines.PipeWriter Writer => System.IO.Pipelines.PipeWriter.Create(Written);
+        public void DisableBuffering() { }
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SendFileAsync(string path, long offset, long? count, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task CompleteAsync()
+        {
+            Completed = true;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task UnrelatedResponsesProduceNoTimingRows()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

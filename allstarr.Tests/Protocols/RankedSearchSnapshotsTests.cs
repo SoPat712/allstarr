@@ -191,6 +191,37 @@ public sealed class RankedSearchSnapshotsTests
         Assert.Equal(DateTimeOffset.UnixEpoch, clock.GetUtcNow());
     }
 
+    [Fact]
+    public async Task RankedSnapshotsStillPublishTheFinalStateWhenWhatTheyWaitForOutlastsTheWaitLimit()
+    {
+        // The refresh never finishes on its own, as a read held up behind a busy server would not in time.
+        var clock = new ManualTimeProvider();
+        var refreshing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var emitted = new List<(JsonNode Value, bool WaitEnded)>();
+        var snapshots = new RankedSearchSnapshots("query", 10, ["songs"], "only", clock,
+            (value, token) => { emitted.Add((RankedSearchSnapshotJson.Of(value), token.IsCancellationRequested)); return Task.CompletedTask; },
+            async (_, token) =>
+            {
+                refreshing.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            });
+        using var waitLimit = new CancellationTokenSource();
+        var running = snapshots.RunAsync(CancellationToken.None, waitLimit.Token);
+        await snapshots.AddAsync("only", [Row("song", "songs", 95)], CancellationToken.None);
+        snapshots.Complete(["slow"]);
+        await refreshing.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        Assert.Empty(emitted);
+
+        await waitLimit.CancelAsync();
+        await running.WaitAsync(TimeSpan.FromSeconds(4));
+        var (final, waitEnded) = Assert.Single(emitted);
+        Assert.True(final["done"]!.GetValue<bool>());
+        Assert.Equal("slow", Assert.Single(final["late"]!.AsArray())!.GetValue<string>());
+        Assert.Equal("song", Assert.Single(final["sections"]!["songs"]!.AsArray())!["Id"]!.GetValue<string>());
+        // The publisher is told the wait is over, so it waits for nothing more either.
+        Assert.True(waitEnded);
+    }
+
     private static RankedSearchRow Row(string id, string section, double score, string? artistName = null,
         Song? song = null, Album? album = null, ExternalPlaylist? playlist = null) => new(
         new JsonObject { ["Id"] = id, ["Name"] = artistName ?? id, ["score"] = score }, section,

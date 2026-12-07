@@ -1,5 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Playback;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace allstarr.Middleware;
 
@@ -11,7 +12,9 @@ public sealed class PlaybackStartTimingMiddleware(RequestDelegate next, Playback
         timing.Enter();
         var original = context.Response.Body;
         var body = new TimingBody(original, timing, store, context.Response);
-        context.Response.Body = body;
+        var prior = context.Features.Get<IHttpResponseBodyFeature>();
+        if (prior != null) context.Features.Set<IHttpResponseBodyFeature>(new CompletingBodyFeature(body, prior));
+        else context.Response.Body = body;
         context.Response.OnStarting(() => { if (timing.Enabled) timing.Headers(); return Task.CompletedTask; });
         var outcome = "completed";
         var escaped = false;
@@ -35,6 +38,18 @@ public sealed class PlaybackStartTimingMiddleware(RequestDelegate next, Playback
                 catch (Exception error) when (error is not OutOfMemoryException) { }
                 await store.RecordAsync(final);
             }
+        }
+    }
+
+    // A body swapped in through Response.Body cannot end the response early: its CompleteAsync never reaches the server.
+    // This one passes it on, so a route that has written its last byte (a search's final snapshot) can let the client go
+    // while it finishes its own work.
+    private sealed class CompletingBodyFeature(Stream body, IHttpResponseBodyFeature prior) : StreamResponseBodyFeature(body, prior)
+    {
+        public override async Task CompleteAsync()
+        {
+            await base.CompleteAsync();
+            if (PriorFeature != null) await PriorFeature.CompleteAsync();
         }
     }
 
