@@ -1,3 +1,4 @@
+using allstarr.Core.Identity;
 using allstarr.Core.Playback;
 using System.Globalization;
 using allstarr.Core.Music;
@@ -13,15 +14,13 @@ public partial class JellyfinController
     public async Task<IActionResult> HlsAudio(string itemId, [FromServices] ProviderHlsSessions sessions)
     {
         var (external, provider, externalId) = _localLibraryService.ParseSongId(itemId);
-        var query = Request.QueryString.Value ?? "";
-        if (external && await ResolvePlayableNativeTrackAsync(itemId) is { } nativeId)
-        {
-            itemId = nativeId;
-            external = false;
-            query = NativeQuery(nativeId);
-        }
         if (!external)
-            return await ProxyJellyfinStream($"Audio/{itemId}/main.m3u8{query}", itemId);
+            return await ProxyJellyfinStream($"Audio/{itemId}/main.m3u8{Request.QueryString.Value}", itemId);
+        // A service song that is in the library plays from the library copy. Jellyfin 12 serves no audio playlists of its
+        // own, so the playlist is built here from the copy's plain stream, as it is for a service's audio.
+        var nativeId = await ResolvePlayableNativeTrackAsync(itemId);
+        if (nativeId != null && !await HttpContext.RequestServices.GetRequiredService<CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = CleanOnlyProtocolContent.UnavailableMessage });
 
         try
         {
@@ -30,8 +29,11 @@ public partial class JellyfinController
             var container = Request.Query["segmentContainer"].ToString();
             if (container.Length > 0 && !container.Equals("mp4", StringComparison.OrdinalIgnoreCase))
                 throw new ProviderAudioProfileException("Only AAC fragmented MP4 HLS segments are supported.");
-            var session = await sessions.CreateAsync(HttpContext.RequireProtocolExecutionContext(), itemId,
-                provider!, externalId!, delivery with { StartTimeTicks = 0 }, start);
+            var context = HttpContext.RequireProtocolExecutionContext();
+            var session = nativeId != null
+                ? await sessions.CreateFromLibraryAsync(context, itemId, token => OpenLibraryAudioAsync(nativeId, token),
+                    delivery with { StartTimeTicks = 0 }, start)
+                : await sessions.CreateAsync(context, itemId, provider!, externalId!, delivery with { StartTimeTicks = 0 }, start);
             ApplyHlsMediaHeaders(session);
             var credentials = QueryString.Create(Request.Query
                 .Where(pair => pair.Key.Equals("ApiKey", StringComparison.OrdinalIgnoreCase) ||
@@ -84,6 +86,17 @@ public partial class JellyfinController
             capacity.Dispose();
             throw;
         }
+    }
+
+    // The library copy's original file, asked for with the listener's own sign-in so the media server checks their access.
+    private async Task<HttpResponseMessage> OpenLibraryAudioAsync(string nativeId, CancellationToken cancellationToken)
+    {
+        var credential = allstarr.Filters.JellyfinAuthFilter.QueryCredential(Request);
+        var url = $"{_settings.Url?.TrimEnd('/')}/Audio/{Uri.EscapeDataString(nativeId)}/stream?static=true" +
+            (credential == null ? "" : "&ApiKey=" + Uri.EscapeDataString(credential));
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        AuthHeaderHelper.ForwardAuthHeaders(Request.Headers, request);
+        return await _proxyService.SendBackendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
     }
 
     private void ApplyHlsMediaHeaders(ProviderHlsSession session)

@@ -13,8 +13,56 @@ public sealed class ProviderHlsSessions(IProtocolProviderGateway providers, Time
     private readonly MemoryCache _sessions = new(new MemoryCacheOptions { SizeLimit = 64 * 1024 * 1024 });
     private readonly SemaphoreSlim _opening = new(2);
 
-    public async Task<ProviderHlsSession> CreateAsync(ProtocolExecutionContext context, string itemId,
-        string provider, string externalId, ProviderAudioDeliveryRequest delivery, double startSeconds = 0)
+    public Task<ProviderHlsSession> CreateAsync(ProtocolExecutionContext context, string itemId,
+        string provider, string externalId, ProviderAudioDeliveryRequest delivery, double startSeconds = 0) =>
+        OpenAsync(context, itemId, delivery, startSeconds, async (opened, wanted) =>
+        {
+            var routed = await providers.OpenStreamAsync(opened,
+                provider, externalId, wanted.Quality, null, false);
+            if (routed == null) throw new HttpRequestException("No verified playback source is available.", null, HttpStatusCode.ServiceUnavailable);
+            var media = routed.FileFacts.Media ?? routed.Lease.Media;
+            try
+            {
+                if (routed.Response.StatusCode == HttpStatusCode.OK && wanted.Decide(media).Supported && cache != null)
+                    await cache.WrapAsync(routed, opened, routed.ServingProviderId, routed.ServingExternalId ?? externalId, false,
+                        () => providers.GetSongAsync(opened, routed.ServingProviderId, routed.ServingExternalId ?? externalId), opened.CancellationToken);
+            }
+            catch
+            {
+                routed.Response.Dispose();
+                throw;
+            }
+            return (routed.Response, media);
+        });
+
+    /// <summary>
+    /// An HLS session over a song's copy in the listener's library, read from the media server's plain audio stream.
+    /// Jellyfin 12 no longer serves audio playlists of its own, so the playlist and its one segment come from here.
+    /// </summary>
+    public Task<ProviderHlsSession> CreateFromLibraryAsync(ProtocolExecutionContext context, string itemId,
+        Func<CancellationToken, Task<HttpResponseMessage>> open, ProviderAudioDeliveryRequest delivery, double startSeconds = 0) =>
+        OpenAsync(context, itemId, delivery, startSeconds, async (opened, _) =>
+        {
+            var response = await open(opened.CancellationToken);
+            return (response, LibraryMedia(response.Content.Headers.ContentType?.MediaType));
+        });
+
+    // The media server names the file's type; the codec follows from it closely enough to plan a conversion, which reads
+    // the audio itself.
+    internal static ProviderMediaFormat LibraryMedia(string? mimeType) => mimeType?.ToLowerInvariant() switch
+    {
+        "audio/flac" or "audio/x-flac" => new("audio/flac", "flac", "flac"),
+        "audio/mpeg" or "audio/mp3" => new("audio/mpeg", "mp3", "mp3"),
+        "audio/mp4" or "audio/m4a" or "audio/x-m4a" or "audio/aac" => new("audio/mp4", "mp4", "aac"),
+        "audio/ogg" => new("audio/ogg", "ogg", "vorbis"),
+        "audio/opus" => new("audio/ogg", "ogg", "opus"),
+        "audio/wav" or "audio/x-wav" or "audio/wave" => new("audio/wav", "wav", "pcm"),
+        _ => new(mimeType ?? "application/octet-stream", "unknown", "unknown")
+    };
+
+    private async Task<ProviderHlsSession> OpenAsync(ProtocolExecutionContext context, string itemId,
+        ProviderAudioDeliveryRequest delivery, double startSeconds,
+        Func<ProtocolExecutionContext, ProviderAudioDeliveryRequest, Task<(HttpResponseMessage Response, ProviderMediaFormat Media)>> open)
     {
         if (delivery.RequestError is { } invalid) throw new ProviderAudioProfileException(invalid);
         using var capacity = admission?.TryEnter(context);
@@ -24,18 +72,12 @@ public sealed class ProviderHlsSessions(IProtocolProviderGateway providers, Time
         {
             delivery = delivery with { RequireHls = true };
             context = context with { IsReadOnly = false, RequestedItemId = itemId, AudioDelivery = delivery };
-            var routed = await providers.OpenStreamAsync(context,
-                provider, externalId, delivery.Quality, null, false);
-            if (routed == null) throw new HttpRequestException("No verified playback source is available.", null, HttpStatusCode.ServiceUnavailable);
-            using var response = routed.Response;
+            var (opened, media) = await open(context, delivery);
+            using var response = opened;
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new HttpRequestException("The HLS source could not be opened.", null, response.StatusCode);
-            var media = routed.FileFacts.Media ?? routed.Lease.Media;
             if (delivery.Decide(media) is { Supported: false } rejected)
                 throw new ProviderAudioProfileException(rejected.Error!);
-            if (cache != null)
-                await cache.WrapAsync(routed, context, routed.ServingProviderId, routed.ServingExternalId ?? externalId, false,
-                    () => providers.GetSongAsync(context, routed.ServingProviderId, routed.ServingExternalId ?? externalId), context.CancellationToken);
             var conversion = ProviderAudioTranscoder.Plan(delivery, media);
             byte[] bytes;
             FragmentedAudioLayout? layout = null;

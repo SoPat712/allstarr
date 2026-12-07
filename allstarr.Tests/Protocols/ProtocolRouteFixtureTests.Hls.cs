@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -451,6 +452,46 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync("/Audio/native/main.m3u8?" + FinampHlsQuery);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(native, await response.Content.ReadAsStringAsync());
+        gateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task A_service_song_in_the_library_is_served_as_hls_from_the_library_copy_plain_stream()
+    {
+        const string publicId = "ext-deezer-song-42";
+        var index = new Mock<ILibraryIndexService>(MockBehavior.Strict);
+        index.Setup(item => item.ResolveKnownTrackAsync(It.IsAny<ProtocolExecutionContext>(), publicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("native-track");
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        var backend = new List<Uri>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"verified-user"}""");
+            backend.Add(request.RequestUri);
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(HlsBytes) };
+            response.Content.Headers.ContentType = new("audio/mp4");
+            return response;
+        }, services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+            services.RemoveAll<ILibraryIndexService>();
+            services.AddSingleton(index.Object);
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"/Audio/{publicId}/main.m3u8?audioCodec=aac&segmentContainer=mp4&maxAudioChannels=2&ApiKey=fixture-key");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var (init, segment) = HlsLinks(await response.Content.ReadAsStringAsync());
+        var combined = (await client.GetByteArrayAsync($"/Audio/{publicId}/" + init))
+            .Concat(await client.GetByteArrayAsync($"/Audio/{publicId}/" + segment)).ToArray();
+        Assert.Equal(HlsBytes, combined);
+        var opened = Assert.Single(backend);
+        Assert.Equal("/Audio/native-track/stream", opened.AbsolutePath);
+        var sent = QueryHelpers.ParseQuery(opened.Query);
+        Assert.Equal("true", sent["static"].ToString());
+        Assert.Equal("fixture-key", sent["ApiKey"].ToString());
         gateway.VerifyNoOtherCalls();
     }
 
