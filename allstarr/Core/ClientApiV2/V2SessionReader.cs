@@ -76,7 +76,9 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // /me/wanted lists what could not be played or added, retried by itself, announced by wanted.updated.
                 ["wanted"] = true,
                 // A synced playlist's mix carries coverage {playable, total}.
-                ["mixCoverage"] = true
+                ["mixCoverage"] = true,
+                // /library/additions/allowance and the waitingForAllowance state of an addition.
+                ["libraryAllowance"] = true
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

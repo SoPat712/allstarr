@@ -20,6 +20,11 @@ export type PromotionRun = {
   step: string; outcome: string; reason?: string; tracks: PromotionTrack[];
   profileSteps?: PromotionProfileStep[];
 };
+/** How much of the signed-in listener's allowance the window uses; freesAt is set while it is used up. */
+export type PromotionAllowanceStatus = {
+  limited: boolean; used: number; limit: number | null; usedBytes: number; storageBytes: number | null;
+  periodDays: number; freesAt: string | null; waiting: number; usedUp: boolean;
+};
 export type PromotionList = { items: PromotionRun[]; nextCursor: string | null; counts: { active: number; needsLook: number; added: number; all: number; addedToday: number } };
 export type PromotionRequest = { recordingId: string; backendLibraryId: string; rootId: string; requestKey: string; unit: "album" | "song"; namingYear?: number };
 export type LibraryRequest = {
@@ -43,6 +48,7 @@ const post = (body?: unknown): RequestInit => ({ method: "POST", headers: { "Con
 export const libraryPromotions = {
   setup: () => json<PromotionSetup>(`${base}/setup`),
   kept: () => json<KeptPromotionContext>(`${base}/kept`),
+  allowance: () => json<PromotionAllowanceStatus>(`${base}/allowance`),
   preview: (request: PromotionRequest, signal?: AbortSignal) => json<PromotionPreview>(`${base}/preview`, { ...post(request), signal }),
   start: (request: PromotionRequest) => json<PromotionStart>(base, post(request)),
   requests: (state = "pending", signal?: AbortSignal) => json<LibraryRequest[]>(`${base}/requests?${new URLSearchParams({ state })}`, { signal }),

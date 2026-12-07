@@ -44,6 +44,23 @@ public sealed record ClientLibraryAdditionCapabilities(bool CanAddDirectly, bool
     /// <summary>What every add is refused for until the listener finishes setting adding up; null when adds can start.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SetupNeeded { get; init; }
+    /// <summary>The listener's allowance, present only while the household limits additions for them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ClientLibraryAllowance? Allowance { get; init; }
+}
+
+/// <summary>How much of the listener's allowance is used in the current window; an album counts as one addition.</summary>
+public sealed record ClientLibraryAllowance(
+    [property: JsonPropertyName("used")] int Used,
+    [property: JsonPropertyName("limit")] int? Limit,
+    [property: JsonPropertyName("usedBytes")] long UsedBytes,
+    [property: JsonPropertyName("storageBytes")] long? StorageBytes,
+    [property: JsonPropertyName("periodDays")] int PeriodDays,
+    [property: JsonPropertyName("freesAt")] DateTimeOffset? FreesAt,
+    [property: JsonPropertyName("waiting")] int Waiting)
+{
+    internal static ClientLibraryAllowance? From(PromotionAllowanceStatus status) => !status.Limited ? null :
+        new(status.Used, status.Limit, status.UsedBytes, status.StorageBytes, status.PeriodDays, status.FreesAt, status.Waiting);
 }
 
 public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> factory, LibraryPromotionService promotions,
@@ -134,7 +151,8 @@ public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> 
         // Every add is refused until a naming pattern is confirmed; an app can say so instead of offering a button that fails.
         return new(direct, !direct, profile.DefaultUnit)
         {
-            SetupNeeded = profile.NamingConfirmed ? null : new PromotionException(PromotionFailure.NamingPatternNotSelected).Message
+            SetupNeeded = profile.NamingConfirmed ? null : new PromotionException(PromotionFailure.NamingPatternNotSelected).Message,
+            Allowance = ClientLibraryAllowance.From(await promotions.AllowanceAsync(context, token))
         };
     }
 
@@ -255,7 +273,7 @@ public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> 
         var request = await db.PromotionRequests.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id && item.RequesterUserId == owner, token);
         if (request != null)
         {
-            if (request.State == "pending") return From(await promotions.CancelRequestAsync(context, id, token));
+            if (request.State is "pending" or "waiting") return From(await promotions.CancelRequestAsync(context, id, token));
             if (request.State != "approved" || request.RunId is not { } runId ||
                 !await db.Set<PromotionRunRecord>().AnyAsync(item => item.Id == runId && item.OwnerUserId == owner, token))
                 throw new PromotionException(PromotionFailure.PromotionChanged);
@@ -279,6 +297,7 @@ public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> 
         var state = request.State switch
         {
             "pending" => "waitingForApproval",
+            "waiting" => "waitingForAllowance",
             "declined" => "declined",
             "cancelled" => "cancelled",
             "added" => "done",
@@ -306,6 +325,7 @@ public sealed class ClientLibraryAdditions(IDbContextFactory<AllstarrDbContext> 
     private static string Reason(string state) => state switch
     {
         "waitingForApproval" => "Waiting for household approval.",
+        "waitingForAllowance" => "Waiting for your allowance to free up; it starts by itself then.",
         "needsLook" => "Ask an administrator to review this addition.",
         "done" => "Added to the library.",
         "declined" => "The library request was declined.",

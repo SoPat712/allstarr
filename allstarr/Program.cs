@@ -495,6 +495,7 @@ builder.Services.AddScoped<V2AlbumEndpoints>();
 builder.Services.AddScoped<V2ArtistEndpoints>();
 builder.Services.AddScoped<V2LibraryEndpoints>();
 builder.Services.AddScoped<V2WantedEndpoints>();
+builder.Services.AddScoped<V2LibraryAllowanceReader>();
 builder.Services.AddScoped<V2RowIds>();
 builder.Services.AddSingleton<V2RowRefs>();
 builder.Services.AddSingleton<V2RowIdMemo>();

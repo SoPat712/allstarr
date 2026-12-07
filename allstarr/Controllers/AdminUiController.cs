@@ -1260,6 +1260,9 @@ public class AdminUiController : ControllerBase
                 "request-approved" => "Library request approved",
                 "request-declined" => "Library request declined",
                 "request-added" => "Added to your library",
+                "request-waiting" => "Waiting for your allowance",
+                "request-started" => "Library addition started",
+                "request-pending" => "Library request sent",
                 _ => "Library request failed"
             },
             _ => HumanizeAuditCategory(item.Action)

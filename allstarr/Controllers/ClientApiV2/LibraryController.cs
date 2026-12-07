@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace allstarr.Controllers.ClientApiV2;
 
 [Route("allstarr/v1/library")]
-public sealed class LibraryController(V2LibrarySizeReader size) : ClientApiV2ControllerBase
+public sealed class LibraryController(V2LibrarySizeReader size, V2LibraryAllowanceReader allowance) : ClientApiV2ControllerBase
 {
     [HttpGet("size")]
     [EndpointName("getV2LibrarySize")]
@@ -13,4 +13,12 @@ public sealed class LibraryController(V2LibrarySizeReader size) : ClientApiV2Con
     [ProducesResponseType<V2LibrarySize>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Size() => Respond(await size.ReadAsync(HttpContext, Execution));
+
+    [HttpGet("additions/allowance")]
+    [EndpointName("getV2LibraryAllowance")]
+    [EndpointDescription("Reads how much of this listener's add allowance the current rolling window uses, and when it frees up while used up. " +
+        "Past the allowance an addition waits in state waitingForAllowance and starts by itself. Also available in batch.")]
+    [ProducesResponseType<V2LibraryAllowance>(200)]
+    [ProducesResponseType(304)]
+    public async Task<IActionResult> Allowance() => Respond(await allowance.ReadAsync(Execution));
 }

@@ -30,7 +30,19 @@ public sealed record PromotionProfile
     public bool RemoveKeptCopy { get; init; } = true;
 }
 
-public sealed record HouseholdPromotionProfile(PromotionProfile Values, string AddWithoutApproval = "admins-and-trusted-listeners");
+/// <summary>
+/// How much each listener may add in a rolling period: a number of additions (an album counts as one) and, optionally,
+/// the bytes those additions placed. A null limit is off; administrators have no allowance.
+/// </summary>
+public sealed record PromotionAllowance(int? Requests = null, int PeriodDays = 7, long? StorageBytes = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Enabled => Requests != null || StorageBytes != null;
+}
+
+/// <param name="Allowance">Left out when saving, the saved allowance stays as it is.</param>
+public sealed record HouseholdPromotionProfile(PromotionProfile Values, string AddWithoutApproval = "admins-and-trusted-listeners",
+    PromotionAllowance? Allowance = null);
 public sealed record PersonalPromotionProfile(PromotionProfile Values, HouseholdPromotionProfile HouseholdDefault, bool UsesHouseholdDefault);
 
 public sealed class PromotionProfileValidationException(IReadOnlyList<PromotionNamingError> errors)
@@ -124,6 +136,10 @@ public sealed class PromotionProfiles(IDbContextFactory<AllstarrDbContext> facto
             if (profile == null || profile.AddWithoutApproval is not ("admins" or "admins-and-trusted-listeners"))
                 throw new ArgumentException("Choose which household roles may add without approval.");
             await ValidateAsync(profile.Values, token);
+            if (profile.Allowance is { } allowance && (allowance.Requests is < 1 or > 10000 || allowance.PeriodDays is < 1 or > 365 ||
+                allowance.StorageBytes is < 1 or > 1L << 50))
+                throw new ArgumentException("Choose an allowance of 1 to 10,000 additions or a storage budget, over 1 to 365 days.");
+            profile = profile with { Allowance = profile.Allowance ?? (await ReadHouseholdAsync(db, token)).Allowance };
             await SaveAsync(db, HouseholdKey, null, JsonSerializer.Serialize(profile), token);
             await db.SaveChangesAsync(token);
             return profile;
@@ -168,7 +184,8 @@ public sealed class PromotionProfiles(IDbContextFactory<AllstarrDbContext> facto
     private static async Task<HouseholdPromotionProfile> ReadHouseholdAsync(AllstarrDbContext db, CancellationToken token)
     {
         var saved = await db.PromotionProfiles.AsNoTracking().SingleOrDefaultAsync(item => item.Key == HouseholdKey && item.OwnerUserId == null, token);
-        return saved == null ? new(new()) : JsonSerializer.Deserialize<HouseholdPromotionProfile>(saved.PayloadJson)!;
+        var profile = saved == null ? new(new()) : JsonSerializer.Deserialize<HouseholdPromotionProfile>(saved.PayloadJson)!;
+        return profile with { Allowance = profile.Allowance ?? new() };
     }
 
     private static async Task SaveAsync(AllstarrDbContext db, string key, Guid? owner, string payload, CancellationToken token)

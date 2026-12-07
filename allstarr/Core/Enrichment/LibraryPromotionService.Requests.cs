@@ -15,7 +15,7 @@ public sealed record PromotionStartResult(PromotionRunRecord? Run, PromotionRequ
 public sealed partial class LibraryPromotionService
 {
     private readonly SemaphoreSlim requestGate = new(1, 1);
-    private static readonly string[] RequestStates = ["pending", "approved", "declined", "cancelled", "added", "failed"];
+    private static readonly string[] RequestStates = ["pending", "waiting", "approved", "declined", "cancelled", "added", "failed"];
 
     public async Task<bool> CanAddDirectlyAsync(ProtocolExecutionContext context, CancellationToken token = default)
     {
@@ -58,10 +58,10 @@ public sealed partial class LibraryPromotionService
                 return new(await GetAsync(context, previous.Id, token), null);
             }
             prepared ??= await PrepareStartAsync(context, request, requestApproval, skipIfStarted: false, token);
-            var (unit, songs, identity, direct) = prepared!;
+            var (unit, songs, identity, direct, mine) = prepared!;
             await SynchronizeRequestsAsync(db, user.Id, token);
             var open = await db.PromotionRequests.Where(item => item.RequesterUserId == user.Id &&
-                (item.State == "pending" || item.State == "approved")).OrderBy(item => item.CreatedAt).ToArrayAsync(token);
+                (item.State == "pending" || item.State == "approved" || item.State == "waiting")).OrderBy(item => item.CreatedAt).ToArrayAsync(token);
             var existing = open.FirstOrDefault(item => (item.IdentityKey == identity || Covers(item, request, unit, songs)) &&
                 (request.RequestedItemId == null || JsonSerializer.Deserialize<PromoteSongRequest>(item.RequestJson)!.RequestedItemId == request.RequestedItemId));
             if (existing != null)
@@ -76,16 +76,17 @@ public sealed partial class LibraryPromotionService
                 return new(null, existing);
             }
             var covering = await CoveringRunAsync(db, context, request, unit, songs, token);
-            if (direct && (covering == null || (covering.OwnerUserId == user.Id || user.IsAdmin) &&
-                (request.RequestedItemId == null || JsonSerializer.Deserialize<PromoteSongRequest>(covering.RequestJson)!.RequestedItemId == request.RequestedItemId)))
+            var ownRun = direct && (covering == null || (covering.OwnerUserId == user.Id || user.IsAdmin) &&
+                (request.RequestedItemId == null || JsonSerializer.Deserialize<PromoteSongRequest>(covering.RequestJson)!.RequestedItemId == request.RequestedItemId));
+            if (ownRun && covering != null)
             {
-                if (covering != null)
-                {
-                    AttachClientReceipt(db, clientReceipt, covering.Id);
-                    await db.SaveChangesAsync(token);
-                }
-                return new(covering ?? await StartRunAsync(context, request, token, songs, clientReceipt: clientReceipt), null);
+                AttachClientReceipt(db, clientReceipt, covering.Id);
+                await db.SaveChangesAsync(token);
+                return new(covering, null);
             }
+            // Anything new counts against the listener's allowance; past it, the addition waits and starts by itself.
+            var allowance = await AllowanceAsync(db, user, mine.HouseholdDefault.Allowance, token);
+            if (ownRun && !allowance.UsedUp) return new(await StartRunAsync(context, request, token, songs, clientReceipt: clientReceipt), null);
 
             var first = songs[0];
             var pending = new PromotionRequestRecord
@@ -105,7 +106,14 @@ public sealed partial class LibraryPromotionService
                 RequestJson = JsonSerializer.Serialize(request with { Unit = unit }),
                 SongsJson = JsonSerializer.Serialize(songs)
             };
-            if (direct && covering != null)
+            if (allowance.UsedUp)
+            {
+                pending.State = "waiting";
+                RequestActivity(db, pending, "waiting", allowance.FreesAt is { } frees
+                    ? $"{pending.Title} waits for your allowance and starts by itself on {frees:yyyy-MM-dd}."
+                    : $"{pending.Title} waits for your allowance and starts by itself when it frees up.");
+            }
+            else if (direct && covering != null)
             {
                 pending.RunId = covering.Id;
                 pending.State = "approved";
@@ -114,17 +122,17 @@ public sealed partial class LibraryPromotionService
             AttachClientReceipt(db, clientReceipt, pending.Id);
             await db.SaveChangesAsync(token);
             await PublishRequestAsync(pending, token);
-            if (direct && covering != null)
+            if (pending.State == "approved")
             {
                 await SynchronizeRequestAsync(db, pending, token);
                 await SaveSynchronizedRequestsAsync(db, token);
             }
-            return new(direct && covering != null ? SharedRunReceipt(covering) : null, pending);
+            return new(pending.State == "approved" ? SharedRunReceipt(covering!) : null, pending);
         }
         finally { requestGate.Release(); }
     }
 
-    private sealed record PreparedStart(string Unit, IReadOnlyList<Song> Songs, string Identity, bool Direct);
+    private sealed record PreparedStart(string Unit, IReadOnlyList<Song> Songs, string Identity, bool Direct, PersonalPromotionProfile Mine);
 
     // The checks and lookups an add needs before anything is created, none of which writes. Null when an addition with
     // this request key already exists, which is answered without them.
@@ -137,7 +145,8 @@ public sealed partial class LibraryPromotionService
                 item.OwnerUserId == user.Id && item.RequestKey == request.RequestKey, token)) return null;
         var access = await libraryAccess.ResolveAsync(context, token);
         if (!access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
-        var profile = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values;
+        var mine = await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token);
+        var profile = mine.Values;
         var root = await roots.RequireAsync(request.RootId == Guid.Empty ? profile.LibraryRootId ?? Guid.Empty : request.RootId,
             token, backendLibraryId: request.BackendLibraryId);
         if (!profile.NamingConfirmed) throw new PromotionException(PromotionFailure.NamingPatternNotSelected);
@@ -157,7 +166,7 @@ public sealed partial class LibraryPromotionService
                 if (PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear)).RelativePath == null)
                     throw new PromotionException(PromotionFailure.InvalidRequest);
             }
-        return new(unit, songs, RequestIdentity(context, request, unit, songs), direct);
+        return new(unit, songs, RequestIdentity(context, request, unit, songs), direct, mine);
     }
 
     private static void AttachClientReceipt(AllstarrDbContext db, AuditEventRecord? receipt, Guid additionId)
@@ -256,7 +265,7 @@ public sealed partial class LibraryPromotionService
             await using var db = await factory.CreateDbContextAsync(token);
             var user = await PromotionProfiles.RequireUserAsync(db, context, token, administrator: state == "declined");
             var request = await OwnedRequestAsync(db, context, id, token);
-            if (request.State != "pending") throw new PromotionException(PromotionFailure.PromotionChanged);
+            if (request.State is not ("pending" or "waiting")) throw new PromotionException(PromotionFailure.PromotionChanged);
             DecideRequest(db, request, state, user.Id, string.IsNullOrWhiteSpace(note) ? null : SafeOperationalText.Sanitize(note.Trim(), 500));
             await db.SaveChangesAsync(token);
             await PublishRequestAsync(request, token);
@@ -348,12 +357,14 @@ public sealed partial class LibraryPromotionService
         return null;
     }
 
-    private static async Task LinkApprovedRequestAsync(AllstarrDbContext db, Guid id, PromotionRunRecord run, Guid approver, CancellationToken token)
+    // An approver's decision, or with no approver an addition whose allowance freed up.
+    private static async Task LinkApprovedRequestAsync(AllstarrDbContext db, Guid id, PromotionRunRecord run, Guid? approver, CancellationToken token)
     {
         var request = await db.PromotionRequests.SingleAsync(item => item.Id == id && item.RequesterUserId == run.OwnerUserId, token);
-        if (request.State != "pending") throw new PromotionException(PromotionFailure.PromotionChanged);
+        if (request.State != (approver == null ? "waiting" : "pending")) throw new PromotionException(PromotionFailure.PromotionChanged);
         request.RunId = run.Id;
-        DecideRequest(db, request, "approved", approver, null);
+        if (approver is { } decider) DecideRequest(db, request, "approved", decider, null);
+        else StartWaitingRequest(db, request);
     }
 
     private static void DecideRequest(AllstarrDbContext db, PromotionRequestRecord request, string state, Guid actor, string? note)

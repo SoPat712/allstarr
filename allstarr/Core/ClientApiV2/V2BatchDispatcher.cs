@@ -97,6 +97,8 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
                 .MixRowsAsync(http, execution, id),
             ["releases"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>().ReleasesAsync(http, execution),
             ["library", "additions"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>().AdditionsAsync(execution),
+            ["library", "additions", "allowance"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryAllowanceReader>().ReadAsync(execution),
+            ["library", "additions", "allowance"] => new(400, null),
             ["library", "size"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibrarySizeReader>().ReadAsync(http, execution),
             ["models", "karaoke"] when Allowed(query, []) => scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>().Karaoke(),
             ["mixes"] or ["mixes", _, "tracks"] or ["mixes", _, "rows"] or ["releases"] or ["library", "additions"] or ["library", "size"] or ["models", "karaoke"] => new(400, null),

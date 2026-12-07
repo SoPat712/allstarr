@@ -346,8 +346,12 @@ public sealed class WantedSongs
     };
 }
 
-public sealed class WantedSongsJobHandler(WantedSongs wanted, IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock)
-    : IDurableJobHandler
+/// <summary>
+/// One listener's retries. It also starts their additions that waited for their allowance, so both come back by
+/// themselves on the same wake-up.
+/// </summary>
+public sealed class WantedSongsJobHandler(WantedSongs wanted, IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock,
+    LibraryPromotionService? promotions = null) : IDurableJobHandler
 {
     public string JobType => WantedSongs.JobType;
 
@@ -358,8 +362,10 @@ public sealed class WantedSongsJobHandler(WantedSongs wanted, IDbContextFactory<
         await using (var db = await factory.CreateDbContextAsync(cancellationToken))
             if (!await db.Users.AsNoTracking().AnyAsync(item => item.Id == owner && item.Enabled, cancellationToken))
                 return DurableJobCompletion.Success();
+        var allowance = promotions == null ? null : await promotions.ReleaseWaitingAsync(owner, cancellationToken);
         await wanted.ReconcileAsync(owner, cancellationToken);
         var next = await wanted.RetryDueAsync(owner, cancellationToken);
+        if (allowance is { } frees && (next == null || frees < next)) next = frees;
         var wait = next is { } at ? at - clock.UtcNow : WantedSongs.LookEvery;
         return DurableJobCompletion.Continue(wait < TimeSpan.FromMinutes(1) ? TimeSpan.FromMinutes(1) :
             wait > WantedSongs.LookEvery ? WantedSongs.LookEvery : wait);

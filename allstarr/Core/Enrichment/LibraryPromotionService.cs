@@ -145,7 +145,7 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
             };
             db.Set<PromotionRunRecord>().Add(run);
             AttachClientReceipt(db, clientReceipt, run.Id);
-            if (requestId is { } approvalId) await LinkApprovedRequestAsync(db, approvalId, run, approver!.Value, token);
+            if (requestId is { } approvalId) await LinkApprovedRequestAsync(db, approvalId, run, approver, token);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             await PublishRunAsync(run, token);

@@ -19,7 +19,10 @@ export type PromotionProfile = {
   removeKeptCopy: boolean;
 };
 export type ApprovalRoles = "admins" | "admins-and-trusted-listeners";
-export type HouseholdPromotionProfile = { values: PromotionProfile; addWithoutApproval: ApprovalRoles };
+/** Per-listener limits on additions in a rolling window; a null limit is off. Administrators have none. */
+export type PromotionAllowance = { requests: number | null; periodDays: number; storageBytes: number | null };
+/** Leave allowance out when saving to keep the saved one. */
+export type HouseholdPromotionProfile = { values: PromotionProfile; addWithoutApproval: ApprovalRoles; allowance?: PromotionAllowance };
 export type PersonalPromotionProfile = { values: PromotionProfile; householdDefault: HouseholdPromotionProfile; usesHouseholdDefault: boolean };
 export type NamingError = { position: number; length: number; message: string };
 export type NamingPreview = {

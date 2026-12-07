@@ -226,7 +226,7 @@ public sealed partial class LibraryPromotionService
             };
             db.Add(run);
             AttachClientReceipt(db, clientReceipt, run.Id);
-            if (requestId is { } approvalId) await LinkApprovedRequestAsync(db, approvalId, run, approver!.Value, token);
+            if (requestId is { } approvalId) await LinkApprovedRequestAsync(db, approvalId, run, approver, token);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             await PublishRunAsync(run, token);

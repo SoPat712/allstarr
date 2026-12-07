@@ -73,6 +73,11 @@ public sealed class LibraryPromotionsController(LibraryPromotionService promotio
     public Task<IActionResult> Kept(CancellationToken token) => ExecuteAsync(token,
         (_, context) => promotions.KeptAsync(context, token));
 
+    // The signed-in listener's own allowance; administrators have none.
+    [HttpGet("allowance")]
+    public Task<IActionResult> Allowance(CancellationToken token) => ExecuteAsync(token,
+        (_, context) => promotions.AllowanceAsync(context, token));
+
     [HttpPost]
     public Task<IActionResult> Promote([FromBody] PromoteSongRequest request, CancellationToken token) => ExecuteAsync(token,
         async (_, context) => await StartReceiptAsync(context, await promotions.StartOrRequestAsync(context, request, token), token), accepted: true);
