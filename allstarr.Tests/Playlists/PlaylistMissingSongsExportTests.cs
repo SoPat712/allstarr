@@ -84,6 +84,57 @@ public sealed class PlaylistMissingSongsExportTests
         Assert.Equal(JsonValueKind.Null, document.RootElement[0].GetProperty("sourceTrackId").ValueKind);
     }
 
+    [Fact]
+    public void WholePlaylistM3u8ListsEverySongInOrderWithItsLengthWordsAndSourceLink()
+    {
+        var projection = Projection([
+            Entry(0, "local", TrackMatchState.Accepted, "Owned local"),
+            Entry(1, "external", TrackMatchState.Accepted, "Playable\nexternal"),
+            Entry(2, "unmatched", null, "Missing song")
+        ]) with
+        { Name = "Road / Trip" };
+        var export = PlaylistExport.Create(projection, "M3U8");
+        Assert.Equal("audio/x-mpegurl; charset=utf-8", export.ContentType);
+        Assert.Equal("Road _ Trip.m3u8", export.FileName);
+        var lines = Encoding.UTF8.GetString(export.Content).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("#EXTM3U", lines[0]);
+        Assert.Equal("#PLAYLIST:Road / Trip", lines[1]);
+        Assert.Equal("#EXTINF:180,Zoë, Artist, with comma - Owned local", lines[2]);
+        Assert.Equal("#EXTALB:Album", lines[3]);
+        Assert.Equal("https://open.spotify.com/track/source-track", lines[4]);
+        Assert.Equal("#EXTINF:180,Zoë, Artist, with comma - Playable external", lines[5]);
+        Assert.Equal(11, lines.Length);
+        Assert.DoesNotContain("backend-private-id", Encoding.UTF8.GetString(export.Content), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WholePlaylistCsvAndJsonSayWhereEachSongPlaysFromWithoutPrivateIdentifiers()
+    {
+        var projection = Projection([
+            Entry(0, "local", TrackMatchState.Accepted, "Owned local"),
+            Entry(1, "external", TrackMatchState.Accepted, "Playable external"),
+            Entry(2, "unmatched", TrackMatchState.Unresolved, "Missing song")
+        ]);
+        using var document = JsonDocument.Parse(PlaylistExport.Create(projection, "json").Content);
+        var songs = document.RootElement.GetProperty("songs").EnumerateArray().ToArray();
+        Assert.Equal("Playlist", document.RootElement.GetProperty("name").GetString());
+        Assert.Equal(["library", "service", "missing"], songs.Select(item => item.GetProperty("playsFrom").GetString()));
+        Assert.Equal("deezer", songs[1].GetProperty("serviceProviderId").GetString());
+        Assert.Equal([1, 2, 3], songs.Select(item => item.GetProperty("position").GetInt32()));
+        var csv = PlaylistExport.Create(projection, "csv");
+        using var parser = new TextFieldParser(new MemoryStream(csv.Content), Encoding.UTF8, detectEncoding: true);
+        parser.SetDelimiters(",");
+        parser.HasFieldsEnclosedInQuotes = true;
+        Assert.Equal("playsFrom", parser.ReadFields()![6]);
+        Assert.Equal("library", parser.ReadFields()![6]);
+        foreach (var text in new[] { Encoding.UTF8.GetString(csv.Content), document.RootElement.GetRawText() })
+        {
+            Assert.DoesNotContain("backend-private-id", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(projection.ProviderAccountId!.Value.ToString(), text, StringComparison.Ordinal);
+        }
+        Assert.Throws<ArgumentException>(() => PlaylistExport.Create(projection, "xspf"));
+    }
+
     private static DurablePlaylistProjection Projection(IReadOnlyList<DurablePlaylistEntryProjection> entries)
     {
         var accountId = Guid.CreateVersion7();

@@ -629,6 +629,26 @@ public sealed partial class PlaylistLinksController(
         return File(export.Content, export.ContentType, export.FileName);
     });
 
+    [HttpGet("{id:guid}/export")]
+    public Task<IActionResult> Export(Guid id, [FromQuery] string format = "m3u8",
+        CancellationToken cancellationToken = default) => Execute(async session =>
+    {
+        if (!PlaylistExport.Formats.Contains(format?.Trim().ToLowerInvariant()))
+            return BadRequest(new { error = "Export format must be m3u8, csv or json.", code = "export_format" });
+        await LoadScopedLink(session, id, cancellationToken);
+        var projection = await projections.ReadByLinkIdAsync(session.IsAdministrator ? null : session.AllstarrUserId,
+            id, cancellationToken, session.AllstarrUserId);
+        if (projection == null)
+            return Conflict(new
+            {
+                error = "This playlist has not finished its first sync, so its songs are not known yet. Try again after the sync finishes.",
+                code = "playlist_not_synced"
+            });
+        var export = PlaylistExport.Create(projection, format!);
+        Response.Headers.CacheControl = "no-store";
+        return File(export.Content, export.ContentType, export.FileName);
+    });
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreatePlaylistLinkRequest request, CancellationToken cancellationToken)
     {
