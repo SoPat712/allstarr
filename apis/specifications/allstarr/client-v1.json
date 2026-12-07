@@ -9763,6 +9763,14 @@
               "number"
             ],
             "format": "double"
+          },
+          "waitingUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "For an inProgress keep whose download is waiting its turn on a paced account or for a paused service: when it starts again.",
+            "format": "date-time"
           }
         }
       },
@@ -9870,6 +9878,14 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "waitingUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "While \u0060fetching\u0060: when the next song\u0027s download starts, as it waits its turn on a paced account.",
+            "format": "date-time"
           }
         }
       },
