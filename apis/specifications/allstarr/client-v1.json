@@ -2315,6 +2315,419 @@
         }
       }
     },
+    "/allstarr/v1/me/plays/{playId}": {
+      "patch": {
+        "tags": [
+          "Me"
+        ],
+        "description": "Corrects one play from this listener\u0027s history: the song it was (title, artist, album) or when it happened (session feature playEdits). Fields left out stay as recorded. A corrected song is matched again; stats and mixes follow. Cannot be batched.",
+        "operationId": "editMyPlayV2",
+        "parameters": [
+          {
+            "name": "playId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2PlayEdit"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2PlayEdit"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2PlayEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2EditedPlay"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "description": "Removes one play from this listener\u0027s history (session feature playEdits); stats and mixes follow. Cannot be batched.",
+        "operationId": "removeMyPlayV2",
+        "parameters": [
+          {
+            "name": "playId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/me/listening-apps": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "description": "Lists this listener\u0027s personal tokens for other players and scrobblers, which send plays to the ListenBrainz-compatible address /allstarr/listenbrainz (session feature listeningApps). Tokens are never shown again. Cannot be batched.",
+        "operationId": "getMyListeningAppsV2",
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ListeningApps"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "description": "Makes a personal token another player or scrobbler sends plays with, as a ListenBrainz token, to /allstarr/listenbrainz. The token is in this answer only. A play Allstarr already heard within ten minutes is not counted twice. Cannot be batched.",
+        "operationId": "createMyListeningAppV2",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2ListeningAppRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2ListeningAppRequest"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2ListeningAppRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ListeningApp"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/me/listening-apps/{id}": {
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "description": "Revokes a personal token; the player using it can no longer send plays. Cannot be batched.",
+        "operationId": "revokeMyListeningAppV2",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
     "/allstarr/v1/me/history": {
       "get": {
         "tags": [
@@ -9567,6 +9980,36 @@
         },
         "additionalProperties": false
       },
+      "V2CreditTrack": {
+        "required": [
+          "trackId",
+          "title",
+          "artist",
+          "musicbrainzRecording"
+        ],
+        "type": "object",
+        "properties": {
+          "trackId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A track id to read or play, or null when Allstarr does not know this recording."
+          },
+          "title": {
+            "type": "string"
+          },
+          "artist": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "musicbrainzRecording": {
+            "type": "string"
+          }
+        }
+      },
       "V2Dashboard": {
         "required": [
           "url"
@@ -9658,6 +10101,48 @@
               "$ref": "#/components/schemas/V2DatedPlayResult"
             },
             "description": "One result per play, in request order."
+          }
+        }
+      },
+      "V2EditedPlay": {
+        "required": [
+          "playId",
+          "title",
+          "artist",
+          "album",
+          "playedAt",
+          "matched"
+        ],
+        "type": "object",
+        "properties": {
+          "playId": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "artist": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "album": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "playedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "boolean",
+            "description": "False until the corrected song is matched again."
           }
         }
       },
@@ -9910,6 +10395,13 @@
               "null",
               "string"
             ]
+          },
+          "playId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "This play, for PATCH or DELETE /me/plays/{playId} (session feature playEdits)."
           }
         }
       },
@@ -10113,6 +10605,13 @@
               "null",
               "string"
             ]
+          },
+          "playId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "This play, for PATCH or DELETE /me/plays/{playId} (session feature playEdits)."
           }
         }
       },
@@ -10664,6 +11163,57 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "V2ListeningApp": {
+        "required": [
+          "id",
+          "sendToConnectedServices",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sendToConnectedServices": {
+            "type": "boolean",
+            "description": "Plays it sends are also scrobbled to the listener\u0027s Last.fm or ListenBrainz."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "token": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Shown once, when the token is made."
+          }
+        }
+      },
+      "V2ListeningAppRequest": {
+        "type": "object",
+        "properties": {
+          "sendToConnectedServices": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "V2ListeningApps": {
+        "required": [
+          "apps"
+        ],
+        "type": "object",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2ListeningApp"
+            }
           }
         }
       },
@@ -11813,6 +12363,46 @@
               "null",
               "string"
             ],
+            "format": "date-time"
+          }
+        }
+      },
+      "V2PlayEdit": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The song\u0027s title."
+          },
+          "artist": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The song\u0027s artist."
+          },
+          "album": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The song\u0027s album; an empty string clears it."
+          },
+          "playedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When the play happened.",
             "format": "date-time"
           }
         }
@@ -13169,6 +13759,21 @@
               "string"
             ],
             "description": "The recording identity, when known, shared by library and service copies."
+          },
+          "transitions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "Where the song fades in and out and how loud its first and last seconds are, once Allstarr has measured a complete copy; absent until then.",
+                "$ref": "#/components/schemas/V2TrackTransitions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -13192,6 +13797,45 @@
             "items": {
               "$ref": "#/components/schemas/V2Appearance"
             }
+          }
+        }
+      },
+      "V2TrackCreditsView": {
+        "required": [
+          "samples",
+          "sampledBy",
+          "covers",
+          "coveredBy"
+        ],
+        "type": "object",
+        "properties": {
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2CreditTrack"
+            },
+            "description": "Recordings this track samples."
+          },
+          "sampledBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2CreditTrack"
+            },
+            "description": "Recordings that sample this track."
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2CreditTrack"
+            },
+            "description": "When this track is a cover: the original recordings of the song it covers."
+          },
+          "coveredBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2CreditTrack"
+            },
+            "description": "When this track is an original: cover recordings of its song."
           }
         }
       },
@@ -13451,6 +14095,64 @@
           }
         }
       },
+      "V2TrackTransitions": {
+        "required": [
+          "audioStartMs",
+          "fadeInEndMs",
+          "fadeOutStartMs",
+          "audioEndMs",
+          "durationMs",
+          "stepMs",
+          "startLoudness",
+          "endLoudness"
+        ],
+        "type": "object",
+        "properties": {
+          "audioStartMs": {
+            "type": "integer",
+            "description": "Where the audio rises out of near-silence (30 LU under the song\u0027s own loudness).",
+            "format": "int64"
+          },
+          "fadeInEndMs": {
+            "type": "integer",
+            "description": "Where the song first holds its full level (within 10 LU of its own loudness) for a second.",
+            "format": "int64"
+          },
+          "fadeOutStartMs": {
+            "type": "integer",
+            "description": "Where the song last holds its full level; after this it falls away.",
+            "format": "int64"
+          },
+          "audioEndMs": {
+            "type": "integer",
+            "description": "Where the audio falls into near-silence for the rest of the file.",
+            "format": "int64"
+          },
+          "durationMs": {
+            "type": "integer",
+            "description": "The measured file\u0027s length.",
+            "format": "int64"
+          },
+          "stepMs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startLoudness": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "endLoudness": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
       "V2TrackViews": {
         "type": "object",
         "properties": {
@@ -13504,6 +14206,20 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/V2AutoplayResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credits": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2TrackCreditsView"
               },
               {
                 "type": "null"
