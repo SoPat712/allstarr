@@ -45,10 +45,19 @@ internal static class ListeningPreferenceKeys
     internal const string HeartAction = "Library:HeartAction";
     // Personal only, and not reset with the household defaults: the music libraries a listener's songs are picked from.
     internal const string MyLibraries = "Library:MyLibraries";
+    // Personal only, and kept on a reset too: the artists a new listener picked to seed their mixes before they have history.
+    internal const string StartingArtists = "Taste:StartingArtists";
 
     internal static readonly string[] All =
         [ExplicitFilter, ShowExternalLabel, ShowExplicitLabel, LyricsOrder, ProviderUsePolicy.SettingKey, PlaybackStart, QualityLimit, HeartAction];
 
     // Every key a listener may set for themselves; the library choice stays out of All so a reset to household defaults keeps it.
-    internal static readonly string[] Personal = [.. All, MyLibraries];
+    internal static readonly string[] Personal = [.. All, MyLibraries, StartingArtists];
+}
+
+/// <summary>Up to ten artist names a listener picked to start their mixes, and a revision that rises with each save.</summary>
+public sealed record StartingArtistsSetting(IReadOnlyList<string> Names, long Revision)
+{
+    public const int Maximum = 10;
+    public const int MaximumNameLength = 200;
 }

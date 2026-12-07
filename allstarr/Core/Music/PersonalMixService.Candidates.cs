@@ -28,6 +28,7 @@ public sealed partial class PersonalMixService
         internal HashSet<string>? ReadKinds;
         internal bool ReusePicks;
         internal string? TagChartStatus;
+        internal IReadOnlyList<string> SeedArtists = [];
         internal HashSet<string> Filled = [];
         internal HashSet<string> FreshSongs = [];
         internal Dictionary<string, HashSet<string>> HistoryReferences = [];
@@ -344,7 +345,9 @@ public sealed partial class PersonalMixService
             .GroupBy(item => item.Artist!, StringComparer.OrdinalIgnoreCase).OrderByDescending(group => group.Count())
             .ThenBy(group => group.Key, StringComparer.Ordinal).ToArray();
         var playedNames = playedArtists.Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var seedArtists = playedArtists.Take(MixRecipes.TopArtists).Select(group => group.Key).ToArray();
+        var seedArtists = await SeedArtistsAsync(user, playedArtists.Select(group => group.Key).ToArray(),
+            kinds.Contains("discover-weekly"), inputs, token);
+        inputs.SeedArtists = seedArtists;
         var relatedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var selections = new Dictionary<string, IReadOnlyList<MixCandidate>>();
         var kept = inputs.ReusePicks ? document.Mixes["discover-weekly"].Songs.SelectMany(item => PersonalMixRules.IdentityKeys(item.Song)).ToHashSet() : [];

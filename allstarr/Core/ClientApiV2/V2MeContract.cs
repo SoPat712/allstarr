@@ -117,7 +117,10 @@ public sealed record V2Preferences(
     [RegularExpression("^(heart|keep|addToLibrary)$")]
     [property: JsonPropertyName("heartAction"), Description("The heart button action: heart, keep or addToLibrary.")] string? HeartAction,
     [property: JsonPropertyName("libraries"), Description("The music libraries songs are picked from for this listener: mixes, Made for you and autoplay.")]
-    V2LibraryChoice? Libraries = null);
+    V2LibraryChoice? Libraries = null,
+    [property: JsonPropertyName("startingArtists"), Description("Up to 10 artist names this listener picked to start their mixes (session feature startingArtists). Until they have listening history their mixes are seeded from these artists, with chart songs as filler; an empty list clears them.")]
+    [MaxLength(10)]
+    IReadOnlyList<string>? StartingArtists = null);
 
 public sealed record V2LibraryChoice(
     [property: JsonPropertyName("selected"), Description("The chosen library ids, or null for every library this listener can open.")] IReadOnlyList<string>? Selected,

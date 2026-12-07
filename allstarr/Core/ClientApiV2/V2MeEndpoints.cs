@@ -85,15 +85,17 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
         catch (UnauthorizedAccessException) { return new(404, null); }
     }
 
-    /// <summary>Changes only the fields sent: the heart action, the chosen libraries, or both.</summary>
+    /// <summary>Changes only the fields sent: the heart action, the chosen libraries, the starting artists, or several.</summary>
     public async Task<V2Result> UpdatePreferencesAsync(ProtocolExecutionContext execution, V2Preferences request)
     {
-        if (request.HeartAction == null && request.Libraries == null ||
+        if (request.HeartAction == null && request.Libraries == null && request.StartingArtists == null ||
             request.HeartAction is not (null or "heart" or "keep" or "addToLibrary")) return new(400, null);
         try
         {
             if (request.HeartAction != null)
                 await settings.UpdateHeartActionAsync(execution.Principal!.UserId, request.HeartAction, execution.CancellationToken);
+            if (request.StartingArtists != null)
+                await settings.UpdateStartingArtistsAsync(execution.Principal!.UserId, request.StartingArtists, execution.CancellationToken);
             if (request.Libraries != null && await libraries.UpdateAsync(execution, request.Libraries.Selected, execution.CancellationToken) == null)
                 return new(503, null);
             return new(200, await PreferencesAsync(execution));
@@ -107,11 +109,12 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
     {
         var token = execution.CancellationToken;
         var heart = (await settings.GetPreferencesAsync(execution.Principal!.UserId, token)).Values.HeartAction ?? "keep";
+        var starting = (await settings.GetStartingArtistsAsync(execution.Principal!.UserId, token))?.Names ?? [];
         ListeningLibraryChoice? choice;
         try { choice = await libraries.ReadAsync(execution, token); }
         catch (HttpRequestException) { choice = null; }
         return new(heart, choice == null ? null
-            : new(choice.Selected, choice.Available.Select(library => new V2MusicLibrary(library.Id, library.Name)).ToArray(), choice.Revision));
+            : new(choice.Selected, choice.Available.Select(library => new V2MusicLibrary(library.Id, library.Name)).ToArray(), choice.Revision), starting);
     }
 
     // Plays as light rows: the ids a track read gives each song, beside what the play recorded, so a long history shows

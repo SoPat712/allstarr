@@ -181,6 +181,76 @@ public sealed partial class PersonalMixServiceTests
         Assert.DoesNotContain(gateway.Invocations, call => call.Method.Name is "SearchAsync" or "SearchAutomaticProviderSongsAsync" or "GetSimilarArtistsAsync");
     }
 
+    private void RelatedArtistsOf(string seed)
+    {
+        gateway.Setup(x => x.SearchAsync(It.IsAny<ProtocolExecutionContext>(), seed, 0, 0, 5, "deezer"))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Artists = [new Artist { Name = seed, ExternalId = "seed" }] });
+        gateway.Setup(x => x.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 50))
+            .ReturnsAsync(Enumerable.Range(1, 25).Select(i => new Artist { Name = "Related " + i, ExternalId = i.ToString(), ExternalProvider = "deezer" }).ToList());
+        gateway.Setup(x => x.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), 100))
+            .Returns((ProtocolExecutionContext _, string _, string query, int _) => Task.FromResult(ProviderOutcome<IReadOnlyList<Song>>.Success(
+                query.StartsWith("Related ", StringComparison.Ordinal) ? Enumerable.Range(0, 2).Select(i => new Song
+                {
+                    Id = "ext-deezer-song-" + query + i,
+                    ExternalProvider = "deezer",
+                    ExternalId = query + i,
+                    Title = "New song " + query + i,
+                    Artist = query,
+                    ExplicitContentLyrics = 0
+                }).ToArray() : [])));
+    }
+
+    [Fact]
+    public async Task A_new_listeners_discover_mix_starts_from_the_artists_they_picked()
+    {
+        settings.Setup(x => x.GetStartingArtistsAsync(owner, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StartingArtistsSetting(["Picked artist"], 1));
+        RelatedArtistsOf("Picked artist");
+        service = NewService();
+        var id = (await service.ListAsync(owner)).Single(x => x.Kind == "discover-weekly").Id;
+
+        var mix = (await service.GenerateAsync(owner, id)).Single(x => x.Id == id);
+
+        Assert.True(mix.Readiness.Ready);
+        Assert.Equal(50, mix.Songs.Count);
+        Assert.All(mix.Songs, x => Assert.Equal("Similar to Picked artist · via Deezer", x.Reason));
+    }
+
+    [Fact]
+    public async Task A_new_listener_without_picks_starts_from_the_artists_of_the_public_chart()
+    {
+        var chart = new SimilarSongSourcesTests.RouteHandler().On("/chart/0/tracks", System.Net.HttpStatusCode.OK,
+            """{"data":[{"id":1,"title":"Chart song","artist":{"name":"Chart artist"}}]}""");
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(chart, false));
+        similarSongs = new SimilarSongSources(deezer: new allstarr.Core.Providers.Deezer.DeezerPublicCatalog(clients.Object, new TestMemoryApplicationCache()));
+        RelatedArtistsOf("Chart artist");
+        service = NewService();
+        var id = (await service.ListAsync(owner)).Single(x => x.Kind == "discover-weekly").Id;
+
+        var mix = (await service.GenerateAsync(owner, id)).Single(x => x.Id == id);
+
+        Assert.Equal(50, mix.Songs.Count);
+        Assert.All(mix.Songs, x => Assert.Equal("Similar to Chart artist · via Deezer", x.Reason));
+        Assert.Contains("Deezer chart", JsonSerializer.Serialize(mix.Evidence));
+    }
+
+    [Fact]
+    public async Task Listening_history_comes_before_the_picked_starting_artists()
+    {
+        await Seed(count: 1, plays: 10);
+        settings.Setup(x => x.GetStartingArtistsAsync(owner, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StartingArtistsSetting(["Picked artist"], 1));
+        RelatedArtistsOf("Artist 0");
+        service = NewService();
+        var id = (await service.ListAsync(owner)).Single(x => x.Kind == "discover-weekly").Id;
+
+        var mix = (await service.GenerateAsync(owner, id)).Single(x => x.Id == id);
+
+        Assert.All(mix.Songs, x => Assert.Equal("Similar to Artist 0 · via Deezer", x.Reason));
+        Assert.DoesNotContain(gateway.Invocations, call => call.Method.Name == "SearchAsync" && call.Arguments.Contains("Picked artist"));
+    }
+
     [Fact]
     public async Task Filled_tracks_require_three_early_skips_and_ignore_interrupted_occurrences()
     {

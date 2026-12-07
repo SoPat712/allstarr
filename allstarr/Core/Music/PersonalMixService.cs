@@ -567,6 +567,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         var completed = events.Where(item => item.State == ListeningEventState.Completed && item.ListenedAt <= clock.UtcNow).ToArray();
         var relatedSeeds = completed.GroupBy(play => play.Artist, StringComparer.OrdinalIgnoreCase).OrderByDescending(group => group.Count())
             .ThenBy(group => group.Key, StringComparer.Ordinal).Take(MixRecipes.TopArtists).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Starting artists and chart artists stand in for history while there is too little of it.
+        foreach (var seed in inputs.SeedArtists) relatedSeeds.Add(seed);
         var recentIds = RecentHistory(completed);
         var primary = completed.Count(item => item.SourceKind == "protocol" && recentIds.Contains(item.Id));
         var fallback = completed.Where(item => item.SourceKind != "protocol" && recentIds.Contains(item.Id)).ToArray();

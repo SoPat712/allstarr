@@ -78,7 +78,9 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // A synced playlist's mix carries coverage {playable, total}.
                 ["mixCoverage"] = true,
                 // /library/additions/allowance and the waitingForAllowance state of an addition.
-                ["libraryAllowance"] = true
+                ["libraryAllowance"] = true,
+                // /me/preferences reads and saves startingArtists, which seed a new listener's mixes until they have history.
+                ["startingArtists"] = true
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

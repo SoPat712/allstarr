@@ -66,6 +66,9 @@ public interface IDurableRuntimeSettings
     /// <summary>The music libraries this listener chose, or null for every library they can open, with how often the choice changed.</summary>
     Task<MyLibrariesSetting> GetMyLibrariesAsync(Guid userId, CancellationToken cancellationToken = default);
     Task UpdateMyLibrariesAsync(Guid userId, IReadOnlyList<string>? libraries, CancellationToken cancellationToken = default);
+    /// <summary>The artists this listener picked to seed their mixes until they have listening history.</summary>
+    Task<StartingArtistsSetting> GetStartingArtistsAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task UpdateStartingArtistsAsync(Guid userId, IReadOnlyList<string> names, CancellationToken cancellationToken = default);
     Task<PersonalListeningPreferences> GetManagedPreferencesAsync(
         Guid userId, Guid actorUserId, CancellationToken cancellationToken = default);
     Task<PersonalListeningPreferences> UpdateCleanOnlyLockAsync(
@@ -225,6 +228,8 @@ public static class RuntimeSettingCatalog
             Choices: new HashSet<string>(["heart", "keep", "addToLibrary"], StringComparer.Ordinal)));
         items.Add(new(ListeningPreferenceKeys.MyLibraries, RuntimeSettingValueType.String,
             ListeningPreferenceKeys.MyLibraries, AllowEmpty: true, MaximumLength: 4000, DefaultValue: ""));
+        items.Add(new(ListeningPreferenceKeys.StartingArtists, RuntimeSettingValueType.String,
+            ListeningPreferenceKeys.StartingArtists, AllowEmpty: true, MaximumLength: 2100, DefaultValue: ""));
         items.Add(new("Playback:LastFmSimilarEnabled", RuntimeSettingValueType.Boolean,
             "Playback:LastFmSimilarEnabled", DefaultValue: "true"));
         items.Add(new("Playback:ListenBrainzSimilarEnabled", RuntimeSettingValueType.Boolean,
@@ -527,6 +532,40 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
             .Select(item => (long?)item.Revision).SingleOrDefaultAsync(cancellationToken);
         var value = libraries == null ? "" : string.Join(',', libraries.Distinct(StringComparer.Ordinal));
         await StageScopedBatchAsync(db, userId, [new(ListeningPreferenceKeys.MyLibraries, value, revision)], "personal-preferences", userId, cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (Exception error) when (IsWriteConflict(error))
+        { throw new RuntimeSettingConflictException("Listening preferences changed during the update.", error); }
+        _signal.Publish();
+    }
+
+    public async Task<StartingArtistsSetting> GetStartingArtistsAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+        var row = await db.RuntimeSettings.AsNoTracking().Where(item => item.OwnerUserId == userId && item.Key == ListeningPreferenceKeys.StartingArtists)
+            .Select(item => new { item.ValueJson, item.Revision }).SingleOrDefaultAsync(cancellationToken);
+        var names = row == null ? [] : (JsonSerializer.Deserialize<string>(row.ValueJson) ?? "")
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToArray();
+        return new(names, row?.Revision ?? 0);
+    }
+
+    // Names are kept one per line, in the listener's order, without repeats.
+    public async Task UpdateStartingArtistsAsync(Guid userId, IReadOnlyList<string> names, CancellationToken cancellationToken = default)
+    {
+        var cleaned = names.Select(name => name?.Trim() ?? "").ToArray();
+        if (cleaned.Length > StartingArtistsSetting.Maximum || cleaned.Any(name => name.Length is 0 or > StartingArtistsSetting.MaximumNameLength ||
+                name.Any(char.IsControl)))
+            throw new ArgumentException($"Pick up to {StartingArtistsSetting.Maximum} artist names of 1 to {StartingArtistsSetting.MaximumNameLength} characters.", nameof(names));
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await RequirePreferenceScopeAsync(db, userId, cancellationToken);
+        var revision = await db.RuntimeSettings.AsNoTracking().Where(item => item.OwnerUserId == userId && item.Key == ListeningPreferenceKeys.StartingArtists)
+            .Select(item => (long?)item.Revision).SingleOrDefaultAsync(cancellationToken);
+        var value = string.Join('\n', cleaned.Distinct(StringComparer.OrdinalIgnoreCase));
+        await StageScopedBatchAsync(db, userId, [new(ListeningPreferenceKeys.StartingArtists, value, revision)], "personal-preferences", userId, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);

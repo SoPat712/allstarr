@@ -98,6 +98,40 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("Library:HeartAction", (await db.RuntimeSettings.Where(item => item.OwnerUserId != null).SingleAsync()).Key);
     }
 
+    [Fact]
+    public async Task ClientApi_StartingArtistsAreSavedInOrderPersonalAndClearable()
+    {
+        using var factory = ClientMeFactory(administrator: true);
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        using var initial = await client.GetAsync("/allstarr/v1/me/preferences");
+        Assert.Empty((await initial.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("startingArtists").EnumerateArray());
+
+        using var saved = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences",
+            new { startingArtists = new[] { " Radiohead ", "Björk", "radiohead", "Massive Attack" } });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var body = await saved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(new[] { "Radiohead", "Björk", "Massive Attack" },
+            body.GetProperty("startingArtists").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.Equal("keep", body.GetProperty("heartAction").GetString());
+
+        using var tooMany = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences",
+            new { startingArtists = Enumerable.Range(0, 11).Select(index => $"Artist {index}").ToArray() });
+        await AssertClientApiError(tooMany, 400, "invalid_request");
+        using var blank = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences", new { startingArtists = new[] { " " } });
+        await AssertClientApiError(blank, 400, "invalid_request");
+
+        client.DefaultRequestHeaders.Remove("X-Emby-Token");
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "other-token");
+        using var other = await client.GetAsync("/allstarr/v1/me/preferences");
+        Assert.Empty((await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("startingArtists").EnumerateArray());
+
+        client.DefaultRequestHeaders.Remove("X-Emby-Token");
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        using var cleared = await client.PatchAsJsonAsync("/allstarr/v1/me/preferences", new { startingArtists = Array.Empty<string>() });
+        Assert.Empty((await cleared.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("startingArtists").EnumerateArray());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

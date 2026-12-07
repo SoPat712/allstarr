@@ -193,5 +193,18 @@ public sealed class SimilarSongSources(
         _status.Record(source, count > 0 ? "ok" : state, detail);
     }
 
+    /// <summary>The artists of Deezer's overall chart in chart order: seeds for a listener with no history and no picks.</summary>
+    public async Task<IReadOnlyList<string>> ChartArtistsAsync(int count, CancellationToken token)
+    {
+        if (deezer == null || !_playback.DeezerSimilarEnabled) return [];
+        var (tracks, state) = await WithinBudgetAsync(async c =>
+        {
+            var chart = (await deezer.ChartTracksAsync(0, c)).Select(track => track.Suggestion).ToArray();
+            return ((IReadOnlyList<SimilarTrackSuggestion>)chart, chart.Length > 0 ? "ok" : "empty");
+        }, token);
+        Record(SimilarSourceStatus.Deezer, state, tracks.Count);
+        return tracks.Select(track => track.Artist).Distinct(StringComparer.OrdinalIgnoreCase).Take(count).ToArray();
+    }
+
     private static string Join(IEnumerable<string> outcomes) => string.Join("; ", outcomes);
 }

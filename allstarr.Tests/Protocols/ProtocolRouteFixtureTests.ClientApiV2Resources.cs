@@ -56,7 +56,7 @@ public sealed partial class ProtocolRouteFixtureTests
                      "trackFacts", "lyricsSources", "trackMatch", "appearances", "albumAppearances", "similarAlbums", "playbackStatus", "mixes", "releases",
                      "libraryAdditions", "artistFollow", "reports", "karaokeModel", "providerIcons", "history", "historyImports",
                      "historyRecheck", "stats", "sound", "taste", "preferences", "search", "lyricsSearch", "followRules", "upcomingReleases", "releaseCalendar",
-                     "wanted", "mixCoverage" })
+                     "wanted", "mixCoverage", "startingArtists" })
             Assert.True(session["features"]![name]!.GetValue<bool>());
         await AssertV2ResourceRead(client, "/allstarr/v1/session", session);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "other-token");
