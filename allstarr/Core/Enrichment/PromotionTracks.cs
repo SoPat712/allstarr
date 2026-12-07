@@ -34,6 +34,9 @@ public sealed class PromotionTrack
     public List<PromotionTrackStep> Steps { get; set; } = [];
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PromotionNextSource? NextSource { get; set; }
+    /// <summary>When this song's download, waiting its turn on a paced account, starts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? WaitingUntil { get; set; }
 }
 
 public sealed record PromotionTrackStep(string Name, string Outcome, string Reason);

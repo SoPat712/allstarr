@@ -208,7 +208,7 @@ public sealed class V2TrackReader(
             tracks.Add(new(trackId, aliases, item.IsExternal, copy, item.CanonicalRecordingId,
                 item.Provider == null ? null : Provider(item.Provider), externalIds,
                 item.Audio is { } audio ? FormatOf(null, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, null) : null,
-                item.Explicit, item.Saved, item.PlayCount, item.LastPlayedAt, new(item.Keep.State, item.Keep.Progress),
+                item.Explicit, item.Saved, item.PlayCount, item.LastPlayedAt, new(item.Keep.State, item.Keep.Progress) { WaitingUntil = item.Keep.WaitingUntil },
                 item.Match == null ? null : new(item.Match.State, item.Match.Confidence, item.Match.Authority),
                 new(item.Lyrics.Available, item.Lyrics.Format, item.Lyrics.Source),
                 Finite(songs.GetValueOrDefault(source)?.ReplayGain?.TrackGain), Finite(songs.GetValueOrDefault(source)?.ReplayGain?.AlbumGain)));
@@ -232,7 +232,7 @@ public sealed class V2TrackReader(
             externalIds, title, artists, albumArtists, Featuring(artists, albumArtists), album, disc, track, durationMs, year,
             item.Explicit, artwork, format,
             Finite(trackGain), Finite(albumGain), item.Saved, item.PlayCount, item.LastPlayedAt,
-            new(item.Keep.State, item.Keep.Progress),
+            new(item.Keep.State, item.Keep.Progress) { WaitingUntil = item.Keep.WaitingUntil },
             item.Match == null ? null : new(item.Match.State, item.Match.Confidence, item.Match.Authority),
             new(item.Lyrics.Available, item.Lyrics.Format, item.Lyrics.Source))
         { CanonicalRecordingId = item.CanonicalRecordingId };

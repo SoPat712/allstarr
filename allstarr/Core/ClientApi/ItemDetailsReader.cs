@@ -389,8 +389,7 @@ public sealed class ItemDetailsReader(
             var kept = state == null ? null : retained.FirstOrDefault(item => item.RecordingId == recordingId &&
                 references.Any(reference => reference.ManagedFileId == item.File.Id && reference.ReferenceKey == $"heart:{state.Id:N}") && File.Exists(item.File.CanonicalPath));
             var action = state == null ? null : actions.FirstOrDefault(item => item.EventId == state.LastEventId);
-            var keep = kept != null ? new ItemDetailsKeep("kept", null) : new ItemDetailsKeep(action?.State switch
-            { FavoriteActionState.Pending or FavoriteActionState.Running => "inProgress", FavoriteActionState.Failed => "failed", _ => "none" }, null);
+            var keep = kept != null ? new ItemDetailsKeep("kept", null) : ItemDetailsKeep.For(action);
             Interlocked.Add(ref fileTicks, System.Diagnostics.Stopwatch.GetElapsedTime(filesStarted).Ticks);
             var choice = choices.Where(item => item.CanonicalRecordingId == recordingId).OrderByDescending(item => item.OwnerUserId == owner).FirstOrDefault();
             var lyricsSong = song ?? (local == null ? null : new Song

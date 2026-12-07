@@ -100,6 +100,8 @@ public sealed partial class AllstarrDbContext(DbContextOptions<AllstarrDbContext
         modelBuilder.ConfigureManagedFileOwnership();
         modelBuilder.ConfigureProviderDownloadArtifacts();
         modelBuilder.ConfigureDownloadedSongMappings();
+        modelBuilder.ConfigureDownloadPacing();
+        modelBuilder.ConfigureProviderDownloadGuards();
         ConfigureMetadataEnrichment(modelBuilder);
         ConfigurePromotions(modelBuilder);
         ConfigurePromotionRequests(modelBuilder);

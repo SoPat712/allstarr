@@ -23,14 +23,15 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
         string? arl,
         string? arlFallback,
         string? quality,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireAccountQuality = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var requestedId = NormalizeTrackId(trackId) ?? throw NotFound();
         if (string.IsNullOrWhiteSpace(arl)) throw Unauthorized();
         try
         {
-            return await ResolveWithCredentialAsync(requestedId, arl, quality, cancellationToken);
+            return await ResolveWithCredentialAsync(requestedId, arl, quality, cancellationToken, requireAccountQuality);
         }
         catch (HttpRequestException exception) when (
             exception is not ProviderTrackUnavailableException &&
@@ -39,7 +40,7 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
         {
             cancellationToken.ThrowIfCancellationRequested();
             logger.LogDebug("Deezer media resolution is trying the configured fallback credential.");
-            return await ResolveWithCredentialAsync(requestedId, arlFallback, quality, cancellationToken);
+            return await ResolveWithCredentialAsync(requestedId, arlFallback, quality, cancellationToken, requireAccountQuality);
         }
     }
 
@@ -47,9 +48,15 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
         string requestedId,
         string arl,
         string? quality,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireAccountQuality)
     {
         var session = await InitializeAsync(arl, cancellationToken);
+        var formats = AllowedFormats(quality);
+        // A download that would quietly step down to a lower format is refused when the account no longer has the
+        // format it is set to; playback steps down as before.
+        if (requireAccountQuality && AccountDowngrade(formats[0], session) is { } downgrade)
+            throw new ProviderAccountDowngradedException(downgrade);
         var original = await GetTrackAsync(requestedId, requireId: false, cancellationToken) ?? throw NotFound();
         var selected = original;
         if (original.Readable == false || string.IsNullOrWhiteSpace(original.Token))
@@ -57,7 +64,6 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
             selected = await FindAlternativeAsync(original, session, arl, cancellationToken) ?? throw NotFound();
         }
 
-        var formats = AllowedFormats(quality);
         var result = await TryResolveMediaAsync(selected, session, formats, cancellationToken);
         if (result != null) return result;
         if (selected.Id == original.Id)
@@ -136,7 +142,8 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
             results.TryGetProperty("USER", out var user) && user.ValueKind == JsonValueKind.Object &&
             user.TryGetProperty("OPTIONS", out var options) &&
             ReadString(options, "license_token") is { } licenseToken && !string.IsNullOrWhiteSpace(licenseToken))
-            return new Session(licenseToken, checkForm.ValueKind == JsonValueKind.String ? checkForm.GetString() : null);
+            return new Session(licenseToken, checkForm.ValueKind == JsonValueKind.String ? checkForm.GetString() : null,
+                Entitled(options, "web_lossless", "mobile_lossless"), Entitled(options, "web_hq", "mobile_hq"));
         throw Unauthorized();
     }
 
@@ -294,13 +301,32 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
         _ => ["FLAC", "MP3_320", "MP3_128"]
     };
 
+    // Deezer lists what the account may stream; an option it leaves out says nothing either way.
+    private static bool? Entitled(JsonElement options, string web, string mobile)
+    {
+        bool? Read(string name) => options.TryGetProperty(name, out var value)
+            ? value.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null } : null;
+        var (first, second) = (Read(web), Read(mobile));
+        return first == true || second == true ? true : first == false || second == false ? false : null;
+    }
+
+    internal static ProviderError? AccountDowngrade(string wanted, bool? lossless, bool? highQuality) => wanted switch
+    {
+        "FLAC" when lossless == false => ProviderError.AccountLowerQuality(),
+        "MP3_320" when highQuality == false => ProviderError.AccountLowerQuality(),
+        _ => null
+    };
+
+    private static ProviderError? AccountDowngrade(string wanted, Session session) =>
+        AccountDowngrade(wanted, session.Lossless, session.HighQuality);
+
     private static HttpRequestException NotFound() =>
         new("No verified Deezer media is available for this track.", null, HttpStatusCode.NotFound);
 
     private static HttpRequestException Unauthorized() =>
         new("Deezer credentials are unavailable or invalid.", null, HttpStatusCode.Unauthorized);
 
-    private sealed record Session(string LicenseToken, string? CheckForm);
+    private sealed record Session(string LicenseToken, string? CheckForm, bool? Lossless = null, bool? HighQuality = null);
     private sealed record Track(string Id, string? Token, string Title, string Artist, string? Isrc,
         bool? Readable, string? AlternativeId);
     private sealed record PageData(string? FallbackId, string? Isrc, string? TrackToken);

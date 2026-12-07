@@ -111,6 +111,7 @@ public sealed class FavoriteActionJobHandler(
                 action.AttemptCount++;
                 action.LastErrorCode = null;
                 action.LastErrorMessage = null;
+                action.WaitingUntil = null;
                 action.UpdatedAt = clock.UtcNow;
                 action.Revision++;
                 await SaveFencedAsync(database, context.Claim, cancellationToken);
@@ -189,6 +190,21 @@ public sealed class FavoriteActionJobHandler(
                     var code = SafeOperationalText.Sanitize(result.ErrorCode, 100) ?? "favorite_action_failed";
                     var message = SafeOperationalText.Sanitize(result.SafeMessage) ??
                                   "The favorite action did not complete.";
+                    if (result.WaitUntil is { } until)
+                    {
+                        // A waiting download is still on its way: the keep shows as in progress, with its turn.
+                        action.State = FavoriteActionState.Pending;
+                        action.LastErrorCode = code;
+                        action.LastErrorMessage = message;
+                        action.WaitingUntil = until;
+                        action.UpdatedAt = clock.UtcNow;
+                        action.Revision++;
+                        favoriteEvent.State = FavoriteEventState.Pending;
+                        favoriteEvent.UpdatedAt = clock.UtcNow;
+                        favoriteEvent.Revision++;
+                        await SaveFencedAsync(database, context.Claim, cancellationToken);
+                        return DurableJobCompletion.WaitUntil(code, message, until, countsDeferral: !result.PlannedWait);
+                    }
                     action.State = FavoriteActionState.Failed;
                     action.LastErrorCode = code;
                     action.LastErrorMessage = message;

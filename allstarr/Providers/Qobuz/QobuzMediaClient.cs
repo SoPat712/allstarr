@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using allstarr.Core.Capabilities;
 
 namespace allstarr.Core.Providers.Qobuz;
 
@@ -113,11 +114,16 @@ public sealed class QobuzMediaClient(HttpClient http, QobuzBundleService bundles
             var isSample = root.TryGetProperty("sample", out var sample) && sample.GetBoolean();
             if (samplingRate == 0) isSample = true;
             if (!double.IsFinite(samplingRate)) throw InvalidResponse();
-            var downgraded = root.TryGetProperty("restrictions", out var restrictions) &&
-                restrictions.ValueKind == JsonValueKind.Array && restrictions.EnumerateArray().Any(restriction =>
-                    restriction.ValueKind == JsonValueKind.Object && restriction.TryGetProperty("code", out var code) &&
-                    code.ValueKind == JsonValueKind.String && code.GetString() == "FormatRestrictedByFormatAvailability");
+            var codes = root.TryGetProperty("restrictions", out var restrictions) && restrictions.ValueKind == JsonValueKind.Array
+                ? restrictions.EnumerateArray().Where(restriction => restriction.ValueKind == JsonValueKind.Object &&
+                        restriction.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String)
+                    .Select(restriction => restriction.GetProperty("code").GetString()!).ToHashSet(StringComparer.Ordinal)
+                : [];
+            // This one track exists only in a lower format; the account itself is fine.
+            var downgraded = codes.Contains("FormatRestrictedByFormatAvailability");
             if (downgraded) logger.LogDebug("Qobuz returned a lower available quality tier.");
+            var returnedFormat = root.TryGetProperty("format_id", out var returned) && returned.ValueKind == JsonValueKind.Number
+                ? returned.GetInt32() : formatId;
             return new QobuzDownloadResult
             {
                 Url = urlElement.GetString()!,
@@ -126,13 +132,26 @@ public sealed class QobuzMediaClient(HttpClient http, QobuzBundleService bundles
                 BitDepth = bitDepth,
                 SamplingRate = samplingRate,
                 IsSample = isSample,
-                WasQualityDowngraded = downgraded
+                WasQualityDowngraded = downgraded,
+                AccountDowngrade = AccountDowngrade(formatId, returnedFormat, isSample, codes)
             };
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
         {
             throw InvalidResponse();
         }
+    }
+
+    // A paid account that lapsed gets 30-second samples for every track, and one that lost its lossless plan gets MP3
+    // where FLAC was asked. Samples of a single track that must be bought, or that its rights holders limit, say so in
+    // their own restriction and are a track's limit, not the account's.
+    internal static ProviderError? AccountDowngrade(int requestedFormat, int returnedFormat, bool sample, IReadOnlySet<string> restrictions)
+    {
+        if (sample)
+            return restrictions.Contains("TrackRestrictedByPurchaseCredentials") || restrictions.Contains("TrackRestrictedByRightHolders")
+                ? null : ProviderError.AccountPreviewsOnly();
+        return requestedFormat != FormatMp3320 && returnedFormat == FormatMp3320 &&
+            !restrictions.Contains("FormatRestrictedByFormatAvailability") ? ProviderError.AccountLowerQuality() : null;
     }
 
     private static bool IsStaleSigningResponse(string body)
@@ -202,5 +221,7 @@ public sealed class QobuzMediaClient(HttpClient http, QobuzBundleService bundles
         public double SamplingRate { get; set; }
         public bool IsSample { get; set; }
         public bool WasQualityDowngraded { get; set; }
+        /// <summary>Set when the answer shows the account itself now gets less than it pays for.</summary>
+        public ProviderError? AccountDowngrade { get; set; }
     }
 }

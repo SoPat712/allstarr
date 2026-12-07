@@ -281,6 +281,7 @@ public sealed class PlaylistTrackRetentionJobHandler(
             "recording-keep"), cancellationToken);
         if (!download.Succeeded)
         {
+            if (download.WaitCompletion(download.ErrorCode ?? ManagedTrackDownloadService.WaitingTurnCode) is { } wait) return wait;
             var code = download.ErrorCode?.Replace(
                 "managed_download",
                 "playlist_retention_download",

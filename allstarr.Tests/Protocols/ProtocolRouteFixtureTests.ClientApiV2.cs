@@ -463,8 +463,11 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(V2Ids.TrackSource("native1"), Assert.Single(listed.GetProperty("tracks").EnumerateArray()).GetProperty("id").GetString());
         Assert.True(listed.GetProperty("albums").TryGetProperty(V2Ids.Album("album1"), out _));
         Assert.Equal("Library song", responses.GetProperty("one").GetProperty("body").GetProperty("track").GetProperty("title").GetString());
+        // Apps built before the move to /allstarr/v1 still batch /allstarr/v2 paths, and get the same answer.
+        Assert.Equal(200, responses.GetProperty("legacy").GetProperty("status").GetInt32());
+        Assert.Equal(responses.GetProperty("one").GetProperty("body").GetRawText(), responses.GetProperty("legacy").GetProperty("body").GetRawText());
         foreach (var (id, status, code) in new[] { ("badView", 400, "invalid_request"), ("token", 400, "invalid_request"), ("repeated", 400, "invalid_request"),
-                     ("unknown", 404, "not_found"), ("artwork", 404, "not_found"), ("removed", 404, "not_found"), ("legacy", 404, "not_found"), ("escape", 404, "not_found"), ("outside", 404, "not_found") })
+                     ("unknown", 404, "not_found"), ("artwork", 404, "not_found"), ("removed", 404, "not_found"), ("escape", 404, "not_found"), ("outside", 404, "not_found") })
         {
             var result = responses.GetProperty(id);
             Assert.Equal(status, result.GetProperty("status").GetInt32());

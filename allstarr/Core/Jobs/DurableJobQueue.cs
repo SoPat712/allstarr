@@ -65,6 +65,15 @@ public sealed record DurableJobCompletion(
     public static DurableJobCompletion Continue(TimeSpan delay) =>
         new(DurableJobCompletionKind.Deferred, RetryDelay: delay, IsContinuation: true);
     public static DurableJobCompletion Cancelled() => new(DurableJobCompletionKind.Cancelled);
+
+    // Waiting for a known moment never spends the failure budget, and its reason stays readable on the job until it
+    // runs again. A planned wait, such as a download's turn on a paced account, spends no deferral either; a wait for
+    // a paused service does, so work for a service that never comes back stops in the end.
+    public static DurableJobCompletion WaitUntil(string code, string? message, DateTimeOffset until, bool countsDeferral = false) =>
+        new(DurableJobCompletionKind.Deferred, code, message) { WaitingUntil = until, CountsDeferral = countsDeferral };
+
+    public DateTimeOffset? WaitingUntil { get; init; }
+    public bool CountsDeferral { get; init; }
 }
 
 public sealed record DurableJobProgressUpdate(
@@ -522,6 +531,22 @@ public sealed partial class DurableJobQueue
                 }
                 break;
             case DurableJobCompletionKind.Deferred:
+                if (completion.WaitingUntil is { } waitingUntil)
+                {
+                    if (completion.CountsDeferral && ++job.DeferralCount > job.MaxDeferrals)
+                    {
+                        job.State = DurableJobState.Failed;
+                        job.CompletedAt = now;
+                        job.LastAttemptOutcome = "failed";
+                        errorCode = "deferral_limit_exceeded";
+                        safeMessage = "The job remained blocked beyond its configured deferral budget.";
+                        break;
+                    }
+                    job.State = DurableJobState.RetryScheduled;
+                    job.AvailableAt = waitingUntil > now ? waitingUntil : now;
+                    job.LastAttemptOutcome = "deferred";
+                    break;
+                }
                 if (continuation)
                 {
                     job.State = DurableJobState.RetryScheduled;

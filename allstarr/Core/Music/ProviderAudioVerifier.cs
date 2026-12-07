@@ -268,13 +268,29 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
         var prefix = new byte[4096];
         var read = await input.ReadAsync(prefix, token);
         var headerDuration = AudioMediaFacts.ReadPrefix(prefix.AsSpan(0, read), input.Length)?.DurationSeconds;
-        var decoded = await DecodeAsync(path, true, facts.Media, token);
+        var length = new FileInfo(path).Length;
+        // A lossless file far smaller than its length allows is either quiet music or a short clip padded with digital
+        // silence: a preview or a cut file. The decode counts the silent samples to tell the two apart.
+        var silence = SmallForItsLength(facts.Media, length, facts.DurationSeconds) ? new System.Runtime.CompilerServices.StrongBox<long>() : null;
+        var decoded = await DecodeAsync(path, true, facts.Media, token, silence);
+        if (silence != null && decoded > 0 &&
+            silence.Value >= MostlySilent * decoded * facts.Media.SampleRate!.Value * facts.Media.Channels!.Value)
+            throw new IOException("The completed file is mostly silence for its length, like a preview or a cut file padded out.");
         var completeHeader = derivedDuration || headerDuration is not > 0 || Math.Abs(decoded - headerDuration.Value) <= 0.5 / facts.Media.SampleRate!.Value;
         if (decoded <= 0 || !Close(decoded, recordingSeconds ?? facts.DurationSeconds) || !completeHeader ||
             !Close(facts.DurationSeconds, recordingSeconds))
             throw new IOException("The completed file does not contain the expected audio timeline.");
-        return AudioMediaFacts.WithDecodedDuration(facts, new FileInfo(path).Length, decoded);
+        return AudioMediaFacts.WithDecodedDuration(facts, length, decoded);
     }
+
+    // Raw PCM of a full song is about three times the size of its FLAC; a file under 30% of it is worth a closer look.
+    private const double SmallLosslessShare = 0.30;
+    private const double MostlySilent = 0.5;
+
+    internal static bool SmallForItsLength(ProviderMediaFormat media, long length, double? seconds) =>
+        seconds is > 0 && media.SampleRate is > 0 && media.Channels is > 0 &&
+        (media.Codec.ToLowerInvariant() is "flac" or "alac" or "wav" || media.Codec.StartsWith("pcm_", StringComparison.OrdinalIgnoreCase)) &&
+        length < SmallLosslessShare * seconds.Value * media.SampleRate.Value * media.Channels.Value * (media.BitDepth is > 0 ? media.BitDepth.Value : 16) / 8d;
 
     private static async Task<IDisposable> WaitForCapacityAsync(MediaConversionGate gate, CancellationToken token, CancellationToken caller)
     {
@@ -303,7 +319,8 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
     private static ProviderOutcome<TrackMediaFacts> Invalid() =>
         ProviderOutcome<TrackMediaFacts>.Failure(new(ProviderErrorKind.IncompatibleMedia));
 
-    private static async Task<double> DecodeAsync(string path, bool complete, ProviderMediaFormat media, CancellationToken token)
+    private static async Task<double> DecodeAsync(string path, bool complete, ProviderMediaFormat media, CancellationToken token,
+        System.Runtime.CompilerServices.StrongBox<long>? silentSamples = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(complete ? TimeSpan.FromSeconds(150) : TimeSpan.FromSeconds(2));
@@ -324,9 +341,18 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
         {
             var buffer = new byte[81920];
             int count;
-            while ((count = await process.StandardOutput.BaseStream.ReadAsync(buffer, timeout.Token)) > 0)
+            var carry = 0;
+            while ((count = await process.StandardOutput.BaseStream.ReadAsync(buffer.AsMemory(carry), timeout.Token)) > 0)
             {
                 decodedBytes += count;
+                if (silentSamples != null)
+                {
+                    // Samples are two bytes; an odd byte waits for the next read.
+                    var whole = (carry + count) & ~1;
+                    silentSamples.Value += CountSilent(buffer.AsSpan(0, whole));
+                    carry = carry + count - whole;
+                    if (carry == 1) buffer[0] = buffer[whole];
+                }
                 if (decodedBytes > bytesPerSecond * 86400) throw new IOException("The decoded audio timeline exceeds its limit.");
             }
             await Task.WhenAll(process.WaitForExitAsync(timeout.Token), errors);
@@ -339,6 +365,15 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
             await process.WaitForExitAsync(CancellationToken.None);
             try { await errors; } catch (OperationCanceledException) { }
         }
+    }
+
+    // Digital silence: samples at zero or one step from it.
+    private static long CountSilent(ReadOnlySpan<byte> pcm)
+    {
+        long silent = 0;
+        for (var index = 0; index + 1 < pcm.Length; index += 2)
+            if (Math.Abs((short)(pcm[index] | pcm[index + 1] << 8)) <= 1) silent++;
+        return silent;
     }
 
     private sealed class BufferedPrefix(Stream source, HttpContent owner, byte[] bytes, int available, Task<int>? pending) : Stream

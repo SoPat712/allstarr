@@ -463,6 +463,7 @@ public class ConfigController : ControllerBase
         "Lyrics:JellyfinWordGap",
         "Deezer:MinRequestIntervalMs",
         "Qobuz:MinRequestIntervalMs",
+        allstarr.Core.Downloads.DownloadPacingSettings.SettingKey,
         "SpotifyApi:RateLimitDelayMs",
         "MusicBrainz:RateLimitMs",
         "Odesli:RateLimitMs",

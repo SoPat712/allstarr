@@ -8,6 +8,10 @@ public static class ProviderDownloadArtifactRegistration
         services.AddSingleton(options);
         services.AddSingleton<IProviderDownloadArtifactStore, EfProviderDownloadArtifactStore>();
         services.AddSingleton<ProviderDownloadArtifactResolver>();
+        services.AddSingleton<DownloadPacing>();
+        services.AddSingleton<IDownloadPacing>(provider => provider.GetRequiredService<DownloadPacing>());
+        services.AddSingleton<ProviderDownloadGuards>();
+        services.AddSingleton<IProviderDownloadGuards>(provider => provider.GetRequiredService<ProviderDownloadGuards>());
         services.AddSingleton<ManagedTrackDownloadService>();
         services.AddSingleton<allstarr.Core.Playback.AudioQualityAnalyzer>();
         services.AddSingleton<allstarr.Core.Jobs.IDurableJobHandler, AudioQualityCheckJobHandler>();

@@ -12,7 +12,7 @@ using Moq;
 
 namespace allstarr.Tests;
 
-public sealed class ManagedTrackDownloadBindingTests
+public sealed partial class ManagedTrackDownloadBindingTests
 {
     [Theory]
     [InlineData(0)]
@@ -392,9 +392,12 @@ public sealed class ManagedTrackDownloadBindingTests
         ProviderDownloadArtifactBindingTests.BindingFixture fixture,
         RecordingDownloadCapability capability,
         ProviderRoutePlan<IProviderDownloadCapability> plan, IEffectiveProviderPolicyResolver? policies = null, ITrackIdentityService? identities = null,
-        Func<ProviderRouteRequest, ProviderRoutePlan<IProviderMetadataCapability>>? catalog = null)
+        Func<ProviderRouteRequest, ProviderRoutePlan<IProviderMetadataCapability>>? catalog = null, IDownloadPacing? pacing = null, IProviderDownloadGuards? guards = null)
     {
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        router.Setup(item => item.EvaluateFallback(It.IsAny<ProviderRoutePlan<IProviderDownloadCapability>>(), It.IsAny<int>(),
+                It.IsAny<ProviderError>()))
+            .Returns(new ProviderFallbackDecision<IProviderDownloadCapability>(ProviderFallbackDisposition.Exhausted, "exhausted", null));
         if (catalog != null)
             router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
                 .ReturnsAsync((ProviderRouteRequest request) => catalog(request));
@@ -417,7 +420,7 @@ public sealed class ManagedTrackDownloadBindingTests
             providers.Object,
             fixture.Resolver,
             TestClock.Instance,
-            NullLogger<ManagedTrackDownloadService>.Instance, policies, identities: identities);
+            NullLogger<ManagedTrackDownloadService>.Instance, policies, identities: identities, pacing: pacing, guards: guards);
     }
 
     private static IEffectiveProviderPolicyResolver CleanOnly(ProviderDownloadArtifactBindingTests.BindingFixture fixture)
@@ -500,12 +503,20 @@ public sealed class ManagedTrackDownloadBindingTests
 
         public List<string> RequestedTrackIds { get; } = [];
 
+        public ProviderError? DownloadFailure { get; set; }
+
+        public byte[]? Payload { get; set; }
+
+        public ProviderError? AvailabilityFailure { get; set; }
+
         public Task<ProviderOutcome<ProviderDownloadAvailability>> CheckAvailabilityAsync(
             ProviderExecutionContext context,
             ProviderDownloadAvailabilityRequest request)
         {
             CheckAvailabilityCalls++;
             RequestedTrackIds.Add(request.TrackId.Value);
+            if (AvailabilityFailure != null)
+                return Task.FromResult(ProviderOutcome<ProviderDownloadAvailability>.Failure(AvailabilityFailure));
             return Task.FromResult(ProviderOutcome<ProviderDownloadAvailability>.Success(
                 new ProviderDownloadAvailability(ProviderDownloadAvailabilityState.Available)));
         }
@@ -517,7 +528,8 @@ public sealed class ManagedTrackDownloadBindingTests
         {
             DownloadCalls++;
             RequestedTrackIds.Add(request.TrackId.Value);
-            await using var content = new MemoryStream(Content, writable: false);
+            if (DownloadFailure != null) return ProviderOutcome<ProviderDownloadedArtifact>.Failure(DownloadFailure);
+            await using var content = new MemoryStream(Payload ?? Content, writable: false);
             var write = await resolver.WriteAsync(new ProviderDownloadArtifactWriteRequest(
                 request.Workspace,
                 request.DurableJobId,

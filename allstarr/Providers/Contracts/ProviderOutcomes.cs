@@ -128,6 +128,18 @@ public sealed record ProviderError
         "needs_artist",
         "This source needs the artist too");
 
+    // A paid account that dropped to a free tier or a lower plan: downloads from it stop instead of saving worse files.
+    public const string AccountPreviewsOnlyCode = "account-previews-only";
+    public const string AccountLowerQualityCode = "account-lower-quality";
+
+    public static ProviderError AccountPreviewsOnly() => new(ProviderErrorKind.Forbidden, AccountPreviewsOnlyCode,
+        "The service now sends only short previews for this account; its subscription may have ended.");
+
+    public static ProviderError AccountLowerQuality() => new(ProviderErrorKind.Forbidden, AccountLowerQualityCode,
+        "The service now sends this account lower quality than it is set to; its subscription may have changed.");
+
+    public bool IsAccountDowngrade => Code is AccountPreviewsOnlyCode or AccountLowerQualityCode;
+
     public static ProviderError AudioProfileUnavailable() => new(ProviderErrorKind.NotSupported,
         "audio-profile-unavailable", "No source can satisfy this audio profile.");
 
@@ -227,3 +239,10 @@ public readonly record struct ProviderUnit
 
 public sealed class ProviderTrackUnavailableException(System.Net.HttpStatusCode status)
     : HttpRequestException("This track is unavailable from this source.", null, status);
+
+/// <summary>A service answered that the account no longer gets what it pays for; carries the host's own error.</summary>
+public sealed class ProviderAccountDowngradedException(ProviderError error)
+    : HttpRequestException(error.SafeMessage, null, System.Net.HttpStatusCode.PaymentRequired)
+{
+    public ProviderError Error { get; } = error;
+}

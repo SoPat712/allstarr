@@ -292,6 +292,12 @@ public sealed class ProviderHealthMigrationTests
         Assert.Equal(alertObjects.Order(StringComparer.Ordinal), after.Where(row => alertObjects.Contains(row.Name))
             .Select(row => row.Name).Order(StringComparer.Ordinal));
 
+        string[] downloadObjects = ["download_pacing_slots", "IX_download_pacing_slots_DurableJobId",
+            "IX_download_pacing_slots_PacingKey_SlotAt", "provider_download_guards"];
+        Assert.DoesNotContain(before, row => downloadObjects.Contains(row.Name));
+        Assert.Equal(downloadObjects.Order(StringComparer.Ordinal), after.Where(row => downloadObjects.Contains(row.Name))
+            .Select(row => row.Name).Order(StringComparer.Ordinal));
+
         string[] lyricsRefreshObjects = ["lyrics_refresh_availability", "recording_lyrics_refreshes",
             "IX_recording_lyrics_refreshes_CanonicalRecordingId", "IX_recording_lyrics_refreshes_NextCheckAt", "IX_household_lyrics_schedule"];
         Assert.DoesNotContain(before, row => lyricsRefreshObjects.Contains(row.Name));
@@ -383,7 +389,7 @@ public sealed class ProviderHealthMigrationTests
             .Order(StringComparer.Ordinal)
             .ToArray();
         var newSchema = after
-            .Where(row => row.Name is not publicLinkIndex and not publicSnapshotIndex and not subjectIndex and not "IX_health_smoke_runs_CreatedAt" and not "IX_health_smoke_runs_OwnerUserId" && !keptObjects.Contains(row.Name) && !adoptionObjects.Contains(row.Name) && row.Name != storageIdentity && row.Name != queueTable && row.Name != userDataTable && row.Name != healthTable && !backupObjects.Contains(row.Name) && !reportObjects.Contains(row.Name) && !sharedFavoriteObjects.Contains(row.Name) && !alertObjects.Contains(row.Name) && !promotionObjects.Contains(row.Name) && !profileObjects.Contains(row.Name) && !migrationObjects.Contains(row.Name) && !lyricsRefreshObjects.Contains(row.Name) && !wantedObjects.Contains(row.Name) && !homeActivityIndexes.Contains(row.Name) && row.Name != ListenerActivityIndex.IndexName && row.Name != ListeningTrackReferenceIndex.TrackReferenceIndexName && row.Name != MatchReviewRevisionIndexes.SnapshotRevisionIndexName && row.Name != MatchReviewRevisionIndexes.MatchRevisionIndexName)
+            .Where(row => row.Name is not publicLinkIndex and not publicSnapshotIndex and not subjectIndex and not "IX_health_smoke_runs_CreatedAt" and not "IX_health_smoke_runs_OwnerUserId" && !keptObjects.Contains(row.Name) && !adoptionObjects.Contains(row.Name) && row.Name != storageIdentity && row.Name != queueTable && row.Name != userDataTable && row.Name != healthTable && !backupObjects.Contains(row.Name) && !reportObjects.Contains(row.Name) && !sharedFavoriteObjects.Contains(row.Name) && !alertObjects.Contains(row.Name) && !promotionObjects.Contains(row.Name) && !profileObjects.Contains(row.Name) && !migrationObjects.Contains(row.Name) && !lyricsRefreshObjects.Contains(row.Name) && !wantedObjects.Contains(row.Name) && !downloadObjects.Contains(row.Name) && !homeActivityIndexes.Contains(row.Name) && row.Name != ListenerActivityIndex.IndexName && row.Name != ListeningTrackReferenceIndex.TrackReferenceIndexName && row.Name != MatchReviewRevisionIndexes.SnapshotRevisionIndexName && row.Name != MatchReviewRevisionIndexes.MatchRevisionIndexName)
             .Select(NormalizeSchemaObject)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -464,6 +470,7 @@ public sealed class ProviderHealthMigrationTests
                                         !(name == "playlist_links" && reader.GetName(index) is "DestinationMode" or "CountsTowardLibrary") &&
                                         !(name == "playlist_source_snapshots" && reader.GetName(index) is "SourceOwnerId" or "SourceKind") &&
                                         !(name == "playlist_source_entries" && reader.GetName(index) == "SourceAddedAt") &&
+                                        !(name == "favorite_actions" && reader.GetName(index) == "WaitingUntil") &&
                                         !(name == "users" && reader.GetName(index) is "IsSynthetic" or "IsTrustedListener") &&
                                         !(name == "downloaded_song_mappings" && reader.GetName(index) == "CacheIdentityJson"))
                         .Select(index => $"{reader.GetName(index)}={CanonicalValue(reader.GetValue(index))}")
@@ -514,6 +521,7 @@ public sealed class ProviderHealthMigrationTests
         (table == "playlist_links" && component is "\"DestinationMode\" TEXT NOT NULL DEFAULT 'Existing'" or "\"DestinationMode\" TEXT NOT NULL" or "\"CountsTowardLibrary\" INTEGER NULL") ||
         (table == "playlist_source_snapshots" && component is "\"SourceOwnerId\" TEXT NULL" or "\"SourceKind\" TEXT NULL") ||
         (table == "playlist_source_entries" && component == "\"SourceAddedAt\" INTEGER NULL") ||
+        (table == "favorite_actions" && component == "\"WaitingUntil\" INTEGER NULL") ||
         (table == "playlist_target_memberships" && component == "\"RemovalConfirmedAt\" INTEGER NULL") ||
         (table == "durable_jobs" && component is "\"LeaseOwner\" TEXT NULL" or "\"LeaseExpiresAt\" INTEGER NULL" or
             "\"LastAttemptStartedAt\" INTEGER NULL" or "\"LastAttemptCompletedAt\" INTEGER NULL" or "\"LastAttemptOutcome\" TEXT NULL") ||

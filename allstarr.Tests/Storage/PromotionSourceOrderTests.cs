@@ -184,4 +184,68 @@ public sealed class PromotionSourceOrderTests
                 : ManagedTrackDownloadResult.Failure("managed_download_route_exhausted", "Below the floor.")));
         Assert.Equal(DurableJobCompletionKind.Retry, waiting.Kind);
     }
+
+    [Fact]
+    public async Task ABetterSourceWaitingItsTurnHoldsTheAddInsteadOfHandingItToAWorseOne()
+    {
+        var turn = new DateTimeOffset(2026, 12, 7, 19, 0, 0, TimeSpan.Zero);
+        var sources = Order.Select(provider => new PromotionDownloadSource(provider, "id", null, null, null, null)).ToArray();
+        var tried = new List<string>();
+        var completion = await PromotionDownloadJobHandler.RunAsync(new(Guid.NewGuid(), Guid.NewGuid(), sources, Profile), source =>
+        {
+            tried.Add(source.ProviderId);
+            return Task.FromResult(ManagedTrackDownloadResult.Waiting(ManagedTrackDownloadService.WaitingTurnCode,
+                "Waiting its turn on Deezer.", turn, planned: true));
+        });
+
+        Assert.Equal(new[] { "deezer" }, tried);
+        Assert.Equal(DurableJobCompletionKind.Deferred, completion.Kind);
+        Assert.Equal(turn, completion.WaitingUntil);
+        Assert.Equal("Waiting its turn on Deezer.", completion.SafeMessage);
+    }
+
+    [Fact]
+    public async Task AFileAlreadyInHandIsKeptRatherThanWaitedPast()
+    {
+        var sources = new PromotionDownloadSource[]
+        {
+            new("deezer", "id", "flac", 16, 44100, null),
+            new("apple-musickit", "id", "flac", 24, 48000, null)
+        };
+        var tried = new List<string>();
+        var completion = await PromotionDownloadJobHandler.RunAsync(new(Guid.NewGuid(), Guid.NewGuid(), sources, Profile), source =>
+        {
+            tried.Add(source.ProviderId);
+            return Task.FromResult(source.ProviderId == "deezer"
+                ? ManagedTrackDownloadResult.Success(Artifact("deezer", "flac", 16, 44100))
+                : ManagedTrackDownloadResult.Waiting(ManagedTrackDownloadService.WaitingTurnCode, "Waiting its turn.",
+                    DateTimeOffset.UtcNow.AddHours(1), planned: true));
+        });
+
+        Assert.Equal(new[] { "deezer", "apple-musickit" }, tried);
+        Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
+    }
+
+    [Fact]
+    public async Task AStoppedAccountPassesTheAddOnAndIsAskedAgainOnlyWhenNoOtherSourceHadIt()
+    {
+        var sources = Order.Select(provider => new PromotionDownloadSource(provider, "id", null, null, null, null)).ToArray();
+        var recheck = new DateTimeOffset(2026, 12, 7, 20, 0, 0, TimeSpan.Zero);
+        ManagedTrackDownloadResult Stopped() => ManagedTrackDownloadResult.Waiting(ManagedTrackDownloadService.AccountStoppedCode,
+            "Downloads from Deezer are stopped.", recheck, planned: false);
+        var tried = new List<string>();
+        var passed = await PromotionDownloadJobHandler.RunAsync(new(Guid.NewGuid(), Guid.NewGuid(), sources, Profile), source =>
+        {
+            tried.Add(source.ProviderId);
+            return Task.FromResult(source.ProviderId == "deezer" ? Stopped()
+                : ManagedTrackDownloadResult.Success(Artifact(source.ProviderId, "flac", 16, 44100)));
+        });
+        var held = await PromotionDownloadJobHandler.RunAsync(new(Guid.NewGuid(), Guid.NewGuid(), sources, Profile), source =>
+            Task.FromResult(source.ProviderId == "deezer" ? Stopped()
+                : ManagedTrackDownloadResult.Failure("managed_download_route_exhausted", "Below the floor.")));
+
+        Assert.Equal(DurableJobCompletionKind.Succeeded, passed.Kind);
+        Assert.Equal("apple-musickit", tried[1]);
+        Assert.Equal((recheck, true, "Downloads from Deezer are stopped."), (held.WaitingUntil!.Value, held.CountsDeferral, held.SafeMessage));
+    }
 }

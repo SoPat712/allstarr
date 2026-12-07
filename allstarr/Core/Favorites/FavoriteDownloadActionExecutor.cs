@@ -20,6 +20,7 @@ public sealed class FavoriteDownloadActionExecutor(
     IProtocolProviderGateway? providerGateway = null,
     IPlatformClock? clock = null) : IFavoriteActionExecutor
 {
+    public const string WaitingTurnCode = "favorite_download_waiting_turn";
     public string ActionType => "download";
 
     public async Task<FavoriteActionExecutionResult> ExecuteAsync(
@@ -145,9 +146,14 @@ public sealed class FavoriteDownloadActionExecutor(
             "managed_download_artifact_io_failed" => "favorite_download_artifact_io_failed",
             "managed_download_artifact_invalid" => "favorite_download_artifact_invalid",
             "managed_download_route_exhausted" => "favorite_download_route_exhausted",
+            ManagedTrackDownloadService.AccountStoppedCode => "favorite_download_account_stopped",
+            ManagedTrackDownloadService.ProviderPausedCode => "favorite_download_provider_paused",
             _ => "favorite_download_failed"
         };
         var message = result.SafeMessage ?? "The managed download failed.";
+        if (result.WaitUntil is { } until)
+            return FavoriteActionExecutionResult.Waiting(result.ErrorCode == ManagedTrackDownloadService.WaitingTurnCode
+                ? WaitingTurnCode : code, message, until, result.PlannedWait);
         return result.Retryable
             ? FavoriteActionExecutionResult.Retry(code, message)
             : FavoriteActionExecutionResult.Failure(code, message);

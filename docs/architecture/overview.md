@@ -318,7 +318,7 @@ Playlist source entries, order, matches, decisions, sync timestamps and sessions
 
 ## Client API
 
-The [client API](../api/README.md) runs on the Jellyfin music listener and is off until an administrator turns it on. Its resources live under `/allstarr/v1`, with a shared track shape, optional views and batched GET reads. Reading metadata never opens audio. Explicit playback resolution returns a signed, expiring media link. `/allstarr/v2`, where the same API used to live, is no longer served; the older API that used `/allstarr/v1` before has been removed.
+The [client API](../api/README.md) runs on the Jellyfin music listener and is off until an administrator turns it on. Its resources live under `/allstarr/v1`, with a shared track shape, optional views and batched GET reads. Reading metadata never opens audio. Explicit playback resolution returns a signed, expiring media link. Requests to `/allstarr/v2`, where the same API used to live, are rewritten to `/allstarr/v1` before any other middleware runs (`LegacyClientApiPathMiddleware`), for apps built before the move; the older API that used `/allstarr/v1` before has been removed.
 
 ## WebUI
 

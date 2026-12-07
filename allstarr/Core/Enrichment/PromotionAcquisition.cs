@@ -11,7 +11,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Enrichment;
 
-public sealed record PromotionAcquisitionResult(VerifiedProviderDownloadArtifact? Artifact, bool Pending, string Reason);
+public sealed record PromotionAcquisitionResult(VerifiedProviderDownloadArtifact? Artifact, bool Pending, string Reason)
+{
+    /// <summary>When a pending download waits its turn, or waits for a paused service: when it starts again.</summary>
+    public DateTimeOffset? WaitingUntil { get; init; }
+}
 public interface IPromotionAcquisition
 {
     Task<PromotionAcquisitionResult> AcquireAsync(Guid owner, Guid runId, PromotionTrack track, PromotionProfile profile, CancellationToken token);
@@ -57,6 +61,9 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
         }
         var job = await db.Jobs.AsNoTracking().SingleAsync(item => item.Id == track.AcquisitionJobId, token);
         if (job.State is DurableJobState.Failed or DurableJobState.Cancelled) return new(null, false, "Download sources were exhausted or cancelled.");
+        if (job.State == DurableJobState.RetryScheduled && job.LastAttemptOutcome == "deferred" &&
+            ManagedTrackDownloadService.IsWaitCode(job.LastErrorCode) && job.LastErrorMessage is { } waiting)
+            return new(null, true, waiting) { WaitingUntil = job.AvailableAt };
         if (job.State != DurableJobState.Succeeded) return new(null, true, "The managed download is running.");
         var candidates = await db.Set<ProviderDownloadArtifactEntity>().AsNoTracking().Where(item => item.DurableJobId == job.Id &&
             item.OwnerUserId == owner && item.State == ProviderDownloadArtifactState.Verified && item.SupersededAt == null).ToArrayAsync(token);
@@ -129,11 +136,25 @@ public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbCont
         Func<PromotionDownloadSource, Task<ManagedTrackDownloadResult>> download)
     {
         ManagedTrackDownloadResult? temporaryFailure = null;
+        ManagedTrackDownloadResult? held = null;
         VerifiedProviderDownloadArtifact? best = null;
         foreach (var source in payload.Sources)
         {
             if (best != null && !PromotionQuality.CanImprove(payload.Profile, source.ToSong(), best.Codec, best.BitDepth, best.SampleRate, best.Bitrate)) continue;
             var result = await download(source);
+            if (result.WaitUntil is { } until)
+            {
+                // Sources come best first, so a source waiting its turn holds the add instead of handing it to a
+                // worse one; a file already in hand is kept rather than waited past.
+                if (result.PlannedWait)
+                {
+                    if (best == null) return result.WaitCompletion(result.ErrorCode ?? ManagedTrackDownloadService.WaitingTurnCode)!;
+                    break;
+                }
+                // A stopped account passes the add on now and is asked again later only if no other source had it.
+                if (held?.WaitUntil is not { } earlier || until < earlier) held = result;
+                continue;
+            }
             if (result.Succeeded && result.Artifact is { } candidate &&
                 PromotionQuality.Accepts(payload.Profile, candidate.Codec, candidate.BitDepth, candidate.SampleRate) && (best == null || PromotionQuality.CanImprove(payload.Profile,
                     new Song { Codec = candidate.Codec, BitDepth = candidate.BitDepth, SampleRate = candidate.SampleRate, Bitrate = candidate.Bitrate },
@@ -141,6 +162,7 @@ public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbCont
             if (result.Retryable) temporaryFailure = result;
         }
         if (best != null) return DurableJobCompletion.Success();
+        if (held != null) return held.WaitCompletion(held.ErrorCode ?? ManagedTrackDownloadService.AccountStoppedCode)!;
         if (temporaryFailure != null) return DurableJobCompletion.Retry("promotion_download_temporary", "Authorized download sources are temporarily unavailable.");
         return DurableJobCompletion.Failure("promotion_sources_exhausted", "No download source met the quality floor.");
     }

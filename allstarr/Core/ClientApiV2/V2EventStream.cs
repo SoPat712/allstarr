@@ -229,7 +229,8 @@ public sealed class V2EventStream : BackgroundService
                         trackId = track.Id,
                         aliases = track.Aliases,
                         state = data.GetProperty("state").GetString(),
-                        progress = data.TryGetProperty("progress", out var progress) ? progress.GetDouble() : (double?)null
+                        progress = data.TryGetProperty("progress", out var progress) ? progress.GetDouble() : (double?)null,
+                        waitingUntil = track.Keep.WaitingUntil
                     })
                     : ClientEvent.Create(value.Type, track.Id, new { trackId = track.Id, aliases = track.Aliases, state = data.GetProperty("state").GetString() })
             ];

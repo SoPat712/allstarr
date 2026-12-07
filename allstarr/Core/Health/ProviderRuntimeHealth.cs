@@ -64,6 +64,8 @@ public sealed record ProviderHealthObservation(
     internal ProviderHealthState? HealthBeforeProbe { get; init; }
     internal ProviderHealthState? TryHealth { get; init; }
     internal bool IsRecordedCheck { get; init; }
+    // How many times in a row a download source paused again right after its pause ended.
+    internal int OpenCount { get; init; }
 }
 
 /// <summary>Volatile observations only. Reading status never contacts a provider or writes storage.</summary>
@@ -71,6 +73,7 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
 {
     public event Action<string, Guid?>? LyricsRecovered;
     private const int MaximumObservations = 4096;
+    internal const int MaximumDownloadPauseSeconds = 15 * 60;
     // Start times outlive health samples by far: which source a song starts from should hold through a day's
     // listening, not move with whichever source happened to play in the last few minutes.
     internal static readonly TimeSpan PlaybackStartMemory = TimeSpan.FromHours(12);
@@ -315,6 +318,14 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                     "account-needs-configuration" or "authentication-required" or "sign_in_needed");
                 var opens = !success && (authenticationFailure || retryAfter.HasValue || failures >= _options.FailureThreshold);
                 var cooldown = TimeSpan.FromSeconds(_options.CircuitOpenSeconds);
+                // A download source that fails again as soon as its pause ends is in a real outage: each new pause
+                // doubles, up to 15 minutes, so a long outage is not probed every minute by a whole batch of downloads.
+                var openCount = success ? 0 : !opens ? comparable ? previous!.OpenCount : 0
+                    : comparable && previous!.OpenCount > 0 && !IsCircuitOpen(previous) ? previous.OpenCount + 1
+                    : comparable && previous!.OpenCount > 0 ? previous.OpenCount : 1;
+                if (opens && key.Capability == ProviderCapabilities.Download && !authenticationFailure && openCount > 1)
+                    cooldown = TimeSpan.FromSeconds(Math.Min(MaximumDownloadPauseSeconds,
+                        _options.CircuitOpenSeconds * Math.Pow(2, Math.Min(openCount - 1, 10))));
                 if (retryAfter > cooldown) cooldown = TimeSpan.FromSeconds(Math.Min(retryAfter.Value.TotalSeconds, 86400));
                 var priorHealth = comparable ? previous!.HealthBeforeProbe ?? previous.Health : ProviderHealthState.Unknown;
                 if (media && !withinWindow && priorHealth == ProviderHealthState.Degraded) priorHealth = ProviderHealthState.Unknown;
@@ -330,7 +341,8 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                     SignInCheckedAt = signInCheckedAt ?? (success || loginExpired ? now : comparable ? previous!.SignInCheckedAt : null),
                     LyricsConfiguration = configuration,
                     FailureWindowStartedAt = success ? null : withinWindow ? previous!.FailureWindowStartedAt : now,
-                    PausedAt = opens ? comparable && IsCircuitOpen(previous!) ? previous!.PausedAt ?? now : now : null
+                    PausedAt = opens ? comparable && IsCircuitOpen(previous!) ? previous!.PausedAt ?? now : now : null,
+                    OpenCount = openCount
                 };
                 if (key.Capability == ProviderCapabilities.Lyrics && success && previous != null &&
                     (previous.ConsecutiveFailures > 0 || previous.HealthBeforeProbe == ProviderHealthState.Degraded || previous.Health == ProviderHealthState.Degraded))

@@ -80,7 +80,9 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // /library/additions/allowance and the waitingForAllowance state of an addition.
                 ["libraryAllowance"] = true,
                 // /me/preferences reads and saves startingArtists, which seed a new listener's mixes until they have history.
-                ["startingArtists"] = true
+                ["startingArtists"] = true,
+                // A keep or an addition whose download waits its turn on a paced account says when it starts (waitingUntil).
+                ["downloadTurns"] = true
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

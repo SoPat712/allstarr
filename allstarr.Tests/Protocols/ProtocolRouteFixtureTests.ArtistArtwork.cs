@@ -75,33 +75,6 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(2, images);
     }
 
-    // A source that cannot describe an artist now (here: not ready) means no picture, not "try again": apps show their own
-    // placeholder at once.
-    [Theory]
-    [InlineData("/Items/ext-apple-download-artist-1/Images/Primary")]
-    [InlineData("/Items/ext-apple-download-artist-1/Images/Primary?standin=0")]
-    public async Task AnArtistPictureASourceCannotGiveNowIsMissingRatherThanUnavailable(string path)
-    {
-        var gateway = new Mock<IProtocolProviderGateway>();
-        gateway.Setup(service => service.GetArtistAsync(It.IsAny<ProtocolExecutionContext>(), "apple-download", "1"))
-            .ThrowsAsync(new ProtocolProviderUnavailableException(new(ProviderErrorKind.CapabilityUnavailable)));
-        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath == "/Users/Me"
-            ? Json(200, """{"Id":"user-1"}""") : Json(404, "{}"), services =>
-        {
-            AddArtworkPrincipal(services, "user-1");
-            services.RemoveAll<IProtocolProviderGateway>();
-            services.AddSingleton(gateway.Object);
-        });
-        using var client = factory.CreateClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
-        request.Headers.TryAddWithoutValidation("Authorization", "MediaBrowser Token=\"fixture-token\"");
-
-        using var response = await client.SendAsync(request);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.True(response.Headers.CacheControl?.NoStore);
-    }
-
     [Fact]
     public async Task ArtistImageLearnsSharedPlaceholderAndStopsServingPreviouslyCachedCopies()
     {

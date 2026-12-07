@@ -112,6 +112,8 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
                 credential.UserAuthToken,
                 Quality(request.RequestedQuality, configuredQuality),
                 context.CancellationToken);
+            if (prepared.AccountDowngrade is { } downgrade)
+                return ProviderOutcome<ProviderDownloadedArtifact>.Failure(downgrade);
             if (prepared.IsSample || !TryMedia(prepared, out var media, out var extension) ||
                 !TryProviderUri(prepared.Url, out var downloadUri))
                 return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.IncompatibleMedia));

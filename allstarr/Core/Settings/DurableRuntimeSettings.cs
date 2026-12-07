@@ -208,6 +208,8 @@ public static class RuntimeSettingCatalog
         items.Add(new("Providers:Disabled", RuntimeSettingValueType.StringList, "MULTI_PROVIDER_DISABLED_PROVIDERS"));
         items.Add(new(ProviderUsePolicy.SettingKey, RuntimeSettingValueType.String,
             ProviderUsePolicy.SettingKey, MaximumLength: 32768, DefaultValue: "{}"));
+        items.Add(new(allstarr.Core.Downloads.DownloadPacingSettings.SettingKey, RuntimeSettingValueType.String,
+            allstarr.Core.Downloads.DownloadPacingSettings.SettingKey, MaximumLength: 8192, DefaultValue: "{}"));
         Bool("Library:EnableExternalPlaylists", "Jellyfin:EnableExternalPlaylists");
         Int("Matching:LocalPreferencePercent", 0, 20);
         items.Add(new("Library:PlaylistsDirectory", RuntimeSettingValueType.String, "Jellyfin:PlaylistsDirectory"));

@@ -63,6 +63,8 @@ public sealed class FavoriteActionRecord
     public int AttemptCount { get; set; }
     public string? LastErrorCode { get; set; }
     public string? LastErrorMessage { get; set; }
+    /// <summary>When a pending download runs again by itself, for example its account's next pacing turn.</summary>
+    public DateTimeOffset? WaitingUntil { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }

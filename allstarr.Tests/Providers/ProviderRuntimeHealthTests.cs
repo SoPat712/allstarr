@@ -10,7 +10,7 @@ using HealthState = allstarr.Core.Providers.ProviderHealthState;
 
 namespace allstarr.Tests;
 
-public sealed class ProviderRuntimeHealthTests
+public sealed partial class ProviderRuntimeHealthTests
 {
     [Theory]
     [InlineData("download-not-verified", true)]

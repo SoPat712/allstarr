@@ -50,6 +50,7 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
 
     private async Task<V2Result> DispatchAsync(HttpContext parent, ProtocolExecutionContext execution, string path)
     {
+        path = allstarr.Middleware.LegacyClientApiPathMiddleware.Canonical(path);
         if (!path.StartsWith(Prefix, StringComparison.Ordinal)) return new(404, null);
         var queryStart = path.IndexOf('?');
         var route = queryStart < 0 ? path[Prefix.Length..] : path[Prefix.Length..queryStart];

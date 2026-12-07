@@ -22,6 +22,7 @@ public sealed class RecordingKeepJobHandler(ManagedTrackDownloadService download
                 Provider: request.ProviderId, Track: request.Metadata.Title), cancellationToken);
             var result = await downloads.ExecuteAsync(new(owner, claim.JobId, request.ProviderId, request.ExternalId,
                 claim.CorrelationId, $"keep:{claim.JobId:N}", claim.AttemptNumber, "recording-keep"), cancellationToken);
+            if (result.WaitCompletion(result.ErrorCode ?? ManagedTrackDownloadService.WaitingTurnCode) is { } wait) return wait;
             if (!result.Succeeded)
                 return result.Retryable
                     ? DurableJobCompletion.Retry(result.ErrorCode ?? "keep_download_temporary", result.SafeMessage ?? "The track download temporarily failed.")

@@ -386,6 +386,7 @@ public sealed partial class LibraryPromotionService
                 if (track.ArtifactId == null)
                 {
                     var result = await promotionAcquisition!.AcquireAsync(run.OwnerUserId, run.Id, track, album.Profile, token);
+                    track.WaitingUntil = result.WaitingUntil;
                     if (result.Pending) { await Step(track, "Acquire", "Running", result.Reason); continue; }
                     if (result.Artifact is not { } source)
                     {
@@ -633,6 +634,12 @@ public sealed partial class LibraryPromotionService
             if (naming) run.Step = "Tags";
             run.Reason = naming ? MusicBrainzWaitReason : "Ready songs were placed; waiting for the remaining managed downloads.";
             await Persist();
+            // Songs that wait their turn on a paced account start at known times; the addition checks back then
+            // without spending its waiting budget, however long the turn.
+            var waiting = album.Tracks.Where(item => item.Outcome == "Queued").ToArray();
+            if (!naming && waiting.All(item => item.WaitingUntil != null))
+                return DurableJobCompletion.WaitUntil("promotion_download_waiting_turn", run.Reason,
+                    waiting.Min(item => item.WaitingUntil!.Value));
             return naming ? DurableJobCompletion.Defer("promotion_musicbrainz_pending", run.Reason, MusicBrainzAskEvery)
                 : DurableJobCompletion.Defer("promotion_download_pending", run.Reason, TimeSpan.FromSeconds(10));
         }

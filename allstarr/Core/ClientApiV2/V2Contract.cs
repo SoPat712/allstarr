@@ -106,7 +106,12 @@ public sealed record V2Format(
 
 public sealed record V2Keep(
     [property: JsonPropertyName("state")] string State,
-    [property: JsonPropertyName("progress")] double? Progress);
+    [property: JsonPropertyName("progress")] double? Progress)
+{
+    [JsonPropertyName("waitingUntil"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("For an inProgress keep whose download is waiting its turn on a paced account or for a paused service: when it starts again.")]
+    public DateTimeOffset? WaitingUntil { get; init; }
+}
 
 public sealed record V2Match(
     [property: JsonPropertyName("state")] string State,

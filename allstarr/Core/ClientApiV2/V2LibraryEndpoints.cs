@@ -183,7 +183,8 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
             StepsDone = addition.StepsDone,
             StepsTotal = addition.StepsTotal,
             ItemsDone = addition.ItemsDone,
-            ItemsTotal = addition.ItemsTotal
+            ItemsTotal = addition.ItemsTotal,
+            WaitingUntil = addition.WaitingUntil
         };
     }
 

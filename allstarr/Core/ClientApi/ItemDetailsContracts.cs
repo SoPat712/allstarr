@@ -41,7 +41,20 @@ public sealed record ItemDetailsAudio(
 
 public sealed record ItemDetailsKeep(
     [property: JsonPropertyName("state")] string State,
-    [property: JsonPropertyName("progress")] double? Progress);
+    [property: JsonPropertyName("progress")] double? Progress)
+{
+    /// <summary>When a keep whose download waits its turn, or waits for a paused service, starts again.</summary>
+    [JsonPropertyName("waitingUntil"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? WaitingUntil { get; init; }
+
+    internal static ItemDetailsKeep For(allstarr.Core.Favorites.FavoriteActionRecord? action) => new(action?.State switch
+    {
+        allstarr.Core.Favorites.FavoriteActionState.Pending or allstarr.Core.Favorites.FavoriteActionState.Running => "inProgress",
+        allstarr.Core.Favorites.FavoriteActionState.Failed => "failed",
+        _ => "none"
+    }, null)
+    { WaitingUntil = action?.State == allstarr.Core.Favorites.FavoriteActionState.Pending ? action.WaitingUntil : null };
+}
 
 public sealed record ItemDetailsMatch(
     [property: JsonPropertyName("state")] string State,

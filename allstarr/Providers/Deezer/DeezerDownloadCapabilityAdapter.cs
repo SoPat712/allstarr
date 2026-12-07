@@ -111,7 +111,8 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
                 credential.Arl,
                 credential.ArlFallback,
                 Quality(request.RequestedQuality, configuredQuality),
-                context.CancellationToken);
+                context.CancellationToken,
+                requireAccountQuality: true);
             if (!TryMedia(prepared.Format, out var media, out var extension) ||
                 !TryProviderUri(prepared.DownloadUrl, out var downloadUri))
                 return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.IncompatibleMedia));
@@ -277,7 +278,9 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
     private static string ArtifactId(string trackId, string extension) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(trackId))).ToLowerInvariant() + extension;
 
-    internal static ProviderError HttpError(HttpRequestException exception) => exception is ProviderTrackUnavailableException
+    internal static ProviderError HttpError(HttpRequestException exception) => exception is ProviderAccountDowngradedException downgraded
+        ? downgraded.Error
+        : exception is ProviderTrackUnavailableException
         ? ProviderError.TrackUnavailable(exception.StatusCode switch
         {
             HttpStatusCode.Unauthorized => ProviderErrorKind.Unauthorized,

@@ -12,6 +12,8 @@ export type PromotionTrack = {
   qualityCheck?: QualityCheck | null; destinationPath?: string | null; nextSource?: PromotionSource | null;
   lossy?: boolean;
   approvedByUserId?: string | null; approvalReason?: string | null;
+  /** When this song's download, waiting its turn on a paced service account, starts. */
+  waitingUntil?: string | null;
 };
 export type PromotionRun = {
   id: string; title: string; artist: string; album?: { title: string; artist: string; year?: number | null; songCount: number; coverReference?: string | null } | null; coverReference?: string | null; unit: "album" | "song";

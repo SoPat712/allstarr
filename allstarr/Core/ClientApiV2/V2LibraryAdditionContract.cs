@@ -51,4 +51,8 @@ public sealed record V2LibraryAddition(
 
     [JsonPropertyName("itemsTotal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ItemsTotal { get; init; }
+
+    [JsonPropertyName("waitingUntil"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("While `fetching`: when the next song's download starts, as it waits its turn on a paced account.")]
+    public DateTimeOffset? WaitingUntil { get; init; }
 }

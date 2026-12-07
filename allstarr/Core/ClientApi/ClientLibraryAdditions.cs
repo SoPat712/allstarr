@@ -38,6 +38,9 @@ public sealed record ClientLibraryAddition(Guid Id, string ItemId, string Unit, 
     public int? ItemsDone { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ItemsTotal { get; init; }
+    /// <summary>When the next song's download starts, as it waits its turn on a paced account.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? WaitingUntil { get; init; }
 }
 public sealed record ClientLibraryAdditionCapabilities(bool CanAddDirectly, bool RequiresApproval, string DefaultUnit)
 {

@@ -427,6 +427,12 @@ public sealed record FavoriteActionExecutionResult(bool Succeeded, bool Retryabl
     public static FavoriteActionExecutionResult Success() => new(true);
     public static FavoriteActionExecutionResult Retry(string code, string message) => new(false, true, code, message);
     public static FavoriteActionExecutionResult Failure(string code, string message) => new(false, false, code, message);
+    public static FavoriteActionExecutionResult Waiting(string code, string message, DateTimeOffset until, bool planned) =>
+        new(false, true, code, message) { WaitUntil = until, PlannedWait = planned };
+
+    /// <summary>When the action has not started yet and runs again by itself, such as a download waiting its turn.</summary>
+    public DateTimeOffset? WaitUntil { get; init; }
+    public bool PlannedWait { get; init; }
 }
 
 public interface IFavoriteActionExecutor

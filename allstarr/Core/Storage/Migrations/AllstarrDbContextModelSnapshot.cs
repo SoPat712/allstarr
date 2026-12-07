@@ -17,6 +17,72 @@ namespace allstarr.Core.Storage.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.9");
 
+            modelBuilder.Entity("allstarr.Core.Downloads.DownloadPacingSlotRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DurableJobId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PacingKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ProviderAccountId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SlotAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("StartedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DurableJobId");
+
+                    b.HasIndex("PacingKey", "SlotAt");
+
+                    b.ToTable("download_pacing_slots", (string)null);
+                });
+
+            modelBuilder.Entity("allstarr.Core.Downloads.ProviderDownloadGuardRecord", b =>
+                {
+                    b.Property<string>("PacingKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("AccountRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("ProviderAccountId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("StoppedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("PacingKey");
+
+                    b.ToTable("provider_download_guards", (string)null);
+                });
+
             modelBuilder.Entity("allstarr.Core.Downloads.DownloadedSongMappingEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -315,6 +381,9 @@ namespace allstarr.Core.Storage.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("WaitingUntil")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");

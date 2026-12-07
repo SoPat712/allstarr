@@ -10,8 +10,9 @@ public interface IClientEventPublisher
 
 public sealed record ClientEvent(string Type, string Key, string Json)
 {
-    public static ClientEvent Keep(string itemId, string state, double? progress = null) =>
-        Create("keep.updated", itemId, progress is { } value && double.IsFinite(value)
+    public static ClientEvent Keep(string itemId, string state, double? progress = null, DateTimeOffset? waitingUntil = null) =>
+        Create("keep.updated", itemId, waitingUntil is { } until ? new { itemId, state, waitingUntil = until } :
+            progress is { } value && double.IsFinite(value)
             ? new { itemId, state, progress = Math.Clamp(value, 0, 1) } : (object)new { itemId, state });
     public static ClientEvent Match(string itemId, string state) => Create("match.updated", itemId, new { itemId, state });
     public static ClientEvent Lyrics(string itemId, object revision) => Create("lyrics.updated", itemId, new { itemId, revision });

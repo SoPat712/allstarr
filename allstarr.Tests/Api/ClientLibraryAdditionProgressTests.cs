@@ -130,6 +130,41 @@ public sealed class ClientLibraryAdditionProgressTests
         Assert.Equal(6, ClientLibraryAdditions.From(run).StepsTotal);
     }
 
+    [Fact]
+    public void ASongWaitingItsTurnSaysWhoseTurnAndWhenItStarts()
+    {
+        var turn = new DateTimeOffset(2026, 12, 7, 19, 30, 0, TimeSpan.Zero);
+        var track = Track("Glown Up", "GIRLSET");
+        track.Steps = [new("Acquire", "Running", "Waiting its turn on Qobuz.")];
+        track.WaitingUntil = turn;
+
+        var addition = ClientLibraryAdditions.From(Run("Running", "Acquire", "song", track));
+
+        Assert.Equal(("adding", "fetching"), (addition.State, addition.Step));
+        Assert.Equal(turn, addition.WaitingUntil);
+        Assert.Equal("Waiting its turn on Qobuz.", addition.Reason);
+    }
+
+    [Fact]
+    public void AKeepWaitingItsTurnIsInProgressWithItsTime()
+    {
+        var turn = new DateTimeOffset(2026, 12, 7, 19, 30, 0, TimeSpan.Zero);
+        var keep = ItemDetailsKeep.For(new allstarr.Core.Favorites.FavoriteActionRecord
+        {
+            State = allstarr.Core.Favorites.FavoriteActionState.Pending,
+            WaitingUntil = turn
+        });
+        var running = ItemDetailsKeep.For(new allstarr.Core.Favorites.FavoriteActionRecord
+        {
+            State = allstarr.Core.Favorites.FavoriteActionState.Running,
+            WaitingUntil = turn
+        });
+
+        Assert.Equal(("inProgress", turn), (keep.State, keep.WaitingUntil));
+        Assert.Equal(("inProgress", (DateTimeOffset?)null), (running.State, running.WaitingUntil));
+        Assert.Equal("none", ItemDetailsKeep.For(null).State);
+    }
+
     private static PromotionTrack Track(string title, string artist, params (string Name, string Outcome)[] steps) => new()
     {
         RecordingId = Guid.NewGuid(),

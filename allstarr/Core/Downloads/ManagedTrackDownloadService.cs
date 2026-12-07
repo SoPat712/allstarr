@@ -43,6 +43,19 @@ public sealed record ManagedTrackDownloadResult(
 
     public static ManagedTrackDownloadResult Failure(string code, string message) =>
         new(false, false, code, message);
+
+    /// <summary>The download has not started and should run again at a known moment.</summary>
+    public static ManagedTrackDownloadResult Waiting(string code, string message, DateTimeOffset until, bool planned) =>
+        new(false, true, code, message) { WaitUntil = until, PlannedWait = planned };
+
+    public DateTimeOffset? WaitUntil { get; init; }
+    /// <summary>A planned wait, such as an account's pacing turn, costs the job nothing; a wait for a paused service is counted.</summary>
+    public bool PlannedWait { get; init; }
+
+    /// <summary>The job completion for a waiting download, or null when the download is not waiting.</summary>
+    public allstarr.Core.Jobs.DurableJobCompletion? WaitCompletion(string code) => WaitUntil is { } until
+        ? allstarr.Core.Jobs.DurableJobCompletion.WaitUntil(code, SafeMessage, until, countsDeferral: !PlannedWait)
+        : null;
 }
 
 public sealed class ManagedTrackDownloadService(
@@ -53,8 +66,21 @@ public sealed class ManagedTrackDownloadService(
     ILogger<ManagedTrackDownloadService> logger,
     IEffectiveProviderPolicyResolver? effectivePolicies = null,
     allstarr.Core.Jobs.DurableJobQueue? jobs = null,
-    allstarr.Core.Matching.ITrackIdentityService? identities = null)
+    allstarr.Core.Matching.ITrackIdentityService? identities = null,
+    IDownloadPacing? pacing = null,
+    IProviderDownloadGuards? guards = null,
+    allstarr.Core.Health.ProviderRuntimeHealth? health = null)
 {
+    public const string ProviderPausedCode = "managed_download_provider_paused";
+    public const string TemporaryFailureCode = "managed_download_temporary_failure";
+    public const string WaitingTurnCode = "managed_download_waiting_turn";
+    public const string AccountStoppedCode = "managed_download_account_stopped";
+    // A stopped account is looked at again this often, so a download resumes on its own once the account is back.
+    internal static readonly TimeSpan StoppedAccountRecheck = TimeSpan.FromHours(1);
+
+    /// <summary>A download that has not started and runs again by itself, with its reason for the listener.</summary>
+    public static bool IsWaitCode(string? code) => code is WaitingTurnCode or AccountStoppedCode or ProviderPausedCode or TemporaryFailureCode;
+
     public async Task<ManagedTrackDownloadResult> ExecuteAsync(
         ManagedTrackDownloadCommand command,
         CancellationToken cancellationToken = default)
@@ -162,16 +188,20 @@ public sealed class ManagedTrackDownloadService(
                 "no-authorized-candidate",
                 nextProviderId: null);
             // A service paused after recent failures answers again once its pause ends, so the job waits for it.
-            if (plan.Decision.Candidates.Any(item => item.ReasonCode == "circuit-open"))
-                return ManagedTrackDownloadResult.Retry(
-                    "managed_download_provider_paused",
-                    "The download service is paused after recent failures. The download will retry.");
+            // The wait spends the job's waiting budget, not its attempts, so a long outage in the middle of a batch
+            // leaves every song its retries and never marks one as unavailable.
+            var paused = plan.Decision.Candidates.Where(item => item.ReasonCode == "circuit-open").ToArray();
+            if (paused.Length > 0)
+                return ManagedTrackDownloadResult.Waiting(ProviderPausedCode,
+                    "The download service is paused after recent failures. The download will retry.",
+                    paused.Select(item => ReopensAt(item.ProviderId, item.ProviderAccountId, null)).Min(), planned: false);
             return ManagedTrackDownloadResult.Failure(
                 "managed_download_route_unavailable",
                 "No authorized managed download route is available.");
         }
 
         var withheld = 0;
+        string? stoppedReason = null;
         for (var index = 0; index < plan.Candidates.Count; index++)
         {
             var candidate = plan.Candidates[index];
@@ -194,6 +224,14 @@ public sealed class ManagedTrackDownloadService(
                     ProviderRouteOutcomeStatus.FallbackAdvanced,
                     "clean-evidence-missing",
                     index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
+                continue;
+            }
+            if (guards != null && await guards.FindAsync(candidate.Provider.Id, candidateAccountId, candidateAccountRevision,
+                    cancellationToken) is { } stopped)
+            {
+                stoppedReason = stopped.Reason;
+                LogOutcome(index, "account-guard", candidate.Provider.Id, candidateAccountId, ProviderRouteOutcomeStatus.FallbackAdvanced,
+                    "downloads-stopped", index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
                 continue;
             }
             await artifacts.DiscardSupersededWorkspacesAsync(command.OwnerUserId, command.DurableJobId,
@@ -273,6 +311,7 @@ public sealed class ManagedTrackDownloadService(
                         Revision = candidateAccountRevision
                     })))), cancellationToken);
             ProviderOutcome<ProviderDownloadedArtifact> outcome;
+            DownloadPacingTicket? ticket = null;
             try
             {
                 var availability = await candidate.Implementation.CheckAvailabilityAsync(
@@ -286,11 +325,28 @@ public sealed class ManagedTrackDownloadService(
                     LogFallback(index, "availability", candidate, fallback);
                     if (fallback.NextCandidate != null)
                         continue;
+                    // A service that could not be asked has not said the song is missing.
+                    if (Outage(error))
+                        return ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, "The managed download temporarily failed.",
+                            ReopensAt(candidate.Provider.Id, candidateAccountId, error.RetryAfter), planned: false);
                     return ManagedTrackDownloadResult.Failure(
                         "managed_download_unavailable",
                         "The track is unavailable from authorized download providers.");
                 }
 
+                // Only downloads that are kept or added reach this service, never playback, so each start takes a
+                // turn on its account. The turn is taken just before the service is asked for the file.
+                if (pacing != null)
+                {
+                    ticket = await pacing.ClaimAsync(candidate.Provider.Id, candidateAccountId, command.DurableJobId, cancellationToken);
+                    if (!ticket.Admitted)
+                    {
+                        LogOutcome(index, "pacing", candidate.Provider.Id, candidateAccountId, ProviderRouteOutcomeStatus.Stopped,
+                            "waiting-turn", nextProviderId: null);
+                        return ManagedTrackDownloadResult.Waiting(WaitingTurnCode,
+                            $"Waiting its turn on {candidate.Provider.DisplayName}.", ticket.WaitUntil!.Value, planned: true);
+                    }
+                }
                 outcome = await candidate.Implementation.DownloadAsync(
                     candidate.Context,
                     new ProviderDownloadRequest(
@@ -311,14 +367,23 @@ public sealed class ManagedTrackDownloadService(
 
             if (!outcome.IsSuccess)
             {
+                // A service that refused before sending anything did not spend the account's turn.
+                if (ticket != null && pacing != null && NothingFetched(outcome.Error!))
+                    await pacing.ReleaseAsync(ticket, CancellationToken.None);
+                if (outcome.Error!.IsAccountDowngrade)
+                {
+                    stoppedReason = await StopAccountAsync(candidate, outcome.Error.SafeMessage, cancellationToken);
+                    LogOutcome(index, "account-guard", candidate.Provider.Id, candidateAccountId, ProviderRouteOutcomeStatus.FallbackAdvanced,
+                        outcome.Error.Code, index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
+                    continue;
+                }
                 var fallback = router.EvaluateFallback(plan, index, outcome.Error!);
                 LogFallback(index, "download", candidate, fallback);
                 if (fallback.NextCandidate != null)
                     continue;
-                return outcome.Error!.Kind is ProviderErrorKind.TransientFailure or ProviderErrorKind.RateLimited
-                    ? ManagedTrackDownloadResult.Retry(
-                        "managed_download_temporary_failure",
-                        "The managed download temporarily failed.")
+                return Outage(outcome.Error!)
+                    ? ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, "The managed download temporarily failed.",
+                        ReopensAt(candidate.Provider.Id, candidateAccountId, outcome.Error!.RetryAfter), planned: false)
                     : ManagedTrackDownloadResult.Failure(
                         "managed_download_failed",
                         "The managed download failed.");
@@ -332,6 +397,16 @@ public sealed class ManagedTrackDownloadService(
                     cancellationToken,
                     candidateTrack,
                     candidateAccountRevision);
+                // A service that hands over a lossy file where it promised lossless audio has dropped the account to
+                // a lower plan, whatever it reports; the file is not used and the account's downloads stop.
+                if (Lossless(outcome.RequireValue().Media.Codec) && Lossy(artifact.Codec))
+                {
+                    stoppedReason = await StopAccountAsync(candidate,
+                        "The service sent a lossy file where it promised lossless audio; its subscription may have changed.", cancellationToken);
+                    LogOutcome(index, "account-guard", candidate.Provider.Id, candidateAccountId, ProviderRouteOutcomeStatus.FallbackAdvanced,
+                        "lossy-instead-of-lossless", index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
+                    continue;
+                }
                 LogOutcome(
                     index,
                     "artifact-verification",
@@ -377,6 +452,8 @@ public sealed class ManagedTrackDownloadService(
         if (withheld == plan.Candidates.Count)
             return ManagedTrackDownloadResult.Failure("managed_download_clean_required",
                 "Only verified clean recordings can be downloaded for this listener.");
+        if (stoppedReason != null)
+            return ManagedTrackDownloadResult.Waiting(AccountStoppedCode, stoppedReason, clock.UtcNow.Add(StoppedAccountRecheck), planned: false);
         return ManagedTrackDownloadResult.Failure(
             "managed_download_route_exhausted",
             "Authorized download providers were exhausted.");
@@ -423,6 +500,44 @@ public sealed class ManagedTrackDownloadService(
             return false;
         }
     }
+
+    private async Task<string> StopAccountAsync(ProviderRouteCandidate<IProviderDownloadCapability> candidate, string why,
+        CancellationToken cancellationToken)
+    {
+        var reason = $"Downloads from {candidate.Provider.DisplayName} are stopped: {why} Sign in again, or resume it on the Sources page.";
+        if (guards == null) return reason;
+        logger.LogWarning("Downloads from {ProviderId} are stopped because the account now delivers less than it is set to",
+            candidate.Provider.Id);
+        return (await guards.StopAsync(candidate.Provider.Id, candidate.Context.Account?.AccountId, candidate.Context.Account?.Revision,
+            reason, cancellationToken)).Reason;
+    }
+
+    private static bool Lossless(string? codec) => codec?.ToLowerInvariant() is "flac" or "alac" or "wav" or "aiff" ||
+        codec?.StartsWith("pcm_", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static bool Lossy(string? codec) => codec?.ToLowerInvariant() is "mp3" or "aac" or "opus" or "vorbis";
+
+    private static bool Outage(ProviderError error) => !error.IsTrackScoped &&
+        error.Kind is ProviderErrorKind.TransientFailure or ProviderErrorKind.RateLimited;
+
+    // A download waiting for a failing service tries again once the service's pause ends, or after the service's own
+    // wait, and never sooner than a minute.
+    private DateTimeOffset ReopensAt(string providerId, Guid? accountId, TimeSpan? retryAfter)
+    {
+        var now = clock.UtcNow;
+        var at = now + (retryAfter is { } wait && wait > OutageRetry ? wait : OutageRetry);
+        var key = accountId is { } account
+            ? allstarr.Core.Providers.ProviderRuntimeStatusKey.CreateManaged(providerId, ProviderCapabilityKind.Download.ToString(), account)
+            : allstarr.Core.Providers.ProviderRuntimeStatusKey.CreateAccountFree(providerId, ProviderCapabilityKind.Download.ToString());
+        return health?.GetForDisplay(key)?.RetryAfter is { } reopens && reopens > at ? reopens : at;
+    }
+
+    private static readonly TimeSpan OutageRetry = TimeSpan.FromMinutes(1);
+
+    private static bool NothingFetched(ProviderError error) => error.Kind is ProviderErrorKind.NotFound or
+        ProviderErrorKind.NotSupported or ProviderErrorKind.CapabilityUnavailable or ProviderErrorKind.AccountNeedsConfiguration or
+        ProviderErrorKind.AccountNeedsReauthentication or ProviderErrorKind.Unauthorized or ProviderErrorKind.Forbidden or
+        ProviderErrorKind.Canceled;
 
     private static bool CanReusePriorArtifact(
         VerifiedProviderDownloadArtifact prior,

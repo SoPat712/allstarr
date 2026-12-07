@@ -98,6 +98,7 @@ public sealed class ClientEventChanges(IDbContextFactory<AllstarrDbContext> fact
                                accepted.Operation == (candidate.IsFavorite ? FavoriteOperation.Favorite : FavoriteOperation.Unfavorite)
                            select candidate).SingleOrDefaultAsync();
         var value = "none";
+        DateTimeOffset? waitingUntil = null;
         if (state?.IsFavorite == true)
         {
             var reference = $"heart:{state.Id:N}";
@@ -110,10 +111,12 @@ public sealed class ClientEventChanges(IDbContextFactory<AllstarrDbContext> fact
             else
             {
                 var action = await db.FavoriteActions.AsNoTracking().SingleOrDefaultAsync(item => item.EventId == state.LastEventId && item.ActionType == "download");
-                value = action?.State switch { FavoriteActionState.Pending or FavoriteActionState.Running => "inProgress", FavoriteActionState.Failed => "failed", _ => "none" };
+                var keep = allstarr.Core.ClientApi.ItemDetailsKeep.For(action);
+                value = keep.State;
+                waitingUntil = keep.WaitingUntil;
             }
         }
-        hub.Publish(owner, ClientEvent.Keep(itemId, value, value == "inProgress" ? progress : null));
+        hub.Publish(owner, ClientEvent.Keep(itemId, value, value == "inProgress" ? progress : null, waitingUntil));
     });
 
     public Task KeepProgressAsync(Guid jobId, double? progress) => SafelyAsync(async () =>

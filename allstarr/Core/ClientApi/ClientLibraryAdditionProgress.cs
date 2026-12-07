@@ -34,6 +34,8 @@ internal static class ClientLibraryAdditionProgress
             _ => null
         };
         var heldAt = value.State != "needsLook" ? null : Step(held.FirstOrDefault()?.Step ?? run.Step);
+        var waiting = step == "fetching"
+            ? tracks.Where(track => track.Outcome == "Queued" && track.WaitingUntil != null).MinBy(track => track.WaitingUntil) : null;
         // A cancelled or declined addition is over; how far it got is of no use to a notice.
         var open = value.State is "adding" or "needsLook" || scanning;
         return value with
@@ -46,8 +48,11 @@ internal static class ClientLibraryAdditionProgress
             StepsTotal = open ? steps.Length * tracks.Count : null,
             ItemsDone = open && several ? added : null,
             ItemsTotal = open && several ? tracks.Count : null,
+            WaitingUntil = waiting?.WaitingUntil,
             Reason = value.State switch
             {
+                "adding" when waiting != null => waiting.Steps.LastOrDefault(item => item.Name == "Acquire")?.Reason ??
+                    "Waiting its turn to download.",
                 "adding" => Doing(step!, several),
                 "done" when scanning => "Added; waiting for the library to show it.",
                 "needsLook" when several => $"{added} of {tracks.Count} songs were added; {(held.Length == 0 ? "the rest stopped on an error" : held.Length == 1 ? "1 needs a look" : $"{held.Length} need a look")}. An administrator can decide in the dashboard.",

@@ -191,6 +191,10 @@ Your saved service songs show in your app's favorites views (Jellyfin favorites,
 
 With the default setting, hearting never puts music in your media-server library, retags files or sends a love to Last.fm. To add a song to the library, use [To library](#to-library).
 
+Kept copies, library additions and playlist keeps take turns on each service account, so a large keep does not get the account flagged: by default Qobuz and Deezer start a download at most every 30 seconds and 400 a day, Apple Music every 60 seconds and 200 a day, and extensions are not paced. A song waiting its turn shows when it starts, and waiting songs keep their place through restarts. Playback is never paced. When a service has an outage, downloads wait for it instead of failing, and a song is never marked as unavailable because its service could not be asked.
+
+If a paid account drops to a free tier or a lower plan (it starts sending previews, or lossy files where lossless was set), Allstarr stops downloading from it rather than saving worse files, and says why on the affected keeps and additions. Downloads resume by themselves once the account is signed in again, or when an administrator resumes it. Allstarr also refuses a lossless file that is mostly silence for its length, the shape of a preview or a cut file padded out.
+
 ## Scrobbling
 
 Connect Last.fm, ListenBrainz, multi-scrobbler or Koito in **Sources → My accounts**. Each listener connects their own. Songs streamed through Allstarr are always scrobbled; songs from your own library are scrobbled only if your administrator turned that on.
