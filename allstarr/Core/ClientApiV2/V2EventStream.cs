@@ -38,7 +38,8 @@ public sealed class V2EventStream : BackgroundService
         public DateTimeOffset DisconnectedAt = now;
         public long Generation;
         public Queue<V2StreamEvent> Buffer { get; } = new();
-        public HashSet<V2EventSubscription> Subscriptions { get; } = [];
+        // Oldest first, so a listener at the connection limit gives up its oldest stream.
+        public List<V2EventSubscription> Subscriptions { get; } = [];
     }
 
     public V2EventStream(ClientEventHub hub, IServiceScopeFactory scopes, TimeProvider clock, ILogger<V2EventStream> logger)
@@ -57,6 +58,13 @@ public sealed class V2EventStream : BackgroundService
         {
             RemoveExpired();
             var slot = hub.Subscribe(owner, execution.Client.DeviceId);
+            // A dropped connection the server cannot see yet (a proxy or a pooled socket keeps it open) still holds its slot;
+            // a listener reconnecting at the limit ends their own oldest stream instead of being refused.
+            if (slot == null && listeners.TryGetValue(owner, out var full) && full.Subscriptions.Count > 0)
+            {
+                full.Subscriptions[0].Dispose();
+                slot = hub.Subscribe(owner, execution.Client.DeviceId);
+            }
             if (slot == null) return null;
             if (!listeners.TryGetValue(owner, out var listener))
             {

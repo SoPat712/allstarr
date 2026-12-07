@@ -156,8 +156,10 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(stream.Response.Content.Headers.ContentEncoding);
         Assert.Contains("\nevent: ready\n", await stream.FrameAsync());
         Assert.Equal(": ping", await stream.FrameAsync());
-        using var capped = await client.GetAsync("/allstarr/v1/events", HttpCompletionOption.ResponseHeadersRead);
-        await AssertClientApiError(capped, 503, "unavailable");
+        // At the listener's limit a new connection takes the place of the oldest, which ends.
+        using var replacement = await OpenV2EventsAsync(client);
+        Assert.Contains("\nevent: ready\n", await replacement.FrameAsync());
+        await Assert.ThrowsAsync<EndOfStreamException>(async () => { while (true) await stream.FrameAsync(); });
     }
 
     private static ProtocolFactory V2EventsFactory(Func<HttpRequestMessage, HttpResponseMessage> responder,

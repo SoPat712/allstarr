@@ -20,7 +20,8 @@ public sealed class EventsController(V2EventStream events, ClientEventOptions op
     [EndpointDescription("Streams listener-scoped JSON payloads with increasing id, event and data lines. " +
         "Replay uses Last-Event-ID (preferred) or lastEventId, retaining at most 1,000 events for 10 minutes. " +
         "An unknown or expired cursor starts with resync {}; refetch client state, then continue live. " +
-        "Comments ping every 25 seconds. Connections are limited to 8 per listener, 256 total; excess returns 503. " +
+        "Comments ping every 25 seconds. Connections are limited to 8 per listener, where a new one ends that listener's oldest, " +
+        "and 256 in all; past that returns 503. " +
         "Payloads: ready {} (every connection, after any replay), track.updated {track: V2Track}, " +
         "lyrics.updated {trackId, aliases, revision} (read views=lyrics), match.updated {trackId, aliases, state}, " +
         "keep.updated {trackId, aliases, state, progress}, mix.updated {mixId, playlistId, playlistLibraryId}, playback.updated {trackId, aliases}, " +
@@ -33,6 +34,8 @@ public sealed class EventsController(V2EventStream events, ClientEventOptions op
     {
         using var subscription = events.Subscribe(HttpContext, Execution, lastEventIdHeader ?? lastEventId);
         if (subscription == null) return StatusCode(503);
+        // The slot is free the moment the client goes, not when this loop next wakes.
+        using var release = HttpContext.RequestAborted.Register(subscription.Dispose);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted, lifetime.ApplicationStopping);
         var token = stop.Token;
         Response.ContentType = "text/event-stream";

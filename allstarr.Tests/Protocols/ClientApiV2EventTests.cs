@@ -117,6 +117,27 @@ public sealed class ClientApiV2EventTests
         Assert.Null(fixture.Hub.Subscribe(owner, null));
     }
 
+    [Fact]
+    public async Task ClientApiV2_AListenerAtTheConnectionLimitReplacesTheirOldestStream()
+    {
+        using var fixture = new EventsFixture(new() { ConnectionsPerUser = 2, MaximumConnections = 3 });
+        var owner = Guid.NewGuid();
+        using var oldest = fixture.Subscribe(owner);
+        using var second = fixture.Subscribe(owner);
+        using var third = fixture.TrySubscribe(owner);
+        Assert.NotNull(third);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Assert.Equal("ready", (await oldest.ReadAsync(timeout.Token))!.Value.Type);
+        Assert.Null(await oldest.ReadAsync(timeout.Token));
+        fixture.Events.Publish(owner, ClientEvent.Releases(7));
+        Assert.Contains("7", (await Read(second)).Value.Json);
+        Assert.Contains("7", (await Read(third!)).Value.Json);
+        // The limit for everyone still refuses: another listener has no stream of their own to give up.
+        using var other = fixture.TrySubscribe(Guid.NewGuid());
+        Assert.NotNull(other);
+        Assert.Null(fixture.TrySubscribe(Guid.NewGuid()));
+    }
+
     // The ready frame each connection starts with is skipped; a test that wants it reads the subscription itself.
     private static async Task<V2StreamEvent> Read(V2EventSubscription subscription)
     {

@@ -90,7 +90,8 @@ use bounded backoff for temporary failures, and stop retrying rejected credentia
 
 - A track list accepts at most 100 IDs. A batch accepts 1–20 reads.
 - The event stream allows eight connections per listener and 256 in total.
-  Excess connections return `503`. Reuse a connection.
+  A listener's ninth connection ends their oldest one; past 256 a connection
+  returns `503`. Reuse a connection.
 - Provider audio defaults to six concurrent streams per listener. Local media
   conversion defaults to two concurrent jobs. Administrators can change these
   limits; capacity failures return `503` with `Retry-After`.
