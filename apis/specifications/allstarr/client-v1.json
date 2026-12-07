@@ -1401,7 +1401,7 @@
         "tags": [
           "Events"
         ],
-        "description": "Streams listener-scoped JSON payloads with increasing id, event and data lines. Replay uses Last-Event-ID (preferred) or lastEventId, retaining at most 1,000 events for 10 minutes. An unknown or expired cursor starts with resync {}; refetch client state, then continue live. Comments ping every 25 seconds. Connections are limited to 8 per listener, 256 total; excess returns 503. Payloads: ready {} (every connection, after any replay), track.updated {track: V2Track}, lyrics.updated {trackId, aliases, revision} (read views=lyrics), match.updated {trackId, aliases, state}, keep.updated {trackId, aliases, state, progress}, mix.updated {mixId, playlistId, playlistLibraryId}, playback.updated {trackId, aliases}, releases.updated {count}, libraryAddition.updated {row}, libraryRequest.updated {row}, preferences.updated {field}, track.renamed {old, new}. Renames reach currently connected listeners. Takes the Authorization header as a Bearer token or the media server\u0027s own form.",
+        "description": "Streams listener-scoped JSON payloads with increasing id, event and data lines. Replay uses Last-Event-ID (preferred) or lastEventId, retaining at most 1,000 events for 10 minutes. An unknown or expired cursor starts with resync {}; refetch client state, then continue live. Comments ping every 25 seconds. Connections are limited to 8 per listener, 256 total; excess returns 503. Payloads: ready {} (every connection, after any replay), track.updated {track: V2Track}, lyrics.updated {trackId, aliases, revision} (read views=lyrics), match.updated {trackId, aliases, state}, keep.updated {trackId, aliases, state, progress}, mix.updated {mixId, playlistId, playlistLibraryId}, playback.updated {trackId, aliases}, releases.updated {count}, libraryAddition.updated {row}, libraryRequest.updated {row}, preferences.updated {field}, wanted.updated {id, kind, state}, track.renamed {old, new}. Renames reach currently connected listeners. Takes the Authorization header as a Bearer token or the media server\u0027s own form.",
         "operationId": "getV2Events",
         "parameters": [
           {
@@ -2106,6 +2106,106 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/V2LibrarySize"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/library/additions/allowance": {
+      "get": {
+        "tags": [
+          "Library"
+        ],
+        "description": "Reads how much of this listener\u0027s add allowance the current rolling window uses, and when it frees up while used up. Past the allowance an addition waits in state waitingForAllowance and starts by itself. Also available in batch.",
+        "operationId": "getV2LibraryAllowance",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2LibraryAllowance"
                 }
               }
             }
@@ -2999,7 +3099,7 @@
         "tags": [
           "Me"
         ],
-        "description": "Reads this listener\u0027s heart button action, which defaults to keep, and the music libraries their songs are picked from. Can be batched.",
+        "description": "Reads this listener\u0027s heart button action, which defaults to keep, the music libraries their songs are picked from, and the artists they picked to start their mixes. Can be batched.",
         "operationId": "getPreferencesV2",
         "parameters": [
           {
@@ -3097,7 +3197,7 @@
         "tags": [
           "Me"
         ],
-        "description": "Changes this listener\u0027s heart button action (heart, keep or addToLibrary), their chosen music libraries, or both; fields left out stay as they are.",
+        "description": "Changes this listener\u0027s heart button action (heart, keep or addToLibrary), their chosen music libraries, their starting artists (up to 10 names, session feature startingArtists), or several; fields left out stay as they are.",
         "operationId": "updatePreferencesV2",
         "requestBody": {
           "content": {
@@ -6884,6 +6984,187 @@
           }
         }
       }
+    },
+    "/allstarr/v1/me/wanted": {
+      "get": {
+        "tags": [
+          "Wanted"
+        ],
+        "description": "Lists the songs Allstarr could not play or add for this listener, newest first: songs of synced playlists no service can play now and library additions that stopped. Each says why and when it is tried again. A song leaves the list when it plays or is added, announced by wanted.updated. Also available in batch.",
+        "operationId": "getV2Wanted",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2WantedList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/me/wanted/{id}/retry": {
+      "post": {
+        "tags": [
+          "Wanted"
+        ],
+        "description": "Tries one wanted song again now instead of at its next turn. Another listener\u0027s id returns 404.",
+        "operationId": "retryV2Wanted",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2WantedSong"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7256,6 +7537,23 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ClientMixCoverage": {
+        "required": [
+          "playable",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "playable": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -9686,6 +9984,64 @@
           }
         }
       },
+      "V2LibraryAllowance": {
+        "required": [
+          "limited",
+          "used",
+          "usedBytes",
+          "periodDays",
+          "waiting"
+        ],
+        "type": "object",
+        "properties": {
+          "limited": {
+            "type": "boolean",
+            "description": "False when the household sets no allowance for this listener; the other counts are then 0."
+          },
+          "used": {
+            "type": "integer",
+            "description": "Additions in the current window; an album counts as one. Declined, cancelled and failed ones do not count.",
+            "format": "int32"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "description": "Bytes those additions placed in the library.",
+            "format": "int64"
+          },
+          "periodDays": {
+            "type": "integer",
+            "description": "The length of the rolling window.",
+            "format": "int32"
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "Additions in state \u0060waitingForAllowance\u0060; they start by themselves, oldest first, once there is room.",
+            "format": "int32"
+          },
+          "limit": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "storageBytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "freesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "While the allowance is used up: when enough of the window\u0027s additions leave it for the next one to start.",
+            "format": "date-time"
+          }
+        }
+      },
       "V2LibraryArtistRef": {
         "required": [
           "id",
@@ -10257,6 +10613,21 @@
               "type": "string"
             },
             "description": "Covers of the mix\u0027s songs, for tiling when the mix has no cover of its own."
+          },
+          "coverage": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "For a synced playlist: how many of its songs some source can play, of all its songs. The rest are on /me/wanted.",
+                "$ref": "#/components/schemas/ClientMixCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10800,6 +11171,16 @@
                 "type": "null"
               }
             ]
+          },
+          "startingArtists": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 10 artist names this listener picked to start their mixes (session feature startingArtists). Until they have listening history their mixes are seeded from these artists, with chart songs as filler; an empty list clears them."
           }
         }
       },
@@ -12502,6 +12883,119 @@
             "description": "True when the listener asked for it to be added to the library on release day."
           }
         }
+      },
+      "V2WantedList": {
+        "required": [
+          "songs"
+        ],
+        "type": "object",
+        "properties": {
+          "songs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2WantedSong"
+            }
+          }
+        }
+      },
+      "V2WantedSong": {
+        "required": [
+          "id",
+          "kind",
+          "cause",
+          "reason",
+          "title",
+          "artist",
+          "attempts",
+          "firstSeenAt",
+          "nextTryAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "\u0060playlist\u0060 for a synced playlist\u0027s song no service can play; \u0060addition\u0060 for a library addition that stopped."
+          },
+          "cause": {
+            "type": "string",
+            "description": "\u0060noMatch\u0060, \u0060needsReview\u0060, \u0060rejected\u0060 or \u0060unavailable\u0060 for a playlist\u0027s song; \u0060additionFailed\u0060 or \u0060additionNeedsLook\u0060 for an addition."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The cause as a sentence to show."
+          },
+          "title": {
+            "type": "string"
+          },
+          "artist": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "integer",
+            "description": "How many times it was tried again.",
+            "format": "int32"
+          },
+          "firstSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextTryAt": {
+            "type": "string",
+            "description": "When it is tried again: at once, then 4 hours, 24 hours and 7 days after each try, then weekly.",
+            "format": "date-time"
+          },
+          "album": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastTriedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "waitingOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Set when its last turn waited for a failing service (that service\u0027s id) or for the media server (\u0060library\u0060) instead of counting as a try."
+          },
+          "mixId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "For a playlist\u0027s song: the synced playlist, as it is listed under /mixes."
+          },
+          "playlistName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "additionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "For an addition: its id on /library/additions.",
+            "format": "uuid"
+          },
+          "trackId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       }
     }
   },
@@ -12568,6 +13062,9 @@
     },
     {
       "name": "Tracks"
+    },
+    {
+      "name": "Wanted"
     }
   ]
 }

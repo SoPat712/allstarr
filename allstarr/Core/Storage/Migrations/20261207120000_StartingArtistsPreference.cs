@@ -7,7 +7,7 @@ namespace allstarr.Core.Storage.Migrations;
 // A listener may keep the artists they picked to start their mixes as a personal setting.
 [DbContext(typeof(AllstarrDbContext))]
 [Migration("20261207120000_StartingArtistsPreference")]
-public class StartingArtistsPreference : PlaylistEntryAddedAt
+public class StartingArtistsPreference : WantedSongs
 {
     private const string PreviousConstraint = "\"OwnerUserId\" IS NULL OR \"Key\" IN ('Library:ExplicitFilter', 'Playback:ShowExternalLabel', 'Playback:ShowExplicitLabel', 'Playback:StartPreference', 'Providers:LyricsOrder', 'Providers:UseModes', 'Library:HeartAction', 'Library:MyLibraries')";
     internal const string CurrentConstraint = "\"OwnerUserId\" IS NULL OR \"Key\" IN ('Library:ExplicitFilter', 'Playback:ShowExternalLabel', 'Playback:ShowExplicitLabel', 'Playback:StartPreference', 'Providers:LyricsOrder', 'Providers:UseModes', 'Library:HeartAction', 'Library:MyLibraries', 'Taste:StartingArtists')";
