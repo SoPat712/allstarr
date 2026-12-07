@@ -343,6 +343,7 @@ public class ConfigController : ControllerBase
 
         _logger.LogDebug("Config update requested: {Count} changes", request.Updates.Count);
 
+        var normalized = new List<(string LegacyKey, string DurableKey, string Value)>();
         try
         {
             var session = GetAdminSession();
@@ -355,7 +356,6 @@ public class ConfigController : ControllerBase
                 });
             }
 
-            var normalized = new List<(string LegacyKey, string DurableKey, string Value)>();
             foreach (var (key, value) in request.Updates)
             {
                 if (LinkServiceKey.All.FirstOrDefault(item => item.Field.Equals(key, StringComparison.OrdinalIgnoreCase)) is { } linkKey)
@@ -380,6 +380,8 @@ public class ConfigController : ControllerBase
             var settings = HttpContext.RequestServices.GetRequiredService<IDurableRuntimeSettings>();
             var current = await settings.GetManyAsync(normalized.Select(item => item.DurableKey));
             var keyReferences = LinkServiceKey.All.Select(item => item.ReferenceKey).ToHashSet(StringComparer.Ordinal);
+            foreach (var item in normalized.Where(item => !keyReferences.Contains(item.DurableKey)))
+                DurableRuntimeSettingsService.ValidateTypedValue(item.DurableKey, item.Value);
             var keyUpdates = normalized.Where(item => keyReferences.Contains(item.DurableKey)).ToArray();
             if (keyUpdates.DistinctBy(item => item.DurableKey).Count() < keyUpdates.Length) throw new ArgumentException("Supply each API key only once.");
             var writes = normalized.Where(item => !keyReferences.Contains(item.DurableKey)).Select(item =>
@@ -423,6 +425,12 @@ public class ConfigController : ControllerBase
         catch (RuntimeSettingConflictException ex)
         {
             return Conflict(new { error = ex.Message, code = "setting_conflict" });
+        }
+        catch (ArgumentException ex) when (ex.Data[DurableRuntimeSettingsService.RefusedSettingKey] is string setting)
+        {
+            // The key the dashboard sent, so the page can show the sentence beside that field.
+            var key = normalized.FirstOrDefault(item => item.DurableKey.Equals(setting, StringComparison.OrdinalIgnoreCase)).LegacyKey;
+            return BadRequest(new { error = ex.Message, code = "invalid_setting", key });
         }
         catch (ArgumentException ex)
         {

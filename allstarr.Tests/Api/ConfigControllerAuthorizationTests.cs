@@ -270,6 +270,25 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         Assert.Contains("player.example.test", origins.ValueJson, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(" 5 ")]
+    [InlineData("5\n")]
+    [InlineData("+5")]
+    [InlineData("5\u0000")]
+    [InlineData("1000000")]
+    public async Task A_refused_number_says_what_is_allowed_and_is_parsed_exactly_as_typed(string value)
+    {
+        var controller = CreateController(CreateHttpContextWithSession(true));
+        var rejected = Assert.IsType<BadRequestObjectResult>(await controller.UpdateConfig(new()
+        { Updates = new() { ["PROVIDER_STREAMS_PER_LISTENER"] = value } }));
+        using var response = JsonDocument.Parse(JsonSerializer.Serialize(rejected.Value));
+        Assert.Equal("The value must be a whole number from 1 to 64.", response.RootElement.GetProperty("error").GetString());
+        Assert.Equal("PROVIDER_STREAMS_PER_LISTENER", response.RootElement.GetProperty("key").GetString());
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.False(await db.RuntimeSettings.AnyAsync(item => item.Key == "Playback:ProviderStreamsPerListener"));
+        Assert.IsType<OkObjectResult>(await controller.UpdateConfig(new() { Updates = new() { ["PROVIDER_STREAMS_PER_LISTENER"] = "5" } }));
+    }
+
     [Fact]
     public async Task UpdateConfig_WithoutAdminSession_ReturnsForbidden()
     {

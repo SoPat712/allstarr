@@ -63,8 +63,21 @@ public class AdminAuthenticationMiddleware
             return;
         }
 
+        // An address no dashboard route owns lands on the media server's catch-all route, which would answer as if the
+        // administrator were signed out.
+        if (context.GetEndpoint() is RouteEndpoint endpoint && !IsAdminEndpoint(endpoint))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new { error = "Admin endpoint not found" }));
+            return;
+        }
+
         await _next(context);
     }
+
+    private static bool IsAdminEndpoint(RouteEndpoint endpoint) =>
+        endpoint.RoutePattern.RawText?.TrimStart('/').StartsWith("api/admin", StringComparison.OrdinalIgnoreCase) == true;
 
     private static bool IsAllowedForNonAdministrator(HttpRequest request)
     {

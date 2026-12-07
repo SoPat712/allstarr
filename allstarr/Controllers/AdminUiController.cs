@@ -499,7 +499,7 @@ public class AdminUiController : ControllerBase
                 Completed = group.Count(item => item.ListenedAt >= lastDay),
                 CurrentWeek = group.Count(item => item.ListenedAt >= currentWeekStart),
                 PreviousWeek = group.Count(item => item.ListenedAt < currentWeekStart)
-            }).FirstOrDefaultAsync(cancellationToken);
+            }).SingleOrDefaultAsync(cancellationToken);
         var artist = await listens.Where(item => item.State == ListeningEventState.Completed && item.ListenedAt >= lastMonth && item.Artist != null)
             .GroupBy(item => item.Artist).Select(group => new { Name = group.Key, Listens = group.Count() })
             .OrderByDescending(item => item.Listens).ThenBy(item => item.Name).FirstOrDefaultAsync(cancellationToken);
@@ -521,7 +521,7 @@ public class AdminUiController : ControllerBase
              item.ProviderCode != "listen-incomplete" && item.ProviderCode != "listen-not-completed" && item.ProviderCode != "dismissed"))
             .GroupBy(item => 1)
             .Select(group => new { LastDay = group.Count(), Today = group.Count(item => item.UpdatedAt >= dayStart) })
-            .FirstOrDefaultAsync(cancellationToken);
+            .SingleOrDefaultAsync(cancellationToken);
         return (counts?.LastDay ?? 0, counts?.Today ?? 0);
     }
 

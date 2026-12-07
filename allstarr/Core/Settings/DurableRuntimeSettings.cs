@@ -866,6 +866,47 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
 
     internal static void ValidateRawValue(string key, string raw) => Normalize(RuntimeSettingCatalog.Require(key), raw);
 
+    /// <summary>
+    /// A value typed into the dashboard is taken as written: a number with padding, a sign or a trailing control
+    /// character is refused, although the stored value would have come out clean.
+    /// </summary>
+    internal static void ValidateTypedValue(string key, string raw)
+    {
+        var definition = RuntimeSettingCatalog.Require(key);
+        if (definition.ValueType == RuntimeSettingValueType.Integer && !IsPlainInteger(raw))
+            throw RefusedValue(definition);
+        Normalize(definition, raw);
+    }
+
+    private static bool IsPlainInteger(string? raw) =>
+        !string.IsNullOrEmpty(raw) && raw.Length <= 11 &&
+        (raw[0] == '-' ? raw.Length > 1 && raw.Skip(1).All(char.IsAsciiDigit) : raw.All(char.IsAsciiDigit));
+
+    /// <summary>The key under which a refused value's exception names its setting, for the caller to point at the field.</summary>
+    internal const string RefusedSettingKey = "setting";
+
+    private static ArgumentException RefusedValue(RuntimeSettingDefinition definition)
+    {
+        var refused = new ArgumentException(Allowed(definition));
+        refused.Data[RefusedSettingKey] = definition.Key;
+        return refused;
+    }
+
+    // What a refused value should have been, in words a person can act on; the internal key stays out of it.
+    private static string Allowed(RuntimeSettingDefinition definition) => definition.ValueType switch
+    {
+        RuntimeSettingValueType.Integer => (definition.Minimum, definition.Maximum) switch
+        {
+            ({ } minimum, { } maximum) => $"The value must be a whole number from {minimum} to {maximum}.",
+            ({ } minimum, null) => $"The value must be a whole number of at least {minimum}.",
+            (null, { } maximum) => $"The value must be a whole number of at most {maximum}.",
+            _ => "The value must be a whole number."
+        },
+        RuntimeSettingValueType.Boolean => "The value must be true or false.",
+        _ when definition.Choices is { Count: > 0 } choices => $"The value must be one of: {string.Join(", ", choices.Order(StringComparer.Ordinal))}.",
+        _ => $"The value must be between 1 and {definition.MaximumLength} characters long."
+    };
+
     private static (object Value, string Display, string Json) Normalize(RuntimeSettingDefinition definition, string raw)
     {
         raw ??= string.Empty;
@@ -876,7 +917,7 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
                 value >= definition.Minimum && value <= definition.Maximum => (value, value.ToString(CultureInfo.InvariantCulture), JsonSerializer.Serialize(value, JsonOptions)),
             RuntimeSettingValueType.StringList => NormalizeList(definition, raw),
             RuntimeSettingValueType.String => NormalizeString(definition, raw),
-            _ => throw new ArgumentException($"Runtime setting '{definition.Key}' has an invalid {definition.ValueType} value.")
+            _ => throw RefusedValue(definition)
         };
     }
 
@@ -895,7 +936,7 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
             return (string.Empty, string.Empty, JsonSerializer.Serialize(string.Empty, JsonOptions));
         if (value.Length == 0 || value.Length > definition.MaximumLength ||
             definition.Choices is { Count: > 0 } && !definition.Choices.Contains(value))
-            throw new ArgumentException($"Runtime setting '{definition.Key}' has an invalid string value.");
+            throw RefusedValue(definition);
         if (definition.Key is "Backend:ServiceCredentialReference" or "Admin:Oidc:ClientSecretReference" && (!Guid.TryParseExact(value, "D", out var reference) || reference == Guid.Empty))
             throw new ArgumentException("The backend credential reference must identify an encrypted service credential.");
         if (definition.Key is "LyricsPlus:BaseUrl" or "Backend:Url" &&

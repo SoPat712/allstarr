@@ -38,6 +38,33 @@ public class AdminAuthenticationMiddlewareTests
     }
 
     [Fact]
+    public async Task InvokeAsync_AdminUser_UnknownAdminAddress_Returns404()
+    {
+        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
+        var session = await auth.CreateSessionAsync(
+            userId: "user-1",
+            userName: "avery",
+            isAdministrator: true,
+            jellyfinAccessToken: "token",
+            jellyfinServerId: "server");
+        foreach (var (pattern, expected) in new[] { ("{**path}", StatusCodes.Status404NotFound), ("api/admin/config", StatusCodes.Status204NoContent) })
+        {
+            var middleware = new AdminAuthenticationMiddleware(context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status204NoContent;
+                return Task.CompletedTask;
+            }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
+            var context = CreateContext(path: "/api/admin/listeners", method: HttpMethods.Get, localPort: 5275, sessionIdCookie: session.SessionId);
+            context.SetEndpoint(new Microsoft.AspNetCore.Routing.RouteEndpoint(_ => Task.CompletedTask,
+                Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse(pattern), 0, EndpointMetadataCollection.Empty, "fixture"));
+
+            await middleware.InvokeAsync(context);
+
+            Assert.Equal(expected, context.Response.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task InvokeAsync_NonAdminUser_AllowedRoute_PassesThrough()
     {
         await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();

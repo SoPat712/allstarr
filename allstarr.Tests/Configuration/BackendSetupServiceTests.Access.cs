@@ -150,6 +150,9 @@ public sealed partial class BackendSetupServiceTests
         var controller = new AdminAccessController(null!, Service(), lifetime.Object, antiforgery.Object)
         { ControllerContext = new() { HttpContext = context } };
         Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.GetBackend(default)).StatusCode);
+        // The headers the form token sets, so generating it never overrides them with a warning.
+        Assert.Equal("no-cache, no-store", controller.Response.Headers.CacheControl);
+        Assert.Equal("no-cache", controller.Response.Headers.Pragma);
         context.Items[AdminAuthSessionService.HttpContextSessionItemKey] = actor;
         antiforgery.Setup(item => item.IsRequestValidAsync(It.IsAny<HttpContext>())).ReturnsAsync(false);
         var rejected = await AccessRequestAsync(actor);

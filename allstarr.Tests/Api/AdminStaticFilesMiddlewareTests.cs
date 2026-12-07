@@ -229,6 +229,30 @@ public class AdminStaticFilesMiddlewareTests
         }
     }
 
+    [Theory]
+    [InlineData("/images/providers/brands/beatport/color.svg")]
+    [InlineData("/images/providers/beatport.svg")]
+    [InlineData("/_app/immutable/chunks/gone.js")]
+    [InlineData("/favicon.ico")]
+    public async Task InvokeAsync_MissingDashboardFile_AnswersNotFound(string path)
+    {
+        var webRoot = CreateTempWebRoot();
+        try
+        {
+            var middleware = CreateMiddleware(webRoot, out var nextInvoked);
+            var context = CreateContext(localPort: 5275, path: path);
+
+            await middleware.InvokeAsync(context);
+
+            Assert.False(nextInvoked());
+            Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+        }
+        finally
+        {
+            DeleteTempWebRoot(webRoot);
+        }
+    }
+
     [Fact]
     public async Task InvokeAsync_NonAdminPort_BypassesStaticMiddleware()
     {

@@ -124,6 +124,14 @@ public class AdminStaticFilesMiddleware
                 await context.Response.SendFileAsync(candidatePath);
                 return;
             }
+
+            // A missing dashboard file is not found; past here the media-server routes would answer it as signed out.
+            if (path.StartsWith("/images/", StringComparison.Ordinal) || path.StartsWith("/_app/", StringComparison.Ordinal) ||
+                path == "/favicon.ico")
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
         }
 
         // Not admin port or file not found - continue pipeline

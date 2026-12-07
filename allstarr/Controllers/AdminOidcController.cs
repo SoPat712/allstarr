@@ -19,7 +19,9 @@ public sealed class AdminOidcController(
     [HttpGet("status")]
     public async Task<IActionResult> Status(CancellationToken cancellationToken)
     {
-        Response.Headers.CacheControl = "no-store";
+        // The form token below sets these same no-cache headers; any other value is overridden with a warning each time.
+        Response.Headers.CacheControl = "no-cache, no-store";
+        Response.Headers.Pragma = "no-cache";
         if (!options.Enabled) return Ok(new { enabled = false });
         var pending = await HttpContext.AuthenticateAsync(AdminOidcOptions.PendingScheme);
         var session = await sessions.GetValidSessionAsync(Request, cancellationToken);

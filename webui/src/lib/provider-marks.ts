@@ -47,12 +47,10 @@ export function providerMarkSources(id: string, definition?: ProviderDefinition,
     brand = colorFiles[identity] ? identity : colorFiles[key(icon)] ? key(icon) : "";
   }
 
-  const legacy = `/images/providers/${brand ? `${identity}.svg` : `${encodeURIComponent(icon || id.toLowerCase())}.svg`}`;
   const fallback = `/images/providers/${brand === "multiscrobbler" ? "multi-scrobbler.svg" : brand === "spicylyrics" ? "spicylyrics.ico" : `${brand}.svg`}`;
+  // Only bundled brands have files here; guessing a path for any other service only asks for images that do not exist.
   const candidates = colorFiles[brand]
     ? [`/images/providers/brands/${brand}/${colorFiles[brand]}`, !colorFile ? supplied : undefined, fallback]
-    : brand
-      ? [`/images/providers/brands/${brand}/color.svg`, `/images/providers/brands/${brand}/color.png`, supplied, supplied && localFile ? undefined : legacy]
-      : [supplied || legacy];
+    : [supplied];
   return [...new Set(candidates.filter((value): value is string => Boolean(value)).map(adminUrl))];
 }

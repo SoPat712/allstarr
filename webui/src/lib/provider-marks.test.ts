@@ -43,9 +43,9 @@ describe("provider mark sources", () => {
     expect(providerMarkSources("spotiflac-spotify-web", { id: "spotiflac-spotify-web", name: "Web playback", logoUrl: "/extensions/fixture/icon.png" })).toEqual([
       "/images/providers/brands/spotify/color.svg", "/extensions/fixture/icon.png", "/images/providers/spotify.svg",
     ]);
-    expect(providerMarkSources("spotiflac-custom-service")).toEqual([
-      "/images/providers/brands/custom-service/color.svg", "/images/providers/brands/custom-service/color.png", "/images/providers/customservice.svg",
-    ]);
+    // A service with no bundled mark asks for no image (a Beatport account asked for three that do not exist).
+    expect(providerMarkSources("spotiflac-custom-service")).toEqual([]);
+    expect(providerMarkSources("spotiflac-beatport", { id: "spotiflac-beatport", name: "Beatport" })).toEqual([]);
   });
 
   it("uses built-in identity with generic icons and account display labels", () => {
@@ -76,7 +76,7 @@ describe("provider mark sources", () => {
       "https://example.test/spotify.svg", "/extensions/spotify.svg", "/images/providers/custom.svg"]) {
       expect(providerMarkSources("spotify", { id: "spotify", name: "Spotify", logoUrl })).toEqual([logoUrl]);
     }
-    expect(providerMarkSources("custom", { id: "custom", name: "Custom", icon: "extension" })).toEqual(["/images/providers/custom.svg"]);
+    expect(providerMarkSources("custom", { id: "custom", name: "Custom", icon: "extension" })).toEqual([]);
   });
 
   it("resolves every bundled brand to its available color master", () => {
