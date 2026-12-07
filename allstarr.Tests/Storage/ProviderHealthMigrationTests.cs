@@ -309,6 +309,11 @@ public sealed class ProviderHealthMigrationTests
         Assert.Equal(wantedObjects.Order(StringComparer.Ordinal), after.Where(row => wantedObjects.Contains(row.Name))
             .Select(row => row.Name).Order(StringComparer.Ordinal));
 
+        string[] notificationObjects = ["listener_notifications", "IX_listener_notifications_ChannelId_KeyHash", "IX_listener_notifications_DeliveryId"];
+        Assert.DoesNotContain(before, row => notificationObjects.Contains(row.Name));
+        Assert.Equal(notificationObjects.Order(StringComparer.Ordinal), after.Where(row => notificationObjects.Contains(row.Name))
+            .Select(row => row.Name).Order(StringComparer.Ordinal));
+
         string[] promotionObjects =
         [
             "promotion_runs", "IX_promotion_runs_OwnerUserId_RequestKey", "IX_promotion_runs_JobId",
@@ -389,7 +394,7 @@ public sealed class ProviderHealthMigrationTests
             .Order(StringComparer.Ordinal)
             .ToArray();
         var newSchema = after
-            .Where(row => row.Name is not publicLinkIndex and not publicSnapshotIndex and not subjectIndex and not "IX_health_smoke_runs_CreatedAt" and not "IX_health_smoke_runs_OwnerUserId" && !keptObjects.Contains(row.Name) && !adoptionObjects.Contains(row.Name) && row.Name != storageIdentity && row.Name != queueTable && row.Name != userDataTable && row.Name != healthTable && !backupObjects.Contains(row.Name) && !reportObjects.Contains(row.Name) && !sharedFavoriteObjects.Contains(row.Name) && !alertObjects.Contains(row.Name) && !promotionObjects.Contains(row.Name) && !profileObjects.Contains(row.Name) && !migrationObjects.Contains(row.Name) && !lyricsRefreshObjects.Contains(row.Name) && !wantedObjects.Contains(row.Name) && !downloadObjects.Contains(row.Name) && !homeActivityIndexes.Contains(row.Name) && row.Name != ListenerActivityIndex.IndexName && row.Name != ListeningTrackReferenceIndex.TrackReferenceIndexName && row.Name != MatchReviewRevisionIndexes.SnapshotRevisionIndexName && row.Name != MatchReviewRevisionIndexes.MatchRevisionIndexName)
+            .Where(row => row.Name is not publicLinkIndex and not publicSnapshotIndex and not subjectIndex and not "IX_health_smoke_runs_CreatedAt" and not "IX_health_smoke_runs_OwnerUserId" && !keptObjects.Contains(row.Name) && !adoptionObjects.Contains(row.Name) && row.Name != storageIdentity && row.Name != queueTable && row.Name != userDataTable && row.Name != healthTable && !backupObjects.Contains(row.Name) && !reportObjects.Contains(row.Name) && !sharedFavoriteObjects.Contains(row.Name) && !alertObjects.Contains(row.Name) && !promotionObjects.Contains(row.Name) && !profileObjects.Contains(row.Name) && !migrationObjects.Contains(row.Name) && !lyricsRefreshObjects.Contains(row.Name) && !wantedObjects.Contains(row.Name) && !downloadObjects.Contains(row.Name) && !notificationObjects.Contains(row.Name) && !homeActivityIndexes.Contains(row.Name) && row.Name != ListenerActivityIndex.IndexName && row.Name != ListeningTrackReferenceIndex.TrackReferenceIndexName && row.Name != MatchReviewRevisionIndexes.SnapshotRevisionIndexName && row.Name != MatchReviewRevisionIndexes.MatchRevisionIndexName)
             .Select(NormalizeSchemaObject)
             .Order(StringComparer.Ordinal)
             .ToArray();
