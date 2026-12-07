@@ -92,6 +92,7 @@ public static class RuntimeEnvConfiguration
 
             ["PLAYBACK_LASTFM_SIMILAR_ENABLED"] = ["Playback:LastFmSimilarEnabled"],
             ["PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED"] = ["Playback:ListenBrainzSimilarEnabled"],
+            ["PLAYBACK_DEEZER_SIMILAR_ENABLED"] = ["Playback:DeezerSimilarEnabled"],
 
             ["DEEZER_ARL"] = ["Deezer:Arl"],
             ["DEEZER_ARL_FALLBACK"] = ["Deezer:ArlFallback"],

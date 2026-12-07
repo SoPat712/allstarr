@@ -73,6 +73,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     private readonly SharedTagChangeCounter tagChanges = new();
     private PersonalMixService service = null!;
     private SharedTagSources? tagSources;
+    private SimilarSongSources? similarSongs;
     private bool publish;
     private string filter = "All";
     private string protocol = "subsonic";
@@ -118,7 +119,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         allstarr.Core.Caching.IApplicationCache? recordingCache = null) => new(factory, clock, tags, taste,
         new MusicMixService(gateway.Object, timeProvider: clock), gateway.Object,
         NewReleaseService(),
-        settings.Object, policies.Object, access.Object, tagSources: tagSources, logger: logger, libraryIndex: libraryIndex, identities: identities, recordingCache: recordingCache);
+        settings.Object, policies.Object, access.Object, similarSongs: similarSongs ?? (tagSources == null ? null : new SimilarSongSources(lastFmTags: tagSources)), logger: logger, libraryIndex: libraryIndex, identities: identities, recordingCache: recordingCache);
 
     private NewReleasesService NewReleaseService()
     {

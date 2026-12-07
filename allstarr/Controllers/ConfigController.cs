@@ -173,7 +173,9 @@ public class ConfigController : ControllerBase
                 lastFmSimilarEnabled = RuntimeBool(
                     "Playback:LastFmSimilarEnabled", _playbackSettings.LastFmSimilarEnabled),
                 listenBrainzSimilarEnabled = RuntimeBool(
-                    "Playback:ListenBrainzSimilarEnabled", _playbackSettings.ListenBrainzSimilarEnabled)
+                    "Playback:ListenBrainzSimilarEnabled", _playbackSettings.ListenBrainzSimilarEnabled),
+                deezerSimilarEnabled = RuntimeBool(
+                    "Playback:DeezerSimilarEnabled", _playbackSettings.DeezerSimilarEnabled)
             },
             audio = new { quality = audioQuality },
             playlistsDirectory = RuntimeString("Library:PlaylistsDirectory", fallbackPlaylistsDirectory),

@@ -28,7 +28,7 @@ public sealed class MusicMixServiceTests
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Second", 3, 0, 0, "deezer"))
             .ReturnsAsync(new SearchResult());
 
-        var result = await new MusicMixService(gateway.Object, listenBrainz: ListenBrainzSimilarTracksTests.Create(handler))
+        var result = await new MusicMixService(gateway.Object, similarSongs: new SimilarSongSources(listenBrainz: ListenBrainzSimilarTracksTests.Create(handler)))
             .SimilarSongsAsync(context, "deezer", "42", "seed", 2);
 
         Assert.Equal("found", Assert.Single(result).Id);

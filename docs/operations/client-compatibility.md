@@ -104,7 +104,13 @@ Home moves the shown position forward between reports while the app says it is p
 
 ## Similar songs and mixes
 
-Similar songs and Instant Mix can use a connected Last.fm account, then the public [ListenBrainz similar-recordings dataset](https://labs.api.listenbrainz.org/similar-recordings) as a last resort. ListenBrainz needs the seed to have a MusicBrainz recording ID already, and needs no account. Both are on by default and can be turned off separately in **Settings → Mixes and discovery**; they don't affect scrobbling. The ListenBrainz lookup has a five-second limit, a bounded response size and a fifteen-minute cache. When neither helps, the artist fallback still works. Library seeds still use the media server.
+When the seed's service has no similar songs, radio, autoplay, Instant Mix and personal mixes ask one chain of sources in order and use the first that answers:
+
+1. **Last.fm**, through a connected account, while its key may read (since December 2026 only keys whose owner has Last.fm Pro; see [Last.fm reads need Last.fm Pro](scrobbling.md#lastfm-reads-need-lastfm-pro)).
+2. **ListenBrainz**: the public [similar-recordings dataset](https://labs.api.listenbrainz.org/similar-recordings), which needs the seed to have a MusicBrainz recording ID already. A listener's connected ListenBrainz token goes with the read; none is required.
+3. **Deezer's public catalog**, which needs no account: the radio of the seed's artist, songs by other artists first.
+
+The tag charts behind mood and daily mixes use the same order: Last.fm's top songs for the tag, then ListenBrainz tag radio, then the Deezer chart of a matching genre or the first public Deezer playlist named for the tag. Each source can be turned off in **Settings → Mixes and discovery**; none affects scrobbling. Each read has a time limit and a bounded response size. ListenBrainz answers are cached for fifteen minutes (similar songs) or six hours (tags) and requests are spaced; Deezer answers are cached for hours and requests stay below Deezer's limit of about 50 per 5 seconds per address. Requests carry Allstarr's name and contact address and nothing about the listener. The dashboard reads each source's last answer from `GET /api/admin/similar-sources` (working, empty, refused, needs a token, rate limited, unavailable, off). When no source helps, the artist fallback still works. Library seeds still use the media server.
 
 Service mixes replace each service song with a library copy the listener can play, in the same position, keeping its full library metadata and the mix order. Up to four of these lookups run at once. If the library copy can't be read, the service song stays. Verified copies of the same recording collapse into one; matching names alone never do.
 

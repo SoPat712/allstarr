@@ -2494,6 +2494,14 @@ function uniqueSeeds(rows: MixSeed[]) {
   return rows.filter(row => row.id && !seen.has(row.id) && seen.add(row.id));
 }
 
+/** The last answer of a similar-song and tag-chart source, in the order Allstarr asks them. */
+export type SimilarSourceState = {
+  id: "lastfm" | "listenbrainz" | "deezer"; name: string; enabled: boolean; needsAccount: boolean;
+  state: "ok" | "empty" | "refused" | "token-required" | "rate-limited" | "unavailable" | "timeout" | "disabled" | "not-set-up" | "not-used-yet" | string;
+  checkedAt: string | null; detail: string | null;
+};
+export const similarSources = () => json<SimilarSourceState[]>("/api/admin/similar-sources");
+
 export const mixes = {
   list: () => json<MixCard[]>(`/api/admin/mixes?${new URLSearchParams({ timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
   get: (id: string) => json<MixDetail>(`/api/admin/mixes/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(20_000) }),

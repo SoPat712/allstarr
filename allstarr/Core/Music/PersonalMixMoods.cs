@@ -9,8 +9,16 @@ internal static class PersonalMixMoods
     internal static MixReadiness Readiness(int count) => count >= 25 ? new(true, "Ready") :
         new(false, $"Add about {25 - count} more qualifying analyzed or tagged songs.");
     internal static string Reason(string kind, MixCandidate row, string? providerName = null) => row.Source == "audiomuse"
-        ? kind switch { "workout" => "Energetic sound", "party" => "Party sound", _ => "Calm sound" } : row.ChartTags?.FirstOrDefault(tag => Wanted(kind).Contains(tag)) is { } chartTag ? $"Last.fm tags this {chartTag} · from {providerName ?? "your music service"}"
+        ? kind switch { "workout" => "Energetic sound", "party" => "Party sound", _ => "Calm sound" } : row.ChartTags?.FirstOrDefault(tag => Wanted(kind).Contains(tag)) is { } chartTag ? $"{ChartSource(row.EvidenceSource)} {chartTag} · from {providerName ?? "your music service"}"
         : "Tagged " + (row.Tags.Keys.FirstOrDefault(tag => Wanted(kind).Contains(tag)) ?? row.Tags.Keys.FirstOrDefault(tag => Fitting(kind).Contains(tag)) ?? kind) + (row.ProviderFilled ? " · from " + (providerName ?? "your music service") : "");
+
+    // The tag chart a song came from: Last.fm and ListenBrainz tag songs, Deezer lists them in genre charts and playlists.
+    private static string ChartSource(string? source) => source switch
+    {
+        "ListenBrainz" => "ListenBrainz tags this",
+        "Deezer" => "Deezer lists this under",
+        _ => "Last.fm tags this"
+    };
 
     internal static IReadOnlyList<MixCandidate> Qualify(string kind, IReadOnlyList<MixCandidate> rows,
         IReadOnlyDictionary<string, AudioMuseScores> features)

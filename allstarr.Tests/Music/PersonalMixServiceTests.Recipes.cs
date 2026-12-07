@@ -356,7 +356,7 @@ public sealed partial class PersonalMixServiceTests
         registry.Setup(x => x.TryGet(providerId, out descriptor)).Returns(true);
         service = new(factory, clock, tags, taste, new MusicMixService(gateway.Object), gateway.Object,
             new NewReleasesService(factory, clock, new Mock<IProviderRouter>().Object, settings.Object),
-            settings.Object, policies.Object, access.Object, tagSources: tagSources, registry: registry.Object);
+            settings.Object, policies.Object, access.Object, similarSongs: tagSources == null ? null : new SimilarSongSources(lastFmTags: tagSources), registry: registry.Object);
         var id = (await service.ListAsync(owner)).Single(x => x.Kind == "chill").Id;
         var mix = (await service.GenerateAsync(owner, id)).Single(x => x.Id == id);
         Assert.NotEmpty(mix.Songs);

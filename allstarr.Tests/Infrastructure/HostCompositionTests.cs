@@ -407,7 +407,7 @@ public sealed class HostCompositionTests
 
 
         Assert.Collection(
-            general.Fields.Where(item => item.Key is "PLAYBACK_LASTFM_SIMILAR_ENABLED" or "PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED"),
+            general.Fields.Where(item => item.Key is "PLAYBACK_LASTFM_SIMILAR_ENABLED" or "PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED" or "PLAYBACK_DEEZER_SIMILAR_ENABLED"),
             lastFm =>
             {
                 Assert.Equal("PLAYBACK_LASTFM_SIMILAR_ENABLED", lastFm.Key);
@@ -419,6 +419,12 @@ public sealed class HostCompositionTests
                 Assert.Equal("PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED", listenBrainz.Key);
                 Assert.Equal("toggle", listenBrainz.Type);
                 Assert.Equal("playback.listenBrainzSimilarEnabled", listenBrainz.ValuePath);
+            },
+            deezer =>
+            {
+                Assert.Equal("PLAYBACK_DEEZER_SIMILAR_ENABLED", deezer.Key);
+                Assert.Equal("toggle", deezer.Type);
+                Assert.Equal("playback.deezerSimilarEnabled", deezer.ValuePath);
             });
         var localScrobbles = Assert.Single(general.Fields, item => item.Key == "SCROBBLING_LOCAL_TRACKS_ENABLED");
         Assert.Equal("toggle", localScrobbles.Type);

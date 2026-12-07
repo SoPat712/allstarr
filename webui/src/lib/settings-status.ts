@@ -29,7 +29,7 @@ export function settingsSummary(page: string, config: Record<string, unknown>, f
     }
     case "apps": return has("CLIENT_API_ENABLED") ? (on("CLIENT_API_ENABLED") ? "Allstarr features on" : "Allstarr features off") : "Music apps";
     case "mixes": {
-      const fallbacks = ["PLAYBACK_LASTFM_SIMILAR_ENABLED", "PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED"].filter(has);
+      const fallbacks = ["PLAYBACK_LASTFM_SIMILAR_ENABLED", "PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED", "PLAYBACK_DEEZER_SIMILAR_ENABLED"].filter(has);
       const enabled = fallbacks.filter(on).length;
       return fallbacks.length ? `Sound analysis · ${enabled ? `${enabled} ${enabled === 1 ? "fallback" : "fallbacks"}` : "no fallbacks"}` : "Sound analysis and fallbacks";
     }

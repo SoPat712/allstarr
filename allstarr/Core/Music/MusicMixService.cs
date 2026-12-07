@@ -15,8 +15,8 @@ namespace allstarr.Core.Music;
 /// Similar songs and instant mixes seeded from provider items, shared by every protocol.
 /// Native seeds never reach this service; each protocol relays them to its backend.
 /// </summary>
-public sealed partial class MusicMixService(IProtocolProviderGateway providers, LastFmSimilarTracks? lastFm = null,
-    ListenBrainzSimilarTracks? listenBrainz = null, MusicSearchService? musicSearch = null,
+public sealed partial class MusicMixService(IProtocolProviderGateway providers, SimilarSongSources? similarSongs = null,
+    MusicSearchService? musicSearch = null,
     IEffectiveProviderPolicyResolver? effectivePolicies = null, TimeProvider? timeProvider = null, TasteService? taste = null, IApplicationCache? applicationCache = null,
     ILogger<MusicMixService>? logger = null)
 {
@@ -92,8 +92,8 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
     }
 
     /// <summary>
-    /// Songs recommended after a seed: the provider's recommendations, then optional Last.fm
-    /// or ListenBrainz suggestions resolved on the seed's provider. Unresolved suggestions are dropped.
+    /// Songs recommended after a seed: the provider's recommendations, then the similar-song source chain's
+    /// suggestions resolved on the seed's provider. Unresolved suggestions are dropped.
     /// </summary>
     private async Task<IReadOnlyList<Song>> RecommendedAsync(
         ProtocolExecutionContext context,
@@ -105,12 +105,9 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
         var recommended = await providers.GetSimilarSongsAsync(context, providerId, seed.ExternalId ?? "", limit)
             .WaitAsync(context.CancellationToken) ?? [];
         if (recommended.Count > 0) return recommended;
-        IReadOnlyList<SimilarTrackSuggestion> suggestions = lastFm == null ? [] :
-            await lastFm.FindAsync(context, seed.Artist, seed.Title, Math.Min(limit, SuggestionLookups), context.CancellationToken)
-                .WaitAsync(context.CancellationToken);
-        if (suggestions.Count == 0 && listenBrainz != null)
-            suggestions = await listenBrainz.FindAsync(context, seed.Id, Math.Min(limit, SuggestionLookups), context.CancellationToken)
-                .WaitAsync(context.CancellationToken);
+        IReadOnlyList<SimilarTrackSuggestion> suggestions = similarSongs == null ? [] :
+            (await similarSongs.FindAsync(context, seed.Artist, seed.Title, seed.Id, Math.Min(limit, SuggestionLookups), context.CancellationToken)
+                .WaitAsync(context.CancellationToken)).Suggestions;
         using var matching = new SemaphoreSlim(4);
         var found = await Task.WhenAll(suggestions.Take(SuggestionLookups).Select(FindAsync));
         return found.OfType<Song>()

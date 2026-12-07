@@ -344,6 +344,7 @@ public sealed partial class PersonalMixService
             .GroupBy(item => item.Artist!, StringComparer.OrdinalIgnoreCase).OrderByDescending(group => group.Count())
             .ThenBy(group => group.Key, StringComparer.Ordinal).ToArray();
         var playedNames = playedArtists.Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seedArtists = playedArtists.Take(MixRecipes.TopArtists).Select(group => group.Key).ToArray();
         var relatedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var selections = new Dictionary<string, IReadOnlyList<MixCandidate>>();
         var kept = inputs.ReusePicks ? document.Mixes["discover-weekly"].Songs.SelectMany(item => PersonalMixRules.IdentityKeys(item.Song)).ToHashSet() : [];
@@ -433,15 +434,15 @@ public sealed partial class PersonalMixService
             }
             async Task FindRelated()
             {
-                foreach (var seed in playedArtists.Take(MixRecipes.TopArtists))
+                foreach (var seed in seedArtists)
                 {
                     if (!NeedsSongs()) break;
                     var reached = false;
                     foreach (var provider in inputs.Playable)
                     {
                         if (!NeedsSongs()) break;
-                        var found = await inputs.ReadAsync(context, c => providers.SearchAsync(c, seed.Key, 0, 0, 5, provider), token, provider);
-                        var artist = found?.Artists.FirstOrDefault(item => FuzzyMatcher.NormalizeForMatching(item.Name) == FuzzyMatcher.NormalizeForMatching(seed.Key));
+                        var found = await inputs.ReadAsync(context, c => providers.SearchAsync(c, seed, 0, 0, 5, provider), token, provider);
+                        var artist = found?.Artists.FirstOrDefault(item => FuzzyMatcher.NormalizeForMatching(item.Name) == FuzzyMatcher.NormalizeForMatching(seed));
                         if (artist?.ExternalId == null) continue;
                         if (kind != "discover-weekly" && NeedsSongs())
                             await Add((await Search(provider, artist.Name)).Where(song => string.Equals(song.Artist, artist.Name, StringComparison.OrdinalIgnoreCase)), provider);
@@ -452,20 +453,21 @@ public sealed partial class PersonalMixService
                                 kind.StartsWith("daily-", StringComparison.Ordinal) && !playedNames.Contains(related.Name)) continue;
                             var songs = (await Search(related.ExternalProvider ?? provider, related.Name))
                                 .Where(song => string.Equals(song.Artist, related.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
-                            await Add(songs, provider, seed.Key);
+                            await Add(songs, provider, seed);
                             reached |= songs.Length > 0;
                         }
                         if (reached) break;
                     }
-                    var track = own.Where(row => string.Equals(row.Song.Artist, seed.Key, StringComparison.OrdinalIgnoreCase))
+                    var track = own.Where(row => string.Equals(row.Song.Artist, seed, StringComparison.OrdinalIgnoreCase))
                         .OrderByDescending(row => row.Plays).ThenBy(row => row.Song.Id, StringComparer.Ordinal).FirstOrDefault();
-                    if (!reached && NeedsSongs() && track != null && similarTracks != null)
+                    if (!reached && NeedsSongs() && track != null && similarSongs?.HasSimilarSources == true)
                     {
                         var failures = inputs.Failures;
                         var suggestions = await inputs.ReadAsync(context,
-                            c => similarTracks.FindWithOutcomeAsync(c, seed.Key, track.Song.Title, 10, c.CancellationToken), token, "lastfm");
-                        // A key without Last.fm Pro cannot read suggestions; the mix keeps what the other sources found.
-                        if (suggestions?.Error is { } error && error.Code != ProviderError.LastFmProRequiredCode)
+                            c => similarSongs.FindAsync(c, seed, track.Song.Title, track.Song.Id, 10, c.CancellationToken), token, "lastfm");
+                        // Set only when Last.fm failed for a reason other than the Pro-only refusal and no later source
+                        // had suggestions; the mix is retried rather than published short.
+                        if (suggestions?.Error is { } error)
                         {
                             inputs.Failure("lastfm", error.Kind.ToString());
                             throw new PlaylistSourceUnavailableException("source_unavailable", error, "lastfm");
@@ -478,7 +480,7 @@ public sealed partial class PersonalMixService
                                 if (!NeedsSongs()) break;
                                 var song = (await Search(provider, suggestion.Artist + " " + suggestion.Title, 3))
                                     .FirstOrDefault(song => MusicSearchService.MetadataRecordingsMatch(new Song { Title = suggestion.Title, Artist = suggestion.Artist }, song, allowSparse: true));
-                                if (song != null) { relatedNames.Add(song.Artist); await Add([song], "Last.fm", seed.Key); break; }
+                                if (song != null) { relatedNames.Add(song.Artist); await Add([song], suggestions!.Source ?? "Last.fm", seed); break; }
                             }
                     }
                 }
@@ -488,13 +490,15 @@ public sealed partial class PersonalMixService
                 : PersonalMixMoods.Kinds.Contains(kind) ? PersonalMixMoods.Wanted(kind) : [];
             foreach (var tag in styles)
             {
-                if (!NeedsSongs() || tagSources == null) break;
-                if (!await tagSources.HasTagChartKeyAsync(context, token))
+                if (!NeedsSongs() || similarSongs == null) break;
+                if (!await similarSongs.CanReadTagChartsAsync(context, token))
                 {
-                    inputs.TagChartStatus = "No usable Last.fm key; tag charts skipped without reads.";
+                    inputs.TagChartStatus = "No tag chart source is available (no usable Last.fm key, ListenBrainz and Deezer off); tag charts skipped without reads.";
                     break;
                 }
-                var chart = await inputs.ReadAsync(context, c => tagSources.TagTopTracksAsync(tag, c.CancellationToken, c), token, "lastfm") ?? [];
+                var answer = await inputs.ReadAsync(context, c => similarSongs.TagTracksAsync(c, tag, c.CancellationToken), token, "tag-charts");
+                var chart = answer?.Suggestions ?? [];
+                if (answer is { Source: null }) inputs.TagChartStatus = "No tag chart source had songs for " + tag + ": " + answer.Outcome;
                 foreach (var artist in chart.GroupBy(track => track.Artist, StringComparer.OrdinalIgnoreCase)
                     .OrderBy(group => playedNames.Contains(group.Key) ? 0 : relatedNames.Contains(group.Key) ? 1 : 2))
                 {
@@ -506,7 +510,7 @@ public sealed partial class PersonalMixService
                         if (!NeedsSongs()) break;
                         var found = await Search(provider, artist.Key);
                         await Add(found.Where(song => artist.Any(track => MusicSearchService.MetadataRecordingsMatch(
-                            new Song { Title = track.Title, Artist = track.Artist }, song, allowSparse: true))), "Last.fm", tag: tag);
+                            new Song { Title = track.Title, Artist = track.Artist }, song, allowSparse: true))), answer?.Source ?? "Last.fm", tag: tag);
                         if (found.Count > 0) break;
                     }
                 }

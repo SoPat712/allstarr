@@ -137,6 +137,7 @@ public static class LegacyEnvParser
             ["PLAYBACK_START_PREFERENCE"] = "Playback:StartPreference",
             ["PLAYBACK_LASTFM_SIMILAR_ENABLED"] = "Playback:LastFmSimilarEnabled",
             ["PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED"] = "Playback:ListenBrainzSimilarEnabled",
+            ["PLAYBACK_DEEZER_SIMILAR_ENABLED"] = "Playback:DeezerSimilarEnabled",
             ["AUDIO_QUALITY"] = "Audio:Quality",
             ["DEEZER_QUALITY"] = "Deezer:Quality",
             ["DEEZER_MIN_REQUEST_INTERVAL_MS"] = "Deezer:MinRequestIntervalMs",

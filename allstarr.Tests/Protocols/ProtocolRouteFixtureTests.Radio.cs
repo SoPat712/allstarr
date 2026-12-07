@@ -190,7 +190,8 @@ public sealed partial class ProtocolRouteFixtureTests
             }, new Dictionary<string, string?>
             {
                 ["Playback:LastFmSimilarEnabled"] = "false",
-                ["Playback:ListenBrainzSimilarEnabled"] = "false"
+                ["Playback:ListenBrainzSimilarEnabled"] = "false",
+                ["Playback:DeezerSimilarEnabled"] = "false"
             });
     }
 

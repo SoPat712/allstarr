@@ -22,4 +22,7 @@ public static class AppIdentity
 {
     public const string RepositoryUrl = "https://github.com/SoPat712/allstarr";
     public static readonly string UserAgent = $"Allstarr/{AppVersion.Version} (+{RepositoryUrl})";
+    public const string ContactAddress = "allstarr@joshpatra.me";
+    // Public catalogs that ask automated clients to identify themselves get the project's contact, never the listener's.
+    public static readonly string ContactUserAgent = $"Allstarr/{AppVersion.Version} (+{RepositoryUrl}; {ContactAddress})";
 }

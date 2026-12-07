@@ -41,6 +41,7 @@ public sealed class RuntimeEnvConfigurationTests : IDisposable
     [Theory]
     [InlineData("PLAYBACK_LASTFM_SIMILAR_ENABLED", "Playback:LastFmSimilarEnabled")]
     [InlineData("PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED", "Playback:ListenBrainzSimilarEnabled")]
+    [InlineData("PLAYBACK_DEEZER_SIMILAR_ENABLED", "Playback:DeezerSimilarEnabled")]
     public void MapEnvVarToConfiguration_MapsSimilarFallbackSettings(
         string environmentKey,
         string configurationKey)

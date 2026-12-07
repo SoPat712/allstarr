@@ -97,7 +97,7 @@ public sealed class SharedTagSources(
         batches.Add(new(source, values, clock.UtcNow));
     }
 
-    public Task<bool> HasTagChartKeyAsync(ProtocolExecutionContext context, CancellationToken token) =>
+    public Task<bool> HasTagChartKeyAsync(ProtocolExecutionContext? context, CancellationToken token) =>
         UseTagChartKeyAsync(context, key => Task.FromResult(!_readAccess.IsRefused(key)), false, token);
 
     private async Task<T> UseTagChartKeyAsync<T>(ProtocolExecutionContext? context, Func<string, Task<T>> use, T missing, CancellationToken token)

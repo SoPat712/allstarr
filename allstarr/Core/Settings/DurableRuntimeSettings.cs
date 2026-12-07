@@ -229,6 +229,8 @@ public static class RuntimeSettingCatalog
             "Playback:LastFmSimilarEnabled", DefaultValue: "true"));
         items.Add(new("Playback:ListenBrainzSimilarEnabled", RuntimeSettingValueType.Boolean,
             "Playback:ListenBrainzSimilarEnabled", DefaultValue: "true"));
+        items.Add(new("Playback:DeezerSimilarEnabled", RuntimeSettingValueType.Boolean,
+            "Playback:DeezerSimilarEnabled", DefaultValue: "true"));
         items.Add(new("Lyrics:JellyfinWordGap", RuntimeSettingValueType.Boolean,
             "Lyrics:JellyfinWordGap", DefaultValue: "true"));
         items.Add(new("Library:DownloadMode", RuntimeSettingValueType.String, "Jellyfin:DownloadMode", Choices: new HashSet<string>(["Track", "Album"], Comparer)));
@@ -1043,6 +1045,7 @@ public sealed class RuntimeSettingsLiveOptions
             case "Scrobbling:ListenBrainz:Enabled": _scrobbling.ListenBrainz.Enabled = (bool)value; break;
             case "Playback:LastFmSimilarEnabled": _playback.LastFmSimilarEnabled = (bool)value; break;
             case "Playback:ListenBrainzSimilarEnabled": _playback.ListenBrainzSimilarEnabled = (bool)value; break;
+            case "Playback:DeezerSimilarEnabled": _playback.DeezerSimilarEnabled = (bool)value; break;
             case "Library:EnableExternalPlaylists": SetBoth(item => item.EnableExternalPlaylists = (bool)value, item => item.EnableExternalPlaylists = (bool)value); break;
             case "Library:PlaylistsDirectory": SetBoth(item => item.PlaylistsDirectory = (string)value, item => item.PlaylistsDirectory = (string)value); break;
             case "Library:DownloadMode": SetBoth(item => item.DownloadMode = Enum.Parse<DownloadMode>((string)value), item => item.DownloadMode = Enum.Parse<DownloadMode>((string)value)); break;

@@ -137,7 +137,7 @@ public sealed partial class PersonalMixServiceTests
         var similar = new LastFmSimilarTracks(clients.Object, connected ? new ChartAccounts(owner) : absent.Object,
             NullLogger<LastFmSimilarTracks>.Instance);
         return new(factory, clock, tags, taste, new MusicMixService(gateway.Object, timeProvider: clock), gateway.Object,
-            NewReleaseService(), settings.Object, policies.Object, access.Object, similarTracks: similar);
+            NewReleaseService(), settings.Object, policies.Object, access.Object, similarSongs: new SimilarSongSources(similar));
     }
 
     private async Task<DateTimeOffset?> DiscoveryReadAt()

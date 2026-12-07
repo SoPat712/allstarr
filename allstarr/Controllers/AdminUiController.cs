@@ -2144,13 +2144,19 @@ public class AdminUiController : ControllerBase
                 "Last.fm similar-song fallback",
                 "toggle",
                 "playback.lastFmSimilarEnabled",
-                helpText: "Uses a connected Last.fm account for similar-song and Instant Mix suggestions when the provider has none. Default: on."),
+                helpText: "Uses a connected Last.fm account for similar-song, Instant Mix and tag chart suggestions when the provider has none. Since December 2026 Last.fm answers these reads only for keys whose owner has Last.fm Pro. Default: on."),
             Field(
                 "PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED",
                 "ListenBrainz similar-song fallback",
                 "toggle",
                 "playback.listenBrainzSimilarEnabled",
-                helpText: "Uses the public ListenBrainz similar-recordings fallback when the provider and Last.fm have none. Default: on."),
+                helpText: "Uses ListenBrainz's public similar recordings and tag radio when the provider and Last.fm have none. A listener's connected ListenBrainz token goes with the reads. Default: on."),
+            Field(
+                "PLAYBACK_DEEZER_SIMILAR_ENABLED",
+                "Deezer similar-song fallback",
+                "toggle",
+                "playback.deezerSimilarEnabled",
+                helpText: "Uses Deezer's public catalog, which needs no account, for artist radio and genre charts when the other sources have none. Default: on."),
             Field(
                 "SCROBBLING_LOCAL_TRACKS_ENABLED",
                 "Scrobble songs from your own library",

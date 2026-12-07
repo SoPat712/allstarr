@@ -86,7 +86,7 @@ public sealed class PersonalMixSeedTests
         using var client = new HttpClient(new Suggestions(() => requested.TrySetResult()));
         clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(client);
         var similar = new LastFmSimilarTracks(clients.Object, new Accounts(), NullLogger<LastFmSimilarTracks>.Instance);
-        using var radio = new MusicMixService(gateway.Object, similar);
+        using var radio = new MusicMixService(gateway.Object, new SimilarSongSources(similar));
 
         var pending = radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, null, null, default);
         var overlapped = await Task.WhenAny(requested.Task, Task.Delay(TimeSpan.FromSeconds(2))) == requested.Task;
@@ -185,7 +185,7 @@ public sealed class PersonalMixSeedTests
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(() => new HttpClient(new Suggestions()));
         var similar = new LastFmSimilarTracks(clients.Object, new Accounts(), NullLogger<LastFmSimilarTracks>.Instance);
-        var radio = new MusicMixService(gateway.Object, similar);
+        var radio = new MusicMixService(gateway.Object, new SimilarSongSources(similar));
         var logger = new SeedLogger();
         var diagnostics = new SeedMixDiagnostics(logger);
         var result = await radio.SeedCandidatesAsync(MusicObservationsTests.Context(), artist ? null : seed,
@@ -219,7 +219,7 @@ public sealed class PersonalMixSeedTests
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(client);
         var similar = new LastFmSimilarTracks(clients.Object, new Accounts(), NullLogger<LastFmSimilarTracks>.Instance);
-        using var radio = new MusicMixService(gateway.Object, similar, timeProvider: clock);
+        using var radio = new MusicMixService(gateway.Object, new SimilarSongSources(similar), timeProvider: clock);
         var start = radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, "deezer", "seed", default, capCandidates: true);
         await clock.WaitForTimersAsync(TimeSpan.FromSeconds(3));
         clock.Advance(TimeSpan.FromSeconds(3));
@@ -237,7 +237,7 @@ public sealed class PersonalMixSeedTests
         accounts.Setup(item => item.HasAccountAsync(It.IsAny<IntelligenceScope>(), "lastfm", It.IsAny<CancellationToken>()))
             .Returns(pending.Task);
         var similar = new LastFmSimilarTracks(Mock.Of<IHttpClientFactory>(), accounts.Object, NullLogger<LastFmSimilarTracks>.Instance);
-        using var radio = new MusicMixService(Mock.Of<IProtocolProviderGateway>(), similar, timeProvider: clock);
+        using var radio = new MusicMixService(Mock.Of<IProtocolProviderGateway>(), new SimilarSongSources(similar), timeProvider: clock);
         var seed = new Song { Title = "Seed", Artist = "Seed artist" };
         var start = radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, null, null, default, capCandidates: true);
         try

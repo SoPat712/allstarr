@@ -64,7 +64,31 @@ public sealed partial class PersonalMixServiceTests
         Assert.Empty(mix.Songs);
         Assert.Equal(0, chart.Reads);
         Assert.Equal(0, mix.Evidence!.ProviderReads);
-        Assert.Contains("No usable Last.fm key", JsonSerializer.Serialize(mix.Evidence));
+        Assert.Contains("no usable Last.fm key", JsonSerializer.Serialize(mix.Evidence));
+    }
+
+    [Fact]
+    public async Task Chill_without_a_Last_fm_key_fills_from_a_public_Deezer_chill_playlist()
+    {
+        var chart = EnableChart(missingKey: true);
+        var tracks = string.Join(',', Enumerable.Range(0, 50).Select(i => "{\"id\":" + (i + 1) + ",\"title\":\"Fresh " + i + "\",\"artist\":{\"name\":\"Fresh artist " + (i % 25) + "\"}}"));
+        var deezer = new SimilarSongSourcesTests.RouteHandler()
+            .On("/genre", System.Net.HttpStatusCode.OK, """{"data":[{"id":152,"name":"Rock"}]}""")
+            .On("/search/playlist", System.Net.HttpStatusCode.OK, """{"data":[{"id":6,"title":"Chill hits","nb_tracks":50}]}""")
+            .On("/playlist/6", System.Net.HttpStatusCode.OK, "{\"id\":6,\"title\":\"Chill hits\",\"tracks\":{\"data\":[" + tracks + "]}}");
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(deezer, false));
+        similarSongs = new SimilarSongSources(lastFmTags: tagSources,
+            deezer: new allstarr.Core.Providers.Deezer.DeezerPublicCatalog(clients.Object, new TestMemoryApplicationCache()));
+        service = NewService();
+        var id = (await service.ListAsync(owner)).Single(x => x.Kind == "chill").Id;
+
+        var mix = (await service.GenerateAsync(owner, id)).Single(x => x.Id == id);
+
+        Assert.Equal(0, chart.Reads);
+        Assert.Equal(40, mix.Songs.Count);
+        Assert.All(mix.Songs, x => Assert.Contains("Deezer lists this under chill · from Deezer", x.Reason));
+        Assert.Equal(3, deezer.Requests.Count);
     }
 
     [Fact]

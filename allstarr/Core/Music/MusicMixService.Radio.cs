@@ -76,10 +76,10 @@ public sealed partial class MusicMixService : IDisposable
                 await AddAsync([seed]);
                 if (result.Count < limit && !token.IsCancellationRequested)
                     await AddAsync(await ReadRadioSourceAsync(providers.GetSimilarSongsAsync(context, providerId, externalId, limit), token) ?? []);
-                if (result.Count < limit && !token.IsCancellationRequested && lastFm != null)
+                if (result.Count < limit && !token.IsCancellationRequested && similarSongs != null)
                 {
-                    var suggestions = await lastFm.FindAsync(context, seed.Artist, seed.Title,
-                        Math.Min(limit, SuggestionLookups), token).WaitAsync(token);
+                    var suggestions = (await similarSongs.FindAsync(context, seed.Artist, seed.Title, seed.Id,
+                        Math.Min(limit, SuggestionLookups), token).WaitAsync(token)).Suggestions;
                     foreach (var suggestion in suggestions)
                     {
                         if (result.Count >= limit || token.IsCancellationRequested) break;

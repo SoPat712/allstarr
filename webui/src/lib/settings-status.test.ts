@@ -10,13 +10,14 @@ const fields = [
   field("DOWNLOAD_MODE", "library.downloadMode", "select"),
   field("PLAYBACK_LASTFM_SIMILAR_ENABLED", "playback.lastFmSimilarEnabled", "toggle"),
   field("PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED", "playback.listenBrainzSimilarEnabled", "toggle"),
+  field("PLAYBACK_DEEZER_SIMILAR_ENABLED", "playback.deezerSimilarEnabled", "toggle"),
   field("SCROBBLING_LOCAL_TRACKS_ENABLED", "scrobbling.localTracksEnabled", "toggle"),
   field("CLIENT_API_ENABLED", "clientApi.enabled", "toggle"),
   field("CACHE_AUDIO_MAXIMUM_GIB", "cache.audioMaximumGiB", "number"),
   field("PROVIDER_STREAMS_PER_LISTENER", "playback.providerStreamsPerListener", "number"),
 ];
 const config = {
-  audio: { quality: "CdLossless" }, playback: { startPreference: "Balanced", lastFmSimilarEnabled: true, listenBrainzSimilarEnabled: false, providerStreamsPerListener: 6 },
+  audio: { quality: "CdLossless" }, playback: { startPreference: "Balanced", lastFmSimilarEnabled: true, listenBrainzSimilarEnabled: false, deezerSimilarEnabled: true, providerStreamsPerListener: 6 },
   library: { downloadMode: "Album" }, operatorSettings: { "Backend:MusicLibraryIds": "a, b,a" },
   scrobbling: { localTracksEnabled: false }, clientApi: { enabled: true }, cache: { audioMaximumGiB: 2 },
 };
@@ -26,7 +27,7 @@ describe("settings summaries", () => {
   it("says what each category has set, from the loaded settings", () => {
     expect(summary("quality")).toBe("CD lossless · Balanced start");
     expect(summary("library")).toBe("2 libraries · whole albums");
-    expect(summary("mixes")).toBe("Sound analysis · 1 fallback");
+    expect(summary("mixes")).toBe("Sound analysis · 2 fallbacks");
     expect(summary("history")).toBe("Streamed songs scrobble");
     expect(summary("apps")).toBe("Allstarr features on");
     expect(summary("storage")).toBe("2 GiB cache · 6 streams");

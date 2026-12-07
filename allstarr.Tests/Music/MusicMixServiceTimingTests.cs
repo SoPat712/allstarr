@@ -150,7 +150,7 @@ public sealed class MusicMixServiceTimingTests
             .ReturnsAsync(new SearchResult { Songs = [new Song { Id = "ready", Artist = "Artist", Title = "Second" }] });
         using var handler = new ListenBrainzSimilarTracksTests.Handler("ok");
         using var service = new MusicMixService(gateway.Object,
-            listenBrainz: ListenBrainzSimilarTracksTests.Create(handler), timeProvider: clock);
+            similarSongs: new SimilarSongSources(listenBrainz: ListenBrainzSimilarTracksTests.Create(handler)), timeProvider: clock);
         var linked = MusicObservationsTests.Context();
 
         var request = service.SimilarSongsAsync(linked, "deezer", "seed", "seed", 2);
@@ -196,7 +196,7 @@ public sealed class MusicMixServiceTimingTests
             Enumerable.Range(0, 8).Select(index => new SimilarTrackSuggestion("Artist", $"Track {index}")).ToArray(), TimeSpan.FromMinutes(1));
         var suggestions = new ListenBrainzSimilarTracks(Mock.Of<IHttpClientFactory>(MockBehavior.Strict),
             identities.Object, cache, NullLogger<ListenBrainzSimilarTracks>.Instance);
-        using var service = new MusicMixService(gateway.Object, listenBrainz: suggestions, timeProvider: clock);
+        using var service = new MusicMixService(gateway.Object, new SimilarSongSources(listenBrainz: suggestions), timeProvider: clock);
 
         var request = service.SimilarSongsAsync(MusicObservationsTests.Context(), "deezer", "seed", "seed", 8);
         await Task.WhenAll(started.Take(4).Select(item => item.Task)).WaitAsync(TimeSpan.FromSeconds(10));

@@ -267,7 +267,7 @@ public sealed class MusicRadioTests
         clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(http);
         var lastFm = new LastFmSimilarTracks(clients.Object, new SuggestionAccount(), NullLogger<LastFmSimilarTracks>.Instance);
 
-        var result = await Radio(new MusicMixService(gateway.Object, lastFm), MusicObservationsTests.Context(), 50);
+        var result = await Radio(new MusicMixService(gateway.Object, new SimilarSongSources(lastFm)), MusicObservationsTests.Context(), 50);
 
         Assert.Equal(["ext-deezer-song-seed", "ext-qobuz-song-studio"], result.Select(row => row.Song!.Id));
         gateway.Verify(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), live), Times.Never);

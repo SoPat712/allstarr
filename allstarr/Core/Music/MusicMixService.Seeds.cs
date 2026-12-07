@@ -176,13 +176,13 @@ public sealed partial class MusicMixService
         CancellationToken token, SeedMixDiagnostics? diagnostics, List<Song>? arrivals = null)
     {
         var result = new List<Song>();
-        if (lastFm == null) { diagnostics?.LastFm("lastfm: unavailable"); return result; }
+        if (similarSongs == null) { diagnostics?.LastFm("lastfm: unavailable"); return result; }
         IReadOnlyList<SimilarTrackSuggestion> suggestions;
         using (diagnostics?.Phase("similar-tracks"))
         {
             try
             {
-                var answer = await lastFm.FindWithOutcomeAsync(context, seed.Artist, seed.Title, SuggestionLookups, token).WaitAsync(token);
+                var answer = await similarSongs.FindAsync(context, seed.Artist, seed.Title, seed.Id, SuggestionLookups, token).WaitAsync(token);
                 suggestions = answer.Suggestions;
                 diagnostics?.LastFm(answer.Outcome);
             }

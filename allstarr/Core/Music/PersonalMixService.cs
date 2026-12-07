@@ -62,7 +62,7 @@ internal sealed record MixFillSong(Song Song, DateTimeOffset ReadAt, string Sour
 public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock,
     SharedTagStore tags, TasteService taste, MusicMixService radio, IProtocolProviderGateway providers,
     NewReleasesService releases, IDurableRuntimeSettings settings, IEffectiveProviderPolicyResolver policies,
-    [FromKeyedServices(ListeningLibraries.Key)] IBackendLibraryAccessResolver libraryAccess, AudioMuseDiscovery? audioMuse = null, SharedTagSources? tagSources = null, IProviderRegistry? registry = null, LastFmSimilarTracks? similarTracks = null,
+    [FromKeyedServices(ListeningLibraries.Key)] IBackendLibraryAccessResolver libraryAccess, AudioMuseDiscovery? audioMuse = null, SimilarSongSources? similarSongs = null, IProviderRegistry? registry = null,
     ILogger<PersonalMixService>? logger = null, IClientEventPublisher? events = null,
     ILibraryIndexService? libraryIndex = null, ITrackIdentityService? identities = null, PublicArtworkWarmer? artwork = null,
     IPlaylistPersistenceService? playlistStore = null, DurableJobQueue? jobQueue = null, IPlaylistOrchestrationService? playlistSync = null, TrackMatchDecisionEngine? feedMatcher = null, MixCoverImageService? coverImages = null,
@@ -662,7 +662,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
     }
 
     private string SourceName(string? source) => source != null && registry?.TryGet(source, out var descriptor) == true
-        ? descriptor!.DisplayName : source switch { "Last.fm" or "lastfm" => "Last.fm", "deezer" => "Deezer", "spotify" => "Spotify", "listenbrainz" => "ListenBrainz", "qobuz" => "Qobuz", "apple-download" or "apple-musickit" => "Apple Music", _ => "your music service" };
+        ? descriptor!.DisplayName : source switch { "Last.fm" or "lastfm" => "Last.fm", "deezer" or "Deezer" => "Deezer", "spotify" => "Spotify", "listenbrainz" or "ListenBrainz" => "ListenBrainz", "qobuz" => "Qobuz", "apple-download" or "apple-musickit" => "Apple Music", _ => "your music service" };
 
     private static Song SafeSong(Song song) => new()
     {
