@@ -14,6 +14,7 @@ Start with the guide for your task. These pages describe the current implementat
 - [Lyrics sources](operations/lyrics.md): where lyrics come from and how to set their order.
 - [Scrobble delivery and recovery](operations/scrobbling.md): Last.fm and ListenBrainz delivery, retries and repair.
 - [Client compatibility](operations/client-compatibility.md): which music apps work and their known limits.
+- [Music Assistant](operations/music-assistant.md): connecting Music Assistant's Jellyfin or OpenSubsonic provider.
 - [Apple download provider](operations/apple-download-provider.md): optional Apple Music playback and downloads.
 - [Apple download gateway](../sidecars/apple-gateway/README.md): the optional gateway service behind Apple downloads.
 - [Extension session verifier](../sidecars/session-verifier/README.md): automatic renewal of extension sign-ins, on by default.

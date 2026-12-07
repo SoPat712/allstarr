@@ -33,6 +33,8 @@ These work with a Subsonic server:
 - [Tempo](https://github.com/CappielloAntonio/tempo) on Android
 - [Symfonium](https://symfonium.app/) on Android (paid after a trial)
 
+[Music Assistant](music-assistant.md) works with either surface.
+
 Other Subsonic apps may work too; see [reporting a client problem](#reporting-a-client-problem).
 
 Allstarr advertises the OpenSubsonic `songLyrics` extension at versions 1 and 2: with `enhanced=true`, `getLyricsBySongId` marks the lyrics `kind="main"` and adds word timing as `cueLine` entries with UTF-8 byte offsets when the lyrics have it. It also advertises `transcodeOffset`, since `stream` honours `timeOffset` in seconds for library and service songs. API keys (`apiKeyAuthentication`) work when the media server offers them; Allstarr asks the media server whose key it is.
