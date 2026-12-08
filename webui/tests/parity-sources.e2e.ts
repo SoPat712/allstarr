@@ -673,6 +673,11 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
 
 test("Source selection and entered credentials survive a readiness refresh", async ({ page }) => {
   await mockApi(page);
+  // Lumen Audio has no bundled mark, so it supplies its own, as an extension's service does.
+  const schemaFixture = responses["/api/admin/ui/schema"] as { providers: { id: string }[] };
+  await page.route("**/api/admin/ui/schema", route => route.fulfill({ json: { ...schemaFixture,
+    providers: schemaFixture.providers.map(provider => provider.id === "lumen-audio" ? { ...provider, logoUrl: "/images/providers/lumen-audio.svg" } : provider),
+  } }));
   let connectedProvider = "lumen-audio";
   const fixture = responses["/api/admin/provider-accounts"] as { accounts: Record<string, unknown>[] };
   await page.route("**/api/admin/provider-accounts", route => route.fulfill({ json: {
