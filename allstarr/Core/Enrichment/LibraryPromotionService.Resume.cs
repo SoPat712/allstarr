@@ -19,6 +19,14 @@ public sealed partial class LibraryPromotionService
             await using var db = await factory.CreateDbContextAsync(token);
             var run = await OwnedAsync(db, context, id, token);
             var album = ReadAlbum(run) ?? throw new PromotionException(PromotionFailure.NotResumable);
+            // ReplayGain is optional work after the files are in: a resume follows the owner's setting as it is now, so
+            // an album that stopped on ReplayGain can be finished by turning it off.
+            if (run.OwnerUserId == (await PromotionProfiles.RequireUserAsync(db, context, token)).Id)
+            {
+                var replayGain = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values.ReplayGain;
+                if (album.Profile.ReplayGain != replayGain)
+                    album = album with { Profile = album.Profile with { ReplayGain = replayGain } };
+            }
             var request = JsonSerializer.Deserialize<PromoteSongRequest>(run.RequestJson)!;
             var job = await db.Jobs.AsNoTracking().SingleAsync(item => item.Id == run.JobId, token);
             var stopped = run.Outcome is "Failed" or "Cancelled" ||

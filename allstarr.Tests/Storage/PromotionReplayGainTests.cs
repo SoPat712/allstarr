@@ -32,6 +32,28 @@ public sealed class PromotionReplayGainTests
         Assert.Equal("0.89125094", PromotionReplayGain.FormatPeak(result.Peak));
     }
 
+    [Fact]
+    public void AlbumLoudness_GatesTheSongsBlocksAsBs1770Does()
+    {
+        // Steady songs at -20 and -14 LUFS, equally long, plus near-silence that the absolute gate drops.
+        var blocks = Enumerable.Repeat(-20.0, 600).Concat(Enumerable.Repeat(-14.0, 600)).Concat(Enumerable.Repeat(-80.0, 300)).ToArray();
+
+        var loudness = PromotionReplayGain.AlbumLoudness(blocks);
+
+        // Mean energy of the two levels; neither falls under the relative gate (10 LU below that mean).
+        var expected = -0.691 + 10 * Math.Log10((Math.Pow(10, (-20 + 0.691) / 10) + Math.Pow(10, (-14 + 0.691) / 10)) / 2);
+        Assert.Equal(expected, loudness!.Value, 6);
+    }
+
+    [Fact]
+    public void AlbumLoudness_DropsQuietBlocksUnderTheRelativeGateAndIsNullForSilence()
+    {
+        var withQuietIntro = Enumerable.Repeat(-14.0, 900).Concat(Enumerable.Repeat(-40.0, 900)).ToArray();
+        Assert.Equal(-14.0, PromotionReplayGain.AlbumLoudness(withQuietIntro)!.Value, 6);
+        Assert.Null(PromotionReplayGain.AlbumLoudness(Enumerable.Repeat(-75.0, 100).ToArray()));
+        Assert.Null(PromotionReplayGain.AlbumLoudness([]));
+    }
+
     [Theory]
     [InlineData(-23.0, 5.0)]
     [InlineData(-18.0, 0.0)]

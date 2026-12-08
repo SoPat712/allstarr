@@ -204,6 +204,45 @@ public sealed partial class LibraryPromotionTests
     }
 
     [Fact]
+    public async Task Resume_FollowsTheOwnersReplayGainSettingAsItIsNow()
+    {
+        var profiles = new PromotionProfiles(factory);
+        var profile = new PromotionProfile
+        {
+            NamingConfirmed = true,
+            NamingScript = "%title%.%_extension%",
+            FakeLosslessCheck = false,
+            ReplayGain = true,
+            CoverMode = "none",
+            LyricsMode = "off"
+        };
+        await profiles.SaveMineAsync(Context, profile);
+        var catalog = new Mock<IPromotionCatalog>();
+        catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), recordingId, "song", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new Song { CanonicalRecordingId = recordingId, Title = "Song", Artist = "Artist", Album = "Album" } });
+        var download = await queue.EnqueueAsync(new DurableJobEnqueueRequest<object>(PromotionAcquisition.JobType, "pending-download-gain", new { }, owner));
+        var acquisition = new Mock<IPromotionAcquisition>();
+        acquisition.Setup(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(), It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid, Guid, PromotionTrack, PromotionProfile, CancellationToken>((_, _, track, _, _) =>
+            {
+                track.AcquisitionJobId = download.JobId;
+                return Task.FromResult(new PromotionAcquisitionResult(null, true, "Waiting for download."));
+            });
+        var batch = BatchService(catalog.Object, acquisition.Object);
+        var run = await batch.StartAsync(Context, Request() with { Unit = "song", ArtifactId = Guid.Empty });
+        await ExecuteBatchAsync(batch);
+        await batch.CancelAsync(Context, run.Id);
+
+        // ReplayGain stopped the addition (a long album ran out of time), so its owner turns it off and resumes.
+        await profiles.SaveMineAsync(Context, profile with { ReplayGain = false });
+        await batch.ResumeAsync(Context, run.Id);
+
+        await using var db = factory.CreateDbContext();
+        var saved = await db.Set<PromotionRunRecord>().SingleAsync(item => item.Id == run.Id);
+        Assert.False(LibraryPromotionService.ReadAlbum(saved)!.Profile.ReplayGain);
+    }
+
+    [Fact]
     public async Task Resume_AsksTheLibraryAgainWhenOnlyItsConfirmationFailed()
     {
         await SaveBatchProfileAsync();

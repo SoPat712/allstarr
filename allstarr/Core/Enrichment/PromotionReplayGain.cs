@@ -46,11 +46,15 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
             throw new FileNotFoundException("A ReplayGain source file is missing.");
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromHours(1));
+        // Generous for long albums: each pass has its own limit, this only stops one that never ends.
+        deadline.CancelAfter(TimeSpan.FromHours(4));
         try
         {
             var tracks = new List<PromotionReplayGainTrack>(sources.Length);
             var mappings = new List<string>(sources.Length);
+            var blocks = new List<double>();
+            var framesComplete = true;
+            var measuring = System.Diagnostics.Stopwatch.StartNew();
             foreach (var source in sources)
             {
                 deadline.Token.ThrowIfCancellationRequested();
@@ -62,21 +66,45 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
                         "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=info"], deadline.Token, frames);
                 tracks.Add(new(source, measured.GainDb, measured.Peak,
                     measured.Loudness is { } loudness ? TrackTransitions.FromFrames(frames, loudness) : null));
+                if (frames.Count == 0) framesComplete = false;
+                blocks.AddRange(frames.Select(frame => frame.Momentary));
             }
 
             if (tracks.Count == 1) return new(tracks, tracks[0].GainDb, tracks[0].Peak);
+            // True peak belongs to the original audio, before common PCM resampling.
+            var albumPeak = tracks.Max(track => track.Peak);
+            // Each song's 100 ms momentary values are the 400 ms gating blocks of ITU-R BS.1770, so the album's loudness
+            // follows from them without decoding the whole album a second time (a 7-hour soundtrack ran out of time).
+            if (framesComplete && AlbumLoudness(blocks) is { } albumLoudness)
+                return new(tracks, TargetLufs - albumLoudness, albumPeak);
             var arguments = new List<string>();
             foreach (var source in sources)
                 arguments.AddRange(["-threads", "1", "-protocol_whitelist", "file,pipe", "-i", source]);
             arguments.AddRange(["-filter_complex", BuildAlbumFilter(mappings), "-map", "[analysis]"]);
-            var album = await MeasureAsync(arguments, deadline.Token);
-            // True peak belongs to the original audio, before common PCM resampling.
-            return new(tracks, album.GainDb, tracks.Max(track => track.Peak));
+            // Decoding every song again takes about as long as measuring them did; the limit follows the album's length.
+            var album = await MeasureAsync(arguments, deadline.Token,
+                limit: TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(15).Ticks, measuring.Elapsed.Ticks * 3)));
+            return new(tracks, album.GainDb, albumPeak);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new IOException("ReplayGain analysis exceeded its time limit.");
         }
+    }
+
+    /// <summary>
+    /// Integrated loudness (LUFS) of 400 ms gating blocks taken every 100 ms, as ITU-R BS.1770 gates them: blocks under
+    /// -70 LUFS are dropped, then those more than 10 LU under the mean of the rest. Null when nothing is left.
+    /// </summary>
+    internal static double? AlbumLoudness(IReadOnlyCollection<double> blockLoudness)
+    {
+        static double Energy(double lufs) => Math.Pow(10, (lufs + 0.691) / 10);
+        static double Lufs(double energy) => -0.691 + 10 * Math.Log10(energy);
+        var audible = blockLoudness.Where(value => double.IsFinite(value) && value > -70).ToArray();
+        if (audible.Length == 0) return null;
+        var relativeGate = Lufs(audible.Average(Energy)) - 10;
+        var gated = audible.Where(value => value > relativeGate).ToArray();
+        return gated.Length == 0 ? null : Lufs(gated.Average(Energy));
     }
 
     public static string FormatGain(double gainDb) =>
@@ -165,13 +193,13 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
     }
 
     private async Task<(double GainDb, double Peak, double? Loudness)> MeasureAsync(IEnumerable<string> input, CancellationToken token,
-        List<(double Seconds, double Momentary)>? frames = null)
+        List<(double Seconds, double Momentary)>? frames = null, TimeSpan? limit = null)
     {
         List<string> arguments = ["-hide_banner", "-nostdin", "-v", "info", "-nostats", "-xerror",
             "-filter_threads", "1", "-filter_complex_threads", "1"];
         arguments.AddRange(input);
         arguments.AddRange(["-vn", "-sn", "-dn", "-threads", "1", "-f", "null", "-"]);
-        var output = await RunAsync("ffmpeg", arguments, TimeSpan.FromMinutes(15), token, frames);
+        var output = await RunAsync("ffmpeg", arguments, limit ?? TimeSpan.FromMinutes(15), token, frames);
         return ParseLoudness(output.Errors);
     }
 
