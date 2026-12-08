@@ -400,6 +400,8 @@ public sealed class HealthSmokeServiceTests : IAsyncLifetime
         await using var afterDb = await _factory.CreateDbContextAsync();
         Assert.NotNull((await afterDb.SecretReferences.SingleAsync(item => item.Id == legacyReference.Id)).RevokedAt);
         Assert.Null((await afterDb.SecretReferences.SingleAsync(item => item.Id == unrelated.Id)).RevokedAt);
+        // The old check's listener is an ordinary listener again, with its history, mixes and stats.
+        Assert.False((await afterDb.Users.SingleAsync(item => item.Id == _listener)).IsSynthetic);
     }
 
     [Fact]

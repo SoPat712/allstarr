@@ -201,6 +201,13 @@ public sealed partial class HealthSmokeService(
                     item.UserId == beforeOwnerId && item.Purpose == ListenerPurpose && item.RevokedAt == null, token);
                 if (previous != null) previous.RevokedAt = now;
             }
+            // A listener that is no longer the check's listener is an ordinary listener again, so its history, mixes and
+            // stats show. One whose check left something behind stays marked until that cleanup, which signs in as it, ends.
+            if (beforeOwnerId is { } previousOwner && previousOwner != schedule.OwnerUserId &&
+                !await db.HealthSmokeRuns.AnyAsync(item => item.OwnerUserId == previousOwner && (item.CompletedJson == null ||
+                    item.ArtifactsJson != "{}" && item.ArtifactsJson != EmptyArtifacts), token) &&
+                await db.Users.SingleOrDefaultAsync(item => item.Id == previousOwner && item.IsSynthetic, token) is { } former)
+                former.IsSynthetic = false;
             if (problemAlerts != null)
                 await problemAlerts.ReconcileHealthChannelWithinAsync(db, schedule.Id, webhookReference, token);
             if (before?.WebhookReferenceId is { } previousWebhook && previousWebhook != webhookReference)
