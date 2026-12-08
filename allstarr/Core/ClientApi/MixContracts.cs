@@ -57,4 +57,10 @@ public sealed record ClientMixItem(
     [property: JsonPropertyName("durationMs")] long? DurationMs,
     [property: JsonPropertyName("isExternal")] bool IsExternal,
     [property: JsonPropertyName("provider")] ItemDetailsProvider? Provider,
-    [property: JsonPropertyName("reason")] string Reason);
+    [property: JsonPropertyName("reason")] string Reason,
+    [property: JsonPropertyName("artists")] IReadOnlyList<ClientMixArtist>? Artists = null);
+
+/// <summary>One of a mix song's credited artists, with the id its page opens by when one is known.</summary>
+public sealed record ClientMixArtist(
+    [property: JsonPropertyName("id")] string? Id,
+    [property: JsonPropertyName("name")] string Name);

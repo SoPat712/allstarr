@@ -130,6 +130,11 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
             var artistId = song.ArtistId ?? song.ArtistIds.FirstOrDefault();
             string? artworkUrl = null;
             ItemDetailsProvider? provider = null;
+            // A mix kept from a service's list holds that service's own credit, often one artist and no album or length;
+            // the song as the library or the service knows it fills them in.
+            var albumName = song.Album;
+            long? durationMs = song.Duration is > 0 ? song.Duration * 1000L : null;
+            IReadOnlyList<ClientMixArtist>? credits = null;
             if (song.IsLocal)
             {
                 if (!native.TryGetValue(song.Id, out var root)) continue;
@@ -137,8 +142,19 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
                 itemId = root.GetProperty("Id").GetString()!;
                 albumId = root.TryGetProperty("AlbumId", out var album) ? album.GetString() : null;
                 artworkUrl = JellyfinItemArtwork.PrimaryImageUrl(root, itemId);
-                artistId = root.TryGetProperty("ArtistItems", out var artists) && artists.ValueKind == JsonValueKind.Array &&
-                    artists.GetArrayLength() > 0 && artists[0].TryGetProperty("Id", out var artist) ? artist.GetString() : null;
+                credits = root.TryGetProperty("ArtistItems", out var artists) && artists.ValueKind == JsonValueKind.Array
+                    ? artists.EnumerateArray().Where(item => item.TryGetProperty("Name", out var name) && name.ValueKind == JsonValueKind.String &&
+                            !string.IsNullOrWhiteSpace(name.GetString()))
+                        .Select(item => new ClientMixArtist(item.TryGetProperty("Id", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null,
+                            item.GetProperty("Name").GetString()!)).ToArray()
+                    : null;
+                artistId = credits is { Count: > 0 } ? credits[0].Id : null;
+                if (root.TryGetProperty("Album", out var albumTitle) && albumTitle.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(albumTitle.GetString()))
+                    albumName = albumTitle.GetString()!;
+                if (durationMs == null && root.TryGetProperty("RunTimeTicks", out var ticks) && ticks.ValueKind == JsonValueKind.Number &&
+                    ticks.TryGetInt64(out var runTime) && runTime > 0)
+                    durationMs = runTime / TimeSpan.TicksPerMillisecond;
             }
             else if (song.ExternalProvider is { } source)
             {
@@ -148,6 +164,8 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
                     albumId = ClientCatalogIds.Normalize(stored.AlbumId) ?? albumId;
                     artistId = stored.ArtistId ?? stored.ArtistIds.FirstOrDefault() ?? artistId;
                     source = stored.ExternalProvider ?? source;
+                    if (string.IsNullOrWhiteSpace(albumName) && !string.IsNullOrWhiteSpace(stored.Album)) albumName = stored.Album;
+                    durationMs ??= stored.Duration is > 0 ? stored.Duration * 1000L : null;
                 }
                 if (song.ExternalProvider == "allstarr" && song.ExternalId is { } recordingId)
                     source = streaming.GetValueOrDefault(recordingId) ?? "allstarr";
@@ -163,8 +181,8 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
             }
             if (!song.IsLocal)
                 artworkUrl = JellyfinItemArtwork.PrimaryImageUrl(itemId, JellyfinItemArtwork.PrimaryImageTag(itemId, false));
-            result.Add(new(itemId, song.Title, song.Artist, song.Album, albumId, artworkUrl, artistId,
-                song.Duration * 1000L, !song.IsLocal, provider, item.Reason));
+            result.Add(new(itemId, song.Title, song.Artist, albumName, albumId, artworkUrl, artistId,
+                durationMs ?? song.Duration * 1000L, !song.IsLocal, provider, item.Reason, credits is { Count: > 1 } ? credits : null));
         }
         return new(mix.Id, mix.UpdatedAt, result);
     }

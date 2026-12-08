@@ -289,6 +289,41 @@ public sealed partial class ProtocolRouteFixtureTests
             artwork.ValueKind == JsonValueKind.Null ? null : artwork.GetProperty("url").GetString());
     }
 
+    [Fact]
+    public async Task ClientApi_MixRowsFromAServiceListTakeCreditsAlbumAndLengthFromTheSongItself()
+    {
+        // A service's list keeps one artist and no album or length; the library and the stored service song know better.
+        var listed = ClientMixSong();
+        listed.Album = "";
+        listed.Duration = 0;
+        var stored = ClientMixSong();
+        stored.Album = "Stored album";
+        stored.Duration = 200;
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "mix-song")).ReturnsAsync(stored);
+        const string native = """{"Id":"native-mix-song","Type":"Audio","Name":"Library song","Album":"Server album","AlbumId":"native-album","RunTimeTicks":2230000000,"ArtistItems":[{"Id":"native-artist","Name":"Library artist"},{"Id":"featured-artist","Name":"Featured artist"}]}""";
+        using var factory = ClientMixFactory(gateway, nativeResponse: request => request.RequestUri!.AbsolutePath == "/Users/listener/Items"
+            ? Json(200, "{\"Items\":[" + native + "]}") : null);
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        var mix = await SeedClientMixAsync(factory, serviceSong: listed, includeLibrary: true,
+            librarySong: new() { Id = "native-mix-song", Title = "Library song", Artist = "Library artist", IsLocal = true, Duration = 0 });
+
+        using var response = await client.GetAsync($"/allstarr/v1/mixes/{mix.Id}/rows");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var rows = body.RootElement.GetProperty("rows").EnumerateArray().ToArray();
+        var service = Assert.Single(rows, row => row.GetProperty("isExternal").GetBoolean());
+        Assert.Equal("Stored album", service.GetProperty("album").GetProperty("name").GetString());
+        Assert.Equal(200_000, service.GetProperty("durationMs").GetInt64());
+        var library = Assert.Single(rows, row => !row.GetProperty("isExternal").GetBoolean());
+        Assert.Equal(["Library artist", "Featured artist"], library.GetProperty("artists").EnumerateArray().Select(artist => artist.GetProperty("name").GetString()));
+        Assert.Equal(V2Ids.ArtistRef("featured-artist"), library.GetProperty("artists")[1].GetProperty("id").GetString());
+        Assert.Equal("Server album", library.GetProperty("album").GetProperty("name").GetString());
+        Assert.Equal(223_000, library.GetProperty("durationMs").GetInt64());
+    }
+
     // The client API names a media-server picture by its own artwork url, keyed by the item and its picture tag.
     private static string ClientMixArtworkUrl(string itemId, string tag) => V2ArtworkUrls.For(itemId, tag)!.Url;
 }

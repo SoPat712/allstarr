@@ -178,8 +178,11 @@ public sealed class V2MixRowsReader(MixReader mixes, V2RowIds rowIds, LibraryPro
             var row = ids[item.ItemId];
             var inLibrary = row.LibraryItemId != null;
             var provider = inLibrary ? libraryProvider : item.Provider;
-            rows.Add(new(row.Id, row.Aliases, row.LibraryItemId, item.Title,
-                string.IsNullOrWhiteSpace(item.Artist) ? [] : [new(V2Ids.ArtistRef(item.ArtistId), item.Artist)],
+            // A library song credits every artist the library names; otherwise the one credit the mix kept.
+            IReadOnlyList<V2Ref> artists = item.Artists is { Count: > 0 } credits
+                ? credits.Select(artist => new V2Ref(V2Ids.ArtistRef(artist.Id), artist.Name)).ToArray()
+                : string.IsNullOrWhiteSpace(item.Artist) ? [] : [new(V2Ids.ArtistRef(item.ArtistId), item.Artist)];
+            rows.Add(new(row.Id, row.Aliases, row.LibraryItemId, item.Title, artists,
                 string.IsNullOrWhiteSpace(item.Album) ? null : new(Valid(item.AlbumId, V2IdKind.Album) ? V2Ids.Album(item.AlbumId!) : null, item.Album),
                 item.DurationMs, Artwork(item.ArtworkUrl), !inLibrary, provider == null ? null : Provider(provider)));
         }
