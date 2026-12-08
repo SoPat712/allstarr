@@ -61,7 +61,19 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(2, fetches);
             _lyricsSearchOutput.WriteLine($"Case-sensitive artwork pair (710 ms per source): first {measurements[0]:F2} ms; disk repeat {measurements[1]:F2} ms; source fetches 2 -> 0.");
         }
-        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally { DeleteCacheRoot(root); }
+    }
+
+    // The disk cache can still be finishing a write when a test ends; it lands within moments, so the folder is removed after it.
+    private static void DeleteCacheRoot(string root)
+    {
+        for (var attempt = 0; ; attempt++)
+            try
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+                return;
+            }
+            catch (IOException) when (attempt < 40) { Thread.Sleep(50); }
     }
 
     private static byte[] CaseArtwork(SKColor color)
@@ -174,7 +186,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(2, loads);
             _lyricsSearchOutput.WriteLine($"Served playlist cover (1000 ms library art): first {cold:F2} ms; warm {warm:F2} ms; artwork calls 1 -> 0 per repeat.");
         }
-        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally { DeleteCacheRoot(root); }
     }
 
     [Fact]
@@ -270,6 +282,6 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(2, lookups);
             unusedResolver.VerifyNoOtherCalls();
         }
-        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally { DeleteCacheRoot(root); }
     }
 }
