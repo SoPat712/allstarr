@@ -202,9 +202,12 @@ public sealed class SearchLinkTests
     {
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(item => item.CreateClient("Odesli")).Returns(new HttpClient(new Answer(answer)));
+        // Link services' rate limits are kept per clock; a clock of its own keeps other tests' lookups from using this one's turn.
         return new OdesliService(factory.Object, NullLogger<OdesliService>.Instance, new TestMemoryApplicationCache(),
-            Options.Create(new OdesliSettings { Enabled = true, ApiKey = "example-key", RateLimitMs = 1000 }));
+            Options.Create(new OdesliSettings { Enabled = true, ApiKey = "example-key", RateLimitMs = 1000 }), timeProvider: new OwnClock());
     }
+
+    private sealed class OwnClock : TimeProvider;
 
     private sealed class Answer(string body) : HttpMessageHandler
     {
