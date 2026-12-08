@@ -121,6 +121,22 @@ public sealed partial class DurableBackupServiceTests
     }
 
     [Fact]
+    public async Task ADeletedDefaultFolderIsMadeAgainAndKeepsTakingBackups()
+    {
+        using var initial = Service();
+        await initial.CreateAsync();
+        Directory.Delete(_options.BackupDirectory, recursive: true);
+
+        // The running service and a restarted one both carry on in the folder made in its place.
+        var again = await initial.CreateAsync();
+        Assert.True(File.Exists(Path.Combine(_options.BackupDirectory, again.FileName)));
+        using var restarted = Service();
+        var later = await restarted.CreateAsync();
+        Assert.True(File.Exists(Path.Combine(_options.BackupDirectory, later.FileName)));
+        Assert.Equal("ready", (await restarted.GetStatusAsync()).DirectoryState);
+    }
+
+    [Fact]
     public async Task RestoreReservationDoesNotAdoptOrPruneArchivesPublishedAfterTheSnapshot()
     {
         _options.BackupRetentionCount = 1;

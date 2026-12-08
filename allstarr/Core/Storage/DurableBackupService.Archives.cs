@@ -56,18 +56,24 @@ public sealed partial class DurableBackupService
         try
         {
             RejectLinkedPath(row.Directory);
+            var recreated = false;
             if (!Directory.Exists(row.Directory))
             {
                 if (policy.Directory.Length != 0) throw new BackupDirectoryException();
                 CreatePrivateDirectory(row.Directory);
+                // The default folder was deleted along with what it held. The empty folder made here is the backup
+                // folder from now on; a folder someone else put in its place is still refused below.
+                lock (rootGate)
+                    if (rootAnchors.Remove(row.Directory, out var vanished)) vanished.Dispose();
+                recreated = true;
             }
             var root = OpenDirectory(row.Directory, retain: true);
             try
             {
                 await using var db = await contextFactory.CreateDbContextAsync(token);
-                var saved = row.DirectoryDeviceId != null ? row : await db.BackupArtifacts.AsNoTracking()
+                var saved = row.DirectoryDeviceId != null ? row : recreated ? null : await db.BackupArtifacts.AsNoTracking()
                     .Where(item => item.Directory == row.Directory && item.StorageBinding == row.StorageBinding && item.DirectoryDeviceId != null)
-                    .OrderBy(item => item.CreatedAt).FirstOrDefaultAsync(token);
+                    .OrderByDescending(item => item.CreatedAt).FirstOrDefaultAsync(token);
                 if (saved != null && (saved.DirectoryDeviceId != root.Identity.DeviceId || saved.DirectoryFileId != root.Identity.FileId))
                     throw new BackupDirectoryException(true);
                 if (row.DirectoryDeviceId == null)
@@ -301,7 +307,7 @@ public sealed partial class DurableBackupService
                 using var root = OpenDirectory(directory);
                 var binding = await StorageBindingAsync(db, token);
                 var recorded = await db.BackupArtifacts.AsNoTracking().Where(item => item.Directory == directory && item.StorageBinding == binding && item.DirectoryDeviceId != null)
-                    .OrderBy(item => item.CreatedAt).FirstOrDefaultAsync(token);
+                    .OrderByDescending(item => item.CreatedAt).FirstOrDefaultAsync(token);
                 directoryState = recorded != null && (recorded.DirectoryDeviceId != root.Identity.DeviceId || recorded.DirectoryFileId != root.Identity.FileId) ? "changed" : "ready";
             }
         }
