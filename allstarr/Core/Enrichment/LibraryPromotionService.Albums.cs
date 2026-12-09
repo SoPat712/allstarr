@@ -6,6 +6,7 @@ using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -292,8 +293,7 @@ public sealed partial class LibraryPromotionService
         if (action is not ("try-next-source" or "add-anyway" or "skip") ||
             action == "add-anyway" && (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 500))
             throw new ArgumentException("Choose a review action and explain any quality override.");
-        await gate.WaitAsync(token);
-        try
+        using (await ChangeAsync(context, runId, token))
         {
             await using var db = await factory.CreateDbContextAsync(token);
             var run = await OwnedAsync(db, context, runId, token);
@@ -328,8 +328,12 @@ public sealed partial class LibraryPromotionService
             HydrateTracks(run);
             return run;
         }
-        finally { gate.Release(); }
     }
+
+    // The songs measured so far for the addition whose loudness is being measured. A review of one of its songs stops
+    // the pass, and the next pass goes on from the next song instead of measuring a long album again. Passes take
+    // turns, so only one touches it at a time.
+    private (Guid Run, Dictionary<string, PromotionReplayGainMeasurement> Songs) measured;
 
     private async Task<DurableJobCompletion> ExecuteAlbumAsync(AllstarrDbContext db, PromotionRunRecord run,
         PromotionAlbumPlan album, DurableJobExecutionContext execution, CancellationToken token)
@@ -557,7 +561,9 @@ public sealed partial class LibraryPromotionService
                 foreach (var track in ready) track.Step = "ReplayGain";
                 await Persist();
                 foreach (var track in ready) await VerifyAsync(TrackPath(run.Id, track), track.ContentSha256!, track.Length, token);
-                var gain = await (replayGain ?? new PromotionReplayGain(conversions)).AnalyzeAsync(ready.Select(track => TrackPath(run.Id, track)).ToArray(), token);
+                if (measured.Run != run.Id) measured = (run.Id, []);
+                var gain = await (replayGain ?? new PromotionReplayGain(conversions)).AnalyzeAsync(ready.Select(track => TrackPath(run.Id, track)).ToArray(), token, measured.Songs);
+                measured = default;
                 album.ReplayGainTags = ready.Select((track, index) => (track.RecordingId, Tags: gain.Tracks[index].Tags.Concat(gain.AlbumTags).ToDictionary(item => item.Key, item => item.Value)))
                     .ToDictionary(item => item.RecordingId, item => item.Tags);
                 await RememberTransitionsAsync(run.OwnerUserId, ready.Select(track => track.RecordingId).ToArray(), gain, token);
@@ -579,8 +585,18 @@ public sealed partial class LibraryPromotionService
         async Task Hold(PromotionTrack track, Exception error)
         {
             track.Outcome = "Needs review";
-            await Step(track, "Placement", "Needs review", error is PromotionException held ? held.Message :
-                "This song could not be written to the library folder. Check the folder, then resume the addition.");
+            if (error is PromotionException held)
+            {
+                await Step(track, "Placement", "Needs review", held.Message);
+                return;
+            }
+            // What the folder answered, such as a network share that dropped or refused the write, says what to check.
+            var detail = SafeOperationalText.Sanitize(error.Message, 300)?.TrimEnd('.');
+            logger?.LogWarning("Addition {RunId} could not write a song to the library folder ({Kind}): {Detail}",
+                run.Id, error.GetType().Name, detail ?? "no detail");
+            await Step(track, "Placement", "Needs review", detail == null
+                ? "This song could not be written to the library folder. Check the folder, then resume the addition."
+                : $"This song could not be written to the library folder: {detail}. Check the folder, then resume the addition.");
         }
         // One song the library folder will not take is held on its own; the others are still placed and the addition
         // can be resumed once the folder is sorted out.

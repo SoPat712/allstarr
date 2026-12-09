@@ -13,8 +13,7 @@ public sealed partial class LibraryPromotionService
     // folder would not take, or whose songs the library did not confirm.
     public async Task<PromotionRunRecord> ResumeAsync(ProtocolExecutionContext context, Guid id, CancellationToken token = default)
     {
-        await gate.WaitAsync(token);
-        try
+        using (await ChangeAsync(context, id, token))
         {
             await using var db = await factory.CreateDbContextAsync(token);
             var run = await OwnedAsync(db, context, id, token);
@@ -85,7 +84,6 @@ public sealed partial class LibraryPromotionService
             HydrateTracks(run);
             return run;
         }
-        finally { gate.Release(); }
     }
 
     // A song left mid-way is set to go on from its last finished step. A song already in the library folder only has

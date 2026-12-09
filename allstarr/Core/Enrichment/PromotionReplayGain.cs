@@ -27,6 +27,10 @@ public sealed record PromotionReplayGainResult(
     };
 }
 
+// One song's measurement, kept so a measurement that was stopped part way through can go on from the next song.
+public sealed record PromotionReplayGainMeasurement(double GainDb, double Peak, double? Loudness,
+    IReadOnlyList<(double Seconds, double Momentary)> Frames, string? ChannelMap = null);
+
 public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
 {
     public const double TargetLufs = -18;
@@ -34,8 +38,10 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
     private const int MaximumOutputCharacters = 65536;
     private readonly MediaConversionGate conversionGate = conversions ?? new();
 
+    // Songs found in `measured` are not decoded again while their file is unchanged; songs measured now are added to it.
     public async Task<PromotionReplayGainResult> AnalyzeAsync(
-        IReadOnlyList<string> paths, CancellationToken cancellationToken)
+        IReadOnlyList<string> paths, CancellationToken cancellationToken,
+        IDictionary<string, PromotionReplayGainMeasurement>? measured = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(paths);
@@ -58,16 +64,23 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
             foreach (var source in sources)
             {
                 deadline.Token.ThrowIfCancellationRequested();
-                if (sources.Length > 1) mappings.Add(await ReadChannelMapAsync(source, deadline.Token));
-                // The same pass logs each 100 ms frame, which marks where the song fades in and out.
-                var frames = new List<(double Seconds, double Momentary)>();
-                var measured = await MeasureAsync(
-                    ["-threads", "1", "-protocol_whitelist", "file,pipe", "-i", source,
-                        "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=info"], deadline.Token, frames);
-                tracks.Add(new(source, measured.GainDb, measured.Peak,
-                    measured.Loudness is { } loudness ? TrackTransitions.FromFrames(frames, loudness) : null));
-                if (frames.Count == 0) framesComplete = false;
-                blocks.AddRange(frames.Select(frame => frame.Momentary));
+                var key = MeasurementKey(source);
+                if (measured == null || !measured.TryGetValue(key, out var song))
+                {
+                    var map = sources.Length > 1 ? await ReadChannelMapAsync(source, deadline.Token) : null;
+                    // The same pass logs each 100 ms frame, which marks where the song fades in and out.
+                    var frames = new List<(double Seconds, double Momentary)>();
+                    var result = await MeasureAsync(
+                        ["-threads", "1", "-protocol_whitelist", "file,pipe", "-i", source,
+                            "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=info"], deadline.Token, frames);
+                    song = new(result.GainDb, result.Peak, result.Loudness, frames, map);
+                    if (measured != null) measured[key] = song;
+                }
+                if (sources.Length > 1) mappings.Add(song.ChannelMap ?? await ReadChannelMapAsync(source, deadline.Token));
+                tracks.Add(new(source, song.GainDb, song.Peak,
+                    song.Loudness is { } loudness ? TrackTransitions.FromFrames(song.Frames, loudness) : null));
+                if (song.Frames.Count == 0) framesComplete = false;
+                blocks.AddRange(song.Frames.Select(frame => frame.Momentary));
             }
 
             if (tracks.Count == 1) return new(tracks, tracks[0].GainDb, tracks[0].Peak);
@@ -90,6 +103,13 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
         {
             throw new IOException("ReplayGain analysis exceeded its time limit.");
         }
+    }
+
+    // A song's file as it is now: writing its tags changes both, so a measurement of an older state is not reused.
+    internal static string MeasurementKey(string path)
+    {
+        var file = new FileInfo(path);
+        return string.Create(CultureInfo.InvariantCulture, $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
     }
 
     /// <summary>

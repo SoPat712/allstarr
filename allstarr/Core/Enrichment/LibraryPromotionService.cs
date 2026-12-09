@@ -52,11 +52,15 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
     IProtocolLyricsResolver? lyrics = null, PromotionReplayGain? replayGain = null, MediaConversionGate? conversions = null,
     allstarr.Core.ClientEvents.IClientEventPublisher? events = null,
     BackendLibraryCatalogScannerResolver? scanners = null, TimeProvider? time = null,
-    IProtocolProviderGateway? providers = null, allstarr.Core.Notifications.IListenerNotifications? notifications = null) : IDurableJobHandler
+    IProtocolProviderGateway? providers = null, allstarr.Core.Notifications.IListenerNotifications? notifications = null,
+    ILogger<LibraryPromotionService>? logger = null) : IDurableJobHandler
 {
     public const string JobType = "library.promote";
     private static readonly string[] Steps = ["Copy complete original", "MusicBrainz tags and cover", "Quality screen", "Place in library", "Request library refresh"];
+    // One addition's pass at a time.
     private readonly SemaphoreSlim gate = new(1, 1);
+    // Held briefly while a review or resume saves its change, and by a pass as it starts and ends.
+    private readonly SemaphoreSlim changes = new(1, 1);
     string IDurableJobHandler.JobType => JobType;
 
     public async Task<PromotionPreview> PreviewAsync(ProtocolExecutionContext context, PromoteSongRequest request,
@@ -235,7 +239,7 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
                     run.Tracks = album.Tracks;
                 }
                 // A pass of this addition still holding the gate removes the private files itself once it stops.
-                if (entered || !run.Id.Equals(passing)) Cleanup(run.Id);
+                if (entered || passing?.Run != run.Id) Cleanup(run.Id);
                 if (run.Outcome == "Placed") return run;
                 run.Outcome = "Cancelled";
                 run.Reason = run.ManagedFileId == null ? "Cancelled; private working files removed." : "Cancelled; the placed library file is retained.";
@@ -255,8 +259,33 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
     }
 
     internal TimeSpan CancelWait { get; set; } = TimeSpan.FromSeconds(10);
-    // The addition whose pass holds the gate, if any.
-    private volatile object? passing;
+    // The pass holding the gate, if any: the addition it works on, the way to stop it at its current step, and its end.
+    private sealed record Pass(Guid Run, CancellationTokenSource Interrupt)
+    {
+        public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private volatile Pass? passing;
+
+    // A review or resume waits for no other addition's pass. A pass of this same addition is stopped at its current
+    // step and carries on afterwards from its last saved one: a pass over a long album runs for many minutes, longer
+    // than a proxy in front of the server waits for an answer. No pass starts until the returned lease is released.
+    private async Task<IDisposable> ChangeAsync(ProtocolExecutionContext context, Guid runId, CancellationToken token)
+    {
+        await using (var db = await factory.CreateDbContextAsync(token)) await OwnedAsync(db, context, runId, token);
+        while (true)
+        {
+            await changes.WaitAsync(token);
+            if (passing is not { } pass || pass.Run != runId) return new Lease(changes);
+            pass.Interrupt.Cancel();
+            changes.Release();
+            await pass.Ended.Task.WaitAsync(token);
+        }
+    }
+
+    private sealed class Lease(SemaphoreSlim held) : IDisposable
+    {
+        public void Dispose() => held.Release();
+    }
 
     // A cancel that could not wait for this addition's own pass leaves its private files to the pass, which removes
     // them as it stops.
@@ -274,15 +303,20 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
     {
         var id = execution.Claim.Payload.Deserialize<Guid>();
         await gate.WaitAsync(token);
-        passing = id;
+        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var pass = new Pass(id, interrupt);
         try
         {
+            // A change to an addition that is being saved is finished first, so the pass reads it.
+            await changes.WaitAsync(token);
+            passing = pass;
+            changes.Release();
             await using var db = await factory.CreateDbContextAsync(token);
             var run = await db.Set<PromotionRunRecord>().SingleOrDefaultAsync(item => item.Id == id &&
                 item.OwnerUserId == execution.Claim.OwnerUserId && item.JobId == execution.Claim.JobId, token);
             if (run == null || run.Outcome == "Cancelled") return DurableJobCompletion.Cancelled();
             if (run.Outcome == "Placed") { Cleanup(id); return DurableJobCompletion.Success(); }
-            if (ReadAlbum(run) is { } album) return await ExecuteAlbumAsync(db, run, album, execution, token);
+            if (ReadAlbum(run) is { } album) return await ExecuteAlbumAsync(db, run, album, execution, interrupt.Token);
             var request = JsonSerializer.Deserialize<PromoteSongRequest>(run.RequestJson)!;
             var plan = JsonSerializer.Deserialize<PromotionPlan>(run.PlanJson)!;
             var completed = await db.Set<PromotionStepRecord>().Where(item => item.RunId == id).ToDictionaryAsync(item => item.Name, token);
@@ -435,6 +469,12 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
             Cleanup(id);
             return DurableJobCompletion.Success();
         }
+        catch (OperationCanceledException) when (interrupt.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            // A review or resume of this addition stopped the pass. When it queued a pass of its own this job ends at
+            // its next run; otherwise the addition goes on from its last saved step.
+            return DurableJobCompletion.Continue(TimeSpan.FromSeconds(2));
+        }
         catch (LocalCapacityException)
         {
             return DurableJobCompletion.Retry("local-capacity-unavailable", "Audio checking capacity is full; this promotion will retry.", TimeSpan.FromSeconds(5));
@@ -466,7 +506,10 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
             }
             finally
             {
-                passing = null;
+                await changes.WaitAsync(CancellationToken.None);
+                if (passing == pass) passing = null;
+                changes.Release();
+                pass.Ended.TrySetResult();
                 gate.Release();
             }
         }

@@ -146,6 +146,38 @@ public sealed class PromotionReplayGainTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => analyzer.AnalyzeAsync(["track.flac"], cancellation.Token));
     }
 
+    // A measurement stopped part way through a long album goes on from the next song.
+    [Fact]
+    public async Task Analyze_TakesSongsAlreadyMeasuredWithoutDecodingThemAgain()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "promotion-gain-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            // Neither file is audio, so the result can only come from the earlier measurements.
+            var first = Path.Combine(directory, "first.flac");
+            var second = Path.Combine(directory, "second.flac");
+            await File.WriteAllTextAsync(first, "not audio");
+            await File.WriteAllTextAsync(second, "not audio");
+            var measured = new Dictionary<string, PromotionReplayGainMeasurement>
+            {
+                [PromotionReplayGain.MeasurementKey(first)] = new(-2, 0.5, -16, [(0.0, -16.0), (0.1, -16.0)], "[0:a:0]anull[a0]"),
+                [PromotionReplayGain.MeasurementKey(second)] = new(4, 0.25, -22, [(0.0, -22.0), (0.1, -22.0)], "[1:a:0]anull[a1]")
+            };
+
+            var result = await new PromotionReplayGain().AnalyzeAsync([first, second], default, measured);
+
+            Assert.Equal([-2.0, 4.0], result.Tracks.Select(track => track.GainDb));
+            Assert.Equal(0.5, result.AlbumPeak);
+            Assert.Equal(PromotionReplayGain.TargetLufs - PromotionReplayGain.AlbumLoudness([-16, -16, -22, -22])!.Value, result.AlbumGainDb, 6);
+            // Writing a song's tags changes its file, and an earlier measurement no longer stands for it.
+            var before = PromotionReplayGain.MeasurementKey(first);
+            await File.AppendAllTextAsync(first, " tagged");
+            Assert.NotEqual(before, PromotionReplayGain.MeasurementKey(first));
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     [Fact]
     public async Task Analyze_MeasuresTrackAndAlbumAudioWithTruePeak()
     {
@@ -157,7 +189,10 @@ public sealed class PromotionReplayGainTests
             var loud = Path.Combine(directory, "loud.wav");
             WriteTone(quiet, 0.1);
             WriteTone(loud, 0.5);
-            var result = await new PromotionReplayGain().AnalyzeAsync([quiet, loud], default);
+            var measured = new Dictionary<string, PromotionReplayGainMeasurement>();
+            var result = await new PromotionReplayGain().AnalyzeAsync([quiet, loud], default, measured);
+            Assert.Equal(new[] { PromotionReplayGain.MeasurementKey(quiet), PromotionReplayGain.MeasurementKey(loud) }.Order(), measured.Keys.Order());
+            Assert.All(measured.Values, song => Assert.NotNull(song.ChannelMap));
             Assert.Equal(2, result.Tracks.Count);
             Assert.InRange(result.Tracks[0].GainDb - result.Tracks[1].GainDb, 13.7, 14.3);
             Assert.InRange(result.AlbumGainDb, result.Tracks[1].GainDb - 0.2, result.Tracks[0].GainDb + 0.2);
