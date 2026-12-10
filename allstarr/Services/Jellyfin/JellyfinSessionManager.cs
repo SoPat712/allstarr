@@ -469,7 +469,7 @@ public partial class JellyfinSessionManager : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "WEBSOCKET: Error closing WebSocket for {DeviceId}", key);
+                    _logger.LogWarning(ex, "WEBSOCKET: Could not close the WebSocket for {DeviceId}; the session is removed anyway", key);
                 }
                 finally
                 {

@@ -896,7 +896,8 @@ test("Compact panel headings keep actions aligned and contained", async ({ page 
       expect(actionBox!.y).toBeGreaterThanOrEqual(copyBox!.y + copyBox!.height);
     } else {
       expect(copyBox!.x + copyBox!.width).toBeLessThanOrEqual(actionBox!.x);
-      expect(Math.abs(copyBox!.y + copyBox!.height / 2 - actionBox!.y - actionBox!.height / 2)).toBeLessThanOrEqual(1);
+      // Text sits on fractional pixels, so compare the centres as drawn: rounded to whole pixels.
+      expect(Math.abs(Math.round(copyBox!.y + copyBox!.height / 2) - Math.round(actionBox!.y + actionBox!.height / 2))).toBeLessThanOrEqual(1);
     }
     expect(await panelHeading.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   }
