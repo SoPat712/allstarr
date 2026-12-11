@@ -140,7 +140,9 @@ public sealed partial class ExtensionCapabilityAdapterTests
             else
             {
                 Assert.All(requests, request => Assert.Equal("/search", request));
-                Assert.InRange(requests.Count, status == 404 ? 8 : 2, status == 404 ? 16 : 3);
+                // A rate limit pauses the host at once, so the probe's later samples are answered without a request.
+                if (status == 429) Assert.Single(requests);
+                else Assert.InRange(requests.Count, status == 404 ? 8 : 2, status == 404 ? 16 : 3);
             }
         });
     }

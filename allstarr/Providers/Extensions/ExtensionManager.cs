@@ -1488,6 +1488,8 @@ public partial class ExtensionHostBridge
     private static readonly TimeSpan HttpFailureWindow = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan HttpInitialCooldown = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan HttpMaximumCooldown = TimeSpan.FromHours(1);
+    // Used when a 429 names no wait of its own.
+    private static readonly TimeSpan HttpRateLimitFallback = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RuntimeLogDeduplicationWindow = TimeSpan.FromMinutes(5);
     private static readonly Dictionary<string, ExtensionRuntimeLogState> RuntimeLogStates =
         new(StringComparer.Ordinal);
@@ -1511,6 +1513,7 @@ public partial class ExtensionHostBridge
         new(StringComparer.Ordinal);
     private readonly object _httpFailureLock = new();
     private DateTimeOffset _lastSyntheticCooldownResponseAt;
+    private DateTimeOffset _lastSyntheticRateLimitResponseAt;
     private CookieContainer _cookies = new(300, 50, 4096);
     private int _logEvents;
     private readonly MediaConversionGate _conversions;
@@ -1644,6 +1647,11 @@ public partial class ExtensionHostBridge
         if (level.Equals("error", StringComparison.OrdinalIgnoreCase) &&
             DateTimeOffset.UtcNow - _lastSyntheticCooldownResponseAt < TimeSpan.FromSeconds(5) &&
             message.Contains("503", StringComparison.Ordinal))
+            return;
+        // An extension retrying into a rate-limit pause reports each answered-locally attempt; the pause is logged once.
+        if ((level.Equals("error", StringComparison.OrdinalIgnoreCase) || level.Equals("warn", StringComparison.OrdinalIgnoreCase)) &&
+            DateTimeOffset.UtcNow - _lastSyntheticRateLimitResponseAt < TimeSpan.FromSeconds(5) &&
+            message.Contains("429", StringComparison.Ordinal))
             return;
         if (Interlocked.Increment(ref _logEvents) > MaximumLogEvents) return;
         if (message.Length > 2_000) message = message[..2_000];
@@ -2205,6 +2213,28 @@ public partial class ExtensionHostBridge
                 throw new UnauthorizedAccessException("Extension network origin is not approved.");
             var normalizedMethod = method.Trim().ToUpperInvariant();
             var routeKey = $"{normalizedMethod} {safeUri.GetLeftPart(UriPartial.Authority)}{safeUri.AbsolutePath}";
+            // A rate limit covers the whole service, so every path on the host waits for it.
+            var rateLimitKey = $"429 {safeUri.GetLeftPart(UriPartial.Authority)}";
+            if (TryGetHttpCooldown(rateLimitKey, out var rateLimitSeconds, out _))
+            {
+                ExtensionInvocationBudget.Current?.RecordFetchFailure();
+                _lastSyntheticRateLimitResponseAt = DateTimeOffset.UtcNow;
+                var seconds = rateLimitSeconds.ToString(CultureInfo.InvariantCulture);
+                return new
+                {
+                    ok = false,
+                    status = 429,
+                    statusCode = 429,
+                    statusText = "Too Many Requests",
+                    url = safeUri.AbsoluteUri,
+                    body = "",
+                    bodyBase64 = "",
+                    headers = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) { ["retry-after"] = seconds },
+                    error = "provider_rate_limited",
+                    retryAfterSeconds = rateLimitSeconds,
+                    upstreamStatusCode = 429
+                };
+            }
             if (TryGetHttpCooldown(routeKey, out var retryAfterSeconds, out var lastStatusCode))
             {
                 ExtensionInvocationBudget.Current?.RecordFetchFailure();
@@ -2237,7 +2267,9 @@ public partial class ExtensionHostBridge
             else
             {
                 ExtensionInvocationBudget.Current?.RecordFetchFailure();
-                if (ShouldCoolDown(response.StatusCode))
+                if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                    RecordHttpRateLimit(rateLimitKey, normalizedMethod, safeUri, HttpRetryAfter(response));
+                else if (ShouldCoolDown(response.StatusCode))
                     RecordHttpFailure(routeKey, normalizedMethod, safeUri, (int)response.StatusCode);
             }
             if (response.Content.Headers.ContentLength > 4 * 1024 * 1024)
@@ -2447,11 +2479,47 @@ public partial class ExtensionHostBridge
         }
     }
 
+    // A 429 is the service asking for a pause of its stated length. Honouring it straight away keeps an extension's own
+    // retries from reaching the service again, and it never grows into the long failure cooldown.
+    private void RecordHttpRateLimit(string rateLimitKey, string method, Uri uri, TimeSpan wait)
+    {
+        var now = DateTimeOffset.UtcNow;
+        bool opened;
+        lock (_httpFailureLock)
+        {
+            _httpFailureStates.TryGetValue(rateLimitKey, out var previous);
+            var blockedUntil = now + wait;
+            if (previous != null && previous.BlockedUntil > blockedUntil) blockedUntil = previous.BlockedUntil;
+            opened = previous == null || previous.BlockedUntil <= now;
+            _httpFailureStates[rateLimitKey] = new ExtensionHttpFailureState(1, now, blockedUntil,
+                (int)HttpStatusCode.TooManyRequests);
+        }
+
+        if (opened && ExtensionInvocationBudget.Current?.IsHealthProbe != true)
+        {
+            _logger.LogWarning(
+                "Extension provider route paused {EventCode} for {ExtensionId}: {Method} {Host}{Path} returned HTTP {StatusCode}; retrying after {RetryAfterSeconds}s",
+                "extension.http.rate_limited",
+                _extensionId,
+                method,
+                uri.Host,
+                uri.AbsolutePath,
+                (int)HttpStatusCode.TooManyRequests,
+                (int)Math.Ceiling(wait.TotalSeconds));
+        }
+    }
+
+    private static TimeSpan HttpRetryAfter(HttpResponseMessage response)
+    {
+        var wait = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow;
+        return wait is not { } value || value <= TimeSpan.Zero ? HttpRateLimitFallback
+            : value > HttpMaximumCooldown ? HttpMaximumCooldown : value;
+    }
+
     private static bool ShouldCoolDown(HttpStatusCode statusCode) =>
         statusCode is HttpStatusCode.BadRequest
             or HttpStatusCode.Unauthorized
-            or HttpStatusCode.Forbidden
-            or HttpStatusCode.TooManyRequests ||
+            or HttpStatusCode.Forbidden ||
         (int)statusCode >= 500;
 
     private sealed record ExtensionHttpFailureState(

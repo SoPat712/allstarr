@@ -235,6 +235,40 @@ public sealed class AppleMusicClientTests
         Assert.Single(secrets.Reads);
     }
 
+    [Theory]
+    [InlineData(20, 20)]
+    [InlineData(null, 30)]
+    public async Task Rate_limit_holds_every_request_back_until_apples_wait_has_passed(int? retryAfterSeconds, int expectedSeconds)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var limited = true;
+        var calls = 0;
+        using var http = new HttpClient(new AppleProviderTestFactory.Handler(_ =>
+        {
+            calls++;
+            if (!limited) return Json("""{"results":{"songs":{"data":[]}}}""");
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            if (retryAfterSeconds is { } seconds) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds));
+            return response;
+        }));
+        var metadata = new AppleMusicKitMetadataCapabilityAdapter(AppleProviderTestFactory.Client(http, time: clock));
+
+        var first = await metadata.SearchTracksAsync(Public(), new("Song", new(5)));
+        Assert.Equal(ProviderErrorKind.RateLimited, first.Error!.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), first.Error.RetryAfter);
+
+        limited = false;
+        clock.Advance(TimeSpan.FromSeconds(expectedSeconds - 5));
+        var held = await metadata.SearchAlbumsAsync(Public(), new("Song", new(5)));
+        Assert.Equal(ProviderErrorKind.RateLimited, held.Error!.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(5), held.Error.RetryAfter);
+        Assert.Equal(1, calls);
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.True((await metadata.SearchTracksAsync(Public(), new("Song", new(5)))).IsSuccess);
+        Assert.Equal(2, calls);
+    }
+
     [Fact]
     public void Account_settings_projection_keeps_only_non_secret_values()
     {

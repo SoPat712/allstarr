@@ -699,6 +699,72 @@ public sealed partial class ExtensionCapabilityAdapterTests
     }
 
     [Fact]
+    public void ExtensionHttpRateLimit_PausesTheHostForItsRetryAfterWithoutCallingAgain()
+    {
+        const string manifest = """
+            {"id":"rate-limit-demo","displayName":"Rate limit demo","version":"1.0.0","sdkVersion":"1","entryPoint":"index.js",
+             "capabilities":[{"kind":"Metadata","hooks":["searchTracks"],"accountScopes":[],"accountRequired":false}],
+             "permissions":[{"kind":"Network","value":"https://api.example.test/","required":true}]}
+            """;
+        // Mirrors an extension that retries a rate-limited request a few times on its own.
+        const string script = """
+            registerExtension({
+              searchTracks:function(request){
+                var response = null;
+                for (var attempt = 0; attempt < 4; attempt++) {
+                  response = http.get('https://api.example.test/' + (attempt % 2 === 0 ? 'search' : 'songs/1'), {});
+                  if (response.statusCode !== 429) break;
+                }
+                return {items:[], statusCode:response.statusCode, error:response.error || null,
+                  retryAfterSeconds:response.retryAfterSeconds || null, header:(response.headers || {})['retry-after'] || null};
+              }
+            });
+            """;
+        var handler = new RateLimitHandler(TimeSpan.FromSeconds(120));
+        var permissions = new ExtensionRuntimePermissionSet(
+            new HashSet<string>(["https://api.example.test/"]),
+            new HashSet<string>(),
+            new HashSet<string>());
+        var sandbox = new ExtensionSandbox(
+            Path.GetTempPath(),
+            manifest,
+            script,
+            new HttpClientFactory(handler),
+            NullLogger.Instance,
+            permissions);
+
+        var first = sandbox.InvokeJson("searchTracks", "{}");
+        var second = sandbox.InvokeJson("searchTracks", "{}");
+
+        Assert.Equal(1, handler.CallCount);
+        foreach (var response in new[] { first, second })
+        {
+            using var parsed = JsonDocument.Parse(response!);
+            Assert.Equal(429, parsed.RootElement.GetProperty("statusCode").GetInt32());
+            Assert.Equal("provider_rate_limited", parsed.RootElement.GetProperty("error").GetString());
+            Assert.InRange(parsed.RootElement.GetProperty("retryAfterSeconds").GetInt32(), 115, 120);
+            Assert.False(string.IsNullOrEmpty(parsed.RootElement.GetProperty("header").GetString()));
+        }
+    }
+
+    private sealed class RateLimitHandler(TimeSpan retryAfter) : HttpMessageHandler
+    {
+        public int CallCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            CallCount++;
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("{}"),
+                RequestMessage = request
+            };
+            response.Headers.RetryAfter = new(retryAfter);
+            return Task.FromResult(response);
+        }
+    }
+
+    [Fact]
     public void SuccessfulExtensionHttpCall_ResetsConsecutiveFailureCount()
     {
         const string manifest = """

@@ -47,12 +47,17 @@ public sealed record AppleMusicCredential(string MusicUserToken, string Storefro
 }
 
 public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider tokens,
-    IProviderAccountSecretAccessor secrets, IProviderAccountSettingsReader? settings = null)
+    IProviderAccountSecretAccessor secrets, IProviderAccountSettingsReader? settings = null, TimeProvider? time = null)
 {
     public const string HttpClientName = "AppleMusicApi";
     public const string ProviderId = "apple-musickit";
     public static readonly Uri ApiOrigin = new("https://amp-api.music.apple.com/");
     private const int MaximumResponseBytes = 16 * 1024 * 1024;
+    private static readonly TimeSpan RateLimitFallback = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RateLimitMaximum = TimeSpan.FromHours(1);
+    private readonly TimeProvider clock = time ?? TimeProvider.System;
+    private readonly Lock rateLimitLock = new();
+    private DateTimeOffset rateLimitedUntil;
 
     public static string NormalizeProviderId(string providerId) => providerId.Trim().ToLowerInvariant() switch
     {
@@ -114,6 +119,9 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
         var uri = new Uri(ApiOrigin, relative);
         if (!IsApiOrigin(uri) || !uri.AbsolutePath.StartsWith("/v1/", StringComparison.Ordinal))
             return new(null, null, new(ProviderErrorKind.Forbidden));
+        // Every request during Apple's wait (searches, lookups, matching, health checks) would only extend the limit.
+        if (RateLimitRemaining() is { } remaining)
+            return new(null, null, new(ProviderErrorKind.RateLimited, remaining));
         var bearer = await tokens.GetLeaseAsync(cancellationToken);
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -131,7 +139,12 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
                 continue;
             }
             var etag = response.Headers.ETag?.Tag;
-            if (!response.IsSuccessStatusCode) return new(null, etag, Error(response, credential != null));
+            if (!response.IsSuccessStatusCode)
+            {
+                var error = Error(response, credential != null, clock.GetUtcNow());
+                if (error.Kind == ProviderErrorKind.RateLimited) HoldOff(error.RetryAfter!.Value);
+                return new(null, etag, error);
+            }
             await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, cancellationToken);
             return new(await response.Content.ReadAsByteArrayAsync(cancellationToken), etag, null);
         }
@@ -192,16 +205,40 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
     private static bool IsApiOrigin(Uri uri) => uri.Scheme == "https" && uri.Host == ApiOrigin.Host &&
         uri.Port == 443 && string.IsNullOrEmpty(uri.UserInfo);
 
-    private static ProviderError Error(HttpResponseMessage response, bool personal) => response.StatusCode switch
+    private TimeSpan? RateLimitRemaining()
+    {
+        lock (rateLimitLock)
+        {
+            var remaining = rateLimitedUntil - clock.GetUtcNow();
+            return remaining > TimeSpan.Zero ? remaining : null;
+        }
+    }
+
+    private void HoldOff(TimeSpan wait)
+    {
+        lock (rateLimitLock)
+        {
+            var until = clock.GetUtcNow() + wait;
+            if (until > rateLimitedUntil) rateLimitedUntil = until;
+        }
+    }
+
+    private static ProviderError Error(HttpResponseMessage response, bool personal, DateTimeOffset now) => response.StatusCode switch
     {
         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden when personal => new(ProviderErrorKind.AccountNeedsReauthentication),
         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ProviderError.AppleWebTokenUnavailable(),
         HttpStatusCode.NotFound => new(ProviderErrorKind.NotFound),
-        HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited,
-            response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30)),
+        HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, RetryAfter(response, now)),
         >= HttpStatusCode.InternalServerError => new(ProviderErrorKind.TransientFailure),
         _ => new(ProviderErrorKind.PermanentFailure)
     };
+
+    private static TimeSpan RetryAfter(HttpResponseMessage response, DateTimeOffset now)
+    {
+        var wait = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - now;
+        return wait is not { } value || value <= TimeSpan.Zero ? RateLimitFallback
+            : value > RateLimitMaximum ? RateLimitMaximum : value;
+    }
 }
 
 public sealed record AppleMusicHttpResult(byte[]? Body, string? ETag, ProviderError? Error)

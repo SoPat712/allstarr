@@ -51,7 +51,8 @@ public sealed partial class ProtocolProviderGateway
         string query,
         int limit,
         CancellationToken cancellationToken,
-        TimeSpan? within = null)
+        TimeSpan? within = null,
+        bool background = false)
     {
         var clock = timeProvider ?? TimeProvider.System;
         var budget = within ?? TimeSpan.FromSeconds(9);
@@ -63,7 +64,7 @@ public sealed partial class ProtocolProviderGateway
             try
             {
                 snapshot = await SearchProviderWithinWindowAsync(
-                    candidate, query, limit, true, false, false, settings);
+                    candidate, query, limit, true, false, false, settings, backgroundWork: background);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -106,7 +107,8 @@ public sealed partial class ProtocolProviderGateway
 
     private async Task<SearchSnapshot?> SearchProviderWithinWindowAsync(
         ProviderRouteCandidate<IProviderMetadataCapability> candidate, string query, int limit,
-        bool songs, bool albums, bool artists, CacheSettings settings, CancellationToken? streamCancellation = null)
+        bool songs, bool albums, bool artists, CacheSettings settings, CancellationToken? streamCancellation = null,
+        bool backgroundWork = false)
     {
         var context = candidate.Context;
         var scope = JsonSerializer.Serialize(new { context.Actor, context.Policy });
@@ -114,7 +116,10 @@ public sealed partial class ProtocolProviderGateway
             context.Account?.Revision, scope, query, limit, songs, albums, artists);
         var windowKey = "search-window:" + CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId,
             context.Account?.Revision, scope, query, 0, songs, albums, artists);
-        var workKey = Intelligence.HistoryRequestBudget.Current == null ? key : key + ":history";
+        var history = Intelligence.HistoryRequestBudget.Current != null;
+        backgroundWork |= history;
+        // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.
+        var workKey = history ? key + ":history" : backgroundWork ? key + ":background" : key;
         // Some sources do real work before their first await, so each starts on its own and can't hold up the others.
         var serialized = await RunSharedSearchAsync(workKey, SearchAsync, streamCancellation ?? CancellationToken.None);
         if (serialized == null) return null;
@@ -184,12 +189,16 @@ public sealed partial class ProtocolProviderGateway
 
             var failureKey = $"{candidate.Provider.Id}:{context.Account?.AccountId}:{context.Account?.Revision}";
             var failures = searchFailures.GetOrAdd(failureKey, _ => new());
+            var lane = backgroundWork ? failures.Background : failures.Interactive;
             lock (failures)
             {
-                if (failures.RetryAfter > clock.GetUtcNow())
+                // A pause from listeners' own searches holds background work off too, but never the other way round.
+                var until = backgroundWork && failures.Background.PausedUntil > failures.Interactive.PausedUntil
+                    ? failures.Background.PausedUntil : failures.Interactive.PausedUntil;
+                if (until > clock.GetUtcNow())
                 {
                     logger?.LogDebug("Skipping search for {ProviderId} during cooldown until {RetryAfter}",
-                        candidate.Provider.Id, failures.RetryAfter);
+                        candidate.Provider.Id, until);
                     return null;
                 }
             }
@@ -219,20 +228,26 @@ public sealed partial class ProtocolProviderGateway
             var albumPage = await albumsTask;
             var artistPage = await artistsTask;
             var failed = SearchFailed(songs, songPage) || SearchFailed(albums, albumPage) || SearchFailed(artists, artistPage);
-            var error = failed ? songPage?.Error ?? albumPage?.Error ?? artistPage?.Error ??
+            var rateLimit = new[] { songs ? songPage?.Error : null, albums ? albumPage?.Error : null, artists ? artistPage?.Error : null }
+                .FirstOrDefault(item => item?.Kind == ProviderErrorKind.RateLimited);
+            var error = failed ? rateLimit ?? songPage?.Error ?? albumPage?.Error ?? artistPage?.Error ??
                 new ProviderError(ProviderErrorKind.TransientFailure) : null;
             if (failed)
             {
-                if (!cancellationToken.IsCancellationRequested &&
-                    (Intelligence.HistoryRequestBudget.Current == null || error?.Kind != ProviderErrorKind.Canceled))
+                // A rate limit is the service asking for a pause, not a sign that it is failing, and is honoured even
+                // when the caller has already gone.
+                if (rateLimit != null) RecordRateLimit(rateLimit.RetryAfter);
+                else if (!cancellationToken.IsCancellationRequested &&
+                    (!history || error?.Kind != ProviderErrorKind.Canceled))
                     RecordFailure("provider failure", error?.RetryAfter);
             }
             else
             {
                 lock (failures)
                 {
-                    failures.Count = 0;
-                    failures.RetryAfter = default;
+                    // A rate-limit pause runs its course: work that started before it must not end it by succeeding.
+                    lane.Count = 0;
+                    lane.RetryAfter = default;
                 }
             }
 
@@ -269,16 +284,57 @@ public sealed partial class ProtocolProviderGateway
             {
                 lock (failures)
                 {
-                    failures.Count++;
-                    if (retryAfter is { } delay) failures.RetryAfter = clock.GetUtcNow() + delay;
-                    if (failures.Count < 3) return;
-                    failures.RetryAfter = clock.GetUtcNow() + settings.SearchFailureCooldown;
-                    logger?.LogWarning("Search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
-                        candidate.Provider.Id, failures.RetryAfter, reason);
+                    lane.Count++;
+                    if (retryAfter is { } delay) lane.RetryAfter = clock.GetUtcNow() + delay;
+                    if (lane.Count < 3) return;
+                    lane.RetryAfter = clock.GetUtcNow() + settings.SearchFailureCooldown;
+                    if (backgroundWork)
+                        logger?.LogInformation("Background search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
+                            candidate.Provider.Id, lane.RetryAfter, reason);
+                    else
+                        logger?.LogWarning("Search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
+                            candidate.Provider.Id, lane.RetryAfter, reason);
+                }
+            }
+
+            void RecordRateLimit(TimeSpan? retryAfter)
+            {
+                var wait = SearchRateLimitWait(retryAfter);
+                // Background work stays away for at least the failure cooldown, so what the service allows next goes to
+                // listeners' searches rather than to the next batch of matching.
+                var backgroundWait = wait > settings.SearchFailureCooldown ? wait : settings.SearchFailureCooldown;
+                lock (failures)
+                {
+                    var now = clock.GetUtcNow();
+                    var opened = false;
+                    if (!backgroundWork && now + wait > failures.Interactive.RateLimitedUntil)
+                    {
+                        opened = failures.Interactive.RateLimitedUntil <= now;
+                        failures.Interactive.RateLimitedUntil = now + wait;
+                    }
+                    if (now + backgroundWait > failures.Background.RateLimitedUntil)
+                    {
+                        opened |= backgroundWork && failures.Background.RateLimitedUntil <= now;
+                        failures.Background.RateLimitedUntil = now + backgroundWait;
+                    }
+                    if (!opened) return;
+                    if (backgroundWork)
+                        logger?.LogInformation("Background search for {ProviderId} rate limited; background searches resume at {RetryAfter}",
+                            candidate.Provider.Id, failures.Background.RateLimitedUntil);
+                    else
+                        logger?.LogWarning("Search for {ProviderId} rate limited; resuming at {RetryAfter}",
+                            candidate.Provider.Id, failures.Interactive.RateLimitedUntil);
                 }
             }
         }
     }
+
+    // Without a usable Retry-After, a short pause is enough for most services' limits to refill.
+    private static readonly TimeSpan SearchRateLimitFallback = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan SearchRateLimitMaximum = TimeSpan.FromHours(1);
+
+    private static TimeSpan SearchRateLimitWait(TimeSpan? retryAfter) => retryAfter is not { } wait || wait <= TimeSpan.Zero
+        ? SearchRateLimitFallback : wait > SearchRateLimitMaximum ? SearchRateLimitMaximum : wait;
 
     private static bool ValidSnapshot(string? serialized) => serialized != null &&
         JsonSerializer.Deserialize<SearchSnapshot>(serialized) is { } snapshot &&
@@ -365,9 +421,21 @@ public sealed partial class ProtocolProviderGateway
 
     private sealed record CachedSearchWindow(int Limit);
 
+    /// <summary>
+    /// Search pauses for one source account. Listeners' searches and background work (matching, history) keep separate
+    /// failure counts, so a batch job that trips a source never takes it away from the search box.
+    /// </summary>
     private sealed class SearchFailureState
+    {
+        public SearchLaneState Interactive { get; } = new();
+        public SearchLaneState Background { get; } = new();
+    }
+
+    private sealed class SearchLaneState
     {
         public int Count { get; set; }
         public DateTimeOffset RetryAfter { get; set; }
+        public DateTimeOffset RateLimitedUntil { get; set; }
+        public DateTimeOffset PausedUntil => RetryAfter > RateLimitedUntil ? RetryAfter : RateLimitedUntil;
     }
 }

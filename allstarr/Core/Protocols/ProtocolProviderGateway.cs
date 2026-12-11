@@ -704,12 +704,15 @@ public sealed partial class ProtocolProviderGateway(
         ProtocolExecutionContext protocol, string query, int limit) =>
         (await SearchSongsAsync(protocol, query, limit, ProviderRoutePurpose.Automatic)).Songs;
 
+    // Matching runs over whole libraries and feeds, so its searches are background work: they give way to listeners when a
+    // source pushes back, and their failures don't pause the source for listeners.
     public Task<MatchingSongSearchResult> SearchMatchingSongsAsync(
         ProtocolExecutionContext protocol, string query, int limit) =>
-        SearchSongsAsync(protocol, query, limit, ProviderRoutePurpose.Automatic);
+        SearchSongsAsync(protocol, query, limit, ProviderRoutePurpose.Automatic, background: true);
 
     private async Task<MatchingSongSearchResult> SearchSongsAsync(
-        ProtocolExecutionContext protocol, string query, int limit, ProviderRoutePurpose purpose, TimeSpan? budget = null)
+        ProtocolExecutionContext protocol, string query, int limit, ProviderRoutePurpose purpose, TimeSpan? budget = null,
+        bool background = false)
     {
         ArgumentNullException.ThrowIfNull(protocol);
         limit = Math.Clamp(limit, 1, 200);
@@ -744,7 +747,7 @@ public sealed partial class ProtocolProviderGateway(
             sourceTrackId: null,
             purpose: purpose));
         var (snapshots, incompleteProviders) = await SearchPlayableProvidersWithinBudgetAsync(
-            plan.Candidates, query, limit, protocol.CancellationToken, budget);
+            plan.Candidates, query, limit, protocol.CancellationToken, budget, background);
         var songs = snapshots.SelectMany(snapshot => snapshot.Result.Songs)
             .Where(song => effectivePolicy?.Includes(song) != false)
             .Where(song => providerOrder.Contains(

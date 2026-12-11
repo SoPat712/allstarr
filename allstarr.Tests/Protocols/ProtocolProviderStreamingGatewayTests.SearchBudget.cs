@@ -475,6 +475,98 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     [Fact]
+    public async Task MetadataSearch_RateLimitsPauseForTheirRetryAfterInsteadOfTheFailureCooldown()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var limited = true;
+        var provider = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
+        provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(() => limited
+                ? ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(20)))
+                : ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer",
+                    [new(new("deezer", ProviderResourceKind.Track, "track"), "Track", [new("Artist")])])));
+        var log = new Mock<ILogger<ProtocolProviderGateway>>();
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), null, log.Object, provider.Object);
+        var context = Context();
+
+        for (var index = 0; index < 3; index++)
+        {
+            Assert.Empty((await gateway.SearchAsync(context, "Track", 10, 0, 0)).Songs);
+            // Searches inside the wait don't reach the source.
+            Assert.Empty((await gateway.SearchAsync(context, "Track", 10, 0, 0)).Songs);
+            clock.Advance(TimeSpan.FromSeconds(20));
+        }
+        VerifySearchCount(provider, "songs", 3);
+
+        // Three rate limits in a row are three waits, not a provider failure that pauses the source for minutes.
+        limited = false;
+        Assert.Single((await gateway.SearchAsync(context, "Track", 10, 0, 0)).Songs);
+        VerifySearchCount(provider, "songs", 4);
+        log.Verify(item => item.Log(LogLevel.Warning, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("cooling down", StringComparison.Ordinal)),
+            null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MatchingRateLimitHoldsBackgroundWorkOffWithoutPausingListenerSearch()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var limited = true;
+        var provider = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
+        provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(() => limited
+                ? ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(20)))
+                : ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer",
+                    [new(new("deezer", ProviderResourceKind.Track, "track"), "Track", [new("Artist")])])));
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), provider.Object);
+        var context = Context();
+
+        var matching = await gateway.SearchMatchingSongsAsync(context, "www.example.com Track", 15);
+        Assert.Equal(["deezer"], matching.IncompleteProviderIds);
+        VerifySearchCount(provider, "songs", 1);
+
+        // The listener's own search still reaches the source the moment the batch is pushed back.
+        limited = false;
+        Assert.Single((await gateway.SearchAsync(context, "Listener search", 10, 0, 0)).Songs);
+        VerifySearchCount(provider, "songs", 2);
+
+        // Once the source's own wait has passed, matching keeps away for the failure cooldown, leaving the allowance to listeners.
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(["deezer"], (await gateway.SearchMatchingSongsAsync(context, "www.example.com Track", 15)).IncompleteProviderIds);
+        Assert.Single((await gateway.SearchAsync(context, "Another listener search", 10, 0, 0)).Songs);
+        VerifySearchCount(provider, "songs", 3);
+
+        clock.Advance(TimeSpan.FromMinutes(4));
+        var resumed = await gateway.SearchMatchingSongsAsync(context, "www.example.com Track", 15);
+        Assert.Empty(resumed.IncompleteProviderIds);
+        Assert.Single(resumed.Songs);
+        VerifySearchCount(provider, "songs", 4);
+    }
+
+    [Fact]
+    public async Task RepeatedMatchingFailuresCoolDownMatchingOnly()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var failing = true;
+        var provider = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
+        provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .Returns(() => failing
+                ? Task.FromException<ProviderOutcome<ProviderPage<ProviderTrackMetadata>>>(new HttpRequestException("unavailable"))
+                : Task.FromResult(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer",
+                    [new(new("deezer", ProviderResourceKind.Track, "track"), "Track", [new("Artist")])]))));
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), provider.Object);
+        var context = Context();
+
+        for (var index = 0; index < 4; index++)
+            Assert.Empty((await gateway.SearchMatchingSongsAsync(context, "DownloadSite.example Track " + index, 15)).Songs);
+        VerifySearchCount(provider, "songs", 3);
+
+        failing = false;
+        Assert.Single((await gateway.SearchAsync(context, "Listener search", 10, 0, 0)).Songs);
+        VerifySearchCount(provider, "songs", 4);
+    }
+
+    [Fact]
     public async Task MetadataSearch_BackgroundTimeoutsCoolDownEvenWhenProviderIgnoresCancellation()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
