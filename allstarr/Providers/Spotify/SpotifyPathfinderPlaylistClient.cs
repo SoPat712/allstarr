@@ -323,13 +323,24 @@ public sealed partial class SpotifyPathfinderPlaylistClient
                 return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(new(ProviderErrorKind.PermanentFailure));
             var rawItems = Array(content, "items");
             var tracks = new List<ProviderPlaylistTrack>(rawItems.Count);
+            Dictionary<string, int>? leftOut = null;
             for (var index = 0; index < rawItems.Count; index++)
             {
                 var position = offset + index;
                 if (MapTrack(rawItems[index], position, out var reasonCode) is not { } track)
                 {
-                    // Podcast episodes and local files sit in playlists too; they have no song to play, so they are left out.
-                    if (OtherMedia(rawItems[index])) continue;
+                    // Podcast episodes, local files and songs Spotify no longer offers (removed or not available in the
+                    // account's country) sit in playlists too; they have no song to play, so they are left out and the
+                    // rest of the playlist still syncs.
+                    if (NotASong(rawItems[index], out var kind))
+                    {
+                        leftOut ??= new(StringComparer.Ordinal);
+                        leftOut[kind] = leftOut.GetValueOrDefault(kind) + 1;
+                        continue;
+                    }
+                    logger?.LogWarning(
+                        "Spotify playlist item at position {SourcePosition} could not be read: {ReasonCode}; item type {ItemType}, fields {ItemFields}",
+                        position, reasonCode, ItemType(rawItems[index]) ?? "none", ItemFields(rawItems[index]));
                     LogPlaylistPage(
                         request,
                         accountFingerprint,
@@ -346,6 +357,11 @@ public sealed partial class SpotifyPathfinderPlaylistClient
                 tracks.Add(track);
             }
 
+            if (leftOut != null)
+                logger?.LogInformation(
+                    "Spotify playlist {Playlist} page at offset {Offset} left out {Count} items that are not playable songs: {Kinds}",
+                    ProviderPlaylistSnapshotCollector.HashResource(request.PlaylistId)[..12], offset, leftOut.Values.Sum(),
+                    string.Join(", ", leftOut.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => $"{item.Key} {item.Value}")));
             var consumed = rawItems.Count;
             var total = Integer(content, "totalCount") ?? summary.TrackCount;
             var nextOffset = offset + consumed;
@@ -614,10 +630,35 @@ public sealed partial class SpotifyPathfinderPlaylistClient
             ? string.Join(", ", value.EnumerateObject().Select(property => property.Name).Take(12))
             : "none";
 
-    private static bool OtherMedia(JsonElement item) =>
-        (TryPath(item, out var data, "itemV2", "data") || TryPath(item, out data, "track", "data")) &&
-        (String(data, "__typename") is "Episode" or "Chapter" or "LocalTrack" || String(data, "uri") is { } uri &&
-            (uri.StartsWith("spotify:episode:", StringComparison.Ordinal) || uri.StartsWith("spotify:local:", StringComparison.Ordinal)));
+    private static bool ItemData(JsonElement item, out JsonElement data) =>
+        TryPath(item, out data, "itemV2", "data") || TryPath(item, out data, "track", "data");
+
+    private static string? ItemType(JsonElement item) =>
+        ItemData(item, out var data) ? ContractText(String(data, "__typename"), 80) : null;
+
+    private static string ItemFields(JsonElement item) =>
+        ItemData(item, out var data) ? PropertyNames(data) : PropertyNames(item);
+
+    // An item that names a type other than a song (an episode, a chapter, a local file, or Spotify's NotFound and
+    // RestrictedContent stand-ins for songs it no longer offers) has nothing to play. A song whose id can't be read is
+    // still a failure, since that means Spotify's response changed shape.
+    private static bool NotASong(JsonElement item, out string kind)
+    {
+        kind = "";
+        if (!ItemData(item, out var data)) return false;
+        var type = ContractText(String(data, "__typename"), 80);
+        if (type != null && type != "Track")
+        {
+            kind = type;
+            return true;
+        }
+        if (String(data, "uri") is { } uri)
+        {
+            if (uri.StartsWith("spotify:episode:", StringComparison.Ordinal)) kind = "Episode";
+            else if (uri.StartsWith("spotify:local:", StringComparison.Ordinal)) kind = "LocalTrack";
+        }
+        return kind.Length > 0;
+    }
 
     private static ProviderPlaylistTrack? MapTrack(
         JsonElement item,

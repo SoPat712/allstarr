@@ -243,6 +243,45 @@ public sealed class SpotifyPathfinderCompatibilityTests
     }
 
     [Fact]
+    public async Task PlaylistsLeaveOutItemsThatAreNotPlayableSongsAndKeepEverySongsPosition()
+    {
+        var handler = new JsonHandler("""
+            {"data":{"playlistV2":{"name":"Mix","revisionId":"revision","content":{"totalCount":6,"items":[
+              {"itemV2":{"data":{"__typename":"Track","uri":"spotify:track:first","name":"First","artists":{"items":[{"profile":{"name":"Artist"}}]}}}},
+              {"itemV2":{"data":{"__typename":"NotFound"}}},
+              {"itemV2":{"data":{"__typename":"RestrictedContent"}}},
+              {"itemV2":{"data":{"__typename":"Episode","uri":"spotify:episode:talk","name":"Talk"}}},
+              {"itemV2":{"data":{"uri":"spotify:local:Artist:Album:Home+Recording:200","name":"Home Recording"}}},
+              {"itemV2":{"data":{"__typename":"Track","uri":"spotify:track:last","name":"Last","artists":{"items":[{"profile":{"name":"Artist"}}]}}}}
+            ]}}}}
+            """);
+        using var http = new HttpClient(handler);
+        var outcome = await new SpotifyPathfinderPlaylistClient(http).GetPlaylistTracksAsync("token", new(
+            new("spotify", ProviderResourceKind.Playlist, "3fCEBvwpzqBGeSiRq7yTs3"), new ProviderPageRequest()), default);
+
+        Assert.True(outcome.IsSuccess);
+        var tracks = outcome.RequireValue().Tracks.Items;
+        Assert.Equal(["first", "last"], tracks.Select(item => item.TrackId.Value));
+        Assert.Equal([0, 5], tracks.Select(item => item.Position));
+    }
+
+    [Fact]
+    public async Task APlaylistSongWhoseIdCannotBeReadStillFailsThePage()
+    {
+        var handler = new JsonHandler("""
+            {"data":{"playlistV2":{"name":"Mix","revisionId":"revision","content":{"totalCount":2,"items":[
+              {"itemV2":{"data":{"__typename":"Track","uri":"spotify:track:first","name":"First","artists":{"items":[{"profile":{"name":"Artist"}}]}}}},
+              {"itemV2":{"data":{"__typename":"Track","name":"No identity","artists":{"items":[{"profile":{"name":"Artist"}}]}}}}
+            ]}}}}
+            """);
+        using var http = new HttpClient(handler);
+        var outcome = await new SpotifyPathfinderPlaylistClient(http).GetPlaylistTracksAsync("token", new(
+            new("spotify", ProviderResourceKind.Playlist, "3fCEBvwpzqBGeSiRq7yTs3"), new ProviderPageRequest()), default);
+
+        Assert.False(outcome.IsSuccess);
+    }
+
+    [Fact]
     public async Task LikedSongsKeepWhenEachSongWasLiked()
     {
         var handler = new JsonHandler("""
