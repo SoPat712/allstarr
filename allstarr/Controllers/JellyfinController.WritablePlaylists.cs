@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
+using allstarr.Core.Protocols.Jellyfin;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -77,12 +78,13 @@ public partial class JellyfinController
         }
     }
 
-    private async Task<IActionResult?> ReadWritablePlaylistDefinitionAsync(string playlistId)
+    // A virtual playlist id comes with the view already read for it.
+    private async Task<IActionResult?> ReadWritablePlaylistDefinitionAsync(string playlistId, VirtualPlaylistReadModel? view)
     {
         var protocol = HttpContext.RequireProtocolExecutionContext();
         if (await WritablePlaylists.ReadForkAsync(protocol, playlistId, HttpContext.RequestAborted) != null) return null;
         var id = _virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(playlistId)
-            ? await _virtualPlaylistProtocolAdapter.GetTargetPlaylistIdAsync(protocol, playlistId, HttpContext.RequestAborted)
+            ? JellyfinVirtualPlaylistProtocolAdapter.WritableTargetId(view)
             : playlistId;
         if (id == null) return null;
         var saved = await WritablePlaylists.ReadAsync(protocol, id, HttpContext.RequestAborted);

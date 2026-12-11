@@ -15,14 +15,18 @@ public partial class JellyfinController
     [HttpGet("Playlists/{playlistId}", Order = 1)]
     public async Task<IActionResult> GetPlaylistDefinition(string playlistId)
     {
-        var writable = await ReadWritablePlaylistDefinitionAsync(playlistId);
-        if (writable != null) return writable;
         if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(playlistId))
         {
-            return await _virtualPlaylistProtocolAdapter.ReadDefinitionAsync(
-                       HttpContext.RequireProtocolExecutionContext(), playlistId, HttpContext.RequestAborted)
-                   ?? NotFound();
+            // One view serves both the writable check and the definition.
+            var protocol = HttpContext.RequireProtocolExecutionContext();
+            var view = await _virtualPlaylistProtocolAdapter.ReadPlaylistViewAsync(protocol, playlistId, HttpContext.RequestAborted);
+            return await ReadWritablePlaylistDefinitionAsync(playlistId, view) ??
+                   await _virtualPlaylistProtocolAdapter.ReadViewDefinitionAsync(protocol, view, HttpContext.RequestAborted) ??
+                   NotFound();
         }
+
+        var writable = await ReadWritablePlaylistDefinitionAsync(playlistId, null);
+        if (writable != null) return writable;
 
         var durable = await _virtualPlaylistProtocolAdapter.ReadDefinitionAsync(
             HttpContext.RequireProtocolExecutionContext(), playlistId, HttpContext.RequestAborted);

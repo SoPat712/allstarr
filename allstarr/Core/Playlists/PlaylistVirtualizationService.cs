@@ -347,11 +347,14 @@ public sealed class PlaylistVirtualizationService(
         if (personalMixes == null ? allstarr.Core.Music.PersonalMixService.IsExternalLink(link) :
             !await personalMixes.IsExternalVisibleAsync(context, link, cancellationToken)) return null;
         BackendPlaylistSnapshot? authorizedTarget = null;
+        Task<BackendLibraryAccess>? accessRead = null;
         if (!string.IsNullOrWhiteSpace(link.TargetPlaylistId) &&
             (visibleTargetIds?.Contains(link.TargetPlaylistId) != true ||
              (projectionMode ?? link.ProjectionMode) == PlaylistProjectionMode.Target))
         {
             if (targets == null) return null;
+            // Library permissions can need their own media server call; it runs while the playlist itself is read.
+            accessRead = libraryAccess.ResolveAsync(context, cancellationToken);
             var read = await targets.Resolve(link.TargetProtocol).ReadAsync(
                 new BackendPlaylistTargetContext(link.TargetBackendInstanceId, context.VerifiedBackendPrincipalId,
                     link.OwnerUserId == actor.EffectiveUserId ? link.TargetCredentialReferenceId?.ToString() : null), link.TargetPlaylistId, cancellationToken);
@@ -385,7 +388,7 @@ public sealed class PlaylistVirtualizationService(
             .Select(item => item.BackendItemId!)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        var access = await libraryAccess.ResolveAsync(context, cancellationToken);
+        var access = await (accessRead ?? libraryAccess.ResolveAsync(context, cancellationToken));
         var localCopies = await LibraryTrackAccess.Query(db, context, access)
             .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId && backendIds.Contains(item.BackendItemId))
             .OrderBy(item => item.BackendLibraryId).ThenBy(item => item.Id)

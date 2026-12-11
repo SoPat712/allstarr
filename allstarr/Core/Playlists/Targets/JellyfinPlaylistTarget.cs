@@ -156,49 +156,94 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
         return new(BackendPlaylistTargetStatus.Success, members);
     }
 
+    // Jellyfin answers a playlist's members a page at a time.
+    internal const int MemberPageSize = 200;
+    // Pages of one playlist requested at once: a long playlist opens in a few round trips instead of one per page,
+    // while one read stays well inside the media server client's connection limit.
+    internal const int ConcurrentMemberPages = 4;
+
     public async Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot>> ReadAsync(
         BackendPlaylistTargetContext context,
         string backendPlaylistId,
         CancellationToken cancellationToken)
     {
-        var metadataResponse = await SendAsync(context, HttpMethod.Get, $"Users/{Escape(context.VerifiedPrincipalId)}/Items/{Escape(backendPlaylistId)}", null, cancellationToken);
-        if (!metadataResponse.IsSuccess) return ConvertFailure<BackendPlaylistSnapshot>(metadataResponse);
-        using var metadata = JsonDocument.Parse(metadataResponse.Body!);
-        var root = metadata.RootElement;
-        var memberList = new List<BackendPlaylistMember>();
-        int? reportedCount = null;
-        while (true)
+        using var reads = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var gate = new SemaphoreSlim(ConcurrentMemberPages);
+        var pages = new Dictionary<int, Task<HttpResult>>();
+        // The metadata and the first page of members don't depend on each other, so both are asked for together.
+        var metadataRead = SendAsync(context, HttpMethod.Get, $"Users/{Escape(context.VerifiedPrincipalId)}/Items/{Escape(backendPlaylistId)}", null, reads.Token);
+        pages[0] = ReadPageAsync(0);
+        try
         {
-            var membersResponse = await SendAsync(context, HttpMethod.Get,
-                $"Playlists/{Escape(backendPlaylistId)}/Items?UserId={Escape(context.VerifiedPrincipalId)}&Fields=RunTimeTicks&StartIndex={memberList.Count}&Limit=200",
-                null, cancellationToken);
-            if (!membersResponse.IsSuccess) return ConvertFailure<BackendPlaylistSnapshot>(membersResponse);
-            using var members = JsonDocument.Parse(membersResponse.Body!);
-            var page = members.RootElement.GetPropertyOrDefault("Items").EnumerateArrayOrEmpty().ToArray();
-            reportedCount = members.RootElement.Int64OrNull("TotalRecordCount") is { } count && count is >= 0 and <= int.MaxValue
-                ? (int)count : null;
-            memberList.AddRange(page.Select(item => new BackendPlaylistMember(
-                item.StringOrNull("Id") ?? throw new JsonException("Jellyfin playlist member has no Id."),
-                item.StringOrNull("PlaylistItemId"),
-                MillisecondsFromTicks(item.Int64OrNull("RunTimeTicks")), item.GetRawText())));
-            if (reportedCount.HasValue ? memberList.Count >= reportedCount : page.Length < 200) break;
-            if (page.Length == 0)
-                return new(BackendPlaylistTargetStatus.BackendFailure, ErrorCode: "incomplete-playlist-response");
+            var metadataResponse = await metadataRead;
+            if (!metadataResponse.IsSuccess) return ConvertFailure<BackendPlaylistSnapshot>(metadataResponse);
+            using var metadata = JsonDocument.Parse(metadataResponse.Body!);
+            var root = metadata.RootElement;
+            var memberList = new List<BackendPlaylistMember>();
+            int? reportedCount = null;
+            while (true)
+            {
+                if (!pages.TryGetValue(memberList.Count, out var pageRead))
+                    pages[memberList.Count] = pageRead = ReadPageAsync(memberList.Count);
+                var membersResponse = await pageRead;
+                if (!membersResponse.IsSuccess) return ConvertFailure<BackendPlaylistSnapshot>(membersResponse);
+                using var members = JsonDocument.Parse(membersResponse.Body!);
+                var page = members.RootElement.GetPropertyOrDefault("Items").EnumerateArrayOrEmpty().ToArray();
+                reportedCount = members.RootElement.Int64OrNull("TotalRecordCount") is { } count && count is >= 0 and <= int.MaxValue
+                    ? (int)count : null;
+                memberList.AddRange(page.Select(item => new BackendPlaylistMember(
+                    item.StringOrNull("Id") ?? throw new JsonException("Jellyfin playlist member has no Id."),
+                    item.StringOrNull("PlaylistItemId"),
+                    MillisecondsFromTicks(item.Int64OrNull("RunTimeTicks")), item.GetRawText())));
+                if (reportedCount.HasValue ? memberList.Count >= reportedCount : page.Length < MemberPageSize) break;
+                if (page.Length == 0)
+                    return new(BackendPlaylistTargetStatus.BackendFailure, ErrorCode: "incomplete-playlist-response");
+                // Once the first full page reports the total, the remaining pages are known and are asked for together.
+                // Each is still read in order at the offset the members so far reach, so a page that comes back short
+                // or with another total sends the read back to one page at a time, as before.
+                if (pages.Count == 1 && reportedCount is { } total && page.Length == MemberPageSize)
+                    for (var start = MemberPageSize; start < total; start += MemberPageSize)
+                        pages[start] = ReadPageAsync(start);
+            }
+            var name = root.StringOrNull("Name") ?? backendPlaylistId;
+            var description = root.StringOrNull("Overview");
+            var artwork = root.GetPropertyOrDefault("ImageTags").StringOrNull("Primary");
+            var duration = MillisecondsFromTicks(root.Int64OrNull("RunTimeTicks")) ??
+                           (memberList.Count == 0
+                               ? 0
+                               : memberList.All(item => item.DurationMilliseconds.HasValue)
+                                   ? memberList.Sum(item => item.DurationMilliseconds!.Value)
+                                   : null);
+            var fingerprint = BackendPlaylistSnapshot.ComputeFingerprint(backendPlaylistId, name, memberList, description, artwork);
+            return new(BackendPlaylistTargetStatus.Success,
+                new(backendPlaylistId, name, memberList, fingerprint, null, description, artwork,
+                    reportedCount ?? memberList.Count, duration),
+                metadataResponse.Status);
         }
-        var name = root.StringOrNull("Name") ?? backendPlaylistId;
-        var description = root.StringOrNull("Overview");
-        var artwork = root.GetPropertyOrDefault("ImageTags").StringOrNull("Primary");
-        var duration = MillisecondsFromTicks(root.Int64OrNull("RunTimeTicks")) ??
-                       (memberList.Count == 0
-                           ? 0
-                           : memberList.All(item => item.DurationMilliseconds.HasValue)
-                               ? memberList.Sum(item => item.DurationMilliseconds!.Value)
-                               : null);
-        var fingerprint = BackendPlaylistSnapshot.ComputeFingerprint(backendPlaylistId, name, memberList, description, artwork);
-        return new(BackendPlaylistTargetStatus.Success,
-            new(backendPlaylistId, name, memberList, fingerprint, null, description, artwork,
-                reportedCount ?? memberList.Count, duration),
-            metadataResponse.Status);
+        finally
+        {
+            // A failed read, or a page that changed the plan, leaves pages that are no longer needed.
+            reads.Cancel();
+            // A request the read already waited for has reported its own failure, and one it no longer needs must not
+            // turn a finished read into an error, so any failure here is only waited out.
+            foreach (var pending in pages.Values.Append(metadataRead))
+            {
+                try { await pending; }
+                catch (Exception) { }
+            }
+        }
+
+        async Task<HttpResult> ReadPageAsync(int startIndex)
+        {
+            await gate.WaitAsync(reads.Token);
+            try
+            {
+                return await SendAsync(context, HttpMethod.Get,
+                    $"Playlists/{Escape(backendPlaylistId)}/Items?UserId={Escape(context.VerifiedPrincipalId)}&Fields=RunTimeTicks&StartIndex={startIndex}&Limit={MemberPageSize}",
+                    null, reads.Token);
+            }
+            finally { gate.Release(); }
+        }
     }
 
     public async Task<bool> CanWriteAsync(BackendPlaylistTargetContext context, string backendPlaylistId,

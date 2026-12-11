@@ -145,7 +145,8 @@ public sealed partial class ProtocolRouteFixtureTests
     ];
 
     private static ProtocolFactory LinkedPlaylistLookupFactory(bool spotifyAlias, PlaylistSummaryReads reads, bool denied = false,
-        int playlistCount = 3, List<string>? requests = null)
+        int playlistCount = 3, List<string>? requests = null, Func<HttpRequestMessage, HttpResponseMessage?>? upstream = null,
+        Action? accessResolved = null)
     {
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()))
@@ -157,6 +158,7 @@ public sealed partial class ProtocolRouteFixtureTests
         policies.Setup(item => item.ResolveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(policy);
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
+            .Callback(() => accessResolved?.Invoke())
             .ReturnsAsync(new BackendLibraryAccess(true, []));
         access.Setup(item => item.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => new BackendLibraryAccessContext(new(ProtocolKind.Jellyfin,
@@ -174,6 +176,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             var path = request.RequestUri!.AbsolutePath;
             requests?.Add(path);
+            if (upstream?.Invoke(request) is { } answered) return answered;
             var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
             if (path == "/Users/Me") return Json(200, """{"Id":"user-1","Name":"Owner"}""");
             if (path is "/Users/user-1/Views" or "/UserViews") return Json(200, """{"Items":[{"Id":"music-library","CollectionType":"music"},{"Id":"playlists-folder","Type":"PlaylistsFolder"}]}""");

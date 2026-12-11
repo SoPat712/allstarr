@@ -229,11 +229,16 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
             await playlists.ReadAsync(context, id, cancellationToken);
     }
 
-    public async Task<string?> GetTargetPlaylistIdAsync(ProtocolExecutionContext context, string id, CancellationToken cancellationToken)
-    {
-        var playlist = await ReadViewAsync(context, id, cancellationToken);
-        return playlist?.Mode is PlaylistLinkMode.Materialized or PlaylistLinkMode.Hybrid ? playlist.TargetPlaylistId : null;
-    }
+    public async Task<string?> GetTargetPlaylistIdAsync(ProtocolExecutionContext context, string id, CancellationToken cancellationToken) =>
+        WritableTargetId(await ReadViewAsync(context, id, cancellationToken));
+
+    // A playlist kept in a Jellyfin playlist reads that playlist again on every view, so a request that needs both the
+    // writable target and the definition reads the view once and passes it on.
+    public Task<VirtualPlaylistReadModel?> ReadPlaylistViewAsync(ProtocolExecutionContext context, string id, CancellationToken cancellationToken) =>
+        ReadViewAsync(context, id, cancellationToken);
+
+    public static string? WritableTargetId(VirtualPlaylistReadModel? playlist) =>
+        playlist?.Mode is PlaylistLinkMode.Materialized or PlaylistLinkMode.Hybrid ? playlist.TargetPlaylistId : null;
 
     public Task<JellyfinPlaylistMutationRoute?> ResolveMutationAsync(
         ProtocolExecutionContext context,
@@ -328,9 +333,12 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
     }
 
     public async Task<IActionResult?> ReadDefinitionAsync(
-        ProtocolExecutionContext context, string id, CancellationToken cancellationToken)
+        ProtocolExecutionContext context, string id, CancellationToken cancellationToken) =>
+        await ReadViewDefinitionAsync(context, await ReadViewAsync(context, id, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult?> ReadViewDefinitionAsync(
+        ProtocolExecutionContext context, VirtualPlaylistReadModel? playlist, CancellationToken cancellationToken)
     {
-        var playlist = await ReadViewAsync(context, id, cancellationToken);
         if (playlist != null) playlist = await ProjectAsync(playlist, context);
         return playlist == null ? null : await DefinitionAsync(context, playlist, cancellationToken);
     }
