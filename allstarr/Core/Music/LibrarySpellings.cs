@@ -35,10 +35,11 @@ public sealed class LibrarySpellings(IDbContextFactory<AllstarrDbContext> factor
         var letters = compact.Where(char.IsLetterOrDigit).ToArray();
         if (letters.Length < MinimumLength) return null;
         var pattern = string.Join("%", letters) + "%";
-        var titles = await tracks.Where(track => EF.Functions.Like(track.Title, pattern)).Select(track => track.Title).Distinct().Take(Scanned).ToArrayAsync(token);
-        var artists = await tracks.Where(track => EF.Functions.Like(track.Artist, pattern)).Select(track => track.Artist).Distinct().Take(Scanned).ToArrayAsync(token);
+        // Names are sorted before the cap so the same search always looks at the same names.
+        var titles = await tracks.Where(track => EF.Functions.Like(track.Title, pattern)).Select(track => track.Title).Distinct().OrderBy(name => name).Take(Scanned).ToArrayAsync(token);
+        var artists = await tracks.Where(track => EF.Functions.Like(track.Artist, pattern)).Select(track => track.Artist).Distinct().OrderBy(name => name).Take(Scanned).ToArrayAsync(token);
         var albums = await tracks.Where(track => track.Album != null && EF.Functions.Like(track.Album, pattern)).Select(track => track.Album!)
-            .Distinct().Take(Scanned).ToArrayAsync(token);
+            .Distinct().OrderBy(name => name).Take(Scanned).ToArrayAsync(token);
         string? Exact(IEnumerable<string> names) => names.FirstOrDefault(name => Compact(name) == compact);
         string? Prefix(IEnumerable<string> names) => names.FirstOrDefault(name => Compact(name).StartsWith(compact, StringComparison.Ordinal));
         var found = Exact(artists) ?? Exact(titles) ?? Exact(albums) ?? Prefix(titles) ?? Prefix(artists) ?? Prefix(albums);

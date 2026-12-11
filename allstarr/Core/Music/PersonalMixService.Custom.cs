@@ -96,7 +96,7 @@ public sealed partial class PersonalMixService
         diagnostics?.Add("library-access-succeeded", access.Succeeded ? 1 : 0);
         LibraryTrackRecord[] library;
         using (diagnostics?.Phase("seed"))
-            library = await query.Where(item => item.BackendItemId == request.SeedId).Take(600).ToArrayAsync(token);
+            library = await query.Where(item => item.BackendItemId == request.SeedId).OrderBy(item => item.Id).Take(600).ToArrayAsync(token);
         diagnostics?.Add("seed-library-found", library.Length);
         var seed = await SeedRowsAsync(context, library, request, token, diagnostics);
         var artists = seed.Rows.Where(row => row.Source == "radio").SelectMany(row => row.Song.Artists.Append(row.Song.Artist))

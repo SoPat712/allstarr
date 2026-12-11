@@ -219,7 +219,7 @@ public sealed partial class PersonalMixServiceTests
         Assert.Equal(failures, mix.Evidence!.ProviderFailures);
         var entry = Assert.Single(logger.Entries);
         Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Information, entry.Level);
-        Assert.StartsWith("Mix generation workout: shared stages [", entry.Message);
+        Assert.Matches(@"^Mix generation workout for listener [0-9a-f]{8}: shared stages \[", entry.Message);
         Assert.Contains("fill.offered=6", entry.Message);
         Assert.Contains("qualified=6, shown=6, music=0, services=6", entry.Message);
         Assert.Contains("broken/" + (typedFailure ? "RateLimited" : "TransientFailure") + "=" + failures, entry.Message);
@@ -235,7 +235,7 @@ public sealed partial class PersonalMixServiceTests
         await service.GenerateAsync(owner, allowProviderReads: false);
         Assert.Equal(PersonalMixRules.Kinds.Length, logger.Entries.Count);
         foreach (var kind in PersonalMixRules.Kinds)
-            Assert.Single(logger.Entries, item => item.Message.StartsWith("Mix generation " + kind + ":", StringComparison.Ordinal));
+            Assert.Single(logger.Entries, item => item.Message.StartsWith("Mix generation " + kind + " for listener ", StringComparison.Ordinal));
     }
 
     [Fact]

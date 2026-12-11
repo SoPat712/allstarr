@@ -296,8 +296,11 @@ public partial class JellyfinController
 
             if (playbackStartAccepted)
             {
-                _logger.LogInformation("🎵 Local track playback started: {Name} (ID: {ItemId})",
-                    itemName ?? ParsePlaybackItemName(doc.RootElement) ?? "Unknown", itemId);
+                // Most clients report only the item's id, so the name is logged only when one was sent.
+                if ((itemName ?? ParsePlaybackItemName(doc.RootElement)) is { } startedName)
+                    _logger.LogInformation("🎵 Local track playback started: {Name} (ID: {ItemId})", startedName, itemId);
+                else
+                    _logger.LogInformation("🎵 Local track playback started: {ItemId}", itemId);
                 await QueuePlaybackSignalAsync(PlaybackTransition.Start, itemId, deviceId, playSessionId, positionTicks);
             }
 
@@ -998,8 +1001,10 @@ public partial class JellyfinController
 
                 ObservePlaybackActivity(doc.RootElement, itemId, deviceId, receipt, stopped: true);
 
-                _logger.LogInformation("🎵 Local track playback stopped: {Name} (ID: {ItemId})",
-                    itemName ?? "Unknown", itemId);
+                if (itemName != null)
+                    _logger.LogInformation("🎵 Local track playback stopped: {Name} (ID: {ItemId})", itemName, itemId);
+                else
+                    _logger.LogInformation("🎵 Local track playback stopped: {ItemId}", itemId);
 
                 if (await ShouldSuppressPlaybackSignalAsync("stop", deviceId, itemId))
                 {

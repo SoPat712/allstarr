@@ -520,7 +520,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         finally
         {
             generations.Release();
-            foreach (var kind in generatedKinds) diagnostics.Log(logger, kind, generated?.Mixes.GetValueOrDefault(kind)?.Evidence, completed);
+            foreach (var kind in generatedKinds) diagnostics.Log(logger, kind, generated?.Mixes.GetValueOrDefault(kind)?.Evidence, completed, owner);
         }
     }
 

@@ -49,13 +49,15 @@ internal sealed class MixGenerationDiagnostics
     }
 
     private static string Counts<T>(IEnumerable<KeyValuePair<string, T>> values) => string.Join(",", values.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value));
-    internal void Log(ILogger<PersonalMixService>? logger, string kind, MixRecipeEvidence? evidence, bool completed)
+    internal void Log(ILogger<PersonalMixService>? logger, string kind, MixRecipeEvidence? evidence, bool completed, Guid owner = default)
     {
         if (logger == null) return;
+        // Each listener's mixes are built separately; a short fingerprint (not the id) tells their runs apart in the log.
+        var listener = owner == Guid.Empty ? "unknown" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(owner.ToByteArray()))[..8].ToLowerInvariant();
         var inbox = kind == "release-radar" ? string.Join(";", Inbox.Select((entry, index) =>
             "entry" + (index + 1) + "[" + Counts(entry.Counts) + "]")) : "";
-        logger.LogInformation("Mix generation {Kind}: shared stages [{Stages}]; live={Live}, imported={Imported}, primary={Primary}, fallback={Fallback}, candidates={Candidates}, qualified={Qualified}, shown={Shown}, music={Music}, services={Services}; excluded [{Excluded}]; inbox [{Inbox}]; provider failures [{Failures}]; reads={Reads}; shared phases ms [{Phases},total={Total}]; completed={Completed}",
-            kind, Counts(stages), evidence?.LivePlays ?? 0, evidence?.ImportedPlays ?? 0, evidence?.PrimaryPlays ?? 0, evidence?.FallbackPlays ?? 0,
+        logger.LogInformation("Mix generation {Kind} for listener {Listener}: shared stages [{Stages}]; live={Live}, imported={Imported}, primary={Primary}, fallback={Fallback}, candidates={Candidates}, qualified={Qualified}, shown={Shown}, music={Music}, services={Services}; excluded [{Excluded}]; inbox [{Inbox}]; provider failures [{Failures}]; reads={Reads}; shared phases ms [{Phases},total={Total}]; completed={Completed}",
+            kind, listener, Counts(stages), evidence?.LivePlays ?? 0, evidence?.ImportedPlays ?? 0, evidence?.PrimaryPlays ?? 0, evidence?.FallbackPlays ?? 0,
             evidence?.Candidates ?? 0, evidence?.Qualified ?? 0, evidence?.Shown ?? 0, evidence?.FromMusic ?? 0, evidence?.FromServices ?? 0,
             Counts(evidence?.Excluded ?? new Dictionary<string, int>()), inbox, Counts(failures), evidence?.ProviderReads ?? Reads,
             Counts(phases), total.ElapsedMilliseconds, completed ? 1 : 0);

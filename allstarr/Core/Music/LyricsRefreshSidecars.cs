@@ -19,7 +19,7 @@ public sealed class LyricsRefreshSidecars(IDbContextFactory<AllstarrDbContext> f
         var paths = await db.ManagedFiles.AsNoTracking().Where(file => file.IsManaged && file.RemovedAt == null &&
             (db.Set<RecordingKeptRouteEntity>().Any(route => route.CanonicalRecordingId == recording && route.ManagedFileId == file.Id) ||
              db.LibraryTracks.Any(track => track.CanonicalRecordingId == recording && track.FilePath == file.CanonicalPath)))
-            .Select(file => file.CanonicalPath).Distinct().Take(10).ToArrayAsync(token);
+            .Select(file => file.CanonicalPath).Distinct().OrderBy(path => path).Take(10).ToArrayAsync(token);
         foreach (var path in paths)
         {
             try
