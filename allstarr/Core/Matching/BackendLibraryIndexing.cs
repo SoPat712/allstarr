@@ -15,7 +15,14 @@ using Microsoft.Extensions.Options;
 namespace allstarr.Core.Matching;
 
 public sealed record LibraryCatalogScanRequest(string? BackendLibraryId, Guid? CredentialReferenceId = null, int PageSize = 200);
-public sealed record LibraryCatalogScanResult(int Seen, int Indexed, int SkippedPathless, int SkippedMalformed, int Pages);
+/// <summary>
+/// What one pass over the media server's listing did. <paramref name="SkippedPathless"/> songs have no file path the
+/// index can stand on; <paramref name="SkippedMalformed"/> songs lacked an id, a title or a date, or were refused by the
+/// index. <paramref name="IndexedWithoutArtist"/> songs were indexed although neither they nor their album name an
+/// artist. Every pass reads the whole listing, so a skipped song is looked at again on the next one.
+/// </summary>
+public sealed record LibraryCatalogScanResult(int Seen, int Indexed, int SkippedPathless, int SkippedMalformed, int Pages,
+    int IndexedWithoutArtist = 0);
 
 public interface IBackendLibraryCatalogScanner
 {
@@ -54,6 +61,12 @@ public abstract class JsonLibraryCatalogScanner(ILibraryIndexService index, IPla
                 values[property.Name.ToLowerInvariant()] = property.Value.GetString()!;
         return values;
     }
+    /// <summary>
+    /// The song's artist credit: its own artists, else its album artist, else empty. An empty artist reads as unknown
+    /// everywhere matching looks at it, so a file without an artist tag is still indexed by its title and path.
+    /// </summary>
+    protected static string ArtistCredit(IReadOnlyCollection<string> artists, string? albumArtist) =>
+        artists.Count > 0 ? string.Join(", ", artists) : albumArtist?.Trim() ?? string.Empty;
     protected static void ValidateRequest(ProtocolExecutionContext context, LibraryCatalogScanRequest request)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -91,7 +104,7 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
         if (request.BackendLibraryId is not null && !libraries.Contains(request.BackendLibraryId, StringComparer.Ordinal))
             throw new InvalidOperationException("The requested Jellyfin music library is unavailable or not selected.");
         if (request.BackendLibraryId is not null) libraries = [request.BackendLibraryId];
-        var seen = 0; var indexed = 0; var pathless = 0; var malformed = 0; var pages = 0;
+        var seen = 0; var indexed = 0; var pathless = 0; var malformed = 0; var pages = 0; var withoutArtist = 0;
         foreach (var libraryId in libraries)
         {
             var offset = 0;
@@ -116,21 +129,24 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                     // returned, so use it as the source revision fallback.
                     var modified = Date(item, "DateModified") ?? Date(item, "DateCreated");
                     var artists = item.TryGetProperty("Artists", out var artistValues) && artistValues.ValueKind == JsonValueKind.Array
-                        ? artistValues.EnumerateArray().Select(value => value.GetString()).Where(value => !string.IsNullOrWhiteSpace(value)).ToArray() : [];
-                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || artists.Length == 0 || modified == null) { malformed++; continue; }
+                        ? artistValues.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String).Select(value => value.GetString()!)
+                            .Where(value => !string.IsNullOrWhiteSpace(value)).ToArray() : [];
+                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || modified == null) { malformed++; continue; }
+                    var artist = ArtistCredit(artists, Text(item, "AlbumArtist"));
                     var providers = item.TryGetProperty("ProviderIds", out var providerRoot) ? ProviderIds(providerRoot) : new Dictionary<string, string>();
                     var ticks = Number(item, "RunTimeTicks");
                     var duration = ticks > 0 ? ticks / TimeSpan.TicksPerMillisecond : null;
                     var imageTag = item.TryGetProperty("ImageTags", out var tags) ? Text(tags, "Primary") : null;
                     try
                     {
-                        await Index.UpsertAsync(context, new(libraryId, id, path, title, string.Join(", ", artists), Text(item, "Album"),
+                        await Index.UpsertAsync(context, new(libraryId, id, path, title, artist, Text(item, "Album"),
                             Text(item, "AlbumArtist"), duration, duration.HasValue ? "jellyfin" : null,
                             duration.HasValue ? Clock.UtcNow : null, Get(providers, "isrc"),
                             Get(providers, "musicbrainzrecording") ?? Get(providers, "musicbrainztrack"),
                             Get(providers, "musicbrainzalbum"), Get(providers, "musicbrainzartist"), providers, null, null,
                             imageTag == null ? null : $"jellyfin-cover:{id}:{imageTag}", modified.Value), cancellationToken);
                         indexed++;
+                        if (artist.Length == 0) withoutArtist++;
                     }
                     catch (ArgumentException) { malformed++; }
                 }
@@ -139,7 +155,7 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 if (items.Length == 0 || items.Length < request.PageSize || total.HasValue && offset >= total) break;
             }
         }
-        var result = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages);
+        var result = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages, withoutArtist);
         return result;
     }
 
@@ -205,7 +221,7 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
         if (request.BackendLibraryId is not null && !libraries.Contains(request.BackendLibraryId, StringComparer.Ordinal))
             throw new InvalidOperationException("The requested Subsonic music library is unavailable or not selected.");
         if (request.BackendLibraryId is not null) libraries = [request.BackendLibraryId];
-        var seen = 0; var indexed = 0; var pathless = 0; var malformed = 0; var pages = 0;
+        var seen = 0; var indexed = 0; var pathless = 0; var malformed = 0; var pages = 0; var withoutArtist = 0;
         foreach (var libraryId in libraries)
         {
             var offset = 0;
@@ -231,8 +247,10 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 {
                     var path = Text(item, "path");
                     if (string.IsNullOrWhiteSpace(path)) { pathless++; continue; }
-                    var id = Text(item, "id"); var title = Text(item, "title"); var artist = Text(item, "artist"); var modified = Date(item, "created") ?? Date(item, "changed");
-                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist) || modified == null) { malformed++; continue; }
+                    var id = Text(item, "id"); var title = Text(item, "title"); var modified = Date(item, "created") ?? Date(item, "changed");
+                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || modified == null) { malformed++; continue; }
+                    var artist = ArtistCredit(Text(item, "artist") is { } named && !string.IsNullOrWhiteSpace(named) ? [named] : [],
+                        Text(item, "albumArtist"));
                     var providers = new SortedDictionary<string, string>(StringComparer.Ordinal);
                     Add(providers, "musicbrainztrack", Text(item, "musicBrainzId")); Add(providers, "isrc", Text(item, "isrc"));
                     if (item.TryGetProperty("providerIds", out var providerRoot)) foreach (var pair in ProviderIds(providerRoot)) providers[pair.Key] = pair.Value;
@@ -246,6 +264,7 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                             Text(item, "musicBrainzId"), Text(item, "releaseMusicBrainzId"), Text(item, "artistMusicBrainzId"),
                             providers, null, null, Text(item, "coverArt") is { } cover ? $"subsonic-cover:{cover}" : null, modified.Value), cancellationToken);
                         indexed++;
+                        if (artist.Length == 0) withoutArtist++;
                     }
                     catch (ArgumentException) { malformed++; }
                 }
@@ -253,7 +272,7 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 if (items.Length < request.PageSize) break;
             }
         }
-        var scan = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages);
+        var scan = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages, withoutArtist);
         return scan;
     }
     // A song is gone only when the server says it has no such song (error 70) while still listing the music folder.

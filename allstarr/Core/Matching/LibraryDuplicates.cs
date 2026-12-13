@@ -83,7 +83,7 @@ public sealed partial class LibraryDuplicates
                      {
                          track.Isrc is { Length: > 0 } isrc ? "isrc:" + isrc.ToUpperInvariant() : null,
                          track.MusicBrainzRecordingId is { Length: > 0 } mbid ? "mbid:" + mbid.ToLowerInvariant() : null,
-                         "tags:" + Words(track.Title) + "|" + Words(track.Artist)
+                         !string.IsNullOrWhiteSpace(track.Artist) ? "tags:" + Words(track.Title) + "|" + Words(track.Artist) : null
                      })
             {
                 if (key == null) continue;
@@ -112,7 +112,7 @@ public sealed partial class LibraryDuplicates
         hashA != null && hashA == hashB ||
         a.Isrc is { Length: > 0 } && string.Equals(a.Isrc, b.Isrc, StringComparison.OrdinalIgnoreCase) ||
         a.MusicBrainzRecordingId is { Length: > 0 } && string.Equals(a.MusicBrainzRecordingId, b.MusicBrainzRecordingId, StringComparison.OrdinalIgnoreCase) ||
-        Words(a.Title) == Words(b.Title) && Words(a.Artist) == Words(b.Artist) && a.DurationMilliseconds is { } x &&
+        SameTags(a, b) && a.DurationMilliseconds is { } x &&
             b.DurationMilliseconds is { } y && Math.Abs(x - y) <= DurationToleranceMilliseconds;
 
     private static bool Linked(Copy a, Copy b) => Linked(a.Track, b.Track, a.AudioHash, b.AudioHash);
@@ -155,7 +155,7 @@ public sealed partial class LibraryDuplicates
             if (kept.Track.Isrc is { Length: > 0 } && kept.Track.Isrc.Equals(other.Track.Isrc, StringComparison.OrdinalIgnoreCase)) evidence.Add("isrc");
             if (kept.Track.MusicBrainzRecordingId is { Length: > 0 } &&
                 kept.Track.MusicBrainzRecordingId.Equals(other.Track.MusicBrainzRecordingId, StringComparison.OrdinalIgnoreCase)) evidence.Add("musicbrainz");
-            if (Words(kept.Track.Title) == Words(other.Track.Title) && Words(kept.Track.Artist) == Words(other.Track.Artist)) evidence.Add("tags");
+            if (SameTags(kept.Track, other.Track)) evidence.Add("tags");
         }
         var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             string.Join(',', copies.Select(item => item.Track.Id).Order()))))[..20];
@@ -175,6 +175,10 @@ public sealed partial class LibraryDuplicates
         copy.PlaylistUses > 0 ? "Kept: a playlist uses this copy." :
         copy.Chosen ? "Kept: someone chose this copy." :
         "Kept: the best format" + (AlbumCopy(copy.Track) ? ", on its album." : ".");
+
+    // Same title and artist. A song without an artist tag has no tags to agree on: two untitled tracks are not one song.
+    private static bool SameTags(LibraryTrackRecord a, LibraryTrackRecord b) =>
+        !string.IsNullOrWhiteSpace(a.Artist) && Words(a.Artist) == Words(b.Artist) && Words(a.Title) == Words(b.Title);
 
     // A song on an album rather than on a single named after it.
     private static bool AlbumCopy(LibraryTrackRecord track) => track.Album is { Length: > 0 } album && Words(album) != Words(track.Title);

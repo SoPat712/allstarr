@@ -243,6 +243,49 @@ public sealed class BackendLibraryIndexingTests
     }
 
     [Fact]
+    public async Task JellyfinScanner_IndexesSongsWithoutArtistsByAlbumArtistOrWithNoArtist()
+    {
+        var handler = new RecordingHandler("""
+            {"Items":[
+              {"Id":"song-1","Name":"Album Credit","Path":"/music/Band/Album/01.flac","Artists":[],"AlbumArtist":"Band","DateCreated":"2026-07-12T01:00:00Z"},
+              {"Id":"song-2","Name":"No Tags","Path":"/music/Unsorted/No Tags.mp3","DateCreated":"2026-07-12T01:00:00Z"},
+              {"Id":"song-3","Path":"/music/Unsorted/untitled.mp3","Artists":["Band"],"DateCreated":"2026-07-12T01:00:00Z"}
+            ],"TotalRecordCount":3}
+            """);
+        var index = new RecordingIndex();
+        var scanner = new JellyfinLibraryCatalogScanner(
+            new HttpClient(handler),
+            new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "ephemeral-key" },
+            index,
+            new Clock());
+
+        var result = await scanner.ScanAsync(Context(ProtocolKind.Jellyfin), new("music", PageSize: 50), default);
+
+        Assert.Equal(new LibraryCatalogScanResult(3, 2, 0, 1, 1, 1), result);
+        Assert.Equal(new[] { "Band", "" }, index.Inputs.Select(item => item.Artist));
+        Assert.Equal(new[] { "Album Credit", "No Tags" }, index.Inputs.Select(item => item.Title));
+    }
+
+    [Fact]
+    public async Task SubsonicScanner_IndexesSongsWithoutAnArtistTag()
+    {
+        var handler = new RecordingHandler("""
+            {"subsonic-response":{"status":"ok","searchResult3":{"song":[
+              {"id":"song-1","title":"Album Credit","albumArtist":"Band","path":"Band/Album/01.flac","created":"2026-07-12T01:00:00Z"},
+              {"id":"song-2","title":"No Tags","path":"Unsorted/No Tags.mp3","created":"2026-07-12T01:00:00Z"}
+            ]}}}
+            """);
+        var index = new RecordingIndex();
+        var scanner = new SubsonicLibraryCatalogScanner(new HttpClient(handler), new SubsonicSettings { Url = "https://navidrome.test" },
+            new AuthenticationResolver(), index, new Clock());
+
+        var result = await scanner.ScanAsync(Context(ProtocolKind.Subsonic), new("music", Guid.CreateVersion7(), 50), default);
+
+        Assert.Equal(new LibraryCatalogScanResult(2, 2, 0, 0, 1, 1), result);
+        Assert.Equal(new[] { "Band", "" }, index.Inputs.Select(item => item.Artist));
+    }
+
+    [Fact]
     public async Task JellyfinScanner_PreservesMissingDurationAsUnknown()
     {
         var handler = new RecordingHandler("""

@@ -106,6 +106,20 @@ public sealed class LibraryMovedTracksTests : IAsyncLifetime
     }
 
     [Fact]
+    public void ASongWithoutAnArtistTagMovesOnlyWithItsFileNameOrIds()
+    {
+        var old = Track("old", "Music/One/Track 01.mp3", "Track 01", null, 200_000);
+        old.Artist = string.Empty;
+        var other = Track("other", "Music/Two/Untitled.mp3", "Track 01", null, 200_000);
+        other.Artist = string.Empty;
+        var renamedFolder = Track("moved", "Music/Three/Track 01.mp3", "Track 01", null, 200_000);
+        renamedFolder.Artist = string.Empty;
+
+        Assert.False(LibraryMovedTracks.SameRecording(old, other));
+        Assert.True(LibraryMovedTracks.SameRecording(old, renamedFolder));
+    }
+
+    [Fact]
     public async Task JellyfinMarksAreReadPerListenerAndWrittenThroughTheOlderRouteWhenNeeded()
     {
         var requests = new List<(HttpMethod Method, string Path, string? Body)>();

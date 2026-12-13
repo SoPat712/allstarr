@@ -197,6 +197,64 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ScanJob_IndexesASongBeforeItsTagsAreReadAndTheNextScanFillsThemIn()
+    {
+        // A media server still reading tags lists the song by its file name with no artists.
+        var listing = """{"Items":[{"Id":"local-item","Name":"01 Song","Artists":[],"Path":"/music/01 Song.flac","DateCreated":"2026-07-12T01:00:00Z"}],"TotalRecordCount":1}""";
+        var http = new Mock<HttpMessageHandler>();
+        http.Protected().Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(request.RequestUri!.AbsolutePath == "/UserViews"
+                    ? """{"Items":[{"Id":"music","CollectionType":"music"}]}""" : listing)
+            });
+        using var client = new HttpClient(http.Object);
+        var scanner = new JellyfinLibraryCatalogScanner(client,
+            new JellyfinSettings { Url = "https://backend.test", ApiKey = "test-key" }, _service, _clock);
+        var handler = new LibraryIndexJobHandler(_factory, new BackendLibraryCatalogScannerResolver([scanner]), _clock);
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        using var payload = JsonDocument.Parse(JsonSerializer.Serialize(new LibraryIndexJobPayload("music", "backend", "principal-a")));
+        using var policy = JsonDocument.Parse("{}");
+        async Task Scan()
+        {
+            var claim = new DurableJobClaim(Guid.CreateVersion7(), 1, "library.index",
+                payload.RootElement.Clone(), _userA, null, null, policy.RootElement.Clone(), "untagged-scan");
+            Assert.Equal(DurableJobCompletionKind.Succeeded,
+                (await handler.ExecuteAsync(new DurableJobExecutionContext(claim, services), default)).Kind);
+        }
+
+        await Scan();
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var waiting = await db.LibraryTracks.AsNoTracking().SingleAsync();
+            Assert.Equal("01 Song", waiting.Title);
+            Assert.Equal(string.Empty, waiting.Artist);
+            Assert.Equal("/music/01 Song.flac", waiting.FilePath);
+        }
+
+        listing = """{"Items":[{"Id":"local-item","Name":"Song","Artists":["Artist"],"AlbumArtist":"Artist","Album":"Album","Path":"/music/01 Song.flac","DateCreated":"2026-07-12T01:00:00Z","RunTimeTicks":2400000000}],"TotalRecordCount":1}""";
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(15);
+        await Scan();
+
+        await using var after = await _factory.CreateDbContextAsync();
+        var track = await after.LibraryTracks.AsNoTracking().SingleAsync();
+        Assert.Equal("Song", track.Title);
+        Assert.Equal("Artist", track.Artist);
+        Assert.Equal(240_000, track.DurationMilliseconds);
+    }
+
+    [Fact]
+    public async Task ASongWithoutAnArtistTagIsIndexedWithAnEmptyArtist()
+    {
+        var indexed = await _service.UpsertAsync(Context(_userA, "principal-a"), Input() with { Artist = string.Empty, AlbumArtist = null });
+
+        Assert.Equal(string.Empty, indexed.Artist);
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Equal(string.Empty, (await db.LibraryTracks.AsNoTracking().SingleAsync()).Artist);
+    }
+
+    [Fact]
     public async Task ReindexingAnUnchangedSongDoesNotMarkItChanged()
     {
         var viewer = Context(_userA, "principal-a");

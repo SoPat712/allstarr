@@ -385,7 +385,8 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
         if (string.IsNullOrWhiteSpace(input.BackendItemId) ||
             string.IsNullOrWhiteSpace(input.FilePath) ||
             string.IsNullOrWhiteSpace(input.Title) ||
-            string.IsNullOrWhiteSpace(input.Artist) ||
+            // An empty artist is a song with no artist tag; matching reads it as unknown.
+            input.Artist is null ||
             input.DurationMilliseconds is <= 0 ||
             input.DurationMilliseconds.HasValue &&
                 (string.IsNullOrWhiteSpace(input.DurationProvenance) ||

@@ -132,7 +132,8 @@ public sealed class LibraryMovedTracks(IDbContextFactory<AllstarrDbContext> fact
             old.MusicBrainzRecordingId != null && old.MusicBrainzRecordingId.Equals(copy.MusicBrainzRecordingId, StringComparison.OrdinalIgnoreCase) ||
             old.CanonicalRecordingId != null && old.CanonicalRecordingId == copy.CanonicalRecordingId ||
             string.Equals(FileName(old.FilePath), FileName(copy.FilePath), StringComparison.OrdinalIgnoreCase) ||
-            old.DurationMilliseconds != null && copy.DurationMilliseconds != null;
+            // Title and length alone say little about a song without an artist tag.
+            !string.IsNullOrWhiteSpace(old.Artist) && old.DurationMilliseconds != null && copy.DurationMilliseconds != null;
     }
 
     private static string Words(string value) => string.Join(' ', value.ToLowerInvariant()

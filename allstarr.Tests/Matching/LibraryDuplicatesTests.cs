@@ -146,6 +146,23 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
         Assert.Equal(veto, LibraryDuplicates.Veto(Make("a", titleA, albumA, pathA), Make("b", titleB, albumB, pathB)));
     }
 
+    [Fact]
+    public void SongsWithoutAnArtistTagAreNotOneSongByTitleAndLength()
+    {
+        LibraryTrackRecord Make(string id, string artist, string path) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            BackendItemId = id,
+            Title = "Track 01",
+            Artist = artist,
+            FilePath = path,
+            DurationMilliseconds = 200_000
+        };
+
+        Assert.False(LibraryDuplicates.Linked(Make("a", "", "/m/One/Track 01.mp3"), Make("b", "", "/m/Two/Track 01.mp3")));
+        Assert.True(LibraryDuplicates.Linked(Make("a", "Band", "/m/One/Track 01.mp3"), Make("b", "Band", "/m/Two/Track 01.mp3")));
+    }
+
     private async Task<Guid> TrackAsync(string item, string path, string title, string album, string? isrc, long duration)
     {
         var id = Guid.CreateVersion7();
