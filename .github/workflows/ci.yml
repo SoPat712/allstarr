@@ -2,10 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, master, dev, beta]
+    branches: [main, dev, beta]
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: [main, master, dev, beta]
+    branches: [main, dev, beta]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
