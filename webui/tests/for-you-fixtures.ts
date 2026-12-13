@@ -54,6 +54,8 @@ export async function mockForYou(page: Page, options: { admin?: boolean; brandNe
     if (path === "/api/admin/audiomuse/status") return reply({ reason: options.brandNew ? "not_enabled" : null, accessibleLibrarySongs: 1400, analyzedSongs: options.brandNew ? 0 : 1240, coverageComplete: true });
     if (path === "/api/admin/audiomuse/connection") return reply({ baseUrl: body?.baseUrl ?? "http://sounds.invalid:8600", keyConfigured: true, revision: 1 });
     if (path === "/api/admin/releases/artists") return reply([{ providerId: "catalog", artistId: "north", displayName: "North" }]);
+    if (path === "/api/admin/releases/labels") return reply([]);
+    if (path === "/api/admin/releases/rules/default") return reply({ action: "notify", types: ["album", "ep", "single"], includeLive: false, includeRemixes: false, includeCompilations: false });
     if (path === "/api/admin/releases") return reply({ entries: options.brandNew ? [] : [{ id: "release", title: "Open skies", artist: "North", releaseDate: "2026-10-29", type: "album", sources: [], isExplicit: false, edition: "" }], excluded: [], coverage: [] });
     if (path === "/api/admin/playlist-links") return reply({ playlistLinks: linked });
     if (path === "/api/admin/jobs/external-job") return reply({ job: { id: "external-job", state: "Succeeded" }, progress: [], attempts: [] });

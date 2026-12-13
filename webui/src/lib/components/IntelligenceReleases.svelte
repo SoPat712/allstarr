@@ -4,7 +4,8 @@
   import { onMount, type Component } from "svelte";
   import { goto } from "$app/navigation";
   import { X } from "@lucide/svelte";
-  import { releaseInbox, type FollowedReleaseArtist, type ReleaseInbox, type ReleaseInboxEntry } from "$lib/api";
+  import { releaseInbox, type FollowedReleaseArtist, type FollowedReleaseLabelStatus, type ReleaseFollowRule, type ReleaseInbox, type ReleaseInboxEntry, type UpcomingRelease } from "$lib/api";
+  import { editionNames, ruleSummary } from "$lib/release-follows";
   import { releaseDate, releaseArtistImage } from "$lib/intelligence";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
@@ -23,6 +24,9 @@
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
   import ReleaseArtistChoice from "$lib/components/ReleaseArtistChoice.svelte";
+  import ReleaseRuleDialog from "$lib/components/ReleaseRuleDialog.svelte";
+  import ReleaseLabelsDialog from "$lib/components/ReleaseLabelsDialog.svelte";
+  import ReleaseUpcoming from "$lib/components/ReleaseUpcoming.svelte";
 
   let { initialRelease = "", administrator = false }: { initialRelease?: string; administrator?: boolean } = $props();
   let inbox = $state<ReleaseInbox | null>(null), artists = $state<FollowedReleaseArtist[]>([]);
@@ -34,7 +38,10 @@
   let dismissTarget = $state<ReleaseInboxEntry | null>(null), unfollowTarget = $state<FollowedReleaseArtist | null>(null);
   let dismissOpen = $state(false), unfollowOpen = $state(false), choiceOpen = $state(false);
   let choiceTarget = $state<FollowedReleaseArtist | null>(null);
-  const selected = $derived(inbox?.entries.find(entry => entry.id === initialRelease) ?? inbox?.excluded?.find(entry => entry.id === initialRelease));
+  let household = $state<ReleaseFollowRule | null>(null), ruleTarget = $state<FollowedReleaseArtist | null>(null), ruleOpen = $state(false);
+  let labels = $state<FollowedReleaseLabelStatus[]>([]), labelsOpen = $state(false), labelsLoading = $state(true), labelsError = $state("");
+  // Editions are folded under their release, so a link to one is found there too.
+  const selected = $derived([...(inbox?.entries ?? []), ...(inbox?.excluded ?? [])].flatMap(entry => [entry, ...(entry.editions ?? [])]).find(entry => entry.id === initialRelease));
   const entries = $derived((inbox?.entries ?? []).filter(entry => type === "all" || entry.type.toLowerCase() === type).slice().sort((a, b) => (a.releaseDate ?? "").localeCompare(b.releaseDate ?? "") * (sort === "newest" ? -1 : 1)));
   // Counts wait for the first answer, so a page still loading never claims there is nothing.
   const filters = $derived([{ id: "all", label: "All", count: inbox?.entries.length }, ...[{ id: "album", label: "Albums" }, { id: "single", label: "Singles" }, { id: "ep", label: "EPs" }].map(option => ({ ...option, count: inbox?.entries.filter(entry => entry.type.toLowerCase() === option.id).length }))]);
@@ -78,6 +85,9 @@
   async function load() {
     if (pending) return pending;
     pending = (async () => {
+      // Labels and the household rule are extras: the inbox opens without them.
+      void loadLabels();
+      if (!household) void releaseInbox.defaultRule().then(rule => { if (!disposed && rule?.action) household = rule; }).catch(() => {});
       try {
         const [nextInbox, nextArtists] = await Promise.all([releaseInbox.get(), releaseInbox.artists()]);
         if (!disposed) { inbox = nextInbox; artists = nextArtists; error = ""; }
@@ -85,6 +95,23 @@
       finally { if (!disposed) loading = false; pending = null; }
     })();
     return pending;
+  }
+  async function loadLabels() {
+    try { const next = await releaseInbox.labels(); if (!disposed) { labels = Array.isArray(next) ? next : []; labelsError = ""; } }
+    catch { if (!disposed) labelsError = "Followed labels could not be loaded. Try again."; }
+    finally { if (!disposed) labelsLoading = false; }
+  }
+  async function labelsChanged() { await loadLabels(); await load(); }
+  function askRule(artist: FollowedReleaseArtist) { ruleTarget = artist; ruleOpen = true; }
+  const sameFollow = (a: FollowedReleaseArtist, b: FollowedReleaseArtist) => a.libraryArtistId ? a.libraryArtistId === b.libraryArtistId : !b.libraryArtistId && a.providerId === b.providerId && a.artistId === b.artistId;
+  function ruleSaved(saved: FollowedReleaseArtist) {
+    artists = artists.map(item => sameFollow(item, saved) ? saved : item);
+    toast.success(`Rule saved for ${saved.displayName}`);
+    void load();
+  }
+  const ruleLine = (artist: FollowedReleaseArtist) => artist.rule ? ruleSummary(artist.rule) : household ? `Household default · ${ruleSummary(household)}` : "Household default";
+  function upcomingChanged(release: UpcomingRelease) {
+    if (inbox) inbox = { ...inbox, upcoming: (inbox.upcoming ?? []).map(item => item.id === release.id ? release : item) };
   }
   async function checkAgain() {
     if (pendingAction || checking) return;
@@ -193,6 +220,7 @@
     <Button variant="text" size="sm" onclick={() => artistsOpen = true}>{inbox ? `Following (${artists.length})` : "Following"}</Button>
     <div class="artist-faces">{#each artists.slice(0, 6) as artist, index (`${index}:${artist.providerId}:${artist.artistId}`)}<button type="button" onclick={() => artistsOpen = true} aria-label={`Manage ${artist.displayName}`}><MediaArtwork url={releaseArtistImage(artist)} /><span>{artist.displayName}</span></button>{/each}</div>
     <Button variant="outline" size="sm" onclick={() => artistsOpen = true}>Follow more artists</Button>
+    <Button variant="text" size="sm" onclick={() => labelsOpen = true}>{labelsLoading ? "Labels" : `Labels (${labels.length})`}</Button>
   </section>
   <div class="release-toolbar">
     <FilterSegments options={filters} bind:value={type} storageKey="allstarr.releases.type" label="Release type" />
@@ -213,9 +241,17 @@
           <h3>{entry.title}</h3><p>{entry.artist}</p><p>{releaseType(entry.type)} · {entry.isExplicit === true ? "Explicit" : entry.isExplicit === false ? "Clean" : "Explicit status unknown"}</p>
           <p><time datetime={entry.releaseDate ?? undefined}>{releaseDate(entry.releaseDate)}</time>{entry.edition ? ` · ${entry.edition}` : ""}</p>
         </button>
+        <div class="release-foot">
+        {#if entry.editions?.length}
+          <details class="edition-fold"><summary aria-label={`${countLabel(entry.editions.length, "other edition")} of ${entry.title}`}>{countLabel(entry.editions.length, "other edition")}</summary>
+            <ul>{#each editionNames(entry) as edition (edition.entry.id)}<li><button type="button" onclick={() => openRelease(edition.entry)} aria-label={`Open ${edition.name} of ${entry.title}`}>{edition.name}</button><small>{releaseDate(edition.entry.releaseDate)}</small></li>{/each}</ul>
+          </details>
+        {/if}
         <DropdownMenu.Root><DropdownMenu.Trigger class="icon-button release-card-menu" aria-label={`Actions for ${entry.title}`}><UiIcon name="more" /></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content preventScroll={false} class="bits-menu release-menu" align="end"><DropdownMenu.Item class="bits-menu-item destructive" disabled={Boolean(pendingAction)} onSelect={() => askDismiss(entry)}>Dismiss {entry.title}</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
+        </div>
       </article>
     {/each}</div>{/if}
+    <ReleaseUpcoming upcoming={inbox.upcoming ?? []} onchange={upcomingChanged} />
     {#if unchecked.length}<div class="checking-note"><AdvancedFold placement="flush" label={`Couldn't check ${countLabel(unchecked.length, "artist")}.`}><p>Some releases may be missing.</p><ul>{#each unchecked as item}<li>{item.artist.displayName}{#if item.reason} · {item.reason}{/if}</li>{/each}</ul></AdvancedFold><Button variant="text" size="sm" disabled={Boolean(pendingAction) || checking} onclick={() => void checkAgain()}>{checking ? "Checking…" : "Check again"}</Button></div>{/if}
     {#if hidden.length}<details class="release-disclosure"><summary class="disclosure-summary"><DisclosureLabel title={`Hidden: ${countLabel(hidden.length, "release")}`} /></summary><ul>{#each hidden as entry}<li><strong>{entry.title}</strong> · {entry.artist} · {hiddenReason(entry.exclusionReason)}</li>{/each}</ul></details>{/if}
   {/if}
@@ -248,11 +284,13 @@
           <ul class="followed-artists">{#each artists as artist, index (`${index}:${artist.providerId}:${artist.artistId}`)}
             <li class="followed-artist">
               <div class="artist-copy"><strong>{artist.displayName}</strong>
+                <p class="artist-rule">{ruleLine(artist)}</p>
                 {#if artist.libraryArtistId && needsArtistChoice(artist)}<p>{artistReason(artist) || "Choose an artist to check releases from a music service."}</p>
                 {:else if artist.libraryArtistId && artist.providerId === "jellyfin" && artist.listenerConfirmed}<p>No service artist selected.</p>{/if}
               </div>
               <div class="artist-controls">
                 {#if artist.libraryArtistId}<Button variant={needsArtistChoice(artist) ? "outline" : "text"} disabled={Boolean(pendingAction)} aria-label={`${needsArtistChoice(artist) ? "Choose the right artist" : "Change artist"} for ${artist.displayName}`} onclick={() => askArtistChoice(artist)}>{needsArtistChoice(artist) ? "Choose the right artist" : "Change artist"}</Button>{/if}
+                <Button variant="text" disabled={Boolean(pendingAction)} aria-label={`Release rule for ${artist.displayName}`} onclick={() => askRule(artist)}>Rule</Button>
                 <Button variant="text" class="destructive" disabled={Boolean(pendingAction)} aria-label={`Unfollow ${artist.displayName}`} onclick={() => askUnfollow(artist)}>Unfollow</Button>
               </div>
             </li>
@@ -263,6 +301,8 @@
     </Dialog.Content>
   </Dialog.Portal>
 </Dialog.Root>
+{#if ruleOpen && ruleTarget}<ReleaseRuleDialog bind:open={ruleOpen} artist={ruleTarget} {household} onsaved={ruleSaved} />{/if}
+<ReleaseLabelsDialog bind:open={labelsOpen} {labels} loading={labelsLoading} error={labelsError} onretry={loadLabels} onchanged={labelsChanged} />
 {#if choiceOpen && choiceTarget}<ReleaseArtistChoice bind:open={choiceOpen} artist={choiceTarget} reason={artistReason(choiceTarget)} onsave={(providerId, artistId) => chooseArtist(choiceTarget!, providerId, artistId)} />{/if}
 <ConfirmDialog bind:open={followOpen} title="Follow artists from your hearts" description="Follow up to 200 artists from songs you've hearted?" confirmLabel="Follow artists from my hearts" confirmVariant="default" disabled={Boolean(pendingAction)} closeOnConfirm={false} error={followError} onConfirm={follow} />
 
@@ -281,6 +321,15 @@
   .release-open :global(.release-art) { width: 100%; aspect-ratio: 1; height: auto; margin-bottom: var(--space-2); }
   .release-open h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
   .release-open p { margin-top: var(--space-1); color: var(--color-ink-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  /* The editions fold and the card menu share a row; an open fold grows under its own summary. */
+  .release-foot { display: flex; align-items: flex-start; gap: var(--space-1); margin-top: var(--space-1); }
+  .release-foot :global(.release-card-menu) { flex: none; margin-top: 0; }
+  .edition-fold { flex: 1; min-width: 0; font-size: var(--text-xs); color: var(--color-ink-muted); }
+  .edition-fold summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--color-signal-text); }
+  .edition-fold ul { display: grid; gap: var(--space-1); list-style: none; margin: 0; padding: 0; }
+  .edition-fold li { display: grid; min-width: 0; }
+  .edition-fold button { min-height: 32px; text-align: left; color: var(--color-ink); overflow-wrap: anywhere; }
+  .edition-fold button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .release-card :global(.release-card-menu) { display: flex; margin-top: var(--space-1); margin-left: auto; color: var(--color-signal-text); }
   .checking-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-ink-muted); }
   /* The note sits in a line of text, so its fold has no divider above it. */

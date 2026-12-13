@@ -40,6 +40,8 @@ export async function mockIntelligence(page: Page, options: Fixtures = {}) {
     if (path === "/api/admin/stats") return reply(options.stats ?? {});
     if (path === "/api/admin/history/imports") return reply([]);
     if (path === "/api/admin/releases/artists") return reply(options.artists ?? []);
+    if (path === "/api/admin/releases/labels") return reply([]);
+    if (path === "/api/admin/releases/rules/default") return reply({ action: "notify", types: ["album", "ep", "single"], includeLive: false, includeRemixes: false, includeCompilations: false });
     if (path === "/api/admin/releases") return reply(options.inbox ?? { entries: [], excluded: [], coverage: [] });
     return reply({});
   });

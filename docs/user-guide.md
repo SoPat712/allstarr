@@ -169,7 +169,13 @@ Each recipe draws on your own listening and fills from your services when it run
 
 **New releases** lists new music from artists you follow. Use **Follow more artists** to find artists, or the menu for **Follow my top artists** and **Follow artists from my hearts**. Filter by **Albums**, **EPs** or **Singles**. Open a release for **Add to apps** or **Dismiss release**. Just Dropped collects new releases every Friday.
 
-The list stays short: deluxe, clean and remastered editions of a release are shown once, under the standard edition; a single whose songs you already have on an album or in your library is left out; and live, remix and compilation releases are left out unless the household turns them on with the `Releases:IncludeLive`, `Releases:IncludeRemixes` and `Releases:IncludeCompilations` settings.
+The list stays short: deluxe, clean and remastered editions of a release are shown once, under the standard edition (open **other editions** on its card to see them); a single whose songs you already have on an album or in your library is left out; and live, remix and compilation releases are left out unless the household turns them on with the `Releases:IncludeLive`, `Releases:IncludeRemixes` and `Releases:IncludeCompilations` settings.
+
+Each followed artist uses the household rule until you give it its own. In **Following**, choose **Rule** beside an artist to have new releases only listed or also added to your library, which kinds are added (albums, EPs, singles), and whether live recordings, remixes and compilations are included. The preview shows which of the artist's releases from the last year the rule would add or list, and which it would skip and why. Adding starts when you save; releases already out aren't added.
+
+**Labels** follows record labels: search MusicBrainz for a label, and its official releases from the last two months join the inbox. Labels are checked once a day.
+
+**Coming up** lists announced releases from artists you follow, with their day, or only their month while the day isn't announced. Turn on **Add when it's out** to have a release added to your library once it's out. **Subscribe in your calendar app** gives a private calendar address of these releases to copy into your calendar app; **Make a new address** stops the old one working.
 
 ### Your taste
 
