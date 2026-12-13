@@ -51,7 +51,7 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
             var rated = policy?.Preferences.ExplicitFilter == "CleanOnly"
                 ? registry?.FindByCapability(ProviderCapabilityKind.Metadata, includeNonOperational: true).Select(item => item.Id).ToHashSet() ?? []
                 : null;
-            var sources = Sources(profile, track, songs, order, rated);
+            var sources = Sources(profile, track, songs, order, rated, registry == null ? null : registry.ResolveProviderId);
             if (sources.Length == 0) return new(null, false, "No authorized download identity remains for this recording.");
             var queued = await jobs.EnqueueAsync(new DurableJobEnqueueRequest<PromotionDownloadPayload>(JobType,
                 $"promotion:{runId:N}:{track.RecordingId:N}:{track.SourceAttempt}", new(runId, track.RecordingId, sources, profile), owner,
@@ -81,14 +81,18 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
     // one stored service copy while playback finds it on others. Copies said to meet the floor go first, then those that
     // say nothing of their quality in the listener's order, and copies said to fall short last. For a clean-only listener
     // (ratedServices is set) a service is asked for the recording only when its catalog can rate its song before download;
-    // the download itself still refuses any song not verified clean.
+    // the download itself still refuses any song not verified clean. A song keeps the name its service gave it
+    // ("apple-download" for an Apple Music song), so each copy is named by the registered service that downloads it.
     internal static PromotionDownloadSource[] Sources(PromotionProfile profile, PromotionTrack track, IEnumerable<Song> stored,
-        IReadOnlyList<string> downloadOrder, IReadOnlySet<string>? ratedServices = null)
+        IReadOnlyList<string> downloadOrder, IReadOnlySet<string>? ratedServices = null, Func<string, string>? serviceId = null)
     {
+        serviceId ??= id => id;
         var copies = PromotionQuality.Order(profile, stored.Append(track.Song)
-                .Where(song => !song.IsLocal && !string.IsNullOrWhiteSpace(song.ExternalProvider) && !string.IsNullOrWhiteSpace(song.ExternalId) &&
-                    !track.RejectedProviders.Contains(song.ExternalProvider)).DistinctBy(song => (song.ExternalProvider, song.ExternalId)))
-            .Select(song => new PromotionDownloadSource(song.ExternalProvider!, song.ExternalId!, song.Codec, song.BitDepth, song.SampleRate, song.Bitrate))
+                .Where(song => !song.IsLocal && !string.IsNullOrWhiteSpace(song.ExternalProvider) && !string.IsNullOrWhiteSpace(song.ExternalId))
+                .Select(song => (Song: song, Provider: serviceId(song.ExternalProvider!)))
+                .Where(item => !track.RejectedProviders.Contains(item.Provider) && !track.RejectedProviders.Contains(item.Song.ExternalProvider!))
+                .DistinctBy(item => (item.Provider, item.Song.ExternalId)).Select(item => item.Song))
+            .Select(song => new PromotionDownloadSource(serviceId(song.ExternalProvider!), song.ExternalId!, song.Codec, song.BitDepth, song.SampleRate, song.Bitrate))
             .ToArray();
         var ranks = downloadOrder.Select((provider, index) => (provider, index)).DistinctBy(item => item.provider)
             .ToDictionary(item => item.provider, item => item.index);

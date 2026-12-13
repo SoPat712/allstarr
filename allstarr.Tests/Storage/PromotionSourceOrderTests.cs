@@ -42,6 +42,31 @@ public sealed class PromotionSourceOrderTests
     }
 
     [Fact]
+    public void AnAppleMusicSongNotYetPlayedIsDownloadedThroughTheAppleMusicAccount()
+    {
+        var recording = Guid.NewGuid();
+        var track = new PromotionTrack
+        {
+            RecordingId = recording,
+            Song = new() { ExternalProvider = "apple-download", ExternalId = "1000000001" }
+        };
+        string[] order = ["deezer", "apple-musickit", "qobuz"];
+
+        var sources = PromotionAcquisition.Sources(Profile, track, [], order,
+            serviceId: id => id == "apple-download" ? "apple-musickit" : id);
+
+        // The album's own Apple song is sent to the registered Apple service, and Apple is not asked a second time
+        // to look the recording up.
+        Assert.Equal(new[] { "deezer", "apple-musickit", "qobuz" }, sources.Select(item => item.ProviderId));
+        Assert.Equal(new[] { true, false, true }, sources.Select(item => item.Recording));
+        Assert.Equal("1000000001", sources[1].ExternalId);
+        var command = PromotionDownloadJobHandler.Command(new(Guid.NewGuid(), recording, sources, Profile), sources[1],
+            Guid.NewGuid(), Guid.NewGuid(), "correlation", 1);
+        Assert.Equal("apple-musickit", command.ProviderId);
+        Assert.Equal(new[] { "apple-musickit" }, command.ProviderPriority);
+    }
+
+    [Fact]
     public void ACleanOnlyListenerIsSentOnlyToServicesThatRateTheirSongsInTheListenersOrder()
     {
         var recording = Guid.NewGuid();
