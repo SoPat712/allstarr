@@ -629,9 +629,12 @@ public class AdminUiController : ControllerBase
         jobSource = home ? jobSource.Where(item => item.OwnerUserId == userId)
             : jobSource.Where(item => everyone || (item.OwnerUserId ?? Guid.Empty) == userId);
         if (home)
-            jobSource = jobSource.Where(item => item.Type != TrackRematchJobHandler.Type ||
+            jobSource = jobSource.Where(item => (item.Type != TrackRematchJobHandler.Type ||
                 item.State != DurableJobState.RetryScheduled || item.LastAttemptOutcome != "deferred" ||
-                item.LastErrorCode != null && item.LastErrorCode != "track_rematch_batch_pending");
+                item.LastErrorCode != null && item.LastErrorCode != "track_rematch_batch_pending") &&
+                // Work waiting for a busy MusicBrainz or Last.fm is not news; a long outage turns into retries that are.
+                (item.State != DurableJobState.RetryScheduled || item.LastAttemptOutcome != "deferred" ||
+                 item.LastErrorCode != BusySourceWait.Code));
         var jobs = await jobSource
             .Where(item => !before.HasValue || item.UpdatedAt < before.Value ||
                 (item.UpdatedAt == before.Value && beforeId.HasValue && item.Id.CompareTo(beforeId.Value) < 0))

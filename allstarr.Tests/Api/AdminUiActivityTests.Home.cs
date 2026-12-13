@@ -177,6 +177,72 @@ public sealed partial class AdminUiActivityTests
     }
 
     [Fact]
+    public async Task HomeActivity_WorkWaitingForABusyMusicBrainzNeedsNoAttentionUntilALongOutage()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        var waiting = HistoryJob(owner, "recording.tags.refresh", DurableJobState.RetryScheduled, "deferred", now.AddMinutes(-1));
+        waiting.LastErrorCode = BusySourceWait.Code;
+        waiting.LastErrorMessage = "MusicBrainz is busy; Allstarr will try again later.";
+        var identify = HistoryJob(owner, "recording.musicbrainz.enrich", DurableJobState.RetryScheduled, "deferred", now.AddMinutes(-2));
+        identify.LastErrorCode = BusySourceWait.Code;
+        identify.LastErrorMessage = "MusicBrainz is busy; Allstarr will try again later.";
+        // A day later the same work retries in the ordinary way and shows.
+        var longOutage = HistoryJob(owner, "recording.musicbrainz.enrich", DurableJobState.RetryScheduled, "retry_scheduled", now.AddMinutes(-3));
+        longOutage.LastErrorCode = "catalog_source_busy";
+        longOutage.LastErrorMessage = "MusicBrainz has been busy or unreachable for more than a day. Allstarr will try again later.";
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Jobs.AddRange(waiting, identify, longOutage);
+            foreach (var job in new[] { waiting, identify })
+                db.AuditEvents.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    ActorUserId = owner,
+                    Category = "job-attempt",
+                    Action = "attempt-completed",
+                    Outcome = "deferred",
+                    SubjectType = "job",
+                    SubjectId = job.Id.ToString("D"),
+                    CreatedAt = job.UpdatedAt,
+                    DetailsJson = JsonSerializer.Serialize(new
+                    {
+                        jobId = job.Id,
+                        jobType = job.Type,
+                        attemptNumber = 1,
+                        startedAtTicks = job.UpdatedAt.UtcTicks,
+                        outcome = "deferred",
+                        errorCode = job.LastErrorCode,
+                        errorMessage = job.LastErrorMessage
+                    })
+                });
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+        var controller = Controller(factory, matches, owner);
+
+        var home = Assert.IsType<AdminUiActivityPage>(await controller.ReadHomeActivityAsync());
+        var shown = Assert.Single(home.Items);
+        Assert.Equal(longOutage.Id.ToString("N"), shown.Id);
+        Assert.Equal("warning", shown.Severity);
+
+        var history = Assert.IsType<AdminUiActivityPage>(Assert.IsType<OkObjectResult>(
+            await controller.GetDashboardActivity(100, null, null)).Value);
+        Assert.DoesNotContain(history.Items, item => item.Id == waiting.Id.ToString("N") || item.Id == identify.Id.ToString("N"));
+        Assert.DoesNotContain(history.Items, item => item.Severity is "warning" or "error" && item.Id != longOutage.Id.ToString("N"));
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var display = (await ActivityJobPresentation.ResolveAsync(db, [waiting]))[waiting.Id];
+            Assert.Equal("info", display.Severity);
+            Assert.Equal("MusicBrainz is busy; Allstarr will try again later.", display.Summary);
+        }
+    }
+
+    [Fact]
     public async Task Activity_HistoryResolutionUsesOneUpdatingRowAndRetainsEarlierEvents()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

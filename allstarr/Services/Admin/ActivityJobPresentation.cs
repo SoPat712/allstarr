@@ -149,7 +149,9 @@ internal static class ActivityJobPresentation
             job.LastAttemptOutcome == "deferred" && job.LastErrorCode == null ||
             job.Type == Core.Matching.TrackRematchJobHandler.Type && job.State == DurableJobState.RetryScheduled &&
             job.LastAttemptOutcome == "deferred" &&
-            (job.LastErrorCode == null || job.LastErrorCode == "track_rematch_batch_pending") ? "info" : Severity(job.State, health);
+            (job.LastErrorCode == null || job.LastErrorCode == "track_rematch_batch_pending") ||
+            // Waiting for a busy MusicBrainz or Last.fm is ordinary and needs no one's attention.
+            Core.Jobs.BusySourceWait.IsWaiting(job) ? "info" : Severity(job.State, health);
         IReadOnlyDictionary<string, string>? technical = null;
         if (health is { } healthContext)
         {
@@ -247,6 +249,8 @@ internal static class ActivityJobPresentation
                 ? "Completed; detailed result not retained."
                 : $"Completed ({Safe(job.LastAttemptOutcome) ?? "success"}).",
             DurableJobState.Cancelled => "Cancelled by operator.",
+            DurableJobState.RetryScheduled when Core.Jobs.BusySourceWait.IsWaiting(job)
+                => Safe(job.LastErrorMessage) ?? "Waiting for a busy service; Allstarr will try again later.",
             DurableJobState.RetryScheduled when string.Equals(job.LastAttemptOutcome, "deferred", StringComparison.OrdinalIgnoreCase)
                 => "Waiting for the next scheduled retry.",
             DurableJobState.RetryScheduled => "Retry scheduled.",
