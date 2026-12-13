@@ -7688,6 +7688,7 @@ summary > svg:last-child {
   *,
   *::before,
   *::after,
+  *::details-content,
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation-duration: 0s !important;
