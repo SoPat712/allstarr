@@ -18,7 +18,7 @@ This starts Allstarr from the pinned application image, and the extension sign-i
 
 On a server without a desktop, reach the dashboard through an SSH tunnel, for example `ssh -L 5275:127.0.0.1:5275 you@server`, then open `http://localhost:5275` on your own computer. To open it from your network instead, see [keep administration private](webui-access.md#keep-administration-private).
 
-Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a media-server administrator. Use an address the container can reach; `localhost` inside the container is Allstarr itself. The connection is saved in the database and the password is discarded. Allstarr restarts, then offers sign-in and the setup guide. The guide remembers reviewed and skipped steps across browsers; reopen it from **Settings → Backups and health → Setup guide** without resetting anything. Settings and accounts live in the dashboard; see [configuration](configuration.md).
+Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a media-server administrator. Use an address the container can reach; `localhost` inside the container is Allstarr itself. The connection is saved in the database and the password is discarded. Allstarr restarts, then offers sign-in and the setup guide. The guide remembers reviewed and skipped steps across browsers; reopen it from **Settings → Backups and health → Walk through setup again** without resetting anything. Settings and accounts live in the dashboard; see [configuration](configuration.md). If the media server can't be reached, the dashboard doesn't open or apps can't sign in, see [troubleshooting](troubleshooting.md).
 
 ## Update
 

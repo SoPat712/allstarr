@@ -7,6 +7,7 @@ Start with the guide for your task. These pages describe the current implementat
 - [User guide](user-guide.md): the dashboard, first setup, playlists, matches, cache and For you.
 - [Configuration](operations/configuration.md): deployment values, dashboard settings and saved secrets.
 - [Deployment profiles](operations/deployment-profiles.md): install, update, optional services, backup and rollback.
+- [Troubleshooting](operations/troubleshooting.md): first-run problems with the media-server address, the dashboard, music apps and the library index.
 - [Storage](operations/storage.md): the data folder, backups, restore and moving an installation.
 - [HTTPS, private dashboard access and SSO](operations/webui-access.md): reverse proxies, remote music apps and single sign-on.
 - [Upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2): steps, what comes across, playlists, going back and tidying up.

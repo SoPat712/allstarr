@@ -130,6 +130,7 @@ See [configuration](docs/operations/configuration.md) for the rest.
 | Use the dashboard | [User guide](docs/user-guide.md) |
 | Configure Allstarr | [Configuration](docs/operations/configuration.md) |
 | Install, update and add optional services | [Deployment profiles](docs/operations/deployment-profiles.md) |
+| Fix a first-run problem | [Troubleshooting](docs/operations/troubleshooting.md) |
 | Back up, restore or move | [Storage operations](docs/operations/storage.md) |
 | Use HTTPS, remote access or SSO | [HTTPS, private dashboard access and SSO](docs/operations/webui-access.md) |
 | Check a music app | [Client compatibility](docs/operations/client-compatibility.md) |
