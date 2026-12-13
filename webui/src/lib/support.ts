@@ -56,6 +56,13 @@ export const supportBundle = {
   },
   downloadUrl: "/api/admin/support-bundle/download",
 };
+/** Parts are a few kilobytes; whole bytes below one kilobyte, one decimal above. */
+export function bundleSize(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "Size unavailable";
+  if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+  const [value, unit] = bytes < 1024 ** 2 ? [bytes / 1024, "KB"] : [bytes / 1024 ** 2, "MB"];
+  return `${value.toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}`;
+}
 
 export const reportKinds: Array<{ value: ReportKind; label: string }> = [
   { value: "playback", label: "Playback" }, { value: "seek", label: "Seeking" },

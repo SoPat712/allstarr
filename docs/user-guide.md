@@ -446,6 +446,8 @@ To restore, choose **Restore…** on a saved backup or **Restore from a file**, 
 
 An optional **Webhook URL** gets an alert when the same step fails twice in a row, and a message when it passes again. App sign-in and service checks are separate: service checks are in **Sources**.
 
+**Support bundle** gathers the version, settings, health, recent errors and the last log lines for a bug report, with secrets, addresses and ids removed. Open any part to read exactly what it holds, then **Download zip** to attach it.
+
 Under **Advanced: media and playlist tests, request logging**, **Test media pipeline** and **Test playlist readiness** run one-off checks.
 
 ### Problem reports
