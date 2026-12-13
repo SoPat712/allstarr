@@ -4,13 +4,17 @@ Allstarr runs as one core container, plus a small sign-in helper for extensions 
 
 ## Install
 
-Install Docker with Compose, get this repository, and run:
+Install Docker with Compose and Git, then get the `beta` branch of this repository and start it:
 
 ```bash
+git clone --branch beta https://github.com/SoPat712/allstarr.git
+cd allstarr
 docker compose up -d
 ```
 
-This starts Allstarr from the pinned application image, and the extension sign-in helper, which Compose builds from this repository the first time. Allstarr's only persistent mount is `./data:/app/data`; the helper keeps nothing. No `.env` file is needed. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
+The `beta` branch holds the version 3 beta; the default branch, `main`, still holds version 2. The Compose file alone is not enough: Compose builds the extension sign-in helper from `sidecars/`, and `./allstarr.sh` handles updates and optional services.
+
+This starts Allstarr from the pinned application image, and the extension sign-in helper, which Compose builds from the checkout the first time. Allstarr's only persistent mount is `./data:/app/data`; the helper keeps nothing. No `.env` file is needed. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
 
 On a server without a desktop, reach the dashboard through an SSH tunnel, for example `ssh -L 5275:127.0.0.1:5275 you@server`, then open `http://localhost:5275` on your own computer. To open it from your network instead, see [keep administration private](webui-access.md#keep-administration-private).
 
@@ -18,13 +22,16 @@ Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a med
 
 ## Update
 
-Create and download a backup in **Settings → Backups and health**, and keep the previous image and a stopped copy of the data folder. Then run:
+Create and download a backup in **Settings → Backups and health**, and keep the previous image and a stopped copy of the data folder. Then run, in the checkout:
 
 ```bash
+git pull
 ./allstarr.sh update
 ```
 
-The command checks the deployment files, pulls the configured Allstarr image and recreates the saved profiles. A failed pull or optional service build stops startup. It does not change Git files or delete volumes. To move to a different pinned release, set `ALLSTARR_IMAGE` in `.env` first.
+`git pull` brings the Compose file of the newest beta, which names its image. Keep your own changes in `.env` or `docker-compose.override.yml`, not in tracked files, so the pull stays clean.
+
+`./allstarr.sh update` checks the deployment files, pulls the configured Allstarr image and recreates the saved profiles. A failed pull or optional service build stops startup. It does not change Git files or delete volumes. To stay on one pinned release, set `ALLSTARR_IMAGE` in `.env`; it wins over the Compose file's default.
 
 Other commands:
 

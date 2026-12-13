@@ -4,10 +4,10 @@ Contributions are welcome. Allstarr sits in the middle of authentication, person
 
 ## Development Setup
 
-Clone the repository and install the .NET 10 SDK (CI uses 10.0.301) and Node.js 22 or later for the WebUI. Use the developer script to build and run the full stack from source:
+Clone the repository and install the .NET 10 SDK (CI uses 10.0.301) and Node.js 22 or later for the WebUI. Version 3 is developed on the `dev` branch; `beta` holds the latest version 3 beta release and `main` still holds version 2. Use the developer script to build and run the full stack from source:
 
 ```bash
-git clone https://github.com/SoPat712/allstarr.git
+git clone --branch dev https://github.com/SoPat712/allstarr.git
 cd allstarr
 ./tools/develop.sh mode source
 ./tools/develop.sh up
@@ -166,7 +166,7 @@ Check local Markdown links after renaming or removing files. Never paste real se
 
 ## Pull Requests
 
-1. Fork the repository and create a focused branch.
+1. Fork the repository and create a focused branch from `dev`.
 2. Make the change with tests and any required fixtures or migrations.
 3. Run the focused tests and the full Release suite.
 4. Check Compose configuration if deployment files changed.

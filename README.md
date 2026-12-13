@@ -33,19 +33,21 @@ Allstarr keeps its database, encryption key ring and the music it saves in one d
 
 ## Requirements
 
-- Docker with the Compose plugin, on a 64-bit x86 or ARM host.
+- Docker with the Compose plugin, on a 64-bit x86 or ARM host, and Git.
 - A Jellyfin server, or a Subsonic or OpenSubsonic server such as Navidrome, with an administrator account.
 - A private network, VPN or authenticated proxy. Allstarr holds access to your media server and service accounts, so don't expose it directly to the internet.
 
 ## Quick start
 
 ```bash
-git clone https://github.com/SoPat712/allstarr.git
+git clone --branch beta https://github.com/SoPat712/allstarr.git
 cd allstarr
 docker compose up -d
 ```
 
-This starts one container. No `.env` file or setup script is needed. Allstarr keeps its data in `./data`.
+The `beta` branch holds the version 3 beta. The default branch, `main`, still holds version 2, so a plain `git clone` gets the old version. Keep the whole checkout: Compose builds the extension sign-in helper from `sidecars/`, and `./allstarr.sh` handles updates and optional services.
+
+This starts Allstarr and its extension sign-in helper. No `.env` file or setup script is needed. Allstarr keeps its data in `./data`.
 
 Open the dashboard at `http://localhost:5275`. It only listens on the host's loopback address. On a headless server, open an SSH tunnel from your own computer and then browse to `http://localhost:5275`:
 
@@ -94,13 +96,14 @@ cp -a ./data ../allstarr-data-backup
 docker compose up -d --no-deps allstarr
 ```
 
-Then update:
+Then update, in the folder you cloned:
 
 ```bash
+git pull
 ./allstarr.sh update
 ```
 
-This pulls the image named in Compose and restarts Allstarr with any optional extras you enabled. To move to a different release, set `ALLSTARR_IMAGE` in `.env` first. Run `./allstarr.sh help` for the other commands. See [storage operations](docs/operations/storage.md) for restore and rollback.
+`git pull` brings the newest beta's Compose file, which names its image. `./allstarr.sh update` pulls that image and restarts Allstarr with any optional extras you enabled. Keep your own changes in `.env` or a `docker-compose.override.yml` rather than in the tracked files, so `git pull` stays clean. To stay on one release instead, set `ALLSTARR_IMAGE` in `.env`. Run `./allstarr.sh help` for the other commands. See [storage operations](docs/operations/storage.md) for restore and rollback.
 
 ## Deployment settings
 
