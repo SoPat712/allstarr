@@ -23,7 +23,7 @@ Listeners and administrators see different parts:
 
 | Page | Listeners | Administrators also get |
 | --- | --- | --- |
-| Library | Playlists, Matches, To library, Import | Cached and Kept, and artist matches in Matches |
+| Library | Playlists, Matches, To library, Wanted, Import | Cached and Kept, artist matches in Matches, and any listener's wanted songs |
 | Sources | **Available services** and **My accounts** | Every account, shared accounts, extensions and checks |
 | Activity | History and Plays | Jobs, Tasks, Reports, and an **Everyone** view of household work |
 | Settings | Listening, Appearance, Adding to the library, Alerts | Every household and server setting |
@@ -76,7 +76,7 @@ How playback picks a source, and what `[A]` titles mean in each app, is in [clie
 
 ## Library
 
-**Library** has Playlists, Matches, To library and Import. Administrators also see Cached and Kept; see [Cached and kept songs](#cached-and-kept-songs).
+**Library** has Playlists, Matches, To library, Wanted and Import. Administrators also see Cached and Kept; see [Cached and kept songs](#cached-and-kept-songs).
 
 ### Playlists
 
@@ -129,6 +129,12 @@ Allstarr accepts a match on its own only when it is confident both are the same 
 **To library** follows songs and albums being added to your media-server library. Filter by **Active**, **Needs a look**, **Added** or **All**.
 
 You can start an addition with **Add to library…** in a mix song's menu (administrators can also start one from Kept). If you need approval, your request shows under **Waiting for approval** until an administrator approves or declines it; **Cancel request** withdraws it. Your own file naming and quality choices are in **Settings → Adding to the library**. Administrators set up the folder; see [Adding to your library](#adding-to-your-library).
+
+### Wanted
+
+**Wanted** lists the songs Allstarr is still looking for: songs in your playlists that no service has or can play right now, and songs a library addition could not add. They are grouped by playlist, with library additions last, and **All**, **Not found**, **Needs a look**, **Can't play** and **Adding stopped** narrow the list by why each one is there.
+
+Allstarr tries each song again by itself: at once, after 4 hours, a day, a week, then every week. A turn that falls due while a service is failing waits an hour for it instead of counting as a try, and the song says what it is waiting for. **Try now** asks again straight away. Open a song to see why it is wanted, how often it was tried, when it was first seen, last tried and is next tried, and a link to its playlist or addition. Administrators can choose a **Listener** to see and retry that person's wanted songs.
 
 ### Import
 
@@ -393,7 +399,7 @@ An added file gets the song's real cover or none; a service's logo is never writ
 
 Lyrics inside a song file go in twice. The tag every player and media server reads as lyrics holds them line by line, the form all of them understand. Word-by-word timing goes in a tag of its own (`WORDLYRICS`), which Allstarr reads back from the file for its own apps, and in the `.lrc` file when you ask for one. Word times are kept out of the usual tag because a media server that meets them there serves the lines mangled (Jellyfin drops the spaces between words). Once Jellyfin shows the new song, Allstarr hands it the word-by-word version directly, so apps connected straight to Jellyfin can show it too. Nothing extra is written to your music folder; a full metadata refresh of the song in Jellyfin goes back to the line-by-line lyrics from the file.
 
-An album goes into your music folder whole. Songs that are ready wait until the rest are, then all of them are placed together, so Jellyfin never shows half an album. If some songs can't be added after their tries, the others are placed and the addition names the songs still missing; the wanted list tries those again.
+An album goes into your music folder whole. Songs that are ready wait until the rest are, then all of them are placed together, so Jellyfin never shows half an album. If some songs can't be added after their tries, the others are placed and the addition names the songs still missing; the wanted list (**Library → Wanted**) tries those again.
 
 A song you deleted from your media server can be added again. The new file takes over the plays and matches of the one that is gone, and each listener's heart on the deleted copy is set again on the new one. The same happens when Jellyfin gives a moved, renamed or rescanned song a new id: hearts, play counts and last plays follow it within an index pass, but only when exactly one song still there is the same recording. Nobody gets a heart they didn't give. On Subsonic servers only hearts follow, for listeners who saved their sign-in for playlists. Until then, a song deleted from Jellyfin stops counting as in your library within about a quarter of an hour, or at once when it fails to play, and plays from your services where they have it.
 
