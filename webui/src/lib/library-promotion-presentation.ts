@@ -32,11 +32,31 @@ export function promotionProgress(run: PromotionRun) {
   const total = Math.max(0, run.counts.total - already - skipped), added = Math.max(0, Math.min(total, run.counts.added - already));
   return { added, total, percent: total ? added / total * 100 : 0, label: `${added} of ${total} ${total === 1 ? "song" : "songs"}` };
 }
+function songDone(track: PromotionTrack) {
+  return track.steps.some(step => step.name === "Dedupe") || track.steps.some(step => step.name === "Handover" && step.outcome === "Complete");
+}
+/** When a song's download, waiting its turn on a paced service account, starts; null once it started or ended. */
+export function songWaitingUntil(track: PromotionTrack, now = Date.now()) {
+  if (!track.waitingUntil || songDone(track) || ["Needs review", "Skipped", "Cancelled", "Failed", "Placed"].includes(track.outcome)) return null;
+  const at = Date.parse(track.waitingUntil);
+  return Number.isFinite(at) && at > now ? track.waitingUntil : null;
+}
+/** The soonest paced start among a run's songs. */
+export function promotionWaitingUntil(run: { tracks?: PromotionTrack[] | null }, now = Date.now()) {
+  const times = (run.tracks ?? []).map(track => songWaitingUntil(track, now)).filter((value): value is string => value != null);
+  return times.length ? times.reduce((soonest, value) => Date.parse(value) < Date.parse(soonest) ? value : soonest) : null;
+}
+/** The line under a song: when a paced download starts, else the song's own reason. */
+export function songDetail(track: PromotionTrack, now = Date.now()) {
+  const until = songWaitingUntil(track, now);
+  return until ? `Waiting its turn on a paced account · starts ${new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : track.reason;
+}
 export function songStatus(track: PromotionTrack, cancelled = false, waiting = false): { text: string; tone: Tone } {
-  if (track.steps.some(step => step.name === "Dedupe") || track.steps.some(step => step.name === "Handover" && step.outcome === "Complete")) return { text: "Done", tone: "ok" };
+  if (songDone(track)) return { text: "Done", tone: "ok" };
   if (cancelled) return { text: "Cancelled", tone: "neutral" };
   if (track.outcome === "Needs review") return { text: "Needs a look", tone: "warn" };
   if (track.outcome === "Skipped" || track.outcome === "Cancelled") return { text: track.outcome, tone: "neutral" };
+  if (songWaitingUntil(track)) return { text: "Waiting its turn", tone: "neutral" };
   if (waiting && track.outcome === "Queued") return { text: "Queued", tone: "neutral" };
   return track.outcome === "Queued" && track.steps.length === 0 ? { text: "Queued", tone: "neutral" } : { text: "Now", tone: "info" };
 }
@@ -61,6 +81,7 @@ export function qualityWording(check?: QualityCheck | null, reason?: string): { 
 export function promotionRequestStatus(state: string): { text: string; tone: Tone } {
   return ({
     pending: { text: "Requested · waiting for an admin", tone: "neutral" },
+    waiting: { text: "Waiting for your allowance · starts by itself", tone: "neutral" },
     approved: { text: "Approved · adding to the library", tone: "info" },
     added: { text: "In library", tone: "ok" },
     declined: { text: "Request declined", tone: "neutral" },

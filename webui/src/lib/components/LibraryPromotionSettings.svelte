@@ -4,7 +4,8 @@
   import type { PromotionSetup } from "$lib/library-promotion-api";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import { ApiError } from "$lib/api-client";
-  import { promotionProfiles, type ApprovalRoles, type HouseholdPromotionProfile, type NamingDetection, type NamingError, type NamingPreview, type PersonalPromotionProfile, type PromotionProfile, type PromotionRoot, type PromotionFolders, type PromotionFolder } from "$lib/promotion-profile-api";
+  import { allowanceEnabled, allowancePeriodRange, allowanceSummary, parseAllowanceRequests, periodOptions, storageOptions, suggestedAllowance } from "$lib/promotion-allowance";
+  import { promotionProfiles, type ApprovalRoles, type HouseholdPromotionProfile, type PromotionAllowance, type NamingDetection, type NamingError, type NamingPreview, type PersonalPromotionProfile, type PromotionProfile, type PromotionRoot, type PromotionFolders, type PromotionFolder } from "$lib/promotion-profile-api";
   import { createNamingPreview } from "$lib/promotion-preview";
   import { createProfileSave, type ProfileScope } from "$lib/promotion-profile-save";
   import { loadPromotionSettings } from "$lib/promotion-settings";
@@ -50,7 +51,8 @@
       if (target === "me" && mine) mine = { ...mine, usesHouseholdDefault: false };
       if (target === "household" && mine) mine = { ...mine, householdDefault: value, ...(mine.usesHouseholdDefault && !dirty.has("me") ? { values: structuredClone(value.values) } : {}) };
       const current = target === "me" ? mine?.values : household?.values;
-      if (JSON.stringify(current) === JSON.stringify(value.values) && (target === "me" || household?.addWithoutApproval === value.addWithoutApproval)) {
+      if (JSON.stringify(current) === JSON.stringify(value.values) && (target === "me" || household?.addWithoutApproval === value.addWithoutApproval &&
+        (value.allowance === undefined || JSON.stringify(household?.allowance) === JSON.stringify(value.allowance)))) {
         dirty.delete(target); statuses[target] = "Saved"; saveErrors[target] = "";
       }
     },
@@ -74,7 +76,8 @@
   function scheduleSave() {
     if (!profile || !household || !validScripts.has(profile.namingScript)) return;
     statuses[scope] = "Saving…"; saveErrors[scope] = "";
-    saves.change(scope, { values: structuredClone($state.snapshot(profile)), addWithoutApproval: household.addWithoutApproval });
+    saves.change(scope, { values: structuredClone($state.snapshot(profile)), addWithoutApproval: household.addWithoutApproval,
+      ...(scope === "household" && household.allowance ? { allowance: structuredClone($state.snapshot(household.allowance)) } : {}) });
   }
   function requestPreview() {
     if (!profile) return;
@@ -194,6 +197,27 @@
     } catch (cause) { folderError = message(cause); }
     finally { folderBusy = false; }
   }
+  // Each listener's allowance lives in the household default; a blank additions field is no limit on the count.
+  let allowanceText = $state(""), allowanceError = $state("");
+  const allowance = $derived(household?.allowance ?? { requests: null, periodDays: suggestedAllowance.periodDays, storageBytes: null });
+  let lastEnabledAllowance: PromotionAllowance | null = null;
+  $effect(() => { const requests = household?.allowance?.requests; allowanceText = requests == null ? "" : String(requests); });
+  function changeAllowance(next: PromotionAllowance) {
+    if (!household || JSON.stringify(household.allowance) === JSON.stringify(next)) return;
+    if (allowanceEnabled(next)) lastEnabledAllowance = next;
+    household = { ...household, allowance: next }; dirty.add("household"); scheduleSave();
+  }
+  function toggleAllowance(on: boolean) {
+    allowanceError = "";
+    if (on) changeAllowance(lastEnabledAllowance ?? (allowanceEnabled(household?.allowance) ? allowance : suggestedAllowance));
+    else { if (allowanceEnabled(allowance)) lastEnabledAllowance = allowance; changeAllowance({ requests: null, periodDays: allowance.periodDays, storageBytes: null }); }
+  }
+  function commitAllowanceRequests(text: string) {
+    const parsed = parseAllowanceRequests(text);
+    if ("error" in parsed) { allowanceError = parsed.error; return; }
+    allowanceError = "";
+    changeAllowance({ ...allowance, requests: parsed.value });
+  }
   async function load() {
     loading = true; loadError = "";
     try {
@@ -257,6 +281,16 @@
       {@render toggle("removeKeptCopy", "Remove kept copy", "Release the kept copy after Jellyfin confirms the library song")}
       {#if administrator && scope === "household"}<div class="settings-row"><div><strong>Who adds without approval</strong> <small>Everyone else sends a request to an admin</small></div><SelectField label="Who adds without approval" value={household.addWithoutApproval} options={[{ value: "admins-and-trusted-listeners", label: "Admins and trusted listeners" }, { value: "admins", label: "Admins" }]} onchange={value => { if (!household || household.addWithoutApproval === value) return; household = { ...household, addWithoutApproval: value as ApprovalRoles }; dirty.add(scope); scheduleSave(); }} /></div>{/if}
     </section>
+    {#if administrator && scope === "household"}<section class="settings-card" aria-labelledby="promotion-allowance">
+      <header><h3 id="promotion-allowance">Each listener's allowance</h3><p>How much one listener may add in a rolling window. Additions past it wait and start by themselves when room frees up. Administrators have no allowance.</p></header>
+      <div class="settings-row"><div><strong>Limit what listeners add</strong> <small>{allowanceSummary(household.allowance)}</small></div><span class="settings-toggle"><Switch aria-label="Limit what listeners add" checked={allowanceEnabled(household.allowance)} onchange={event => toggleAllowance(event.currentTarget.checked)} /></span></div>
+      {#if allowanceEnabled(household.allowance)}
+        <label class="settings-row"><div><strong>Additions</strong> <small>An album counts as one. Leave blank for no limit on the count.</small></div><input type="number" inputmode="numeric" min="1" max="10000" step="1" placeholder="No limit" aria-label="Additions per listener" aria-invalid={allowanceError ? true : undefined} aria-describedby={allowanceError ? "allowance-error" : undefined} value={allowanceText} oninput={event => { allowanceText = event.currentTarget.value; allowanceError = ""; }} onchange={event => commitAllowanceRequests(event.currentTarget.value)} /></label>
+        {#if allowanceError}<p id="allowance-error" class="settings-impact allowance-error" role="alert">{allowanceError}</p>{/if}
+        <div class="settings-row"><div><strong>Storage</strong> <small>Total size of the files one listener's additions placed</small></div><SelectField label="Storage per listener" value={allowance.storageBytes == null ? "" : String(allowance.storageBytes)} options={storageOptions(allowance.storageBytes)} onchange={value => changeAllowance({ ...allowance, storageBytes: value ? Number(value) : null })} /></div>
+        <div class="settings-row"><div><strong>Window</strong> <small>Additions older than this no longer count ({allowancePeriodRange.min} to {allowancePeriodRange.max} days)</small></div><SelectField label="Allowance window" value={String(allowance.periodDays)} options={periodOptions(allowance.periodDays)} onchange={value => changeAllowance({ ...allowance, periodDays: Number(value) })} /></div>
+      {/if}
+    </section>{/if}
     <section class="settings-card" aria-labelledby="naming-heading">
       <header class="naming-header"><div><h3 id="naming-heading">How added files are named</h3><p>Drag fields to build the name, or edit the naming script directly (Picard syntax). Autodetect resets folders and filenames to the pattern found in this folder.</p></div>
         <Button variant="outline" size="sm" disabled={detecting} onclick={() => detectPattern(chosenRootId, scope, true)}>{detecting ? "Detecting…" : "Autodetect"}</Button></header>
@@ -351,6 +385,7 @@
   .error-location { display: block; color: var(--color-ink-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   .error-location mark { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); text-decoration: underline wavy; }
   .save-error { color: var(--danger); font-size: var(--text-sm); }
+  .allowance-error { margin: 0; color: var(--danger); }
   @media (max-width: 650px) {
     .promotion-columns :global(.settings-row) { grid-template-columns: minmax(0, 1fr) !important; }
     .naming-example { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }

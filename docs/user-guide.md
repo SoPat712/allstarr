@@ -130,6 +130,8 @@ Allstarr accepts a match on its own only when it is confident both are the same 
 
 You can start an addition with **Add to library…** in a mix song's menu (administrators can also start one from Kept). If you need approval, your request shows under **Waiting for approval** until an administrator approves or declines it; **Cancel request** withdraws it. Your own file naming and quality choices are in **Settings → Adding to the library**. Administrators set up the folder; see [Adding to your library](#adding-to-your-library).
 
+When the household sets an allowance, **Your allowance** at the top shows how many additions and how much storage you have used in the window, and when room frees up once it is used up. An addition past your allowance waits under **Waiting for your allowance** and starts by itself when there is room; **Cancel** withdraws it. A song whose download waits its turn on a paced service account says when it starts.
+
 ### Wanted
 
 **Wanted** lists the songs Allstarr is still looking for: songs in your playlists that no service has or can play right now, and songs a library addition could not add. They are grouped by playlist, with library additions last, and **All**, **Not found**, **Needs a look**, **Can't play** and **Adding stopped** narrow the list by why each one is there.
@@ -390,6 +392,7 @@ The rest of the page is a profile: the **Household default**, which listeners fo
 
 - **Default unit**: **Just the song** (the default) or **Whole album**. **Remove kept copy** releases the kept copy once Jellyfin has the song; it is on unless you turn it off.
 - **Who adds without approval**: **Admins and trusted listeners**, or **Admins**. Everyone else sends a request, which appears in **To library** for you to **Approve and add** or **Decline…**.
+- **Each listener's allowance** (household default only): **Limit what listeners add** caps how much one listener may add in a rolling **Window**, by **Additions** (an album counts as one), by **Storage**, or both. Additions past it wait and start by themselves when room frees up. Administrators have no allowance.
 - **How added files are named**: **Autodetect** reads the chosen folder and resets the pattern to what it finds, but only when at least five songs are sampled and all of them match. Otherwise your pattern stays and you choose one yourself. Review the examples, then **Use this naming pattern**. Changing the folder or pattern needs this confirmation again.
 - **Quality of added songs** and **Tags and extras** set the lowest quality to add, the hi-res ceiling, lossy fallback, MusicBrainz tags, cover art, synced lyrics and ReplayGain.
 

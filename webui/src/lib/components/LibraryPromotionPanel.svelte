@@ -12,7 +12,7 @@
   import { Button } from "./ui/button";
   import type { LibraryRequest, PromotionPreview, PromotionRun } from "$lib/library-promotion-api";
   import type { ProviderDefinition } from "$lib/api";
-  import { canCancelPromotion, canResumePromotion, resumeLabel, promotionRequestStatus, requestLibraryFact, frequency, promotionArtwork, promotionProgress, promotionTimeline, qualityWording, songStatus, sourceLabel, sourceName, sourceQuality } from "$lib/library-promotion-presentation";
+  import { canCancelPromotion, canResumePromotion, resumeLabel, promotionRequestStatus, requestLibraryFact, frequency, promotionArtwork, promotionProgress, promotionTimeline, qualityWording, songDetail, songStatus, sourceLabel, sourceName, sourceQuality } from "$lib/library-promotion-presentation";
 
   let { open = $bindable(false), preview, run, title: fallbackTitle = "Add to library", description: fallbackDescription = "", cover, loading = false, error = "", busy = false,
     requestReceipt, administrator = false, namingRequired = false, setupRequired = false, songOnly = false, onapprove, ondecline, oncancelrequest, onstart, onDestinationYear, oncancel, onresume, onreview, onPrevious, onNext, onclose, providers = [], copyActions }: {
@@ -158,7 +158,7 @@
       {/if}
       <section><h3 class="sec-label">{albumOpen ? run.unit === "song" ? "Songs in this run" : "Album songs" : "Songs"}</h3><div class="promotion-songs">
         {#each run.tracks as track (track.recordingId)}{@const status = songStatus(track, run.outcome === "Cancelled", run.outcome === "Queued")}
-          <ItemRow title={track.song.title} subtitle={`${track.lossy ? "Lossy copy · " : ""}${albumOpen ? track.destinationPath ?? track.song.artist : track.reason}`} onclick={track.outcome === "Needs review" ? () => { albumOpen = false; selectedTrack = track.recordingId; } : undefined}>
+          <ItemRow title={track.song.title} subtitle={`${track.lossy ? "Lossy copy · " : ""}${albumOpen ? track.destinationPath ?? track.song.artist : songDetail(track)}`} onclick={track.outcome === "Needs review" ? () => { albumOpen = false; selectedTrack = track.recordingId; } : undefined}>
             {#snippet leading()}<span class="track-number">{track.song.track ? String(track.song.track).padStart(2, "0") : ""}</span>{/snippet}
             {#snippet pill()}<StatePill filled compact tone={status.tone} text={status.text} />{/snippet}
           </ItemRow>
@@ -171,7 +171,7 @@
     <div class="promotion-footer" class:request-footer={simpleRequest}>
       {#if requestReceipt}
         {#if requestReceipt.state === "pending" && administrator}<Button size="sm" class="rounded-full" variant="text" disabled={busy || actionBusy} onclick={() => { actionError = ""; declineOpen = true; }}>Decline…</Button><Button size="sm" class="rounded-full" disabled={busy || actionBusy || loading || !preview || preview.requiresDestinationChoice || Boolean(error)} onclick={() => requestAction("approve")}>Approve and add</Button>
-        {:else if requestReceipt.state === "pending"}<Button size="sm" class="rounded-full" variant="text" disabled={busy || actionBusy} onclick={() => requestAction("cancel")}>Cancel request</Button>{/if}
+        {:else if requestReceipt.state === "pending" || requestReceipt.state === "waiting"}<Button size="sm" class="rounded-full" variant="text" disabled={busy || actionBusy} onclick={() => requestAction("cancel")}>Cancel request</Button>{/if}
       {:else if preview?.canAddDirectly === false}<Button size="sm" class="rounded-full" variant="text" disabled={busy} onclick={() => open = false}>Cancel</Button><Button size="sm" class="rounded-full" disabled={busy || loading || preview.requiresDestinationChoice} onclick={() => onstart?.("album")}>Request album</Button>
       {:else if preview && songOnly}<span></span><Button size="sm" class="rounded-full" disabled={busy || loading} onclick={() => onstart?.("song")}>Only this song</Button>
       {:else if preview}<Button size="sm" class="rounded-full" variant="text" disabled={busy || loading || preview.requiresDestinationChoice} onclick={() => onstart?.("album")}>Add album to library</Button><Button size="sm" class="rounded-full" disabled={busy || loading || preview.requiresDestinationChoice} onclick={() => onstart?.("song")}>Only this song</Button>

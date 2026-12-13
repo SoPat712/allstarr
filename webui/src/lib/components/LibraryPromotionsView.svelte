@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { home, type ProviderDefinition } from "$lib/api";
-  import { libraryPromotions, type LibraryRequest, type PromotionList, type PromotionPreview, type PromotionRun } from "$lib/library-promotion-api";
-  import { activePromotion, promotionArtwork, promotionGroup, promotionProgress, requestSummary } from "$lib/library-promotion-presentation";
+  import { libraryPromotions, type LibraryRequest, type PromotionAllowanceStatus, type PromotionList, type PromotionPreview, type PromotionRun } from "$lib/library-promotion-api";
+  import { allowanceMeter } from "$lib/promotion-allowance";
+  import { activePromotion, promotionArtwork, promotionGroup, promotionProgress, promotionWaitingUntil, requestSummary } from "$lib/library-promotion-presentation";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
   import PageStatus from "./patterns/PageStatus.svelte";
@@ -16,12 +17,17 @@
   import MediaArtwork from "./MediaArtwork.svelte";
   import LibraryPromotionAddPanel from "./LibraryPromotionAddPanel.svelte";
   import LibraryPromotionPanel from "./LibraryPromotionPanel.svelte";
+  import PromotionAllowanceMeter from "./PromotionAllowanceMeter.svelte";
   import { Button } from "./ui/button";
 
   let { initialRun = "", initialRequest = "", initialRecording = "", administrator = false }: { initialRun?: string; initialRequest?: string; initialRecording?: string; administrator?: boolean } = $props();
   let data = $state<PromotionList | null>(null), loading = $state(true), error = $state("");
   let filter = $state("active"), selected = $state<PromotionRun | null>(null), open = $state(false), panelError = $state(""), panelLoading = $state(false);
   let requests = $state<LibraryRequest[]>([]), requestError = $state("");
+  // A listener's own allowance, and the additions that wait for it to free up; administrators have none.
+  let allowance = $state<PromotionAllowanceStatus | null>(null), waitingRequests = $state<LibraryRequest[]>([]);
+  const meter = $derived(allowanceMeter(allowance));
+  const waitingVisible = $derived((filter === "active" || filter === "all") && waitingRequests.length > 0);
   let selectedRequest = $state<LibraryRequest | null>(null), requestPreview = $state<PromotionPreview | null>(null);
   let addOpen = $state(false);
   let busy = $state(false), visible = $state(true);
@@ -51,13 +57,17 @@
     const revision = ++listRevision;
     try {
       const state = filter;
-      const responses = await Promise.allSettled([libraryPromotions.list(state, append ? data?.nextCursor ?? undefined : undefined), state === "active" ? libraryPromotions.list("added") : Promise.resolve(null), libraryPromotions.requests()]);
+      const responses = await Promise.allSettled([libraryPromotions.list(state, append ? data?.nextCursor ?? undefined : undefined), state === "active" ? libraryPromotions.list("added") : Promise.resolve(null), libraryPromotions.requests(), administrator ? Promise.resolve(null) : libraryPromotions.allowance()]);
       if (revision !== listRevision) return;
       if (responses[0].status === "rejected") throw responses[0].reason;
       const result = responses[0].value;
       if (responses[2].status === "fulfilled") { requests = responses[2].value; requestError = ""; }
       else { requests = []; requestError = "Pending requests could not be loaded. Try again."; }
       const recent = responses[1].status === "fulfilled" ? responses[1].value : null;
+      const ownAllowance = responses[3].status === "fulfilled" ? responses[3].value : null;
+      const waiting = ownAllowance?.limited && ownAllowance.waiting > 0 ? await libraryPromotions.requests("waiting").catch(() => []) : [];
+      if (revision !== listRevision) return;
+      allowance = ownAllowance; waitingRequests = waiting;
       if (recent) result.items = [...result.items, ...recent.items.filter(run => run.finishedAt && new Date(run.finishedAt).toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10))];
       data = append && data ? { ...result, items: [...data.items, ...result.items.filter(item => !data!.items.some(old => old.id === item.id))] } : result;
       error = responses[1].status === "rejected" ? "Recent additions could not be loaded. Try again." : "";
@@ -152,6 +162,11 @@
     try { selected = await libraryPromotions.resume(selected.id); toast.success("Adding again where it stopped."); await refresh(); }
     finally { busy = false; }
   }
+  // A run whose next download waits its turn on a paced service account says when it starts.
+  function waitingLabel(run: PromotionRun) {
+    const until = promotionWaitingUntil(run);
+    return until ? ` · next song starts ${new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "";
+  }
   const scheduler = createRefreshScheduler(refresh, 250, 1000);
   $effect(() => { filter; untrack(() => { data = null; loading = true; void refresh(); }); });
   $effect(() => { if (initialRun && initialRun !== initialOpened) { initialOpened = initialRun; untrack(() => void openRun(initialRun)); } });
@@ -169,11 +184,21 @@
 
 <section class="promotion-page" class:panel-open={open} aria-label="To library">
   <h2>Adding to your library</h2>
+  {#if meter}<PromotionAllowanceMeter {meter} />{/if}
   {#if data}<PageStatus label="Library additions" items={[{ label: `${data.counts.active - data.counts.needsLook} adding`, emphasis: true }, ...(pendingCount === undefined ? [] : [{ label: `${pendingCount} waiting for approval` }]), { label: `${data.counts.needsLook} needs a look`, tone: data.counts.needsLook ? "warn" : "neutral" }, { label: `${data.counts.addedToday} added today` }]} />{/if}
-  <FilterSegments bind:value={filter} label="Library addition filters" options={[{ id: "active", label: "Active", count: data && pendingCount !== undefined ? data.counts.active + pendingCount : undefined }, { id: "needs-look", label: "Needs a look", count: data?.counts.needsLook }, { id: "added", label: "Added", count: data?.counts.added }, { id: "all", label: "All", count: data && pendingCount !== undefined ? data.counts.all + pendingCount : undefined }]} />
+  <FilterSegments bind:value={filter} label="Library addition filters" options={[{ id: "active", label: "Active", count: data && pendingCount !== undefined ? data.counts.active + pendingCount + waitingRequests.length : undefined }, { id: "needs-look", label: "Needs a look", count: data?.counts.needsLook }, { id: "added", label: "Added", count: data?.counts.added }, { id: "all", label: "All", count: data && pendingCount !== undefined ? data.counts.all + pendingCount + waitingRequests.length : undefined }]} />
   {#if error}<ErrorState title="Library additions are unavailable" detail={error} onretry={() => refresh()} />{/if}
   {#if requestError}<ErrorState title="Requests are unavailable" detail={requestError} onretry={() => refresh()} />{/if}
-  {#if loading && !data}<RowsSkeleton count={5} />{:else if rows.length || pendingVisible}<div class="promotion-list">
+  {#if loading && !data}<RowsSkeleton count={5} />{:else if rows.length || pendingVisible || waitingVisible}<div class="promotion-list">
+    {#if waitingVisible}<GroupedRow summary="Waiting for your allowance" count={waitingRequests.length} collapsible={false}>
+      {#snippet members()}{#each waitingRequests as request (request.id)}
+        <ItemRow title={request.title} subtitle={`${request.artist} · starts by itself when your allowance frees up`} selected={open && selectedRequest?.id === request.id} onclick={() => openRequest(request.id, request)} actionLabel={`Open waiting addition ${request.title}`}>
+          {#snippet leading()}<MediaArtwork url={promotionArtwork(request.coverReference)} />{/snippet}
+          {#snippet pill()}<StatePill filled compact text="Waiting" />{/snippet}
+          {#snippet trailing()}<Button size="sm" class="rounded-full" variant="text" disabled={busy} aria-label={`Cancel ${request.title}`} onclick={() => void cancelRequest(request).catch(() => {})}>Cancel</Button>{/snippet}
+        </ItemRow>
+      {/each}{/snippet}
+    </GroupedRow>{/if}
     {#if pendingVisible}<GroupedRow summary="Waiting for approval" count={requests.length} collapsible={false}>
       {#snippet members()}{#each requests as request (request.id)}
         <ItemRow title={request.title} subtitle={requestSummary(request)} selected={open && selectedRequest?.id === request.id} onclick={() => openRequest(request.id, request)} actionLabel={`${administrator ? "Review" : "Open request for"} ${request.title}`}>
@@ -186,7 +211,7 @@
     {#each groups as [id, group] (id)}<GroupedRow summary={group.label} count={group.items.length} collapsible={false}>
       {#snippet members()}
       {#each group.items as run (run.id)}{@const state = promotionGroup(run)}{@const progress = promotionProgress(run)}
-        <ItemRow title={run.title} subtitle={`${run.artist} · ${state.id === "needs-look" ? `${run.counts.needsLook} ${run.counts.needsLook === 1 ? "song needs" : "songs need"} a look` : state.id === "active" ? `${progress.added} of ${progress.total} songs added` : `${run.counts.total} ${run.counts.total === 1 ? "song" : "songs"}${run.finishedAt ? ` · ${new Date(run.finishedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`}`} selected={open && selected?.id === run.id} attention={state.id === "needs-look"} onclick={() => openRun(run.id, run)} actionLabel={`Open ${run.title}`}>
+        <ItemRow title={run.title} subtitle={`${run.artist} · ${state.id === "needs-look" ? `${run.counts.needsLook} ${run.counts.needsLook === 1 ? "song needs" : "songs need"} a look` : state.id === "active" ? `${progress.added} of ${progress.total} songs added${waitingLabel(run)}` : `${run.counts.total} ${run.counts.total === 1 ? "song" : "songs"}${run.finishedAt ? ` · ${new Date(run.finishedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`}`} selected={open && selected?.id === run.id} attention={state.id === "needs-look"} onclick={() => openRun(run.id, run)} actionLabel={`Open ${run.title}`}>
           {#snippet leading()}<MediaArtwork url={promotionArtwork(run.coverReference)} />{/snippet}{#snippet pill()}<StatePill filled compact tone={state.tone} text={state.chip} />{/snippet}
         </ItemRow>
       {/each}

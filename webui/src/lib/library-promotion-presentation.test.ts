@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCancelPromotion, canResumePromotion, resumeLabel, promotionRequestStatus, requestSummary, requestLibraryFact, keptQuality, promotionGroup, promotionProgress, promotionTimeline, qualityWording, songStatus } from "./library-promotion-presentation";
+import { canCancelPromotion, canResumePromotion, resumeLabel, promotionRequestStatus, requestSummary, requestLibraryFact, keptQuality, promotionGroup, promotionProgress, promotionTimeline, promotionWaitingUntil, qualityWording, songDetail, songStatus, songWaitingUntil } from "./library-promotion-presentation";
 import type { PromotionRun, PromotionTrack, QualityCheck } from "./library-promotion-api";
 
 const track = (values: Partial<PromotionTrack> = {}): PromotionTrack => ({ recordingId: "song", song: { title: "Song", artist: "Artist", album: "Album" }, step: "Acquire", outcome: "Queued", reason: "Waiting", steps: [], ...values });
@@ -163,5 +163,19 @@ describe("timeline stage states", () => {
     const steps = promotionTimeline(run({ tracks: [track({ recordingId: "done", steps: [{ name: "Acquire", outcome: "Complete", reason: "Complete" }] }), track({ recordingId: "waiting" })] }));
     expect(steps[0].state).toBe("current");
     expect(steps[0].detail).toBe("Waiting for the remaining songs");
+  });
+  it("shows when a song waiting its turn on a paced account starts", () => {
+    const now = Date.parse("2026-12-13T12:00:00Z");
+    const soon = "2026-12-13T12:05:00Z", later = "2026-12-13T12:30:00Z";
+    expect(songWaitingUntil(track({ waitingUntil: soon }), now)).toBe(soon);
+    expect(songWaitingUntil(track({ waitingUntil: "2026-12-13T11:00:00Z" }), now)).toBeNull();
+    expect(songWaitingUntil(track({ waitingUntil: soon, outcome: "Skipped" }), now)).toBeNull();
+    expect(songWaitingUntil(track({ waitingUntil: soon, steps: [{ name: "Handover", outcome: "Complete", reason: "Confirmed" }] }), now)).toBeNull();
+    expect(promotionWaitingUntil(run({ tracks: [track({ recordingId: "a", waitingUntil: later }), track({ recordingId: "b", waitingUntil: soon }), track({ recordingId: "c" })] }), now)).toBe(soon);
+    expect(promotionWaitingUntil(run({ tracks: [track()] }), now)).toBeNull();
+    expect(songDetail(track({ waitingUntil: soon }), now)).toMatch(/^Waiting its turn on a paced account · starts /);
+    expect(songDetail(track(), now)).toBe("Waiting");
+    expect(songStatus(track({ waitingUntil: new Date(Date.now() + 60_000).toISOString() })).text).toBe("Waiting its turn");
+    expect(promotionRequestStatus("waiting").text).toBe("Waiting for your allowance · starts by itself");
   });
 });
