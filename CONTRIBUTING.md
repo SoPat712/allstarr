@@ -176,4 +176,4 @@ Keep commits small enough to review. Follow the existing code patterns, use clea
 
 ## Security And Bug Reports
 
-Use the repository issue templates for normal bugs and feature requests. Do not include credentials or private logs. If a report describes an exploitable secret, authentication, filesystem, package-verification, or user-isolation problem, avoid publishing sensitive reproduction details in a public issue and use the repository's private security-reporting channel when available.
+Use the repository issue templates for normal bugs and feature requests. Do not include credentials or private logs. If a report describes an exploitable secret, authentication, filesystem, package-verification, or user-isolation problem, avoid publishing sensitive reproduction details in a public issue and report it privately as described in [SECURITY.md](SECURITY.md).
