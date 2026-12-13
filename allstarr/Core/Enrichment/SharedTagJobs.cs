@@ -197,7 +197,8 @@ public sealed class SharedTagJobHandler(IDbContextFactory<AllstarrDbContext> fac
         }
         catch (MusicBrainzLookupException error)
         {
-            return error.Retryable ? DurableJobCompletion.Retry(error.Code, error.Message, error.RetryAfter)
+            return error.Retryable
+                ? BusySourceWait.Complete(execution.Claim, clock.UtcNow, error.ServiceName, error.Code, error.Message, error.RetryAfter)
                 : DurableJobCompletion.Failure(error.Code, error.Message);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return DurableJobCompletion.Cancelled(); }

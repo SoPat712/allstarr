@@ -93,8 +93,10 @@ public sealed class RecordingMusicBrainzEnrichmentJobHandler(
     IMusicBrainzCatalogClient musicBrainz,
     IOptions<MusicBrainzSettings> settings,
     ITrackIdentityService identities,
-    IEffectiveProviderPolicyResolver? providerPolicies = null) : IDurableJobHandler
+    IEffectiveProviderPolicyResolver? providerPolicies = null,
+    IPlatformClock? clock = null) : IDurableJobHandler
 {
+    private readonly IPlatformClock _clock = clock ?? new SystemPlatformClock();
     public string JobType => RecordingMusicBrainzEnrichmentQueue.JobType;
 
     public async Task<DurableJobCompletion> ExecuteAsync(DurableJobExecutionContext execution, CancellationToken cancellationToken)
@@ -147,7 +149,7 @@ public sealed class RecordingMusicBrainzEnrichmentJobHandler(
         catch (MusicBrainzLookupException error)
         {
             return error.Retryable
-                ? DurableJobCompletion.Retry(error.Code, error.Message, error.RetryAfter)
+                ? BusySourceWait.Complete(execution.Claim, _clock.UtcNow, error.ServiceName, error.Code, error.Message, error.RetryAfter)
                 : DurableJobCompletion.Failure(error.Code, error.Message);
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or KeyNotFoundException)

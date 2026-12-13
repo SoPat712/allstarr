@@ -36,7 +36,8 @@ public sealed record DurableJobClaim(
     string? ProviderCapability,
     JsonElement PolicySnapshot,
     string CorrelationId,
-    string? RequestFingerprint = null);
+    string? RequestFingerprint = null,
+    DateTimeOffset? FirstStartedAt = null);
 
 public enum DurableJobCompletionKind
 {
@@ -381,7 +382,8 @@ public sealed partial class DurableJobQueue
             job.ProviderCapability,
             policySnapshot.RootElement.Clone(),
             job.CorrelationId,
-            job.RequestFingerprint);
+            job.RequestFingerprint,
+            job.StartedAt);
     }
 
     public Task<DurableJobContextAuthorization> ReauthorizeAsync(

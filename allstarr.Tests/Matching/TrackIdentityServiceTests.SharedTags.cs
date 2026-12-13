@@ -68,6 +68,47 @@ public sealed partial class TrackIdentityServiceTests
     }
 
     [Fact]
+    public async Task SharedTagJob_BusyMusicBrainzIsAWaitNotAFailure()
+    {
+        var context = Context(Actor(_userA), "deezer");
+        var track = Track("deezer", "busy-tagged-track");
+        await _service.RememberSourceAsync(context, track, "ext-deezer-song-busy-tagged-track",
+            ProviderIdentityScope.Catalog, "USABC1234567");
+        await _service.RememberPlaybackMetadataAsync(context, track, new Song { Title = "Song", Artist = "Singer" });
+        var settings = new Mock<IOptionsMonitor<ScrobblingSettings>>();
+        settings.SetupGet(item => item.CurrentValue).Returns(new ScrobblingSettings());
+        var catalog = new Mock<IMusicBrainzCatalogClient>(MockBehavior.Strict);
+        catalog.Setup(item => item.LookupByIsrcAsync("USABC1234567", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MusicBrainzLookupException(MusicBrainzService.BusyCode,
+                "MusicBrainz is busy; Allstarr will try again later.", true, TimeSpan.FromSeconds(5)));
+        var store = new SharedTagStore(_factory, _clock);
+        var jobs = new DurableJobQueue(_factory, new DurableJobOptions(), new JobPayloadPolicy(new()), _clock);
+        var queue = new SharedTagQueue(_factory, jobs, _clock);
+        var handler = new SharedTagJobHandler(_factory, store,
+            new(catalog.Object, Mock.Of<IHttpClientFactory>(), settings.Object, _clock), _clock);
+        Assert.Equal(1, await queue.EnqueuePendingAsync(default));
+
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            var claim = await jobs.ClaimNextAsync("tags-worker", [SharedTagQueue.JobType]);
+            Assert.NotNull(claim);
+            var result = await handler.ExecuteAsync(new(claim, Mock.Of<IServiceProvider>()), default);
+            Assert.Equal(DurableJobCompletionKind.Deferred, result.Kind);
+            Assert.Equal(BusySourceWait.Code, result.ErrorCode);
+            Assert.Equal("MusicBrainz is busy; Allstarr will try again later.", result.SafeMessage);
+            Assert.Equal(_clock.UtcNow + TimeSpan.FromMinutes(Math.Pow(2, attempt - 1)), result.WaitingUntil);
+            await jobs.CompleteAsync(claim, result);
+            _clock.Advance(result.WaitingUntil!.Value - _clock.UtcNow);
+        }
+
+        await using var db = await _factory.CreateDbContextAsync();
+        var job = await db.Jobs.SingleAsync(item => item.Type == SharedTagQueue.JobType);
+        Assert.Equal(DurableJobState.RetryScheduled, job.State);
+        Assert.Equal(0, job.FailureCount);
+        Assert.True(BusySourceWait.IsWaiting(job));
+    }
+
+    [Fact]
     public async Task SharedTagDiscovery_IgnoresMetadataThatCollectionCannotUse()
     {
         var context = Context(Actor(_userA), "deezer");

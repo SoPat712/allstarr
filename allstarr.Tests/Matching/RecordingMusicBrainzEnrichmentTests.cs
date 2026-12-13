@@ -175,27 +175,23 @@ public sealed partial class TrackIdentityServiceTests
         client.Verify(item => item.LookupByIsrcAsync("USRC17607839", It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RecordingEvidenceJob_UpstreamFailureOnlyRetriesOptionalWork(bool rateLimited)
+    [Fact]
+    public async Task RecordingEvidenceJob_UnexpectedFailureOnlyRetriesOptionalWork()
     {
         var recording = await _service.CreateRecordingAsync(Actor(_userA), "source", "USRC17607839");
         var client = new Mock<IMusicBrainzCatalogClient>();
         client.SetupGet(item => item.ConfiguredSourceRevision).Returns("fixture:ws2");
         client.Setup(item => item.LookupByIsrcAsync("USRC17607839", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(rateLimited
-                ? new MusicBrainzLookupException("catalog_source_temporarily_unavailable", "Source unavailable.", true, TimeSpan.FromSeconds(7))
-                : new HttpRequestException("Fixture outage"));
+            .ThrowsAsync(new HttpRequestException("Fixture outage"));
         var settings = Options.Create(new MusicBrainzSettings { Enabled = true });
         var options = new DurableJobOptions();
         var jobs = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), _clock);
         await new RecordingMusicBrainzEnrichmentQueue(_factory, jobs, settings, client.Object, _clock).EnqueuePendingAsync(default);
         var claim = await jobs.ClaimNextAsync("recording-worker", [RecordingMusicBrainzEnrichmentQueue.JobType]);
-        var handler = new RecordingMusicBrainzEnrichmentJobHandler(_factory, client.Object, settings, _service);
+        var handler = new RecordingMusicBrainzEnrichmentJobHandler(_factory, client.Object, settings, _service, clock: _clock);
         var result = await handler.ExecuteAsync(new(claim!, Mock.Of<IServiceProvider>()), default);
         Assert.Equal(DurableJobCompletionKind.Retry, result.Kind);
-        Assert.Equal(rateLimited ? TimeSpan.FromSeconds(7) : null, result.RetryDelay);
+        Assert.Null(result.RetryDelay);
         var current = await _service.ResolveRecordingAsync(Actor(_userA), recording.Recording.PublicId);
         Assert.Equal(recording.Recording.Id, current?.Id);
         Assert.Null(current?.MusicBrainzRecordingId);
@@ -203,6 +199,70 @@ public sealed partial class TrackIdentityServiceTests
         canceled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             handler.ExecuteAsync(new(claim!, Mock.Of<IServiceProvider>()), canceled.Token));
+    }
+
+    [Theory]
+    [InlineData(MusicBrainzService.BusyCode, "MusicBrainz is busy; Allstarr will try again later.")]
+    [InlineData(MusicBrainzService.UnreachableCode, "MusicBrainz could not be reached; Allstarr will try again later.")]
+    public async Task RecordingEvidenceJob_BusyMusicBrainzWaitsWithoutSpendingAttemptsUntilALongOutage(string code, string message)
+    {
+        var recording = await _service.CreateRecordingAsync(Actor(_userA), "busy-source", "USRC17607839");
+        var client = new Mock<IMusicBrainzCatalogClient>();
+        client.SetupGet(item => item.ConfiguredSourceRevision).Returns("fixture:ws2");
+        client.Setup(item => item.LookupByIsrcAsync("USRC17607839", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MusicBrainzLookupException(code, message, true, TimeSpan.FromSeconds(90)));
+        var settings = Options.Create(new MusicBrainzSettings { Enabled = true });
+        var options = new DurableJobOptions();
+        var jobs = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), _clock);
+        await new RecordingMusicBrainzEnrichmentQueue(_factory, jobs, settings, client.Object, _clock).EnqueuePendingAsync(default);
+        var handler = new RecordingMusicBrainzEnrichmentJobHandler(_factory, client.Object, settings, _service, clock: _clock);
+
+        // Retry-After (90 seconds) is the least it waits; the wait then doubles from a minute up to an hour.
+        TimeSpan[] waits = [TimeSpan.FromSeconds(90), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(4),
+            TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(16), TimeSpan.FromMinutes(32), TimeSpan.FromHours(1), TimeSpan.FromHours(1)];
+        foreach (var wait in waits)
+        {
+            var claim = await jobs.ClaimNextAsync("recording-worker", [RecordingMusicBrainzEnrichmentQueue.JobType]);
+            Assert.NotNull(claim);
+            var result = await handler.ExecuteAsync(new(claim, Mock.Of<IServiceProvider>()), default);
+            Assert.Equal(DurableJobCompletionKind.Deferred, result.Kind);
+            Assert.Equal(_clock.UtcNow + wait, result.WaitingUntil);
+            Assert.False(result.CountsDeferral);
+            Assert.Equal(BusySourceWait.Code, result.ErrorCode);
+            Assert.Equal(message, result.SafeMessage);
+            await jobs.CompleteAsync(claim, result);
+            await using (var db = await _factory.CreateDbContextAsync())
+            {
+                var job = await db.Jobs.SingleAsync();
+                Assert.Equal(DurableJobState.RetryScheduled, job.State);
+                Assert.Equal("deferred", job.LastAttemptOutcome);
+                Assert.Equal(0, job.FailureCount);
+                Assert.Equal(0, job.DeferralCount);
+                Assert.True(BusySourceWait.IsWaiting(job));
+            }
+            Assert.Null(await jobs.ClaimNextAsync("recording-worker", [RecordingMusicBrainzEnrichmentQueue.JobType]));
+            _clock.Advance(wait);
+        }
+
+        // More waits than the job has attempts, and it is still waiting. A day after it first ran, it retries in the
+        // ordinary way, which people can see.
+        _clock.Advance(TimeSpan.FromDays(1));
+        var late = await jobs.ClaimNextAsync("recording-worker", [RecordingMusicBrainzEnrichmentQueue.JobType]);
+        var surfaced = await handler.ExecuteAsync(new(late!, Mock.Of<IServiceProvider>()), default);
+        Assert.Equal(DurableJobCompletionKind.Retry, surfaced.Kind);
+        Assert.Equal(code, surfaced.ErrorCode);
+        Assert.Equal("MusicBrainz has been busy or unreachable for more than a day. Allstarr will try again later.", surfaced.SafeMessage);
+        Assert.Equal(TimeSpan.FromHours(1), surfaced.RetryDelay);
+        await jobs.CompleteAsync(late!, surfaced);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var job = await db.Jobs.SingleAsync();
+            Assert.Equal(DurableJobState.RetryScheduled, job.State);
+            Assert.Equal("retry_scheduled", job.LastAttemptOutcome);
+            Assert.Equal(1, job.FailureCount);
+            Assert.False(BusySourceWait.IsWaiting(job));
+        }
+        Assert.Null((await _service.ResolveRecordingAsync(Actor(_userA), recording.Recording.PublicId))?.MusicBrainzRecordingId);
     }
 
     private static Mock<IEffectiveProviderPolicyResolver> PolicyResolver(
