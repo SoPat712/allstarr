@@ -21,6 +21,7 @@
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import { lastFmPeriods } from "$lib/intelligence";
+  import { chartFollowed, chartService, chartSources, chartsProviderId, filterCharts, type ChartSource } from "$lib/playlist-charts";
   import {
     orderPlaylistSources,
     playlistBehaviorSummary,
@@ -117,6 +118,17 @@
   let error = $state("");
   let browseRequest = 0;
   let addBody = $state<HTMLElement>();
+  // Public charts follow with no account; the list loads when its tab first opens.
+  let chartsAvailable = $state(false);
+  let chartSource = $state<ChartSource>("all");
+  let charts = $state<PlaylistDiscoveryItem[]>([]);
+  let chartsCursor = $state("");
+  let chartsLoading = $state(false);
+  let chartsError = $state("");
+  let chartsLoadedFor = $state("");
+  let chartQuery = $state("");
+  let chartRequest = 0;
+  const shownCharts = $derived(filterCharts(charts, chartQuery));
 
   const orderedAccounts = $derived(orderPlaylistSources(accounts, providerOrder));
   const selectedAccount = $derived(accounts.find((item) => item.id === accountId));
@@ -173,6 +185,45 @@
   function changeSourceTab(value: string) {
     sourceTab = value;
     clearLink(); chosenPlaylists = []; sourcePlaylistId = ""; accountId = ""; publicProviderId = "";
+    if (value === "charts" && chartsLoadedFor !== chartSource) void loadCharts();
+  }
+
+  async function loadCharts(cursor = "") {
+    const request = ++chartRequest, source = chartSource;
+    chartsLoading = true;
+    chartsError = "";
+    try {
+      const response = await playlistLinks.publicCharts(source, cursor);
+      if (!open || request !== chartRequest) return;
+      charts = cursor ? [...new Map([...charts, ...response.items].map(item => [item.id, item])).values()] : response.items;
+      chartsCursor = response.nextCursor ?? "";
+      chartsLoadedFor = source;
+    } catch (cause) {
+      if (request !== chartRequest) return;
+      chartsError = cause instanceof Error ? cause.message : "Charts could not be loaded.";
+      if (!cursor) { charts = []; chartsLoadedFor = ""; }
+    } finally {
+      if (request === chartRequest) chartsLoading = false;
+    }
+  }
+
+  function changeChartSource(value: string) {
+    chartSource = value as ChartSource;
+    if (publicProviderId === chartsProviderId) { sourcePlaylistId = ""; sourcePlaylists = []; }
+    void loadCharts();
+  }
+
+  function chooseChart(chart: PlaylistDiscoveryItem) {
+    chosenPlaylists = [];
+    clearLink();
+    clearFollowNewest();
+    accountId = "";
+    publicProviderId = chartsProviderId;
+    sourcePlaylistId = chart.id;
+    sourcePlaylists = [chart];
+    // A chart changes every day or week, so following it keeps it in sync unless the listener picks a one-time copy.
+    importMode = "linked";
+    error = "";
   }
 
   function definition(id: string) {
@@ -254,7 +305,9 @@
       ]);
       if (!open || request !== browseRequest) return;
       accounts = sourceResponse.accounts;
-      publicProviders = sourceResponse.providers.filter((item) => item.supportsPublicRead);
+      // Charts have their own tab rather than a link field among the other public sources.
+      publicProviders = sourceResponse.providers.filter((item) => item.supportsPublicRead && item.id !== chartsProviderId);
+      chartsAvailable = sourceResponse.providers.some((item) => item.id === chartsProviderId && item.supportsPublicRead);
       providerOrder = sourceResponse.providers.map((item) => item.id);
       providerNames = Object.fromEntries(sourceResponse.providers.map((item) => [item.id, item.displayName]));
       blocked = sourceResponse.blockedAccounts.length;
@@ -591,7 +644,7 @@
 
       <div class="playlist-add-body" bind:this={addBody} aria-busy={loading}>
         {#if step === 1}
-          <SegmentedNav variant="segments" label="Choose playlist source" items={[{ id: "link", label: "Paste a link" }, { id: "accounts", label: "From my accounts" }]} active={sourceTab} onchange={changeSourceTab} />
+          <SegmentedNav variant="segments" label="Choose playlist source" items={[{ id: "link", label: "Paste a link" }, { id: "accounts", label: "From my accounts" }, ...(chartsAvailable ? [{ id: "charts", label: "Charts" }] : [])]} active={sourceTab} onchange={changeSourceTab} />
           {#if sourceTab === "link"}<section class="pl-section">
             <form class="url-import-form" onsubmit={(event) => { event.preventDefault(); void resolveLink(); }}>
               <label class="url-import-field">
@@ -623,6 +676,27 @@
                 <ProviderMark id={linkPreview.source.id} definition={definition(linkPreview.source.id)} label={linkPreview.source.displayName} />
               </div>
             {/if}
+          </section>{/if}
+          {#if sourceTab === "charts"}<section class="pl-section chart-section" aria-label="Public charts">
+            <div><h3>Follow a chart</h3><p class="pl-help">Popular songs from Deezer and Apple Music, kept up to date. No account needed.</p></div>
+            <SegmentedNav variant="segments" label="Chart source" items={chartSources} active={chartSource} onchange={changeChartSource} />
+            <SearchField bind:value={chartQuery} label="Filter charts" placeholder="Search charts, such as France or Rock" hiddenLabel />
+            {#if chartsError}<div class="compact-empty" role="alert"><strong>Charts are unavailable</strong><p>{chartsError}</p><Button variant="secondary" disabled={chartsLoading} onclick={() => void loadCharts(charts.length ? chartsCursor : "")}>Try again</Button></div>{/if}
+            {#if chartsLoading && !charts.length}<RowsSkeleton count={4} />
+            {:else if charts.length}
+              <div class="pl-options chart-grid" role="radiogroup" aria-label="Charts">
+                {#each shownCharts as chart (chart.id)}
+                  {@const followed = chartFollowed(existingPlaylists, chart.id)}
+                  {@const service = chartService(chart.id)}
+                  <label class="pl-option pl-option-media" class:active={publicProviderId === chartsProviderId && sourcePlaylistId === chart.id} class:disabled={followed}>
+                    <input type="radio" name="playlist-chart" value={chart.id} checked={publicProviderId === chartsProviderId && sourcePlaylistId === chart.id} disabled={followed} onchange={() => chooseChart(chart)} />
+                    <ProviderMark id={service.id} label={service.label} />
+                    <span class="pl-option-text"><strong>{chart.name}</strong> <small>{[chart.trackCount == null ? "" : countLabel(chart.trackCount, "song"), followed ? "Already in your apps" : service.label].filter(Boolean).join(" · ")}</small></span>
+                  </label>
+                {:else}<p class="pl-help">No charts match “{chartQuery.trim()}”.</p>{/each}
+              </div>
+              {#if chartsCursor}<Button class="pl-more" variant="secondary" disabled={chartsLoading} onclick={() => void loadCharts(chartsCursor)}>Load more charts</Button>{/if}
+            {:else if !chartsError}<p class="pl-help">No charts are available right now.</p>{/if}
           </section>{/if}
         {/if}
         {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
@@ -873,6 +947,10 @@
 </Dialog.Root>
 
 <style>
+  .chart-section { display: grid; gap: var(--space-3); }
+  .chart-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
+  .chart-grid .pl-option strong { overflow-wrap: anywhere; }
+  .chart-grid .pl-option.disabled { cursor: default; opacity: .7; }
   .account-playlists { display: grid; gap: var(--space-3); }
   .account-playlist-group { border: 1px solid var(--color-edge); border-radius: var(--radius-lg); overflow: hidden; }
   .account-playlist-group h3 { background: var(--color-panel-raised); font-size: var(--text-sm); font-weight: 600; }
