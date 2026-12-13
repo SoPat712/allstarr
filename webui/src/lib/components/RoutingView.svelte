@@ -283,14 +283,15 @@
   :global(.routing-group li) { grid-template-columns: 3rem 2.5rem minmax(0, 1fr) auto auto auto; }
   :global(.routing-group li.pinned) { grid-template-columns: 3rem 2.5rem minmax(0, 1fr); }
   .score-toggle { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2.5rem; padding: var(--space-1) var(--space-2); border: 0; border-radius: 999px; background: transparent; color: var(--color-ink-muted); font-size: 0.8125rem; font-weight: 500; cursor: pointer; transition: background-color 200ms var(--ease-emphasized), color 200ms var(--ease-emphasized); }
+  /* On a phone the score and the reorder button stay on the source's own row, at its right edge. */
   @media (max-width: 560px) {
-    :global(.routing-group li) { grid-template-columns: 2.25rem 2.5rem minmax(0, 1fr) auto; row-gap: var(--space-2); }
-    :global(.routing-group li.pinned) { grid-template-columns: 2.25rem 2.5rem minmax(0, 1fr); }
-    .routing-copy { grid-column: 3 / -1; }
-    .score-toggle { grid-column: 3; grid-row: 2; justify-self: start; min-height: 44px; }
-    .score-unavailable { grid-column: 3; grid-row: 2; justify-self: start; }
-    .routing-move { grid-column: 4; grid-row: 2; }
-    .routing-quality-label { grid-column: 3; }
+    :global(.routing-group li) { grid-template-columns: 2rem 2.5rem minmax(0, 1fr) auto auto; column-gap: var(--space-2); row-gap: 0; }
+    :global(.routing-group li.pinned) { grid-template-columns: 2rem 2.5rem minmax(0, 1fr); }
+    .routing-copy { grid-column: 3; grid-row: 1; }
+    .score-toggle { grid-column: 4; grid-row: 1; justify-self: end; min-height: 44px; padding-inline: 0; }
+    .score-unavailable { grid-column: 4; grid-row: 1; justify-self: end; }
+    .routing-move { grid-column: 5; grid-row: 1; }
+    .routing-quality-label { grid-column: 3; grid-row: 2; }
   }
   .routing-quality-label { color: var(--color-ink-muted); font-size: var(--text-xs); }
   .score-unavailable { min-width: 2.75rem; color: var(--color-ink-muted); text-align: center; font-size: var(--text-sm); }
