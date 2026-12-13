@@ -757,7 +757,10 @@
         {#each playlistGroups as group (group.id)}
           {#if playlistGroups.length > 1}<h3 class="playlist-group">{group.label}{#if group.note}<small>{group.note}</small>{/if}</h3>{/if}
           {#each group.items as playlist (playlist.id)}{@render playlistRow(playlist)}{/each}
-        {:else}<EmptyState title={playlistCount ? "No playlists match these filters" : "No playlists yet"} description={playlistCount ? "Try another filter or search." : "Import a playlist. Songs from your library play alongside songs from connected services."}>{#snippet icon()}<Server size={24} />{/snippet}{#snippet action()}<Button variant="text" onclick={() => { query = ""; sourceFilter = ""; stateFilter = "all"; }}>Clear filters</Button>{/snippet}</EmptyState>{/each}
+        {:else}
+          {#snippet clearFilters()}<Button variant="text" onclick={() => { query = ""; sourceFilter = ""; stateFilter = "all"; }}>Clear filters</Button>{/snippet}
+          <!-- Clear filters is offered only while a search or filter is set. -->
+          <EmptyState title={playlistCount ? "No playlists match these filters" : "No playlists yet"} description={playlistCount ? "Try another filter or search." : "Import a playlist. Songs from your library play alongside songs from connected services."} action={query || sourceFilter || stateFilter !== "all" ? clearFilters : undefined}>{#snippet icon()}<Server size={24} />{/snippet}</EmptyState>{/each}
       </div>
     </article>
     <SidePanel bind:open={detailOpen} title={selected?.name ?? "Playlist details"} description={`${providerName(selected?.sourceProviderId)} playlist · in your apps`}

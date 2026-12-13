@@ -56,6 +56,7 @@ for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"]] a
     if (width === 1280) await expectToolbarLayout(page.locator(".library-search"), page.getByRole("radiogroup", { includeHidden: true, name: "Playlist filters" }));
     await page.getByRole("radio", { name: /Healthy/ }).click();
     await expect(page.getByText("No playlists match these filters")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear filters", exact: true })).toBeVisible();
     await page.getByRole("radio", { name: /Needs a look/ }).click();
     await page.reload();
     await expect(page.getByRole("radio", { name: /Needs a look/ })).toBeChecked();

@@ -228,6 +228,8 @@ test("Matches redesign queues search while loading and releases shortcuts on nav
   await expect(page.getByRole("searchbox", { name: "Search", exact: true })).toBeFocused();
   await page.evaluate(() => { window.location.hash = "/library/playlists"; });
   await expect(page.getByRole("heading", { name: "No playlists yet", exact: true })).toBeVisible();
+  // Nothing is filtered on a first visit, so there is nothing to clear.
+  await expect(page.getByRole("button", { name: "Clear filters", exact: true })).toHaveCount(0);
   await expect(page.locator(".mapping-page")).toHaveCount(0);
   expect(await page.evaluate(() => {
     const event = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
