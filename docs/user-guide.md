@@ -343,7 +343,7 @@ Settings saves as you change it. Settings marked **Restarts Allstarr** restart i
 
 - **AudioMuse** connects sound analysis. Choose **Edit connection** and enter its address and API key. Mood mixes and **Your sound** in Your taste use it. Sound-based Instant Mix and the OpenSubsonic sonic-similarity calls also need the `development` release profile.
 - **Let listeners add mixes to their apps** is on by default.
-- Similar-song fallbacks from Last.fm, ListenBrainz and Deezer, used in that order when a service has no suggestions. They also supply the tag charts behind mood and daily mixes. ListenBrainz and Deezer need no account.
+- Similar-song fallbacks from Last.fm, ListenBrainz and Deezer, used in that order when a service has no suggestions. They also supply the tag charts behind mood and daily mixes. ListenBrainz and Deezer need no account. **How each source answered last** shows whether each one is working, resting after too many requests, refusing or needs an account; it starts fresh when Allstarr restarts.
 
 **History and scrobbling**
 

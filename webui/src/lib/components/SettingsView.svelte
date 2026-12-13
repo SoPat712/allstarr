@@ -99,7 +99,7 @@
   ].filter(item => item.fields.length));
   const browserOrigins = $derived(group("browser-apps", "Browser apps", pickPath(/Cors:AllowedOrigins/)));
   const browserAdvanced = $derived(group("browser-advanced", "Methods, headers and credentials", pickPath(/Cors:(AllowedMethods|AllowedHeaders|AllowCredentials)/)));
-  const similarSongs = $derived(group("similar-songs", "When a service has no similar songs", pick("PLAYBACK_LASTFM_SIMILAR_ENABLED", "PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED")));
+  const similarSongs = $derived(group("similar-songs", "When a service has no similar songs", pick("PLAYBACK_LASTFM_SIMILAR_ENABLED", "PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED", "PLAYBACK_DEEZER_SIMILAR_ENABLED")));
   const scrobbling = $derived(group("scrobbling", "Songs from your own library", pick("SCROBBLING_LOCAL_TRACKS_ENABLED")));
   const activityHistory = $derived(group("activity-history", "Activity history", pick("EVENT_LOG_RETENTION_DAYS", "EVENT_LOG_MAXIMUM_ROWS")));
   const activityAdvanced = $derived(group("activity-advanced", "Cleanup timing and job history", pick("EVENT_LOG_CLEANUP_INTERVAL_MINUTES", "EVENT_LOG_CLEANUP_BATCH_SIZE", "EVENT_LOG_JOB_HISTORY_RETENTION_DAYS")));
@@ -289,7 +289,9 @@
         </SettingsFields>{/if}
       {:else if active === "mixes"}
         {#await import("./SoundAnalysisSettings.svelte")}<RowsSkeleton count={2} />{:then { default: Sound }}<Sound />{:catch}<ErrorState title="This settings page could not be opened" onretry={() => window.location.reload()} />{/await}
-        {#if similarSongs.fields.length}<SettingsFields section={similarSongs} {config} onChanged={refresh} />{/if}
+        {#if similarSongs.fields.length}<SettingsFields section={similarSongs} {config} onChanged={refresh}>
+          {#snippet footer()}{#await import("./SimilarSourceStatus.svelte") then { default: SimilarStatus }}<SimilarStatus revision={config} />{/await}{/snippet}
+        </SettingsFields>{/if}
       {:else if active === "history"}
         <section class="settings-card" aria-label="Scrobbling accounts"><header><h3>Scrobbling</h3></header>
           {@render linkRow("Last.fm and ListenBrainz", "Each listener connects their own accounts. Songs streamed through Allstarr are always sent.", "Open accounts", "#/integrations/accounts")}

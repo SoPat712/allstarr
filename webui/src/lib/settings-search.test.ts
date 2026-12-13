@@ -28,6 +28,7 @@ describe("Find a setting", () => {
   it("places every moved setting on its new page", () => {
     expect(settingPage("BACKEND_MUSIC_LIBRARY_IDS")).toBe("library");
     expect(settingPage("PLAYBACK_LASTFM_SIMILAR_ENABLED")).toBe("mixes");
+    expect(settingPage("PLAYBACK_DEEZER_SIMILAR_ENABLED")).toBe("mixes");
     expect(settingPage("CORS_ALLOWED_ORIGINS")).toBe("apps");
     expect(settingPage("CHALLENGE_SOLVER_URL")).toBe("advanced");
     expect(settingPage("DEBUG_LOG_ALL_REQUESTS")).toBe("backups");
