@@ -29,6 +29,8 @@ ALLSTARR_IMAGE=ghcr.io/sopat712/allstarr:<version>
 
 Replace `<version>` with the published version. To keep the exact bytes, use `ghcr.io/sopat712/allstarr@sha256:<digest>` instead. `stable` follows later releases; an exact version or digest keeps a group on its chosen build. Before the first plain-version release, use an explicitly published preview version rather than assuming the `stable` alias exists.
 
+A version 3 beta also moves the `beta` branch to the release commit. The README's quick start clones that branch and `git pull` updates it, so its Compose file must name the image that was just published.
+
 Keep existing version tags fixed. Publish another version for a correction. Announce the version, short changelog and any required setup together, then verify one tester's sign-in, playback and seek before inviting the rest of the group.
 
 ## GAMDL qualification record
