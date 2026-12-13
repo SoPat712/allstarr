@@ -123,6 +123,26 @@ public sealed class DownloadPacingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ACancelledDownloadGivesItsWaitingTurnBackAtOnce()
+    {
+        var pacing = Pacing("""{"deezer":{"gapSeconds":60,"dailyLimit":0}}""");
+        await pacing.ClaimAsync("deezer", Account, Guid.NewGuid(), default);
+        var cancelled = Guid.NewGuid();
+        var later = Guid.NewGuid();
+        await pacing.ClaimAsync("deezer", Account, cancelled, default);
+        Assert.Equal(clock.UtcNow.AddSeconds(120), (await pacing.ClaimAsync("deezer", Account, later, default)).WaitUntil);
+        await AddJobAsync(cancelled, DurableJobState.Cancelled);
+        await AddJobAsync(later, DurableJobState.RetryScheduled);
+
+        var status = Assert.Single(await pacing.StatusAsync(default));
+        Assert.Equal(1, status.Waiting);
+        Assert.Equal(clock.UtcNow.AddSeconds(120), status.NextStartAt);
+        clock.UtcNow = clock.UtcNow.AddSeconds(60);
+        // The cancelled download's turn no longer stands in the way of the one queued after it.
+        Assert.True((await pacing.ClaimAsync("deezer", Account, later, default)).Admitted);
+    }
+
+    [Fact]
     public void UnreadableOrOutOfRangeRulesFallBackToTheDefaults()
     {
         var rules = DownloadPacingSettings.Parse("""{"qobuz":{"gapSeconds":-5,"dailyLimit":10},"Deezer":{"gapSeconds":5,"dailyLimit":1},"deezer":{"gapSeconds":5,"dailyLimit":1}}""");
@@ -130,6 +150,25 @@ public sealed class DownloadPacingTests : IAsyncLifetime
         Assert.Equal(new DownloadPacingRule(30, 400), DownloadPacingSettings.Effective(rules, "qobuz"));
         Assert.Equal(new DownloadPacingRule(5, 1), DownloadPacingSettings.Effective(rules, "deezer"));
         Assert.Empty(DownloadPacingSettings.Parse("not json"));
+    }
+
+    private async Task AddJobAsync(Guid id, DurableJobState state)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        db.Jobs.Add(new DurableJobRecord
+        {
+            Id = id,
+            ScopeKey = "library",
+            Type = "library.promote.acquire",
+            IdempotencyKey = id.ToString("N"),
+            RequestFingerprint = id.ToString("N"),
+            CorrelationId = id.ToString("N"),
+            State = state,
+            AvailableAt = clock.UtcNow,
+            CreatedAt = clock.UtcNow,
+            UpdatedAt = clock.UtcNow
+        });
+        await db.SaveChangesAsync();
     }
 
     private DownloadPacing Pacing(string? saved)

@@ -195,6 +195,7 @@ public sealed class DownloadPacing(IDbContextFactory<AllstarrDbContext> factory,
         var rules = await RulesAsync(token);
         var now = clock.UtcNow;
         await using var db = await factory.CreateDbContextAsync(token);
+        await DropFinishedTurnsAsync(db, null, token);
         var rows = await db.Set<DownloadPacingSlotRecord>().AsNoTracking().ToListAsync(token);
         return rows.GroupBy(item => item.PacingKey).Select(group =>
         {
@@ -221,8 +222,19 @@ public sealed class DownloadPacing(IDbContextFactory<AllstarrDbContext> factory,
         await db.Set<DownloadPacingSlotRecord>().Where(item => item.PacingKey == key &&
             (item.StartedAt != null && item.StartedAt < startedBefore || item.StartedAt == null && item.SlotAt < abandonedBefore))
             .ExecuteDeleteAsync(token);
+        await DropFinishedTurnsAsync(db, key, token);
         return await db.Set<DownloadPacingSlotRecord>().Where(item => item.PacingKey == key).ToListAsync(token);
     }
+
+    // A download that was cancelled, failed or finished another way while it waited gives its turn back at once;
+    // otherwise its reserved turns would hold up newer downloads until their time came.
+    private static Task DropFinishedTurnsAsync(AllstarrDbContext db, string? key, CancellationToken token) =>
+        db.Set<DownloadPacingSlotRecord>()
+            .Where(item => item.StartedAt == null && (key == null || item.PacingKey == key) &&
+                db.Jobs.Any(job => job.Id == item.DurableJobId &&
+                    (job.State == DurableJobState.Cancelled || job.State == DurableJobState.Failed ||
+                     job.State == DurableJobState.Succeeded)))
+            .ExecuteDeleteAsync(token);
 
     private static DownloadPacingSlotRecord Add(AllstarrDbContext db, string key, string providerId, Guid? accountId, Guid jobId,
         DateTimeOffset slot)
