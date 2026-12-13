@@ -337,22 +337,27 @@ public sealed class ComposeContractTests
     public void ImagePublishing_CannotBypassBuildAndTest()
     {
         var workflow = File.ReadAllText(Path.Combine(_repositoryRoot, ".github", "workflows", "docker.yml"));
+        var continuousIntegration = File.ReadAllText(Path.Combine(_repositoryRoot, ".github", "workflows", "ci.yml"));
         var publishJobIndex = workflow.IndexOf("\n  docker:\n", StringComparison.Ordinal);
-        var dotnetTestIndex = workflow.IndexOf("dotnet test --configuration Release --no-build", StringComparison.Ordinal);
+        var ciGateIndex = workflow.IndexOf("name: Wait for CI to pass on this commit", StringComparison.Ordinal);
         var smokeBuildIndex = workflow.IndexOf("name: Build smoke-test image", StringComparison.Ordinal);
         var smokeTestIndex = workflow.IndexOf("name: Smoke test built image", StringComparison.Ordinal);
         var imagePushIndex = workflow.IndexOf("id: publish", StringComparison.Ordinal);
 
-        Assert.Contains("needs: build-and-test", workflow, StringComparison.Ordinal);
-        Assert.Contains("docker compose -f docker-compose.yml config --quiet", workflow, StringComparison.Ordinal);
-        Assert.Contains("docker compose -f docker-compose.yml --profile apple config --quiet", workflow, StringComparison.Ordinal);
+        // The image is built only after the CI workflow (build, format, every test lane, compose contracts) passed
+        // for the same commit, and CI runs on every push to the branches images are published from.
+        Assert.Contains("needs: ci-passed", workflow, StringComparison.Ordinal);
+        Assert.Contains("COMMIT: ${{ github.sha }}", workflow, StringComparison.Ordinal);
+        Assert.Contains("actions/workflows/ci.yml/runs?head_sha=${COMMIT}&event=push", workflow, StringComparison.Ordinal);
+        Assert.Contains(".conclusion == \"success\"", workflow, StringComparison.Ordinal);
+        Assert.Contains("push:\n    branches: [main, dev, beta]", continuousIntegration, StringComparison.Ordinal);
         Assert.Contains("Storage__DataDirectory=/app/data", workflow, StringComparison.Ordinal);
         Assert.Contains("Backend__Type=Jellyfin", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("postgres", workflow, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("test -s /app/data/allstarr.db", workflow, StringComparison.Ordinal);
         Assert.Contains("test -s /app/data/keyring.json", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("Redis__Enabled", workflow, StringComparison.Ordinal);
-        Assert.True(dotnetTestIndex >= 0 && publishJobIndex > dotnetTestIndex);
+        Assert.True(ciGateIndex >= 0 && publishJobIndex > ciGateIndex);
         Assert.True(smokeBuildIndex > publishJobIndex);
         Assert.True(smokeTestIndex > smokeBuildIndex);
         Assert.True(imagePushIndex > smokeTestIndex);
