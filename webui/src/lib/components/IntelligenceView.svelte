@@ -9,6 +9,7 @@
     { id: "releases", label: "New releases", href: "#/for-you?section=releases" },
     { id: "taste", label: "Your taste", href: "#/for-you?section=taste" },
     { id: "recap", label: "Recap", href: "#/for-you?section=recap" },
+    { id: "history", label: "History", href: "#/for-you?section=history" },
   ];
   const active = $derived(initialSection === "stats" ? "recap" : sections.some(item => item.id === initialSection) ? initialSection : "for-you");
   let View = $state<Component<any>>(), MixPanel = $state<Component<any>>();
@@ -19,6 +20,7 @@
     releases: () => import("$lib/components/IntelligenceReleases.svelte"),
     taste: () => import("$lib/components/IntelligenceTaste.svelte"),
     recap: () => import("$lib/components/IntelligenceStats.svelte"),
+    history: () => import("$lib/components/HistoryPlays.svelte"),
   };
   const views = new Map<string, Promise<{ default: Component<any> }>>();
   function sectionLoader(section: string) {

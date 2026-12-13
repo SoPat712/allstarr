@@ -141,7 +141,7 @@ You can start an addition with **Add to library…** in a mix song's menu (admin
 
 ## For you
 
-**For you** is private to your account. It has four tabs.
+**For you** is private to your account. It has five tabs.
 
 ### Mixes
 
@@ -175,6 +175,12 @@ The list stays short: deluxe, clean and remastered editions of a release are sho
 Open **For you → Recap → Bring in your history → Import history** and choose one or more files. Allstarr reads exports from Spotify (request **Extended streaming history** in Spotify's privacy settings, or import the basic **Account data** export), YouTube Music (a Google Takeout of **YouTube and YouTube Music** history in JSON), Apple (request a copy of your Apple Media Services information and import the ZIP), Last.fm, ListenBrainz, Maloja and Koito. Spotify's basic export dates plays to the minute and Takeout keeps no song lengths, so a play from those files within 90 seconds (Spotify) or 4 minutes (YouTube Music) of the same song already in your history counts once. Files can be up to 500 MB unless your administrator set a lower limit.
 
 Review each file's preview before you confirm it. Imports run in the background and never scrobble, download music or create hearts. Imported plays appear in Recap at their original dates. **Use imported history** in **Your taste** decides whether they shape your long-term taste; it is on by default. Deleting an import removes its plays.
+
+### History
+
+**History** lists every play in your history, newest first: songs played through Allstarr, imported history and plays sent by your listening apps. **Not matched** marks a play Allstarr hasn't tied to a song yet. Open a play to correct its title, artist, album or the time it was played; a corrected song is matched again, and Recap, taste and mixes follow. **Remove play** takes a play out of your history after you confirm; scrobbles already sent to Last.fm or ListenBrainz stay there.
+
+**Listening apps** lets other players and scrobblers add their plays. **Create token** makes a personal token, shown once with **Copy**; turn on **Send to connected services** first if plays sent with it should also be scrobbled to your Last.fm or ListenBrainz. In the app, choose ListenBrainz and enter the **Address for apps** (your music-client address followed by `/allstarr/listenbrainz`) as its server and the token as its ListenBrainz token. A song Allstarr already heard within ten minutes counts once. **Revoke** stops a token; plays it already sent stay.
 
 ## Lyrics
 

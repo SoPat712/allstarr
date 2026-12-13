@@ -45,7 +45,7 @@ Use Google Material 3 as the interaction and visual grammar, adapted to Allstarr
 
 - **Home:** current playback and listeners first; source route, scrobble delivery, health, and work follow.
 - **Library:** Playlists, Matches, Cached, Kept, To library and Import share one task vocabulary and aligned tables. Listeners see Playlists, Matches, To library and Import.
-- **For you:** owns mixes, New releases, Your taste and Recap. Listening-history import belongs under Recap. AudioMuse has no page of its own; its connection lives in **Settings → Mixes and discovery**. The older Intelligence workspace requires the explicit development composition.
+- **For you:** owns mixes, New releases, Your taste, Recap and History. Listening-history import belongs under Recap; History lists, corrects and removes single plays and holds the listening-app tokens. AudioMuse has no page of its own; its connection lives in **Settings → Mixes and discovery**. The older Intelligence workspace requires the explicit development composition.
 - **Sources:** Services owns service configuration, diagnostics and extension packages (**Add extension**). Accounts explains each account's scope, Personal or Shared, in plain language. Source order lives in **Settings → Music sources**.
 - **Activity:** outcome, actor, target, duration, and time are primary; technical payloads are progressive detail.
 - **Settings:** one list of categories grouped as You, Everyone and This server, each with a line saying what's set, and one page per category. Listeners see only their own categories. Each page carries one scope chip (Just you or Everyone). Changes save as they are made, with Undo for ordinary values. Controls for one playlist, match or account stay near the data they affect.
