@@ -173,6 +173,21 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
         Assert.Empty(await context.Jobs.ToListAsync());
     }
 
+    [Theory]
+    [InlineData("/music/Example Artist/Example Album (2024)/47 - Bearer of the curse.flac")]
+    [InlineData("Bearer of Bad News")]
+    [InlineData("The Bearer 2")]
+    public async Task PayloadPolicy_AcceptsTheWordBearerInTitlesAndPaths(string value)
+    {
+        var result = await _queue.EnqueueAsync(new DurableJobEnqueueRequest<object>(
+            "library.promote.acquire",
+            "bearer-title",
+            new { placed = new Dictionary<string, string> { ["track-47"] = value } },
+            _userId));
+
+        Assert.True(result.Created);
+    }
+
     [Fact]
     public async Task Idempotency_UsesCanonicalPayloadAndRejectsDifferentRequestedWork()
     {

@@ -115,7 +115,7 @@ public sealed partial class JobPayloadPolicy
             // Inspect the original text when malformed percent escapes prevent decoding.
         }
 
-        if (BearerValuePattern().IsMatch(decoded) || LabeledSecretPattern().IsMatch(decoded))
+        if (HasBearerToken(decoded) || LabeledSecretPattern().IsMatch(decoded))
         {
             return true;
         }
@@ -123,6 +123,15 @@ public sealed partial class JobPayloadPolicy
         return Uri.TryCreate(decoded, UriKind.Absolute, out var uri) &&
                !string.IsNullOrEmpty(uri.UserInfo);
     }
+
+    // Song titles and file names use "bearer" as an ordinary word ("47 - Bearer of the curse.flac"), so only a
+    // token-shaped value after it counts: a long word, or one with digits or token punctuation.
+    private static bool HasBearerToken(string value) =>
+        BearerValuePattern().Matches(value).Any(match =>
+        {
+            var token = match.Groups["token"].Value;
+            return token.Length >= 20 || token.Length >= 8 && token.Any(c => !char.IsLetter(c));
+        });
 
     private static string NormalizeName(string value) => new(
         value.Where(char.IsLetterOrDigit)
@@ -175,6 +184,6 @@ public sealed partial class JobPayloadPolicy
         RegexOptions.CultureInvariant)]
     private static partial Regex LabeledSecretPattern();
 
-    [GeneratedRegex(@"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?i)\bbearer\s+(?<token>[A-Za-z0-9._~+/=-]+)", RegexOptions.CultureInvariant)]
     private static partial Regex BearerValuePattern();
 }
