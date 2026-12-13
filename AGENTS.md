@@ -33,15 +33,16 @@ Running code, migrations, tests, and checked-in configuration are authoritative 
 | `allstarr/Controllers/` | Admin APIs and Jellyfin/Subsonic protocol surfaces |
 | `allstarr/Core/Protocols/` | Protocol adapters and the provider gateway behind them |
 | `allstarr/Core/ClientApiV2/` | Allstarr's own client API for apps |
-| `allstarr/Core/Capabilities/` | Provider contracts and registration |
-| `allstarr/Core/Routing/` | Capability and account selection |
+| `allstarr/Providers/Contracts/` | Provider contracts, registration, and capability routing |
+| `allstarr/Core/Identity/` | Users, backend identity, and provider account selection |
+| `allstarr/Core/Music/` | Search, provider streams, mixes, and catalog merges shared by both protocols |
 | `allstarr/Core/Matching/` | Canonical identity, evidence, and match decisions |
 | `allstarr/Core/Playlists/` | Playlist ingestion, projection, and synchronization |
 | `allstarr/Core/Playback/` | Playback observations and client sessions |
-| `allstarr/Core/Intelligence/` | Listening history, recommendations, and AudioMuse integration |
+| `allstarr/Core/ListeningHistory/`, `allstarr/Core/AudioMuse/` | Listening history and imports; the AudioMuse connection |
 | `allstarr/Core/Jobs/` | Durable jobs, schedules, leases, retries, and outbox |
 | `allstarr/Core/Storage/` | SQLite model, migrations, and backups |
-| `allstarr/Core/Extensions/` | Extension package lifecycle and permissions |
+| `allstarr/Providers/Extensions/` | Extension package lifecycle and permissions |
 | `allstarr/Providers/`, `allstarr/Services/` | Built-in provider adapters and external gateways |
 | `allstarr/Shelved/` | Features kept in the code but switched off |
 | `webui/` | Svelte 5/SvelteKit administration interface |
@@ -92,7 +93,7 @@ dotnet test allstarr.Tests/allstarr.Tests.csproj -c Release --no-build --filter 
 dotnet format allstarr.sln --no-restore --verify-no-changes --verbosity minimal
 ```
 
-Filter by a test or class name; a filter that matches nothing passes silently, so check that the tests you meant actually ran. Integration tests use isolated real SQLite databases; no database environment variable is required. CI runs the suite in two parts: `Lane!=ReleaseCritical` and `Lane=ReleaseCritical`.
+Filter by a test or class name; a filter that matches nothing passes silently, so check that the tests you meant actually ran. Integration tests use isolated real SQLite databases; no database environment variable is required. CI runs the regular tests (`Lane!=ReleaseCritical`) in six shards and `Lane=ReleaseCritical` as a separate job.
 
 ### WebUI
 
