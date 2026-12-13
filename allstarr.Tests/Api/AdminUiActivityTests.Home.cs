@@ -111,6 +111,44 @@ public sealed partial class AdminUiActivityTests
     }
 
     [Fact]
+    public async Task Activity_SetupEventsReadAsWhatHappenedInsteadOfTheirInternalNames()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Owner", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            var actions = new[] { "onboarding.step", "onboarding.complete", "onboarding.reopen", "backend.configure", "backend.service-access" };
+            for (var index = 0; index < actions.Length; index++)
+                db.AuditEvents.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    ActorUserId = owner,
+                    Category = "onboarding",
+                    Action = actions[index],
+                    Outcome = "succeeded",
+                    CreatedAt = now.AddMinutes(-index),
+                    DetailsJson = actions[index] == "backend.service-access" ? "{\"enabled\":true}" : "{\"schemaVersion\":\"1\",\"revision\":3}"
+                });
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+        var page = Assert.IsType<AdminUiActivityPage>(Assert.IsType<OkObjectResult>(
+            await Controller(factory, matches, owner).GetDashboardActivity(20)).Value);
+        var setup = page.Items.OrderByDescending(item => item.OccurredAt).ToArray();
+        Assert.Equal(["Setup progress saved", "Setup finished", "Setup guide reopened", "Media server connected", "Media-server access turned on"],
+            setup.Select(item => item.Label));
+        Assert.All(setup, item =>
+        {
+            Assert.Equal("Setup", item.Source);
+            Assert.DoesNotContain("Onboarding", item.Label);
+            Assert.DoesNotContain("Onboarding", item.Detail);
+        });
+    }
+
+    [Fact]
     public async Task HomeActivity_CurrentProgressSnapshotsCannotHideAnOlderNotableAudit()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

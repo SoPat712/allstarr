@@ -1245,9 +1245,11 @@ public class AdminUiController : ControllerBase
         };
         var providerId = ActivityPresentation.SafeText(AuditDetail(item.DetailsJson, "providerId") ?? AuditDetail(item.DetailsJson, "selectedProviderId"), 200);
         var source = providerId ?? (category == "health-check" ? "Health" : category == "background-task" ? "Maintenance" :
-            category == "lyrics" ? "Lyrics" : category == "matching-rollout" ? "Matching" : item.Category);
+            category == "lyrics" ? "Lyrics" : category == "matching-rollout" ? "Matching" : category == "onboarding" ? "Setup" : item.Category);
+        (string Label, string Detail) setup = category == "onboarding" ? SetupActivity(item.Action, item.DetailsJson) : ("", "");
         var detail = category switch
         {
+            "onboarding" => setup.Detail,
             "background-task" => item.Outcome is "success" or "succeeded" ? "Completed as scheduled."
                 : "The task failed. A detailed reason was not retained; the next automatic check will try again.",
             "health-check" when item.Action == "configured" => "Health monitoring settings were saved.",
@@ -1260,6 +1262,7 @@ public class AdminUiController : ControllerBase
         detail = ActivityPresentation.SafeText(detail) ?? HumanizeAuditCategory(item.Action);
         var label = category switch
         {
+            "onboarding" => setup.Label,
             "matching-rollout" when item.Action == "checking-matches" => "Checking matches",
             "lyrics" when item.Action == "automatic.upgraded" => LyricsUpgradeLabel(item.DetailsJson),
             "background-task" => ActivityPresentation.SafeText(AuditDetail(item.DetailsJson, "name"), 200) ?? "Background maintenance",
@@ -1305,6 +1308,19 @@ public class AdminUiController : ControllerBase
             ActionHref: category == "background-task" ? "#/activity?view=tasks" : null,
             ActionLabel: category == "background-task" ? "Open Tasks" : null);
     }
+
+    /// <summary>Setup's own events read as what happened, not as their internal names ("Onboarding Step").</summary>
+    private static (string Label, string Detail) SetupActivity(string action, string json) => action switch
+    {
+        "onboarding.step" => ("Setup progress saved", "A step of the setup guide was reviewed or skipped."),
+        "onboarding.complete" => ("Setup finished", "The setup guide was finished. It can be opened again from Settings."),
+        "onboarding.reopen" => ("Setup guide reopened", "Nothing was reset; setup continues where it was left."),
+        "backend.configure" => ("Media server connected", "An administrator was verified and the media-server connection was saved."),
+        "backend.service-access" when string.Equals(AuditDetail(json, "enabled"), "true", StringComparison.OrdinalIgnoreCase) =>
+            ("Media-server access turned on", "Playlist sync and library scans can use the saved access."),
+        "backend.service-access" => ("Media-server access turned off", "Playlist sync and library scans stop until access is restored."),
+        _ => ("Setup changed", HumanizeAuditCategory(action))
+    };
 
     private static string LyricsUpgradeLabel(string json)
     {
