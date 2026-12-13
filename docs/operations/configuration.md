@@ -60,6 +60,9 @@ Use **Find a setting** at the top of Settings to search by name.
 | Each service's own settings, extensions | Sources → Services |
 | Service accounts and scrobbling accounts | Sources → Accounts |
 | A listener's own choices | Settings → Listening |
+| Theme on this device | Settings → Appearance |
+| A listener's own naming, quality and tags for library copies | Settings → Adding to the library (administrators find it in Settings → Library) |
+| A listener's own alert channels | Settings → Alerts |
 
 Most settings apply as soon as you save them. A setting marked **Restarts Allstarr** restarts it automatically after the save. The dashboard waits and reconnects when Allstarr is back; playing music pauses briefly. Fields marked as deployment values are read-only in the dashboard; change them in `.env` or the Compose file and recreate the container.
 
@@ -137,7 +140,7 @@ Spotify's private web API changes from time to time. **Sources → Services → 
 - **Hide clean/edited versions** hides only clean or edited versions. Naturally clean, explicit and unrated songs stay.
 - **Clean only** needs proof that a song is clean, including songs from your own library. Missing or unknown ratings are hidden. In playlists, a verified clean version replaces an explicit entry when title, artist, album, version and duration agree; otherwise the entry is skipped. Lyrics come only from your media server or kept copies.
 
-Listeners can choose **Clean only** for themselves in Settings → Listening when the household shows everything, but they can't loosen a household **Clean only**. The same page has **Show [A] for external tracks** and **Show [E] for explicit tracks**, both on by default.
+Listeners can choose **Clean only** for themselves in Settings → Listening when the household shows everything, but they can't loosen a household **Clean only**. The same page has **Mark external songs** ([A]) and **Mark explicit songs** ([E]), both on by default.
 
 ## Release profiles
 
