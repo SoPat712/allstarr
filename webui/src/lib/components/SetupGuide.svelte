@@ -1,8 +1,7 @@
 <script lang="ts">
   import { countLabel } from "$lib/count-label";
   import { tick } from "svelte";
-  import { toast } from "$lib/toasts";
-  import { onboarding, type OnboardingState } from "$lib/api";
+  import { matchReview, onboarding, playlistLinks, type OnboardingState } from "$lib/api";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import EnvMigrationCard from "$lib/components/EnvMigrationCard.svelte";
@@ -19,17 +18,44 @@
   // The steps about version 2's files are only in the guide of an installation that came from version 2.
   const fromVersion2 = $derived(steps.some((step) => step.id === "original-media" || step.id === "deployment"));
   const current = $derived(steps.find((step) => step.id === selected) ?? upgrade ?? steps.find((step) => step.state === "pending") ?? steps[0]);
+  // Each step's button names the page it opens.
+  const destinations: Record<string, string> = {
+    "#/sources/services": "Sources", "#/sources/accounts": "Accounts", "#/sources/services/apple-musickit": "Apple downloads",
+    "#/settings": "Settings", "#/settings/quality": "Sound quality", "#/settings/sources": "Music sources","#/settings/backups": "Backups and health",
+    "#/library/playlists": "Playlists", "#/library/matches": "Matches", "#/library/kept": "Kept songs",
+  };
+  // A step whose address is not listed (an older alias) still gets its page's name.
+  const stepDestinations: Record<string, string> = {
+    sources: "Sources", "routing-quality": "Sound quality", playlists: "Playlists", matching: "Matches",
+    "lyrics-kept": "Music sources", scrobbling: "Accounts", listeners: "Settings", apple: "Apple downloads",
+    "original-media": "Kept songs", deployment: "Backups and health",
+  };
+  const openLabel = (href: string) => {
+    const page = destinations[href] ?? (current ? stepDestinations[current.id] : undefined);
+    return page ? `Open ${page}` : "Open this page";
+  };
+  // The review steps say so when there is nothing to review yet; each count is read once, when its step opens.
+  let playlistCount = $state<number | null>(null), matchCount = $state<number | null>(null);
+  const counted = new Set<string>();
+  $effect(() => {
+    const id = current?.id;
+    if (!id || counted.has(id)) return;
+    if (id === "playlists") { counted.add(id); void playlistLinks.list().then((value) => { playlistCount = value.playlistLinks?.length ?? null; }).catch(() => {}); }
+    if (id === "matching") { counted.add(id); void matchReview.list({ pageSize: 1 }).then((value) => { matchCount = value.stats?.total ?? null; }).catch(() => {}); }
+  });
+  const nothingToReview = $derived(current?.id === "playlists" && playlistCount === 0
+    ? "There are no playlists yet, so there is nothing to review. Add one from Playlists whenever you like."
+    : current?.id === "matching" && matchCount === 0
+      ? "There are no matches to review yet. Allstarr matches the songs of each playlist you add."
+      : "");
   async function save(action: string) {
     if (!current || busy) return;
-    const previous = current;
     busy = true; error = "";
     try {
+      // The step list already shows each step as reviewed or skipped, and any step can be opened again, so routine
+      // progress needs no notification.
       const next = await onboarding.step(current.id, action, guideState.revision);
       onChanged(next);
-      toast.success("Setup progress saved.", { label: "Undo", run: async () => {
-        try { onChanged(await onboarding.step(previous.id, previous.state === "pending" ? "reset" : previous.state === "skipped" ? "skip" : "review", guideState.revision)); selected = previous.id; }
-        catch (cause) { toast.error(cause instanceof Error ? cause.message : "Progress could not be restored."); }
-      } });
       selected = next.steps?.find((step) => step.state === "pending")?.id ?? current.id;
       await tick();
       heading?.focus();
@@ -62,13 +88,13 @@
       </nav>
       <div class="setup-content settings-stack">
         {#if current}
-          <header><p class="step-count">Step {steps.findIndex(step => step.id === current.id) + 1} of {steps.length}</p><h3 bind:this={heading} tabindex="-1">{current.title}</h3><p class="settings-muted">{current.id === "backend-identity" ? "Your apps reach your media server through Allstarr. Nothing in your library is moved." : current.explanation}</p></header>
+          <header><p class="step-count">Step {steps.findIndex(step => step.id === current.id) + 1} of {steps.length}</p><h3 bind:this={heading} tabindex="-1">{current.title}</h3><p class="settings-muted">{current.id === "backend-identity" ? "Your apps reach your media server through Allstarr. Nothing in your library is moved." : current.explanation}</p>{#if nothingToReview}<p class="nothing-to-review">{nothingToReview}</p>{/if}</header>
           {#if current.id === "legacy-environment"}<EnvMigrationCard />
           {:else if current.id === "backend-identity"}
             {#await import("./SetupMediaServerStep.svelte") then { default: MediaServer }}<MediaServer />{/await}
           {:else if current.id === "original-media"}<StorageVerificationCard />
-          {:else if current.id === "sources"}<ExtensionCatalogOffer {fromVersion2} /><Button variant="outline" href={current.href ?? "#/sources/services"}>Open {current.title.toLowerCase()}</Button>
-          {:else if current.href}<Button variant="outline" href={current.href}>Open {current.title.toLowerCase()}</Button>{/if}
+          {:else if current.id === "sources"}<ExtensionCatalogOffer {fromVersion2} /><Button variant="outline" href={current.href ?? "#/sources/services"}>{openLabel(current.href ?? "#/sources/services")}</Button>
+          {:else if current.href}<Button variant="outline" href={current.href}>{openLabel(current.href)}</Button>{/if}
           <div class="step-actions"><span class="settings-muted">Progress saves for your account.</span><div>{#if !current.required}<Button variant="text" disabled={busy} onclick={() => save("skip")}>Skip for now</Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Reviewed, continue</Button>{#if current.state !== "pending" && !current.required}<Button variant="text" disabled={busy} onclick={() => save("reset")}>Review again later</Button>{/if}</div></div>
         {/if}
       </div>
@@ -96,6 +122,7 @@
   .setup-content { min-width: 0; }
   .setup-content header { display: grid; gap: var(--space-2); }
   .setup-content p { margin: 0; font-size: var(--text-sm); line-height: 1.5; }
+  .nothing-to-review { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-panel-raised); color: var(--color-ink); }
   .step-count { color: var(--color-ink-muted); font-size: var(--text-xs) !important; }
   .step-actions, .setup-finish { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
   .step-actions > div { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }

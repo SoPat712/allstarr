@@ -42,7 +42,7 @@
     storage: { label: "Storage and speed", icon: HardDrive, scope: "everyone", description: "Disk space for songs played from services, and how much Allstarr does at once." },
     backups: { label: "Backups and health", icon: Archive, scope: "everyone", description: "Copies of everything Allstarr knows, and regular checks that it still works." },
     advanced: { label: "Advanced", icon: SlidersHorizontal, scope: "everyone", description: "Rarely changed. Settings marked \"Restarts Allstarr\" restart it when saved." },
-    setup: { label: "Setup guide", icon: Archive, scope: "everyone", description: "Walk through setup again. Nothing is reset; progress is saved for your account." },
+    setup: { label: "Setup guide", icon: Archive, scope: "everyone", description: "Go back over any step. Nothing is reset; progress is saved for your account." },
   } as const;
   type PageId = keyof typeof allPages;
   const groups = $derived<{ label: string; ids: PageId[] }[]>(administrator
@@ -251,7 +251,7 @@
     <a class="settings-back" href="#/settings"><ArrowLeft size={20} aria-hidden="true" />Settings</a>
     <header class="settings-page-head">
       <div><h2>{activePage.label}</h2><span class="settings-scope" data-scope={activePage.scope}>{activePage.scope === "you" ? "Just you" : "Everyone"}</span></div>
-      <p>{activePage.description}</p>
+      <p>{active === "setup" && !onboardingState?.completed && !onboardingState?.reopenedAt ? "Set up Allstarr one step at a time. Optional steps can be skipped and done later; progress is saved for your account." : activePage.description}</p>
     </header>
     {#if loading}<RowsSkeleton count={5} />
     {:else if !schema || error}<ErrorState title="Some settings could not be loaded" detail={error} onretry={() => refresh()} />{/if}

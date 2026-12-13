@@ -125,11 +125,17 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     const guide = page.getByRole("region", { name: "Set up Allstarr" });
     await expect(guide).toBeVisible();
     await expect(guide.getByRole("heading", { name: "Your media server", exact: true })).toBeVisible();
+    // A first visit is not greeted as a return.
+    await expect(page.getByText(/^Set up Allstarr one step at a time/)).toBeVisible();
+    await expect(page.getByText(/setup again/)).toHaveCount(0);
     await guide.getByRole("button", { name: "Reviewed, continue" }).focus();
     await page.keyboard.press("Enter");
-    await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
+    // Focus follows to the next step's heading; routine progress shows no notification over the buttons.
+    await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeFocused();
+    await expect(page.getByText("Setup progress saved.")).toHaveCount(0);
     await guide.getByRole("button", { name: "Skip for now" }).click();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
+    await expect(guide.getByRole("link", { name: "Open Sources", exact: true })).toHaveAttribute("href", "#/sources/services");
     await expect(guide.getByText(/nothing is chosen in its place/)).toBeVisible();
     // Every installation is asked about the extension catalog; only one from version 2 hears about SquidWTF.
     const offer = guide.getByRole("region", { name: "Use the SpotiFLAC extensions?" });
@@ -140,6 +146,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(page.getByRole("button", { name: /Review previous settings Skipped/ })).toBeVisible();
     await page.getByRole("button", { name: /Optional Apple downloads Optional/ }).click();
     await expect(guide.getByText(/Apple downloads are off by default/)).toBeVisible();
+    await expect(guide.getByRole("link", { name: "Open Apple downloads", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `/tmp/allstarr-setup-${width}-${theme}.png`, fullPage: true });
     await guide.getByRole("button", { name: "Finish setup", exact: true }).click();
@@ -148,6 +155,22 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(guide).toBeHidden();
   });
 }
+
+test("The review steps say when there is nothing to review yet", async ({ page }) => {
+  await guideFixture(page, false, [guideSteps[0],
+    { id: "playlists", title: "Review playlists", explanation: "Check the playlists you follow.", required: false, href: "#/library/playlists" },
+    { id: "matching", title: "Review matches", explanation: "Look through the matches.", required: false, href: "#/library/matches" }]);
+  await page.route("**/api/admin/playlist-links", (route) => route.fulfill({ json: { playlistLinks: [] } }));
+  await page.route("**/api/admin/track-matches?*", (route) => route.fulfill({ json: { matches: [], total: 0,
+    stats: { total: 0, playlistCount: 0, matched: 0, accepted: 0, unresolved: 0, suggested: 0, review: 0, rejected: 0 } } }));
+  await page.goto("#/settings/setup");
+  await page.getByRole("button", { name: /Review playlists Optional/ }).click();
+  await expect(page.getByText(/There are no playlists yet, so there is nothing to review/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Playlists", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Review matches Optional/ }).click();
+  await expect(page.getByText(/There are no matches to review yet/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Matches", exact: true })).toBeVisible();
+});
 
 test("Mounted import explains changes and queues originals only after review", async ({ page }) => {
   await guideFixture(page);
