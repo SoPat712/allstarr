@@ -22,6 +22,7 @@
   import { ChevronDown, MoreHorizontal, Server } from "@lucide/svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import PlaylistRemovalDialog from "$lib/components/PlaylistRemovalDialog.svelte";
+  import PlaylistExportDialog from "$lib/components/PlaylistExportDialog.svelte";
 
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import MixCover from "$lib/components/MixCover.svelte";
@@ -184,6 +185,7 @@
   let scheduleSaving = $state(false);
   let scheduleError = $state("");
   let settingsOpen = $state(false);
+  let exporting = $state<{ id: string; name: string } | null>(null), exportOpen = $state(false);
   let sourceUpdateOpen = $state(false);
   let rematchOpen = $state(false);
 
@@ -777,6 +779,7 @@
                 </DropdownMenu.Item>
               {/if}
               <DropdownMenu.Separator />
+              <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => { exporting = { id: selected.id, name: selected.name }; exportOpen = true; }}>Export playlist…</DropdownMenu.Item>
               <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action) || !details?.unresolvedCount} onSelect={() => void exportMissingSongs("csv")}>Export missing songs as CSV</DropdownMenu.Item>
               <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action) || !details?.unresolvedCount} onSelect={() => void exportMissingSongs("json")}>Export missing songs as JSON</DropdownMenu.Item>
               {#if selected.importMode === "linked" && selected.enabled}<DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => void previewAdditions({ id: selected.id, name: selected.name })}>Add streaming songs to library…</DropdownMenu.Item>{/if}
@@ -1124,6 +1127,8 @@
   {#if adding?.songs.length}<ul class="addition-preview">{#each adding.songs.slice(0, 60) as song}<li><strong>{song.title}</strong> <small>{song.artist}</small></li>{/each}{#if adding.songs.length > 60}<li><small>and {adding.songs.length - 60} more</small></li>{/if}</ul>{/if}
 </ConfirmDialog>
 <ConfirmDialog bind:open={() => Boolean(removingMix), value => { if (!value) removingMix = null; }} title={`Remove ${removingMix?.name ?? "this playlist"} from your apps?`} description={`${removingMix?.name ?? "This playlist"} leaves your apps for you. Its source is unchanged. Saved matches stay, so adding it back is quick.`} confirmLabel="Remove from apps" disabled={removing} closeOnConfirm={false} error={removeError} onConfirm={removeMix} />
+<PlaylistExportDialog bind:open={exportOpen} playlist={exporting} />
+
 <PlaylistRemovalDialog
   bind:open={() => Boolean(removingPlaylist), value => { if (!value) { removingPlaylist = null; removalPreview = null; removalPreviewError = ""; removalPreviewRequest++; removalPreviewLoading = false; } }}
   name={removingPlaylist?.name ?? "this playlist"}

@@ -93,6 +93,7 @@ After the import, unsure songs wait in [Matches](#matches), and songs with no ma
 Open a playlist for its songs and details. Its **Actions** menu has:
 
 - **Update now** to check the source for changes, and **Refresh source**.
+- **Export playlist…** to download the playlist's songs in order as **M3U8** (a playlist file music players open), **CSV** or **JSON**. A playlist can be exported once its first update has finished.
 - **Export missing songs as CSV** or **as JSON** to download the songs with nothing to play, in source order.
 - **Edit settings** for the schedule and sync options, and **Pause** to stop automatic updates.
 
