@@ -374,6 +374,7 @@ test("Settings structure keeps source orders inside their card and playlist perm
   await page.goto("/#/settings/people");
   const permissions = page.getByRole("region", { name: "Playlist editing", exact: true });
   await expect(permissions.getByText("Per listener", { exact: true })).toBeVisible();
+  await expect(permissions.getByText("Each listener turns it on for themselves in Sources › Accounts. Turned on by 1 of 1 listener so far.", { exact: true })).toBeVisible();
   await expect(permissions.getByText("Household fallback", { exact: true })).toBeVisible();
   await expect(permissions.getByRole("link", { name: "See who", exact: true })).toHaveAttribute("href", "#/settings/people");
 });

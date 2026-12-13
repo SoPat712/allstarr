@@ -12,6 +12,7 @@
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { Copy } from "@lucide/svelte";
+  import { countLabel } from "$lib/count-label";
   import { toast } from "$lib/toasts";
   import { oidcDraftDirty, oidcRedirectUri, validateOidcDraft } from "$lib/oidc-settings";
   import { adminUrl } from "$lib/admin-url";
@@ -24,6 +25,9 @@
   let confirming = $state(false);
   let validationAttempted = $state(false);
   let playlistListeners = $state<{ playlistEditingAllowed?: boolean }[] | null>(null);
+  const playlistEditingNote = $derived(`Each listener turns it on for themselves in Sources › Accounts.${playlistListeners?.length
+    ? ` Turned on by ${playlistListeners.filter(listener => listener.playlistEditingAllowed).length} of ${countLabel(playlistListeners.length, "listener")} so far.`
+    : ""}`);
   let redirectText = $state<HTMLSpanElement>();
   const oidc = $derived(kind === "oidc" ? snapshot as OidcAccess | null : null);
   const backend = $derived(kind === "backend" ? snapshot as BackendAccess | null : null);
@@ -156,7 +160,7 @@
 {#if kind === "backend"}
   <section class="settings-card" aria-label="Playlist editing">
     <header><div><h3>Playlist editing</h3><small>Keeps media-server playlists in the same order as their source.</small></div></header>
-    <div class="settings-row"><div><strong>Per listener</strong> <small>Each listener allows it in Sources › Accounts{#if playlistListeners} · {playlistListeners.filter(listener => listener.playlistEditingAllowed).length} of {playlistListeners.length} have{/if}.</small></div><Button variant="text" href="#/settings/people">See who</Button></div>
+    <div class="settings-row"><div><strong>Per listener</strong> <small>{playlistEditingNote}</small></div><Button variant="text" href="#/settings/people">See who</Button></div>
     <div class="settings-row"><div><strong>Household fallback</strong> <small>An administrator sign-in used when a listener hasn’t allowed it.</small></div><Button variant="outline" disabled={!backend?.supported || !backend.connectionSaved} onclick={() => { editing = true; enabled = true; restored = false; }}>{connected ? "Change…" : "Set up…"}</Button></div>
   </section>
 {/if}
