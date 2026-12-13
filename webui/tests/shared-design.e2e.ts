@@ -125,7 +125,7 @@ for (const width of [1280, 390]) for (const theme of ["dark", "light"] as const)
           if (!await fold.isVisible()) continue;
           const shown = await fold.evaluate(element => ({ marker: getComputedStyle(element).listStyleType, label: element.textContent?.trim() ?? "" }));
           expect(shown.marker).toBe("none");
-          expect(shown.label).toMatch(/^(Advanced|Exact quality asked from each service|Preference window|See the details|Bring in your history|More filters|Copy details|Choose individual collections|See songs|Naming script|Couldn.t check)/);
+          expect(shown.label).toMatch(/^(Advanced|Exact quality asked from each service|Preference window|See the details|Bring in your history|More filters|Copy details|Choose individual collections|See songs|Naming script|Couldn.t check|Subscribe in your calendar app)/);
         }
         if (path === "settings") {
           if (width === 1280) expect((await page.getByRole("navigation", { name: "Settings categories" }).boundingBox())!.width).toBe(304);
