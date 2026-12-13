@@ -104,7 +104,20 @@
       if (!disposed && refreshToast !== undefined) toast.update(refreshToast, { message: "Your mix could not be updated. Try again.", busy: false, kind: "error" });
     } finally { checkingJob = false; if (checkAgain) { checkAgain = false; void checkRefresh(); } }
   }
-  async function feedback(row: MixSong, kind: "moreLikeThis" | "notForMe" | "neverArtist", today = false) {
+  // A seasonal song the rules missed leaves this mix, and the others until its season; Undo forgets the mark.
+  async function markSeasonal(row: MixSong) {
+    await perform(async target => {
+      await mixes.feedback(target, row.song.id, "seasonal");
+      if (disposed) return;
+      if (id === target && detail) detail = { ...detail, songs: detail.songs.filter(item => item.song.id !== row.song.id) };
+      toast.success(`${row.song.title} will play only in its season`, { label: "Undo", run: async () => {
+        try { await taste.seasonal(row.song.canonicalRecordingId ?? row.song.id, null); toast.info("The song can play all year again. It returns when this mix is next made."); }
+        catch { toast.error("Your choice could not be undone. Try again."); }
+      } }, 6000);
+    });
+  }
+  async function feedback(row: MixSong, kind: "moreLikeThis" | "notForMe" | "neverArtist" | "seasonal", today = false) {
+    if (kind === "seasonal") return markSeasonal(row);
     await perform(async target => {
       const before = await taste.get();
       await mixes.feedback(target, row.song.id, kind, today);

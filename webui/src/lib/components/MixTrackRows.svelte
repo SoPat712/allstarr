@@ -6,7 +6,7 @@
   import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import UiIcon from "$lib/components/UiIcon.svelte";
-  let { songs, busy = false, onfeedback }: { songs: MixSong[]; busy?: boolean; onfeedback?: (row: MixSong, kind: "moreLikeThis" | "notForMe" | "neverArtist", today?: boolean) => void } = $props();
+  let { songs, busy = false, onfeedback }: { songs: MixSong[]; busy?: boolean; onfeedback?: (row: MixSong, kind: "moreLikeThis" | "notForMe" | "neverArtist" | "seasonal", today?: boolean) => void } = $props();
 </script>
 <ol class="mix-songs" aria-label="Songs">
   {#each songs as row, index (`${index}:${row.song.id}`)}
@@ -20,7 +20,8 @@
           {#if row.song.canonicalRecordingId}<DropdownMenu.Item class="bits-menu-item" onSelect={() => window.location.hash = `#/library/to-library?recording=${encodeURIComponent(row.song.canonicalRecordingId!)}`}>Add to library…</DropdownMenu.Item>{/if}
           {#if onfeedback}<DropdownMenu.Sub><DropdownMenu.SubTrigger class="bits-menu-item">More like this</DropdownMenu.SubTrigger><DropdownMenu.Portal><DropdownMenu.SubContent class="bits-menu song-menu"><DropdownMenu.Item class="bits-menu-item" onSelect={() => onfeedback?.(row, "moreLikeThis", true)}>Today only</DropdownMenu.Item><DropdownMenu.Item class="bits-menu-item" onSelect={() => onfeedback?.(row, "moreLikeThis", false)}>Until I change it</DropdownMenu.Item></DropdownMenu.SubContent></DropdownMenu.Portal></DropdownMenu.Sub>
           <DropdownMenu.Item class="bits-menu-item" onSelect={() => onfeedback?.(row, "notForMe")}>Not for me</DropdownMenu.Item>
-          <DropdownMenu.Item class="bits-menu-item" onSelect={() => onfeedback?.(row, "neverArtist")}>Don't play this artist</DropdownMenu.Item>{/if}
+          <DropdownMenu.Item class="bits-menu-item" onSelect={() => onfeedback?.(row, "neverArtist")}>Don't play this artist</DropdownMenu.Item>
+          <DropdownMenu.Item class="bits-menu-item" onSelect={() => onfeedback?.(row, "seasonal")}>Only in season</DropdownMenu.Item>{/if}
         </DropdownMenu.Content></DropdownMenu.Portal>
       </DropdownMenu.Root>{/if}
     </li>

@@ -19,6 +19,7 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SegmentedNav from "$lib/components/SegmentedNav.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
+  import TasteMixRules from "$lib/components/TasteMixRules.svelte";
   let profile = $state<TasteProfile | null>(null), loading = $state(true), error = $state("");
   let sound = $state<SoundProfile | null>(null);
   let action = $state(false), resetOpen = $state(false), clearNudges = $state(false), resetError = $state("");
@@ -98,6 +99,7 @@
       <ul>{#each profile.nudges.filter(item => item.mode !== "never") as item (`${item.kind}:${item.name}`)}<li><span>{item.mode === "more" ? "More" : "Less"} {nudgeName(item)} · {item.expiresAt ? "today" : "until I change it"}</span><button class="icon-button" type="button" disabled={action} aria-label={`Remove ${nudgeName(item)}`} onclick={() => update(() => taste.remove(item.kind, item.name))}><X size={16} aria-hidden="true" /></button></li>{/each}</ul>
       {#if !profile.nudges.some(item => item.mode !== "never")}<p>No active nudges.</p>{/if}
     </section>
+    <TasteMixRules {profile} busy={action} onupdate={operation => update(operation)} />
     <section class="settings-card taste-settings"><header><h2>Privacy & learning</h2></header>
       {#key toggleRevision}
       <label class="settings-row"><div><strong>Private listening (pause learning)</strong></div><span class="settings-toggle"><Switch disabled={action} aria-label="Private listening (pause learning)" bind:checked={() => profile?.paused ?? false, paused => void update(() => taste.pause(paused))} /></span></label>
