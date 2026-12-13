@@ -231,6 +231,11 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
             Assert.Equal("01 Song", waiting.Title);
             Assert.Equal(string.Empty, waiting.Artist);
             Assert.Equal("/music/01 Song.flac", waiting.FilePath);
+            var scan = await db.AuditEvents.AsNoTracking().SingleAsync(item => item.Action == "scan.completed");
+            using var details = JsonDocument.Parse(scan.DetailsJson);
+            Assert.Equal(1, details.RootElement.GetProperty("Indexed").GetInt32());
+            Assert.Equal(1, details.RootElement.GetProperty("IndexedWithoutArtist").GetInt32());
+            Assert.Equal(0, details.RootElement.GetProperty("SkippedMalformed").GetInt32());
         }
 
         listing = """{"Items":[{"Id":"local-item","Name":"Song","Artists":["Artist"],"AlbumArtist":"Artist","Album":"Album","Path":"/music/01 Song.flac","DateCreated":"2026-07-12T01:00:00Z","RunTimeTicks":2400000000}],"TotalRecordCount":1}""";

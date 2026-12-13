@@ -407,7 +407,8 @@ public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> 
                     result.Indexed,
                     result.SkippedPathless,
                     result.SkippedMalformed,
-                    result.Pages
+                    result.Pages,
+                    result.IndexedWithoutArtist
                 }),
                 CreatedAt = clock.UtcNow
             });

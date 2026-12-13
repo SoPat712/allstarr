@@ -1211,9 +1211,19 @@ public class AdminUiController : ControllerBase
         var indexed = Count("indexed"); var seen = Count("seen");
         if (!indexed.HasValue || !seen.HasValue) return "Library scan completed; item counts were not retained.";
         var skippedPathless = Count("skippedPathless"); var skippedMalformed = Count("skippedMalformed");
-        var skipped = skippedPathless.HasValue && skippedMalformed.HasValue && skippedPathless <= long.MaxValue - skippedMalformed
-            ? $", {skippedPathless + skippedMalformed} skipped" : string.Empty;
-        return $"{indexed} indexed, {seen} seen{skipped}.";
+        var withoutArtist = Count("indexedWithoutArtist") is > 0 and var none ? $" ({none} without an artist tag)" : string.Empty;
+        var skipped = string.Empty;
+        if (skippedPathless.HasValue && skippedMalformed.HasValue && skippedPathless <= long.MaxValue - skippedMalformed &&
+            skippedPathless + skippedMalformed is > 0 and var total)
+        {
+            var reasons = new[]
+            {
+                skippedPathless > 0 ? $"{skippedPathless} with no file path" : null,
+                skippedMalformed > 0 ? $"{skippedMalformed} with no title, id or date from the media server" : null
+            }.OfType<string>();
+            skipped = $", {total} skipped ({string.Join(", ", reasons)}); the next refresh checks them again";
+        }
+        return $"{indexed} indexed{withoutArtist}, {seen} seen{skipped}.";
     }
 
     private static AdminUiActivityItem AuditActivity(AuditEventRecord item)

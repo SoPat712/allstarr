@@ -804,7 +804,7 @@ public sealed partial class AdminUiActivityTests
             DurableJobHistory.Append(db, job, now);
             auditId = Assert.Single(db.AuditEvents.Local).Id;
             job.State = DurableJobState.Succeeded; job.LastAttemptOutcome = "succeeded"; job.UpdatedAt = now.AddSeconds(1); job.LastErrorMessage = null;
-            db.AuditEvents.Add(new() { Id = Guid.CreateVersion7(), ActorUserId = owner, Category = "library-index", Action = "scan.completed", Outcome = "succeeded", CorrelationId = "attempt", CreatedAt = now, DetailsJson = JsonSerializer.Serialize(new { Seen = 12, Indexed = 9, SkippedPathless = 2, SkippedMalformed = 1, Pages = 2 }) });
+            db.AuditEvents.Add(new() { Id = Guid.CreateVersion7(), ActorUserId = owner, Category = "library-index", Action = "scan.completed", Outcome = "succeeded", CorrelationId = "attempt", CreatedAt = now, DetailsJson = JsonSerializer.Serialize(new { Seen = 12, Indexed = 9, SkippedPathless = 2, SkippedMalformed = 1, Pages = 2, IndexedWithoutArtist = 4 }) });
             await db.SaveChangesAsync();
         }
         var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
@@ -823,6 +823,8 @@ public sealed partial class AdminUiActivityTests
         Assert.Contains("9 indexed", RequiredText(scan, "Detail"));
         Assert.Contains("12 seen", RequiredText(scan, "Detail"));
         Assert.Contains("3 skipped", RequiredText(scan, "Detail"));
+        Assert.Equal("9 indexed (4 without an artist tag), 12 seen, 3 skipped (2 with no file path, 1 with no title, id or date from the media server); the next refresh checks them again.",
+            RequiredText(scan, "Detail"));
     }
 
     [Theory]
