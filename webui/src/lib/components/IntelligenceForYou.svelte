@@ -202,7 +202,7 @@
       {#if administrator && !soundReady}<div class="check-row"><span>Turn on sound analysis for mood mixes</span><Button variant="secondary" size="sm" href="#/settings/discovery">Set up</Button></div>{/if}
     </section>{/if}
     {#if error}<ErrorState title="Couldn't load your mixes" detail={error} onretry={load} />{/if}
-    {#if !error && !made.some(item => item.readiness.ready)}<EmptyState title="Your mixes will appear here" description="Your mixes will appear here. Play some music, or import your history to start right away." />{/if}
+    {#if !error && !made.some(item => item.readiness.ready)}<EmptyState title="Your mixes will appear here" description="Allstarr makes them from what you listen to. Play some music, or import your listening history to start right away." />{/if}
     <MixShelf title="Made for you" cards={made} onaddall={() => askAddAll(made)} onopen={openMix} {busy} onadd={card => void add(card)} onremove={card => void remove(card)} />
     <MixShelf title="Moods" cards={moods} onaddall={() => askAddAll(moods)} onopen={openMix} {busy} onadd={card => void add(card)} onremove={card => void remove(card)} />
     {#if custom.length}<MixShelf title="Your mixes" cards={custom} onaddall={() => askAddAll(custom)} onopen={openMix} {busy} onadd={card => void add(card)} onremove={card => void remove(card)} />{/if}

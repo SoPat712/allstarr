@@ -12,7 +12,8 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
   });
   test(`New listener at ${width}px ${theme}`, async ({ page }) => {
     await appearance(page, width, theme); await mockForYou(page, { brandNew: true, admin: true, publish: false }); await openHome(page);
-    await expect(page.getByText("Your mixes will appear here. Play some music, or import your history to start right away.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your mixes will appear here", exact: true })).toBeVisible();
+    await expect(page.getByText("Allstarr makes them from what you listen to. Play some music, or import your listening history to start right away.", { exact: true })).toBeVisible();
     await capture(page, "home-new", width, theme);
   });
 }
