@@ -351,7 +351,8 @@ public sealed partial class LibraryPromotionTests
         FakeLosslessCheck = false,
         ReplayGain = false,
         CoverMode = "none",
-        LyricsMode = "off"
+        LyricsMode = "off",
+        DefaultUnit = "album"
     });
 
     // Two songs of one album that carry different years, as a deluxe edition's added song can.

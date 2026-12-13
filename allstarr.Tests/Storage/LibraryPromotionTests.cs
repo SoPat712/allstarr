@@ -75,7 +75,8 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
         {
             Key = "household",
             PayloadJson = JsonSerializer.Serialize(new HouseholdPromotionProfile(new()
-            { NamingConfirmed = true, NamingScript = "%artist%/%album%/%title%.%_extension%" }))
+            // These tests add whole albums unless a test asks for one song.
+            { NamingConfirmed = true, NamingScript = "%artist%/%album%/%title%.%_extension%", DefaultUnit = "album" }))
         });
         db.CanonicalRecordings.Add(new() { Id = recordingId, CreatedByUserId = owner, PublicId = "song", Title = "Song" });
         await db.SaveChangesAsync();

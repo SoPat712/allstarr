@@ -124,6 +124,7 @@ public sealed partial class LibraryPromotionTests
         await new PromotionProfiles(factory).SaveMineAsync(Context, new()
         {
             NamingConfirmed = true,
+            DefaultUnit = "album",
             NamingScript = "%album%/%title%.%_extension%",
             FakeLosslessCheck = false,
             ReplayGain = false,

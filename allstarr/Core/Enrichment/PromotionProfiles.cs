@@ -25,7 +25,8 @@ public sealed record PromotionProfile
     public const int DefaultEmbeddedCoverSize = 1000;
     public string LyricsMode { get; init; } = "both";
     public bool ReplayGain { get; init; } = true;
-    public string DefaultUnit { get; init; } = "album";
+    // A song's add button adds that song unless the listener or household chose whole albums.
+    public string DefaultUnit { get; init; } = "song";
     // Once the media server has the song it is the library's; Allstarr's own copy would only be the same audio twice.
     public bool RemoveKeptCopy { get; init; } = true;
 }

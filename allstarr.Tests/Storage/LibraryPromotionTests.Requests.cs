@@ -27,7 +27,7 @@ public sealed partial class LibraryPromotionTests
     {
         await SetPromotionRoleAsync(admin, trusted);
         var administrator = await AddPromotionUserAsync(true);
-        await new PromotionProfiles(factory).SaveHouseholdAsync(administrator, new(new() { NamingConfirmed = true }, setting));
+        await new PromotionProfiles(factory).SaveHouseholdAsync(administrator, new(new() { NamingConfirmed = true, DefaultUnit = "album" }, setting));
         var batch = RequestService();
         Assert.Equal(direct, (await batch.PreviewAsync(Context, Request())).CanAddDirectly);
         var result = await batch.StartOrRequestAsync(Context, Request());

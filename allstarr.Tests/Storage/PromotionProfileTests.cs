@@ -87,7 +87,7 @@ public sealed class PromotionProfileTests : IAsyncLifetime
         Assert.False(initial.Values.AllowLossy);
         Assert.True(initial.Values.MusicBrainzTags);
         Assert.True(initial.Values.ReplayGain);
-        Assert.Equal("album", initial.Values.DefaultUnit);
+        Assert.Equal("song", initial.Values.DefaultUnit);
         Assert.Equal("admins-and-trusted-listeners", initial.HouseholdDefault.AddWithoutApproval);
 
         var household = initial.HouseholdDefault with { Values = initial.Values with { NamingScript = "%artist%/%title%.%_extension%" } };

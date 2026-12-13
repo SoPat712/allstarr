@@ -375,7 +375,7 @@ If the container can't reach the folder, mount it once, for example `- /path/to/
 
 The rest of the page is a profile: the **Household default**, which listeners follow, or **Your profile**.
 
-- **Default unit**: **Whole album** or **Just the song**. **Remove kept copy** releases the kept copy once Jellyfin has the song; it is on unless you turn it off.
+- **Default unit**: **Just the song** (the default) or **Whole album**. **Remove kept copy** releases the kept copy once Jellyfin has the song; it is on unless you turn it off.
 - **Who adds without approval**: **Admins and trusted listeners**, or **Admins**. Everyone else sends a request, which appears in **To library** for you to **Approve and add** or **Decline…**.
 - **How added files are named**: **Autodetect** reads the chosen folder and resets the pattern to what it finds, but only when at least five songs are sampled and all of them match. Otherwise your pattern stays and you choose one yourself. Review the examples, then **Use this naming pattern**. Changing the folder or pattern needs this confirmation again.
 - **Quality of added songs** and **Tags and extras** set the lowest quality to add, the hi-res ceiling, lossy fallback, MusicBrainz tags, cover art, synced lyrics and ReplayGain.
