@@ -183,7 +183,7 @@ Each followed artist uses the household rule until you give it its own. In **Fol
 
 ### Recap
 
-**Recap** shows your plays, top songs and artists, and listening streaks for **Last 7 days**, **Last 30 days**, **This year**, **All time** or **Past years**. Listening time is estimated from song lengths.
+**Recap** shows your plays, top songs and artists, and listening streaks for **Last 7 days**, **Last 30 days**, **This year**, **All time** or **Past years**. Its story card shows the first song you played in the period and your biggest month. Listening time is estimated from song lengths.
 
 ### Import listening history
 

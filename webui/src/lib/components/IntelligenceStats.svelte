@@ -7,7 +7,7 @@
   import { toast } from "$lib/toasts";
   import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
   import UiIcon from "$lib/components/UiIcon.svelte";
-  import { formatCount, listeningTime, recapClock, recapTimeline } from "$lib/intelligence";
+  import { formatCount, listeningTime, recapClock, recapTimeline, yearStory } from "$lib/intelligence";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
@@ -42,6 +42,7 @@
     { title: "Top albums", empty: "No albums yet.", round: false, rows: stats.topAlbums.map(item => ({ name: item.album, detail: item.artist, count: item.playCount, artworkUrl: item.artworkUrl, seed: "", artist: item.artist })) },
   ] : []);
   const heroArtist = $derived(stats?.topArtists[0]);
+  const story = $derived(stats?.playCount ? yearStory(stats, loadedSelection) : null);
   const change = (now: number, then: number) => then > 0 ? Math.round((now - then) / then * 100) : null;
   const comparison = $derived.by(() => {
     if (!stats || !before?.playCount || !year) return null;
@@ -134,6 +135,24 @@
         {#if stats.longestStreakDays}<article><strong>{countLabel(stats.longestStreakDays, "day")}</strong><span>Longest streak</span></article>{/if}
       </div>
     </section>
+    {#if story}
+      <section class="panel year-story" aria-labelledby="year-story-heading">
+        <h2 id="year-story-heading">{year ? `Your ${year} story` : "Your story"}</h2>
+        <div class="story-tiles" class:single={!story.first || !story.month}>
+          {#if story.first}
+            <article class="story-first" aria-label={story.firstLabel}>
+              <MediaArtwork url={story.first.artworkUrl} fallback="♫" class="story-art" />
+              <div><small>{story.firstLabel}</small><strong>{story.first.title}</strong><span>{story.first.artist}{story.first.album ? ` · ${story.first.album}` : ""}</span><span class="story-count">{countLabel(story.first.playCount, "play")}</span></div>
+            </article>
+          {/if}
+          {#if story.month}
+            <article class="story-month" aria-label="Your biggest month">
+              <small>Your biggest month</small><strong>{story.month.label}</strong><span class="story-count">{countLabel(story.month.plays, "play")}</span>
+            </article>
+          {/if}
+        </div>
+      </section>
+    {/if}
     {#if comparison}
       <section class="panel comparison" aria-label="Compared with the year before">
         <h2>Compared with {comparison.label}</h2>
@@ -250,6 +269,19 @@
   .stats-lists section :global(button) { width: 100%; margin-top: var(--space-2); }
   .new-artists { display: grid; gap: var(--space-4); padding: var(--surface-gutter); }
   .comparison { padding: var(--surface-gutter); }
+  .year-story { padding: var(--surface-gutter); min-width: 0; }
+  .story-tiles { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-3); }
+  .story-tiles.single { grid-template-columns: minmax(0, 1fr); }
+  .story-tiles article { display: grid; align-content: center; gap: var(--space-1); min-width: 0; border-radius: var(--radius-md); padding: var(--space-4); background: var(--color-panel-raised); }
+  .story-tiles .story-first { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-4); }
+  .story-first :global(.story-art) { width: 72px; height: 72px; border-radius: var(--radius-sm); overflow: hidden; }
+  .story-first :global(.story-art img) { width: 100%; height: 100%; object-fit: cover; }
+  .story-first div { display: grid; gap: 2px; min-width: 0; }
+  .story-tiles small { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 600; }
+  .story-tiles strong { font-size: 1.15rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  .story-tiles span { color: var(--color-ink-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .story-tiles .story-count { color: var(--color-signal-text); font-variant-numeric: tabular-nums; }
+  @media (max-width: 599px) { .story-tiles { grid-template-columns: minmax(0, 1fr); } }
   .comparison ul { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); }
   .comparison li strong { font-weight: 600; }
   .comparison li.up strong::before { content: "▲ "; color: var(--md-sys-color-primary); }

@@ -1,4 +1,4 @@
-import type { FollowedReleaseArtist, PlaylistDiscoveryItem } from "./api";
+import type { FollowedReleaseArtist, ListeningStats, PlaylistDiscoveryItem } from "./api";
 
 export const lastFmPeriods = [
   { value: "7day", label: "Last 7 days" },
@@ -100,4 +100,22 @@ export function releaseArtistImage(artist: FollowedReleaseArtist) {
     if (artist.libraryImageTag) query.set("tag", artist.libraryImageTag);
   }
   return `/api/admin/stats/art?${query}`;
+}
+
+/**
+ * The story of a period: the first song counted in it, with how often it was played over the period when it is among
+ * the top songs, and the month with the most plays.
+ */
+export function yearStory(stats: Pick<ListeningStats, "firstSong" | "topMonth" | "topSongs">, selection: string) {
+  const first = stats.firstSong;
+  const same = (value: string, other: string) => value.trim().toLowerCase() === other.trim().toLowerCase();
+  const plays = first ? stats.topSongs.find(song => same(song.title, first.title) && same(song.artist, first.artist))?.playCount ?? first.playCount : 0;
+  const key = stats.topMonth?.key ?? "";
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(key) && stats.topMonth!.plays > 0
+    ? { label: new Date(Number(key.slice(0, 4)), Number(key.slice(5)) - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }), plays: stats.topMonth!.plays }
+    : null;
+  if (!first && !month) return null;
+  const firstLabel = /^\d{4}$/.test(selection) ? `Your first song of ${selection}` : selection === "all" ? "The first song you played" :
+    selection === "year" ? "Your first song this year" : "Your first song in this period";
+  return { first: first ? { ...first, playCount: plays } : null, firstLabel, month };
 }

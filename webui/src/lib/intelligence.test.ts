@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCount, releaseArtistImage, listeningTime, releaseDate, groupByWeek, playlistSourceKey, brainzDetails, brainzPlaylists } from "./intelligence";
+import { formatCount, releaseArtistImage, listeningTime, releaseDate, groupByWeek, playlistSourceKey, brainzDetails, brainzPlaylists, yearStory } from "./intelligence";
 
 describe("listening presentation", () => {
   it("reads generated playlist metadata and keeps the newest edition of each kind", () => {
@@ -56,5 +56,23 @@ describe("listening presentation", () => {
     expect(releaseDate("2026-10-28")).toBe("Oct 28, 2026");
     expect(releaseDate(null)).toBe("Date unavailable");
     expect(releaseDate("2026-02-31")).toBe("Date unavailable");
+  });
+});
+
+describe("year story", () => {
+  const first = { title: "Evening Light", artist: "The Coast", album: "Open Water", playCount: 1, artworkUrl: "/art.png" };
+  it("counts the first song's plays from the top songs and names the biggest month", () => {
+    const story = yearStory({ firstSong: first, topMonth: { key: "2025-03", plays: 312 }, topSongs: [{ title: "evening light ", artist: "The Coast", album: null, playCount: 31 }] }, "2025");
+    expect(story).toEqual({ first: { ...first, playCount: 31 }, firstLabel: "Your first song of 2025", month: { label: "March 2025", plays: 312 } });
+  });
+  it("keeps the first song's own count when it isn't a top song, and labels each period", () => {
+    expect(yearStory({ firstSong: first, topMonth: null, topSongs: [] }, "all")).toMatchObject({ first: { playCount: 1 }, firstLabel: "The first song you played", month: null });
+    expect(yearStory({ firstSong: first, topSongs: [] }, "year")?.firstLabel).toBe("Your first song this year");
+    expect(yearStory({ firstSong: first, topSongs: [] }, "30d")?.firstLabel).toBe("Your first song in this period");
+  });
+  it("leaves out an unreadable month and returns nothing when there's no story", () => {
+    expect(yearStory({ firstSong: null, topMonth: { key: "2025-13", plays: 4 }, topSongs: [] }, "all")).toBeNull();
+    expect(yearStory({ topSongs: [] }, "all")).toBeNull();
+    expect(yearStory({ firstSong: null, topMonth: { key: "2025-07", plays: 9 }, topSongs: [] }, "all")?.month?.label).toBe("July 2025");
   });
 });
