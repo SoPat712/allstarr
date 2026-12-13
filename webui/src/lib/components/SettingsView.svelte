@@ -227,6 +227,9 @@
     <p class="settings-muted source-sends-note">Your library always plays as it is. A listener's own limit lowers what they get.</p>
   </SidePanel>
 {/snippet}
+{#snippet downloadPacing()}
+  {#await import("./DownloadPacingCard.svelte")}<RowsSkeleton count={2} />{:then { default: Pacing }}<Pacing />{:catch}<ErrorState title="This settings page could not be opened" onretry={() => window.location.reload()} />{/await}
+{/snippet}
 {#snippet linkRow(title: string, detail: string, label: string, target: string)}
   <a class="settings-row settings-link-row" href={target}><div><strong>{title}</strong> <small>{detail}</small></div><span>{label}<ChevronRight size={18} aria-hidden="true" /></span></a>
 {/snippet}
@@ -276,7 +279,8 @@
         <div id="adding-to-library" class="adding-inline">
           {#await import("./LibraryPromotionSettings.svelte")}<RowsSkeleton count={4} />{:then { default: Promotion }}<Promotion {administrator} inline />{:catch}<ErrorState title="This settings page could not be opened" onretry={() => window.location.reload()} />{/await}
         </div>
-        {#each libraryGroups.slice(1) as item (item.id)}<SettingsFields section={item} {config} onChanged={refresh} />{/each}
+        {#each libraryGroups.slice(1) as item (item.id)}<SettingsFields section={item} {config} onChanged={refresh} />{#if item.id === "downloads"}{@render downloadPacing()}{/if}{/each}
+        {#if !libraryGroups.some(item => item.id === "downloads")}{@render downloadPacing()}{/if}
       {:else if active === "apps"}
         {#each appsGroups as item (item.id)}<SettingsFields section={item} {config} onChanged={refresh} />{/each}
         <ConnectCard administrator revision={config} />
