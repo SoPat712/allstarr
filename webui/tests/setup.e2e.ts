@@ -19,11 +19,25 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
       saved = true;
       return route.fulfill({ json: { requiresRestart: true } });
     });
+    await page.route("**/api/admin/auth/setup/discover", (route) => route.fulfill({ json: { candidates: [
+      { backend: "Jellyfin", url: "http://jellyfin:8096", product: "Jellyfin Server", version: "10.11.0", serverName: "Household media", openSubsonic: false },
+      { backend: "Subsonic", url: "http://navidrome:4533", product: "Navidrome", version: "0.58.0", serverName: null, openSubsonic: true },
+    ] } }));
     await page.route("**/health", (route) => route.fulfill({ json: { status: "healthy" } }));
     await page.goto("#/");
     await expect(page.getByRole("heading", { name: "Connect your media server" })).toBeVisible();
-    await page.getByLabel("Media server type").selectOption("Subsonic");
+    await expect(page).toHaveTitle("Set up · Allstarr");
+    // Servers Allstarr found are offered as choices that fill in the type and address, which stay editable.
+    const found = page.getByRole("radiogroup", { name: "Found media servers" });
+    await expect(found.getByRole("radio")).toHaveCount(2);
+    await expect(page.getByLabel("Media server address")).toHaveValue("");
+    await found.getByText("Navidrome", { exact: true }).click();
+    await expect(page.getByLabel("Media server type")).toHaveValue("Subsonic");
+    await expect(page.getByLabel("Media server address")).toHaveValue("http://navidrome:4533");
+    await expect(page.getByLabel("Let Allstarr tell Jellyfin when it adds songs")).toHaveCount(0);
     await page.getByLabel("Media server address").fill("http://fixture.invalid:4533");
+    await expect(found.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Check/ })).toHaveCount(0);
     await page.getByLabel("Administrator username").fill("fixture");
     await page.getByLabel("Administrator password").fill("fixture-only");
     await page.getByRole("button", { name: "Verify and save" }).click();
@@ -40,19 +54,30 @@ test("Fresh setup keeps verification errors recoverable and refuses unavailable 
   await page.route("**/api/admin/auth/me", (route) => route.fulfill({ json: { authenticated: false, backendConfigured: false } }));
   await page.route("**/api/admin/auth/oidc/**", (route) => route.fulfill({ json: { enabled: false } }));
   let storageReady = false;
-  await page.route("**/api/admin/auth/setup", (route) => route.request().method() === "GET"
-    ? route.fulfill({ json: { storageReady, csrfToken: "fixture" } })
-    : route.fulfill({ status: 403, json: { error: "The media server did not verify an administrator." } }));
+  let scans: unknown = null;
+  await page.route("**/api/admin/auth/setup", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { storageReady, csrfToken: "fixture" } });
+    scans = route.request().postDataJSON().useForLibraryScans;
+    return route.fulfill({ status: 403, json: { error: "The media server did not verify an administrator." } });
+  });
+  // Nothing found: the page says nothing about it.
+  await page.route("**/api/admin/auth/setup/discover", (route) => route.fulfill({ json: { candidates: [] } }));
   await page.goto("#/");
   await expect(page.getByText(/data folder is not ready/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Verify and save" })).toBeDisabled();
+  await expect(page.getByText("Looking for media servers…")).toHaveCount(0);
+  await expect(page.getByRole("radiogroup")).toHaveCount(0);
   storageReady = true;
-  await page.getByRole("button", { name: "Check again" }).click();
+  await page.getByRole("button", { name: "Check the data folder again" }).click();
+  await expect(page.getByRole("button", { name: "Check the data folder again" })).toHaveCount(0);
+  // Telling Jellyfin about added songs is on unless the administrator turns it off.
+  await expect(page.getByLabel("Let Allstarr tell Jellyfin when it adds songs")).toBeChecked();
   await page.getByLabel("Media server address").fill("http://fixture.invalid");
   await page.getByLabel("Administrator username").fill("fixture");
   await page.getByLabel("Administrator password").fill("fixture-only");
   await page.getByRole("button", { name: "Verify and save" }).click();
   await expect(page.getByRole("alert")).toContainText("did not verify");
+  expect(scans).toBe(true);
   await expect(page.getByLabel("Administrator password")).toHaveValue("");
   await expect(page.getByRole("button", { name: "Verify and save" })).toBeEnabled();
 });

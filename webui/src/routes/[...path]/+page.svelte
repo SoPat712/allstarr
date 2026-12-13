@@ -482,7 +482,8 @@
 </script>
 
 <svelte:head>
-  <title>{activeDestination.label} · Allstarr</title>
+  <!-- Before sign-in no destination is open, so the tab names the page that is: setup or sign-in. -->
+  <title>{session?.backendConfigured === false ? "Set up" : session && (!session.authenticated || oidc.linkPending) ? "Sign in" : activeDestination.label} · Allstarr</title>
   <meta
     name="description"
     content="Provider-neutral music streaming and playlist management."

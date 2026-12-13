@@ -37,7 +37,7 @@ export type BackendCandidate = { backend: "Jellyfin" | "Subsonic"; url: string; 
 
 export const setupAccess = {
   initial: () => json<{ configured: boolean; storageReady: boolean; csrfToken: string }>("/api/admin/auth/setup"),
-  discover: () => json<{ candidates: BackendCandidate[] }>("/api/admin/auth/setup/discover"),
+  discover: (signal?: AbortSignal) => json<{ candidates: BackendCandidate[] }>("/api/admin/auth/setup/discover", { signal }),
   connect: (value: object, csrf: string) => json<{ requiresRestart: boolean }>("/api/admin/auth/setup", accessBody(value, csrf, "POST")),
   oidc: () => json<{ settings: OidcAccess; csrfToken: string }>("/api/admin/access/oidc"),
   backend: () => json<{ settings: BackendAccess; csrfToken: string }>("/api/admin/access/backend"),
