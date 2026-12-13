@@ -49,10 +49,29 @@ test("Home shows no account count for sources that need no account", async ({ pa
   await page.goto("#/");
   const setup = page.getByRole("region", { name: "Your setup", exact: true });
   const sources = setup.locator(".setup-tile").filter({ has: page.getByRole("heading", { name: "Sources", exact: true }) });
-  await expect(sources).toContainText("Not checked");
-  await expect(sources.locator(".tile-number")).toHaveText("0");
-  await expect(sources.locator(".tile-label")).toHaveText("of 0 working");
+  // As the Services page counts them: the two that need no account are in use and working; Deezer and Spotify,
+  // with no account connected, are not in use.
+  await expect(sources).toContainText("Working");
+  await expect(sources.locator(".tile-number")).toHaveText("2");
+  await expect(sources.locator(".tile-label")).toHaveText("of 2 working");
+  await expect(sources).toContainText("2 in use of 4");
   await expect(setup).not.toContainText(/connected accounts/);
+});
+
+test("Home counts sources the way the Services page does", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("#/");
+  const sources = page.getByRole("region", { name: "Your setup", exact: true }).locator(".setup-tile")
+    .filter({ has: page.getByRole("heading", { name: "Sources", exact: true }) });
+  await expect(sources.locator(".tile-number")).toBeVisible();
+  const working = (await sources.locator(".tile-number").textContent())?.trim();
+  const inUse = (await sources.locator(".tile-label").textContent())?.match(/of (\d+) working/)?.[1];
+  const detail = (await sources.locator("p").first().textContent())?.trim();
+  await page.goto("#/sources/services");
+  const status = page.getByRole("region", { name: "Services status" });
+  await expect(status).toContainText(`${working} working`);
+  await expect(status).toContainText(`${inUse} in use of`);
+  await expect(status).toContainText(detail ?? "missing");
 });
 
 test("Home stays inside runtime and request budgets", async ({ page }) => {
@@ -87,7 +106,8 @@ test("Home stays inside runtime and request budgets", async ({ page }) => {
   await expect(nowPlaying.locator(".scrobble-state")).toContainText("Listening");
 
   const apiRequests = requests.filter((path) => path.startsWith("/api/admin/"));
-  expect(apiRequests.length).toBeLessThanOrEqual(19);
+  // 20 since the Sources tile reads the same source checks as the Services page.
+  expect(apiRequests.length).toBeLessThanOrEqual(20);
 
   await page.evaluate(() => {
     const metrics = window.__allstarrMetrics;

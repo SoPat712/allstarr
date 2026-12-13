@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { CircleCheck, CircleDashed, Headphones, KeyRound, Music, Pause } from "@lucide/svelte";
   import { adminUrl } from "$lib/admin-url";
-  import { home, listeningStats, mixes, releaseInbox, settings, downloads, matchReview, playlistLinks, sources, activityWork, type ActivityTask, type MatchReviewResponse, type ListeningStats, type MixCard, type ReleaseInboxEntry, type StorageOverview } from "$lib/api";
+  import { home, listeningStats, mixes, releaseInbox, settings, downloads, matchReview, playlistLinks, sources, activityWork, type ActivityTask, type MatchReviewResponse, type ProviderAccount, type ProviderHealth, type ListeningStats, type MixCard, type ReleaseInboxEntry, type StorageOverview } from "$lib/api";
   import { humanize, relativeTime, activityHeadline, activitySummary } from "$lib/activity";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import ActivityStatusIcon from "$lib/components/ActivityStatusIcon.svelte";
@@ -20,7 +20,7 @@
   import { Button } from "$lib/components/ui/button";
   import { homeSourceHealth, listenTrend, playbackMeta, playbackProgress, playbackSourceIssues, recentHomeActivity, summarizeHome, type HomeSnapshot } from "$lib/home";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
-  import { findProviderDefinition, formatPlaybackSource, providerDisplayName } from "$lib/sources";
+  import { findProviderDefinition, formatPlaybackSource, providerDisplayName, sourceCounts } from "$lib/sources";
   import { reportHref } from "$lib/support";
 
   let { administrator }: { administrator: boolean } = $props();
@@ -34,8 +34,10 @@
   let indexedSongs = $state<number | null>(null);
   let listeners = $state<number | null>(null);
   let tasks = $state<ActivityTask[]>([]);
+  // The accounts and checks the Services page counts sources from, so Home's Sources tile says the same.
+  let sourceAccounts = $state<ProviderAccount[] | null>(null), sourceChecks = $state<ProviderHealth[] | null>(null);
   let extrasPending = false, extrasAt = 0, disposed = false;
-  let extrasLoaded = $state({ week: false, shelf: false, audio: false, matchStats: false, storage: false, indexedSongs: false, listeners: false, tasks: false });
+  let extrasLoaded = $state({ week: false, shelf: false, audio: false, matchStats: false, storage: false, indexedSongs: false, listeners: false, tasks: false, sources: false });
   const daily = $derived(recapTimeline(week?.timeline ?? [], week?.timelineUnit ?? "day"));
   async function loadExtras() {
     if (extrasPending || Date.now() - extrasAt < 30_000) return;
@@ -63,7 +65,11 @@
         settle(downloads.list("kept"), value => { keptBytes = value.totalSize ?? null; if (audio) audio = { ...audio, keptBytes }; }),
         settle(matchReview.list({ pageSize: 1 }), value => { matchStats = value.stats ?? null; }, "matchStats"),
         settle(playlistLinks.libraryIndexCounts(), value => { if (typeof value.trackCount === "number") indexedSongs = value.trackCount; }, "indexedSongs"),
-        settle(sources.accounts(), value => { if (Array.isArray(value.audienceUsers)) listeners = value.audienceUsers.length; }, "listeners"),
+        settle(sources.accounts(), value => {
+          if (Array.isArray(value.audienceUsers)) listeners = value.audienceUsers.length;
+          if (Array.isArray(value.accounts)) sourceAccounts = value.accounts;
+        }, "listeners"),
+        settle(sources.health(), value => { if (Array.isArray(value)) sourceChecks = value; }, "sources"),
         settle(activityWork.tasks("everyone"), value => { if (Array.isArray(value.items)) tasks = value.hasMore ? [] : value.items; }, "tasks"),
       ]),
     ]);
@@ -97,6 +103,8 @@
     return () => clearInterval(timer);
   });
   const sourceHealth = $derived(snapshot ? homeSourceHealth(snapshot) : { checked: [], failing: [], slow: [], down: [] });
+  const sourceTotals = $derived(snapshot?.providerCatalog && sourceAccounts && sourceChecks
+    ? sourceCounts(snapshot.providerCatalog, sourceAccounts, sourceChecks) : null);
   const sourceIssues = $derived(playbackSourceIssues(snapshot?.providerCatalog ?? [], snapshot?.providers ?? []));
   const failingNames = $derived(sourceHealth.failing.map(provider => providerDisplayName(snapshot?.providerCatalog ?? [], provider.providerId)));
   // Lyrics-only sources don't play anything, so their consequence is about lyrics, not playback.
@@ -378,7 +386,7 @@
       <Button variant="outline" size="sm" href={item.href}>{item.action}</Button>
     </section>
   {/if}
-  {#if administrator}<HomeSetup {snapshot} {audio} {matchStats} {storage} {indexedSongs} {listeners} {tasks} loaded={extrasLoaded} />{/if}
+  {#if administrator}<HomeSetup {snapshot} {audio} {matchStats} {storage} {indexedSongs} {listeners} {tasks} sources={sourceTotals} loaded={{ ...extrasLoaded, sources: extrasLoaded.sources && extrasLoaded.listeners }} />{/if}
 
   <div class="home-summary" class:administrator>
   <section class="week-panel panel" aria-label={administrator ? "This week" : "Your week"} aria-busy={refreshing}>

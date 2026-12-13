@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderAccount, ProviderDefinition, ProviderHealth, ProviderScore } from "./api";
-import { sourceHasChecks, supportedAudiences, sharingDescription, accountSettings, accountSubtitle, accountDisplayLabel, accountOwnershipLabel, providerDisplayName, lyricsSourceDisplayName, audienceLabel, ctsMeasurementLabel, sourceMetrics, sourceNeedsAccount, sourceOriginLabel, sourceStatus, sourceIsInUse, sourceUpdateNeedsRefresh, supportsPlaybackDiagnostic, humanize, providerReadinessLabel, checkGuide, checkStatusLabel, checkStatusState, sourceProblemLabel, sourceStatusLabel, groupSourceChecks, settingDefault, sourceTimingLabel, sourceStartTimeLabel, sourceServerFields, sourceNotSetUp } from "./sources";
+import { sourceHasChecks, supportedAudiences, sharingDescription, accountSettings, accountSubtitle, accountDisplayLabel, accountOwnershipLabel, providerDisplayName, lyricsSourceDisplayName, audienceLabel, ctsMeasurementLabel, sourceMetrics, sourceNeedsAccount, sourceOriginLabel, sourceStatus, sourceIsInUse, sourceCounts, sourceUpdateNeedsRefresh, supportsPlaybackDiagnostic, humanize, providerReadinessLabel, checkGuide, checkStatusLabel, checkStatusState, sourceProblemLabel, sourceStatusLabel, groupSourceChecks, settingDefault, sourceTimingLabel, sourceStartTimeLabel, sourceServerFields, sourceNotSetUp } from "./sources";
 
 const account = (scope: ProviderAccount["scope"] = "Personal"): ProviderAccount => ({
   id: "account-1",
@@ -38,6 +38,25 @@ describe("source presentation", () => {
     expect(sourceIsInUse({ id: "lrclib", name: "LRCLib", status: "available" }, [], [])).toBe(true);
     expect(sourceIsInUse({ ...unused, status: "partial_config" }, [], [])).toBe(true);
     expect(sourceIsInUse({ ...unused, status: "degraded" }, [], [])).toBe(true);
+  });
+
+  it("counts sources in use, those needing attention and the working rest, leaving unused and turned-off ones out", () => {
+    const check = (provider: string, health: string): ProviderHealth => ({
+      provider, providerAccountId: null, providerAccountName: null, capability: "lyrics", accountScope: "public",
+      supported: true, enabled: true, configuration: "configured", health, ready: health === "healthy", canAttempt: true, canTest: true,
+    });
+    const counts = sourceCounts([
+      { id: "lrclib", name: "LRCLib", status: "available" },
+      { id: "genius", name: "Genius", status: "available" },
+      { id: "kugou", name: "Kugou", status: "available" },
+      { id: "koito", name: "Koito", status: "needs_config" },
+      { id: "musixmatch", name: "Musixmatch", status: "disabled" },
+      { id: "netease", name: "NetEase", status: "available", useMode: "off" },
+    ], [], [check("lrclib", "healthy"), check("kugou", "degraded")]);
+    expect(counts.inUse.map(item => item.id)).toEqual(["lrclib", "genius", "kugou"]);
+    expect(counts.attention.map(item => item.id)).toEqual(["kugou"]);
+    expect(counts.working).toBe(2);
+    expect(counts.total).toBe(6);
   });
 
   it("refreshes source changes without fetching the catalog for ordinary playback work", () => {

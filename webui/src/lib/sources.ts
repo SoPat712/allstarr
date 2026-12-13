@@ -279,6 +279,18 @@ export function sourceIsInUse(provider: ProviderDefinition, accounts: ProviderAc
       sourceStatus(provider, accounts, health) !== "needs_config");
 }
 
+/**
+ * The source counts the Services page shows and Home repeats: sources in use (set up, not turned off), those of them
+ * that need attention, and the rest, which are working.
+ */
+export function sourceCounts(providers: ProviderDefinition[], accounts: ProviderAccount[], health: ProviderHealth[]) {
+  const inUse = providers.filter(item => sourceIsInUse(item, accounts, health) && item.useMode !== "off" &&
+    sourceStatus(item, accounts, health) !== "disabled");
+  const attention = inUse.filter(item =>
+    ["degraded", "needs_verification", "needs_config", "partial_config"].includes(sourceStatus(item, accounts, health)));
+  return { inUse, attention, working: inUse.length - attention.length, total: providers.length };
+}
+
 export function sourceUpdateNeedsRefresh(update: UpdateEvent) {
   if (!update.resource) return true;
   if (["track-match", "playlist-source"].includes(update.resource)) return false;

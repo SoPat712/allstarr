@@ -4,18 +4,19 @@
   import type { ActivityTask, MatchReviewResponse, StorageOverview } from "$lib/api";
   import type { HomeSnapshot } from "$lib/home";
   import { homeSourceHealth, nextScheduledWork, summarizeHome } from "$lib/home";
-  import { providerDisplayName } from "$lib/sources";
+  import { providerDisplayName, type sourceCounts } from "$lib/sources";
   import { Button } from "$lib/components/ui/button";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import { Skeleton } from "$lib/components/ui/skeleton";
   import StatusGauge from "$lib/components/patterns/StatusGauge.svelte";
   import type { StatusSegment } from "$lib/components/patterns/helpers";
-  let { snapshot, audio, matchStats, storage, indexedSongs, listeners, tasks, loaded }: {
+  let { snapshot, audio, matchStats, storage, indexedSongs, listeners, tasks, sources = null, loaded }: {
     snapshot: HomeSnapshot;
     audio: { bytes: number; maximum: number | null; keptBytes: number | null } | null;
     matchStats: MatchReviewResponse["stats"] | null; storage: StorageOverview | null;
     indexedSongs: number | null; listeners: number | null; tasks: ActivityTask[];
-    loaded: { audio: boolean; matchStats: boolean; storage: boolean; indexedSongs: boolean; tasks: boolean };
+    sources?: ReturnType<typeof sourceCounts> | null;
+    loaded: { audio: boolean; matchStats: boolean; storage: boolean; indexedSongs: boolean; tasks: boolean; sources?: boolean };
   } = $props();
   const summary = $derived(summarizeHome(snapshot));
   const health = $derived(homeSourceHealth(snapshot));
@@ -41,8 +42,14 @@
       number: matchStats?.matched?.toLocaleString() ?? null, label: matchStats ? "matched" : null,
       detail: matchStats?.automatic != null && matchStats.manualMatches != null && matchStats.attention != null ? `${matchStats.automatic.toLocaleString()} by Allstarr · ${matchStats.manualMatches.toLocaleString()} by you · ${matchStats.attention.toLocaleString()} unsure` : null,
       href: "#/library/matches", link: needsReview ? `Review the ${needsReview}` : "Open matches", gauge: matchStats?.automatic != null && matchStats.manualMatches != null ? [segment("By Allstarr", matchStats.automatic, "info"), segment("By you", matchStats.manualMatches, "accent"), segment("Unsure", matchStats.attention, "warn")] : [] },
-    { title: "Sources", pending: false, state: health.checked.length ? health.failing.length ? "Checked" : "Working" : "Not checked", tone: health.checked.length && !health.failing.length ? "ok" : "neutral",
-      number: snapshot.providers ? (health.checked.length - health.failing.length).toLocaleString() : null, label: snapshot.providers ? `of ${health.checked.length} working` : null,
+    // The same counts as the Services page; only if its accounts or checks could not be read, the sources Allstarr checked.
+    sources ? { title: "Sources", pending: !loaded.sources, state: !sources.inUse.length ? "None in use" : sources.attention.length ? `${countLabel(sources.attention.length, "needs", "need")} attention` : "Working",
+      tone: sources.attention.length ? "warn" : sources.inUse.length ? "ok" : "neutral",
+      number: sources.working.toLocaleString(), label: `of ${sources.inUse.length.toLocaleString()} working`,
+      detail: `${sources.inUse.length.toLocaleString()} in use of ${sources.total.toLocaleString()}`,
+      href: "#/sources/services", link: sources.attention.length ? "Review sources" : "Open sources", gauge: [] }
+    : { title: "Sources", pending: !loaded.sources, state: health.checked.length ? health.failing.length ? "Checked" : "Working" : "Not checked", tone: health.checked.length && !health.failing.length ? "ok" : "neutral",
+      number: snapshot.providers ? (health.checked.length - health.failing.length).toLocaleString() : null, label: snapshot.providers ? `of ${health.checked.length} checked working` : null,
       detail: health.checked.length && !health.failing.length ? "All working" : null,
       href: "#/sources/services", link: health.failing.length ? "Review sources" : "Open sources", gauge: [] },
     { title: "Storage", pending: !loaded.audio, state: cacheShare == null ? "Cache" : `${Math.round(cacheShare * 100)}% of cache`, tone: cacheShare != null && cacheShare >= .95 ? "warn" : "neutral",
@@ -70,7 +77,8 @@
         {:else}
         <div class="tile-value">{#if tile.number !== null}<strong class="tile-number">{tile.number}</strong> <span class="tile-label">{tile.label}</span>{/if}</div>
         {#if tile.title === "Sources"}
-          <div class="source-dots" aria-hidden="true">{#each [...health.checked.filter(source => !health.failing.includes(source)), ...health.down, ...health.slow] as source}<i class:failing={health.down.includes(source)} class:slow={health.slow.includes(source)}></i>{/each}</div>
+          {#if sources}<div class="source-dots" aria-hidden="true">{#each [...sources.inUse.filter(source => !sources.attention.includes(source)), ...sources.attention] as source (source.id)}<i class:failing={sources.attention.includes(source)}></i>{/each}</div>
+          {:else}<div class="source-dots" aria-hidden="true">{#each [...health.checked.filter(source => !health.failing.includes(source)), ...health.down, ...health.slow] as source}<i class:failing={health.down.includes(source)} class:slow={health.slow.includes(source)}></i>{/each}</div>{/if}
         {:else if tile.gauge.length}
           <div class="tile-gauge" class:match-gauge={tile.title === "Matches"}><StatusGauge segments={tile.gauge} compact /></div>
         {/if}

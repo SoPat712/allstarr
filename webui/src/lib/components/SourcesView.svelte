@@ -71,7 +71,7 @@
     sourceNeedsAccount,
     sourceOriginLabel,
     sourceStatus,
-    sourceIsInUse,
+    sourceCounts,
     sourceUpdateNeedsRefresh,
     sourceTimingLabel,
     sourceStartTimeLabel,
@@ -291,9 +291,10 @@
   });
 
   const canConnectAccounts = $derived(administrator || listenersCanConnectOwnAccounts);
-  const mySources = $derived(providers.filter(item => sourceIsInUse(item, accounts, health) && item.useMode !== "off" && sourceStatus(item, accounts, health) !== "disabled"));
-  const needsSetup = $derived(mySources.filter((item) =>
-    ["degraded", "needs_verification", "needs_config", "partial_config"].includes(sourceStatus(item, accounts, health))));
+  // Home repeats these counts, so both read them from one place.
+  const counts = $derived(sourceCounts(providers, accounts, health));
+  const mySources = $derived(counts.inUse);
+  const needsSetup = $derived(counts.attention);
   const pageId = $derived(serviceId || (initialSource && !(initialConnect && mode === "accounts") ? initialSource : ""));
   const pageSource = $derived(pageId ? provider(pageId) ?? null : null);
   const backHref = $derived(accountsPage ? "#/sources/accounts" : "#/sources/services");
