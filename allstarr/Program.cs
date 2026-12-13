@@ -677,6 +677,7 @@ builder.Services.AddHostedService<ProviderCoverageService>();
 builder.Services.AddHostedService<RuntimeStallMonitor>();
 builder.Services.AddSingleton<RecentValues>();
 builder.Services.AddSingleton<allstarr.Core.Playback.PlaybackStartTimingStore>();
+builder.Services.AddSingleton<allstarr.Core.Storage.Invariants.StorageInvariantChecker>();
 builder.Services.AddSingleton<allstarr.Core.Playback.PlayTraceService>();
 builder.Services.AddSingleton<IProviderCheckSessions, ProviderCheckSessions>();
 builder.Services.AddSingleton<IProviderCheckRunner, ProviderAccountCheckRunner>();

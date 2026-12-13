@@ -1,5 +1,6 @@
 using allstarr.Core.Configuration;
 using allstarr.Core.Playback;
+using allstarr.Core.Storage.Invariants;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Settings;
@@ -55,6 +56,16 @@ public class DiagnosticsController : ControllerBase
             maximumSamples = PlaybackStartTimingStore.MaximumSamples,
             retentionDays = PlaybackStartTimingStore.Retention.TotalDays
         });
+    }
+
+    /// <summary>Runs the database consistency checks: states the storage model should never hold, with counts and a few row ids.</summary>
+    [HttpGet("diagnostics/storage-invariants")]
+    public async Task<IActionResult> StorageInvariantReport(CancellationToken cancellationToken = default)
+    {
+        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true })
+            return StatusCode(StatusCodes.Status403Forbidden);
+        var results = await HttpContext.RequestServices.GetRequiredService<StorageInvariantChecker>().RunAsync(cancellationToken);
+        return Ok(new { passed = results.All(item => item.Passed), items = results });
     }
 
     [HttpGet("media-probe")]

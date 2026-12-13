@@ -137,6 +137,17 @@ If a file needs review, restore its original bytes and path, then choose **Verif
 
 At startup Allstarr turns on SQLite write-ahead logging, applies pending migrations and runs an integrity check before storage is ready. An unknown schema version or a damaged database leaves stored features unavailable while music apps keep reaching the media server. Startup never replaces damaged data or switches to another database.
 
+### Consistency checks
+
+Foreign keys and triggers guard most stored ownership. A separate set of read-only consistency checks looks for states they can't rule out: work that still says it is running after its job ended (library additions, playlist syncs, history imports, download pacing turns), jobs stuck running or ignoring a cancel, service names no registered service or installed extension uses, download records whose account belongs to another service, references to merged recordings, and references no foreign key enforces. The checks live in `allstarr/Core/Storage/Invariants/`; each reports a count and a few row ids, never personal values.
+
+An administrator can run them on a live deployment with `GET /api/admin/diagnostics/storage-invariants`. To check a copy of a data folder without starting Allstarr on it, point the opt-in test at the copied database; it opens the file read-only and measures ages from the newest job change in the file:
+
+```bash
+ALLSTARR_INVARIANTS_DB=/path/to/copy/allstarr.db dotnet test allstarr.Tests/allstarr.Tests.csproj -c Release \
+  --filter "FullyQualifiedName~StorageInvariantReportTests" --logger "console;verbosity=detailed"
+```
+
 ## Event log and job retention
 
 Activity history is trimmed in the background so the database doesn't grow with listening time. Set it in **Settings → History and scrobbling**. Changes restart Allstarr.

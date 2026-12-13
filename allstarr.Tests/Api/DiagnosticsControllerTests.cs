@@ -152,6 +152,32 @@ public sealed class DiagnosticsControllerTests
         Assert.DoesNotContain("unused", json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task StorageInvariantsRequireAdministratorAndReportEveryCheck()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var checker = new allstarr.Core.Storage.Invariants.StorageInvariantChecker(
+            new ProviderCheckServiceTests.Factory(database.Options),
+            new allstarr.Core.Capabilities.ProviderRegistry([]),
+            new allstarr.Core.Operations.SystemPlatformClock());
+        var controller = CreateController(requestServices: new ServiceCollection().AddSingleton(checker).BuildServiceProvider());
+        Assert.Equal(403, Assert.IsType<StatusCodeResult>(await controller.StorageInvariantReport()).StatusCode);
+
+        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
+        {
+            SessionId = "admin-session",
+            UserId = "admin",
+            UserName = "Administrator",
+            IsAdministrator = true,
+            JellyfinAccessToken = "unused",
+            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
+        };
+        var result = Assert.IsType<OkObjectResult>(await controller.StorageInvariantReport());
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
+        Assert.True(json.RootElement.GetProperty("passed").GetBoolean());
+        Assert.Equal(allstarr.Core.Storage.Invariants.StorageInvariants.All.Count, json.RootElement.GetProperty("items").GetArrayLength());
+    }
+
     private DiagnosticsController CreateController(
         JellyfinSettings? jellyfinSettings = null,
         IServiceProvider? requestServices = null)
