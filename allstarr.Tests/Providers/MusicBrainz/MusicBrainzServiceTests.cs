@@ -263,8 +263,105 @@ public sealed class MusicBrainzServiceTests
             Create(new RecordingFactory(new QueueHandler(_ => unavailable)))
                 .LookupByMbidAsync("41e68c1d-31f9-432c-a3a4-13aef4a53833"));
         Assert.True(retryError.Retryable);
-        Assert.Equal("catalog_source_temporarily_unavailable", retryError.Code);
+        Assert.Equal(MusicBrainzService.BusyCode, retryError.Code);
         Assert.Equal(TimeSpan.FromSeconds(7), retryError.RetryAfter);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task Busy_SaysSoInPlainWordsAndPausesEveryRequestUntilRetryAfter(HttpStatusCode status)
+    {
+        const string first = "31e68c1d-31f9-432c-a3a4-13aef4a53833";
+        const string second = "41e68c1d-31f9-432c-a3a4-13aef4a53833";
+        var clock = new ManualTimeProvider();
+        var handler = new QueueHandler(
+            _ =>
+            {
+                var answer = new HttpResponseMessage(status);
+                answer.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
+                return answer;
+            },
+            _ => Json($$"""{"id":"{{second}}","title":"After the pause"}"""))
+        { Clock = clock };
+        var service = Create(new RecordingFactory(handler), timeProvider: clock);
+
+        var busy = await Assert.ThrowsAsync<MusicBrainzLookupException>(() => service.LookupByMbidAsync(first));
+        Assert.True(busy.Retryable);
+        Assert.Equal(MusicBrainzService.BusyCode, busy.Code);
+        Assert.Equal("MusicBrainz is busy; Allstarr will try again later.", busy.Message);
+        Assert.Equal("MusicBrainz", busy.ServiceName);
+        Assert.Equal(TimeSpan.FromSeconds(30), busy.RetryAfter);
+
+        // Another question during the pause is answered "busy" at once, without asking MusicBrainz.
+        clock.Advance(TimeSpan.FromSeconds(10));
+        var paused = await Assert.ThrowsAsync<MusicBrainzLookupException>(() => service.LookupByMbidAsync(second));
+        Assert.Equal(MusicBrainzService.BusyCode, paused.Code);
+        Assert.Equal(TimeSpan.FromSeconds(20), paused.RetryAfter);
+        Assert.Equal(1, handler.Calls);
+
+        clock.Advance(TimeSpan.FromSeconds(20));
+        Assert.Equal("After the pause", (await service.LookupByMbidAsync(second))?.Title);
+        Assert.Equal(2, handler.Calls);
+        Assert.Equal(TimeSpan.FromSeconds(30), handler.RequestTimes[1] - handler.RequestTimes[0]);
+    }
+
+    [Fact]
+    public async Task Busy_WithoutRetryAfterWaitsBrieflyInPlaceThenAsksAgain()
+    {
+        const string mbid = "31e68c1d-31f9-432c-a3a4-13aef4a53833";
+        var clock = new ManualTimeProvider();
+        var handler = new QueueHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            _ => Json($$"""{"id":"{{mbid}}","title":"Second try"}"""))
+        { Clock = clock };
+        var service = Create(new RecordingFactory(handler), timeProvider: clock);
+
+        var busy = await Assert.ThrowsAsync<MusicBrainzLookupException>(() => service.LookupByMbidAsync(mbid));
+        Assert.Null(busy.RetryAfter);
+
+        var retry = service.LookupByMbidAsync(mbid);
+        Assert.Equal(TimeSpan.FromSeconds(2), await clock.NextTimerAsync());
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal("Second try", (await retry)?.Title);
+        Assert.Equal(TimeSpan.FromSeconds(2), handler.RequestTimes[1] - handler.RequestTimes[0]);
+    }
+
+    [Fact]
+    public async Task Pacing_LongConfiguredIntervalWaitsInsteadOfAnsweringBusy()
+    {
+        var clock = new ManualTimeProvider();
+        var handler = new QueueHandler(_ => Json("{}"), _ => Json("{}")) { Clock = clock };
+        var service = Create(new RecordingFactory(handler), new MusicBrainzSettings
+        {
+            BaseUrl = "https://musicbrainz.test/ws/2",
+            RateLimitMs = 10_000
+        }, clock);
+
+        await service.LookupByMbidAsync("31e68c1d-31f9-432c-a3a4-13aef4a53833");
+        var next = service.LookupByMbidAsync("41e68c1d-31f9-432c-a3a4-13aef4a53833");
+        Assert.Equal(TimeSpan.FromSeconds(10), await clock.NextTimerAsync());
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await next;
+        Assert.Equal(TimeSpan.FromSeconds(10), handler.RequestTimes[1] - handler.RequestTimes[0]);
+    }
+
+    [Fact]
+    public async Task ServerErrorsAndUnreachableSourceSayItCouldNotBeReached()
+    {
+        var failing = Create(new RecordingFactory(new QueueHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway))));
+        var error = await Assert.ThrowsAsync<MusicBrainzLookupException>(() =>
+            failing.LookupByMbidAsync("31e68c1d-31f9-432c-a3a4-13aef4a53833"));
+        Assert.True(error.Retryable);
+        Assert.Equal(MusicBrainzService.UnreachableCode, error.Code);
+        Assert.Equal("MusicBrainz could not be reached; Allstarr will try again later.", error.Message);
+
+        var offline = Create(new RecordingFactory(new QueueHandler(_ => throw new HttpRequestException("fixture offline"))));
+        var unreachable = await Assert.ThrowsAsync<MusicBrainzLookupException>(() =>
+            offline.LookupByMbidAsync("31e68c1d-31f9-432c-a3a4-13aef4a53833"));
+        Assert.Equal(MusicBrainzService.UnreachableCode, unreachable.Code);
+        Assert.DoesNotContain("Canonical", unreachable.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture offline", unreachable.Message, StringComparison.Ordinal);
     }
 
     [Theory]

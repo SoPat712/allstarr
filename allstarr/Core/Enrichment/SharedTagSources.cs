@@ -237,8 +237,7 @@ public sealed class SharedTagSources(
     private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken token)
     {
         if (response.Content.Headers.ContentLength > MaximumLastFmResponseBytes)
-            throw new MusicBrainzLookupException("catalog_source_response_too_large",
-                "The shared tag source returned more data than Allstarr can safely process.", false);
+            throw TooLarge();
         await using var stream = await response.Content.ReadAsStreamAsync(token);
         using var buffer = new MemoryStream();
         var bytes = new byte[8192];
@@ -246,21 +245,25 @@ public sealed class SharedTagSources(
         while ((read = await stream.ReadAsync(bytes, token)) > 0)
         {
             if (buffer.Length + read > MaximumLastFmResponseBytes)
-                throw new MusicBrainzLookupException("catalog_source_response_too_large",
-                    "The shared tag source returned more data than Allstarr can safely process.", false);
+                throw TooLarge();
             await buffer.WriteAsync(bytes.AsMemory(0, read), token);
         }
         try { return JsonDocument.Parse(buffer.ToArray()); }
         catch (JsonException exception)
         {
-            throw new MusicBrainzLookupException("catalog_source_response_invalid",
-                "The shared tag source returned invalid metadata.", false, innerException: exception);
+            throw LastFmFailure("tag_source_response_invalid", "Last.fm sent tags Allstarr could not read.", false, null, exception);
         }
     }
 
-    private MusicBrainzLookupException TemporarilyUnavailable(TimeSpan? retryAfter, Exception? inner = null) =>
-        new("catalog_source_temporarily_unavailable",
-            "The shared tag source is temporarily unavailable.", true, retryAfter, inner);
+    private static MusicBrainzLookupException LastFmFailure(string code, string message, bool retryable,
+        TimeSpan? retryAfter = null, Exception? inner = null) => new(code, message, retryable, retryAfter, inner) { ServiceName = "Last.fm" };
+
+    private static MusicBrainzLookupException TooLarge() =>
+        LastFmFailure("tag_source_response_too_large", "Last.fm sent more data than Allstarr can safely read.", false);
+
+    private static MusicBrainzLookupException TemporarilyUnavailable(TimeSpan? retryAfter, Exception? inner = null) =>
+        LastFmFailure("tag_source_temporarily_unavailable",
+            "Last.fm is busy or could not be reached; Allstarr will try again later.", true, retryAfter, inner);
 
     private TimeSpan? RetryAfter(HttpResponseMessage response)
     {

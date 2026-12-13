@@ -25,6 +25,8 @@ public sealed class MusicBrainzLookupException(
     public string Code { get; } = code;
     public bool Retryable { get; } = retryable;
     public TimeSpan? RetryAfter { get; } = retryAfter;
+    /// <summary>The service that did not answer, named as people know it.</summary>
+    public string ServiceName { get; init; } = "MusicBrainz";
 }
 
 /// <summary>
@@ -71,8 +73,19 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
     public const string SourceRevision = "musicbrainz:ws2";
     public const int MaximumResponseBytes = 1024 * 1024;
     public static readonly string UserAgent = AppIdentity.UserAgent;
+    /// <summary>MusicBrainz answered "busy" (503) or "too many requests" (429): it is shared and rate limited.</summary>
+    public const string BusyCode = "catalog_source_busy";
+    /// <summary>MusicBrainz failed with another server error or could not be reached.</summary>
+    public const string UnreachableCode = "catalog_source_temporarily_unavailable";
 
     private static readonly TimeSpan NegativeCacheDuration = TimeSpan.FromHours(6);
+    // After a busy answer without Retry-After, the next request waits this long instead of the usual second.
+    private static readonly TimeSpan DefaultBusyPause = TimeSpan.FromSeconds(2);
+    // A wait up to this long is taken in place; a longer one answers "busy" at once without asking MusicBrainz, so
+    // background work comes back later and a listener is not held up.
+    private static readonly TimeSpan MaximumInlineWait = TimeSpan.FromSeconds(5);
+    private readonly object _busyGate = new();
+    private DateTimeOffset _busyUntil = DateTimeOffset.MinValue;
     private readonly HttpClient _httpClient;
     private readonly MusicBrainzSettings _settings;
     private readonly CacheSettings _cacheSettings;
@@ -121,6 +134,9 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
     public string ConfiguredSourceRevision => _sourceRevision;
 
     public string ConfiguredUserAgent => _userAgent;
+
+    // The name people see in activity and logs; a mirror keeps its own id so it can be told apart.
+    private string SourceName => _sourceId == "musicbrainz" ? "MusicBrainz" : $"The MusicBrainz source '{_sourceId}'";
 
     private static string ResolveUserAgent(string? authorizedOverride)
     {
@@ -417,28 +433,26 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
                 request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound) return null;
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                throw new MusicBrainzLookupException(
-                    "catalog_source_access_denied",
-                    $"Canonical metadata source '{_sourceId}' denied Allstarr access.",
-                    false);
-            if (response.StatusCode == HttpStatusCode.TooManyRequests ||
-                response.StatusCode == HttpStatusCode.ServiceUnavailable ||
-                (int)response.StatusCode is >= 500 and <= 599)
-                throw new MusicBrainzLookupException(
-                    "catalog_source_temporarily_unavailable",
-                    $"Canonical metadata source '{_sourceId}' is temporarily unavailable.",
-                    true,
-                    RetryAfter(response));
+                throw Lookup("catalog_source_access_denied", $"{SourceName} refused Allstarr's requests.", false);
+            if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+            {
+                var retryAfter = RetryAfter(response);
+                PauseAfterBusy(retryAfter ?? DefaultBusyPause, (int)response.StatusCode);
+                throw Busy(retryAfter);
+            }
+            if ((int)response.StatusCode is >= 500 and <= 599)
+            {
+                _logger.LogInformation("{Source} answered {StatusCode}; Allstarr will try again later ({Code}).",
+                    SourceName, (int)response.StatusCode, UnreachableCode);
+                throw Unreachable(RetryAfter(response));
+            }
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("MusicBrainz read failed with {StatusCode}.", response.StatusCode);
                 return null;
             }
             if (response.Content.Headers.ContentLength > MaximumResponseBytes)
-                throw new MusicBrainzLookupException(
-                    "catalog_source_response_too_large",
-                    $"Canonical metadata source '{_sourceId}' returned more data than Allstarr can safely process.",
-                    false);
+                throw TooLarge();
             try
             {
                 await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, cancellationToken);
@@ -447,19 +461,12 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
             }
             catch (HttpRequestException exception)
             {
-                throw new MusicBrainzLookupException(
-                    "catalog_source_response_too_large",
-                    $"Canonical metadata source '{_sourceId}' returned more data than Allstarr can safely process.",
-                    false,
-                    innerException: exception);
+                throw TooLarge(exception);
             }
             catch (JsonException exception)
             {
-                throw new MusicBrainzLookupException(
-                    "catalog_source_response_invalid",
-                    $"Canonical metadata source '{_sourceId}' returned invalid metadata.",
-                    false,
-                    innerException: exception);
+                throw Lookup("catalog_source_response_invalid",
+                    $"{SourceName} sent song details Allstarr could not read.", false, inner: exception);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -472,12 +479,39 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         }
         catch (HttpRequestException exception)
         {
-            throw new MusicBrainzLookupException(
-                "catalog_source_temporarily_unavailable",
-                $"Canonical metadata source '{_sourceId}' is temporarily unavailable.",
-                true,
-                innerException: exception);
+            _logger.LogInformation("{Source} could not be reached ({ErrorType}); Allstarr will try again later ({Code}).",
+                SourceName, exception.GetType().Name, UnreachableCode);
+            throw Unreachable(null, exception);
         }
+    }
+
+    private MusicBrainzLookupException Lookup(string code, string message, bool retryable, TimeSpan? retryAfter = null,
+        Exception? inner = null) => new(code, message, retryable, retryAfter, inner) { ServiceName = SourceName };
+
+    private MusicBrainzLookupException Busy(TimeSpan? retryAfter) =>
+        Lookup(BusyCode, $"{SourceName} is busy; Allstarr will try again later.", true, retryAfter);
+
+    private MusicBrainzLookupException Unreachable(TimeSpan? retryAfter, Exception? inner = null) =>
+        Lookup(UnreachableCode, $"{SourceName} could not be reached; Allstarr will try again later.", true, retryAfter, inner);
+
+    private MusicBrainzLookupException TooLarge(Exception? inner = null) =>
+        Lookup("catalog_source_response_too_large", $"{SourceName} sent more data than Allstarr can safely read.", false,
+            inner: inner);
+
+    // A busy answer holds back every request from this server, not just the one that got it: MusicBrainz counts
+    // requests per address, so asking again at once only keeps it busy.
+    private void PauseAfterBusy(TimeSpan pause, int statusCode)
+    {
+        var until = _timeProvider.GetUtcNow() + pause;
+        bool started;
+        lock (_busyGate)
+        {
+            started = _busyUntil < _timeProvider.GetUtcNow();
+            if (until > _busyUntil) _busyUntil = until;
+        }
+        if (started)
+            _logger.LogInformation("{Source} is busy; Allstarr will wait {PauseSeconds} seconds before asking again ({Code}, {StatusCode}).",
+                SourceName, Math.Ceiling(pause.TotalSeconds), BusyCode, statusCode);
     }
 
     private async Task<T?> GetCachedAsync<T>(
@@ -518,12 +552,18 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
 
     private async Task RateLimitAsync(CancellationToken cancellationToken)
     {
+        // One request at a time leaves here, at least the configured interval (never under a second) after the last
+        // one started, and never before a busy pause ends.
         await _rateLimitSemaphore.WaitAsync(cancellationToken);
         try
         {
             var now = _timeProvider.GetUtcNow();
             var delay = TimeSpan.FromMilliseconds(Math.Clamp(_settings.RateLimitMs, 1000, 60_000)) -
                         (now - _lastRequestAt);
+            TimeSpan busy;
+            lock (_busyGate) busy = _busyUntil - now;
+            if (busy > MaximumInlineWait) throw Busy(busy);
+            if (busy > delay) delay = busy;
             if (delay > TimeSpan.Zero) await Task.Delay(delay, _timeProvider, cancellationToken);
             _lastRequestAt = _timeProvider.GetUtcNow();
         }
