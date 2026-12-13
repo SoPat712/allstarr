@@ -92,7 +92,7 @@ The usual first-run problems, each covered in [troubleshooting](docs/operations/
 - **Automatic extension sign-in renewal:** a small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. `./allstarr.sh disable sessions` turns it off. See [session verifier](sidecars/session-verifier/README.md).
 - **Adding songs to your Jellyfin library:** mount your music folder into the container at the same path Jellyfin uses, then choose it in **Settings → Library → Where added songs go**. See [storage operations](docs/operations/storage.md).
 - **Mixes from sound:** connect AudioMuse in **Settings → Mixes and discovery**. See [AudioMuse](docs/operations/audiomuse.md).
-- **Alerts:** **Settings → Alerts** can send problems and good news to ntfy, Discord, Telegram, Gotify or a webhook. See [alerts and notifications](docs/operations/notifications.md).
+- **Alerts:** **Settings → Alerts** can send problems and chosen good news to ntfy, Discord, Telegram, Gotify or a webhook. See [alerts and notifications](docs/operations/notifications.md).
 - **HTTPS, remote apps and single sign-on:** see [HTTPS, private dashboard access and SSO](docs/operations/webui-access.md).
 
 ## Update and back up

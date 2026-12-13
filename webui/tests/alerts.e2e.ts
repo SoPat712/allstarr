@@ -30,6 +30,8 @@ async function mockAlerts(page: Page, administrator = true) {
       if (state.fail === "read") return reply(route, { error: "Alerts are temporarily unavailable." }, 503);
       return reply(route, snapshot());
     }
+    // An older server without editable wording: the channels keep working without event choices.
+    if (path === "/api/admin/alerts/notifications") return reply(route, { error: "Not found." }, 404);
     if (path.startsWith("/api/admin/alerts/")) {
       if (path.endsWith("/test")) {
         expect(method).toBe("POST"); state.tests++;
@@ -131,14 +133,15 @@ test("Channels save without reading destinations and tests queue only on explici
   while (await dismiss.count()) await dismiss.first().click();
   await page.getByRole("button", { name: "Add your channel", exact: true }).click();
   dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: "Webhook", exact: true }).click();
-  await expect(dialog.getByRole("radio", { name: "Webhook", exact: true })).toBeChecked();
+  await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
+  await page.getByRole("option", { name: "Webhook", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Channel type", exact: true })).toContainText("Webhook");
   await dialog.getByLabel("Channel name", { exact: true }).fill("My webhook");
   await dialog.getByLabel("Destination URL", { exact: true }).fill("https://notify.example/private?token=secret-value");
   state.fail = "save";
   await dialog.getByRole("button", { name: "Save channel", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("Reload");
-  await expect(dialog.getByRole("radio", { name: "Webhook", exact: true })).toBeChecked();
+  await expect(dialog.getByRole("button", { name: "Channel type", exact: true })).toContainText("Webhook");
   state.fail = "";
   await dialog.getByRole("button", { name: "Save channel", exact: true }).click();
   await expect(dialog).toHaveCount(0);

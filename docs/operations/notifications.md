@@ -74,8 +74,9 @@ single piece of news and one for a batch. The placeholders are:
 | `{removed}` | Songs a synced playlist lost |
 | `{link}` | The dashboard page, when the dashboard address is set |
 
-Any other `{word}` is refused. **Preview** shows both lines filled with example values, and **Send test** on a
-channel can send any event's wording with example values. Clearing an edit puts back the built-in wording.
+Any other `{word}` is refused. The preview beside the wording shows both lines filled with example values, and **Send
+example** in a channel's **Events** panel sends any event's wording with example values. **Reset to default** puts back
+the built-in wording.
 
 The dashboard link uses the **Public Allstarr address** in the **Single sign-on** card under **Settings → People and
 sign-in** (see [OIDC login](webui-access.md#oidc-login)). Without it, messages have no link. Discord, Telegram and Gotify messages add the link on its own line when the
@@ -115,7 +116,8 @@ Problem alerts keep their own version 1 shape: `version`, `deliveryId`, `inciden
 
 ## Delivery log and retries
 
-The channel list shows each channel's latest delivery. Every delivery runs as a durable job: a destination that is
+The channel list shows each channel's latest delivery, and **Recent deliveries** lists the last messages with how
+many pieces of news each one gathered and when held news goes out. Every delivery runs as a durable job: a destination that is
 down or rate limited is retried up to five times with growing waits (30 seconds up to an hour, longer when the
 destination asks for it with `Retry-After`). A destination that refuses the message, or that has been removed, fails
 at once. **Send again** on a failed delivery queues it once more with the channel's current destination, so fix the
