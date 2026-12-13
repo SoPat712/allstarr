@@ -33,18 +33,9 @@ nice -n 19 python3 tools/tests/test_live_jellyfin_audio.py
 nice -n 19 python3 tools/tests/test_release_manifest.py
 ```
 
-Other maintained helpers under `tools/`:
-
-- `develop.sh` and `docker-compose.source.yml` build and run a source checkout;
-  see [source development](../../docs/operations/deployment-profiles.md#source-development).
-- `create-release-manifest.sh` writes the release manifest to standard output.
-  CI runs it; `test_release_manifest.py` checks it offline.
-- `ci/install-media-tools.sh` installs the pinned media tools on Linux CI runners.
-- `apple-provider/prepare.sh` and its `source-lock.json` verify Apple wrapper
-  inputs. `allstarr.sh` calls the script; see [Apple setup](../../docs/operations/apple-download-provider.md).
-- `render-provider-covers.py` is a manual asset tool. It uses `rsvg-convert` from
-  librsvg to regenerate the 600px and 96px PNG covers beside provider SVGs in
-  `allstarr/wwwroot/images/providers/`. It overwrites those generated covers.
+The other helpers under `tools/` (source development, the release manifest, CI
+media tools, Apple wrapper preparation and provider cover rendering) are
+described in [tools/README.md](../README.md).
 
 The session-verifier browser fixture is
 `sidecars/session-verifier/tools/smoke_browser.py`. CI bind-mounts it into the
