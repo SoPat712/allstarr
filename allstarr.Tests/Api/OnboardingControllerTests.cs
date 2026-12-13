@@ -59,6 +59,10 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
     }
 
     [Fact]
+    public void LyricsStep_OpensMusicSourcesWhereLyricsOrderLives() =>
+        Assert.Equal("#/settings/sources", SetupGuide.Steps.Single(step => step.Id == "lyrics-kept").Href);
+
+    [Fact]
     public async Task Complete_IsDurableIdempotentAndUserScoped()
     {
         var first = Controller(Session(_firstUserId));
