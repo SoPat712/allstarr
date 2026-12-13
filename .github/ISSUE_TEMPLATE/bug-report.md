@@ -7,43 +7,54 @@ assignees: SoPat712
 
 ---
 
-Remove passwords, tokens, cookies, signed links and private addresses before posting.
+Remove passwords, tokens, API keys, cookies, signed links, server addresses and user or device ids before posting; replace them with made-up values if they matter. Report a security problem privately from the repository's [Security tab](https://github.com/SoPat712/allstarr/security), not in an issue.
 
-## Describe the bug
+## What happened
 
-A clear and concise description of what the bug is.
+What went wrong, and what you expected instead. Include any error message exactly as shown.
 
-## To Reproduce
+## Steps to reproduce
 
-Steps to reproduce the behavior:
+Name the screen, app, song or service you used at each step:
 
-1. Go to '...'
-2. Click on '...'
-3. Scroll down to '...'
-4. See error
+1. e.g. In Feishin, search for "Teardrop" by Massive Attack.
+2. e.g. Play the first result, which comes from Deezer.
+3. e.g. Playback stops after a few seconds and the app shows "Unable to play".
 
-## Expected behavior
-
-A clear and concise description of what you expected to happen.
+Does it happen every time, sometimes, or only once?
 
 ## Deployment
 
-- Install type: [Compose release / Compose source / local development / other]
-- Allstarr version: [shown at the bottom of the Settings list, or the image tag]
-- Host architecture: [amd64 / arm64]
-- Media server and version: [e.g. Jellyfin 10.11 / Navidrome / other Subsonic server]
+- Allstarr version: [shown on the dashboard's Settings page, or the image tag you run]
+- Install type: [Docker Compose from a release / Compose from source / plain `docker run` / local development / other]
+- Compose profiles or optional extras enabled: [none / apple / sessions] (`./allstarr.sh status` lists them)
+- Host and architecture: [e.g. Debian 13 on amd64 / Synology on arm64 / Docker Desktop on macOS]
+- Reverse proxy in front: [none / Caddy / nginx / Traefik / other]
 - Install history: [fresh version 3 install / upgraded from version 2 / updated from an earlier version 3 image]
-- Optional extras enabled: [none / apple / sessions] (`./allstarr.sh status` lists them)
+
+## Media server
+
+- Type and version: [e.g. Jellyfin 10.11.5 / Navidrome 0.58 / other Subsonic or OpenSubsonic server]
 
 ## Where it happens
 
-- Music app and version, if relevant: [e.g. Feishin 1.0 on macOS]
+- Music app and version: [e.g. Feishin 1.0 on macOS / Finamp 0.9 on Android / Symfonium], or the dashboard
 - Browser, if it's a dashboard problem: [e.g. Firefox 149 on macOS]
-- Service involved, if any: [e.g. Deezer, Spotify, an extension]
+- Service involved, if any: [e.g. Deezer, Spotify, Apple Music, an extension and its version]
 - Account scope, if a service is involved: [Personal / Shared / not applicable]
-- Activity details, if any: [the job or entry from Activity, with its time]
+- Activity details, if any: [the job or entry from **Activity**, with its time]
 
-For a playback problem, open **Activity → Plays**, choose the play and use **Copy diagnostics**. Paste the result below after checking it.
+## Logs and diagnostics
+
+For a playback problem, open **Activity → Plays**, choose the play and use **Copy diagnostics**. A dashboard **Report a problem** stays inside your Allstarr for its administrator, so copy anything useful from it here.
+
+For the server log, run this beside your Compose file soon after it happens and paste the relevant lines (with plain `docker run`, use `docker logs --since 30m <container name>`):
+
+```sh
+docker compose logs --since 30m allstarr
+```
+
+Check the output for tokens, addresses and ids before pasting it.
 
 ```text
 
@@ -51,7 +62,7 @@ For a playback problem, open **Activity → Plays**, choose the play and use **C
 
 ## Additional context
 
-Add any other context, screenshots, or surrounding details here.
+Screenshots, what you already tried, or anything else that helps.
 
 ## Rendered Compose configuration (optional)
 
