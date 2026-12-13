@@ -1,45 +1,22 @@
-.git
-**/._*
-.apple-provider/
-.github
-.idea
-.vscode
-*.user
+# The image is built only from what the Dockerfile copies, so everything else stays out of the build context:
+# local data, downloads, backups, secrets, documentation, tests and editor or tool state never reach the builder.
+# A new COPY line in the Dockerfile needs its path allowed here too.
+*
 
-.env
-.env.*
+!allstarr.sln
+!Directory.Build.props
 !.env.example
-secrets/
-data/
+!allstarr
+!webui
 
-**/bin/
-**/obj/
-**/__pycache__/
-**/*.py[cod]
-**/.pytest_cache/
-**/*.egg-info/
-
-downloads/
-kept/
-cache/
-allstarr-backups/
-state-transfers/
-*.dump
-*.sqlite-wal
-*.sqlite-shm
-
-apis/
-docs/
-tools/
-node_modules/
-package-lock.json
-package.json
-.stylelintrc.json
-!webui/package-lock.json
-!webui/package.json
-webui/node_modules/
-webui/.svelte-kit/
-webui/build/
-
-allstarr.Tests/**
-!allstarr.Tests/allstarr.Tests.csproj
+# Build output and local state inside the folders the image is built from.
+**/bin
+**/obj
+**/._*
+**/.DS_Store
+**/*.user
+webui/node_modules
+webui/.svelte-kit
+webui/build
+webui/playwright-report
+webui/test-results

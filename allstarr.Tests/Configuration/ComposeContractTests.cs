@@ -85,17 +85,30 @@ public sealed class ComposeContractTests
     [Fact]
     public void DockerContext_ExcludesSecretsMediaAndResearch()
     {
-        var ignore = File.ReadAllText(Path.Combine(_repositoryRoot, ".dockerignore"));
+        var rules = File.ReadAllLines(Path.Combine(_repositoryRoot, ".dockerignore"))
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && !line.StartsWith('#'))
+            .ToArray();
+        var allowed = rules.Where(rule => rule.StartsWith('!')).Select(rule => rule[1..]).ToArray();
 
-        Assert.Contains("secrets/", ignore, StringComparison.Ordinal);
-        Assert.Contains("data/", ignore, StringComparison.Ordinal);
-        Assert.Contains(".env", ignore, StringComparison.Ordinal);
-        Assert.Contains("downloads/", ignore, StringComparison.Ordinal);
-        Assert.Contains("kept/", ignore, StringComparison.Ordinal);
-        Assert.Contains("apis/", ignore, StringComparison.Ordinal);
-        Assert.Contains("tools/", ignore, StringComparison.Ordinal);
-        Assert.Contains("**/bin/", ignore, StringComparison.Ordinal);
-        Assert.Contains("**/obj/", ignore, StringComparison.Ordinal);
+        // Everything is excluded first, so secrets, data, media, backups, notes and tools never reach the builder;
+        // only the paths the Dockerfile copies come back, without build output or dependencies inside them.
+        Assert.Equal("*", rules[0]);
+        Assert.Equal(["allstarr.sln", "Directory.Build.props", ".env.example", "allstarr", "webui"], allowed);
+        Assert.Contains("**/bin", rules);
+        Assert.Contains("**/obj", rules);
+        Assert.Contains("webui/node_modules", rules);
+        Assert.Contains("webui/build", rules);
+
+        var dockerfile = File.ReadAllText(Path.Combine(_repositoryRoot, "Dockerfile"));
+        var copies = Regex.Matches(dockerfile, @"(?m)^COPY\s+(?!--from=)(.+)$");
+        Assert.NotEmpty(copies);
+        foreach (Match copy in copies)
+        {
+            var sources = copy.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)[..^1];
+            Assert.All(sources, source => Assert.Contains(allowed, path =>
+                source.TrimEnd('/') == path || source.StartsWith(path + "/", StringComparison.Ordinal)));
+        }
     }
 
     [Theory]
