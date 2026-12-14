@@ -102,7 +102,7 @@
     <TasteMixRules {profile} busy={action} onupdate={operation => update(operation)} />
     <section class="settings-card taste-settings"><header><h2>Privacy & learning</h2></header>
       {#key toggleRevision}
-      <label class="settings-row"><div><strong>Private listening (pause learning)</strong></div><span class="settings-toggle"><Switch disabled={action} aria-label="Private listening (pause learning)" bind:checked={() => profile?.paused ?? false, paused => void update(() => taste.pause(paused))} /></span></label>
+      <label class="settings-row"><div><strong>Private listening (pause learning)</strong> <small>Plays stay in your history and smart playlists but don't shape mixes, taste or Recap.</small></div><span class="settings-toggle"><Switch disabled={action} aria-label="Private listening (pause learning)" bind:checked={() => profile?.paused ?? false, paused => void update(() => taste.pause(paused))} /></span></label>
       <label class="settings-row"><div><strong>Use imported history</strong> <small>Imported plays shape your usual taste.</small></div><span class="settings-toggle"><Switch disabled={action} aria-label="Use imported history" bind:checked={() => profile?.useImportedHistory ?? true, enabled => void update(() => taste.importedHistory(enabled))} /></span></label>
       {/key}
       <footer><Button variant="text" class="reset-taste" disabled={action} onclick={() => { clearNudges = false; resetError = ""; resetOpen = true; }}>Reset taste</Button></footer>

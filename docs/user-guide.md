@@ -119,7 +119,7 @@ To reorder or remove songs in your media-server playlists, Allstarr needs your p
 - The **Preview** below the rules shows how many songs match now and the first 50, and changes as you edit. A song you marked **Never** stays out.
 - **Designed mix** makes a fresh mix of 10 to 100 songs every day or on one weekday, at an hour you choose, from shares of sources: artists you follow, similar artists, rediscoveries, hearted songs, your most played lately and songs you haven't played. Rules then only keep songs out and are never loosened; when too few songs fit, **Widen the sources** borrows from the other sources.
 
-Songs come from your libraries, and from service songs you hearted or played. A smart playlist is worked out again when you save it, when your apps next list your playlists after you play or heart songs or the library changes (at most every 5 minutes), and once a day; **Refresh now** does it at once. With **Show in my apps** on, Jellyfin and Subsonic apps list it as a playlist you can play but not change there. Smart playlists are yours alone; up to 50 per listener.
+Songs come from your libraries, and from service songs you hearted or played. A smart playlist is worked out again when you save it, when your apps next list your playlists after you play or heart songs or the library changes (at most every 5 minutes), and once a day; **Refresh now** does it at once. With **Show in my apps** on, Jellyfin and Subsonic apps list it as a playlist you can play but not change there; this switch doesn't depend on the household setting for adding mixes. Smart playlists are yours alone; up to 50 per listener.
 
 ### Matches
 
@@ -190,7 +190,7 @@ Each followed artist uses the household rule until you give it its own. In **Fol
 
 ### Your taste
 
-**Your taste** shows what Allstarr has learned from your listening. Under **Steer your mixes**, tap a style or artist to hear more or less of it, **Today only** or **Until I change it**, or hide it. **Private listening (pause learning)** stops learning without losing what it knows; plays while it is on stay in your history but don't shape your mixes, taste or Recap. Under **Mix rules**, **Playlists that count** lets you leave a playlist out the same way (sleep, children's or party music): its songs stay in history but don't count toward mixes, taste or Recap, wherever you play them. Christmas and other seasonal songs stay out of mixes outside 15 November to 6 January; choose **Only in season** from a song's menu in a mix if the rules miss it. **Mixes together** turns on a shared mix with another listener; it is made once you have both agreed. **Reset taste** starts again. **See the details** shows recent (**Lately**) and long-term (**Usually**) preferences.
+**Your taste** shows what Allstarr has learned from your listening. Under **Steer your mixes**, tap a style or artist to hear more or less of it, **Today only** or **Until I change it**, or hide it. **Private listening (pause learning)** stops learning without losing what it knows; plays while it is on stay in your history, and so in smart playlist rules, but don't shape your mixes, taste or Recap. Under **Mix rules**, **Playlists that count** lets you leave a playlist out the same way (sleep, children's or party music): its songs stay in history but don't count toward mixes, taste or Recap, wherever you play them. Christmas and other seasonal songs stay out of mixes outside 15 November to 6 January; choose **Only in season** from a song's menu in a mix if the rules miss it. **Mixes together** turns on a shared mix with another listener; it is made once you have both agreed. **Reset taste** starts again. **See the details** shows recent (**Lately**) and long-term (**Usually**) preferences.
 
 ### Recap
 
@@ -355,7 +355,7 @@ Settings saves as you change it. Settings marked **Restarts Allstarr** restart i
 **Mixes and discovery**
 
 - **AudioMuse** connects sound analysis. Choose **Edit connection** and enter its address and API key. Mood mixes and **Your sound** in Your taste use it. Sound-based Instant Mix and the OpenSubsonic sonic-similarity calls also need the `development` release profile.
-- **Let listeners add mixes to their apps** is on by default.
+- **Let listeners add mixes to their apps** is on by default. It covers mixes only; each smart playlist has its own **Show in my apps** switch.
 - Similar-song fallbacks from Last.fm, ListenBrainz and Deezer, used in that order when a service has no suggestions. They also supply the tag charts behind mood and daily mixes. ListenBrainz and Deezer need no account. **How each source answered last** shows whether each one is working, resting after too many requests, refusing or needs an account; it starts fresh when Allstarr restarts.
 
 **History and scrobbling**
