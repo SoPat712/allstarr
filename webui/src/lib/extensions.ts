@@ -47,6 +47,7 @@ const sessionReasons: Record<string, string> = {
   provider_unavailable: "The sign-in service is unavailable right now. Try again in a few minutes.",
   origin_not_approved: "The sign-in service isn't in this extension's approved network access. Use Review access to allow it, then try again.",
   unexpected_response: "The sign-in service returned an unexpected response. Try again, or check for an extension update.",
+  session_unreadable: "The saved sign-in couldn't be read, usually after restoring a backup made by an older version. Sign in again.",
 };
 
 export function renewalFailureText(reasonCode?: string | null, expiresAt?: string | null) {

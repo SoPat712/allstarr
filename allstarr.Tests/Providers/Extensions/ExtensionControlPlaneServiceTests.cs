@@ -639,7 +639,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RestartWithoutProtectionKeysLogsStorageFailureAndRetainsSessionFile()
+    public async Task RestartWithoutProtectionKeysSetsTheSessionAsideAndAsksForSignIn()
     {
         var package = await ReviewedPackage("5.0.0", "missing-protection", signedSession: true);
         var coordinator = Coordinator(new SignedSessionHandler());
@@ -652,12 +652,19 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         await restarted.StartAsync(default);
         await restarted.Restored;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => restarted.SignedSessionStatusAsync(package.Id));
+        var view = await restarted.SignedSessionStatusAsync(package.Id);
 
-        Assert.Equal(before, await File.ReadAllBytesAsync(statePath));
+        Assert.Equal(ExtensionSessionStates.SignedOut, view.State);
+        Assert.Equal("session_unreadable", view.ReasonCode);
+        Assert.NotEqual(before, await File.ReadAllBytesAsync(statePath));
+        var setAside = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(statePath)!,
+            Path.GetFileName(statePath) + ExtensionSignedSessionClient.UnreadableSuffix + "-*"));
+        Assert.Equal(before, await File.ReadAllBytesAsync(setAside));
+        Assert.Equal(ExtensionSessionStates.SignedOut, (await restarted.SignedSessionStatusAsync(package.Id)).State);
         await using var db = await _factory.CreateDbContextAsync();
         var log = await db.ExtensionLogs.SingleAsync(item => item.ExtensionPackageId == package.Id &&
             item.EventCode == "session.load-failed");
+        Assert.Equal("warning", log.Level);
         Assert.Contains("reason=protection_failed", log.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("session-1", log.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("secret-1", log.Message, StringComparison.Ordinal);

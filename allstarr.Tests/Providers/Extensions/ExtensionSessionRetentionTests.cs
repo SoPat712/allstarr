@@ -98,17 +98,26 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UnreadableStoredSessionFailsWithoutOverwritingFile(bool validProtection)
+    public async Task UnreadableStoredSessionIsSetAsideOnceAndCountsAsSignedOut(bool validProtection)
     {
         await SignedInAsync();
         var contents = validProtection ? _protector.Protect("null") : "unreadable protected file";
         File.WriteAllText(StatePath(), contents);
+        _logs.Clear();
         var client = Client();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => client.ViewAsync(default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => client.CompleteGrantViewAsync("fixture-grant", default));
-        Assert.Equal(contents, File.ReadAllText(StatePath()));
-        Assert.Contains(_logs, item => item.Code == "session.load-failed");
+        var view = await client.ViewAsync(default);
+        Assert.Equal(ExtensionSessionStates.SignedOut, view.State);
+        Assert.Equal("session_unreadable", view.ReasonCode);
+        Assert.Equal(ExtensionSessionStates.SignedOut, (await client.ViewAsync(default)).State);
+
+        Assert.Equal(contents, File.ReadAllText(SetAsidePath()));
+        Assert.NotEqual(contents, File.ReadAllText(StatePath()));
+        var log = Assert.Single(_logs, item => item.Code == "session.load-failed");
+        Assert.Equal("warning", log.Level);
+        Assert.Contains(validProtection ? "reason=invalid_record" : "reason=protection_failed", log.Message, StringComparison.Ordinal);
+        Assert.Equal(ExtensionSessionStates.SignedIn, (await client.CompleteGrantViewAsync("fixture-grant", default)).State);
+        Assert.Null((await client.ViewAsync(default)).ReasonCode);
         AssertSafeLogs();
     }
 
@@ -131,30 +140,37 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
     }
 
     [Fact]
-    public async Task MissingProtectionKeysPreserveTheStoredSession()
-    {
-        var original = await SignedInAsync();
-        var before = File.ReadAllBytes(StatePath());
-        var unreadable = Client(protector: new EphemeralDataProtectionProvider().CreateProtector("test"));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => unreadable.ClearViewAsync(default));
-
-        Assert.Equal(before, File.ReadAllBytes(StatePath()));
-        Assert.Equal(ExtensionSessionStates.SignedIn, (await original.ViewAsync(default)).State);
-        Assert.Contains(_logs, item => item.Code == "session.load-failed" && item.Message.Contains("reason=protection_failed", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task UnavailableProtectionKeyFileIsLoggedWithoutChangingSession()
+    public async Task MissingProtectionKeysSetTheSessionAsideWithoutFailingCallers()
     {
         await SignedInAsync();
         var before = File.ReadAllBytes(StatePath());
+        var unreadable = Client(protector: new EphemeralDataProtectionProvider().CreateProtector("test"));
+
+        Assert.Equal(ExtensionSessionStates.SignedOut, (await unreadable.ClearViewAsync(default)).State);
+        Assert.False(((ExtensionSignedSessionStatus)unreadable.Status()).Authenticated);
+
+        // The moved copy is untouched, so it can still be read with the original keys.
+        Assert.Equal(before, File.ReadAllBytes(SetAsidePath()));
+        Assert.Contains(_logs, item => item.Code == "session.load-failed" && item.Level == "warning" &&
+            item.Message.Contains("reason=protection_failed", StringComparison.Ordinal));
+        AssertSafeLogs();
+    }
+
+    [Fact]
+    public async Task UnavailableProtectionKeyFileCountsAsSignedOutAndKeepsTheFile()
+    {
+        await SignedInAsync();
+        var before = File.ReadAllBytes(StatePath());
+        _logs.Clear();
         var client = Client(protector: new UnavailableProtector());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => client.ViewAsync(default));
+        Assert.Equal(ExtensionSessionStates.SignedOut, (await client.ViewAsync(default)).State);
+        Assert.Equal(ExtensionSessionStates.SignedOut, (await client.ViewAsync(default)).State);
 
         Assert.Equal(before, File.ReadAllBytes(StatePath()));
-        Assert.Contains(_logs, item => item.Code == "session.load-failed");
+        Assert.Empty(Directory.GetFiles(_root, "*" + ExtensionSignedSessionClient.UnreadableSuffix + "*"));
+        var log = Assert.Single(_logs, item => item.Code == "session.load-failed");
+        Assert.Contains("reason=read_failed", log.Message, StringComparison.Ordinal);
         AssertSafeLogs();
     }
 
@@ -233,6 +249,7 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
         timeProvider: _clock, logSink: (level, code, message) => _logs.Add((level, code, message)));
 
     private string StatePath() => Assert.Single(Directory.GetFiles(_root, "*.protected"));
+    private string SetAsidePath() => Assert.Single(Directory.GetFiles(_root, "*" + ExtensionSignedSessionClient.UnreadableSuffix + "-*"));
     private static string SessionBody(DateTimeOffset expiry) => JsonSerializer.Serialize(new
     {
         session_id = "private-session",

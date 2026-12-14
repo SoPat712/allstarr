@@ -14,14 +14,28 @@ public interface IProviderCheckSessions
 }
 
 public sealed class ProviderCheckSessions(IDbContextFactory<AllstarrDbContext> factory,
-    ExtensionRuntimeCoordinator runtime) : IProviderCheckSessions
+    ExtensionRuntimeCoordinator runtime, ILogger<ProviderCheckSessions>? logger = null) : IProviderCheckSessions
 {
+    // Routing asks this for every signed-in service on every search, artwork and playlist request. A session that can't
+    // be read, or an extension that isn't running yet, means that one service isn't signed in; it must never fail the
+    // request for every other source.
     public async Task<bool> IsSignedInAsync(string provider, Guid? accountId, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var package = await db.ExtensionPackages.AsNoTracking().SingleOrDefaultAsync(row =>
             row.ExtensionId == provider && row.State == ExtensionPackageState.Active, token);
-        return package != null && (await runtime.SignedSessionStatusAsync(package.Id, token, accountId)).State == ExtensionSessionStates.SignedIn;
+        if (package == null) return false;
+        try
+        {
+            return (await runtime.SignedSessionStatusAsync(package.Id, token, accountId)).State == ExtensionSessionStates.SignedIn;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            logger?.LogDebug("Sign-in state for {ProviderId} is unavailable ({ExceptionType}); treating it as signed out",
+                provider, exception.GetType().Name);
+            return false;
+        }
     }
 }
 

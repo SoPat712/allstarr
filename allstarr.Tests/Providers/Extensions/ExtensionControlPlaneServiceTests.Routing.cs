@@ -13,6 +13,7 @@ using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -187,6 +188,47 @@ public sealed partial class ExtensionControlPlaneServiceTests
 
         Assert.Equal(ProviderErrorKind.Forbidden, result.Error?.Kind);
         Assert.Equal(calls, fixture.Handler.CatalogCalls);
+    }
+
+    [Fact]
+    public async Task SignedConnections_UnreadableStoredSessionLeavesThatServiceSignedOutWithoutFailingRoutes()
+    {
+        var fixture = await SignedRoutesAsync("tidal-web", false);
+        await using var runtime = fixture.Runtime;
+        var actor = fixture.Protocol.RequireActor();
+        Assert.NotNull(await fixture.Accounts.ResolveAsync(new(actor, fixture.Signed.ExtensionId, ProviderCapabilityKind.Metadata, null)));
+        // A restored backup brings session files whose protection keys this server doesn't have.
+        var files = Directory.GetFiles(Path.Combine(_root, "extensions", ".runtime", fixture.Signed.ExtensionId),
+            "signed-session-*.protected", SearchOption.AllDirectories);
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+            await File.WriteAllTextAsync(file, new EphemeralDataProtectionProvider().CreateProtector("other").Protect("{}"));
+
+        Assert.Null(await fixture.Accounts.ResolveAsync(new(actor, fixture.Signed.ExtensionId, ProviderCapabilityKind.Metadata, null)));
+        Assert.Null(await fixture.Accounts.ResolveAsync(new(actor, fixture.Signed.ExtensionId, ProviderCapabilityKind.Metadata, null)));
+
+        var view = await runtime.SignedSessionStatusAsync(fixture.Signed.Id, accountId: fixture.Account.Id);
+        Assert.Equal(ExtensionSessionStates.SignedOut, view.State);
+        Assert.Equal("session_unreadable", view.ReasonCode);
+        // Each unreadable file is reported once, however many requests ran into it.
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Equal(files.Length, await db.ExtensionLogs.CountAsync(item => item.ExtensionPackageId == fixture.Signed.Id &&
+            item.EventCode == "session.load-failed"));
+    }
+
+    [Fact]
+    public async Task SignInCheck_ExtensionNotYetRunningCountsAsSignedOut()
+    {
+        var fixture = await SignedRoutesAsync("tidal-web", false);
+        await using var runtime = fixture.Runtime;
+        var registry = new ProviderRegistry([]);
+        // Started but not yet restored: the package is active in the database and has no runtime.
+        await using var idle = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, fixture.Clients,
+            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(MockBehavior.Strict),
+            fixture.Artifacts, fixture.Options, _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
+
+        Assert.True(await new ProviderCheckSessions(_factory, runtime).IsSignedInAsync(fixture.Signed.ExtensionId, fixture.Account.Id, default));
+        Assert.False(await new ProviderCheckSessions(_factory, idle).IsSignedInAsync(fixture.Signed.ExtensionId, fixture.Account.Id, default));
     }
 
     private async Task<SignedRouteFixture> SignedRoutesAsync(string signedName, bool personal, bool requiresPreparation = true)

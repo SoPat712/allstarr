@@ -73,6 +73,11 @@ internal sealed class ExtensionSignedSessionClient
     // steps as renewing an expired one.
     private const string FirstSignIn = "1970-01-01T00:00:00Z";
     private readonly Action<string, string, string>? _logSink;
+    internal const string UnreadableSuffix = ".unreadable";
+    internal const string SessionUnreadable = "session_unreadable";
+    private readonly object _setAsideGate = new();
+    private bool _storageFailureLogged;
+    private SessionRecord? _storageUnavailableRecord;
     internal bool SupportsAutomaticVerification => ExtensionSessionVerificationClient.Supports(_config.BaseUrl.AbsoluteUri);
 
     public ExtensionSignedSessionClient(
@@ -469,7 +474,7 @@ internal sealed class ExtensionSignedSessionClient
 
     private ExtensionSessionView ViewOf(SessionRecord record, string? reasonCode)
     {
-        reasonCode ??= _lastRenewalFailure is "verification_required" or "provider_unavailable" or "network_not_ready"
+        reasonCode ??= _lastRenewalFailure is "verification_required" or "provider_unavailable" or "network_not_ready" or SessionUnreadable
             ? _lastRenewalFailure : null;
         if (HasUsableSession(record))
             return new(ExtensionSessionStates.SignedIn, record.ExpiresAt, null, reasonCode)
@@ -1011,21 +1016,63 @@ internal sealed class ExtensionSignedSessionClient
                 catch (IOException) when (File.Exists(_statePath)) { return Load(); }
                 return record;
             }
-            var json = _protector.Unprotect(protectedContents);
-            var loaded = JsonSerializer.Deserialize<SessionRecord>(json);
-            if (loaded == null || string.IsNullOrWhiteSpace(loaded.InstallId) ||
-                (string.IsNullOrWhiteSpace(loaded.SessionId) != string.IsNullOrWhiteSpace(loaded.SessionSecret)))
-                throw new InvalidDataException();
-            return loaded;
+            string unreadable;
+            try
+            {
+                var loaded = JsonSerializer.Deserialize<SessionRecord>(_protector.Unprotect(protectedContents));
+                if (loaded != null && !string.IsNullOrWhiteSpace(loaded.InstallId) &&
+                    string.IsNullOrWhiteSpace(loaded.SessionId) == string.IsNullOrWhiteSpace(loaded.SessionSecret))
+                {
+                    _storageFailureLogged = false;
+                    _storageUnavailableRecord = null;
+                    return loaded;
+                }
+                unreadable = "invalid_record";
+            }
+            // Keys that can't be read right now are a storage problem, not a broken file.
+            catch (CryptographicException exception) when (exception.InnerException is IOException or UnauthorizedAccessException)
+            { throw new IOException("The protection keys are unavailable.", exception); }
+            catch (CryptographicException) { unreadable = "protection_failed"; }
+            catch (Exception exception) when (exception is JsonException or InvalidDataException) { unreadable = "invalid_record"; }
+            return SetAsideUnreadable(protectedContents, unreadable);
         }
-        catch (Exception exception) when (exception is CryptographicException or JsonException or IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException)
         {
-            var reason = exception is CryptographicException ? "protection_failed" :
-                exception is JsonException or InvalidDataException ? "invalid_record" : "read_failed";
-            _logSink?.Invoke("error", "session.load-failed",
-                $"Stored session unavailable: call=load; reason={reason}; time_left=unknown. The file was retained; restore storage access or the protection keys before retrying.");
-            throw new InvalidOperationException("Stored session is unreadable; the existing file was retained.");
+            // The file or the protection keys can't be read right now (or a fresh record can't be protected). The service counts as signed out until they can,
+            // and the file stays where it is, since it may be fine once storage is back.
+            if (!_storageFailureLogged)
+            {
+                _storageFailureLogged = true;
+                _logSink?.Invoke("warning", "session.load-failed",
+                    "Stored session unavailable: call=load; reason=read_failed; time_left=unknown. The service counts as signed out and the file was kept; check storage access.");
+            }
+            return _storageUnavailableRecord ??= new SessionRecord(
+                Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), null, null, null);
         }
+    }
+
+    // A stored session that can't be decrypted or parsed (most often one restored without the keys that protected it)
+    // can never be used again. It is moved aside once, so later reads don't fail on it, and the service starts over
+    // signed out: the dashboard asks for a new sign-in and automatic sign-in can run. The moved copy stays readable
+    // with the original keys.
+    private SessionRecord SetAsideUnreadable(string protectedContents, string reason)
+    {
+        lock (_setAsideGate)
+        {
+            string current;
+            try { current = File.ReadAllText(_statePath); }
+            catch (FileNotFoundException) { return Load(); }
+            // Another reader already replaced it with a fresh record.
+            if (!string.Equals(current, protectedContents, StringComparison.Ordinal)) return Load();
+            // Each copy is named for when it was set aside, so a later failure doesn't replace an earlier copy.
+            File.Move(_statePath, _statePath + UnreadableSuffix + "-" +
+                _timeProvider.GetUtcNow().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture), overwrite: true);
+        }
+        _pendingAuthUrl = null;
+        _lastRenewalFailure = SessionUnreadable;
+        _logSink?.Invoke("warning", "session.load-failed",
+            $"Stored session unreadable: call=load; reason={reason}; time_left=unknown. The file was moved aside and the service needs signing in again.");
+        return Load();
     }
 
     private void Save(SessionRecord record, bool overwrite = true)
