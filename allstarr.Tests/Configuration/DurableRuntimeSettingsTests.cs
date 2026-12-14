@@ -405,7 +405,7 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
     [InlineData("MusicBrainz:BaseUrl", "https://user:password@example.test")]
     [InlineData("MusicBrainz:BaseUrl", "https://example.test/?token=secret")]
     [InlineData("MusicBrainz:SourceId", "invalid source")]
-    [InlineData("MusicBrainz:RateLimitMs", "999")]
+    [InlineData("MusicBrainz:RateLimitMs", "99")]
     [InlineData("Backend:MusicLibraryIds", "A, A")]
     public async Task OperatorSettingsRejectInvalidValuesWithoutWriting(string key, string raw)
     {

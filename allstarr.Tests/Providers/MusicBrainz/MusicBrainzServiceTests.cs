@@ -327,6 +327,33 @@ public sealed class MusicBrainzServiceTests
         Assert.Equal(TimeSpan.FromSeconds(2), handler.RequestTimes[1] - handler.RequestTimes[0]);
     }
 
+    [Theory]
+    [InlineData("https://musicbrainz.org/ws/2", 1000)]
+    [InlineData("https://beta.musicbrainz.org/ws/2", 1000)]
+    [InlineData("https://MusicBrainz.org/ws/2", 1000)]
+    [InlineData("https://musicbrainz.example.test/ws/2", 100)]
+    [InlineData("https://notmusicbrainz.org/ws/2", 100)]
+    [InlineData("not a url", 1000)]
+    public void Pacing_FloorIsOneSecondOnlyForMusicBrainzOrg(string baseUrl, int expected) =>
+        Assert.Equal(expected, MusicBrainzService.MinimumIntervalMs(baseUrl));
+
+    [Theory]
+    [InlineData("https://musicbrainz.org/ws/2", 1)]
+    [InlineData("https://mirror.example.test/ws/2", 0.2)]
+    public async Task Pacing_ShortIntervalAppliesOnlyToAMirror(string baseUrl, double expectedSeconds)
+    {
+        var clock = new ManualTimeProvider();
+        var handler = new QueueHandler(_ => Json("{}"), _ => Json("{}")) { Clock = clock };
+        var service = Create(new RecordingFactory(handler), new MusicBrainzSettings { BaseUrl = baseUrl, RateLimitMs = 200 }, clock);
+
+        await service.LookupByMbidAsync("31e68c1d-31f9-432c-a3a4-13aef4a53833");
+        var next = service.LookupByMbidAsync("41e68c1d-31f9-432c-a3a4-13aef4a53833");
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), await clock.NextTimerAsync());
+        clock.Advance(TimeSpan.FromSeconds(expectedSeconds));
+        await next;
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), handler.RequestTimes[1] - handler.RequestTimes[0]);
+    }
+
     [Fact]
     public async Task Pacing_LongConfiguredIntervalWaitsInsteadOfAnsweringBusy()
     {

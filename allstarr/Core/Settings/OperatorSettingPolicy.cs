@@ -14,7 +14,7 @@ internal static class OperatorSettingPolicy
         new("ChallengeSolver:TimeoutSeconds", RuntimeSettingValueType.Integer, "ChallengeSolver:TimeoutSeconds", 10, 180, DefaultValue: "60"),
         new("MusicBrainz:SourceId", RuntimeSettingValueType.String, "MusicBrainz:SourceId", DefaultValue: "musicbrainz", MaximumLength: 100, RequiresRestart: true),
         new("MusicBrainz:BaseUrl", RuntimeSettingValueType.String, "MusicBrainz:BaseUrl", DefaultValue: "https://musicbrainz.org/ws/2", MaximumLength: 2048, RequiresRestart: true),
-        new("MusicBrainz:RateLimitMs", RuntimeSettingValueType.Integer, "MusicBrainz:RateLimitMs", 1000, 60000, DefaultValue: "1000", RequiresRestart: true),
+        new("MusicBrainz:RateLimitMs", RuntimeSettingValueType.Integer, "MusicBrainz:RateLimitMs", 100, 60000, DefaultValue: "1000", RequiresRestart: true),
         new("MusicBrainz:AuthorizedUserAgentOverride", RuntimeSettingValueType.String, "MusicBrainz:AuthorizedUserAgentOverride", AllowEmpty: true, DefaultValue: "", MaximumLength: 500, RequiresRestart: true),
         new("Odesli:Enabled", RuntimeSettingValueType.Boolean, "Odesli:Enabled", DefaultValue: "false", RequiresRestart: true),
         new("Odesli:RateLimitMs", RuntimeSettingValueType.Integer, "Odesli:RateLimitMs", 1000, 60000, DefaultValue: "6000", RequiresRestart: true),

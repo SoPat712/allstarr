@@ -550,15 +550,25 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         return result ?? [];
     }
 
+    internal const int MinimumMirrorIntervalMs = 100;
+
+    /// <summary>The shortest wait between requests to a service: a second for musicbrainz.org, less for a mirror.</summary>
+    internal static int MinimumIntervalMs(string? baseUrl) =>
+        Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && !IsOfficialHost(uri.Host) ? MinimumMirrorIntervalMs : 1000;
+
+    private static bool IsOfficialHost(string host) =>
+        host.Equals("musicbrainz.org", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".musicbrainz.org", StringComparison.OrdinalIgnoreCase);
+
     private async Task RateLimitAsync(CancellationToken cancellationToken)
     {
-        // One request at a time leaves here, at least the configured interval (never under a second) after the last
-        // one started, and never before a busy pause ends.
+        // One request at a time leaves here, at least the configured interval after the last one started, and never
+        // before a busy pause ends. musicbrainz.org allows one request a second; a mirror can be asked faster.
         await _rateLimitSemaphore.WaitAsync(cancellationToken);
         try
         {
             var now = _timeProvider.GetUtcNow();
-            var delay = TimeSpan.FromMilliseconds(Math.Clamp(_settings.RateLimitMs, 1000, 60_000)) -
+            var delay = TimeSpan.FromMilliseconds(Math.Clamp(_settings.RateLimitMs, MinimumIntervalMs(_settings.BaseUrl), 60_000)) -
                         (now - _lastRequestAt);
             TimeSpan busy;
             lock (_busyGate) busy = _busyUntil - now;

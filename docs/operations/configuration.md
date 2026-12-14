@@ -120,7 +120,7 @@ Three optional keys sit beside it. Each is stored encrypted. They are asked in t
 
 ## Metadata service
 
-MusicBrainz settings are in **Sources → Services → MusicBrainz enrichment**: the metadata source identifier, service URL, request interval (default 1000 ms, 1000 to 60000) and an optional authorized user-agent override. The public MusicBrainz service needs no account. Saving restarts Allstarr. Recording lookups run as low-priority background jobs.
+MusicBrainz settings are in **Sources → Services → MusicBrainz enrichment**: the metadata source identifier, service URL, request interval (default 1000 ms, 100 to 60000; requests to musicbrainz.org itself are never closer than 1000 ms, its published limit, so a shorter interval only applies to a mirror such as your own MusicBrainz server) and an optional authorized user-agent override. The public MusicBrainz service needs no account. Saving restarts Allstarr. Recording lookups run as low-priority background jobs.
 
 You can point Allstarr at another service that speaks the read-only MusicBrainz `/ws/2` API. Give it its own source identifier so cached answers are kept apart, and ask that service's operator before you use it. For example, BrainzMash uses `brainzmash` and `https://api.brainzmash.cc/ws/2` once it has approved Allstarr's user agent. Do not use `https://lidarrapi.brainzmash.cc`; that is a different API. A 401 or 403 means access is not set up, not that a recording is missing.
 
