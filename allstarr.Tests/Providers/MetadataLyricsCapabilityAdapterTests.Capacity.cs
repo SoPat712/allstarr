@@ -42,12 +42,12 @@ public sealed partial class MetadataLyricsCapabilityAdapterTests
         clock.Advance(TimeSpan.FromSeconds(6));
         var results = await Task.WhenAll(pending).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.All(results, result => Assert.True(result.IsSuccess || result.Error?.Code == "local-capacity-unavailable"));
+        // A queued lookup can take the gate in the instant the budget runs out and claim the next 250 ms start slot
+        // before its own budget cancels it. Let that slot pass so the fresh lookup reaches the relay at once.
+        clock.Advance(TimeSpan.FromMilliseconds(250));
         var fresh = adapter.FetchLyricsAsync(Context("genius", clock: clock), requests[^1]);
-        if (!fresh.IsCompleted)
-        {
-            await Task.WhenAny(fresh, clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(300))).WaitAsync(TimeSpan.FromSeconds(5));
-            clock.Advance(TimeSpan.FromMilliseconds(300));
-        }
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(300)).WaitAsync(TimeSpan.FromSeconds(5));
+        clock.Advance(TimeSpan.FromMilliseconds(300));
         Assert.True((await fresh.WaitAsync(TimeSpan.FromSeconds(5))).IsSuccess);
         Assert.InRange(handler.Maximum, 1, 2);
     }
