@@ -115,7 +115,8 @@ public sealed class V2ListeningStats(ListeningStats stats, IReadOnlyList<V2Stats
     internal static V2Artwork Artwork(string artist, string? title = null, string? album = null, string? libraryArtistId = null) =>
         new("/allstarr/v1/me/stats/art?artist=" + Uri.EscapeDataString(artist) +
             (title != null ? "&title=" + Uri.EscapeDataString(title) : album != null ? "&album=" + Uri.EscapeDataString(album) : "") +
-            (libraryArtistId == null ? "" : "&libraryArtistId=" + Uri.EscapeDataString(libraryArtistId)));
+            (libraryArtistId == null ? "" : "&libraryArtistId=" + Uri.EscapeDataString(libraryArtistId)) +
+            "&v=" + allstarr.Core.Playback.RecapArtworkReader.AddressVersion);
 }
 
 public sealed record V2HistoryRecheck(int Songs, int Unchecked, int Doubtful, int DoubtfulPlays, IReadOnlyList<V2HistoryRecheckSong> Examples);

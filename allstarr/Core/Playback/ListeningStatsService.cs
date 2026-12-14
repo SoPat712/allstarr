@@ -449,7 +449,7 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
     private static string ArtworkByName(string artist, string? title = null, string? album = null, string? libraryArtistId = null) =>
         $"/api/admin/stats/art?artist={Uri.EscapeDataString(artist)}" +
         (title != null ? $"&title={Uri.EscapeDataString(title)}" : album != null ? $"&album={Uri.EscapeDataString(album)}" : "") +
-        (libraryArtistId == null ? "" : "&libraryArtistId=" + Uri.EscapeDataString(libraryArtistId));
+        (libraryArtistId == null ? "" : "&libraryArtistId=" + Uri.EscapeDataString(libraryArtistId)) + "&v=" + RecapArtworkReader.AddressVersion;
 
     // A long span reads best by month, a short one by day.
     private static (string Unit, IReadOnlyList<ListeningStatsPoint> Points) Timeline(ListeningStatsPeriod period, TimeZoneInfo zone,

@@ -17,6 +17,12 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
     IDbContextFactory<AllstarrDbContext>? factory = null, JellyfinProxyService? jellyfin = null,
     IBackendLibraryAccessResolver? libraryAccess = null, IHttpContextAccessor? http = null, TimeProvider? time = null) : IDisposable
 {
+    /// <summary>
+    /// Part of every stats and Recap picture address. Raise it when what an address shows changes (a new picture order or
+    /// size), so apps and browsers that keep pictures by address fetch the new one instead of a copy kept for days.
+    /// </summary>
+    internal const string AddressVersion = "2";
+
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 256 });
     private readonly SemaphoreSlim creditsGate = new(1, 1);
     private static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(10);
