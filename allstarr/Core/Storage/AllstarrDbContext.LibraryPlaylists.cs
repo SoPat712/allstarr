@@ -162,6 +162,7 @@ public sealed partial class AllstarrDbContext
             Required(payloadTemplate);
             payloadTemplate.HasDefaultValue("{}");
             entity.Property(item => item.Revision).IsConcurrencyToken();
+            entity.Property(item => item.LastFailureCode).HasMaxLength(64);
             entity.HasIndex(item => new { item.Enabled, item.NextRunAt });
             entity.HasIndex(item => item.JobType).IsUnique().HasDatabaseName("IX_household_backup_schedule")
                 .HasFilter("\"JobType\"='storage.backup' AND \"OwnerUserId\" IS NULL");

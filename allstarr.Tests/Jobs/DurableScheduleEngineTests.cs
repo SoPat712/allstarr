@@ -158,9 +158,154 @@ public sealed class DurableScheduleEngineTests : IAsyncLifetime
             schedule.PayloadTemplateJson = JsonSerializer.Serialize(new HealthSmokeSchedule(3, 7, 60,
                 "Fixture song", 15, Guid.Empty), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         });
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _engine.TickAsync());
+        var result = await _engine.TickAsync();
+
+        Assert.Equal(1, result.Failed);
         await using var db = await _factory.CreateDbContextAsync();
         Assert.Empty(await db.Jobs.ToListAsync());
+        var schedule = await db.JobSchedules.SingleAsync();
+        Assert.Equal(ScheduleFailureCodes.Invalid, schedule.LastFailureCode);
+        Assert.Equal(_clock.UtcNow.AddMinutes(1), schedule.NextRunAt);
+    }
+
+    [Fact]
+    public async Task FailingSchedule_BacksOffWhileLaterSchedulesStillRun()
+    {
+        var broken = Guid.CreateVersion7();
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            // Due first, so a failure that stopped the tick would keep the playlist schedule from ever running.
+            var schedule = NewSchedule(_clock.UtcNow);
+            schedule.Id = broken;
+            schedule.JobType = HealthSmokeService.JobType;
+            schedule.NextRunAt = _clock.UtcNow;
+            schedule.PayloadTemplateJson = JsonSerializer.Serialize(new HealthSmokeSchedule(3, 7, 60,
+                "Fixture song", 15, Guid.Empty), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            db.JobSchedules.Add(schedule);
+            await db.SaveChangesAsync();
+        }
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+
+        var first = await _engine.TickAsync();
+        var immediately = await _engine.TickAsync();
+
+        Assert.Equal((1, 1), (first.Failed, first.Enqueued));
+        Assert.Equal(0, immediately.Failed);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var failing = await db.JobSchedules.SingleAsync(item => item.Id == broken);
+            Assert.Equal(ScheduleFailureCodes.Invalid, failing.LastFailureCode);
+            Assert.Equal(_clock.UtcNow, failing.LastFailureAt);
+            Assert.Equal(1, failing.ConsecutiveFailures);
+            Assert.Equal(_clock.UtcNow.AddMinutes(1), failing.NextRunAt);
+            Assert.True(failing.Enabled);
+            Assert.Null((await db.JobSchedules.SingleAsync(item => item.Id == _schedule)).LastFailureCode);
+            Assert.Equal(DurableScheduleEngine.PlaylistSyncJobType, (await db.Jobs.SingleAsync()).Type);
+        }
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+        Assert.Equal(1, (await _engine.TickAsync()).Failed);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var failing = await db.JobSchedules.SingleAsync(item => item.Id == broken);
+            Assert.Equal(2, failing.ConsecutiveFailures);
+            Assert.Equal(_clock.UtcNow.AddMinutes(2), failing.NextRunAt);
+        }
+        Assert.Equal(TimeSpan.FromHours(6), DurableScheduleEngine.Backoff(40));
+    }
+
+    [Fact]
+    public async Task DisabledAccount_SkipsPlaylistRunsWithAReasonAndResumesWhenEnabled()
+    {
+        await SetAccount(item => item.Enabled = false);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+
+        var skipped = await _engine.TickAsync();
+
+        Assert.Equal((0, 0, 1), (skipped.Enqueued, skipped.Failed, skipped.SkippedUnavailable));
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            Assert.Empty(await db.Jobs.ToListAsync());
+            var schedule = await db.JobSchedules.SingleAsync();
+            Assert.Equal(ScheduleFailureCodes.AccountDisabled, schedule.LastFailureCode);
+            Assert.True(schedule.Enabled);
+            Assert.Equal(_clock.UtcNow.AddMinutes(1), schedule.NextRunAt);
+        }
+
+        await SetAccount(item => item.Enabled = true);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+        Assert.Equal(1, (await _engine.TickAsync()).Enqueued);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var schedule = await db.JobSchedules.SingleAsync();
+            Assert.Null(schedule.LastFailureCode);
+            Assert.Null(schedule.LastFailureAt);
+            Assert.Equal(0, schedule.ConsecutiveFailures);
+        }
+    }
+
+    [Fact]
+    public async Task RefusedAccount_PassesThatOccurrenceInsteadOfRetrying()
+    {
+        var other = Guid.CreateVersion7();
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new UserRecord
+            {
+                Id = other,
+                BackendType = "subsonic",
+                BackendInstanceId = "navidrome-main",
+                BackendPrincipalId = "someone-else",
+                DisplayName = "Other",
+                Enabled = true,
+                CreatedAt = _clock.UtcNow,
+                UpdatedAt = _clock.UtcNow,
+                LastSeenAt = _clock.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        // Another listener's personal account: enqueueing is refused, which turning the account on won't fix.
+        await SetAccount(item => item.OwnerUserId = other);
+        await SetSchedule(item => { item.CronExpression = "0 3 * * *"; item.NextRunAt = _clock.UtcNow; });
+
+        var result = await _engine.TickAsync();
+
+        Assert.Equal(1, result.Failed);
+        await using var after = await _factory.CreateDbContextAsync();
+        Assert.Empty(await after.Jobs.ToListAsync());
+        var schedule = await after.JobSchedules.SingleAsync();
+        Assert.Equal(ScheduleFailureCodes.AccountUnavailable, schedule.LastFailureCode);
+        Assert.Equal(new DateTimeOffset(2026, 7, 11, 3, 0, 0, TimeSpan.Zero), schedule.NextRunAt);
+    }
+
+    [Fact]
+    public async Task ActivityTasks_ShowWhyAScheduleDidNotRun()
+    {
+        await SetAccount(item => item.Enabled = false);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+        await _engine.TickAsync();
+        var controller = new allstarr.Controllers.ActivityTasksController(_factory)
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() }
+        };
+        controller.HttpContext.Items[allstarr.Services.Admin.AdminAuthSessionService.HttpContextSessionItemKey] =
+            new allstarr.Services.Admin.AdminAuthSession
+            {
+                SessionId = "listener",
+                UserId = "listener",
+                UserName = "Owner",
+                IsAdministrator = false,
+                JellyfinAccessToken = "protected",
+                ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
+                LastSeenUtc = DateTime.UtcNow,
+                AllstarrUserId = _user
+            };
+
+        var response = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await controller.List());
+
+        var text = JsonSerializer.Serialize(response.Value);
+        Assert.Contains("\"state\":\"Skipped\"", text);
+        Assert.Contains("service account it uses is turned off", text);
     }
 
     [Fact]
@@ -417,6 +562,14 @@ public sealed class DurableScheduleEngineTests : IAsyncLifetime
         await using var db = await _factory.CreateDbContextAsync();
         var schedule = await db.JobSchedules.SingleAsync();
         mutate(schedule); schedule.Revision++; schedule.UpdatedAt = _clock.UtcNow;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task SetAccount(Action<ProviderAccountRecord> mutate)
+    {
+        await using var db = await _factory.CreateDbContextAsync();
+        var account = await db.ProviderAccounts.SingleAsync(item => item.Id == _account);
+        mutate(account); account.Revision++; account.UpdatedAt = _clock.UtcNow;
         await db.SaveChangesAsync();
     }
 

@@ -482,6 +482,7 @@ public sealed class ProviderHealthMigrationTests
                                         !(name == "playlist_source_snapshots" && reader.GetName(index) is "SourceOwnerId" or "SourceKind") &&
                                         !(name == "playlist_source_entries" && reader.GetName(index) == "SourceAddedAt") &&
                                         !(name == "favorite_actions" && reader.GetName(index) == "WaitingUntil") &&
+                                        !(name == "job_schedules" && reader.GetName(index) is "LastFailureCode" or "LastFailureAt" or "ConsecutiveFailures") &&
                                         !(name == "users" && reader.GetName(index) is "IsSynthetic" or "IsTrustedListener") &&
                                         !(name == "downloaded_song_mappings" && reader.GetName(index) == "CacheIdentityJson"))
                         .Select(index => $"{reader.GetName(index)}={CanonicalValue(reader.GetValue(index))}")
@@ -533,6 +534,8 @@ public sealed class ProviderHealthMigrationTests
         (table == "playlist_source_snapshots" && component is "\"SourceOwnerId\" TEXT NULL" or "\"SourceKind\" TEXT NULL") ||
         (table == "playlist_source_entries" && component == "\"SourceAddedAt\" INTEGER NULL") ||
         (table == "favorite_actions" && component == "\"WaitingUntil\" INTEGER NULL") ||
+        (table == "job_schedules" && component is "\"LastFailureCode\" TEXT NULL" or "\"LastFailureAt\" INTEGER NULL" or
+            "\"ConsecutiveFailures\" INTEGER NOT NULL DEFAULT 0") ||
         (table == "playlist_target_memberships" && component == "\"RemovalConfirmedAt\" INTEGER NULL") ||
         (table == "durable_jobs" && component is "\"LeaseOwner\" TEXT NULL" or "\"LeaseExpiresAt\" INTEGER NULL" or
             "\"LastAttemptStartedAt\" INTEGER NULL" or "\"LastAttemptCompletedAt\" INTEGER NULL" or "\"LastAttemptOutcome\" TEXT NULL") ||

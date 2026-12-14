@@ -37,20 +37,6 @@ public sealed class ReleaseFormerHealthListenersMigrationTests
         var pending = User("pending-cleanup", true);
         var ordinary = User("ordinary-listener", false);
         db.Users.AddRange(former, current, pending, ordinary);
-        db.JobSchedules.Add(new()
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = current.Id,
-            JobType = HealthSmokeService.JobType,
-            CronExpression = "* * * * *",
-            TimeZoneId = "UTC",
-            OverlapPolicy = ScheduleOverlapPolicy.Skip,
-            MisfirePolicy = ScheduleMisfirePolicy.RunOnce,
-            PayloadTemplateJson = "{}",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now
-        });
         // The migration names the empty artifacts as the check writes them.
         var nothingLeft = "{\"itemId\":null,\"originalHeart\":null,\"playlistId\":null,\"playlistName\":null,\"playing\":false}";
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(new HealthSmokeArtifacts(), HealthSmokeService.Json), nothingLeft);
@@ -59,6 +45,14 @@ public sealed class ReleaseFormerHealthListenersMigrationTests
         db.HealthSmokeRuns.AddRange(Run(former.Id, nothingLeft),
             Run(pending.Id, "{\"itemId\":null,\"originalHeart\":null,\"playlistId\":\"p1\",\"playlistName\":null,\"playing\":false}"));
         await db.SaveChangesAsync();
+        // Written as SQL: the schedule table here has the columns of this point in the history, not today's model.
+        var scheduleOwner = current.Id.ToString().ToUpperInvariant();
+        await db.Database.ExecuteSqlInterpolatedAsync($$"""
+            INSERT INTO job_schedules ("Id", "OwnerUserId", "JobType", "CronExpression", "TimeZoneId", "OverlapPolicy",
+                "MisfirePolicy", "RetryPolicyJson", "PayloadTemplateJson", "Enabled", "CreatedAt", "UpdatedAt", "Revision")
+            VALUES ({{Guid.CreateVersion7().ToString().ToUpperInvariant()}}, {{scheduleOwner}}, {{HealthSmokeService.JobType}}, '* * * * *',
+                'UTC', 'Skip', 'RunOnce', '{}', '{}', 1, 0, 0, 0)
+            """);
 
         await migrator.MigrateAsync("20261208010000_ReleaseFormerHealthListeners");
 

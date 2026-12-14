@@ -129,6 +129,11 @@ public sealed class JobScheduleRecord
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public long Revision { get; set; }
+    // Why the last occurrence didn't start (see ScheduleFailureCodes), and how many in a row didn't. Cleared by the
+    // next occurrence that starts.
+    public string? LastFailureCode { get; set; }
+    public DateTimeOffset? LastFailureAt { get; set; }
+    public int ConsecutiveFailures { get; set; }
 }
 
 public sealed class PlaylistLinkRecord

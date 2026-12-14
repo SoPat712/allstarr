@@ -68,6 +68,8 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 ? scheduledRun!.CompletedAt ?? scheduledRun.LastAttemptCompletedAt ?? scheduledStartedAt
                 : run?.CompletedAt ?? run?.StartedAt;
             var enabled = schedule.Enabled && link.Enabled && link.ImportMode == PlaylistImportMode.Linked;
+            var running = useScheduledRun ? scheduledRun!.State == DurableJobState.Running : run != null && run.CompletedAt == null;
+            var problem = ScheduleProblem(schedule);
             items.Add(new
             {
                 id = schedule.Id.ToString("D"),
@@ -75,14 +77,12 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 name = "Sync " + (SafeOperationalText.Sanitize(titles.GetValueOrDefault((link.OwnerUserId, link.Id)), 200) ?? "playlist"),
                 ownerName = ActivityPresentation.UserName(names.GetValueOrDefault(link.OwnerUserId)),
                 enabled,
-                state = !enabled ? "Paused" : useScheduledRun
-                    ? scheduledRun!.State == DurableJobState.Running ? "Running" : "Scheduled"
-                    : run != null && run.CompletedAt == null ? "Running" : "Scheduled",
+                state = !enabled ? "Paused" : running ? "Running" : problem?.State ?? "Scheduled",
                 cadence = CronCadence(schedule.CronExpression, schedule.TimeZoneId),
                 lastRunAt,
                 nextRunAt = enabled ? schedule.NextRunAt : null,
                 runPlaylistLinkId = link.Enabled && link.ImportMode == PlaylistImportMode.Linked ? (Guid?)link.Id : null,
-                detail = "Uses this playlist's saved update rules."
+                detail = problem?.Detail ?? "Uses this playlist's saved update rules."
             });
         }
         if (session.IsAdministrator)
@@ -114,11 +114,13 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 var lyrics = schedule.JobType == LyricsRefreshService.Type;
                 var configuration = health ? HealthSmokeService.Parse<HealthSmokeSchedule>(schedule.PayloadTemplateJson) : null;
                 var display = entry.Job == null ? null : displays.GetValueOrDefault(entry.Job.Id);
+                var problem = ScheduleProblem(schedule);
                 var state = !schedule.Enabled ? "Paused" : entry.Job?.State switch
                 {
                     DurableJobState.Running => "Running",
                     DurableJobState.Pending => "Waiting",
                     DurableJobState.RetryScheduled => "Retrying",
+                    _ when problem != null => problem.Value.State,
                     DurableJobState.Failed => "Needs attention",
                     _ => display?.ActivityState == "not_checked" ? "Not checked" : "Scheduled"
                 };
@@ -134,7 +136,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                         ? Interval(configuration.IntervalMinutes) : CronCadence(schedule.CronExpression, schedule.TimeZoneId),
                     lastRunAt = entry.Job?.CompletedAt ?? entry.Job?.StartedAt,
                     nextRunAt = schedule.Enabled ? schedule.NextRunAt : null,
-                    detail = display?.Summary ?? (lyrics ? "Looks for better lyrics and keeps pinned choices." : "No recorded runs yet."),
+                    detail = problem?.Detail ?? display?.Summary ?? (lyrics ? "Looks for better lyrics and keeps pinned choices." : "No recorded runs yet."),
                     actionHref = health ? "#/settings/health" : lyrics ? "#/activity?view=history" : "#/settings/backups",
                     actionLabel = health ? "Open Health" : lyrics ? "View history" : "Open Backups",
                     runEndpoint = lyrics ? "/api/admin/activity/tasks/lyrics/run" : null
@@ -187,6 +189,21 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
         var result = await lyricsRefresh.RunAsync(cancellationToken);
         return Accepted(new { jobId = result.JobId, created = result.Created });
     }
+    // Why the schedule's last occurrence didn't start, as the task list shows it. Cleared when a run starts again.
+    private static (string State, string Detail)? ScheduleProblem(JobScheduleRecord schedule) => schedule.LastFailureCode switch
+    {
+        null => null,
+        ScheduleFailureCodes.AccountDisabled =>
+            ("Skipped", "Skipped: the service account it uses is turned off or removed. It runs again once the account is back."),
+        ScheduleFailureCodes.OwnerDisabled =>
+            ("Skipped", "Skipped: this listener is turned off. It runs again once they're turned back on."),
+        ScheduleFailureCodes.AccountUnavailable =>
+            ("Skipped", "Skipped: the service account it uses can't be used for this right now. Check the account in Integrations."),
+        ScheduleFailureCodes.Invalid =>
+            ("Needs attention", "The last run couldn't start because its saved settings are invalid. It tries again later; edit or remove it."),
+        _ => ("Needs attention", "The last run couldn't start. It tries again later.")
+    };
+
     private static bool BelongsToSchedule(string json, Guid scheduleId)
     {
         if (json.Length > 32768) return false;

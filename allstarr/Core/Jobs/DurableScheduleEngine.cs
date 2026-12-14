@@ -7,8 +7,10 @@ using allstarr.Core.Operations;
 using allstarr.Core.Releases;
 using allstarr.Core.Storage;
 using allstarr.Core.Music;
+using allstarr.Core.Capabilities;
 using Cronos;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Core.Jobs;
 
@@ -30,7 +32,20 @@ internal sealed record RecommendationScheduleOccurrence(
     RecommendationScheduleTemplate Template,
     IntelligencePolicyRecord Policy);
 
-public sealed record DurableScheduleTickResult(int Claimed, int Enqueued, int SkippedOverlap, int SkippedMisfire);
+public sealed record DurableScheduleTickResult(int Claimed, int Enqueued, int SkippedOverlap, int SkippedMisfire,
+    int Failed = 0, int SkippedUnavailable = 0);
+
+// Why a schedule's last occurrence didn't start; shown with the schedule.
+public static class ScheduleFailureCodes
+{
+    // Skipped: the occurrence passes and the next one runs as usual once the cause is gone.
+    public const string AccountDisabled = "account_disabled";
+    public const string OwnerDisabled = "owner_disabled";
+    public const string AccountUnavailable = "account_unavailable";
+    // Failed: the schedule backs off and tries again.
+    public const string Invalid = "schedule_invalid";
+    public const string StartFailed = "start_failed";
+}
 
 public sealed class DurableScheduleEngine
 {
@@ -44,6 +59,9 @@ public sealed class DurableScheduleEngine
     private readonly allstarr.Core.Music.PersonalMixService? _mixes;
     private readonly allstarr.Core.Playlists.PlaylistOrchestrationService? _playlists;
     private readonly LyricsRefreshSchedule? _lyrics;
+    private readonly ILogger _logger;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _preparationFailures = new(StringComparer.Ordinal);
+    private static readonly TimeSpan MaximumBackoff = TimeSpan.FromHours(6);
 
     public DurableScheduleEngine(
         IDbContextFactory<AllstarrDbContext> contextFactory,
@@ -53,8 +71,10 @@ public sealed class DurableScheduleEngine
         DurableBackupService? backups = null,
         allstarr.Core.Music.PersonalMixService? mixes = null,
         allstarr.Core.Playlists.PlaylistOrchestrationService? playlists = null,
-        LyricsRefreshSchedule? lyrics = null)
+        LyricsRefreshSchedule? lyrics = null,
+        ILogger<DurableScheduleEngine>? logger = null)
     {
+        _logger = logger ?? (ILogger)NullLogger.Instance;
         _contextFactory = contextFactory;
         _queue = queue;
         _clock = clock;
@@ -89,10 +109,10 @@ public sealed class DurableScheduleEngine
     public async Task<DurableScheduleTickResult> TickAsync(CancellationToken cancellationToken = default)
     {
         var now = _clock.UtcNow;
-        if (_backups != null) await _backups.ReconcileScheduleAsync(cancellationToken);
-        if (_mixes != null) await _mixes.EnsureSchedulesAsync(cancellationToken);
-        if (_playlists != null) await _playlists.EnsureSpotifyArtworkRepairsAsync(cancellationToken);
-        if (_lyrics != null) await _lyrics.EnsureAsync(cancellationToken);
+        if (_backups != null) await PrepareAsync("backups", _backups.ReconcileScheduleAsync, cancellationToken);
+        if (_mixes != null) await PrepareAsync("mixes", _mixes.EnsureSchedulesAsync, cancellationToken);
+        if (_playlists != null) await PrepareAsync("artwork", _playlists.EnsureSpotifyArtworkRepairsAsync, cancellationToken);
+        if (_lyrics != null) await PrepareAsync("lyrics", _lyrics.EnsureAsync, cancellationToken);
         await using var scan = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var dueSchedules = scan.JobSchedules.AsNoTracking()
             .Where(item => item.Enabled && item.NextRunAt != null && item.NextRunAt <= now)
@@ -108,18 +128,129 @@ public sealed class DurableScheduleEngine
         var enqueued = 0;
         var overlap = 0;
         var misfire = 0;
+        var failed = 0;
+        var unavailable = 0;
+        // Each schedule stands alone: one that can't start records why and backs off, and the rest still run.
         foreach (var id in dueIds)
         {
-            var outcome = await ProcessDueAsync(id, now, cancellationToken);
-            claimed += outcome.claimed;
-            enqueued += outcome.enqueued;
-            overlap += outcome.overlap;
-            misfire += outcome.misfire;
+            DueOutcome outcome;
+            try { outcome = await ProcessDueAsync(id, now, cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception exception)
+            {
+                failed++;
+                await RecordFailureAsync(id, now, exception, cancellationToken);
+                continue;
+            }
+            claimed += outcome.Claimed;
+            enqueued += outcome.Enqueued;
+            overlap += outcome.Overlap;
+            misfire += outcome.Misfire;
+            if (outcome.Skipped == null) continue;
+            unavailable++;
+            if (outcome.NewSkip)
+                _logger.LogInformation("Schedule {ScheduleId} ({JobType}) skipped its run: {Reason}; it runs again when that changes",
+                    id, outcome.JobType, outcome.Skipped);
         }
-        return new DurableScheduleTickResult(claimed, enqueued, overlap, misfire);
+        return new DurableScheduleTickResult(claimed, enqueued, overlap, misfire, failed, unavailable);
     }
 
-    private async Task<(int claimed, int enqueued, int overlap, int misfire)> ProcessDueAsync(
+    // Keeping a built-in schedule in step with its settings is one feature's business: when it fails, the other schedules
+    // still run. The failure is logged when it starts or changes, not every tick.
+    private async Task PrepareAsync(string step, Func<CancellationToken, Task> prepare, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await prepare(cancellationToken);
+            _preparationFailures.TryRemove(step, out _);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            var kind = exception.GetType().Name;
+            if (_preparationFailures.TryGetValue(step, out var previous) && previous == kind)
+                _logger.LogDebug("Schedule upkeep for {Step} still fails ({ExceptionType})", step, kind);
+            else
+            {
+                _preparationFailures[step] = kind;
+                _logger.LogWarning(exception, "Schedule upkeep for {Step} failed ({ExceptionType}); other schedules still run", step, kind);
+            }
+        }
+    }
+
+    private readonly record struct DueOutcome(int Claimed, int Enqueued, int Overlap, int Misfire,
+        string? JobType = null, string? Skipped = null, bool NewSkip = false);
+
+    // A playlist schedule whose service account or listener is turned off has nothing it may run as. Its occurrences
+    // pass with the reason shown, and it resumes by itself when the account or listener is turned back on.
+    private static async Task<string?> PlaylistSkipReasonAsync(AllstarrDbContext context, JobScheduleRecord schedule,
+        PlaylistLinkRecord link, CancellationToken cancellationToken)
+    {
+        if (!await context.Users.AsNoTracking().AnyAsync(item => item.Id == schedule.OwnerUserId && item.Enabled, cancellationToken))
+            return ScheduleFailureCodes.OwnerDisabled;
+        if (link.ProviderAccountId is not { } accountId) return null;
+        var account = await context.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(item => item.Id == accountId, cancellationToken);
+        return account is not { Enabled: true } || ProviderAccountSettings.IsRemoved(account) ? ScheduleFailureCodes.AccountDisabled : null;
+    }
+
+    private async Task RecordFailureAsync(Guid scheduleId, DateTimeOffset now, Exception exception, CancellationToken cancellationToken)
+    {
+        var code = exception switch
+        {
+            UnauthorizedAccessException => ScheduleFailureCodes.AccountUnavailable,
+            ArgumentException or InvalidOperationException or JsonException or FormatException => ScheduleFailureCodes.Invalid,
+            _ => ScheduleFailureCodes.StartFailed
+        };
+        try
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+            var schedule = await context.JobSchedules.SingleOrDefaultAsync(item => item.Id == scheduleId, cancellationToken);
+            if (schedule == null) return;
+            var repeated = schedule.ConsecutiveFailures > 0 && schedule.LastFailureCode == code;
+            schedule.ConsecutiveFailures++;
+            schedule.LastFailureCode = code;
+            schedule.LastFailureAt = now;
+            // Refused authority won't change by retrying sooner, so that occurrence passes; anything else backs off.
+            schedule.NextRunAt = code == ScheduleFailureCodes.AccountUnavailable
+                ? FollowingOccurrence(schedule, now) ?? now + Backoff(schedule.ConsecutiveFailures)
+                : now + Backoff(schedule.ConsecutiveFailures);
+            schedule.UpdatedAt = now;
+            schedule.Revision++;
+            await context.SaveChangesAsync(cancellationToken);
+            if (repeated)
+                _logger.LogDebug("Schedule {ScheduleId} still can't start ({FailureCode}); next try at {NextRunAt}",
+                    scheduleId, code, schedule.NextRunAt);
+            else
+                _logger.LogWarning("Schedule {ScheduleId} ({JobType}) could not start ({FailureCode}, {ExceptionType}); next try at {NextRunAt}",
+                    scheduleId, schedule.JobType, code, exception.GetType().Name, schedule.NextRunAt);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception recordFailure)
+        {
+            // Another tick changed the schedule first, or storage is failing; the next tick sees the current state.
+            _logger.LogDebug("Schedule {ScheduleId} failure could not be recorded ({ExceptionType})", scheduleId, recordFailure.GetType().Name);
+        }
+    }
+
+    internal static TimeSpan Backoff(int consecutiveFailures)
+    {
+        var minutes = Math.Pow(2, Math.Clamp(consecutiveFailures - 1, 0, 16));
+        return TimeSpan.FromMinutes(Math.Min(minutes, MaximumBackoff.TotalMinutes));
+    }
+
+    private static DateTimeOffset? FollowingOccurrence(JobScheduleRecord schedule, DateTimeOffset now)
+    {
+        try
+        {
+            if (schedule.JobType.Trim().ToLowerInvariant() == HealthSmokeService.JobType)
+                return HealthSmokeService.Parse<HealthSmokeSchedule>(schedule.PayloadTemplateJson) is { IntervalMinutes: >= 1 and <= 1440 } health
+                    ? now.AddMinutes(health.IntervalMinutes) : null;
+            return GetNextOccurrence(schedule.CronExpression, schedule.TimeZoneId, now);
+        }
+        catch (Exception exception) when (exception is ArgumentException or JsonException) { return null; }
+    }
+
+    private async Task<DueOutcome> ProcessDueAsync(
         Guid scheduleId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < 3; attempt++)
@@ -155,6 +286,7 @@ public sealed class DurableScheduleEngine
 
             PlaylistLinkRecord? link = null;
             RecommendationScheduleOccurrence? recommendation = null;
+            string? skipped = null;
             if (jobType == PlaylistSyncJobType)
             {
                 link = await context.PlaylistLinks.SingleOrDefaultAsync(
@@ -162,6 +294,7 @@ public sealed class DurableScheduleEngine
                     cancellationToken);
                 if (link == null)
                     throw new InvalidOperationException("Enabled playlist schedules must reference exactly one scoped playlist link.");
+                skipped = await PlaylistSkipReasonAsync(context, schedule, link, cancellationToken);
             }
             else if (jobType == RecommendationJobType)
                 recommendation = await ReadRecommendationTemplateAsync(context, schedule, cancellationToken);
@@ -189,7 +322,7 @@ public sealed class DurableScheduleEngine
             else if (jobType != HealthSmokeService.JobType)
                 throw new InvalidOperationException("The enabled schedule job type is unsupported.");
 
-            var shouldEnqueue = !(isMisfire && schedule.MisfirePolicy == ScheduleMisfirePolicy.Skip);
+            var shouldEnqueue = skipped == null && !(isMisfire && schedule.MisfirePolicy == ScheduleMisfirePolicy.Skip);
             var skippedOverlap = false;
             var idempotencyPrefix = $"schedule:{schedule.Id:N}:";
             if (shouldEnqueue && schedule.OverlapPolicy == ScheduleOverlapPolicy.Skip)
@@ -254,15 +387,20 @@ public sealed class DurableScheduleEngine
                         cancellationToken);
             }
 
+            var newSkip = skipped != null && schedule.LastFailureCode != skipped;
             schedule.NextRunAt = following;
             schedule.UpdatedAt = now;
             schedule.Revision++;
+            schedule.LastFailureCode = skipped;
+            schedule.LastFailureAt = skipped == null ? null : now;
+            schedule.ConsecutiveFailures = skipped == null ? 0 : schedule.ConsecutiveFailures + 1;
             try
             {
                 await context.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
-                return (1, shouldEnqueue ? 1 : 0, skippedOverlap ? 1 : 0,
-                    isMisfire && schedule.MisfirePolicy == ScheduleMisfirePolicy.Skip ? 1 : 0);
+                return new(1, shouldEnqueue ? 1 : 0, skippedOverlap ? 1 : 0,
+                    skipped == null && isMisfire && schedule.MisfirePolicy == ScheduleMisfirePolicy.Skip ? 1 : 0,
+                    jobType, skipped, newSkip);
             }
             catch (Exception exception) when (attempt < 2 && DbErrors.IsTransientConflict(exception))
             {
@@ -367,11 +505,30 @@ public sealed class DurableScheduleWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(Math.Max(1000, options.PollIntervalMilliseconds)));
+        // A failure that repeats every tick (storage unavailable, say) is logged when it starts and then every few
+        // minutes, not once a second.
+        string? lastFailure = null;
+        var lastLoggedAt = DateTimeOffset.MinValue;
         do
         {
-            try { await engine.TickAsync(stoppingToken); }
+            try
+            {
+                await engine.TickAsync(stoppingToken);
+                if (lastFailure != null) logger.LogInformation("Durable schedules are running again.");
+                lastFailure = null;
+            }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception exception) { logger.LogError(exception, "Durable schedule tick failed."); }
+            catch (Exception exception)
+            {
+                var kind = exception.GetType().Name;
+                var now = DateTimeOffset.UtcNow;
+                if (kind != lastFailure || now - lastLoggedAt >= TimeSpan.FromMinutes(5))
+                {
+                    logger.LogError(exception, "Durable schedule tick failed.");
+                    lastLoggedAt = now;
+                }
+                lastFailure = kind;
+            }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 }

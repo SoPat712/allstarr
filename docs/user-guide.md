@@ -234,6 +234,8 @@ Delivery and repair are in [scrobble delivery and recovery](operations/scrobblin
 
 Administrators also see **Jobs** (running, waiting, failed and finished work, with **Cancel job…**), **Tasks** (playlist schedules, health checks and backups, with **Run now**) and **Reports**. **Mine** and **Everyone** switch between your work and the household's.
 
+A task that couldn't start says why. **Skipped** means its service account or listener is turned off, or the account can't be used for it; the task runs again on its normal schedule once that changes. **Needs attention** means the run failed to start; the task tries again after a wait that grows each time, up to six hours. Other tasks keep running either way.
+
 ## Listening settings
 
 <a id="listening-preferences"></a>
