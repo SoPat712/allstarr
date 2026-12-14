@@ -483,6 +483,107 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task SavedMembership_SongsSharedByPublishedVersionsKeepTheirAddedDates()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var storage = new FavoriteViewFactory(database.Options);
+        await SeedFavoriteViewsAsync(storage, "jellyfin");
+        var added = new DateTimeOffset(2023, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        await using (var db = storage.CreateDbContext())
+        {
+            var link = Guid.CreateVersion7();
+            db.PlaylistLinks.Add(new()
+            {
+                Id = link,
+                OwnerUserId = FavoriteViewer,
+                SourceProviderId = "deezer",
+                SourcePlaylistId = "versions",
+                SourcePlaylistIdHash = SavedMembershipHash("versions"),
+                TargetProtocol = "jellyfin",
+                TargetBackendInstanceId = "primary",
+                Mode = PlaylistLinkMode.Virtual,
+                CreatedAt = added,
+                UpdatedAt = added
+            });
+            Guid Song(string id, string payload)
+            {
+                var recording = Guid.CreateVersion7();
+                var identity = Guid.CreateVersion7();
+                var metadata = Guid.CreateVersion7();
+                db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = FavoriteViewer, PublicId = CanonicalRecordingRecord.DefaultPublicId(recording), CreatedAt = added, UpdatedAt = added });
+                db.ProviderTrackIdentities.Add(new()
+                {
+                    Id = identity,
+                    CanonicalRecordingId = recording,
+                    ProviderId = "deezer",
+                    ResourceKind = ProviderResourceKind.Track,
+                    Verification = ProviderIdentityVerification.Verified,
+                    Scope = ProviderIdentityScope.Catalog,
+                    DecisionVersion = 1,
+                    ExternalId = id,
+                    ExternalIdHash = SavedMembershipHash(id),
+                    CreatedAt = added,
+                    UpdatedAt = added
+                });
+                db.ExternalMetadataSnapshots.Add(new()
+                {
+                    Id = metadata,
+                    OwnerUserId = FavoriteViewer,
+                    Protocol = "jellyfin",
+                    BackendInstanceId = "primary",
+                    BackendPrincipalId = "user-1",
+                    ProviderId = "deezer",
+                    ResourceKind = "track",
+                    ProviderTrackIdentityId = identity,
+                    ExternalIdHash = SavedMembershipHash(id),
+                    SnapshotVersion = 1,
+                    PayloadSha256 = SavedMembershipHash(id + "-payload"),
+                    RetrievedAt = added,
+                    PayloadJson = payload
+                });
+                return metadata;
+            }
+            var kept = Song("kept", """{"Title":"Kept song","Artists":["Kept artist"],"DurationMilliseconds":200000,"IsExplicit":true}""");
+            var returning = Song("returning", """{"Title":"Returning song","Artists":["Returning artist"]}""");
+            // A stored unknown length (null) must not stop the other songs' dates from being read.
+            var dropped = Song("dropped", """{"Title":"Dropped song","Artists":["Dropped artist"],"DurationMilliseconds":null}""");
+            // Version 1 holds every song, version 2 drops two, version 3 brings one back a day later.
+            foreach (var (version, members) in new[] { (1, new[] { kept, returning, dropped }), (2, new[] { kept }), (3, new[] { returning, kept }) })
+            {
+                var snapshot = Guid.CreateVersion7();
+                db.PlaylistSourceSnapshots.Add(new()
+                {
+                    Id = snapshot,
+                    OwnerUserId = FavoriteViewer,
+                    PlaylistLinkId = link,
+                    SnapshotVersion = version,
+                    RetrievedAt = added.AddDays(version),
+                    PublishedAt = added.AddDays(version),
+                    Name = "Versions",
+                    PayloadSha256 = SavedMembershipHash($"versions-snapshot-{version}")
+                });
+                for (var position = 0; position < members.Length; position++)
+                    db.PlaylistSourceEntries.Add(new()
+                    {
+                        Id = Guid.CreateVersion7(),
+                        PlaylistSourceSnapshotId = snapshot,
+                        ExternalMetadataSnapshotId = members[position],
+                        SourcePosition = position,
+                        SourceEntryIdHash = SavedMembershipHash($"versions-row-{version}-{position}")
+                    });
+            }
+            await db.SaveChangesAsync();
+        }
+        var rows = await new SavedLibraryReader(storage).ReadAsync(SavedMembershipContext());
+        var keptRow = Assert.Single(rows, row => row.ItemId == "ext-deezer-song-kept");
+        Assert.Equal(added.AddDays(1), keptRow.FavoritedAt);
+        Assert.Equal(200000, keptRow.Display.DurationMilliseconds);
+        Assert.True(keptRow.Display.IsExplicit);
+        Assert.Equal(added.AddDays(3), Assert.Single(rows, row => row.ItemId == "ext-deezer-song-returning").FavoritedAt);
+        Assert.DoesNotContain(rows, row => row.ItemId == "ext-deezer-song-dropped");
+    }
+
+    [Fact]
     public async Task SavedMembership_PreservesDistinctAlbumArtistIdentityAndName()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

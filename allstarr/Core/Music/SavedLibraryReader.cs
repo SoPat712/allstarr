@@ -535,7 +535,9 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
         List<MembershipChange> changes, CancellationToken cancellationToken)
     {
         if (linkIds.Length == 0) return;
-        var snapshots = await db.PlaylistSourceSnapshots.AsNoTracking().Where(snapshot => linkIds.Contains(snapshot.PlaylistLinkId) &&
+        // Every published version of every playlist is read, so the same song appears once per version that held it;
+        // each song's stored payload is read and parsed once, not once per version.
+        var snapshots = await db.PlaylistSourceSnapshots.AsNoTracking().Where(snapshot => EF.Parameter(linkIds).Contains(snapshot.PlaylistLinkId) &&
             snapshot.PublishedAt != null).ToArrayAsync(cancellationToken);
         var snapshotIds = snapshots.Select(snapshot => snapshot.Id).ToArray();
         if (snapshotIds.Length == 0) return;
@@ -544,56 +546,80 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
                           join identity in db.ProviderTrackIdentities.AsNoTracking() on metadata.ProviderTrackIdentityId equals identity.Id
                           join snapshot in db.PlaylistSourceSnapshots.AsNoTracking() on entry.PlaylistSourceSnapshotId equals snapshot.Id
                           join link in db.PlaylistLinks.AsNoTracking() on snapshot.PlaylistLinkId equals link.Id
-                          where snapshotIds.Contains(entry.PlaylistSourceSnapshotId) && metadata.ResourceKind == "track" &&
+                          where EF.Parameter(snapshotIds).Contains(entry.PlaylistSourceSnapshotId) && metadata.ResourceKind == "track" &&
                               metadata.OwnerUserId == link.OwnerUserId && snapshot.OwnerUserId == link.OwnerUserId &&
                               metadata.ProviderAccountId == link.ProviderAccountId && metadata.Protocol == link.TargetProtocol &&
                               metadata.BackendInstanceId == link.TargetBackendInstanceId && identity.ProviderId == metadata.ProviderId &&
                               identity.ResourceKind == ProviderResourceKind.Track && identity.ExternalIdHash == metadata.ExternalIdHash &&
                               (identity.ProviderAccountId == metadata.ProviderAccountId || identity.ProviderAccountId == null && identity.Scope == ProviderIdentityScope.Catalog) &&
                               (identity.Verification == ProviderIdentityVerification.Verified || identity.Verification == ProviderIdentityVerification.Pinned)
-                          select new { entry.PlaylistSourceSnapshotId, entry.ExternalMetadataSnapshotId, metadata.PayloadJson, identity.ProviderId, identity.ExternalId, identity.VerificationMethod, identity.CanonicalRecordingId })
+                          select new { entry.PlaylistSourceSnapshotId, entry.ExternalMetadataSnapshotId, identity.ProviderId, identity.ExternalId, identity.VerificationMethod, identity.CanonicalRecordingId })
             .ToArrayAsync(cancellationToken);
+        var metadataIds = rows.Select(row => row.ExternalMetadataSnapshotId).Distinct().ToArray();
+        var payloads = metadataIds.Length == 0 ? new Dictionary<Guid, string>() : await db.ExternalMetadataSnapshots.AsNoTracking()
+            .Where(item => EF.Parameter(metadataIds).Contains(item.Id))
+            .Select(item => new { item.Id, item.PayloadJson })
+            .ToDictionaryAsync(item => item.Id, item => item.PayloadJson, cancellationToken);
         // A song whose published match is a copy in the listener's media server library is that library item, which the
         // media server lists itself with its own album; listing it here too made a second, unplayable song and album.
         var local = (await (from entry in db.PlaylistSourceEntries.AsNoTracking()
                             join match in db.TrackMatches.AsNoTracking() on entry.PublishedTrackMatchId equals match.Id
-                            where snapshotIds.Contains(entry.PlaylistSourceSnapshotId) && match.LibraryTrackId != null &&
+                            where EF.Parameter(snapshotIds).Contains(entry.PlaylistSourceSnapshotId) && match.LibraryTrackId != null &&
                                 (match.State == TrackMatchState.Accepted || match.State == TrackMatchState.Pinned)
                             select new { entry.PlaylistSourceSnapshotId, entry.ExternalMetadataSnapshotId })
                 .ToArrayAsync(cancellationToken)).Select(item => (item.PlaylistSourceSnapshotId, item.ExternalMetadataSnapshotId)).ToHashSet();
+        // The identity joined to a stored song is the one its metadata links to, so its display is the same in every version.
+        var parsed = new Dictionary<Guid, FavoriteDisplaySnapshot?>();
         var songs = new List<(Guid Snapshot, FavoriteDisplaySnapshot Display, bool Local)>();
         foreach (var row in rows)
         {
-            try
+            if (!parsed.TryGetValue(row.ExternalMetadataSnapshotId, out var display))
             {
-                var song = JsonSerializer.Deserialize<Song>(row.PayloadJson, JsonOptions);
-                if (song == null || string.IsNullOrWhiteSpace(song.Title)) continue;
-                // A source that only gave a private track key keeps that key, not the provider's id, so the song is
-                // offered as its recording, which plays through its matched source.
-                var id = row.VerificationMethod == "source-snapshot-hash"
-                    ? CanonicalRecordingRecord.DefaultPublicId(row.CanonicalRecordingId)
-                    : $"ext-{row.ProviderId}-song-{row.ExternalId}";
-                var display = Display(id, song);
-                using var payload = JsonDocument.Parse(row.PayloadJson);
-                if (payload.RootElement.TryGetProperty("DurationMilliseconds", out var duration) && duration.TryGetInt64(out var milliseconds))
-                    display = display with { DurationMilliseconds = milliseconds };
-                if (payload.RootElement.TryGetProperty("IsExplicit", out var explicitValue) &&
-                    explicitValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                    display = display with { IsExplicit = explicitValue.GetBoolean() };
-                songs.Add((row.PlaylistSourceSnapshotId, display, local.Contains((row.PlaylistSourceSnapshotId, row.ExternalMetadataSnapshotId))));
+                display = payloads.TryGetValue(row.ExternalMetadataSnapshotId, out var payloadJson)
+                    ? SourceDisplay(payloadJson, row.ProviderId, row.ExternalId, row.VerificationMethod, row.CanonicalRecordingId)
+                    : null;
+                parsed[row.ExternalMetadataSnapshotId] = display;
             }
-            catch (JsonException) { }
+            if (display != null)
+                songs.Add((row.PlaylistSourceSnapshotId, display, local.Contains((row.PlaylistSourceSnapshotId, row.ExternalMetadataSnapshotId))));
         }
         // An album with any song in the library is the library's album, so its other songs don't build a second one.
         var localAlbums = songs.Where(song => song.Local && song.Display.AlbumId != null).Select(song => song.Display.AlbumId!)
             .ToHashSet(StringComparer.Ordinal);
+        var songsBySnapshot = songs.Where(song => !song.Local).ToLookup(song => song.Snapshot);
         foreach (var snapshot in snapshots)
         {
-            var members = songs.Where(song => song.Snapshot == snapshot.Id && !song.Local)
+            var members = songsBySnapshot[snapshot.Id]
                 .Select(song => song.Display.AlbumId is { } album && localAlbums.Contains(album) ? song.Display with { AlbumId = null } : song.Display)
                 .ToList();
             changes.Add(new(snapshot.PublishedAt!.Value, snapshot.SnapshotVersion.ToString("D10"), "source:" + snapshot.PlaylistLinkId, members));
         }
+    }
+
+    private static FavoriteDisplaySnapshot? SourceDisplay(string payloadJson, string providerId, string externalId,
+        string verificationMethod, Guid canonicalRecordingId)
+    {
+        try
+        {
+            using var payload = JsonDocument.Parse(payloadJson);
+            var song = payload.RootElement.Deserialize<Song>(JsonOptions);
+            if (song == null || string.IsNullOrWhiteSpace(song.Title)) return null;
+            // A source that only gave a private track key keeps that key, not the provider's id, so the song is
+            // offered as its recording, which plays through its matched source.
+            var id = verificationMethod == "source-snapshot-hash"
+                ? CanonicalRecordingRecord.DefaultPublicId(canonicalRecordingId)
+                : $"ext-{providerId}-song-{externalId}";
+            var display = Display(id, song);
+            // Some services store an unknown length as null; reading a number from it would throw past the catch below.
+            if (payload.RootElement.TryGetProperty("DurationMilliseconds", out var duration) && duration.ValueKind == JsonValueKind.Number &&
+                duration.TryGetInt64(out var milliseconds))
+                display = display with { DurationMilliseconds = milliseconds };
+            if (payload.RootElement.TryGetProperty("IsExplicit", out var explicitValue) &&
+                explicitValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                display = display with { IsExplicit = explicitValue.GetBoolean() };
+            return display;
+        }
+        catch (JsonException) { return null; }
     }
 
     internal static async Task ArchiveSourceAsync(AllstarrDbContext db, ProtocolExecutionContext execution,
