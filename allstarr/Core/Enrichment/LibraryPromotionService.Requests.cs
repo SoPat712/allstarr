@@ -40,7 +40,7 @@ public sealed partial class LibraryPromotionService
             string.IsNullOrWhiteSpace(request.RequestKey) || request.RequestKey.Length > 100)
             throw new ArgumentException("A recording, library and request key are required.");
         // Everything that only reads comes before the gate, the release lookup (services and MusicBrainz, seconds) above
-        // all, so adds no longer queue behind each other's lookups; the gate covers deciding what to create and creating it.
+        // all, so adds don't queue behind each other's lookups; the gate covers deciding what to create and creating it.
         var prepared = await PrepareStartAsync(context, request, requestApproval, skipIfStarted: true, token);
         await requestGate.WaitAsync(token);
         try

@@ -1553,9 +1553,9 @@ public sealed partial class ProtocolProviderGateway(
                     {
                         await RememberPlayedTrackAsync(candidate.Context, source, itemId);
                         await identities.RememberPlaybackMetadataAsync(candidate.Context, source, song, protocol.CancellationToken);
-                        // Looking for other sources of a song known at only one used to hold up its first play by up to a
-                        // second, and it rarely finished in time. It now runs alongside the play: a source found at once
-                        // joins the start, one found later can still race a slow start, and either helps later plays.
+                        // Other sources for a song known at only one are looked for alongside the play, not before it, so
+                        // the first play isn't held up: a source found at once joins the start, one found later can still
+                        // race a slow start, and either helps later plays.
                         var lookup = TryResolvePlaybackAvailabilityAsync(plan, availabilityOrder, trackId,
                             exactRouteMissKey, effectivePolicy, quality);
                         _ = lookup.ContinueWith(task => _ = task.Exception, CancellationToken.None,

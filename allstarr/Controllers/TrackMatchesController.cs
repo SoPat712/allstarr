@@ -23,8 +23,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Controllers;
 
 /// <summary>
-/// Provider-neutral review projection over durable Phase 4 match decisions.
-/// Legacy Spotify mapping endpoints remain compatibility-only and are not consulted here.
+/// Provider-neutral review projection over durable match decisions.
+/// The legacy Spotify mapping endpoints are compatibility-only and are not consulted here.
 /// </summary>
 [ApiController]
 [Route("api/admin/track-matches")]
@@ -1099,7 +1099,7 @@ public sealed class TrackMatchesController(
 
     private static bool InState(MatchRow row, string? state, bool playlistSearch = false)
     {
-        // Playlist search keeps automatic rejections, which that view used to include.
+        // Playlist search counts automatic rejections as rejected too, not only manual ones.
         if (playlistSearch && string.Equals(state, "manual_rejections", StringComparison.OrdinalIgnoreCase))
             return row.State == TrackMatchState.Rejected || row.HasManualRejection;
         return state?.ToLowerInvariant() switch

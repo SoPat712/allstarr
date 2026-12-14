@@ -1016,7 +1016,7 @@ public class ExtensionSandbox
 
     private EngineLease EnterEngine(CancellationToken cancellationToken = default, bool mayAddEngine = false)
     {
-        // A thread already inside an engine keeps using it, as the single lock used to allow.
+        // A thread already inside an engine keeps using it, so a nested call never waits on itself.
         var slots = Volatile.Read(ref _slots);
         foreach (var held in slots)
         {
