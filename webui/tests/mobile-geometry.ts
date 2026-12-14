@@ -8,8 +8,14 @@ export async function widenText(elements: Locator) {
 }
 
 export async function expectContainedMobileGeometry(page: Page) {
-  // Layout that reacts to a resize (a tab bar bringing its selected tab into view) settles on the next frames.
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  // A tab bar brings its selected tab into view a frame after a resize. Poll in real time (pages may use a fake
+  // clock that never fires animation frames) and audit afterwards either way, so a real escape still fails below.
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[role=tablist]")].every(list => {
+    const selected = list.querySelector<HTMLElement>("[aria-selected=\"true\"]");
+    if (!selected || list.scrollWidth <= list.clientWidth + 1) return true;
+    const outer = list.getBoundingClientRect(), inner = selected.getBoundingClientRect();
+    return inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+  })), { timeout: 2_000 }).toBe(true).catch(() => {});
   const audit = await page.evaluate(() => {
     const visible = (element: HTMLElement) => {
       const style = getComputedStyle(element);
