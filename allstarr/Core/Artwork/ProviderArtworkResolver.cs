@@ -39,6 +39,7 @@ internal static class ProviderArtworkResolver
     {
         ["apple-musickit"] = "applemusic",
         ["apple-download"] = "applemusic",
+        ["apple-music"] = "applemusic",
         ["spotiflac-apple-music"] = "applemusic",
         ["spotify"] = "spotify",
         ["spotiflac-spotify-web"] = "spotify",

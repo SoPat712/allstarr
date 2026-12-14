@@ -26,6 +26,11 @@ internal static partial class ProviderContractValidation
         return candidate;
     }
 
+    // The same rule as ProviderId without throwing, for ids read from requests and stored rows.
+    internal static bool IsProviderId(string? value) =>
+        value is { Length: > 0 and <= MaximumIdentifierLength } && !value.Any(char.IsControl) &&
+        ProviderIdPattern().IsMatch(value);
+
     public static string Catalog(string value, string parameterName)
     {
         var candidate = RequiredText(value, parameterName, MaximumIdentifierLength);

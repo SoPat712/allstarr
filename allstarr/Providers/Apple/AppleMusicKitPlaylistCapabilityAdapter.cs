@@ -178,10 +178,10 @@ public sealed partial class AppleMusicKitPlaylistCapabilityAdapter : IProviderPl
             ProviderOutcome<ProviderPlaylistMutationReceipt>.Failure(new(ProviderErrorKind.NotSupported)));
 
     public static ProviderRegistration CreateRegistration(AppleMusicKitPlaylistCapabilityAdapter adapter) => new(
-        Descriptor([PlaylistDescriptor]), [adapter], ["apple-download", "applemusic"]);
+        Descriptor([PlaylistDescriptor]), [adapter], AppleMusicClient.CompatibilityAliases);
 
     public static ProviderRegistration CreateRegistration(AppleMusicKitPlaylistCapabilityAdapter playlist,
-        AppleMusicKitMetadataCapabilityAdapter metadata) => new(Descriptor([MetadataDescriptor, PlaylistDescriptor]), [metadata, playlist], ["apple-download", "applemusic"]);
+        AppleMusicKitMetadataCapabilityAdapter metadata) => new(Descriptor([MetadataDescriptor, PlaylistDescriptor]), [metadata, playlist], AppleMusicClient.CompatibilityAliases);
 
     internal static ProviderDescriptor Descriptor(IEnumerable<ProviderCapabilityDescriptor> capabilities) => new(
         StableProviderId, "Apple Music", "Public catalog and personal Apple Music library with optional audio downloads.",

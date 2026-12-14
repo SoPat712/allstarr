@@ -46,6 +46,6 @@ public static class AppleMusicKitPlaylistCapabilityRegistration
                     "1", ["download", "checkAvailability"], [ProviderAccountScope.Shared, ProviderAccountScope.Personal]),
                 new(ProviderCapabilityKind.Lyrics, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.Required,
                     "1", ["fetchLyrics"], [ProviderAccountScope.Shared, ProviderAccountScope.Personal])]),
-            [metadata, playlist, streaming, download, lyrics], ["apple-download", "applemusic"]);
+            [metadata, playlist, streaming, download, lyrics], AppleMusicClient.CompatibilityAliases);
 
 }

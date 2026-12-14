@@ -51,6 +51,10 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
 {
     public const string HttpClientName = "AppleMusicApi";
     public const string ProviderId = "apple-musickit";
+
+    // Older spellings of the Apple Music id that stored rows and links still carry. The registry resolves each to
+    // ProviderId, so it must list every valid id NormalizeProviderId maps there ("apple_music" is not a valid id).
+    public static readonly string[] CompatibilityAliases = ["apple-download", "applemusic", "apple-music"];
     public static readonly Uri ApiOrigin = new("https://amp-api.music.apple.com/");
     private const int MaximumResponseBytes = 16 * 1024 * 1024;
     private static readonly TimeSpan RateLimitFallback = TimeSpan.FromSeconds(30);

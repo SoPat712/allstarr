@@ -6,7 +6,10 @@ public interface IProviderRegistry
 
     bool TryGet(string providerId, out ProviderDescriptor? descriptor);
 
-    string ResolveProviderId(string providerId) => TryGet(providerId, out var descriptor) ? descriptor!.Id : providerId;
+    // Ids come from client item ids ("ext-<provider>-song-<id>") and stored rows, so one that is not a valid provider
+    // id names no provider and comes back unchanged instead of failing the request.
+    string ResolveProviderId(string providerId) =>
+        ProviderContractValidation.IsProviderId(providerId) && TryGet(providerId, out var descriptor) ? descriptor!.Id : providerId;
 
     ProviderDescriptor GetRequired(string providerId);
 

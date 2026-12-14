@@ -185,18 +185,19 @@ public class LocalLibraryService : ILocalLibraryService
         var remainder = id[4..];
 
         // Provider IDs may contain hyphens, so locate the typed resource marker instead
-        // of assuming the provider occupies one dash-delimited segment.
-        foreach (var type in new[] { "song", "album", "artist", "playlist" })
+        // of assuming the provider occupies one dash-delimited segment. The first marker wins: provider IDs never
+        // contain one, while an external ID may ("ext-deezer-album-x-song-1" is an album).
+        var found = new[] { "song", "album", "artist", "playlist" }
+            .Select(type => (Type: type, Marker: $"-{type}-", Index: remainder.IndexOf($"-{type}-", StringComparison.OrdinalIgnoreCase)))
+            .Where(item => item.Index > 0 && item.Index + item.Marker.Length < remainder.Length)
+            .OrderBy(item => item.Index)
+            .FirstOrDefault();
+        if (found.Type != null)
         {
-            var marker = $"-{type}-";
-            var markerIndex = remainder.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            if (markerIndex > 0 && markerIndex + marker.Length < remainder.Length)
-            {
-                return (true,
-                    remainder[..markerIndex],
-                    type,
-                    remainder[(markerIndex + marker.Length)..]);
-            }
+            return (true,
+                remainder[..found.Index],
+                found.Type,
+                remainder[(found.Index + found.Marker.Length)..]);
         }
 
         // Legacy format: ext-{provider}-{id} (assumes "song" type for backward compatibility)
