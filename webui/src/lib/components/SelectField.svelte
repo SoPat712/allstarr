@@ -32,6 +32,10 @@
   const visiblePlaceholder = $derived(value === ""
     ? items.find((item) => item.value === "")?.label ?? placeholder
     : placeholder);
+  // A dialog stays put while the page behind it scrolls, so a list opened from inside one is placed against the
+  // window as well. Placed against the page, the list would jump away from its field whenever the page scrolls.
+  let trigger = $state<HTMLElement | null>(null);
+  const strategy = $derived(trigger?.closest('[role="dialog"], [role="alertdialog"]') ? "fixed" : "absolute");
 </script>
 
 <div class="select-root relative">
@@ -44,12 +48,12 @@
     {disabled}
     onValueChange={(next) => onchange?.(next)}
   >
-    <Select.Trigger class={`select-trigger touch-target ${className}`.trim()} aria-label={label}>
+    <Select.Trigger bind:ref={trigger} class={`select-trigger touch-target ${className}`.trim()} aria-label={label}>
       <Select.Value placeholder={visiblePlaceholder} />
       <ChevronDown class="select-chevron" size={16} aria-hidden="true" />
     </Select.Trigger>
     <Select.Portal>
-      <Select.Content preventScroll={false} class="select-content" sideOffset={6}>
+      <Select.Content preventScroll={false} class="select-content" sideOffset={6} {strategy}>
         <Select.Viewport>
           {#each items as item}
             <Select.Item class="select-item" value={item.value} label={item.label} disabled={item.disabled}>

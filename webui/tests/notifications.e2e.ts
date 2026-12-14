@@ -197,6 +197,26 @@ test("Telegram and Gotify channels save their details once and never show them a
   expect(await page.locator("body").textContent()).not.toContain("AbCdEf.123");
 });
 
+test("A list opened inside the channel dialog stays on its field when the page behind scrolls", async ({ page }) => {
+  await mockNotifications(page);
+  await page.goto("/#/settings/alerts");
+  await page.getByRole("button", { name: "Add your channel", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
+  const telegram = page.getByRole("option", { name: "Telegram", exact: true });
+  await expect(telegram).toBeVisible();
+  // Scrolling the page under the dialog (a click scrolling an option into view does the same) must not move the list.
+  const shift = await telegram.evaluate(option => {
+    const page = document.scrollingElement!, top = page.scrollTop, before = option.getBoundingClientRect().top;
+    page.scrollTop = top > 40 ? top - 40 : top + 40;
+    return { scrolled: page.scrollTop - top, moved: option.getBoundingClientRect().top - before };
+  });
+  expect(shift.scrolled, "the page behind the dialog can scroll").not.toBe(0);
+  expect(shift.moved).toBe(0);
+  await telegram.click();
+  await expect(dialog.getByLabel("Bot token", { exact: true })).toBeVisible();
+});
+
 test("Event choices and quiet hours save as they change, with undo and keyboard use", async ({ page }) => {
   const { writes } = await mockNotifications(page);
   await page.goto("/#/settings/alerts");
