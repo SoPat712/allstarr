@@ -50,6 +50,16 @@ async function openTaste(page: Page) {
   await expect(page.getByRole("button", { name: "Reset taste", exact: true })).toBeVisible();
 }
 
+// The steer popover eases in above or below its chip, whichever has room. A click that starts while it still moves
+// is retried with a centring scroll, the scroll flips the popover to the other side between press and release, and
+// the click is lost. Act inside it only once it has settled.
+async function openSteer(page: Page, name: string) {
+  await page.getByRole("button", { name: `Steer ${name}`, exact: true }).click();
+  const popover = page.locator("[data-popover-content][data-state=open]");
+  await expect(popover).toBeVisible();
+  await popover.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+}
+
 for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const) {
   test(`Your sound reads as a sentence and traits at ${width}px ${theme}`, async ({ page }) => {
     await appearance(page, width, theme);
@@ -113,7 +123,7 @@ for (const mode of ["more", "less"] as const) for (const todayOnly of [true, fal
     const state = await mockTaste(page);
     await openTaste(page);
     const label = mode === "more" ? "More" : "Less";
-    await page.getByRole("button", { name: "Steer R&B", exact: true }).click();
+    await openSteer(page, "R&B");
     await page.getByRole("navigation", { name: "Duration for R&B", exact: true }).getByRole("tab", { name: todayOnly ? "Today only" : "Until I change it", exact: true }).click();
     await page.getByRole("button", { name: label, exact: true }).click();
     await expect(page.getByRole("region", { name: "Active nudges", exact: true }).getByText(`${label} R&B · ${todayOnly ? "today" : "until I change it"}`, { exact: true })).toBeVisible();
@@ -125,7 +135,7 @@ for (const mode of ["more", "less"] as const) for (const todayOnly of [true, fal
 test("Never hides an artist persistently and Undo removes the preference", async ({ page }) => {
   const state = await mockTaste(page);
   await openTaste(page);
-  await page.getByRole("button", { name: "Steer Artist X", exact: true }).click();
+  await openSteer(page, "Artist X");
   await expect(page.getByRole("navigation", { name: "Duration for Artist X", exact: true }).getByRole("tab", { name: "Today only", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Never", exact: true }).click();
   const hidden = page.getByRole("region", { name: "Hidden", exact: true });
