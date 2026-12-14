@@ -221,6 +221,9 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
         var entered = await gate.WaitAsync(CancelWait, token);
         try
         {
+            // Songs the host stopped moving into place are kept, as the placed songs are; no pass of this addition is left
+            // to take them over.
+            Dictionary<Guid, ManagedFileRecord> cutShort = entered || passing?.Run != run.Id ? await AdoptCutShortAsync(run, token) : [];
             for (var attempt = 0; ; attempt++)
             {
                 await db.Entry(run).ReloadAsync(token);
@@ -228,6 +231,12 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
                 {
                     foreach (var track in album.Tracks)
                     {
+                        if (track.ManagedFileId == null && cutShort.TryGetValue(track.RecordingId, out var kept))
+                        {
+                            track.ManagedFileId = kept.Id;
+                            track.DestinationPath = kept.CanonicalPath;
+                            run.ManagedFileId ??= kept.Id;
+                        }
                         if (track.AcquisitionJobId is { } downloadJob) await jobs.RequestCancellationAsync(downloadJob, run.OwnerUserId, token);
                         if (track.Outcome is "Placed" or "Skipped") continue;
                         track.Outcome = "Cancelled";
@@ -256,6 +265,32 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
             return run;
         }
         finally { if (entered) gate.Release(); }
+    }
+
+    // The library files of this addition's songs whose move into place the host cut short, taken over now, by song. A file
+    // that cannot be taken over is left to a resume, which tries again; it never stops the cancel.
+    private async Task<Dictionary<Guid, ManagedFileRecord>> AdoptCutShortAsync(PromotionRunRecord run, CancellationToken token)
+    {
+        if (ReadAlbum(run) is not { } album) return [];
+        var request = JsonSerializer.Deserialize<PromoteSongRequest>(run.RequestJson)!;
+        var rootId = request.RootId == Guid.Empty ? album.Profile.LibraryRootId ?? Guid.Empty : request.RootId;
+        var prefix = $"promotion:{run.Id:N}:";
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var adopted = await scope.ServiceProvider.GetRequiredService<FilePlacementService>()
+                .AdoptCutShortPlacementsAsync(new(rootId, run.RootPath, run.OwnerUserId), prefix, token);
+            var songs = new Dictionary<Guid, ManagedFileRecord>();
+            foreach (var (key, file) in adopted)
+                if (Guid.TryParseExact(key[prefix.Length..], "N", out var recording)) songs[recording] = file;
+            return songs;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            logger?.LogWarning("Addition {RunId} left a song it was moving into the library that could not be taken over ({Kind})",
+                run.Id, error.GetType().Name);
+            return [];
+        }
     }
 
     internal TimeSpan CancelWait { get; set; } = TimeSpan.FromSeconds(10);

@@ -25,4 +25,21 @@ public sealed class PromotionModelTests
         PromotionModel.ReplayAsync(new(3, false, false, SourceMode.Succeed, SourceMode.Succeed),
             [new(Op.Start), new(Op.Pass), new(Op.Source, 0, 1), new(Op.Source, 1, 1), new(Op.Download), new(Op.Source, 0), new(Op.Source, 1),
                 new(Op.Download), new(Op.Download), new(Op.Advance, 1), new(Op.Pass), new(Op.Skip), new(Op.Cancel), new(Op.Settle, 1, 1)]);
+
+    // The host stops just after a song's file reaches the library and before it is recorded; the next pass takes it
+    // over from its placement journal instead of writing a numbered copy.
+    [Fact]
+    public Task Regression_ACrashJustAfterAFileMovesIntoTheLibraryIsTakenOverByTheNextPass() =>
+        PromotionModel.ReplayAsync(new(2, false, false, SourceMode.Fail, SourceMode.Succeed),
+            [new(Op.Start), new(Op.Pass), new(Op.Source), new(Op.Drain), new(Op.TryNext), new(Op.Advance, 5), new(Op.Pass), new(Op.Download),
+                new(Op.TryNext), new(Op.Advance, 3), new(Op.Restart), new(Op.Restart), new(Op.ReplayGain), new(Op.CrashPass, 0, 5), new(Op.Settle, 1, 1)]);
+
+    // The same stop followed by a cancel: no pass came again, so the file stayed in the library unrecorded while its song
+    // said it was never added, and adding the album again would have written "Song 1 (2).wav" beside it.
+    [Fact]
+    public Task Regression_ACancelAfterACutShortMoveKeepsTheFileAsPlaced() =>
+        PromotionModel.ReplayAsync(new(2, false, false, SourceMode.Fail, SourceMode.Succeed),
+            [new(Op.Start), new(Op.Pass), new(Op.Source), new(Op.Drain), new(Op.TryNext), new(Op.Advance, 5), new(Op.Pass), new(Op.Download),
+                new(Op.TryNext), new(Op.Advance, 3), new(Op.Restart), new(Op.Restart), new(Op.ReplayGain), new(Op.CrashPass, 0, 5), new(Op.Cancel),
+                new(Op.Settle, 1, 1)]);
 }
