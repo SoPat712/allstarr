@@ -315,6 +315,7 @@ public sealed partial class LibraryPromotionService
             {
                 NextSource(track);
             }
+            var superseded = run.JobId;
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             var queued = await jobs.EnqueueInExistingTransactionAsync(db, new DurableJobEnqueueRequest<Guid>(JobType,
                 $"promotion:{runId:N}:review:{run.Revision}", runId, run.OwnerUserId, MaxAttempts: 3, MaxDeferrals: 10000), token);
@@ -324,10 +325,18 @@ public sealed partial class LibraryPromotionService
             run.Revision++;
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
+            await StopSupersededPassAsync(superseded, queued.JobId, run.OwnerUserId, token);
             await PublishRunAsync(run, token);
             HydrateTracks(run);
             return run;
         }
+    }
+
+    // The pass a review or resume replaced may still be queued, waiting for a download or a turn. It would only end by
+    // itself at its next run, and a cancel, which stops the addition's current pass, would leave it waiting.
+    private async Task StopSupersededPassAsync(Guid superseded, Guid current, Guid owner, CancellationToken token)
+    {
+        if (superseded != current) await jobs.RequestCancellationAsync(superseded, owner, token);
     }
 
     // The songs measured so far for the addition whose loudness is being measured. A review of one of its songs stops

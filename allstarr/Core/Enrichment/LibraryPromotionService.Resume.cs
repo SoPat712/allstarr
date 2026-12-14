@@ -51,6 +51,7 @@ public sealed partial class LibraryPromotionService
                 handover = HandoverPayload(run, album, request, owner.Context, retry);
             }
             var reopened = new List<PromotionRequestRecord>();
+            var superseded = run.JobId;
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             if (handover != null)
             {
@@ -79,6 +80,7 @@ public sealed partial class LibraryPromotionService
             run.Revision++;
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
+            await StopSupersededPassAsync(superseded, run.JobId, run.OwnerUserId, token);
             await PublishRunAsync(run, token);
             foreach (var linked in reopened) await PublishRequestAsync(linked, token);
             HydrateTracks(run);

@@ -17,4 +17,12 @@ public sealed class PromotionModelTests
         PromotionModel.ReplayAsync(new(5, false, false, SourceMode.Succeed, SourceMode.Succeed),
             [new(Op.Start), new(Op.Pass), new(Op.Download), new(Op.Cancel), new(Op.Resume), new(Op.Drain), new(Op.Advance, 2), new(Op.Pass),
                 new(Op.Settle, 1, 1)]);
+
+    // A skip queued a new pass but left the one it replaced waiting for the other songs' turns; a cancel then stopped only
+    // the new pass, and the cancelled addition still had a pass queued.
+    [Fact]
+    public Task Regression_ACancelAfterASkipLeavesNoPassQueued() =>
+        PromotionModel.ReplayAsync(new(3, false, false, SourceMode.Succeed, SourceMode.Succeed),
+            [new(Op.Start), new(Op.Pass), new(Op.Source, 0, 1), new(Op.Source, 1, 1), new(Op.Download), new(Op.Source, 0), new(Op.Source, 1),
+                new(Op.Download), new(Op.Download), new(Op.Advance, 1), new(Op.Pass), new(Op.Skip), new(Op.Cancel), new(Op.Settle, 1, 1)]);
 }

@@ -103,9 +103,9 @@ public sealed partial class LibraryPromotionTests
         await pass;
         await using (var db = factory.CreateDbContext())
         {
-            // The stopped pass's job comes back shortly and then ends, since the review queued the addition's next pass.
+            // The stopped pass's job ends without counting a failure, since the review queued the addition's next pass.
             var stopped = await db.Jobs.AsNoTracking().SingleAsync(item => item.Id == run.JobId);
-            Assert.Equal(DurableJobState.RetryScheduled, stopped.State);
+            Assert.Equal(DurableJobState.Cancelled, stopped.State);
             Assert.Equal(0, stopped.FailureCount);
         }
 
