@@ -698,7 +698,7 @@ public sealed partial class LibraryPromotionService
                 .GroupBy(item => item.RecordingId).ToDictionary(group => group.Key, group => group.First().LibraryCopyItemId!)
         };
 
-    private static async Task<DurableJobCompletion> AwaitRemainingSongsAsync(PromotionRunRecord run, PromotionAlbumPlan album, Func<Task> persist)
+    private async Task<DurableJobCompletion> AwaitRemainingSongsAsync(PromotionRunRecord run, PromotionAlbumPlan album, Func<Task> persist)
     {
         var waiting = album.Tracks.Where(item => item.Outcome == "Queued").ToArray();
         var naming = album.MusicBrainzUnansweredAt != null && waiting.All(item => item.Step == "Tags");
@@ -709,13 +709,20 @@ public sealed partial class LibraryPromotionService
             $"{ready} of {album.Tracks.Count(item => item.Outcome != "Skipped")} songs are ready; they go into the library together once the rest are.";
         await persist();
         // Songs that wait their turn on a paced account start at known times; the addition checks back then without
-        // spending its waiting budget, however long the turn.
+        // spending its waiting budget, however long the turn. A turn that has come while its download has not started
+        // yet is looked at again shortly: waiting for it would bring this pass straight back, again and again, while the
+        // download waits for the worker.
         if (!naming && waiting.All(item => item.WaitingUntil != null))
-            return DurableJobCompletion.WaitUntil("promotion_download_waiting_turn", run.Reason,
-                waiting.Min(item => item.WaitingUntil!.Value));
+        {
+            var turn = waiting.Min(item => item.WaitingUntil!.Value);
+            var now = (time ?? TimeProvider.System).GetUtcNow();
+            return DurableJobCompletion.WaitUntil("promotion_download_waiting_turn", run.Reason, turn > now ? turn : now + DownloadRecheck);
+        }
         return naming ? DurableJobCompletion.Defer("promotion_musicbrainz_pending", run.Reason, MusicBrainzAskEvery)
-            : DurableJobCompletion.Defer("promotion_download_pending", run.Reason, TimeSpan.FromSeconds(10));
+            : DurableJobCompletion.Defer("promotion_download_pending", run.Reason, DownloadRecheck);
     }
+
+    private static readonly TimeSpan DownloadRecheck = TimeSpan.FromSeconds(10);
 
     // Names the songs an addition placed without, for the run's reason; the wanted list tries them again.
     internal static string MissingSongs(IEnumerable<PromotionTrack> held)
