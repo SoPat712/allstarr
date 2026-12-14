@@ -373,6 +373,86 @@ public sealed class ListeningStatsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARecapReadWithNoSignInIsOnlyShownWhileTheSignedInReadFinishes()
+    {
+        var requests = new HttpContextAccessor();
+        stats.Dispose();
+        using var jellyfin = Jellyfin();
+        stats = new(factory, clock, jellyfin: jellyfin, libraryAccess: Mock.Of<allstarr.Core.Protocols.IBackendLibraryAccessResolver>(), http: requests)
+        { FreshWait = TimeSpan.FromMilliseconds(50) };
+        Factory.Visiting.Value = true;
+        await Add(Play("2025-01-01T12:00:00Z"));
+
+        // With no request and no stored credentials, the recap is read without a sign-in.
+        var unsigned = await stats.GetAsync(Execution(), null, 2025, default);
+        Assert.Equal(1, factory.Reads);
+
+        var rebuilt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        stats.Rebuilt = _ => rebuilt.TrySetResult();
+        requests.HttpContext = new DefaultHttpContext();
+        requests.HttpContext.Request.Headers["X-Emby-Token"] = "fixture-token";
+        factory.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.Same(unsigned, await stats.GetAsync(Execution(), null, 2025, default));
+        factory.Hold.SetResult();
+        await rebuilt.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var signed = await stats.GetAsync(Execution(), null, 2025, default);
+        Assert.NotSame(unsigned, signed);
+        Assert.Same(signed, await stats.GetAsync(Execution(), null, 2025, default));
+        requests.HttpContext = null;
+        Assert.Same(unsigned, await stats.GetAsync(Execution(), null, 2025, default));
+        Assert.Equal(2, factory.Reads);
+    }
+
+    [Fact]
+    public async Task AWarmUpReadsWithTheStoredSignInSoTheListenersVisitUsesItsRecap()
+    {
+        var permissions = new Mock<allstarr.Core.Protocols.IBackendLibraryPermissionSource>();
+        permissions.Setup(source => source.CreateRequestAsync(It.IsAny<allstarr.Core.Protocols.ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                var request = new HttpRequestMessage(HttpMethod.Get, "http://media.test/UserViews");
+                request.Headers.TryAddWithoutValidation("Authorization", "MediaBrowser Token=\"server-key\"");
+                return request;
+            });
+        var requests = new HttpContextAccessor();
+        stats.Dispose();
+        using var jellyfin = Jellyfin();
+        stats = new(factory, clock, jellyfin: jellyfin, libraryAccess: Mock.Of<allstarr.Core.Protocols.IBackendLibraryAccessResolver>(), http: requests,
+            permissions: permissions.Object)
+        { FreshWait = TimeSpan.FromMinutes(1) };
+        Factory.Visiting.Value = true;
+        await Add(Play("2025-01-01T12:00:00Z"));
+
+        var warmed = await stats.GetAsync(Execution(), null, 2025, default);
+        permissions.Verify(source => source.CreateRequestAsync(It.Is<allstarr.Core.Protocols.ProtocolExecutionContext>(context =>
+            context.UseStoredBackendCredentials && context.VerifiedBackendPrincipalId == "listener"), It.IsAny<CancellationToken>()), Times.Once());
+
+        requests.HttpContext = new DefaultHttpContext();
+        requests.HttpContext.Request.Headers["X-Emby-Token"] = "fixture-token";
+        Assert.Same(warmed, await stats.GetAsync(Execution(), null, 2025, default));
+        Assert.Equal(1, factory.Reads);
+        // A visit with its own sign-in does not use the stored one.
+        permissions.Verify(source => source.CreateRequestAsync(It.IsAny<allstarr.Core.Protocols.ProtocolExecutionContext>(), It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    // The recaps here read no library tracks, so the media server is never called.
+    private static allstarr.Services.Jellyfin.JellyfinProxyService Jellyfin()
+    {
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient());
+        var cache = new DisabledApplicationCache();
+        return new(clients.Object, Microsoft.Extensions.Options.Options.Create(new allstarr.Models.Settings.JellyfinSettings { Url = "http://media.test" }),
+            new HttpContextAccessor(), Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Services.Jellyfin.JellyfinProxyService>.Instance, cache,
+            new allstarr.Core.Artwork.MediaAssetResolver(cache, Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Core.Artwork.MediaAssetResolver>.Instance),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+    }
+
+    // A listener's own app request, or the warm-up that reads on its behalf.
+    private allstarr.Core.Protocols.ProtocolExecutionContext Execution() => new(allstarr.Core.Protocols.ProtocolKind.Jellyfin, "backend", "listener",
+        new(owner, "jellyfin", "backend", "listener", "Listener", false), "stats-test", clock.UtcNow.AddMinutes(1), default);
+
+    [Fact]
     public async Task TheTimeZoneAnAppAsksInIsKeptSoRecapsCanBeWarmedForItAfterARestart()
     {
         Assert.Null(await stats.SavedTimeZoneAsync(owner, default));

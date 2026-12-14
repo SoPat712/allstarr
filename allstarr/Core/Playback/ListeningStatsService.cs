@@ -56,7 +56,8 @@ public sealed record ListeningStats(ListeningStatsPeriod Period, long PlayCount,
 
 public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock, SharedTagStore? tags = null,
     IEffectiveProviderPolicyResolver? policies = null, JellyfinProxyService? jellyfin = null,
-    IBackendLibraryAccessResolver? libraryAccess = null, IHttpContextAccessor? http = null, RecapArtworkWarmUp? artwork = null) : IDisposable
+    IBackendLibraryAccessResolver? libraryAccess = null, IHttpContextAccessor? http = null, RecapArtworkWarmUp? artwork = null,
+    IBackendLibraryPermissionSource? permissions = null) : IDisposable
 {
     private const int TopLimit = 50;
     public static readonly TimeSpan WarmEvery = TimeSpan.FromMinutes(1);
@@ -72,8 +73,10 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
     private const int RememberedRecaps = 24;
     private static readonly TimeSpan RememberedFor = TimeSpan.FromDays(1);
     private sealed record OpenedRecap(IntelligenceScope Scope, string? Period, int? Year, TimeZoneInfo Zone);
+    // A recap read with no media server sign-in at all is missing the library's artist credits, so it is kept apart from
+    // one read with a sign-in.
     private sealed record RecapKey(IntelligenceScope Scope, ListeningStatsPeriod Interval, bool Synthetic, bool CleanOnly, string? Revision,
-        long Edits = 0);
+        long Edits = 0, bool SignedIn = false);
     // An edited play leaves the counts as they were, so each edit moves the listener's answers to a new key.
     private readonly ConcurrentDictionary<Guid, long> historyEdits = new();
 
@@ -92,17 +95,23 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
     {
         if (session.AllstarrUserId is not { } owner || session.ExpiresAtUtc <= clock.UtcNow.UtcDateTime)
             throw new UnauthorizedAccessException();
+        var headers = string.IsNullOrWhiteSpace(session.JellyfinAccessToken) ? null
+            : new HeaderDictionary { ["X-Emby-Token"] = session.JellyfinAccessToken };
         return GetAsync(owner, session.BackendType.ToLowerInvariant(), session.BackendInstanceId, session.UserId,
-            session.IsAdministrator, period, year, token, timeZoneId);
+            session.IsAdministrator, period, year, token, timeZoneId, headers);
     }
 
     public Task<ListeningStats> GetAsync(ProtocolExecutionContext context, string? period, int? year, CancellationToken token, string? timeZoneId = null) =>
         GetAsync(context.RequireActor().EffectiveUserId ?? throw new UnauthorizedAccessException(),
             context.Protocol.ToString().ToLowerInvariant(), context.BackendInstanceId, context.VerifiedBackendPrincipalId,
-            null, period, year, token, timeZoneId);
+            null, period, year, token, timeZoneId, Copy(http?.HttpContext?.Request.Headers));
+
+    // A read can outlive its request, whose headers are then reused for another request, so they are copied up front.
+    private static HeaderDictionary? Copy(IHeaderDictionary? headers) =>
+        headers == null ? null : new HeaderDictionary(headers.ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase));
 
     private async Task<ListeningStats> GetAsync(Guid owner, string protocol, string backendInstanceId, string principalId,
-        bool? administrator, string? period, int? year, CancellationToken token, string? timeZoneId)
+        bool? administrator, string? period, int? year, CancellationToken token, string? timeZoneId, IHeaderDictionary? headers)
     {
         if (protocol is not ("jellyfin" or "subsonic")) throw new UnauthorizedAccessException();
         await using var db = await factory.CreateDbContextAsync(token);
@@ -121,7 +130,7 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
         if (!string.IsNullOrWhiteSpace(timeZoneId)) await RememberTimeZoneAsync(db, scope, principalId, zone.Id, token);
         opened[new(scope, period, year, zone)] = clock.UtcNow;
         if (opened.Count > RememberedRecaps) opened.TryRemove(opened.MinBy(item => item.Value));
-        return await CachedAsync(db, scope, interval, zone, actor, TimeSpan.Zero, true, token);
+        return await CachedAsync(db, scope, interval, zone, actor, TimeSpan.Zero, true, token, headers);
     }
 
     /// <summary>
@@ -206,8 +215,13 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
     }
 
     private async Task<ListeningStats> CachedAsync(AllstarrDbContext db, IntelligenceScope scope, ListeningStatsPeriod interval,
-        TimeZoneInfo zone, UserRecord listener, TimeSpan ahead, bool visit, CancellationToken token)
+        TimeZoneInfo zone, UserRecord listener, TimeSpan ahead, bool visit, CancellationToken token, IHeaderDictionary? headers = null)
     {
+        // Only the library's artist credits use a sign-in, so it matters only where they are read.
+        var readsLibrary = scope.Protocol == "jellyfin" && jellyfin != null && libraryAccess != null;
+        if (readsLibrary && (headers == null || !allstarr.Core.Identity.AuthHeaderHelper.HasAuthentication(headers)))
+            headers = await StoredSignInAsync(listener, token) ?? headers;
+        var signedIn = readsLibrary && headers != null && allstarr.Core.Identity.AuthHeaderHelper.HasAuthentication(headers);
         // Reading a long history takes a moment, so an answer is kept until the listener's plays change.
         var owner = scope.OwnerUserId;
         var policy = policies == null ? null : await policies.ResolveForUserAsync(owner, token);
@@ -221,28 +235,46 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
         var exclusions = await allstarr.Core.Music.TasteService.ExclusionsAsync(db, owner, token);
         var key = new RecapKey(scope, interval, listener.IsSynthetic, cleanOnly,
             exclusions.IsEmpty ? policy?.PreferenceRevision : policy?.PreferenceRevision + "|" + allstarr.Core.Matching.CanonicalCatalogKeys.Hash(exclusions.Stamp),
-            historyEdits.GetValueOrDefault(owner));
+            historyEdits.GetValueOrDefault(owner), signedIn);
         var last = cleanOnly ? null : cache.Get<KeptRecap>(key);
         if (last != null && last.Plays == plays && last.Finished == finished && last.FreshUntil > clock.UtcNow + ahead)
         { RequestTiming.Current?.NoteCache(true); artwork?.Queue(listener, last.Stats); return last.Stats; }
         RequestTiming.Current?.NoteCache(false);
-        var read = Read(key, plays, finished, zone, listener, http?.HttpContext?.Request.Headers, exclusions);
-        // While listening, every play makes a new read; a visit shows the last recap rather than wait on it.
-        if (visit && last != null && last.FreshUntil - KeptFor + StaleFor > clock.UtcNow)
+        var read = Read(key, plays, finished, zone, listener, signedIn ? headers : null, exclusions);
+        // While listening, every play makes a new read; a visit shows the last recap rather than wait on it. A signed-in
+        // visit with none of its own yet may show one read without the sign-in while its own read finishes.
+        var shown = last ?? (signedIn && !cleanOnly ? cache.Get<KeptRecap>(key with { SignedIn = false }) : null);
+        if (visit && shown != null && shown.FreshUntil - KeptFor + StaleFor > clock.UtcNow)
         {
             try { return await read.WaitAsync(FreshWait, token); }
-            catch (TimeoutException) { artwork?.Queue(listener, last.Stats); return last.Stats; }
+            catch (TimeoutException) { artwork?.Queue(listener, shown.Stats); return shown.Stats; }
         }
         return await read.WaitAsync(token);
     }
 
+    // Without a request (a warm-up) the library is read with the server's stored credentials for this listener, as the
+    // library access check does; the tracks asked about are already limited to those the listener may open.
+    private async Task<IHeaderDictionary?> StoredSignInAsync(UserRecord listener, CancellationToken token)
+    {
+        if (permissions == null) return null;
+        var execution = new ProtocolExecutionContext(ProtocolKind.Jellyfin, listener.BackendInstanceId, listener.BackendPrincipalId,
+            new allstarr.Core.Identity.AllstarrPrincipal(listener.Id, listener.BackendType, listener.BackendInstanceId, listener.BackendPrincipalId,
+                listener.DisplayName, listener.IsAdmin), "listening-stats", clock.UtcNow.AddMinutes(1), token)
+        { IsReadOnly = true, UseStoredBackendCredentials = true };
+        try
+        {
+            using var request = await permissions.CreateRequestAsync(execution, token);
+            return request != null && request.Headers.TryGetValues("Authorization", out var values)
+                ? new HeaderDictionary { ["Authorization"] = values.ToArray() } : null;
+        }
+        catch (Exception error) when (error is not OperationCanceledException) { return null; }
+    }
+
     // One read per recap and play count, apart from the visit that asked: a visit that gives up leaves it running, and the
     // next one shares it instead of starting over.
-    private Task<ListeningStats> Read(RecapKey key, long plays, long finished, TimeZoneInfo zone, UserRecord listener, IHeaderDictionary? requestHeaders,
+    private Task<ListeningStats> Read(RecapKey key, long plays, long finished, TimeZoneInfo zone, UserRecord listener, IHeaderDictionary? headers,
         allstarr.Core.Music.ListeningExclusions exclusions)
     {
-        var headers = requestHeaders == null ? null
-            : new HeaderDictionary(requestHeaders.ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase));
         Lazy<Task<ListeningStats>>? mine = null;
         mine = new(() =>
         {
