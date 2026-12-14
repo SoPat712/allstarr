@@ -39,6 +39,12 @@ public sealed class ClientApiSchemaTransformer : IOpenApiDocumentTransformer
                 schema.AnyOf = [reference, nullSchema];
                 schema.OneOf = null;
             }
+            else
+            {
+                // A reference with no declared type (free-form JSON such as smart playlist rules) already allows null.
+                schema.AnyOf = [reference, nullSchema];
+                schema.OneOf = null;
+            }
         }
 
         if (schema.Properties is { } properties)

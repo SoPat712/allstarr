@@ -14339,13 +14339,13 @@
             "description": "The rules in words, also shown by apps as the playlist\u0027s description."
           },
           "rules": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
+            "anyOf": [
               {
                 "description": "{\u0022all\u0022|\u0022any\u0022: [rule or group]}; a rule is {operator: {field: value}}. See /smart-playlists/fields.",
                 "$ref": "#/components/schemas/JsonElement"
+              },
+              {
+                "type": "null"
               }
             ]
           },
@@ -14527,12 +14527,12 @@
             "type": "string"
           },
           "rules": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/JsonElement"
+              },
+              {
+                "type": "null"
               }
             ]
           },
