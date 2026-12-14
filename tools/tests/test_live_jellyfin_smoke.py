@@ -467,7 +467,8 @@ class SearchContractTests(unittest.TestCase):
             root = Path(directory, "source")
             project = root / "tools/tests/SearchContract/SearchContract.csproj"
             for relative in ["tools/tests/SearchContract/SearchContract.csproj", "tools/tests/SearchContract/Program.cs",
-                             "allstarr/Services/Common/SearchRelevanceRanker.cs", "allstarr/Services/Common/FuzzyMatcher.cs"]:
+                             "allstarr/Services/Common/SearchRelevanceRanker.cs", "allstarr/Services/Common/FuzzyMatcher.cs",
+                             "allstarr/Services/Common/UnicodeText.cs"]:
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(SEARCH_PROJECT.parents[3] / relative, target)
