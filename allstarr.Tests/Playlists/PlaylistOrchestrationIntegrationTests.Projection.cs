@@ -218,6 +218,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
                 System.Collections.Immutable.ImmutableDictionary<ProviderCapabilityKind, System.Collections.Immutable.ImmutableArray<string>>.Empty,
                 System.Collections.Immutable.ImmutableHashSet<string>.Empty, "Lossless", 0));
         var reader = new DurablePlaylistProjectionReader(factory, access.Object, useGateway ? gateway.Object : null, policies.Object);
+        // The library arranged for routing is kept until the library changes, so neither read below reads it again.
+        await reader.ReadByLinkIdsAsync(_user, [_link], viewerUserId: _user);
         commands.Reset();
         await reader.ReadByLinkIdsAsync(_user, [_link], viewerUserId: _user);
         var singleReads = commands.ReadCount;
@@ -229,7 +231,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         var bulkReads = commands.ReadCount;
         output.WriteLine($"Bulk projection gateway={useGateway}: one link={singleReads} reads, four links={bulkReads} reads.");
         Assert.Equal(singleReads, bulkReads);
-        Assert.Equal(15, bulkReads);
+        Assert.Equal(14, bulkReads);
         Assert.Equal(4, bulk.Count);
         access.Verify(item => item.ResolveUserAsync(_user, It.IsAny<CancellationToken>()), Times.Once);
         policies.Verify(item => item.ResolveForUserAsync(_user, It.IsAny<CancellationToken>()), Times.Once);
@@ -399,6 +401,72 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         Assert.Equal(187654, summary.DurationMilliseconds);
         Assert.Equal(summary.DurationMilliseconds, detail.DurationMilliseconds);
         Assert.Equal(detail.DurationMilliseconds, detail.Tracks.Sum(track => track.DurationMilliseconds ?? 0));
+    }
+
+    [Fact]
+    public async Task PlaylistRouteLibrary_IsBuiltOncePerLibraryRevisionForConcurrentReaders()
+    {
+        var libraryReads = new SlowLibraryReads();
+        var factory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
+            .UseSqlite(_database.ConnectionString).AddInterceptors(new SqlitePragmaInterceptor(), libraryReads).Options);
+        var access = new TestBackendLibraryAccess(factory, "music");
+        var reader = new DurablePlaylistProjectionReader(factory, access);
+        var viewer = await access.ResolveUserAsync(_user);
+        async Task RenameAsync(string title)
+        {
+            await using var db = await _factory.CreateDbContextAsync();
+            (await db.LibraryTracks.SingleAsync(item => item.Id == _trackOne)).Title = title;
+            await db.SaveChangesAsync();
+        }
+        async Task<TrackRouteLibrary[]> ReadConcurrentlyAsync(BackendLibraryAccessContext readerAccess) =>
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+            {
+                await using var db = await factory.CreateDbContextAsync();
+                return await reader.RouteLibraryAsync(db, readerAccess, "backend", "jellyfin", CancellationToken.None);
+            })));
+
+        await RenameAsync("Renamed once");
+        libraryReads.Reset();
+        var first = await ReadConcurrentlyAsync(viewer);
+        Assert.Equal(1, libraryReads.Count);
+        Assert.All(first, routes => Assert.Same(first[0], routes));
+        Assert.Equal("Renamed once", first[0].For("backend").ById[_trackOne].Title);
+        Assert.Contains(_trackTwo, first[0].For("backend").Ids);
+        Assert.Same(first[0], (await ReadConcurrentlyAsync(viewer))[0]);
+        Assert.Equal(1, libraryReads.Count);
+
+        await RenameAsync("Renamed twice");
+        var changed = await ReadConcurrentlyAsync(viewer);
+        Assert.Equal(2, libraryReads.Count);
+        Assert.All(changed, routes => Assert.Same(changed[0], routes));
+        Assert.NotSame(first[0], changed[0]);
+        Assert.Equal("Renamed twice", changed[0].For("backend").ById[_trackOne].Title);
+
+        // A viewer who can't read the library gets its own, empty arrangement.
+        var restricted = await ReadConcurrentlyAsync(viewer with { Access = new(true, []) });
+        Assert.Equal(3, libraryReads.Count);
+        Assert.Empty(restricted[0].For("backend").Ids);
+    }
+
+    private sealed class SlowLibraryReads : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private int _count;
+        public int Count => Volatile.Read(ref _count);
+        public void Reset() => Interlocked.Exchange(ref _count, 0);
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM \"library_tracks\"", StringComparison.Ordinal) &&
+                !command.CommandText.Contains("UPDATE", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref _count);
+                // Slow enough that every concurrent reader arrives while the first build is still reading.
+                await Task.Delay(200, cancellationToken);
+            }
+            return result;
+        }
     }
 
     [Fact]

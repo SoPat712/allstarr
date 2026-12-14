@@ -146,6 +146,51 @@ public sealed class DurablePlaylistProjectionReader(
     IProtocolProviderGateway? providerGateway = null,
     IEffectiveProviderPolicyResolver? effectivePolicies = null)
 {
+    // Arranging the listener's library for routing reads and indexes every library song, which every playlist list and
+    // opened playlist did again. The arrangement holds until the library changes, and concurrent reads share one build.
+    private sealed record RouteLibraryEntry(long Revision, Lazy<Task<TrackRouteLibrary>> Work);
+    private const int MaximumRouteLibraries = 32;
+    private static readonly Dictionary<string, RouteLibraryEntry> RouteLibraries = new(StringComparer.Ordinal);
+
+    internal async Task<TrackRouteLibrary> RouteLibraryAsync(AllstarrDbContext database, BackendLibraryAccessContext access,
+        string backendInstanceId, string targetProtocol, CancellationToken cancellationToken)
+    {
+        if (access.Context == null) return new([]);
+        if (access.Context.Principal == null) throw new UnauthorizedAccessException("A linked viewer is required.");
+        var jellyfin = targetProtocol == "jellyfin";
+        var revision = database.LibraryReadRevision;
+        var key = JsonSerializer.Serialize(new
+        {
+            Database = database.Database.GetConnectionString(),
+            access.Context.Protocol,
+            access.Context.BackendInstanceId,
+            Libraries = access.Access.Succeeded ? access.Access.LibraryIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() : [],
+            Target = backendInstanceId,
+            Jellyfin = jellyfin
+        });
+        RouteLibraryEntry entry;
+        lock (RouteLibraries)
+        {
+            if (!RouteLibraries.TryGetValue(key, out entry!) || entry.Revision != revision ||
+                entry.Work.IsValueCreated && (entry.Work.Value.IsFaulted || entry.Work.Value.IsCanceled))
+            {
+                if (!RouteLibraries.ContainsKey(key) && RouteLibraries.Count >= MaximumRouteLibraries)
+                    RouteLibraries.Remove(RouteLibraries.Keys.First());
+                // Only the wait is cancellable, so a reader that leaves doesn't fail the build for the others.
+                entry = new(revision, new(() => Task.Run(async () =>
+                {
+                    await using var read = await factory.CreateDbContextAsync();
+                    return new TrackRouteLibrary(await LibraryTrackAccess.Query(read, access).Where(item =>
+                        item.BackendInstanceId == backendInstanceId &&
+                        (jellyfin ? item.Protocol == "jellyfin" : item.Protocol == "subsonic" || item.Protocol == "opensubsonic" || item.Protocol == "navidrome"))
+                        .ToArrayAsync());
+                })));
+                RouteLibraries[key] = entry;
+            }
+        }
+        return await entry.Work.Value.WaitAsync(cancellationToken);
+    }
+
     public async Task<DurablePlaylistProjection?> ReadByNameAsync(
         Guid? ownerUserId,
         string name,
@@ -280,7 +325,6 @@ public sealed class DurablePlaylistProjectionReader(
                 ? await providerGateway.GetPlayableProviderOrderAsync(actor, cancellationToken) : [];
             var overrideRecords = await ManualTrackOverrides.LoadAsync(database, viewer, external, cancellationToken);
             var overrides = ManualTrackOverrides.Index(external, overrideRecords, viewer);
-            var library = await LibraryTrackAccess.Query(database, access).ToArrayAsync(cancellationToken);
             var viewerRoutes = new Dictionary<(string Backend, string Protocol), TrackRouteLibrary>();
             foreach (var snapshot in viewerSnapshots)
             {
@@ -311,10 +355,7 @@ public sealed class DurablePlaylistProjectionReader(
                 var libraryScope = (link.TargetBackendInstanceId, link.TargetProtocol);
                 if (!viewerRoutes.TryGetValue(libraryScope, out var currentRoutes))
                 {
-                    currentRoutes = new TrackRouteLibrary(library.Where(item =>
-                        item.BackendInstanceId == link.TargetBackendInstanceId &&
-                        (link.TargetProtocol == "jellyfin" ? item.Protocol == "jellyfin" :
-                            item.Protocol is "subsonic" or "opensubsonic" or "navidrome")));
+                    currentRoutes = await RouteLibraryAsync(database, access, link.TargetBackendInstanceId, link.TargetProtocol, cancellationToken);
                     viewerRoutes.Add(libraryScope, currentRoutes);
                 }
                 var projected = currentEntries.Select(entry => ProjectEntry(entry, currentExternal[entry.ExternalMetadataSnapshotId],
@@ -783,18 +824,10 @@ public sealed class DurablePlaylistProjectionReader(
             await effectivePolicies.ResolveForUserAsync(viewerUserId, cancellationToken);
         var matchedCanonicalIds = publishedMatches.Values.Where(item => item.CanonicalRecordingId.HasValue)
             .Select(item => item.CanonicalRecordingId!.Value).Concat(canonicalIds).Distinct().ToArray();
-        var library = await LibraryTrackAccess.Query(database, access)
-            .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId &&
-                           (link.TargetProtocol == "jellyfin"
-                               ? item.Protocol == "jellyfin"
-                               : item.Protocol == "subsonic" ||
-                                 item.Protocol == "opensubsonic" ||
-                                 item.Protocol == "navidrome"))
-            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var routes = await RouteLibraryAsync(database, access, link.TargetBackendInstanceId, link.TargetProtocol, cancellationToken);
         var recordingDurations = await database.CanonicalRecordings.AsNoTracking()
             .Where(item => matchedCanonicalIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.DurationMilliseconds, cancellationToken);
-        var routes = new TrackRouteLibrary(library.Values);
         var projectedEntries = entries.Select(entry => ProjectEntry(
                 entry,
                 external[entry.ExternalMetadataSnapshotId],

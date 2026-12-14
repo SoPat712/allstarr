@@ -61,7 +61,8 @@ public sealed class TrackRouteLibrary(IEnumerable<LibraryTrackRecord> tracks)
             ById = tracks.ToDictionary(item => item.Id);
             Ids = ById.Keys.ToHashSet();
             LibraryIds = ById.Values.Select(item => item.BackendLibraryId).ToHashSet(StringComparer.Ordinal);
-            Candidates = new TrackMatchDecisionEngine().PrepareCandidates(ById.Values.Select(LocalCopyPreference.ToCandidate));
+            // Only a search for an unlinked library copy scores songs against the library; a playlist list never does.
+            candidates = new(() => new TrackMatchDecisionEngine().PrepareCandidates(ById.Values.Select(LocalCopyPreference.ToCandidate)));
             FirstByRecording = ById.Values.Where(item => item.CanonicalRecordingId.HasValue)
                 .GroupBy(item => item.CanonicalRecordingId!.Value)
                 .ToDictionary(group => group.Key, group => group
@@ -76,7 +77,8 @@ public sealed class TrackRouteLibrary(IEnumerable<LibraryTrackRecord> tracks)
         public Dictionary<Guid, LibraryTrackRecord> ById { get; }
         public HashSet<Guid> Ids { get; }
         public HashSet<string> LibraryIds { get; }
-        public TrackMatchCandidateSet Candidates { get; }
+        private readonly Lazy<TrackMatchCandidateSet> candidates;
+        public TrackMatchCandidateSet Candidates => candidates.Value;
         public Dictionary<Guid, LibraryTrackRecord> FirstByRecording { get; }
     }
 }
