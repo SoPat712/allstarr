@@ -38,7 +38,7 @@ public sealed partial class DurableBackupService
             var manifest = await VerifyArchiveAsync(archivePath, cancellationToken);
             using (var archive = ZipFile.OpenRead(archivePath))
             {
-                foreach (var name in ArchiveFiles)
+                foreach (var name in ArchiveFilesFor(manifest.FormatVersion))
                 {
                     await using var input = archive.GetEntry(name)!.Open();
                     await using var output = CreatePrivateFile(Path.Combine(directory, name));
@@ -50,6 +50,7 @@ public sealed partial class DurableBackupService
                 cancellationToken, allowPendingMigrations: true);
             if (schema != manifest.LastMigrationId)
                 throw new BackupVerificationException("The backup manifest does not match the database schema.");
+            if (manifest.FormatVersion != 1) await ReadDataProtectionKeysAsync(Path.Combine(directory, DataProtectionFile), cancellationToken);
             File.Delete(archivePath);
             await using (var output = CreatePrivateFile(Path.Combine(directory, RestoreIdFile)))
             {
@@ -73,8 +74,9 @@ public sealed partial class DurableBackupService
             throw new InvalidOperationException("A restore can only be applied before storage initialization.");
         RejectLinkedPath(PendingDirectory);
         var pendingFiles = Directory.GetFileSystemEntries(PendingDirectory);
-        if (pendingFiles.Length != 4 || pendingFiles.Any(path =>
-                !ArchiveFiles.Append(RestoreIdFile).Contains(Path.GetFileName(path), StringComparer.Ordinal)))
+        var pendingNames = pendingFiles.Select(path => Path.GetFileName(path)).ToHashSet(StringComparer.Ordinal);
+        var expectedNames = ArchiveFilesFor(pendingNames.Contains(DataProtectionFile) ? CurrentFormatVersion : 1).Append(RestoreIdFile).ToArray();
+        if (pendingFiles.Length != expectedNames.Length || !pendingNames.SetEquals(expectedNames))
             throw new BackupVerificationException("The pending restore is incomplete.");
         foreach (var path in pendingFiles) RejectLinkedPath(path);
         var idPath = Path.Combine(PendingDirectory, RestoreIdFile);
@@ -87,8 +89,8 @@ public sealed partial class DurableBackupService
         await using (var stream = File.OpenRead(manifestPath))
             manifest = await JsonSerializer.DeserializeAsync<BackupManifest>(stream, JsonOptions, cancellationToken)
                 ?? throw new BackupVerificationException("The pending restore manifest is invalid.");
-        if (manifest.FormatVersion != 1 || manifest.Id == Guid.Empty || manifest.Sha256 is null ||
-            manifest.Sha256.Count != 2 || !manifest.Sha256.ContainsKey(DatabaseFile) || !manifest.Sha256.ContainsKey(KeyRingFile))
+        if (!HasValidShape(manifest) || manifest.Id == Guid.Empty ||
+            !ArchiveFilesFor(manifest.FormatVersion).Append(RestoreIdFile).ToHashSet(StringComparer.Ordinal).SetEquals(pendingNames))
             throw new BackupVerificationException("The pending restore manifest is invalid.");
         foreach (var (name, hash) in manifest.Sha256)
             if (await HashAsync(Path.Combine(PendingDirectory, name), cancellationToken) != hash)
@@ -102,6 +104,9 @@ public sealed partial class DurableBackupService
         foreach (var path in targets.Values) RejectLinkedPath(path);
         var previous = Path.Combine(Path.GetFullPath(options.DataDirectory), $"pre-restore-{id:N}");
         await PreparePreviousFilesAsync(previous, id, targets, cancellationToken);
+        // Protection keys are only ever added, so this step needs no preserved copy and is safe to repeat.
+        if (manifest.FormatVersion != 1)
+            await RestoreDataProtectionKeysAsync(Path.Combine(PendingDirectory, DataProtectionFile), cancellationToken);
         // The prior pair is safely preserved before either live file is replaced. Pending
         // files remain intact until both replacements finish, so interrupted startup can retry.
         await ReplaceFromPendingAsync(KeyRingFile, targets[KeyRingFile], cancellationToken);
@@ -209,7 +214,8 @@ public sealed partial class DurableBackupService
         await stream.FlushAsync(cancellationToken);
         stream.Flush(flushToDisk: true);
     }
-    private static long EntryLimit(string name) => name == DatabaseFile ? MaximumDatabaseBytes : name == KeyRingFile ? 1024 * 1024 : 64 * 1024;
+    private static long EntryLimit(string name) =>
+        name == DatabaseFile ? MaximumDatabaseBytes : name is KeyRingFile or DataProtectionFile ? 1024 * 1024 : 64 * 1024;
     private static async Task CopyBoundedAsync(Stream source, Stream target, long maximumBytes, CancellationToken cancellationToken)
     {
         var buffer = new byte[64 * 1024];

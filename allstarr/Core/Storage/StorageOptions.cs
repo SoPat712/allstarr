@@ -18,6 +18,8 @@ public sealed class StorageOptions
     public int BackupRetentionCount { get; set; } = 10;
     public string DatabasePath => Path.Combine(Path.GetFullPath(DataDirectory), DatabaseFileName);
     public string BackupDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "backups");
+    // ASP.NET data-protection keys: they protect extension sign-in sessions, dashboard sign-in and playback links.
+    public string DataProtectionKeysDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "data-protection");
     public string ConnectionString => new SqliteConnectionStringBuilder
     {
         DataSource = DatabasePath,

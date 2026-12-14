@@ -450,8 +450,8 @@ builder.Services.AddOpenApi("v1", options =>
     });
 });
 builder.Services.AddHttpContextAccessor();
-var dataProtectionKeysPath = Path.Combine(builder.Configuration["Storage:DataDirectory"] ?? "/app/data", "data-protection");
-var dataProtectionKeysDirectory = new DirectoryInfo(dataProtectionKeysPath);
+var dataProtectionKeysDirectory = new DirectoryInfo((builder.Configuration.GetSection(StorageOptions.SectionName)
+    .Get<StorageOptions>() ?? new StorageOptions()).DataProtectionKeysDirectory);
 dataProtectionKeysDirectory.Create();
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(dataProtectionKeysDirectory)

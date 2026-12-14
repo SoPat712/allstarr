@@ -37,7 +37,14 @@ public sealed partial class DurableBackupService(
     internal const string DatabaseFile = "allstarr.db";
     internal const string KeyRingFile = "keyring.json";
     internal const string ManifestFile = "manifest.json";
-    private static readonly string[] ArchiveFiles = [DatabaseFile, KeyRingFile, ManifestFile];
+    internal const string DataProtectionFile = "data-protection.json";
+    // Format 1 archives hold the database and key ring. Format 2 adds the data-protection keys that protect extension
+    // sign-in sessions, so a restored server can still read them; both formats restore.
+    internal const int CurrentFormatVersion = 2;
+    private static readonly string[] FormatOneFiles = [DatabaseFile, KeyRingFile, ManifestFile];
+    private static readonly string[] FormatTwoFiles = [DatabaseFile, KeyRingFile, DataProtectionFile, ManifestFile];
+    private static string[] ArchiveFilesFor(int formatVersion) => formatVersion == 1 ? FormatOneFiles : FormatTwoFiles;
+    private static string[] HashedFilesFor(int formatVersion) => ArchiveFilesFor(formatVersion).Where(name => name != ManifestFile).ToArray();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,
@@ -99,11 +106,12 @@ public sealed partial class DurableBackupService(
 
     internal static async Task<BackupManifest> ReadManifestAsync(ZipArchive archive, CancellationToken cancellationToken)
     {
-        if (archive.Entries.Count != ArchiveFiles.Length ||
-            archive.Entries.Select(item => item.FullName).Distinct(StringComparer.Ordinal).Count() != ArchiveFiles.Length ||
-            archive.Entries.Any(item => !ArchiveFiles.Contains(item.FullName, StringComparer.Ordinal) ||
-                ((item.ExternalAttributes >> 16) & 0xF000) == 0xA000))
-            throw new BackupVerificationException("The backup must contain only the database, key ring, and manifest.");
+        var names = archive.Entries.Select(item => item.FullName).ToArray();
+        var expected = names.Contains(DataProtectionFile, StringComparer.Ordinal) ? FormatTwoFiles : FormatOneFiles;
+        if (names.Length != expected.Length || names.Distinct(StringComparer.Ordinal).Count() != expected.Length ||
+            names.Any(name => !expected.Contains(name, StringComparer.Ordinal)) ||
+            archive.Entries.Any(item => ((item.ExternalAttributes >> 16) & 0xF000) == 0xA000))
+            throw new BackupVerificationException("The backup must contain only the database, key ring, protection keys, and manifest.");
         var entry = archive.GetEntry(ManifestFile)!;
         if (archive.Entries.Any(item => item.Length < 0 || item.Length > EntryLimit(item.FullName)))
             throw new BackupVerificationException("Backup metadata exceeds its size limit.");
@@ -119,11 +127,11 @@ public sealed partial class DurableBackupService(
                 document.RootElement.EnumerateObject().Select(item => item.Name).Distinct(StringComparer.Ordinal).Count() != 6)
                 throw new BackupVerificationException("The backup manifest is invalid.");
             var manifest = document.Deserialize<BackupManifest>(JsonOptions);
-            if (manifest is null || manifest.FormatVersion != 1 || manifest.Id == Guid.Empty ||
+            if (manifest is null || !HasValidShape(manifest) || manifest.Id == Guid.Empty ||
                 string.IsNullOrWhiteSpace(manifest.AppVersion) || string.IsNullOrWhiteSpace(manifest.LastMigrationId) ||
-                manifest.CreatedAt == default || manifest.Sha256 is null || manifest.Sha256.Count != 2 ||
-                !manifest.Sha256.ContainsKey(DatabaseFile) || !manifest.Sha256.ContainsKey(KeyRingFile) ||
-                document.RootElement.GetProperty("sha256").EnumerateObject().Count() != 2 ||
+                manifest.CreatedAt == default ||
+                !ArchiveFilesFor(manifest.FormatVersion).SequenceEqual(expected, StringComparer.Ordinal) ||
+                document.RootElement.GetProperty("sha256").EnumerateObject().Count() != manifest.Sha256.Count ||
                 manifest.Sha256.Values.Any(hash => hash is null || hash.Length != 64 ||
                     hash.Any(value => !char.IsAsciiHexDigit(value)) || hash != hash.ToLowerInvariant()))
                 throw new BackupVerificationException("The backup manifest is invalid.");
@@ -164,6 +172,12 @@ public sealed partial class DurableBackupService(
         finally { foreach (var key in ring.Keys.Values) CryptographicOperations.ZeroMemory(key); }
         return compatibility.AppliedSchemaVersion;
     }
+
+    // The manifest names exactly the files its format holds, each with a checksum.
+    private static bool HasValidShape(BackupManifest manifest) =>
+        manifest.FormatVersion is 1 or CurrentFormatVersion && manifest.Sha256 is not null &&
+        manifest.Sha256.Count == HashedFilesFor(manifest.FormatVersion).Length &&
+        HashedFilesFor(manifest.FormatVersion).All(manifest.Sha256.ContainsKey);
 
     private static BackupArtifact ToArtifact(string path, BackupManifest manifest) =>
         new(manifest.Id, Path.GetFileName(path), new FileInfo(path).Length, null, manifest.LastMigrationId, manifest.AppVersion, manifest.CreatedAt);

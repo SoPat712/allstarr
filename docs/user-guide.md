@@ -435,7 +435,7 @@ Neither folder is in the database backup. Back up kept and downloaded music your
 
 **Backups.** **Settings → Backups and health** shows the last verified backup, its size and the next run. Daily backups are on by default at **03:00 UTC**, keeping 14 daily, 8 weekly and 10 manual copies. Change **Backup time (UTC)**, **Daily copies**, **Weekly copies**, the **Backup folder** and **Manual copies** in **Backup schedule**. **Back up now** makes a snapshot in the background; wait for it to finish before you **Download** it. A saved backup's **More** menu has **Restore…** and **Remove…**; removing deletes that backup's file from the backup folder.
 
-A backup holds the database and encryption keys, so keep downloaded ZIP files private. Audio, kept songs, the track cache and installed extensions are not included; back them up separately. A different backup folder must already exist inside the container; mount synchronized storage first.
+A backup holds the database and encryption keys, including the keys that protect extension sign-ins, so keep downloaded ZIP files private. Audio, kept songs, the track cache and installed extensions are not included; back them up separately. A different backup folder must already exist inside the container; mount synchronized storage first.
 
 To restore, choose **Restore…** on a saved backup or **Restore from a file**, then type `RESTORE`. **Back up the current state first** is offered. The restore takes effect when Allstarr next restarts; it doesn't restart on its own. Details are in [storage operations](operations/storage.md).
 

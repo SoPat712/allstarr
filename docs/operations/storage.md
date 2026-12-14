@@ -10,7 +10,7 @@ Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DA
 | --- | --- |
 | `allstarr.db`, `allstarr.db-wal`, `allstarr.db-shm` | Database and its live SQLite files |
 | `keyring.json` | Keys for saved passwords, tokens and keys |
-| `data-protection/` | Dashboard sign-in protection keys |
+| `data-protection/` | Protection keys for dashboard and extension sign-ins and playback links |
 | `.allstarr-storage` | Marker used to recognise a copied data folder |
 | `downloads/`, `kept/` | Downloaded and kept music |
 | `extensions/` | Installed extension packages |
@@ -72,7 +72,7 @@ Set up backups in **Settings → Backups and health**.
 
 The status card shows the last verified backup, its size, the next run and any failure. **Back up now** queues the work; it is not done until the status says so. Work survives a restart, and overlapping requests don't start a second backup. A missed schedule runs once after recovery. Schedule changes apply without a restart.
 
-Each backup is a private ZIP with a consistent database snapshot, the key ring, and a manifest with checksums. Creating it checks the database and keys; downloading it checks the checksums again. Keep downloaded archives private: the database and key ring together unlock saved credentials. Backups do not include music, caches, deployment files, extension packages or optional service volumes.
+Each backup is a private ZIP with a consistent database snapshot, the key ring, the `data-protection/` keys and a manifest with checksums. The data-protection keys protect extension sign-in sessions; without them a restored server can't read those sessions. Creating it checks the database and keys; downloading it checks the checksums again. Keep downloaded archives private: the database and key ring together unlock saved credentials, and the data-protection keys add nothing a holder of the key ring couldn't already reach. Backups do not include music, caches, deployment files, extension packages or optional service volumes.
 
 Retention keeps the newest backup from each of the last 14 UTC days and 8 ISO weeks, plus the 10 newest manual backups. One file can count as both daily and weekly. Cleanup deletes only backups Allstarr made and that are unchanged; it keeps damaged or changed files, unrelated files and backups from earlier versions.
 
@@ -99,7 +99,9 @@ Recreate the container, then save `/backup-export` as **Backup folder**. The lon
 
 In **Settings → Backups and health**, choose a backup ZIP and confirm **Restore on restart**. Uploads are limited to 1 GiB, with at most 4 GiB of expanded database. Allstarr checks the archive, its schema history, the database and the keys, then stages the files in `restore-pending/`. Nothing changes until you restart Allstarr. While a restore is pending, no other backup or restore can start.
 
-On restart, Allstarr moves the current database and key ring to a private `pre-restore-*` folder, then installs the staged pair. Keep that folder until you have checked accounts, playlists and settings; backup retention never removes it. Caches, music and extension packages are not part of a restore.
+On restart, Allstarr moves the current database and key ring to a private `pre-restore-*` folder, then installs the staged pair. It adds the backup's data-protection keys to `data-protection/` beside the ones already there and never removes a key, so sessions saved before or after the backup stay readable. Keep the `pre-restore-*` folder until you have checked accounts, playlists and settings; backup retention never removes it. Caches, music and extension packages are not part of a restore.
+
+Backups made by earlier versions have no data-protection keys. After restoring one onto another server, or onto a data folder that lost `data-protection/`, each extension's saved sign-in can't be read. Allstarr then treats that extension as signed out: it logs `session.load-failed` once in the extension's log, moves the file aside as `signed-session-*.protected.unreadable-<time>`, and the dashboard asks for a new sign-in (automatic sign-in runs where it is on). Other sources, searches and playlists keep working. The moved file is still readable with the original keys; delete it once the extension is signed in again.
 
 If the restore is interrupted, it is retried at the next restart. If it fails, storage stays unavailable with `restore_application_failed`; fix the disk or permission problem and restart again. Keep the database and key-ring paths unchanged while you recover, and don't remove pending files or swap individual files by hand: the database and key ring must stay a matching pair. A key ring on a read-only mount can't be replaced, and restore paths must not be symbolic links.
 

@@ -102,15 +102,22 @@ public sealed partial class DurableBackupService
             await using (var source = File.OpenRead(secretOptions.KeyRingPath))
             await using (var target = CreatePrivateFile(keyPath)) await source.CopyToAsync(target, token);
             Capture(keyPath, owned);
+            var protectionPath = Path.Combine(temporary, DataProtectionFile);
+            await WriteDataProtectionKeysAsync(protectionPath, token);
+            Capture(protectionPath, owned);
             var schema = await VerifySnapshotAsync(snapshotPath, keyPath, token);
-            var manifest = new BackupManifest(1, row.Id, AppVersion.Version, schema, row.CreatedAt,
+            var manifest = new BackupManifest(CurrentFormatVersion, row.Id, AppVersion.Version, schema, row.CreatedAt,
                 new Dictionary<string, string>(StringComparer.Ordinal)
-                { [DatabaseFile] = await HashAsync(snapshotPath, token), [KeyRingFile] = await HashAsync(keyPath, token) });
+                {
+                    [DatabaseFile] = await HashAsync(snapshotPath, token),
+                    [KeyRingFile] = await HashAsync(keyPath, token),
+                    [DataProtectionFile] = await HashAsync(protectionPath, token)
+                });
             RequireRoot(row, root.Identity);
             output = CreatePrivateFile(partial, FileShare.Read | FileShare.Delete);
             using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
             {
-                foreach (var name in new[] { DatabaseFile, KeyRingFile })
+                foreach (var name in HashedFilesFor(CurrentFormatVersion))
                 {
                     await using var source = File.OpenRead(Path.Combine(temporary, name));
                     await using var entry = archive.CreateEntry(name, CompressionLevel.Fastest).Open();
