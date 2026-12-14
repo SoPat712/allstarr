@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.ManagedFiles;
 
@@ -16,19 +17,27 @@ public static partial class ManagedPathTemplate
         if (string.IsNullOrWhiteSpace(template) || Path.IsPathRooted(template))
             throw new ArgumentException("The managed-file path template must be relative.", nameof(template));
 
+        // Each token is replaced once, so a title that itself reads like a token ("{Intro}") stays text.
         var rendered = TokenRegex().Replace(template, match => RenderToken(match, values));
-        if (TokenRegex().IsMatch(rendered))
-            throw new ArgumentException("The managed-file path template contains an invalid token.", nameof(template));
 
         var segments = rendered.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length == 0 || segments.Any(segment => segment is "." or ".."))
             throw new ArgumentException("The managed-file path template contains an unsafe segment.", nameof(template));
 
-        var safe = segments.Select(SanitizeSegment).ToArray();
+        var safe = segments.Select(Clean).ToArray();
         var extension = NormalizeExtension(values.Extension);
-        safe[^1] = Path.ChangeExtension(safe[^1], extension);
+        // The extension is added to the file name rather than swapped for whatever follows its last dot, so
+        // "Mr. Brightside" keeps its whole title. Names fit the 255-byte limit of common file systems.
+        var name = safe[^1];
+        var stem = name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name[..^extension.Length] : name;
+        for (var index = 0; index < safe.Length - 1; index++)
+            safe[index] = Fit(safe[index], MaxCharacters, MaxNameBytes);
+        safe[^1] = Fit(stem, MaxCharacters - extension.Length, MaxNameBytes - extension.Length) + extension;
         return Path.Combine(safe);
     }
+
+    private const int MaxCharacters = 180;
+    private const int MaxNameBytes = 255;
 
     private static string RenderToken(Match match, ManagedTrackPathValues values)
     {
@@ -60,16 +69,32 @@ public static partial class ManagedPathTemplate
         return SanitizeSegment(rendered);
     }
 
-    private static string SanitizeSegment(string value)
+    private static string SanitizeSegment(string value) => Fit(Clean(value), MaxCharacters, int.MaxValue);
+
+    private static string Clean(string value)
     {
-        var normalized = value.Normalize(NormalizationForm.FormKC).Trim();
+        var normalized = UnicodeText.Normalize(value, NormalizationForm.FormKC, "_").Trim();
         var invalid = Path.GetInvalidFileNameChars().ToHashSet();
         invalid.UnionWith(['/', '\\', ':', '\0']);
         var safe = new string(normalized.Select(character => invalid.Contains(character) || char.IsControl(character) ? '_' : character).ToArray())
             .Trim().TrimEnd('.');
-        if (safe is "" or "." or "..")
-            return "Unknown";
-        return safe.Length <= 180 ? safe : safe[..180];
+        return safe is "" or "." or ".." ? "Unknown" : safe;
+    }
+
+    // Cuts on whole code points, so an emoji is never split into half a surrogate pair.
+    private static string Fit(string value, int maxCharacters, int maxBytes)
+    {
+        var builder = new StringBuilder();
+        var bytes = 0;
+        foreach (var rune in value.EnumerateRunes())
+        {
+            if (builder.Length + rune.Utf16SequenceLength > maxCharacters || bytes + rune.Utf8SequenceLength > maxBytes) break;
+            builder.Append(rune.ToString());
+            bytes += rune.Utf8SequenceLength;
+        }
+
+        var fitted = builder.ToString().TrimEnd(' ', '.');
+        return fitted.Length == 0 ? "Unknown" : fitted;
     }
 
     private static string NormalizeExtension(string extension)

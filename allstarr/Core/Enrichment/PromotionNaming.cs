@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Enrichment;
 
@@ -227,7 +228,7 @@ public static class PromotionNaming
     {
         var builder = new StringBuilder(value.Length);
         foreach (var rune in value.EnumerateRunes()) builder.Append(rune.ToString());
-        return builder.ToString().Normalize(NormalizationForm.FormC);
+        return UnicodeText.Normalize(builder.ToString(), NormalizationForm.FormC, "_");
     }
 
     internal static string AddCollisionSuffix(string relativePath, int collision)
@@ -401,7 +402,9 @@ public static class PromotionNaming
                 if (pair.Value is null) continue;
                 if (pair.Value.Length > MaxValueLength) throw Error(0, 0, "A metadata value exceeds the supported length.");
                 Charge(pair.Value.Length);
-                fields[pair.Key] = pair.Value.Replace(Separator, '_');
+                // An album or artist named "." or ".." is metadata, not a path step: it names its folder "_" like
+                // any other name that is only dots, instead of failing as traversal.
+                fields[pair.Key] = pair.Value is "." or ".." ? "_" : pair.Value.Replace(Separator, '_');
             }
         }
 

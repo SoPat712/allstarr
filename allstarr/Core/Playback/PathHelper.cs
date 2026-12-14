@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using IOFile = System.IO.File;
 
@@ -18,13 +19,20 @@ public static class PathHelper
         var prefix = trackNumber is { } number ? $"{number:D2} - " : string.Empty;
         var suffix = string.IsNullOrEmpty(provider) || string.IsNullOrEmpty(externalId)
             ? string.Empty
-            : $" [{SanitizeFileName(provider)}-{SanitizeFileName(externalId)}]";
+            : $" [{SanitizePathSegment(provider, MaxIdBytes)}-{SanitizePathSegment(externalId, MaxIdBytes)}]";
+        // The title gives way so the whole file name fits the 255-byte limit of common file systems: a long
+        // Japanese title is 3 bytes a character.
+        var titleBytes = MaxNameBytes - Encoding.UTF8.GetByteCount(prefix + suffix + extension);
         return Path.Combine(
             downloadPath,
             SanitizeFolderName(artist),
             SanitizeFolderName(album),
-            $"{prefix}{SanitizeFileName(title)}{suffix}{extension}");
+            $"{prefix}{SanitizePathSegment(title, Math.Max(1, titleBytes))}{suffix}{extension}");
     }
+
+    private const int MaxSegmentCharacters = 100;
+    private const int MaxNameBytes = 255;
+    private const int MaxIdBytes = 100;
 
     public static string SanitizeFileName(string fileName) => SanitizePathSegment(fileName);
 
@@ -48,7 +56,7 @@ public static class PathHelper
         throw new IOException("Unable to determine a unique file path after 9,999 attempts.");
     }
 
-    private static string SanitizePathSegment(string value)
+    private static string SanitizePathSegment(string value, int maxBytes = MaxNameBytes)
     {
         if (string.IsNullOrWhiteSpace(value)) return "Unknown";
 
@@ -57,10 +65,21 @@ public static class PathHelper
             .Append('/')
             .Append('\\')
             .ToHashSet();
+        // Tags can carry tabs and line breaks, which Linux allows in a name but tools and shares handle badly.
         var sanitized = new string(value.Select(character =>
-            invalid.Contains(character) ? '_' : character).ToArray());
+            invalid.Contains(character) || char.IsControl(character) ? '_' : character).ToArray());
         sanitized = Regex.Replace(sanitized.Trim().Trim('.'), "\\.{2,}", "_");
-        if (sanitized.Length > 100) sanitized = sanitized[..100].TrimEnd('.');
+        // Cut on whole code points within both limits, so an emoji is never split into half a surrogate pair.
+        var builder = new StringBuilder();
+        var bytes = 0;
+        foreach (var rune in sanitized.EnumerateRunes())
+        {
+            if (builder.Length + rune.Utf16SequenceLength > MaxSegmentCharacters || bytes + rune.Utf8SequenceLength > maxBytes) break;
+            builder.Append(rune.ToString());
+            bytes += rune.Utf8SequenceLength;
+        }
+
+        sanitized = builder.ToString().TrimEnd('.');
         return string.IsNullOrWhiteSpace(sanitized) ? "Unknown" : sanitized;
     }
 }
