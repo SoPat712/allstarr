@@ -52,6 +52,7 @@ public sealed class RuntimeFileOwnershipContractTests
             ["Core/Operations/PlatformReadinessService.cs"] = "temporary readiness probe",
             ["Core/Storage/DurableBackupService.cs"] = "backup archive",
             ["Core/Storage/DurableBackupService.Restore.cs"] = "staged restore and previous database/key ring",
+            ["Core/Storage/DurableBackupService.DataProtection.cs"] = "data-protection keys restored from a backup, never replacing a key the server has",
             ["Core/Secrets/FileSecretKeyRingProvider.cs"] = "private encryption key ring",
             ["Providers/Extensions/ExtensionManager.cs"] = "extension packages",
             ["Providers/Extensions/ExtensionHostBridge.Transform.cs"] = "invocation-scoped temporary audio",
