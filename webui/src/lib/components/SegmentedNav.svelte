@@ -28,33 +28,53 @@
     return slideIndicator(tablist, '[aria-selected="true"]').destroy;
   });
 
+  // Keeps the selected tab fully in view inside a scrolling tab bar.
+  function revealSelected() {
+    const selected = tablist?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!tablist || !selected) return;
+    const bounds = tablist.getBoundingClientRect();
+    const selectedBounds = selected.getBoundingClientRect();
+    const next = selected.nextElementSibling?.matches('[role="tab"]') ? selected.nextElementSibling as HTMLElement : null;
+    const nextBounds = next?.getBoundingClientRect();
+    const end = nextBounds && nextBounds.right - selectedBounds.left <= bounds.width
+      ? nextBounds.right
+      : selectedBounds.right;
+    if (selectedBounds.left < bounds.left)
+      tablist.scrollTo({ left: tablist.scrollLeft - (bounds.left - selectedBounds.left) });
+    else if (end > bounds.right)
+      tablist.scrollTo({ left: tablist.scrollLeft + end - bounds.right });
+  }
+
   $effect(() => {
     const selectedId = active;
+    // Tabs that appear later (administrator sections) move the selected tab, so it is brought into view again.
+    void items.map(item => item.id).join("\u0000");
     if (typeof document === "undefined") return;
 
     let cancelled = false;
     let frame = 0;
     void tick().then(() => {
       if (cancelled || active !== selectedId) return;
-      frame = requestAnimationFrame(() => {
-        const selected = tablist?.querySelector<HTMLElement>('[aria-selected="true"]');
-        if (!tablist || !selected) return;
-        const bounds = tablist.getBoundingClientRect();
-        const selectedBounds = selected.getBoundingClientRect();
-        const next = selected.nextElementSibling?.matches('[role="tab"]') ? selected.nextElementSibling as HTMLElement : null;
-        const nextBounds = next?.getBoundingClientRect();
-        const end = nextBounds && nextBounds.right - selectedBounds.left <= bounds.width
-          ? nextBounds.right
-          : selectedBounds.right;
-        if (selectedBounds.left < bounds.left)
-          tablist.scrollTo({ left: tablist.scrollLeft - (bounds.left - selectedBounds.left) });
-        else if (end > bounds.right)
-          tablist.scrollTo({ left: tablist.scrollLeft + end - bounds.right });
-      });
+      frame = requestAnimationFrame(revealSelected);
     });
 
     return () => {
       cancelled = true;
+      if (frame) cancelAnimationFrame(frame);
+    };
+  });
+
+  // A narrower window or a rotated phone can push the selected tab out of view as well.
+  $effect(() => {
+    if (!tablist || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(revealSelected);
+    });
+    observer.observe(tablist);
+    return () => {
+      observer.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
   });
