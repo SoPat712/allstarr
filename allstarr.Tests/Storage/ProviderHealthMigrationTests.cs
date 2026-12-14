@@ -140,6 +140,8 @@ public sealed class ProviderHealthMigrationTests
         public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 
+    private const string StoredDocumentKindIndexName = "IX_external_metadata_snapshots_ResourceKind_ProviderId";
+
     private static void AssertSchemaPreserved(SchemaObject[] before, SchemaObject[] after)
     {
         const string publicLinkIndex = "IX_playlist_link_public_source_target";
@@ -384,6 +386,9 @@ public sealed class ProviderHealthMigrationTests
             CollapseSql(Assert.Single(after, row => row.Type == "index" && row.Name == MatchReviewRevisionIndexes.SnapshotRevisionIndexName).Sql));
         Assert.Equal("CREATE INDEX \"IX_track_matches_Revision_DecidedAt\" ON \"track_matches\" (\"Revision\", \"DecidedAt\")",
             CollapseSql(Assert.Single(after, row => row.Type == "index" && row.Name == MatchReviewRevisionIndexes.MatchRevisionIndexName).Sql));
+        Assert.DoesNotContain(before, row => row.Name == StoredDocumentKindIndexName);
+        Assert.Equal("CREATE INDEX \"IX_external_metadata_snapshots_ResourceKind_ProviderId\" ON \"external_metadata_snapshots\" (\"ResourceKind\", \"ProviderId\")",
+            CollapseSql(Assert.Single(after, row => row.Type == "index" && row.Name == StoredDocumentKindIndexName).Sql));
         Assert.Equal("CREATE INDEX \"IX_listening_event_scope_time\" ON \"listening_events\" (\"OwnerUserId\", \"Protocol\", \"BackendInstanceId\", coalesce(\"ListenedAt\", \"StartedAt\"), \"Id\")",
             CollapseSql(Assert.Single(after, row => row.Type == "index" && row.Name == ListenerActivityIndex.IndexName).Sql));
         Assert.Equal(CollapseSql($"CREATE INDEX \"IX_home_notable_audits\" ON \"audit_events\" (\"ActorUserId\", \"CreatedAt\", \"Id\") WHERE {HomeActivityPolicy.Audits}"),
@@ -400,7 +405,7 @@ public sealed class ProviderHealthMigrationTests
             .Order(StringComparer.Ordinal)
             .ToArray();
         var newSchema = after
-            .Where(row => row.Name is not publicLinkIndex and not publicSnapshotIndex and not subjectIndex and not "IX_health_smoke_runs_CreatedAt" and not "IX_health_smoke_runs_OwnerUserId" && !keptObjects.Contains(row.Name) && !adoptionObjects.Contains(row.Name) && row.Name != storageIdentity && row.Name != queueTable && row.Name != userDataTable && row.Name != healthTable && !backupObjects.Contains(row.Name) && !reportObjects.Contains(row.Name) && !sharedFavoriteObjects.Contains(row.Name) && !alertObjects.Contains(row.Name) && !promotionObjects.Contains(row.Name) && !profileObjects.Contains(row.Name) && !migrationObjects.Contains(row.Name) && !lyricsRefreshObjects.Contains(row.Name) && !wantedObjects.Contains(row.Name) && !downloadObjects.Contains(row.Name) && !notificationObjects.Contains(row.Name) && !libraryCareObjects.Contains(row.Name) && !homeActivityIndexes.Contains(row.Name) && row.Name != ListenerActivityIndex.IndexName && row.Name != ListeningTrackReferenceIndex.TrackReferenceIndexName && row.Name != MatchReviewRevisionIndexes.SnapshotRevisionIndexName && row.Name != MatchReviewRevisionIndexes.MatchRevisionIndexName)
+            .Where(row => row.Name is not publicLinkIndex and not publicSnapshotIndex and not subjectIndex and not "IX_health_smoke_runs_CreatedAt" and not "IX_health_smoke_runs_OwnerUserId" && !keptObjects.Contains(row.Name) && !adoptionObjects.Contains(row.Name) && row.Name != storageIdentity && row.Name != queueTable && row.Name != userDataTable && row.Name != healthTable && !backupObjects.Contains(row.Name) && !reportObjects.Contains(row.Name) && !sharedFavoriteObjects.Contains(row.Name) && !alertObjects.Contains(row.Name) && !promotionObjects.Contains(row.Name) && !profileObjects.Contains(row.Name) && !migrationObjects.Contains(row.Name) && !lyricsRefreshObjects.Contains(row.Name) && !wantedObjects.Contains(row.Name) && !downloadObjects.Contains(row.Name) && !notificationObjects.Contains(row.Name) && !libraryCareObjects.Contains(row.Name) && !homeActivityIndexes.Contains(row.Name) && row.Name != ListenerActivityIndex.IndexName && row.Name != ListeningTrackReferenceIndex.TrackReferenceIndexName && row.Name != MatchReviewRevisionIndexes.SnapshotRevisionIndexName && row.Name != MatchReviewRevisionIndexes.MatchRevisionIndexName && row.Name != StoredDocumentKindIndexName)
             .Select(NormalizeSchemaObject)
             .Order(StringComparer.Ordinal)
             .ToArray();
