@@ -233,7 +233,7 @@ test("Legacy Library links open their current shared views", async ({ page }) =>
   for (const route of ["#/library", "#/library/link", "#/library/injected", "#/library/external"]) {
     await page.goto(route);
     await expect(page.getByRole("heading", { name: "Playlists", exact: true })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Playlists" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Playlists", exact: true })).toHaveAttribute("aria-selected", "true");
   }
   for (const route of ["#/library/missing", "#/library/migration"]) {
     await page.goto(route);
@@ -482,7 +482,11 @@ test("Profile artwork is stable in full, slim, and mobile navigation", async ({ 
 test("Segmented navigation and unified provider filters support keyboard use", async ({ page }) => {
   await mockApi(page);
   await page.goto("#/library/playlists");
-  await page.getByRole("tab", { name: "Playlists" }).focus();
+  await page.getByRole("tab", { name: "Playlists", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveURL(/#\/library\/smart$/);
+  await expect(page.getByRole("tab", { name: "Smart playlists" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Smart playlists" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page).toHaveURL(/#\/library\/matches$/);
   await expect(page.getByRole("tab", { name: "Matches" })).toHaveAttribute("aria-selected", "true");

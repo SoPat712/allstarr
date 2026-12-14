@@ -23,7 +23,7 @@ Listeners and administrators see different parts:
 
 | Page | Listeners | Administrators also get |
 | --- | --- | --- |
-| Library | Playlists, Matches, To library, Wanted, Import | Cached, Kept and Duplicates, artist matches in Matches, and any listener's wanted songs |
+| Library | Playlists, Smart playlists, Matches, To library, Wanted, Import | Cached, Kept and Duplicates, artist matches in Matches, and any listener's wanted songs |
 | Sources | **Available services** and **My accounts** | Every account, shared accounts, extensions and checks |
 | Activity | History and Plays | Jobs, Tasks, Reports, and an **Everyone** view of household work |
 | Settings | Listening, Appearance, Adding to the library, Alerts | Every household and server setting |
@@ -76,7 +76,7 @@ How playback picks a source, and what `[A]` titles mean in each app, is in [clie
 
 ## Library
 
-**Library** has Playlists, Matches, To library, Wanted and Import. Administrators also see Cached, Kept and Duplicates; see [Cached and kept songs](#cached-and-kept-songs) and [Duplicate songs](#duplicate-songs).
+**Library** has Playlists, Smart playlists, Matches, To library, Wanted and Import. Administrators also see Cached, Kept and Duplicates; see [Cached and kept songs](#cached-and-kept-songs) and [Duplicate songs](#duplicate-songs).
 
 ### Playlists
 
@@ -109,6 +109,17 @@ To reorder or remove songs in your media-server playlists, Allstarr needs your p
 
 - **Jellyfin:** in **Sources → My accounts**, **Playlist editing in Jellyfin** shows whether you allowed it. Choose **Allow editing** and enter your Jellyfin password once. Allstarr keeps a sign-in token, never your password. **Remove** takes it away. Without it, Allstarr uses the household fallback an administrator set up, if any.
 - **Subsonic:** in **Sources → My accounts**, **Playlist management** works the same way. Choose **Allow playlist management** and enter your Subsonic password, or **Revoke access** to stop future writes. Reading playlists keeps working either way.
+
+### Smart playlists
+
+**Smart playlists** keeps playlists that choose their own songs from rules you write, such as "hearted, and last played more than 90 days ago" or "genre contains rock, year 1980 to 1989, version isn't live". **New smart playlist** opens the editor; with none yet, **Forgotten hearts**, **Recently added** and **Most played** start from ready-made rules.
+
+- **Rules** test a song's title, artist, album artist, album, genre, year, length, the date it was added, your plays, when you last played it, whether and when you hearted it, explicit lyrics, where it comes from (your library or a service) and its version (live, remix, acoustic…). **Match** chooses whether a song needs all of the rules or any one of them. A **Playlist** rule takes in or keeps out the songs of another smart playlist.
+- **Order and size** sorts the songs (shuffled changes once a day) and keeps the first ones up to a limit; with no limit a playlist holds up to 1,000 songs.
+- The **Preview** below the rules shows how many songs match now and the first 50, and changes as you edit. A song you marked **Never** stays out.
+- **Designed mix** makes a fresh mix of 10 to 100 songs every day or on one weekday, at an hour you choose, from shares of sources: artists you follow, similar artists, rediscoveries, hearted songs, your most played lately and songs you haven't played. Rules then only keep songs out and are never loosened; when too few songs fit, **Widen the sources** borrows from the other sources.
+
+Songs come from your libraries, and from service songs you hearted or played. A smart playlist is worked out again when you save it, when your apps next list your playlists after you play or heart songs or the library changes (at most every 5 minutes), and once a day; **Refresh now** does it at once. With **Show in my apps** on, Jellyfin and Subsonic apps list it as a playlist you can play but not change there. Smart playlists are yours alone; up to 50 per listener.
 
 ### Matches
 
