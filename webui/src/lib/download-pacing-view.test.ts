@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DownloadPacingService } from "./download-pacing";
+import { pacingFrom, type DownloadPacingService } from "./download-pacing";
 import { formatGap, pacingAccountLine, pacingAccountName, pacingRows, parsePacing, ruleSummary, serviceName, serviceSummary, stoppedLine } from "./download-pacing-view";
 
 const service = (values: Partial<DownloadPacingService> = {}): DownloadPacingService => ({
@@ -64,5 +64,13 @@ describe("download pacing wording", () => {
     expect(pacingRows(pacing).map(row => [row.service.name, row.accounts.length])).toEqual([["Qobuz", 0], ["Deezer", 1]]);
     expect(serviceName("deezer", pacing)).toBe("Deezer");
     expect(serviceName("tidal", pacing)).toBe("tidal");
+  });
+
+  it("reads a reply that lacks its lists as empty, so the card can still leave its loading state", () => {
+    expect(pacingFrom({ enabled: false } as never)).toEqual({ services: [], accounts: [], stopped: [] });
+    expect(pacingFrom(null)).toEqual({ services: [], accounts: [], stopped: [] });
+    const pacing = pacingFrom({ services: [service()], stopped: undefined });
+    expect(pacing.stopped).toEqual([]);
+    expect(pacingRows(pacing)).toEqual([{ service: service(), accounts: [] }]);
   });
 });
