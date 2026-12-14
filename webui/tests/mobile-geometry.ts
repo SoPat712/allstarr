@@ -8,6 +8,8 @@ export async function widenText(elements: Locator) {
 }
 
 export async function expectContainedMobileGeometry(page: Page) {
+  // Layout that reacts to a resize (a tab bar bringing its selected tab into view) settles on the next frames.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const audit = await page.evaluate(() => {
     const visible = (element: HTMLElement) => {
       const style = getComputedStyle(element);
