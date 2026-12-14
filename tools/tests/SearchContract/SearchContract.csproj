@@ -10,5 +10,6 @@
     <Compile Include="Program.cs" />
     <Compile Include="../../../allstarr/Services/Common/SearchRelevanceRanker.cs" Link="SearchRelevanceRanker.cs" />
     <Compile Include="../../../allstarr/Services/Common/FuzzyMatcher.cs" Link="FuzzyMatcher.cs" />
+    <Compile Include="../../../allstarr/Services/Common/UnicodeText.cs" Link="UnicodeText.cs" />
   </ItemGroup>
 </Project>
