@@ -21,10 +21,12 @@ public sealed partial class JobPayloadPolicy
         "clientsecret",
         "sessionkey",
         "sessiontoken",
-        "sessioncookie",
-        "arl",
-        "spdc"
+        "sessioncookie"
     ];
+
+    // Short cookie names hide inside ordinary words ("earliest", "yearly", "Marley"), so they count only as a whole
+    // word of the name ("deezerArl", "sp_dc").
+    private static readonly string[] SensitiveNameWords = ["arl", "spdc"];
 
     private readonly DurableJobOptions _options;
 
@@ -94,8 +96,14 @@ public sealed partial class JobPayloadPolicy
             return false;
         }
 
-        return SensitiveNameFragments.Any(fragment =>
-            normalized.Contains(fragment, StringComparison.Ordinal));
+        if (SensitiveNameFragments.Any(fragment => normalized.Contains(fragment, StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        var words = NameWordPattern().Matches(name).Select(match => match.Value.ToLowerInvariant()).ToArray();
+        return words.Any(word => SensitiveNameWords.Contains(word, StringComparer.Ordinal)) ||
+               words.Zip(words.Skip(1)).Any(pair => pair is ("sp", "dc"));
     }
 
     private static bool LooksLikeEmbeddedSecret(string? value)
@@ -115,7 +123,7 @@ public sealed partial class JobPayloadPolicy
             // Inspect the original text when malformed percent escapes prevent decoding.
         }
 
-        if (HasBearerToken(decoded) || LabeledSecretPattern().IsMatch(decoded))
+        if (HasBearerToken(decoded) || LabeledSecretPattern().IsMatch(decoded) || UrlUserInfoPattern().IsMatch(decoded))
         {
             return true;
         }
@@ -124,14 +132,24 @@ public sealed partial class JobPayloadPolicy
                !string.IsNullOrEmpty(uri.UserInfo);
     }
 
-    // Song titles and file names use "bearer" as an ordinary word ("47 - Bearer of the curse.flac"), so only a
-    // token-shaped value after it counts: a long word, or one with digits or token punctuation.
-    private static bool HasBearerToken(string value) =>
-        BearerValuePattern().Matches(value).Any(match =>
+    // Song titles and file names use "bearer" as an ordinary word ("47 - Bearer of the curse.flac", "Ring Bearer
+    // Waltz.flac"), so only a token-shaped value after it counts. A value that is nothing but "Bearer <token>" is an
+    // Authorization header, where a word of 8 or more characters with digits or token punctuation counts. Inside
+    // longer text the token must look generated: a run of 20 or more characters including a digit between dots and
+    // slashes, as in an opaque token or each part of a JWT. Words joined by dots or folder separators are not one
+    // ("Bearer Vol.2.Live", "/music/Ring Bearer Band/Greatest_Hits_2004/01.flac"). A sentence's closing period and a
+    // file extension are not part of a token.
+    private static bool HasBearerToken(string value)
+    {
+        var header = BearerHeaderPattern().IsMatch(value);
+        return BearerValuePattern().Matches(value).Any(match =>
         {
-            var token = match.Groups["token"].Value;
-            return token.Length >= 20 || token.Length >= 8 && token.Any(c => !char.IsLetter(c));
+            var token = FileExtensionPattern().Replace(match.Groups["token"].Value.TrimEnd('.'), "");
+            return header
+                ? token.Length >= 20 || token.Length >= 8 && token.Any(c => !char.IsLetter(c))
+                : token.Split('.', '/').Any(part => part.Length >= 20 && part.Any(char.IsAsciiDigit));
         });
+    }
 
     private static string NormalizeName(string value) => new(
         value.Where(char.IsLetterOrDigit)
@@ -179,11 +197,28 @@ public sealed partial class JobPayloadPolicy
         }
     }
 
+    // A "key=value" pair as web addresses, cookies and connection strings write it. The key is made of name
+    // characters only, so a web address whose path holds a title word ("/album/secret-garden/1?i=2") is not a key,
+    // and nothing separates it from the "=", so a title such as "Secret = Love" is not one either. Short cookie
+    // names count only as the whole key or its last part, since "arl" also sits inside names such as "Marley".
     [GeneratedRegex(
-        @"(?i)(?:^|[?&#;,\s])[^=;,&\s]*(?:password|passphrase|credential|secret|token|cookie|authorization|api[_-]?key|private[_-]?key|arl|session[_-]?(?:key|token|cookie)|sp_dc)[^=;,&\s]*\s*=\s*[^\s,;&]+",
+        @"(?i)(?:^|[?&#;,\s])(?:[a-z0-9_.-]*(?:password|passphrase|credential|secret|token|cookie|authorization|api[_-]?key|private[_-]?key|session[_-]?(?:key|token|cookie))[a-z0-9_.-]*|(?:[a-z0-9_.-]*[_.-])?(?:arl|sp_?dc))=[^\s,;&]+",
         RegexOptions.CultureInvariant)]
     private static partial Regex LabeledSecretPattern();
 
-    [GeneratedRegex(@"(?i)\bbearer\s+(?<token>[A-Za-z0-9._~+/=-]+)", RegexOptions.CultureInvariant)]
+    // The token is read in a lookahead, so "… Bearer Bearer <token>" still reaches the token after the second word.
+    [GeneratedRegex(@"(?i)\bbearer\s+(?=(?<token>[A-Za-z0-9._~+/=-]+))", RegexOptions.CultureInvariant)]
     private static partial Regex BearerValuePattern();
+
+    [GeneratedRegex(@"(?i)^\s*(?:authorization\s*:\s*)?bearer\s+\S+\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex BearerHeaderPattern();
+
+    [GeneratedRegex(@"(?i)\.(?:flac|mp3|m4a|mp4|aac|alac|ogg|opus|wav|aiff?|wma|lrc|txt|jpe?g|png|webp)$", RegexOptions.CultureInvariant)]
+    private static partial Regex FileExtensionPattern();
+    // A web address with a user name or password before its host, anywhere in the text.
+    [GeneratedRegex(@"(?i)\b[a-z][a-z0-9+.-]*://[^\s/?#@]+@", RegexOptions.CultureInvariant)]
+    private static partial Regex UrlUserInfoPattern();
+
+    [GeneratedRegex(@"\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{N}+", RegexOptions.CultureInvariant)]
+    private static partial Regex NameWordPattern();
 }
