@@ -202,8 +202,10 @@ public sealed class PlaylistVirtualizationService(
             }
             authorizedLinks.Add(link);
         }
+        // A list shows each playlist's size and length, not where its songs play from. Looking for a library copy of every
+        // song in every playlist made the first list after a restart take seconds, so only an opened playlist looks.
         var publishedProjections = await projections.ReadByLinkIdsAsync(null,
-            authorizedLinks.Select(link => link.Id).ToArray(), token, owner);
+            authorizedLinks.Select(link => link.Id).ToArray(), token, owner, preferLocalCopies: false);
         var snapshotIds = publishedProjections.Values.Select(item => item.SnapshotId).ToArray();
         var snapshots = await db.PlaylistSourceSnapshots.AsNoTracking().Where(item => snapshotIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, token);

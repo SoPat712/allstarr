@@ -345,6 +345,41 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     }
 
     [Fact]
+    public async Task VirtualPlaylistList_DoesNotSearchTheLibraryForCopiesThatOnlyAnOpenedPlaylistUses()
+    {
+        await SetLink(mode: PlaylistLinkMode.Virtual);
+        _source.Snapshot = Snapshot("list-copies", Entry(0, "one", "source-1", "One"));
+        await _service.RunAsync(Context(), new(_link, 1));
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            // The song has no library match of its own; only a search of the library finds the copy below.
+            var match = await db.TrackMatches.OrderByDescending(item => item.DecisionVersion).FirstAsync();
+            match.LibraryTrackId = null;
+            match.CanonicalRecordingId = _canonical;
+            match.Confidence = .9568;
+            var original = await db.LibraryTracks.SingleAsync(item => item.Id == _trackOne);
+            original.CanonicalRecordingId = null;
+            original.ProviderIdsJson = "{}";
+            original.DurationMilliseconds = 181_500;
+            var fallback = ProviderIdentity("fallback");
+            fallback.ProviderId = "deezer";
+            db.ProviderTrackIdentities.Add(fallback);
+            await db.SaveChangesAsync();
+        }
+        var access = new TestBackendLibraryAccess(_factory, "music");
+        var service = new PlaylistVirtualizationService(_factory, new(_factory, access), access);
+
+        var summary = Assert.Single(await service.ListAsync(Context()));
+        var detail = Assert.IsType<VirtualPlaylistReadModel>(await service.ReadAsync(Context(), summary.ProtocolId));
+
+        // Opening the playlist plays the library copy; the list reports the size and the source's length without looking.
+        Assert.Equal("local-1", Assert.Single(detail.Tracks).BackendItemId);
+        Assert.Equal(181_500, detail.DurationMilliseconds);
+        Assert.Equal(detail.TrackCount, summary.TrackCount);
+        Assert.Equal(180_000, summary.DurationMilliseconds);
+    }
+
+    [Fact]
     public async Task VirtualPlaylistDurations_UseMatchedRecordingWhenSnapshotHasNoDuration()
     {
         await SetLink(mode: PlaylistLinkMode.Virtual);
