@@ -864,7 +864,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             {
                 BackendPublic = false,
                 MixCover = MixCoverInput.From(mix),
-                PlaylistKind = "Mix",
+                PlaylistKind = VirtualPlaylistReadModel.MixKind,
                 Mix = new(mix.Kind, mix.Section, null, mix.UpdatedAt),
                 SummaryTrackCount = summariesOnly ? mix.Songs.Count : null,
                 SummaryDurationMilliseconds = summariesOnly ? mix.Songs.Sum(item => item.Song.Duration * 1000L) : null

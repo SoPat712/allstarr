@@ -450,6 +450,12 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
             item["RecursiveItemCount"] = playlist.TrackCount;
         item["ProviderIds"] = new Dictionary<string, string> { [playlist.SourceProviderId] = playlist.SourcePlaylistId };
         if (playlist.PlaylistKind != null) item["AllstarrPlaylistKind"] = playlist.PlaylistKind;
+        if (playlist.IsAllstarrReadOnly())
+        {
+            // Apps with an "Add to playlist" list read this instead of asking about each playlist.
+            item["AllstarrReadOnly"] = true;
+            item["CanDelete"] = false;
+        }
         if (playlist.Mix is { } mix)
         {
             item["AllstarrMixKind"] = mix.Kind;

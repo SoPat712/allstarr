@@ -176,6 +176,7 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
             if (TryGetDurationSeconds(playlist, out var duration)) result["duration"] = duration;
             if (playlist.Description != null) result["comment"] = playlist.Description;
             if (CoverReference(playlist) is { } cover) result["coverArt"] = cover;
+            if (playlist.IsAllstarrReadOnly()) result["readonly"] = true;
             return new JsonResult(new Dictionary<string, object?>
             {
                 ["subsonic-response"] = new Dictionary<string, object?>
@@ -196,6 +197,7 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
             element.Add(new XAttribute("duration", xmlDuration));
         if (playlist.Description != null) element.Add(new XAttribute("comment", playlist.Description));
         if (CoverReference(playlist) is { } xmlCover) element.Add(new XAttribute("coverArt", xmlCover));
+        if (playlist.IsAllstarrReadOnly()) element.Add(new XAttribute("readonly", true));
         foreach (var track in tracks)
             element.Add(new XElement(ns + "entry", ToXmlAttributes(track, context.Policy?.Preferences)));
         var document = new XDocument(new XElement(ns + "subsonic-response",
@@ -459,6 +461,8 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
             result.Add(new XAttribute("duration", duration));
         if (CoverReference(playlist) is { } cover)
             result.Add(new XAttribute("coverArt", cover));
+        if (playlist.IsAllstarrReadOnly())
+            result.Add(new XAttribute("readonly", true));
         return result;
     }
 
@@ -469,6 +473,8 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
         if (playlist.Description != null) result["comment"] = playlist.Description;
         if (TryGetDurationSeconds(playlist, out var duration)) result["duration"] = duration;
         if (CoverReference(playlist) is { } cover) result["coverArt"] = cover;
+        // OpenSubsonic's playlist field: apps hide their edit actions for Allstarr's own mixes and smart playlists.
+        if (playlist.IsAllstarrReadOnly()) result["readonly"] = true;
     }
 
     private static bool TryGetDurationSeconds(

@@ -59,9 +59,15 @@ public sealed record VirtualPlaylistReadModel(
     public string? BackendOwner { get; init; }
     public bool? BackendPublic { get; init; }
     public allstarr.Core.Music.MixCoverInput? MixCover { get; init; }
-    // Yours, Feed or Followed for synced playlists, Mix for Allstarr's own mixes.
+    // Yours, Feed or Followed for synced playlists, Mix for Allstarr's own mixes, Smart for smart playlists.
     public string? PlaylistKind { get; init; }
     public MixDetails? Mix { get; init; }
+
+    public const string MixKind = "Mix";
+    public const string SmartKind = "Smart";
+
+    // Mixes and smart playlists are Allstarr's own: apps play them but can't change or delete them.
+    public bool IsAllstarrReadOnly() => PlaylistKind is MixKind or SmartKind;
 }
 
 // What apps show for a mix published as a playlist: its kind (daily-1, discover-weekly, external…), its section on

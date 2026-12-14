@@ -25,6 +25,8 @@ Search hides a service artist behind a library artist only when songs with the s
 
 Saved service music does not appear in library browsing. It appears in favorites views.
 
+Mixes and smart playlists added to apps are Allstarr's own and read-only. Every playlist listing, search result and single playlist read marks them with `AllstarrReadOnly: true` and `AllstarrPlaylistKind` set to `Mix` or `Smart`, and with `CanDelete: false` when the app asks for that field (`Fields=CanDelete`, as in Jellyfin; a single playlist read always has it), so an app's "Add to playlist" list can leave them out without asking about each one. Synced playlists carry `AllstarrPlaylistKind` `Yours`, `Feed` or `Followed` and no `AllstarrReadOnly`. `GET /Playlists/{id}/Users/{userId}` answers `CanEdit: false` for a mix or smart playlist, and `GET /Playlists/{id}/Users` an empty list; an id the listener can't see returns 404. Edits and deletes of these playlists are refused.
+
 ## Subsonic and OpenSubsonic apps
 
 These work with a Subsonic server:
@@ -47,7 +49,7 @@ Allstarr adds service content to these methods:
 
 - `search2` merges service songs, albums, artists and playlists with the library, like `search3`; service albums and playlists appear as directory entries.
 - `getStarred`, `getStarred2` and `getAlbumList2` with `type=starred` add the service songs, albums and artists you starred. Other album lists are the media server's own.
-- `getPlaylists` adds Allstarr's own playlists, such as imported playlists and mixes added to apps.
+- `getPlaylists` adds Allstarr's own playlists, such as imported playlists and mixes added to apps. Mixes and smart playlists carry the OpenSubsonic `readonly="true"` field here and in `getPlaylist`, and edits to them return error 50.
 - OpenSubsonic `getTranscodeDecision` answers direct play for service songs, so apps such as Feishin stream them without an error. Library songs, including owned copies of service songs, keep the media server's decision.
 - `getTopSongs` keeps the library's own top songs first and fills the remaining room with service songs credited to that artist, alone or leading the credit, skipping titles already listed.
 - `getArtist` for a library artist adds service albums the library doesn't have. Songs with the same ISRC or a person's answer come first; without one, a same-named service artist must share an album with the library, and that only adds its albums to this page.

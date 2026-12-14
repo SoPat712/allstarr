@@ -59,7 +59,7 @@ public sealed partial class SmartPlaylistService
                 UpdatedAt = playlist.RefreshedAt,
                 BackendPublic = false,
                 MixCover = MixCoverInput.From(mix),
-                PlaylistKind = playlist.Kind == RecipeKind ? "Mix" : "Smart",
+                PlaylistKind = playlist.Kind == RecipeKind ? VirtualPlaylistReadModel.MixKind : VirtualPlaylistReadModel.SmartKind,
                 Mix = playlist.Kind == RecipeKind ? new MixDetails(RecipeKind, "custom", null, playlist.RefreshedAt) : null,
                 SummaryTrackCount = summariesOnly ? visible.Count : null,
                 SummaryDurationMilliseconds = summariesOnly ? visible.Sum(item => item.Song.Duration * 1000L ?? 0) : null
