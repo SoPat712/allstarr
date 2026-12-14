@@ -23,7 +23,7 @@ Listeners and administrators see different parts:
 
 | Page | Listeners | Administrators also get |
 | --- | --- | --- |
-| Library | Playlists, Matches, To library, Wanted, Import | Cached and Kept, artist matches in Matches, and any listener's wanted songs |
+| Library | Playlists, Matches, To library, Wanted, Import | Cached, Kept and Duplicates, artist matches in Matches, and any listener's wanted songs |
 | Sources | **Available services** and **My accounts** | Every account, shared accounts, extensions and checks |
 | Activity | History and Plays | Jobs, Tasks, Reports, and an **Everyone** view of household work |
 | Settings | Listening, Appearance, Adding to the library, Alerts | Every household and server setting |
@@ -76,7 +76,7 @@ How playback picks a source, and what `[A]` titles mean in each app, is in [clie
 
 ## Library
 
-**Library** has Playlists, Matches, To library, Wanted and Import. Administrators also see Cached and Kept; see [Cached and kept songs](#cached-and-kept-songs).
+**Library** has Playlists, Matches, To library, Wanted and Import. Administrators also see Cached, Kept and Duplicates; see [Cached and kept songs](#cached-and-kept-songs) and [Duplicate songs](#duplicate-songs).
 
 ### Playlists
 
@@ -432,6 +432,20 @@ In **Library → Cached**, choose **Keep** on a song to move it to Kept without 
 In **Library → Kept**, **Add to library** starts an addition; choose **Only this song** or **Add album to library**. **Stop keeping** removes only your own Keep. Hearts, playlists and other listeners' Keeps still protect the file; when the last one goes, the 24-hour grace period starts. **Delete kept copy…** removes it for everyone.
 
 Neither folder is in the database backup. Back up kept and downloaded music yourself; see [storage operations](operations/storage.md).
+
+### Duplicate songs
+
+**Library → Duplicates** lists songs your media-server library holds more than once. Each song shows why its copies count as one song: **Same ISRC** (the recording code in the tags), **Same MusicBrainz recording**, **Identical audio**, or **Same title, artist and length** (within two seconds). Live takes, remixes and edits, other parts, other discs or tracks of the same album, and one file listed twice are never duplicates. The totals say how many copies Allstarr can move aside and how many are left for you; **Can move aside**, **Left for you** and **Held copies** narrow the list.
+
+Open a song to see every copy, the kept one first, with its file, format, length, album, whether Allstarr added it and how often playlists use it. Each copy has a plan and the reason for it:
+
+- **Keep**: the copy a playlist uses, then one someone picked for a match, then the best format, then the album copy over a single.
+- **Move aside**: a copy Allstarr added itself. It can go to the holding folder.
+- **Leave for you**: a file that was already in your library. Allstarr never changes those; the reason names the file to delete or move yourself before rescanning the library.
+
+**Move … aside…** checks the song again and shows, in the panel, exactly which files move and where: into `.allstarr-quarantine`, a hidden folder at the top of the library folder Allstarr adds songs to, with each file's lyrics file. Media servers don't look there, so the copy leaves your library at the next scan. Playlists, matches, plays and hearts that used it switch to the kept copy. Nothing is deleted. If the song changed since the list was made, nothing moves and the panel says so.
+
+**Held copies** lists what was moved aside and when. **Restore** puts a copy back where it was; playlists, plays and hearts stay with the kept copy. Restoring is refused when another file has taken its place. Delete held copies from the holding folder yourself once you no longer want them. The rules behind the list are in [duplicate songs](operations/storage.md#duplicate-songs).
 
 ### Backups and health
 

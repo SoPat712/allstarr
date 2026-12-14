@@ -39,6 +39,7 @@
     { id: "cached", label: "Cached", href: "#/library/cached" },
     { id: "kept", label: "Kept", href: "#/library/kept" },
     { id: "to-library", label: "To library", href: "#/library/to-library" },
+    { id: "duplicates", label: "Duplicates", href: "#/library/duplicates" },
     { id: "wanted", label: "Wanted", href: "#/library/wanted" },
     { id: "import", label: "Import", href: "#/library/import" },
   ];
@@ -122,6 +123,7 @@
     (route.startsWith("/settings") && !["/settings", "/settings/listening", "/settings/appearance", "/settings/adding", "/settings/playback", "/settings/preferences", "/settings/alerts", "/settings/adding-to-library"].includes(route)) ||
     route === "/library/cached" ||
     route === "/library/kept" ||
+    route === "/library/duplicates" ||
     (route === "/intelligence" && developmentIntelligence)
   ));
   $effect(() => {
@@ -268,6 +270,7 @@
     if (path === "/library/kept") return import("$lib/components/KeptSongsView.svelte");
     if (path === "/library/to-library") return import("$lib/components/LibraryPromotionsView.svelte");
     if (path === "/library/wanted") return import("$lib/components/WantedView.svelte");
+    if (path === "/library/duplicates") return import("$lib/components/LibraryDuplicatesView.svelte");
     if (path === "/library/cached") {
       return import("$lib/components/DownloadsView.svelte");
     }
