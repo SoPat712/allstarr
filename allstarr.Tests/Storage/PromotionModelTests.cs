@@ -1,9 +1,40 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Xunit.Abstractions;
+
 namespace allstarr.Tests;
 
-// Random action lists against one album addition (see PromotionModel); each regression below is the shortest list
-// found that broke one of the addition's rules.
-public sealed class PromotionModelTests
+// Random action lists against one album addition: start, worker passes and downloads, services that answer, fail, wait
+// or time out, cancel, resume, review, profile changes, restarts and crashes part way, and the clock moving on. Every
+// list is seeded, so a failure prints the actions to paste into a fixed regression below.
+public sealed class PromotionModelTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task RandomActionListsKeepTheAdditionsRules()
+    {
+        var count = int.TryParse(Environment.GetEnvironmentVariable("ALLSTARR_PROMOTION_MODEL_RUNS"), out var runs) ? runs : 240;
+        var first = int.TryParse(Environment.GetEnvironmentVariable("ALLSTARR_PROMOTION_MODEL_SEED"), out var seed) ? seed : 20261213;
+        var tools = PromotionModelGenerator.MediaToolsAvailable;
+        var failures = new ConcurrentBag<string>();
+        var watch = Stopwatch.StartNew();
+        await Parallel.ForEachAsync(Enumerable.Range(first, count),
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 8) },
+            async (current, _) =>
+            {
+                if (failures.Count >= 3) return;
+                var (config, steps) = PromotionModelGenerator.Generate(current, tools);
+                if (await PromotionModel.RunAsync(config, steps) is { } failure) failures.Add($"Seed {current}: {failure}");
+            });
+        var summary = $"{count} action lists from seed {first} in {watch.Elapsed.TotalSeconds:0.0} s (media tools: {tools})\n" +
+            string.Join("\n", PromotionModelWorld.Timings.OrderByDescending(item => item.Value.Milliseconds)
+                .Select(item => $"  {item.Key}: {item.Value.Count} in {item.Value.Milliseconds} ms"));
+        output.WriteLine(summary);
+        if (Environment.GetEnvironmentVariable("ALLSTARR_PROMOTION_MODEL_TIMINGS") is { Length: > 0 } path) await File.WriteAllTextAsync(path, summary);
+        Assert.True(failures.IsEmpty, string.Join("\n\n", failures));
+    }
+
+    // Fixed regressions from the random lists, each the shortest list found that broke a rule.
+
     // A song's turn on a paced account came while its download had not started yet; the pass then asked to run again at
     // once, and kept running back to back ahead of the download it was waiting for.
     [Fact]
