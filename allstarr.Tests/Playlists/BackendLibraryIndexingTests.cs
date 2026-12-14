@@ -210,6 +210,49 @@ public sealed class BackendLibraryIndexingTests
     }
 
     [Fact]
+    public async Task JellyfinScanner_ReadsGenresYearAndAddedTimeForSmartPlaylistRules()
+    {
+        var handler = new RecordingHandler("""
+            {"Items":[
+              {"Id":"song-1","Name":"First","Path":"/music/First.flac","Artists":["Artist"],"Genres":["Rock","Post-punk"],"ProductionYear":1979,"DateCreated":"2026-07-12T01:00:00Z","DateModified":"2026-08-01T00:00:00Z"}
+            ],"TotalRecordCount":1}
+            """);
+        var index = new RecordingIndex();
+        var scanner = new JellyfinLibraryCatalogScanner(new HttpClient(handler),
+            new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "ephemeral-key" }, index, new Clock());
+
+        await scanner.ScanAsync(Context(ProtocolKind.Jellyfin), new("music", PageSize: 50), default);
+
+        var track = Assert.Single(index.Inputs);
+        Assert.Equal(["Rock", "Post-punk"], track.Genres);
+        Assert.Equal(1979, track.Year);
+        Assert.Equal(DateTimeOffset.Parse("2026-07-12T01:00:00Z"), track.AddedAt);
+        Assert.Contains("Genres", Uri.UnescapeDataString(handler.LastRequest!.RequestUri!.Query), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SubsonicScanner_ReadsEveryOpenSubsonicGenreOrTheSingleClassicOne()
+    {
+        var handler = new RecordingHandler("""
+            {"subsonic-response":{"status":"ok","searchResult3":{"song":[
+              {"id":"song-1","title":"First","artist":"Artist","path":"a/First.flac","created":"2026-07-12T01:00:00Z","year":1984,"genre":"Rock","genres":[{"name":"Rock"},{"name":"Synth-pop"}]},
+              {"id":"song-2","title":"Second","artist":"Artist","path":"a/Second.flac","created":"2026-07-13T01:00:00Z","genre":"Jazz"}
+            ]}}}
+            """);
+        var index = new RecordingIndex();
+        var scanner = new SubsonicLibraryCatalogScanner(new HttpClient(handler), new SubsonicSettings { Url = "https://navidrome.test" },
+            new AuthenticationResolver(), index, new Clock());
+
+        await scanner.ScanAsync(Context(ProtocolKind.Subsonic), new("music", Guid.CreateVersion7(), 50), default);
+
+        Assert.Equal(["Rock", "Synth-pop"], index.Inputs[0].Genres);
+        Assert.Equal(1984, index.Inputs[0].Year);
+        Assert.Equal(["Jazz"], index.Inputs[1].Genres);
+        Assert.Null(index.Inputs[1].Year);
+        Assert.Equal(DateTimeOffset.Parse("2026-07-13T01:00:00Z"), index.Inputs[1].AddedAt);
+    }
+
+    [Fact]
     public async Task SubsonicScanner_PostsEphemeralCredentialsAndReportsMalformedEntries()
     {
         var handler = new RecordingHandler("""

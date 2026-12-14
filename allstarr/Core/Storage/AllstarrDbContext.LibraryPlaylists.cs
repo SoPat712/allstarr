@@ -40,6 +40,7 @@ public sealed partial class AllstarrDbContext
             entity.Property(item => item.MusicBrainzArtistId).HasMaxLength(100);
             Required(entity.Property(item => item.ProviderIdsJson));
             entity.Property(item => item.CoverArtReference).HasMaxLength(1000);
+            entity.Property(item => item.Genres).HasMaxLength(1000);
             entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => new { item.OwnerUserId, item.BackendLibraryId, item.BackendInstanceId, item.BackendItemId }).IsUnique().HasDatabaseName("IX_library_track_backend_item");
             entity.HasIndex(item => new { item.OwnerUserId, item.BackendLibraryId, item.Isrc }).HasDatabaseName("IX_library_track_scoped_isrc");

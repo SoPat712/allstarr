@@ -37,6 +37,11 @@ public sealed class LibraryTrackRecord
     public string ProviderIdsJson { get; set; } = "{}";
     // Stable provider/backend key only. Never persist signed or expiring artwork URLs here.
     public string? CoverArtReference { get; set; }
+    // Genres joined by "; ", the release year and when the media server added the song, as the last scan read them.
+    // Smart playlist rules read these; they are not part of the song's identity.
+    public string? Genres { get; set; }
+    public int? Year { get; set; }
+    public DateTimeOffset? AddedAt { get; set; }
     public int? AcceptedDecisionVersion { get; set; }
     public DateTimeOffset IndexedAt { get; set; }
     public DateTimeOffset SourceModifiedAt { get; set; }

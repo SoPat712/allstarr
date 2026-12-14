@@ -3116,6 +3116,9 @@ namespace allstarr.Core.Storage.Migrations
                     b.Property<int?>("AcceptedDecisionVersion")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("AddedAt")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Album")
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
@@ -3166,6 +3169,10 @@ namespace allstarr.Core.Storage.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Genres")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("IndexedAt")
                         .HasColumnType("INTEGER");
 
@@ -3210,6 +3217,9 @@ namespace allstarr.Core.Storage.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Year")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");

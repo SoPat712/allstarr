@@ -29,7 +29,10 @@ public sealed record LibraryTrackIndexInput(
     Guid? CanonicalRecordingId,
     int? AcceptedDecisionVersion,
     string? CoverArtReference,
-    DateTimeOffset SourceModifiedAt);
+    DateTimeOffset SourceModifiedAt,
+    IReadOnlyList<string>? Genres = null,
+    int? Year = null,
+    DateTimeOffset? AddedAt = null);
 
 public sealed record IndexedLibraryTrack(
     Guid Id,
@@ -246,6 +249,11 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
         record.AcceptedDecisionVersion = input.AcceptedDecisionVersion ?? record.AcceptedDecisionVersion;
         record.CoverArtReference = ValidateReference(input.CoverArtReference);
         record.SourceModifiedAt = input.SourceModifiedAt;
+        // Rule facts change what smart playlists hold, not which song this is, so they stay out of the fingerprint:
+        // filling them in on the first scan after an upgrade must not mark every song as changed.
+        record.Genres = input.Genres == null ? record.Genres : Genres(input.Genres);
+        record.Year = input.Year is > 0 and < 10000 ? input.Year : record.Year;
+        record.AddedAt = input.AddedAt ?? record.AddedAt ?? input.SourceModifiedAt;
         record.IndexedAt = now;
         if (created)
         {
@@ -445,6 +453,16 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
         record.IndexedAt,
         record.SourceModifiedAt,
         record.Revision);
+
+    private static string? Genres(IReadOnlyList<string>? values)
+    {
+        var names = (values ?? []).Select(Clean).OfType<string>().Select(name => name.Replace(";", ",", StringComparison.Ordinal))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var joined = string.Join("; ", names);
+        if (joined.Length <= 1000) return joined.Length == 0 ? null : joined;
+        var cut = joined.LastIndexOf("; ", 999, StringComparison.Ordinal);
+        return cut > 0 ? joined[..cut] : joined[..1000];
+    }
 
     private static string? NormalizeGuid(string? value) =>
         Guid.TryParse(value, out var parsed) ? parsed.ToString("D") : Clean(value);

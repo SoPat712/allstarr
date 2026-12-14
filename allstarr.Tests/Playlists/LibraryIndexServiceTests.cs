@@ -79,6 +79,27 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RuleFactsAreStoredWithoutMarkingTheSongChanged()
+    {
+        var context = Context(_userA, "principal-a");
+        var first = await _service.UpsertAsync(context, Input());
+        await using var db = await _factory.CreateDbContextAsync();
+        var stored = await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == first.Id);
+        Assert.Equal(Input().SourceModifiedAt, stored.AddedAt);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+        var added = Input().SourceModifiedAt.AddDays(-3);
+
+        await _service.UpsertAsync(context, Input() with { Genres = ["Rock", " rock ", "Post-punk; Goth"], Year = 1979, AddedAt = added });
+
+        var updated = await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == first.Id);
+        Assert.Equal("Rock; Post-punk, Goth", updated.Genres);
+        Assert.Equal((1979, added), (updated.Year, updated.AddedAt));
+        Assert.Equal(stored.UpdatedAt, updated.UpdatedAt);
+        await _service.UpsertAsync(context, Input());
+        Assert.Equal("Rock; Post-punk, Goth", (await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == first.Id)).Genres);
+    }
+
+    [Fact]
     public async Task ExactNativeReadUsesTheCurrentLibraryAndUserBoundaryWithoutWriting()
     {
         var viewer = Context(_userA, "principal-a");

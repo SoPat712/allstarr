@@ -51,6 +51,14 @@ public abstract class JsonLibraryCatalogScanner(ILibraryIndexService index, IPla
     protected IPlatformClock Clock { get; } = clock;
     protected static string? Text(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     protected static long? Number(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : null;
+    protected static string[] Strings(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object &&
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!).ToArray() : [];
+    // OpenSubsonic servers list every genre; classic Subsonic gives one.
+    protected static string[] SubsonicGenres(JsonElement song) =>
+        song.TryGetProperty("genres", out var genres) && genres.ValueKind == JsonValueKind.Array && genres.GetArrayLength() > 0
+            ? genres.EnumerateArray().Select(genre => Text(genre, "name")).OfType<string>().ToArray()
+            : Text(song, "genre") is { } genre ? [genre] : [];
     protected static DateTimeOffset? Date(JsonElement root, string name) => DateTimeOffset.TryParse(Text(root, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value) ? value : null;
     protected static IReadOnlyDictionary<string, string> ProviderIds(JsonElement root)
     {
@@ -111,7 +119,7 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
             while (true)
             {
                 var uri = new Uri(new Uri(_settings.Url.TrimEnd('/') + "/"),
-                    $"Items?UserId={viewerId}&Recursive=true&IncludeItemTypes=Audio&ParentId={Uri.EscapeDataString(libraryId)}&StartIndex={offset}&Limit={request.PageSize}&Fields=Path,ProviderIds,DateModified,DateCreated,Album,AlbumArtist,Artists,RunTimeTicks,ImageTags");
+                    $"Items?UserId={viewerId}&Recursive=true&IncludeItemTypes=Audio&ParentId={Uri.EscapeDataString(libraryId)}&StartIndex={offset}&Limit={request.PageSize}&Fields=Path,ProviderIds,DateModified,DateCreated,Album,AlbumArtist,Artists,RunTimeTicks,ImageTags,Genres");
                 using var message = new HttpRequestMessage(HttpMethod.Get, uri);
                 message.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(_settings.ApiKey, "Allstarr", "Server", "allstarr-server", AppVersion.Version));
                 using var response = await _http.SendAsync(message, cancellationToken);
@@ -144,7 +152,8 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                             duration.HasValue ? Clock.UtcNow : null, Get(providers, "isrc"),
                             Get(providers, "musicbrainzrecording") ?? Get(providers, "musicbrainztrack"),
                             Get(providers, "musicbrainzalbum"), Get(providers, "musicbrainzartist"), providers, null, null,
-                            imageTag == null ? null : $"jellyfin-cover:{id}:{imageTag}", modified.Value), cancellationToken);
+                            imageTag == null ? null : $"jellyfin-cover:{id}:{imageTag}", modified.Value,
+                            Strings(item, "Genres"), (int?)Number(item, "ProductionYear"), Date(item, "DateCreated")), cancellationToken);
                         indexed++;
                         if (artist.Length == 0) withoutArtist++;
                     }
@@ -262,7 +271,8 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                             Text(item, "albumArtist"), duration, duration.HasValue ? "subsonic" : null,
                             duration.HasValue ? Clock.UtcNow : null, Text(item, "isrc"),
                             Text(item, "musicBrainzId"), Text(item, "releaseMusicBrainzId"), Text(item, "artistMusicBrainzId"),
-                            providers, null, null, Text(item, "coverArt") is { } cover ? $"subsonic-cover:{cover}" : null, modified.Value), cancellationToken);
+                            providers, null, null, Text(item, "coverArt") is { } cover ? $"subsonic-cover:{cover}" : null, modified.Value,
+                            SubsonicGenres(item), (int?)Number(item, "year"), Date(item, "created")), cancellationToken);
                         indexed++;
                         if (artist.Length == 0) withoutArtist++;
                     }
