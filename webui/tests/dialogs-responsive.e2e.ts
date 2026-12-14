@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { openOtherPlaylistSources, viewports, clickWhenStable, waitForSettledOptions, schema, responses, routeRelease, mockApi, routes, stateRoutes } from "./parity-support";
+import { openOtherPlaylistSources, viewports, clickWhenStable, waitForSettledOptions, schema, responses, routeRelease, mockApi, routes, stateRoutes } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 

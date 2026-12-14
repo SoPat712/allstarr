@@ -598,7 +598,7 @@ test("Import explains only collection kinds unavailable during discovery", async
 });
 
 for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"]] as const) {
-  test(`Library redesign import counts and progress ${width} ${theme}`, async ({ page }) => {
+  test(`Library import counts and progress ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);

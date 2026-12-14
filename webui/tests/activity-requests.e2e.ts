@@ -222,7 +222,7 @@ test("Activity requests reuse play details during slow opening", async ({ page }
 });
 
 for (const screen of pages.filter(screen => ["jobs", "tasks", "reports"].includes(screen.view))) {
-  test("Activity " + screen.view + " fits with wider text at 320px", async ({ page }) => {
+  test("Activity page " + screen.view + " fits with wider text at 320px", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await fixture(page);
@@ -238,7 +238,7 @@ for (const screen of pages.filter(screen => ["jobs", "tasks", "reports"].include
   });
 }
 for (const variant of variants) for (const screen of pages) {
-  test("Activity redesign " + screen.view + " at " + variant.width + " " + variant.theme, async ({ page }) => {
+  test("Activity page " + screen.view + " at " + variant.width + " " + variant.theme, async ({ page }) => {
     await page.setViewportSize({ width: variant.width, height: variant.height });
     await page.emulateMedia({ colorScheme: variant.theme, reducedMotion: "reduce" });
     await page.addInitScript(theme => localStorage.setItem("allstarr.theme", theme), variant.theme);

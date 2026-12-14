@@ -67,7 +67,7 @@ async function openSong(page: Page, title = "Song One") {
 }
 
 for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`Matches redesign status, rows, panel, bulk and screenshots at ${width} ${theme}`, async ({ page }) => {
+  test(`Matches status, rows, panel, bulk and screenshots at ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
@@ -152,7 +152,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
   });
 }
 
-for (const scope of ["For me", "For the household"]) test(`Matches redesign chooses a preview ${scope}`, async ({ page }) => {
+for (const scope of ["For me", "For the household"]) test(`Matches chooses a preview ${scope}`, async ({ page }) => {
   const writes = await fixture(page);
   await page.goto("#/library/matches");
   const { panel } = await openSong(page);
@@ -166,7 +166,7 @@ for (const scope of ["For me", "For the household"]) test(`Matches redesign choo
   await expect(panel).toBeHidden();
 });
 
-test("Matches redesign defaults to All when clear and remembers a chosen filter", async ({ page }) => {
+test("Matches defaults to All when clear and remembers a chosen filter", async ({ page }) => {
   await fixture(page, { needs: false });
   await page.goto("#/library/matches");
   await expect(page.getByRole("radio", { name: "All 2", exact: true })).toHaveAttribute("aria-checked", "true");
@@ -181,7 +181,7 @@ test("Matches redesign defaults to All when clear and remembers a chosen filter"
   await expect(page.getByRole("radio", { name: "Matched by Allstarr 2", exact: true })).toHaveAttribute("aria-checked", "true");
 });
 
-test("Matches redesign keyboard avoids text fields and confirms scope for acceptance", async ({ page }) => {
+test("Matches keyboard avoids text fields and confirms scope for acceptance", async ({ page }) => {
   const writes = await fixture(page, { administrator: false });
   await page.goto("#/library/matches");
   await expect(page.getByRole("searchbox", { name: "Search", exact: true })).toBeVisible();
@@ -211,7 +211,7 @@ test("Matches redesign keyboard avoids text fields and confirms scope for accept
   expect(writes[0].authorityScope).toBe("personal");
 });
 
-test("Matches redesign queues search while loading and releases shortcuts on navigation", async ({ page }) => {
+test("Matches queues search while loading and releases shortcuts on navigation", async ({ page }) => {
   await fixture(page);
   await page.route("**/api/admin/playlist-links", route => route.fulfill({ json: { playlistLinks: [] } }));
   let release!: () => void;
@@ -243,7 +243,7 @@ test("Matches redesign queues search while loading and releases shortcuts on nav
   await expect(page.getByRole("searchbox", { name: "Search", exact: true })).toBeFocused();
 });
 
-test("Matches redesign renders each song once when the layout changes", async ({ page }) => {
+test("Matches renders each song once when the layout changes", async ({ page }) => {
   await fixture(page);
   await page.goto("#/library/matches");
   for (const width of [1280, 390, 1280]) {
@@ -256,7 +256,7 @@ test("Matches redesign renders each song once when the layout changes", async ({
   }
 });
 
-for (const width of [320, 390, 760, 899]) test(`Matches redesign provides full touch targets at ${width}px`, async ({ page }) => {
+for (const width of [320, 390, 760, 899]) test(`Matches provides full touch targets at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await fixture(page);
@@ -284,7 +284,7 @@ for (const width of [320, 390, 760, 899]) test(`Matches redesign provides full t
   if (width <= 760) await expectContainedMobileGeometry(page);
 });
 
-test.describe("Matches redesign with a coarse pointer", () => {
+test.describe("Matches with a coarse pointer", () => {
   test.use({ hasTouch: true });
   test("provides full touch targets on a wide screen", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -303,7 +303,7 @@ test.describe("Matches redesign with a coarse pointer", () => {
   });
 });
 
-test("Matches redesign keeps desktop status, rows and panel controls compact", async ({ page }) => {
+test("Matches keeps desktop status, rows and panel controls compact", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await fixture(page);
   await page.goto("#/library/matches");
@@ -403,7 +403,7 @@ test("Matches redesign keeps desktop status, rows and panel controls compact", a
   await expect(page.getByRole("menu")).toBeVisible();
 });
 
-test("Matches redesign Nothing fits saves a rejection after confirmation", async ({ page }) => {
+test("Matches Nothing fits saves a rejection after confirmation", async ({ page }) => {
   const writes = await fixture(page);
   await page.goto("#/library/matches");
   const { panel } = await openSong(page);
@@ -414,7 +414,7 @@ test("Matches redesign Nothing fits saves a rejection after confirmation", async
   expect(writes[0]).toMatchObject({ targetType: "reject", authorityScope: "household" });
 });
 
-test("Matches redesign keeps save failures visible while version search is collapsed", async ({ page }) => {
+test("Matches keeps save failures visible while version search is collapsed", async ({ page }) => {
   await fixture(page);
   await page.route("**/api/admin/track-matches/One/resolve", route => route.fulfill({ status: 409, json: { error: "The saved version changed. Try again." } }));
   await page.goto("#/library/matches");

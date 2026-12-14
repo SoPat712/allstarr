@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openOtherPlaylistSources, nextPlaylistOptions, responses, routeRelease, mockApi } from "./parity-support";
+import { openOtherPlaylistSources, nextPlaylistOptions, responses, routeRelease, mockApi } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 

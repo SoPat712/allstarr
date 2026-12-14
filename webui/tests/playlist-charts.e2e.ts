@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { mockApi, nextPlaylistOptions, openOtherPlaylistSources, responses } from "./parity-support";
+import { mockApi, nextPlaylistOptions, openOtherPlaylistSources, responses } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });

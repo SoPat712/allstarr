@@ -106,7 +106,7 @@ test("Sources shows working low-quality playback with real-play start timing", a
 });
 
 for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"], [390, "dark"]] as const) {
-  test(`Sources redesign services and source panel at ${width} ${theme}`, async ({ page }) => {
+  test(`Sources services and source panel at ${width} ${theme}`, async ({ page }) => {
     await page.clock.install();
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -157,7 +157,7 @@ for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"], [
     expect(await page.pageErrors()).toEqual([]);
   });
 
-  test(`Sources redesign accounts, repair, connection and consent at ${width} ${theme}`, async ({ page }) => {
+  test(`Sources accounts, repair, connection and consent at ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
@@ -399,7 +399,7 @@ test("Sources accounts status uses singular account and waiting counts", async (
   await expect(status).toContainText("1 listen waiting");
 });
 
-test("Sources redesign keeps a removal error in its confirmation", async ({ page }) => {
+test("Sources keeps a removal error in its confirmation", async ({ page }) => {
   await fixture(page);
   await page.route("**/api/admin/auth/playlist-consent", route => route.request().method() === "DELETE"
     ? route.fulfill({ status: 503, json: { error: "Saved sign-in could not be removed. Try again." } }) : route.fallback());

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { clickWhenStable, openSourceSettings, schema, responses, mockApi, expectRecordingLyricsGeometry, lyricsRecordingId, mockRecordingLyrics, tryCatalog, tryTracks, mockTry, openLyricsTry, spicyDefinition, spicyCredits, spicyTrack, spicyUnlinkedMaker, mockSpicySource } from "./parity-support";
+import { clickWhenStable, openSourceSettings, schema, responses, mockApi, expectRecordingLyricsGeometry, lyricsRecordingId, mockRecordingLyrics, tryCatalog, tryTracks, mockTry, openLyricsTry, spicyDefinition, spicyCredits, spicyTrack, spicyUnlinkedMaker, mockSpicySource } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 

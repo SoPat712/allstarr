@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry, widenText } from "./mobile-geometry";
-import { openSourceSettings, waitForSettledOptions, schema, responses, routeRelease, mockApi, mockSignedSessionExtension } from "./parity-support";
+import { openSourceSettings, waitForSettledOptions, schema, responses, routeRelease, mockApi, mockSignedSessionExtension } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 
@@ -64,7 +64,7 @@ for (const width of [390, 1280]) {
 }
 
 for (const [width, theme] of [[1280, "dark"], [390, "light"]] as const) {
-  test(`Services page parity at ${width} ${theme}`, async ({ page }, testInfo) => {
+  test(`Services page at ${width} ${theme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);

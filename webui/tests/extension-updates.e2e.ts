@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { schema, routeRelease, mockApi, mockSignedSessionExtension } from "./parity-support";
+import { schema, routeRelease, mockApi, mockSignedSessionExtension } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 

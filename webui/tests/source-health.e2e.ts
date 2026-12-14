@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { clickWhenStable, responses, mockApi, sourceHistory, sourcePause } from "./parity-support";
+import { clickWhenStable, responses, mockApi, sourceHistory, sourcePause } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { schema, mockApi, expectUnderlineTabs } from "./parity-support";
+import { schema, mockApi, expectUnderlineTabs } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 

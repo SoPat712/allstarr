@@ -1,7 +1,7 @@
 import { test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { mkdir, readFile } from "node:fs/promises";
-import { mockApi, responses } from "./parity-support";
+import { mockApi, responses } from "./app-api-mocks";
 import { touchTarget, expectContainedMobileGeometry } from "./mobile-geometry";
 import { panelFixture, settingsFixture, homeFixture } from "./shared-design-fixtures";
 import { inspectDom, inspectFocus } from "./ui-audit-dom";
