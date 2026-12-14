@@ -29,12 +29,14 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
 
     private const int MaximumBytes = 8 * 1024 * 1024, MinimumBytes = 1024;
 
+    /// <param name="backendHeaders">The listener's media server sign-in; omitted, the current request's headers are used.</param>
     public async Task<ResolvedMediaAsset?> ReadAsync(ProtocolExecutionContext protocol, string artist, string? title, string? album, CancellationToken token,
-        string? libraryArtistId = null)
+        string? libraryArtistId = null, IHeaderDictionary? backendHeaders = null)
     {
         try
         {
-            return await ResolveAsync(protocol, artist, title, album, libraryArtistId, TimeSpan.FromSeconds(5))
+            return await ResolveAsync(protocol, artist, title, album, libraryArtistId, TimeSpan.FromSeconds(5),
+                    backendHeaders ?? Copy(http?.HttpContext?.Request.Headers))
                 .WaitAsync(TimeSpan.FromSeconds(5), time ?? TimeProvider.System, token);
         }
         catch (TimeoutException) { return null; }
@@ -42,10 +44,14 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
 
     internal Task<ResolvedMediaAsset?> PrepareAsync(ProtocolExecutionContext protocol, string artist, string? title, string? album,
         CancellationToken token, string? libraryArtistId = null) =>
-        ResolveAsync(protocol, artist, title, album, libraryArtistId, TimeSpan.FromSeconds(30), token);
+        ResolveAsync(protocol, artist, title, album, libraryArtistId, TimeSpan.FromSeconds(30), Copy(http?.HttpContext?.Request.Headers), token);
+
+    // A lookup can outlive its request, whose headers are then reused for another request, so they are copied up front.
+    private static HeaderDictionary? Copy(IHeaderDictionary? headers) =>
+        headers == null ? null : new HeaderDictionary(headers.ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase));
 
     private async Task<ResolvedMediaAsset?> ResolveAsync(ProtocolExecutionContext protocol, string artist, string? title, string? album,
-        string? libraryArtistId, TimeSpan budget, CancellationToken token = default)
+        string? libraryArtistId, TimeSpan budget, IHeaderDictionary? headers, CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(artist) || artist.Length > 500 || title?.Length > 500 || album?.Length > 500 || libraryArtistId?.Length > 500)
             throw new ArgumentException("The artwork request is invalid.");
@@ -72,7 +78,7 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
             try
             {
                 // Some providers do work before returning a task; that must stay inside the wait budget too.
-                var work = Task.Run(() => ReadSourceAsync(context, artist, title, album, libraryArtistId, context.CancellationToken), stop.Token);
+                var work = Task.Run(() => ReadSourceAsync(context, artist, title, album, libraryArtistId, headers, context.CancellationToken), stop.Token);
                 var source = title == null && album == null ? await work : await work.WaitAsync(stop.Token);
                 empty = source == null || source.Bytes.Length < MinimumBytes;
                 return source;
@@ -82,7 +88,8 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
         token.ThrowIfCancellationRequested();
         // Some sources hold a blank picture for an artist; use the placeholder instead.
         if (asset is { Bytes.Length: >= MinimumBytes }) return asset;
-        if (empty || asset != null)
+        // An artist's library photo needs the listener's sign-in; one not found without it is not remembered as missing.
+        if ((headers != null || title != null || album != null) && (empty || asset != null))
         {
             var missingFor = title == null && album == null ? KeptFor : MissingCoverFor;
             cache.Set(identity, (time ?? TimeProvider.System).GetUtcNow() + missingFor,
@@ -101,19 +108,23 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
     }
 
     private async Task<MediaAssetSource?> ReadSourceAsync(ProtocolExecutionContext protocol, string artist, string? title, string? album,
-        string? libraryArtistId, CancellationToken token) => title == null && album == null
-        ? await ArtistAsync(protocol, artist, libraryArtistId, token)
+        string? libraryArtistId, IHeaderDictionary? headers, CancellationToken token) => title == null && album == null
+        ? await ArtistAsync(protocol, artist, libraryArtistId, headers, token)
         : await FetchAsync(await FindAsync(protocol, artist, title, album), token);
 
-    private async Task<MediaAssetSource?> ArtistAsync(ProtocolExecutionContext protocol, string artist, string? requestedId, CancellationToken token)
+    private async Task<MediaAssetSource?> ArtistAsync(ProtocolExecutionContext protocol, string artist, string? requestedId,
+        IHeaderDictionary? headers, CancellationToken token)
     {
+        // A named library artist's own photo needs nothing from the listening history.
+        if (requestedId != null && await LibraryArtistPhotoAsync(protocol, requestedId, headers, token) is { } photo) return photo;
         if (factory == null) return null;
         await using var db = await factory.CreateDbContextAsync(token);
         var scope = new allstarr.Core.Intelligence.IntelligenceScope(protocol.Principal!.UserId, protocol.Protocol.ToString().ToLowerInvariant(), protocol.BackendInstanceId);
         var stamp = await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == scope.OwnerUserId)
             .GroupBy(item => item.OwnerUserId).Select(group => new
             { Plays = group.LongCount(), Finished = group.LongCount(item => item.State == ListeningEventState.Completed) }).SingleOrDefaultAsync(token);
-        var key = (scope, stamp?.Plays ?? 0, stamp?.Finished ?? 0);
+        // Credits read without the listener's sign-in miss their library artists, so they are kept apart.
+        var key = (scope, stamp?.Plays ?? 0, stamp?.Finished ?? 0, headers != null);
         ListeningArtist[] all;
         await creditsGate.WaitAsync(token);
         try
@@ -121,7 +132,7 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
             if (!cache.TryGetValue(key, out ListeningArtist[]? saved))
             {
                 saved = (await ListeningStatsService.ArtistCreditsAsync(db, scope, ListeningStatsService.CountedPlays(db, scope), token,
-                    jellyfin, libraryAccess, http?.HttpContext?.Request.Headers)).Values.SelectMany(items => items).ToArray();
+                    jellyfin, libraryAccess, headers)).Values.SelectMany(items => items).ToArray();
                 token.ThrowIfCancellationRequested();
                 cache.Set(key, saved, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = KeptFor });
             }
@@ -131,33 +142,36 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
         var credits = all.Where(item => item.Name.Equals(artist, StringComparison.OrdinalIgnoreCase)).ToArray();
         var ids = credits.Select(item => item.Id).OfType<string>().Where(id => !id.StartsWith("ext-", StringComparison.Ordinal))
             .Distinct(StringComparer.Ordinal).ToArray();
-        var nativeId = requestedId != null ? ids.FirstOrDefault(id => id == requestedId) : ids.Length == 1 ? ids[0] : null;
-        if (jellyfin != null && nativeId != null)
-        {
-            var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(protocol.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(nativeId)}",
-                clientHeaders: http?.HttpContext?.Request.Headers, cancellationToken: token);
-            using (body)
-            {
-                if (status == 200 && body != null && body.RootElement.TryGetProperty("Id", out var id) && id.GetString() == nativeId &&
-                    body.RootElement.TryGetProperty("Type", out var type) && type.GetString() == "MusicArtist")
-                {
-                    var tag = body.RootElement.TryGetProperty("ImageTags", out var tags) && tags.TryGetProperty("Primary", out var primary) ? primary.GetString() : null;
-                    var image = await jellyfin.GetImageAsync(nativeId, imageTag: tag, clientHeaders: http?.HttpContext?.Request.Headers).WaitAsync(token);
-                    if (image.Body is { Length: >= MinimumBytes } && image.ContentType != null) return new(image.Body, image.ContentType);
-                }
-            }
-        }
+        if (requestedId == null && ids.Length == 1 && await LibraryArtistPhotoAsync(protocol, ids[0], headers, token) is { } credited) return credited;
         foreach (var credit in credits.DistinctBy(item => (item.LibraryCover, item.CoverUrl)))
         {
             token.ThrowIfCancellationRequested();
             if (jellyfin != null && credit.LibraryCover is { } cover)
             {
-                var image = await jellyfin.GetImageAsync(cover, clientHeaders: http?.HttpContext?.Request.Headers).WaitAsync(token);
+                var image = await jellyfin.GetImageAsync(cover, clientHeaders: headers).WaitAsync(token);
                 if (image.Body is { Length: >= MinimumBytes } && image.ContentType != null) return new(image.Body, image.ContentType);
             }
             if (await FetchAsync(credit.CoverUrl, token) is { } asset) return asset;
         }
         return null;
+    }
+
+    // The artist's Primary image, when the listener's media server shows this artist and has one.
+    private async Task<MediaAssetSource?> LibraryArtistPhotoAsync(ProtocolExecutionContext protocol, string artistId, IHeaderDictionary? headers,
+        CancellationToken token)
+    {
+        if (jellyfin == null || protocol.Protocol != ProtocolKind.Jellyfin) return null;
+        var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(protocol.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(artistId)}",
+            clientHeaders: headers, cancellationToken: token);
+        using (body)
+        {
+            if (status != 200 || body == null || !body.RootElement.TryGetProperty("Id", out var id) || id.GetString() != artistId ||
+                !body.RootElement.TryGetProperty("Type", out var type) || type.GetString() != "MusicArtist" ||
+                !body.RootElement.TryGetProperty("ImageTags", out var tags) || !tags.TryGetProperty("Primary", out var primary))
+                return null;
+            var image = await jellyfin.GetImageAsync(artistId, imageTag: primary.GetString(), clientHeaders: headers).WaitAsync(token);
+            return image.Body is { Length: >= MinimumBytes } && image.ContentType != null ? new(image.Body, image.ContentType) : null;
+        }
     }
 
     private async Task<MediaAssetSource?> FetchAsync(string? url, CancellationToken token)

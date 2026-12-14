@@ -28,8 +28,12 @@ public sealed partial class StatsArtTests
         try
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (reader.IsNegative(RecapArtworkReader.Identity(user.Id, "Third", null, null, null)) == false)
+            var queued = (System.Collections.IEnumerable)typeof(RecapArtworkWarmUp).GetField("queued", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(warmer)!;
+            bool Pending() { lock (queued) return queued.Cast<object>().Any(); }
+            while (reads.Sources == 0 || Pending())
                 await Task.Delay(10, deadline.Token);
+            // Without the listener's sign-in an artist with no picture is not remembered as missing.
+            Assert.False(reader.IsNegative(RecapArtworkReader.Identity(user.Id, "Third", null, null, null)));
             Assert.Equal(1, reads.Sources);
             await reader.ReadAsync(Execution(user), "Fourth", null, null, default);
             Assert.Equal(1, reads.Sources);

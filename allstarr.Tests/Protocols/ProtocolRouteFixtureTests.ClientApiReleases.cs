@@ -726,7 +726,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task Releases_admin_library_artwork_uses_only_the_accessible_native_artist(bool accessible)
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
-        byte[] picture = [137, 80, 78, 71, 13, 10, 26, 10];
+        var picture = LibraryArtistPicture();
         var imageRequests = 0;
         using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => request.RequestUri!.AbsolutePath switch
         {
@@ -758,13 +758,55 @@ public sealed partial class ProtocolRouteFixtureTests
             ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
         };
         var controller = new RecapArtworkController(factory.Services.GetRequiredService<AdminProtocolExecutionContextFactory>(),
-            factory.Services.GetRequiredService<RecapArtworkReader>(), factory.Services.GetRequiredService<JellyfinProxyService>())
+            factory.Services.GetRequiredService<RecapArtworkReader>())
         { ControllerContext = new() { HttpContext = http } };
         var result = await controller.Get("Release artist", libraryArtistId: "native-release-artist");
         if (accessible) Assert.Equal(picture, Assert.IsType<FileContentResult>(result).FileContents);
         else Assert.IsType<NoContentResult>(result);
         Assert.Equal(accessible ? 1 : 0, imageRequests);
         gateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ClientApi_stats_artwork_serves_the_library_artist_photo_with_the_listeners_sign_in()
+    {
+        // A top artist named by its library id shows that artist's own photo, read with the listener's sign-in,
+        // and a later request is answered from it rather than from a remembered miss.
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        var picture = LibraryArtistPicture();
+        var imageRequests = 0;
+        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => request.RequestUri!.AbsolutePath switch
+        {
+            "/Users/listener/Items/native-release-artist" => Json(200,
+                """{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist","ImageTags":{"Primary":"native-picture"}}"""),
+            "/Items/native-release-artist/Images/Primary" => Image(request),
+            _ => null
+        });
+        HttpResponseMessage Image(HttpRequestMessage request)
+        {
+            imageRequests++;
+            Assert.Contains("tag=native-picture", request.RequestUri!.Query, StringComparison.Ordinal);
+            Assert.Contains("listener-token", request.Headers.ToString(), StringComparison.Ordinal);
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(picture) { Headers = { ContentType = new("image/png") } } };
+        }
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        var path = "/allstarr/v1/me/stats/art?artist=Release%20artist&libraryArtistId=" + Uri.EscapeDataString(V2Ids.Artist("native-release-artist"));
+        foreach (var _ in new[] { 1, 2 })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(picture, await response.Content.ReadAsByteArrayAsync());
+        }
+        Assert.Equal(1, imageRequests);
+        gateway.VerifyNoOtherCalls();
+    }
+
+    private static byte[] LibraryArtistPicture()
+    {
+        var picture = new byte[2048];
+        new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(picture, 0);
+        return picture;
     }
 
     private static Mock<IProviderMetadataCapability> ClientReleaseMetadata()
