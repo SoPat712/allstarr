@@ -1,3 +1,5 @@
+<!-- Open pull requests against `dev`. -->
+
 ## What changed
 
 Describe the user-visible or protocol-visible result and why this owner is the right place for it.

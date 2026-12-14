@@ -166,7 +166,7 @@ Check local Markdown links after renaming or removing files. Never paste real se
 
 ## Pull Requests
 
-1. Fork the repository and create a focused branch from `dev`.
+1. Fork the repository and create a focused branch from `dev`. Open the pull request against `dev`; `main` only takes version 2 fixes.
 2. Make the change with tests and any required fixtures or migrations.
 3. Run the focused tests and the full Release suite.
 4. Check Compose configuration if deployment files changed.
