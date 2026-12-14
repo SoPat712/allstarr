@@ -51,6 +51,32 @@ public sealed partial class StatsArtTests
     }
 
     [Fact]
+    public async Task AnArtistWithoutALibraryPhotoGetsTheServicesArtistPhotoBeforeAnAlbumCover()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var user = User();
+        await SeedAsync(factory, user, "Song", DateTimeOffset.UtcNow, cover: true);
+        var gateway = Gateway();
+        gateway.Setup(item => item.SearchAsync(It.IsAny<allstarr.Core.Protocols.ProtocolExecutionContext>(), "Artist", 0, 0, 5, "deezer"))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult
+            {
+                Artists = [new() { Name = "Artist tribute band", ImageUrl = "https://photos.example.test/tribute.jpg" },
+                    new() { Name = "Artist", ImageUrl = "https://photos.example.test/artist.jpg" }]
+            });
+        var cache = new TestMemoryApplicationCache();
+        using var handler = new Covers();
+        using var reader = new RecapArtworkReader(gateway.Object, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance),
+            new Clients(handler), factory);
+
+        Assert.NotNull(await reader.ReadAsync(Execution(user), "Artist", null, null, default));
+
+        Assert.Equal(["/artist.jpg"], handler.Paths);
+        // Apps draw an artist as a large round photo, so it is kept larger than a list row's cover.
+        Assert.Single(cache.GetKeysByPattern("media:descriptor:*:recap:recap-artist-photo:*:384x0:*"));
+    }
+
+    [Fact]
     public async Task EmptyArtworkIsNotQueuedAgainUntilItsNegativeEntryExpires()
     {
         var time = new ManualTimeProvider(DateTimeOffset.UtcNow);

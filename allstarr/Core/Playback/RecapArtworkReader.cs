@@ -102,9 +102,10 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
 
     internal static MediaAssetIdentity Identity(Guid? owner, string artist, string? title, string? album, string? libraryArtistId)
     {
-        var kind = title != null ? "recap-song" : album != null ? "recap-album" : "recap-artist-identity";
+        var kind = title != null ? "recap-song" : album != null ? "recap-album" : "recap-artist-photo";
         var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{Key(artist)}|{Key(title)}|{Key(album)}|{libraryArtistId}")));
-        return new(owner, null, "recap", kind, id, Width: 192);
+        // Apps show an artist as a large round photo; covers stay at the size of a list row.
+        return new(owner, null, "recap", kind, id, Width: kind == "recap-artist-photo" ? 384 : 192);
     }
 
     private async Task<MediaAssetSource?> ReadSourceAsync(ProtocolExecutionContext protocol, string artist, string? title, string? album,
@@ -143,6 +144,8 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
         var ids = credits.Select(item => item.Id).OfType<string>().Where(id => !id.StartsWith("ext-", StringComparison.Ordinal))
             .Distinct(StringComparer.Ordinal).ToArray();
         if (requestedId == null && ids.Length == 1 && await LibraryArtistPhotoAsync(protocol, ids[0], headers, token) is { } credited) return credited;
+        // A service's photo of the artist reads better than one of their album covers, which may be a duet's.
+        if (await ServiceArtistPhotoAsync(protocol, artist, token) is { } servicePhoto) return servicePhoto;
         foreach (var credit in credits.DistinctBy(item => (item.LibraryCover, item.CoverUrl)))
         {
             token.ThrowIfCancellationRequested();
@@ -172,6 +175,24 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
             var image = await jellyfin.GetImageAsync(artistId, imageTag: primary.GetString(), clientHeaders: headers).WaitAsync(token);
             return image.Body is { Length: >= MinimumBytes } && image.ContentType != null ? new(image.Body, image.ContentType) : null;
         }
+    }
+
+    // The photo a service has for an artist of exactly this name: one quick source first, the rest only when it has none.
+    private async Task<MediaAssetSource?> ServiceArtistPhotoAsync(ProtocolExecutionContext protocol, string artist, CancellationToken token)
+    {
+        foreach (var source in new[] { "deezer", null })
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var found = await gateway.SearchAsync(protocol, artist, 0, 0, 5, source).WaitAsync(token);
+                var url = found.Artists.Where(item => Key(item.Name) == Key(artist)).Select(item => item.ImageUrl).FirstOrDefault(Usable);
+                if (url != null && await FetchAsync(url, token) is { Bytes.Length: >= MinimumBytes } photo) return photo;
+            }
+            // A service that can't answer leaves the album covers to try.
+            catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { }
+        }
+        return null;
     }
 
     private async Task<MediaAssetSource?> FetchAsync(string? url, CancellationToken token)

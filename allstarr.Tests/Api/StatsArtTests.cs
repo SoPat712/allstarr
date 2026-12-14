@@ -71,6 +71,9 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         var user = User();
         await SeedAsync(factory, user, "Song", DateTimeOffset.UtcNow, cover: true);
         var gateway = Gateway();
+        // Neither artist is in a library here, so a service's photo of the artist is looked for before an album cover.
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist", 0, 0, 5, It.IsAny<string?>()))
+            .ReturnsAsync(new SearchResult());
         var writes = new Writes(4);
         var cache = new TestMemoryApplicationCache(writes);
         var media = new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance);
@@ -95,16 +98,21 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
             var artist = await reader.ReadAsync(protocol, "Artist", null, null, default);
             var native = await reader.ReadAsync(protocol, "Artist", null, null, default, "native-artist");
             Assert.All(new[] { song, album, artist, native }, item => Assert.True(item!.FromCache));
-            var expected = await new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance)
-                .ResolveAsync(new(user.Id, null, "recap", "recap-song", "baseline", Width: 192),
-                    _ => Task.FromResult<MediaAssetSource?>(new(handler.Bytes, "image/png")), 8 * 1024 * 1024);
-            Assert.All(new[] { song, album, artist, native }, item => Assert.Equal(expected!.Bytes, item!.Bytes));
+            async Task<byte[]> Expected(int width) => (await new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance)
+                .ResolveAsync(new(user.Id, null, "recap", "recap-song", "baseline", Width: width),
+                    _ => Task.FromResult<MediaAssetSource?>(new(handler.Bytes, "image/png")), 8 * 1024 * 1024))!.Bytes;
+            Assert.All(new[] { song, album }, item => Assert.Equal(Expected(192).Result, item!.Bytes));
+            // Artists are drawn as large round photos, so their pictures are kept twice as wide.
+            Assert.All(new[] { artist, native }, item => Assert.Equal(Expected(384).Result, item!.Bytes));
             using var decoded = SKBitmap.Decode(song!.Bytes);
             Assert.Equal(192, decoded.Width);
             Assert.Equal(128, decoded.Height);
+            using var artistPhoto = SKBitmap.Decode(artist!.Bytes);
+            Assert.Equal(384, artistPhoto.Width);
             Assert.Equal(4, handler.Count);
             gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Song", 8, 0, 0, "deezer"), Times.Once);
             gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Album", 0, 8, 0, "deezer"), Times.Once);
+            gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist", 0, 0, 5, It.IsAny<string?>()), Times.AtLeastOnce);
             gateway.VerifyNoOtherCalls();
         }
         finally { await warmer.StopAsync(default); }
@@ -511,7 +519,8 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Written(string key)
         {
-            if (key.StartsWith("media:descriptor:", StringComparison.Ordinal) && key.Contains(":192x0:", StringComparison.Ordinal))
+            if (key.StartsWith("media:descriptor:", StringComparison.Ordinal) &&
+                (key.Contains(":192x0:", StringComparison.Ordinal) || key.Contains(":384x0:", StringComparison.Ordinal)))
             {
                 keys.TryAdd(key, 0);
                 if (keys.Count >= expected) Completed.TrySetResult();

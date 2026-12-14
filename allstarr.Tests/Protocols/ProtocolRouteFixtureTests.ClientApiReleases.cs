@@ -726,6 +726,9 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task Releases_admin_library_artwork_uses_only_the_accessible_native_artist(bool accessible)
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        // An artist without a library photo is looked for by name at the services; here none has one.
+        gateway.Setup(service => service.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Release artist", 0, 0, 5, It.IsAny<string?>()))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult());
         var picture = LibraryArtistPicture();
         var imageRequests = 0;
         using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => request.RequestUri!.AbsolutePath switch
@@ -764,6 +767,8 @@ public sealed partial class ProtocolRouteFixtureTests
         if (accessible) Assert.Equal(picture, Assert.IsType<FileContentResult>(result).FileContents);
         else Assert.IsType<NoContentResult>(result);
         Assert.Equal(accessible ? 1 : 0, imageRequests);
+        gateway.Verify(service => service.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Release artist", 0, 0, 5, It.IsAny<string?>()),
+            accessible ? Times.Never() : Times.AtLeastOnce());
         gateway.VerifyNoOtherCalls();
     }
 
