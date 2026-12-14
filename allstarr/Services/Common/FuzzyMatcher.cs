@@ -638,7 +638,9 @@ public static partial class FuzzyMatcher
 
         var normalized = text.ToLowerInvariant().Trim();
 
-        normalized = RemoveDiacritics(normalized);
+        // Lowercase again once accents are gone: "İ" has no one-character lowercase, so it stays capital until its dot
+        // is removed and would otherwise leave "İstanbul" as "Istanbul".
+        normalized = RemoveDiacritics(normalized).ToLowerInvariant();
         normalized = DashRegex().Replace(normalized.Replace('$', 's'), " ").Replace('_', ' ')
             .Replace("&", " and ", StringComparison.Ordinal);
 
@@ -716,7 +718,7 @@ public static partial class FuzzyMatcher
 
     private static string RemoveDiacritics(string text)
     {
-        var normalizedString = text.Normalize(System.Text.NormalizationForm.FormD);
+        var normalizedString = UnicodeText.Normalize(text, System.Text.NormalizationForm.FormD);
         var stringBuilder = new System.Text.StringBuilder();
 
         foreach (var c in normalizedString)

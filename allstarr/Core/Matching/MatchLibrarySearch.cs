@@ -91,7 +91,8 @@ public sealed class MatchLibrarySearch(IMatchLibraryClient client, TimeSpan? bud
 
     public static string NormalizeTitle(string title)
     {
-        var decomposed = FuzzyMatcher.SearchQuery(title).Replace("&", " and ", StringComparison.Ordinal).Normalize(NormalizationForm.FormD);
+        var decomposed = UnicodeText.Normalize(
+            FuzzyMatcher.SearchQuery(title).Replace("&", " and ", StringComparison.Ordinal), NormalizationForm.FormD);
         var plain = new string(decomposed.Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark).ToArray());
         return Regex.Replace(Regex.Replace(plain, @"[^\p{L}\p{N}\s]", " "), @"\s+", " ").Trim();
     }
