@@ -23,7 +23,7 @@ internal static class ActivityJobPresentation
     [
         "recording.tags.refresh", "recording.musicbrainz.enrich", "recording.odesli.enrich",
         "listening.musicbrainz.enrich", "favorite.display-backfill", "health.cleanup", "recording.kept-cleanup",
-        Core.Music.PersonalMixService.JobType, Core.Music.LyricsRefreshService.Type
+        Core.Music.PersonalMixService.JobType, Core.Music.LyricsRefreshService.Type, Core.Playlists.Smart.SmartPlaylistService.JobType
     ];
     private static readonly string[] FailureOutcomes = ["failed", "failure", "error", "retry_scheduled", "interrupted"];
     private static readonly HashSet<string> KnownHealthSteps = HealthSmokeServerProbe.StepNames.Concat(HealthSmokeProtocolProbe.StepNames).ToHashSet(StringComparer.Ordinal);
@@ -397,6 +397,7 @@ internal static class ActivityJobPresentation
         "track-match.rematch" => "Refresh matches",
         "library.index" => "Refresh library index",
         Core.Music.PersonalMixService.JobType => "Refresh your mixes",
+        Core.Playlists.Smart.SmartPlaylistService.JobType => "Refresh your smart playlists",
         Core.Music.PersonalMixService.FeedPrepareJobType => "Prepare service playlists",
         Core.Music.LyricsRefreshService.Type => "Look for better lyrics",
         _ => "Background task"

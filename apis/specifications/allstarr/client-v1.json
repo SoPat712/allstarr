@@ -1401,7 +1401,7 @@
         "tags": [
           "Events"
         ],
-        "description": "Streams listener-scoped JSON payloads with increasing id, event and data lines. Replay uses Last-Event-ID (preferred) or lastEventId, retaining at most 1,000 events for 10 minutes. An unknown or expired cursor starts with resync {}; refetch client state, then continue live. Comments ping every 25 seconds. Connections are limited to 8 per listener, where a new one ends that listener\u0027s oldest, and 256 in all; past that returns 503. Payloads: ready {} (every connection, after any replay), track.updated {track: V2Track}, lyrics.updated {trackId, aliases, revision} (read views=lyrics), match.updated {trackId, aliases, state}, keep.updated {trackId, aliases, state, progress}, mix.updated {mixId, playlistId, playlistLibraryId}, playback.updated {trackId, aliases}, releases.updated {count}, libraryAddition.updated {row}, libraryRequest.updated {row}, preferences.updated {field}, wanted.updated {id, kind, state}, track.renamed {old, new}. Renames reach currently connected listeners. Takes the Authorization header as a Bearer token or the media server\u0027s own form.",
+        "description": "Streams listener-scoped JSON payloads with increasing id, event and data lines. Replay uses Last-Event-ID (preferred) or lastEventId, retaining at most 1,000 events for 10 minutes. An unknown or expired cursor starts with resync {}; refetch client state, then continue live. Comments ping every 25 seconds. Connections are limited to 8 per listener, where a new one ends that listener\u0027s oldest, and 256 in all; past that returns 503. Payloads: ready {} (every connection, after any replay), track.updated {track: V2Track}, lyrics.updated {trackId, aliases, revision} (read views=lyrics), match.updated {trackId, aliases, state}, keep.updated {trackId, aliases, state, progress}, mix.updated {mixId, playlistId, playlistLibraryId}, playback.updated {trackId, aliases}, releases.updated {count}, smartPlaylist.updated {smartPlaylistId, playlistId, playlistLibraryId}, libraryAddition.updated {row}, libraryRequest.updated {row}, preferences.updated {field}, wanted.updated {id, kind, state}, track.renamed {old, new}. Renames reach currently connected listeners. Takes the Authorization header as a Bearer token or the media server\u0027s own form.",
         "operationId": "getV2Events",
         "parameters": [
           {
@@ -6212,6 +6212,877 @@
         }
       }
     },
+    "/allstarr/v1/smart-playlists": {
+      "get": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "Lists this listener\u0027s smart playlists with their rules and song counts (session feature smartPlaylists). Also available in batch.",
+        "operationId": "listV2SmartPlaylists",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2SmartPlaylists"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "Saves a smart playlist and works out its songs. A listener keeps at most 50. Invalid rules return 400 with the reason.",
+        "operationId": "createV2SmartPlaylist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2SmartPlaylist"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/smart-playlists/fields": {
+      "get": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "The fields, operators and sorts smart playlist rules may use, for building an editor. Also available in batch.",
+        "operationId": "getV2SmartPlaylistFields",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2SmartPlaylistFields"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/smart-playlists/preview": {
+      "post": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "Works out a definition without saving it: how many songs match now and the first 50 in playlist order.",
+        "operationId": "previewV2SmartPlaylist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2SmartPlaylistPreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/smart-playlists/{id}": {
+      "get": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "Reads one of this listener\u0027s smart playlists. Also available in batch.",
+        "operationId": "getV2SmartPlaylist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2SmartPlaylist"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "Replaces a smart playlist\u0027s definition and works out its songs again. With expectedRevision, a change saved elsewhere returns 409.",
+        "operationId": "updateV2SmartPlaylist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SmartPlaylistInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2SmartPlaylist"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "Deletes a smart playlist; it leaves the listener\u0027s apps.",
+        "operationId": "deleteV2SmartPlaylist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/smart-playlists/{id}/tracks": {
+      "get": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "Reads a smart playlist\u0027s songs from its last refresh, in order. Also available in batch.",
+        "operationId": "listV2SmartPlaylistTracks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2SmartPlaylistTracks"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/smart-playlists/{id}/refresh": {
+      "post": {
+        "tags": [
+          "SmartPlaylists"
+        ],
+        "description": "Queues working out a smart playlist\u0027s songs again; smartPlaylist.updated follows when they change. Within 5 minutes of the last refresh returns 409.",
+        "operationId": "refreshV2SmartPlaylist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2SmartPlaylistRefresh"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/allstarr/v1/tracks/{id}/lyrics": {
       "get": {
         "tags": [
@@ -8447,6 +9318,7 @@
           }
         }
       },
+      "JsonElement": {},
       "ListeningHistoryImportPreview": {
         "required": [
           "format",
@@ -11645,6 +12517,64 @@
           }
         }
       },
+      "V2MixRecipe": {
+        "required": [
+          "size",
+          "ingredients"
+        ],
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "description": "10\u2013100 songs.",
+            "format": "int32"
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2MixRecipeIngredient"
+            },
+            "description": "One to six sources whose shares add up to 100."
+          },
+          "hour": {
+            "type": "integer",
+            "description": "Hour of the day it is made, 0\u201323, in timeZoneId.",
+            "format": "int32",
+            "default": 6
+          },
+          "weekday": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "0 (Sunday) to 6, or null for every day.",
+            "format": "int32"
+          },
+          "broaden": {
+            "type": "boolean",
+            "description": "Widen the sources when too few songs qualify; the rules are never loosened.",
+            "default": true
+          }
+        }
+      },
+      "V2MixRecipeIngredient": {
+        "required": [
+          "source",
+          "share"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "followed, similar, rediscover, hearted, top or unplayed."
+          },
+          "share": {
+            "type": "integer",
+            "description": "Percent of the mix.",
+            "format": "int32"
+          }
+        }
+      },
       "V2MixRow": {
         "required": [
           "id",
@@ -13369,6 +14299,399 @@
           }
         }
       },
+      "V2SmartPlaylist": {
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "description",
+          "rules",
+          "sort",
+          "order",
+          "limit",
+          "inApps",
+          "timeZoneId",
+          "revision",
+          "itemCount",
+          "matched",
+          "durationMs",
+          "updatedAt",
+          "definitionUpdatedAt",
+          "playlistId",
+          "playlistLibraryId",
+          "shortfall"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "sp_ followed by 32 hex digits."
+          },
+          "kind": {
+            "type": "string",
+            "description": "rules for a smart playlist, recipe for a designed mix."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "The rules in words, also shown by apps as the playlist\u0027s description."
+          },
+          "rules": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "{\u0022all\u0022|\u0022any\u0022: [rule or group]}; a rule is {operator: {field: value}}. See /smart-playlists/fields.",
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "order": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "limit": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "inApps": {
+            "type": "boolean",
+            "description": "Shown in the listener\u0027s apps as a playlist."
+          },
+          "timeZoneId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "description": "Send back as expectedRevision to refuse saving over a change made elsewhere.",
+            "format": "int64"
+          },
+          "itemCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "matched": {
+            "type": "integer",
+            "description": "Songs that met the rules before the limit.",
+            "format": "int32"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When its songs were last worked out.",
+            "format": "date-time"
+          },
+          "definitionUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "playlistId": {
+            "type": "string",
+            "description": "The playlist\u0027s id for /tracks and other playlist routes."
+          },
+          "playlistLibraryId": {
+            "type": "string",
+            "description": "The media server\u0027s id for the playlist, which /Playlists routes take."
+          },
+          "shortfall": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipe": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "For kind recipe, a mix the listener designed: size, sources with their shares, and when it is made again.",
+                "$ref": "#/components/schemas/V2MixRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "A listener\u0027s smart playlist: rules in Navidrome\u0027s .nsp shape, kept current by Allstarr and shown in every app as a read-only playlist."
+      },
+      "V2SmartPlaylistField": {
+        "required": [
+          "name",
+          "type",
+          "label",
+          "operators",
+          "unit"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "text, tags, number, date or boolean."
+          },
+          "label": {
+            "type": "string"
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "V2SmartPlaylistFields": {
+        "required": [
+          "fields",
+          "playlistOperators",
+          "sorts",
+          "maximumLimit",
+          "maximumRules"
+        ],
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2SmartPlaylistField"
+            }
+          },
+          "playlistOperators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Operators taking {\u0022id\u0022: playlist id}: another smart playlist or a mix."
+          },
+          "sorts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maximumLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maximumRules": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "recipeSources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "V2SmartPlaylistInput": {
+        "required": [
+          "name",
+          "rules"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "rules": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A field, or several separated by commas; a leading - sorts that field descending. random is steady for a day."
+          },
+          "order": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "asc or desc; desc flips every sort field."
+          },
+          "limit": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "1\u20131000 songs; at most 1000 when left out.",
+            "format": "int32"
+          },
+          "inApps": {
+            "type": "boolean",
+            "default": true
+          },
+          "timeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The listener\u0027s zone for day boundaries; UTC when left out."
+          },
+          "expectedRevision": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "On update, the revision last read; a different stored revision returns 409.",
+            "format": "int64"
+          },
+          "recipe": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "Makes this a designed mix; rules then act as exclusions and may be left out.",
+                "$ref": "#/components/schemas/V2MixRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "V2SmartPlaylistPreview": {
+        "required": [
+          "matched",
+          "description",
+          "tracks",
+          "missing",
+          "shortfall"
+        ],
+        "type": "object",
+        "properties": {
+          "matched": {
+            "type": "integer",
+            "description": "Songs that meet the rules now, before the limit.",
+            "format": "int32"
+          },
+          "description": {
+            "type": "string"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2Track"
+            },
+            "description": "The first 50 songs in playlist order."
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shortfall": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "V2SmartPlaylistRefresh": {
+        "required": [
+          "jobId"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "V2SmartPlaylists": {
+        "required": [
+          "smartPlaylists"
+        ],
+        "type": "object",
+        "properties": {
+          "smartPlaylists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2SmartPlaylist"
+            }
+          }
+        }
+      },
+      "V2SmartPlaylistTracks": {
+        "required": [
+          "id",
+          "updatedAt",
+          "tracks",
+          "missing"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2Track"
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "V2StatsAlbum": {
         "required": [
           "title",
@@ -14463,6 +15786,9 @@
     },
     {
       "name": "Session"
+    },
+    {
+      "name": "SmartPlaylists"
     },
     {
       "name": "TrackResources"

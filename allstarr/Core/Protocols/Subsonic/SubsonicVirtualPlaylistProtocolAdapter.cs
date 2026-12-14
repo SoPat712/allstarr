@@ -31,7 +31,9 @@ public interface ISubsonicPlaylistMutationResolver
 /// </summary>
 public sealed class SubsonicPlaylistMutationResolver(
     IDbContextFactory<AllstarrDbContext> contextFactory,
-    IBackendPlaylistTargetResolver? targets = null) : ISubsonicPlaylistMutationResolver
+    IBackendPlaylistTargetResolver? targets = null,
+    PersonalMixService? personalMixes = null,
+    allstarr.Core.Playlists.Smart.SmartPlaylistService? smartPlaylists = null) : ISubsonicPlaylistMutationResolver
 {
     public async Task<SubsonicPlaylistMutationRoute?> ResolveAsync(
         ProtocolExecutionContext context,
@@ -57,7 +59,8 @@ public sealed class SubsonicPlaylistMutationResolver(
              item.TargetProtocol == "navidrome") &&
             item.Enabled,
             cancellationToken);
-        if (link == null) return null;
+        // Mixes and smart playlists are Allstarr's own: apps see them but cannot change them, and are told so.
+        if (link == null) return await OwnReadOnlyAsync(context, linkId, cancellationToken) ? new SubsonicPlaylistMutationRoute(false, null) : null;
 
         var writable = link.Mode != PlaylistLinkMode.Virtual &&
                        !string.IsNullOrWhiteSpace(link.TargetPlaylistId);
@@ -76,6 +79,10 @@ public sealed class SubsonicPlaylistMutationResolver(
             writable,
             writable ? link.TargetPlaylistId!.Trim() : null);
     }
+
+    private async Task<bool> OwnReadOnlyAsync(ProtocolExecutionContext context, Guid id, CancellationToken token) =>
+        smartPlaylists != null && await smartPlaylists.IsOwnPlaylistAsync(context, id, token) ||
+        personalMixes != null && (await personalMixes.PublishedAsync(context, token, id, summariesOnly: true)).Count > 0;
 }
 
 public sealed class SubsonicVirtualPlaylistProtocolAdapter(

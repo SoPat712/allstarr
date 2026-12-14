@@ -101,7 +101,8 @@ public sealed class PlaylistVirtualizationService(
     DurablePlaylistProjectionReader projections,
     IBackendLibraryAccessResolver libraryAccess,
     IBackendPlaylistTargetResolver? targets = null,
-    allstarr.Core.Music.PersonalMixService? personalMixes = null) : IPlaylistVirtualizationService
+    allstarr.Core.Music.PersonalMixService? personalMixes = null,
+    Smart.SmartPlaylistService? smartPlaylists = null) : IPlaylistVirtualizationService
 {
     public const string IdPrefix = "allstarr-vpl-";
     public const string UnresolvedItemPrefix = "allstarr-unresolved-";
@@ -157,6 +158,7 @@ public sealed class PlaylistVirtualizationService(
             if (playlist != null) result.Add(playlist);
         }
         if (personalMixes != null) result.AddRange(await personalMixes.PublishedAsync(context, cancellationToken));
+        if (smartPlaylists != null) result.AddRange(await smartPlaylists.PublishedAsync(context, cancellationToken));
         return result;
     }
 
@@ -243,6 +245,7 @@ public sealed class PlaylistVirtualizationService(
             });
         }
         if (personalMixes != null) result.AddRange(await personalMixes.PublishedAsync(context, token, summariesOnly: true));
+        if (smartPlaylists != null) result.AddRange(await smartPlaylists.PublishedAsync(context, token, summariesOnly: true));
         return result;
     }
 
@@ -270,7 +273,8 @@ public sealed class PlaylistVirtualizationService(
             if (hidden == null ? allstarr.Core.Music.PersonalMixService.IsExternalLink(link) : hidden.Contains(link.Id)) continue;
             count++;
         }
-        return count + (personalMixes == null ? 0 : await personalMixes.PublishedCountAsync(context, token));
+        return count + (personalMixes == null ? 0 : await personalMixes.PublishedCountAsync(context, token)) +
+            (smartPlaylists == null ? 0 : (await smartPlaylists.PublishedAsync(context, token, summariesOnly: true)).Count);
     }
 
     public static string DisplayName(string provider, string name)
@@ -342,8 +346,9 @@ public sealed class PlaylistVirtualizationService(
                 context.Protocol == ProtocolKind.Jellyfin)).ToArrayAsync(cancellationToken);
         var owned = links.Where(item => item.OwnerUserId == actor.EffectiveUserId).ToArray();
         var selected = owned.Length > 0 ? owned : links;
-        if (selected.Length == 0 && virtualId && personalMixes != null)
-            return (await personalMixes.PublishedAsync(context, cancellationToken, linkId)).SingleOrDefault(item => item.LinkId == linkId);
+        if (selected.Length == 0 && virtualId && (personalMixes != null || smartPlaylists != null))
+            return (personalMixes == null ? null : (await personalMixes.PublishedAsync(context, cancellationToken, linkId)).SingleOrDefault(item => item.LinkId == linkId))
+                ?? (smartPlaylists == null ? null : (await smartPlaylists.PublishedAsync(context, cancellationToken, linkId)).SingleOrDefault(item => item.LinkId == linkId));
         if (selected.Length != 1) return null;
         var link = selected[0];
         if (personalMixes == null ? allstarr.Core.Music.PersonalMixService.IsExternalLink(link) :

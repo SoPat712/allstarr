@@ -30,7 +30,9 @@ public interface IJellyfinPlaylistMutationResolver
 
 public sealed class JellyfinPlaylistMutationResolver(
     IDbContextFactory<AllstarrDbContext> contextFactory,
-    IBackendPlaylistTargetResolver? targets = null) : IJellyfinPlaylistMutationResolver
+    IBackendPlaylistTargetResolver? targets = null,
+    PersonalMixService? personalMixes = null,
+    allstarr.Core.Playlists.Smart.SmartPlaylistService? smartPlaylists = null) : IJellyfinPlaylistMutationResolver
 {
     public async Task<JellyfinPlaylistMutationRoute?> ResolveAsync(
         ProtocolExecutionContext context,
@@ -54,7 +56,8 @@ public sealed class JellyfinPlaylistMutationResolver(
             item.TargetProtocol == "jellyfin" &&
             item.Enabled,
             cancellationToken);
-        if (link == null) return null;
+        // Mixes and smart playlists are Allstarr's own: apps see them but cannot change them, and are told so.
+        if (link == null) return await OwnReadOnlyAsync(context, linkId, cancellationToken) ? new JellyfinPlaylistMutationRoute(false, null) : null;
 
         var writable = link.Mode != PlaylistLinkMode.Virtual &&
                        !string.IsNullOrWhiteSpace(link.TargetPlaylistId);
@@ -73,6 +76,10 @@ public sealed class JellyfinPlaylistMutationResolver(
             writable,
             writable ? link.TargetPlaylistId!.Trim() : null);
     }
+
+    private async Task<bool> OwnReadOnlyAsync(ProtocolExecutionContext context, Guid id, CancellationToken token) =>
+        smartPlaylists != null && await smartPlaylists.IsOwnPlaylistAsync(context, id, token) ||
+        personalMixes != null && (await personalMixes.PublishedAsync(context, token, id, summariesOnly: true)).Count > 0;
 }
 
 public sealed class JellyfinVirtualPlaylistProtocolAdapter(
@@ -91,7 +98,8 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
     ApplicationCacheRequestCoalescer? readCoalescer = null,
     IBackendLibraryAccessResolver? readAccess = null,
     IPlatformClock? readClock = null,
-    LibraryGoneTracks? goneTracks = null)
+    LibraryGoneTracks? goneTracks = null,
+    allstarr.Core.Playlists.Smart.SmartPlaylistService? smartPlaylists = null)
 {
     private readonly ApplicationCacheRequestCoalescer _readCoalescer = readCoalescer ?? new(new());
     private sealed record PlaylistSongCacheEntry(Song Song, long? DurationTicks);
@@ -398,8 +406,11 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
     {
         using var resolving = RequestTiming.Current?.Stage("resolve");
         if (context == null)
-            return personalMixes != null && PlaylistVirtualizationService.TryParseProtocolId(id, out var linkId)
-                ? await personalMixes.PublishedCoverAsync(linkId, cancellationToken) : null;
+        {
+            if (!PlaylistVirtualizationService.TryParseProtocolId(id, out var linkId)) return null;
+            return (personalMixes == null ? null : await personalMixes.PublishedCoverAsync(linkId, cancellationToken))
+                ?? (smartPlaylists == null ? null : await smartPlaylists.PublishedCoverAsync(linkId, cancellationToken));
+        }
         var playlist = PlaylistIdHelper.IsExternalPlaylist(id)
             ? await ReadCoverBySourceAsync(context, id, cancellationToken)
             : await ReadViewAsync(context, id, cancellationToken);

@@ -146,7 +146,7 @@ public sealed class V2EventStream : BackgroundService
     {
         if (value.Type is not ("keep.updated" or "match.updated" or "lyrics.updated" or "mix.updated" or "releases.updated" or
             "libraryAddition.updated" or "libraryRequest.updated" or "playback.updated" or "preferences.updated" or "loudness.updated" or
-            "wanted.updated")) return;
+            "wanted.updated" or "smartPlaylist.updated")) return;
         lock (gate)
             if (listeners.TryGetValue(owner, out var listener) && !pending.Writer.TryWrite((owner, listener, listener.Generation, value)))
             {
@@ -267,6 +267,16 @@ public sealed class V2EventStream : BackgroundService
                     mixId = V2Ids.Mix(data.GetProperty("mixId").GetGuid()),
                     playlistId = V2Ids.Playlist(data.GetProperty("playlistId").GetString()!),
                     // The media server's id for the mix's playlist, which /Playlists routes take.
+                    playlistLibraryId = data.GetProperty("playlistId").GetString()
+                })
+            ];
+        else if (value.Type == "smartPlaylist.updated")
+            return
+            [
+                ClientEvent.Create(value.Type, value.Key, new
+                {
+                    smartPlaylistId = data.GetProperty("smartPlaylistId").GetString(),
+                    playlistId = V2Ids.Playlist(data.GetProperty("playlistId").GetString()!),
                     playlistLibraryId = data.GetProperty("playlistId").GetString()
                 })
             ];

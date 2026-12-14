@@ -96,7 +96,9 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // /me/stats carries firstSong and topMonth for a year story, and mixes include a "Your <year>" mix from December.
                 ["yearStory"] = true,
                 // /me/preferences reads and saves privateListening: plays while it is on stay in history but don't shape mixes, taste or Recap.
-                ["privateListening"] = true
+                ["privateListening"] = true,
+                // Smart playlists: rules the listener writes, kept current by Allstarr and shown as read-only playlists.
+                ["smartPlaylists"] = true
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

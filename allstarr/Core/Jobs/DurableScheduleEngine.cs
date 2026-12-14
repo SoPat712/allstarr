@@ -303,10 +303,11 @@ public sealed class DurableScheduleEngine
                 if (_backups == null || schedule.OwnerUserId != null || schedule.Id != DurableBackupService.ScheduleId)
                     throw new InvalidOperationException("The backup schedule is invalid.");
             }
-            else if (jobType == NewReleasesService.JobType || jobType == allstarr.Core.Music.PersonalMixService.JobType)
+            else if (jobType == NewReleasesService.JobType || jobType == allstarr.Core.Music.PersonalMixService.JobType ||
+                jobType == allstarr.Core.Playlists.Smart.SmartPlaylistService.JobType)
             {
                 if (!await context.Users.AnyAsync(item => item.Id == schedule.OwnerUserId && item.Enabled &&
-                    (jobType != allstarr.Core.Music.PersonalMixService.JobType || !item.IsSynthetic), cancellationToken))
+                    (jobType == NewReleasesService.JobType || !item.IsSynthetic), cancellationToken))
                 {
                     schedule.Enabled = false;
                     await context.SaveChangesAsync(cancellationToken);
@@ -368,7 +369,7 @@ public sealed class DurableScheduleEngine
                     await _queue.EnqueueInExistingTransactionAsync(context,
                         new DurableJobEnqueueRequest<object>(jobType, $"{idempotencyPrefix}{dueAt.UtcTicks}",
                             new { }, schedule.OwnerUserId, MaxDeferrals: 10000), cancellationToken);
-                else if (jobType == allstarr.Core.Music.PersonalMixService.JobType)
+                else if (jobType == allstarr.Core.Music.PersonalMixService.JobType || jobType == allstarr.Core.Playlists.Smart.SmartPlaylistService.JobType)
                     await _queue.EnqueueInExistingTransactionAsync(context,
                         new DurableJobEnqueueRequest<Guid>(jobType, $"{idempotencyPrefix}{dueAt.UtcTicks}",
                             JsonSerializer.Deserialize<Guid>(schedule.PayloadTemplateJson), schedule.OwnerUserId), cancellationToken);

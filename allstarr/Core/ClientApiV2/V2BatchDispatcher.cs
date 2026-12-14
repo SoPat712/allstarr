@@ -96,6 +96,12 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
                 .MixTracksAsync(http, execution, id),
             ["mixes", var id, "rows"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>()
                 .MixRowsAsync(http, execution, id),
+            ["smart-playlists"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2SmartPlaylistEndpoints>().ListAsync(execution),
+            ["smart-playlists", "fields"] when Allowed(query, []) => V2SmartPlaylistEndpoints.Fields(),
+            ["smart-playlists", var id] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2SmartPlaylistEndpoints>().GetAsync(execution, id),
+            ["smart-playlists", var id, "tracks"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2SmartPlaylistEndpoints>()
+                .TracksAsync(http, execution, id),
+            ["smart-playlists"] or ["smart-playlists", _] or ["smart-playlists", _, "tracks"] => new(400, null),
             ["releases"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>().ReleasesAsync(http, execution),
             ["library", "additions"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>().AdditionsAsync(execution),
             ["library", "additions", "allowance"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryAllowanceReader>().ReadAsync(execution),
