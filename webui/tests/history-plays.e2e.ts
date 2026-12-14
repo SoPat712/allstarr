@@ -4,7 +4,9 @@ import type { HistoryPlay, ListeningApp } from "../src/lib/api";
 import { appearance, mockIntelligence } from "./intelligence-fixtures";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
-const hours = (count: number) => new Date(Date.now() - count * 3_600_000).toISOString();
+// A fixed afternoon, so plays an hour or two old are always "Today" whatever time the suite runs.
+const now = new Date("2026-12-13T15:00:00Z");
+const hours = (count: number) => new Date(now.getTime() - count * 3_600_000).toISOString();
 const firstPage: HistoryPlay[] = [
   { id: "aaaaaaaa-0000-4000-8000-000000000001", title: "Midnight City", artist: "M83", album: "Hurry Up, We're Dreaming", playedAt: hours(1), source: "protocol", matched: true },
   { id: "aaaaaaaa-0000-4000-8000-000000000002", title: "Dreams", artist: "Fleetwood Mac", album: "Rumours", playedAt: hours(2), source: "listenbrainz-api", matched: true },
@@ -62,6 +64,7 @@ async function mockHistoryPlays(page: Page, options: { failPlays?: boolean; empt
 }
 
 async function openHistory(page: Page) {
+  await page.clock.setFixedTime(now);
   await page.goto("/#/for-you?section=history");
   await expect(page.getByRole("heading", { name: "Your plays", exact: true })).toBeVisible();
 }
