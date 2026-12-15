@@ -369,7 +369,7 @@ public sealed partial class TrackIdentityService
     private static string? LibraryMbid(string? value) =>
         Guid.TryParse(value, out var id) && id != Guid.Empty ? id.ToString("D") : null;
 
-    private static string LinkText(string value) => string.Join(' ', value.Normalize(NormalizationForm.FormKC)
+    private static string LinkText(string value) => string.Join(' ', UnicodeText.Normalize(value, NormalizationForm.FormKC)
         .ToUpperInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     [GeneratedRegex(@"\s*[\(\[]\s*prod(?:uced)?\.?(?:\s+by)?\s+[^\)\]]+[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

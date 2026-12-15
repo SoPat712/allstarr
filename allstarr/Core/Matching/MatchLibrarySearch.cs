@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
 using allstarr.Core.Protocols;
 using allstarr.Services.Common;
@@ -91,10 +89,9 @@ public sealed class MatchLibrarySearch(IMatchLibraryClient client, TimeSpan? bud
 
     public static string NormalizeTitle(string title)
     {
-        var decomposed = UnicodeText.Normalize(
-            FuzzyMatcher.SearchQuery(title).Replace("&", " and ", StringComparison.Ordinal), NormalizationForm.FormD);
-        var plain = new string(decomposed.Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark).ToArray());
-        return Regex.Replace(Regex.Replace(plain, @"[^\p{L}\p{N}\s]", " "), @"\s+", " ").Trim();
+        // Keeps the title's case: the result is a query sent to the backend's own search, not a comparison key.
+        var plain = UnicodeText.FoldAccents(FuzzyMatcher.SearchQuery(title).Replace("&", " and ", StringComparison.Ordinal));
+        return Regex.Replace(Regex.Replace(plain, @"[^\p{L}\p{N}\p{Mn}\p{Mc}\s]", " "), @"\s+", " ").Trim();
     }
 
     public static bool SimilarTitle(string query, string title) =>

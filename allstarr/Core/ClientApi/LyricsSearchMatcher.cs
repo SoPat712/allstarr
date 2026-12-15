@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.ClientApi;
 
@@ -147,15 +148,25 @@ public static class LyricsSearchMatcher
             var category = Rune.GetUnicodeCategory(rune);
             if (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark)
             {
+                // A vowel sign belongs to its word ("कमी" is not "कम"); an optional accent or an enclosing mark drops out.
+                if (output.Length > 0 && !pendingSpace && category != UnicodeCategory.EnclosingMark)
+                {
+                    foreach (var component in UnicodeText.Normalize(rune.ToString(), NormalizationForm.FormD).EnumerateRunes())
+                    {
+                        if (UnicodeText.IsOptionalMark(component)) continue;
+                        output.Append(component.ToString());
+                        for (var index = 0; index < component.Utf16SequenceLength; index++) { starts.Add(start); ends.Add(position); }
+                    }
+                }
                 if (ends.Count > 0) ends[^1] = position;
                 continue;
             }
             if (rune.Value is '\'' or 0x2019 or 0x2018 or 0x02bc) continue;
             if (!Rune.IsLetterOrDigit(rune)) { pendingSpace = output.Length > 0; continue; }
             if (pendingSpace) { output.Append(' '); starts.Add(start); ends.Add(start); pendingSpace = false; }
-            foreach (var component in rune.ToString().Normalize(NormalizationForm.FormD).EnumerateRunes())
+            foreach (var component in UnicodeText.Normalize(rune.ToString(), NormalizationForm.FormD).EnumerateRunes())
             {
-                if (!Rune.IsLetterOrDigit(component)) continue;
+                if (!Rune.IsLetterOrDigit(component) && (UnicodeText.IsOptionalMark(component) || !UnicodeText.IsWordRune(component))) continue;
                 var value = Rune.ToLowerInvariant(Rune.ToUpperInvariant(component)).ToString();
                 output.Append(value);
                 for (var index = 0; index < value.Length; index++) { starts.Add(start); ends.Add(position); }

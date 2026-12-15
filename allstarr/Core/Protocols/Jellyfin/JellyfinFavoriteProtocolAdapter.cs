@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Protocols.Jellyfin;
 
@@ -60,7 +61,7 @@ public static class JellyfinFavoriteProtocolAdapter
     public static string SortKey(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-        var text = value.Normalize(NormalizationForm.FormKC).Trim();
+        var text = UnicodeText.Normalize(value, NormalizationForm.FormKC).Trim();
         foreach (var article in LeadingArticles)
         {
             if (text.Length > article.Length + 1 && text.StartsWith(article, StringComparison.OrdinalIgnoreCase) &&

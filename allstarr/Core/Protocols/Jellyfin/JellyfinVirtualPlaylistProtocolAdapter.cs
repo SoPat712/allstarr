@@ -15,6 +15,7 @@ using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Protocols.Jellyfin;
 
@@ -517,7 +518,8 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
         foreach (var character in new[] { ",", "&", "-", "{", "}", "'" }) sortable = sortable.Replace(character, "", StringComparison.Ordinal);
         foreach (var character in new[] { ".", "+", "%" }) sortable = sortable.Replace(character, " ", StringComparison.Ordinal);
         sortable = System.Text.RegularExpressions.Regex.Replace(sortable, "[0-9]+", match => match.Value.PadLeft(10, '0'));
-        return new string(sortable.Normalize(System.Text.NormalizationForm.FormD)
+        // Drops every non-spacing mark, as the backend's own sort names do, so virtual items sort among library items.
+        return new string(UnicodeText.Normalize(sortable, System.Text.NormalizationForm.FormD)
             .Where(character => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
     }
 

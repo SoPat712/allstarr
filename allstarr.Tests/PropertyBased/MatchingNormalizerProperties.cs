@@ -71,7 +71,7 @@ public sealed class MatchingNormalizerProperties
             Assert.True(MusicText.IsWellFormed(library));
             Assert.All(library.EnumerateRunes(), rune => Assert.True(
                 Rune.IsLetter(rune) || Rune.IsNumber(rune) || rune.Value == ' ' ||
-                Rune.GetUnicodeCategory(rune) is UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark,
+                Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark,
                 rune.ToString()));
         }, iter: MusicText.Iterations, threads: MusicText.Threads);
     }

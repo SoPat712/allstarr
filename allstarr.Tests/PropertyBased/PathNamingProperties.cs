@@ -156,6 +156,37 @@ public sealed class PathNamingProperties
             PathHelper.BuildTrackPath(Root, "Tab\there", "Example Album", "Line\nbreak", 1, ".flac", "deezer", "1"));
     }
 
+    [Theory]
+    [InlineData("CON", "CON_.flac")]
+    [InlineData("nul", "nul_.flac")]
+    [InlineData("CON.flac", "CON_.flac")]
+    [InlineData("Aux.mp3", "Aux_.mp3.flac")]
+    [InlineData("COM1", "COM1_.flac")]
+    [InlineData("LPT9", "LPT9_.flac")]
+    [InlineData("COM0", "COM0.flac")]
+    [InlineData("CONTROL", "CONTROL.flac")]
+    [InlineData("Con Te Partirò", "Con Te Partirò.flac")]
+    public void ManagedNames_AvoidWindowsDeviceNames(string title, string expected)
+    {
+        Assert.Equal(Path.Combine("PRN_", expected), ManagedPathTemplate.Render("{artist}/{title}", new(title, "PRN")));
+    }
+
+    [Fact]
+    public void CacheNames_AvoidWindowsDeviceNames()
+    {
+        Assert.Equal(Path.Combine(Root, "AUX_", "NUL_", "CON_.flac"), PathHelper.BuildTrackPath(Root, "AUX", "NUL", "CON", null, ".flac"));
+        Assert.Equal(Path.Combine(Root, "LPT1_.tar", "Album", "01 - CON [deezer-1].flac"),
+            PathHelper.BuildTrackPath(Root, "LPT1.tar", "Album", "CON", 1, ".flac", "deezer", "1"));
+    }
+
+    [Fact]
+    public void PromotionNames_AvoidWindowsDeviceNames()
+    {
+        var result = PromotionNaming.Render(PromotionProfile.DefaultNamingScript,
+            PromotionSongFields.FromSong(new Song { Artist = "CON", Album = "nul.tar", Title = "Song", Track = 1, Year = 2024 }));
+        Assert.Equal("_CON/_nul.tar (2024)/01 - Song.flac", result.RelativePath);
+    }
+
     // JSON escapes every unusual character, so a printed failure names the exact code points.
     private static string Describe(Song song) => System.Text.Json.JsonSerializer.Serialize(new
     {
@@ -182,6 +213,7 @@ public sealed class PathNamingProperties
             Assert.True(Encoding.UTF8.GetByteCount(segment) <= 255, segment);
             Assert.DoesNotContain(segment, character => char.IsControl(character) || character is '/' or '\\' or '\0' ||
                 character == ':' && !colonAllowed);
+            Assert.False(IsWindowsReserved(segment), segment);
         }
     }
 

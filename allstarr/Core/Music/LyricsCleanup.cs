@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using allstarr.Core.Capabilities;
 using allstarr.Models.Lyrics;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Music;
 
@@ -105,8 +106,8 @@ internal static partial class LyricsCleanup
 
     private static bool IsCredit(string text) => text.Length <= 1000 && Credit().IsMatch(text.Trim());
 
-    private static string TitleKey(string? value) => new(Bracketed().Replace((value ?? "").Normalize(NormalizationForm.FormKC), "")
-        .Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+    private static string TitleKey(string? value) =>
+        UnicodeText.LettersAndSigns(Bracketed().Replace(UnicodeText.Normalize(value ?? "", NormalizationForm.FormKC), "")).ToLowerInvariant();
 
     internal static bool NeedsCleanup(LyricsInfo lyrics)
     {

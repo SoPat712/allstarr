@@ -31,8 +31,8 @@ public static partial class ManagedPathTemplate
         var name = safe[^1];
         var stem = name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name[..^extension.Length] : name;
         for (var index = 0; index < safe.Length - 1; index++)
-            safe[index] = Fit(safe[index], MaxCharacters, MaxNameBytes);
-        safe[^1] = Fit(stem, MaxCharacters - extension.Length, MaxNameBytes - extension.Length) + extension;
+            safe[index] = Fit(ReservedFileNames.Avoid(safe[index]), MaxCharacters, MaxNameBytes);
+        safe[^1] = Fit(ReservedFileNames.Avoid(stem), MaxCharacters - extension.Length, MaxNameBytes - extension.Length) + extension;
         return Path.Combine(safe);
     }
 

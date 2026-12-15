@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using allstarr.Core.Capabilities;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Providers.ArtistGrid;
 
@@ -914,10 +915,7 @@ public sealed class ArtistGridCatalog
     }
 
     internal static string NormalizeForSearch(string value) =>
-        new string(value.Normalize(NormalizationForm.FormD)
-            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
-            .ToArray())
-        .ToLowerInvariant()
+        UnicodeText.FoldAccents(value).ToLowerInvariant()
         .Replace("’", "'", StringComparison.Ordinal);
 
     private static ProviderOutcome<T> Failure<T>(ProviderErrorKind kind) =>

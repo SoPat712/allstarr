@@ -9,6 +9,7 @@ using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Storage;
+using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.ClientApiV2;
@@ -281,16 +282,7 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
 
     private static string SongKey(string value) => Normalize(Brackets().Replace(value, " "));
 
-    internal static string Normalize(string value)
-    {
-        var text = new StringBuilder(value.Length);
-        foreach (var character in value.Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
-            text.Append(char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : ' ');
-        }
-        return string.Join(' ', text.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-    }
+    internal static string Normalize(string value) => UnicodeText.FoldWords(value);
 
     /// <summary>NetEase marks matching words with &lt;b&gt; and QQ Music with &lt;em&gt;; both become highlights on plain text.</summary>
     private static (string Text, IReadOnlyList<LyricsSearchHighlight> Highlights) Unmark(string marked)

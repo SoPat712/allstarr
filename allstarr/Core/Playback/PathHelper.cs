@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using allstarr.Core.ManagedFiles;
 using IOFile = System.IO.File;
 
 namespace allstarr.Core.Playback;
@@ -27,7 +28,7 @@ public static class PathHelper
             downloadPath,
             SanitizeFolderName(artist),
             SanitizeFolderName(album),
-            $"{prefix}{SanitizePathSegment(title, Math.Max(1, titleBytes))}{suffix}{extension}");
+            ReservedFileNames.Avoid($"{prefix}{SanitizePathSegment(title, Math.Max(1, titleBytes))}{suffix}{extension}"));
     }
 
     private const int MaxSegmentCharacters = 100;
@@ -36,7 +37,7 @@ public static class PathHelper
 
     public static string SanitizeFileName(string fileName) => SanitizePathSegment(fileName);
 
-    public static string SanitizeFolderName(string folderName) => SanitizePathSegment(folderName);
+    public static string SanitizeFolderName(string folderName) => ReservedFileNames.Avoid(SanitizePathSegment(folderName));
 
     public static string ResolveUniquePath(string basePath)
     {

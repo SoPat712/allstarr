@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using allstarr.Services.Common;
@@ -7,20 +6,7 @@ namespace allstarr.Core.Matching;
 
 internal static class TrackMatchReviewSearch
 {
-    public static string Normalize(string value)
-    {
-        var text = new StringBuilder(value.Length);
-        foreach (var character in UnicodeText.Normalize(value, NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark)
-                continue;
-            if (character == '&')
-                text.Append(" and ");
-            else
-                text.Append(char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : ' ');
-        }
-        return string.Join(' ', text.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-    }
+    public static string Normalize(string value) => UnicodeText.FoldWords(value, ampersandAsAnd: true);
 
     public static bool Matches(string providerId, string payloadJson, string search)
     {

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using allstarr.Core.ManagedFiles;
 using allstarr.Services.Common;
 
 namespace allstarr.Core.Enrichment;
@@ -212,17 +213,9 @@ public static class PromotionNaming
         }
         var result = builder.ToString().TrimEnd(' ', '.');
         if (result.Length == 0) return "_";
-        var stem = result.Split('.')[0].TrimEnd(' ', '.');
-        if (IsReserved(stem)) result = "_" + result;
+        if (ReservedFileNames.IsReserved(result)) result = "_" + result;
         return result;
     }
-
-    private static bool IsReserved(string stem) => stem.Equals("CON", StringComparison.OrdinalIgnoreCase) ||
-        stem.Equals("PRN", StringComparison.OrdinalIgnoreCase) || stem.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
-        stem.Equals("NUL", StringComparison.OrdinalIgnoreCase) || stem.Equals("CLOCK$", StringComparison.OrdinalIgnoreCase) ||
-        stem.Equals("CONIN$", StringComparison.OrdinalIgnoreCase) || stem.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase) ||
-        (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) &&
-         (stem[3] is >= '1' and <= '9' or '¹' or '²' or '³'));
 
     private static string NormalizeUnicode(string value)
     {
@@ -275,7 +268,7 @@ public static class PromotionNaming
         if (remaining < 1) throw Error(0, 0, "The filename suffix exceeds the path limit.");
         stem = TruncateUtf8(stem, remaining).TrimEnd(' ', '.');
         if (stem.Length == 0) stem = "_";
-        if (IsReserved(stem)) stem = "_" + TruncateUtf8(stem, Math.Max(0, remaining - 1));
+        if (ReservedFileNames.IsReserved(stem)) stem = "_" + TruncateUtf8(stem, Math.Max(0, remaining - 1));
         return stem + suffix + extension;
     }
 

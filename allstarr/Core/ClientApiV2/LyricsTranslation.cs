@@ -1,11 +1,11 @@
 using allstarr.Core.Caching;
 using System.Globalization;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using allstarr.Core.Matching;
 using allstarr.Core.Settings;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.ClientApiV2;
 
@@ -220,16 +220,7 @@ public sealed class LyricsTranslation(IHttpClientFactory clients, IApplicationCa
         }
     }
 
-    private static string[] Words(string text)
-    {
-        var normalized = new StringBuilder();
-        foreach (var character in text.Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
-            normalized.Append(char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : ' ');
-        }
-        return normalized.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-    }
+    private static string[] Words(string text) => UnicodeText.FoldWords(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
     private static bool WorthShowing(string source, string translated)
     {

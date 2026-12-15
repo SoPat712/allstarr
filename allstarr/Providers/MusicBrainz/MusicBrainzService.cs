@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using allstarr.Models.Settings;
 using allstarr.Core.Settings;
 using Microsoft.Extensions.Options;
+using allstarr.Services.Common;
 
 namespace allstarr.Services.MusicBrainz;
 
@@ -676,8 +677,7 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
     }
 
     private static string CanonicalText(string? value) =>
-        string.Concat((value ?? string.Empty).Normalize(NormalizationForm.FormKC)
-            .Where(char.IsLetterOrDigit)).ToUpperInvariant();
+        UnicodeText.LettersAndSigns(UnicodeText.Normalize(value ?? string.Empty, NormalizationForm.FormKC)).ToUpperInvariant();
 
     private static string NormalizeSourceId(string? value)
     {

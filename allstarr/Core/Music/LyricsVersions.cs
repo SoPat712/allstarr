@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Models.Lyrics;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Music;
 
@@ -25,7 +26,8 @@ internal static class LyricsVersions
         var key = metadata?.VersionKey;
         if (string.IsNullOrWhiteSpace(key))
         {
-            static string Normalize(string? value) => string.Join(' ', (value ?? "").Normalize(NormalizationForm.FormKC)
+            // Keeps accents and marks, unlike the search folding: this key is stored with each saved lyrics version.
+            static string Normalize(string? value) => string.Join(' ', UnicodeText.Normalize(value ?? "", NormalizationForm.FormKC)
                 .ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             var identity = JsonSerializer.Serialize(new[] { Normalize(metadata?.Title), Normalize(metadata?.Artist),
                 Normalize(metadata?.Album), metadata?.DurationMs?.ToString(CultureInfo.InvariantCulture) ?? "" });

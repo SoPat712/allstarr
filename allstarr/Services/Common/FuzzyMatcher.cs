@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace allstarr.Services.Common;
 
 public static partial class FuzzyMatcher
@@ -17,6 +19,10 @@ public static partial class FuzzyMatcher
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(?:\s*[\(\[]\s*|(?<=\S)\s+(?:[-–—]\s*)?)\b(feat\.?|ft\.?|with|featuring)\s+[^\)\]]+[\)\]]?", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex FeatDecoratorRegex();
+
+    // Without the song's credits a bare "with" is part of the title ("Stay With Me"); only a bracket or a dash marks it.
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?:\s*[\(\[]\s*|(?<=\S)\s+[-–—]\s*)\b(?:feat\.?|ft\.?|with|featuring)\s+[^\)\]]+[\)\]]?|(?<=\S)\s+\b(?:feat\.?|ft\.?|featuring)\s+[^\)\]]+[\)\]]?", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex MarkedFeatDecoratorRegex();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\s*[\(\[][^\)\]]*\b(feat\.?|ft\.?|with|featuring)\s+[^\)\]]+[\)\]]", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex ParenthesizedCreditsRegex();
@@ -75,7 +81,8 @@ public static partial class FuzzyMatcher
     [System.Text.RegularExpressions.GeneratedRegex(@"(?:[\(\[](?<label>[^\(\)\[\]]*?\b(?:mix|edit))\b|\s+[-–—]\s+(?<label>(?:(?!\s+[-–—]\s+)[^\(\)\[\]])*?\b(?:mix|edit))\b)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex MixLabelRegex();
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"[^\w\s]")]
+    // \w already keeps non-spacing marks; spacing vowel signs (Devanagari "ी") are part of their word too.
+    [System.Text.RegularExpressions.GeneratedRegex(@"[^\w\s\p{Mc}]")]
     private static partial System.Text.RegularExpressions.Regex PunctuationRegex();
 
     // Hyphens and dashes other than "-", such as the U+2010 in "Spider‐Man", separate words the same way.
@@ -250,7 +257,7 @@ public static partial class FuzzyMatcher
         static string Fold(string value) => WhitespaceRegex().Replace(
             System.Text.RegularExpressions.Regex.Replace(
                 RemoveDiacritics(value).ToLowerInvariant().Replace("&", " and ", StringComparison.Ordinal).Replace('$', 's'),
-                @"[^\w\s*]", " "), " ").Trim();
+                @"[^\w\s\p{Mc}*]", " "), " ").Trim();
         static bool Fits(string pattern, string text) => pattern.Contains('*') && System.Text.RegularExpressions.Regex.IsMatch(
             text, "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace(@"\*", @"\w", StringComparison.Ordinal) + "$");
         var (a, b) = (Fold(left), Fold(right));
@@ -281,16 +288,21 @@ public static partial class FuzzyMatcher
         var cleaned = NestedEditionDecoratorRegex().Replace(StripBestVersionPrefix(title), "${prefix}");
 
         cleaned = ParenthesizedCreditsRegex().Replace(cleaned, "");
-        cleaned = FeatDecoratorRegex().Replace(cleaned, "");
+        cleaned = MarkedFeatDecoratorRegex().Replace(cleaned, "");
         cleaned = FromAlbumDecoratorRegex().Replace(cleaned, "");
         cleaned = AdditionalEditionDecoratorRegex().Replace(cleaned, "");
         cleaned = VersionDecoratorRegex().Replace(cleaned, "");
         cleaned = TypeDecoratorRegex().Replace(cleaned, "");
 
-        cleaned = cleaned.Trim();
-
-        return cleaned;
+        return KeepTitleWhenAllDecorator(title, cleaned.Trim());
     }
+
+    // A title that is only a decorator ("(Remastered)", "[Bonus Track]") is the song's name, not an empty one: an
+    // empty result would make every such song share one title key.
+    private static string KeepTitleWhenAllDecorator(string title, string cleaned) =>
+        cleaned.EnumerateRunes().Any(Rune.IsLetterOrDigit) || !title.EnumerateRunes().Any(Rune.IsLetterOrDigit)
+            ? cleaned
+            : StripBestVersionPrefix(title).Trim();
 
     public static string StripDecorators(string title, string? creditedArtists, bool allowTitleFeatures = false)
     {
@@ -319,7 +331,7 @@ public static partial class FuzzyMatcher
         cleaned = VersionDecoratorRegex().Replace(cleaned, "");
         cleaned = TypeDecoratorRegex().Replace(cleaned, "");
         cleaned = EditionDecoratorRegex().Replace(cleaned, "");
-        return cleaned.Trim();
+        return KeepTitleWhenAllDecorator(title, cleaned.Trim());
     }
 
     // A title note that only repeats the album: the film on a soundtrack ("Sunflower - Spider-Man: Into the Spider-Verse")
@@ -716,22 +728,7 @@ public static partial class FuzzyMatcher
             .Any(credit => credit.Length > 0 && !artists.Contains(credit));
     }
 
-    private static string RemoveDiacritics(string text)
-    {
-        var normalizedString = UnicodeText.Normalize(text, System.Text.NormalizationForm.FormD);
-        var stringBuilder = new System.Text.StringBuilder();
-
-        foreach (var c in normalizedString)
-        {
-            var unicodeCategory = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c);
-            if (unicodeCategory != System.Globalization.UnicodeCategory.NonSpacingMark)
-            {
-                stringBuilder.Append(c);
-            }
-        }
-
-        return stringBuilder.ToString().Normalize(System.Text.NormalizationForm.FormC);
-    }
+    private static string RemoveDiacritics(string text) => UnicodeText.FoldAccents(text);
 
     public static int EditDistance(string source, string target) => LevenshteinDistance(source, target);
 
