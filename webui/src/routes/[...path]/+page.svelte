@@ -41,6 +41,7 @@
     { id: "kept", label: "Kept", href: "#/library/kept" },
     { id: "to-library", label: "To library", href: "#/library/to-library" },
     { id: "duplicates", label: "Duplicates", href: "#/library/duplicates" },
+    { id: "better-copies", label: "Better copies", href: "#/library/better-copies" },
     { id: "wanted", label: "Wanted", href: "#/library/wanted" },
     { id: "import", label: "Import", href: "#/library/import" },
   ];
@@ -96,7 +97,7 @@
     .map(href => navigationDestinations.find(item => item.href === href)!).filter(Boolean)]);
   const librarySections = $derived(administrator
     ? allLibrarySections
-    : allLibrarySections.filter((item) => item.id === "playlists" || item.id === "smart" || item.id === "mappings" || item.id === "to-library" || item.id === "wanted" || item.id === "import"));
+    : allLibrarySections.filter((item) => item.id === "playlists" || item.id === "smart" || item.id === "mappings" || item.id === "to-library" || item.id === "better-copies" || item.id === "wanted" || item.id === "import"));
 
   // Addresses read like the labels people see; the older ones still open the same pages.
   function currentRoute(path: string): string {
@@ -272,6 +273,7 @@
     if (path === "/library/to-library") return import("$lib/components/LibraryPromotionsView.svelte");
     if (path === "/library/wanted") return import("$lib/components/WantedView.svelte");
     if (path === "/library/duplicates") return import("$lib/components/LibraryDuplicatesView.svelte");
+    if (path === "/library/better-copies") return import("$lib/components/LibraryBetterCopiesView.svelte");
     if (path === "/library/smart") return import("$lib/components/SmartPlaylistsView.svelte");
     if (path === "/library/cached") {
       return import("$lib/components/DownloadsView.svelte");

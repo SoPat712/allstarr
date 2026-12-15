@@ -23,7 +23,7 @@ Listeners and administrators see different parts:
 
 | Page | Listeners | Administrators also get |
 | --- | --- | --- |
-| Library | Playlists, Smart playlists, Matches, To library, Wanted, Import | Cached, Kept and Duplicates, artist matches in Matches, and any listener's wanted songs |
+| Library | Playlists, Smart playlists, Matches, To library, Better copies, Wanted, Import | Cached, Kept and Duplicates, artist matches in Matches, and any listener's wanted songs |
 | Sources | **Available services** and **My accounts** | Every account, shared accounts, extensions and checks |
 | Activity | History and Plays | Jobs, Tasks, Reports, and an **Everyone** view of household work |
 | Settings | Listening, Appearance, Adding to the library, Alerts | Every household and server setting |
@@ -76,7 +76,7 @@ How playback picks a source, and what `[A]` titles mean in each app, is in [clie
 
 ## Library
 
-**Library** has Playlists, Smart playlists, Matches, To library, Wanted and Import. Administrators also see Cached, Kept and Duplicates; see [Cached and kept songs](#cached-and-kept-songs) and [Duplicate songs](#duplicate-songs).
+**Library** has Playlists, Smart playlists, Matches, To library, Better copies, Wanted and Import. Administrators also see Cached, Kept and Duplicates; see [Cached and kept songs](#cached-and-kept-songs) and [Duplicate songs](#duplicate-songs).
 
 ### Playlists
 
@@ -460,6 +460,14 @@ Open a song to see every copy, the kept one first, with its file, format, length
 **Move … aside…** checks the song again and shows, in the panel, exactly which files move and where: into `.allstarr-quarantine`, a hidden folder at the top of the library folder Allstarr adds songs to, with each file's lyrics file. Media servers don't look there, so the copy leaves your library at the next scan. Playlists, matches, plays and hearts that used it switch to the kept copy. Nothing is deleted. If the song changed since the list was made, nothing moves and the panel says so.
 
 **Held copies** lists what was moved aside and when. **Restore** puts a copy back where it was; playlists, plays and hearts stay with the kept copy. Restoring is refused when another file has taken its place. Delete held copies from the holding folder yourself once you no longer want them. The rules behind the list are in [duplicate songs](operations/storage.md#duplicate-songs).
+
+### Better copies
+
+**Library → Better copies** lists songs in your library that a service you use has in better quality: a lossless copy of a song you have as MP3 or AAC, or a higher bit depth or sample rate of the same recording. Allstarr looks once a week (administrators can choose **Check now**) and only offers a copy of the same recording at the same length; a live take, remix or edit is never offered for a studio song.
+
+Nothing changes until you approve it. Open a song to compare the two copies and see why they're the same recording, then choose **Replace with better copy…**: the panel says exactly what happens before you confirm. Allstarr downloads the copy, checks that it plays all the way through, has the same length and isn't a lower quality converted up, copies your tags and cover onto it, and puts it where the current file was. The current file goes to the holding folder (see [Duplicate songs](#duplicate-songs)); nothing is deleted, and **Restore original** puts it back. Playlists, plays and hearts move with the song. If any check fails, the library is left as it was and the song says why.
+
+Only the person who added a song decides on it; an administrator decides for songs that were already in the media server's library. Files Allstarr didn't place itself are listed as **Replace by hand**, with the file to swap. **Keep current file** dismisses a copy; it comes back only if an even higher quality turns up.
 
 ### Backups and health
 
