@@ -27,17 +27,13 @@ public static class CacheExtensions
         }
     }
 
+    private static readonly CacheSettings Defaults = new();
+
     /// <summary>
-    /// Get the current cache settings.
+    /// Get the current cache settings: the configured ones once the host has started, the defaults before that.
+    /// Code that runs outside the host (tests, tools) gets the same lifetimes an unconfigured host would.
     /// </summary>
-    public static CacheSettings GetCacheSettings()
-    {
-        if (_cacheSettings == null)
-        {
-            throw new InvalidOperationException("Cache settings not initialized. Call InitializeCacheSettings first.");
-        }
-        return _cacheSettings;
-    }
+    public static CacheSettings GetCacheSettings() => _cacheSettings ?? Defaults;
 
     public static ApplicationCacheCategoryPolicy Policy(ApplicationCacheCategory category) =>
         ApplicationCachePolicyRegistry.Resolve(category, GetCacheSettings());

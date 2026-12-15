@@ -6,6 +6,7 @@ using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -106,12 +107,19 @@ public sealed class SearchLinkTests
                 new Song { Id = "same", Title = "Get Lucky", Artist = "Daft Punk", Duration = 368 }
             ]
         });
-        var odesli = Odesli("""{"linksByPlatform":{"deezer":{"url":"https://www.deezer.com/track/67238735"},"spotify":{"url":"https://open.spotify.com/track/69kOkLUCkxIZYexIgSG8rq"}}}""");
-        var service = new MusicSearchService(gateway.Object, searchLinks: new SearchLinkResolver(gateway.Object, odesli));
+        var answer = new Answer("""{"linksByPlatform":{"deezer":{"url":"https://www.deezer.com/track/67238735"},"spotify":{"url":"https://open.spotify.com/track/69kOkLUCkxIZYexIgSG8rq"}}}""");
+        var odesli = Odesli(answer);
+        var log = new RecordingLog();
+        var service = new MusicSearchService(gateway.Object, searchLinks: new SearchLinkResolver(gateway.Object, odesli, logger: log));
 
         var result = await service.SearchAsync(_context, Request("https://open.spotify.com/track/69kOkLUCkxIZYexIgSG8rq"), new Native());
 
-        Assert.Equal("same", Assert.Single(result.Songs).Song!.Id);
+        // This has failed now and then on shared CI runners only; say which step came back empty when it does.
+        var calls = string.Join("; ", gateway.Invocations.Select(call => call.Method.Name + "(" +
+            string.Join(", ", call.Arguments.Skip(1).Select(argument => argument?.ToString() ?? "null")) + ")"));
+        Assert.True(result.Songs.Count == 1,
+            $"{result.Songs.Count} songs; link service asked {answer.Count} times ({string.Join(", ", answer.Paths)}); gateway: {calls}; log: {string.Join(" | ", log.Lines)}");
+        Assert.Equal("same", result.Songs[0].Song!.Id);
     }
 
     [Fact]
@@ -198,10 +206,12 @@ public sealed class SearchLinkTests
     private static MusicSearchRequest Request(string query) => new(query, new MusicSearchWindow(20), new MusicSearchWindow(20),
         new MusicSearchWindow(20), MusicSearchWindow.None);
 
-    private static OdesliService Odesli(string answer)
+    private static OdesliService Odesli(string answer) => Odesli(new Answer(answer));
+
+    private static OdesliService Odesli(Answer answer)
     {
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(item => item.CreateClient("Odesli")).Returns(new HttpClient(new Answer(answer)));
+        factory.Setup(item => item.CreateClient("Odesli")).Returns(new HttpClient(answer));
         // Link services' rate limits are kept per clock; a clock of its own keeps other tests' lookups from using this one's turn.
         return new OdesliService(factory.Object, NullLogger<OdesliService>.Instance, new TestMemoryApplicationCache(),
             Options.Create(new OdesliSettings { Enabled = true, ApiKey = "example-key", RateLimitMs = 1000 }), timeProvider: new OwnClock());
@@ -211,8 +221,26 @@ public sealed class SearchLinkTests
 
     private sealed class Answer(string body) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        private int count;
+        public int Count => Volatile.Read(ref count);
+        public System.Collections.Concurrent.ConcurrentQueue<string> Paths { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref count);
+            Paths.Enqueue(request.RequestUri!.Host + request.RequestUri.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    private sealed class RecordingLog : ILogger<SearchLinkResolver>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Enqueue(formatter(state, exception) + (exception == null ? "" : ": " + exception.Message + " at " +
+                string.Join(" < ", (exception.StackTrace ?? "").Split('\n').Take(4).Select(line => line.Trim()))));
     }
 
     private sealed class Native : INativeMusicSearch<string>
