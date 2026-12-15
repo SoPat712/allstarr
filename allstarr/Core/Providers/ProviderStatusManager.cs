@@ -56,11 +56,11 @@ public class ProviderStatusManager
     [
         ("spotify", ProviderCapabilities.Playlist, ProviderAccountRequirement.Required),
         ("spotify", ProviderCapabilities.Lyrics, ProviderAccountRequirement.Required),
-        ("apple-musickit", ProviderCapabilities.Metadata, ProviderAccountRequirement.Optional),
-        ("apple-musickit", ProviderCapabilities.Playlist, ProviderAccountRequirement.Optional),
-        ("apple-musickit", ProviderCapabilities.Streaming, ProviderAccountRequirement.Required),
-        ("apple-musickit", ProviderCapabilities.Download, ProviderAccountRequirement.Required),
-        ("apple-musickit", ProviderCapabilities.Lyrics, ProviderAccountRequirement.Required),
+        (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata, ProviderAccountRequirement.Optional),
+        (ProviderIds.AppleMusicKit, ProviderCapabilities.Playlist, ProviderAccountRequirement.Optional),
+        (ProviderIds.AppleMusicKit, ProviderCapabilities.Streaming, ProviderAccountRequirement.Required),
+        (ProviderIds.AppleMusicKit, ProviderCapabilities.Download, ProviderAccountRequirement.Required),
+        (ProviderIds.AppleMusicKit, ProviderCapabilities.Lyrics, ProviderAccountRequirement.Required),
         ("deezer", ProviderCapabilities.Metadata, ProviderAccountRequirement.None),
         ("deezer", ProviderCapabilities.Streaming, ProviderAccountRequirement.Required),
         ("deezer", ProviderCapabilities.Download, ProviderAccountRequirement.Required),
@@ -259,7 +259,7 @@ public class ProviderStatusManager
 
     public IReadOnlyList<ProviderRuntimeStatus> GetAppleDownloadEndpointStatuses() =>
         new[] { ProviderCapabilities.Streaming, ProviderCapabilities.Download, ProviderCapabilities.Lyrics }
-            .Select(capability => ProviderRuntimeStatusKey.CreateAccountFree("apple-musickit", capability))
+            .Select(capability => ProviderRuntimeStatusKey.CreateAccountFree(ProviderIds.AppleMusicKit, capability))
             .Select(key => GetStatusCore(key, BuildBaselineStatus(key)))
             .ToList();
 
@@ -356,7 +356,7 @@ public class ProviderStatusManager
 
     public bool CanProveAccountAuthentication(ProviderRuntimeStatusKey key) =>
         IsCapabilitySupported(key.Provider, key.Capability) && (!CanRunWithoutAccount(key.Provider, key.Capability) ||
-            key.ProviderAccountId.HasValue && (key.Provider == "apple-musickit" && key.Capability == ProviderCapabilities.Playlist ||
+            key.ProviderAccountId.HasValue && (key.Provider == ProviderIds.AppleMusicKit && key.Capability == ProviderCapabilities.Playlist ||
                 ProviderRegistry?.TryGet(key.Provider, out var descriptor) == true && descriptor!.UsesSignedSession));
 
     public (bool SignInExpired, DateTimeOffset? SignInCheckedAt) GetAccountSignInStatus(string provider, Guid accountId, long revision)
@@ -448,7 +448,7 @@ public class ProviderStatusManager
         long? accountRevision = null,
         bool includeTryResult = true)
     {
-        if (key.Provider == "apple-musickit" &&
+        if (key.Provider == ProviderIds.AppleMusicKit &&
             key.Capability is ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics &&
             _appleDownloadSnapshot is { } apple && apple.State != AppleDownloadEndpointState.Available)
             return baseline with
@@ -459,7 +459,7 @@ public class ProviderStatusManager
                         ? ProviderError.AppleDownloadGatewayUpdateRequired().Code : apple.ReasonCode,
                 TestedAt = _health.AppleDownloadObservedAt
             };
-        if (key.Provider == "apple-musickit" &&
+        if (key.Provider == ProviderIds.AppleMusicKit &&
             key.Capability is ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics &&
             baseline.ReasonCode == "provider_account_required")
             return baseline with { ReasonCode = ProviderError.AppleDownloadSignInRequired().Code };
@@ -608,12 +608,12 @@ public class ProviderStatusManager
                 RestoreCheckResult(key, accountRevision, neutral);
                 return neutral;
             }
-            if (key.Provider == "apple-musickit")
+            if (key.Provider == ProviderIds.AppleMusicKit)
             {
                 baseline = BuildBaselineStatus(key);
                 if (accountSecrets != null) baseline = ApplyManagedAccountConfiguration(baseline, accountSecrets);
             }
-            var failureReason = key.Provider == "apple-musickit" &&
+            var failureReason = key.Provider == ProviderIds.AppleMusicKit &&
                 key.Capability is ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics &&
                 _appleDownloadSnapshot != null
                 ? _appleDownloadSnapshot.Capability(key.Capability).ReasonCode ?? _appleDownloadSnapshot.ReasonCode
@@ -776,9 +776,9 @@ public class ProviderStatusManager
         {
             ("listenbrainz", ProviderCapabilities.Playlist) =>
                 (ProviderConfigurationState.NotRequired, null),
-            ("apple-musickit", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist) =>
+            (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata or ProviderCapabilities.Playlist) =>
                 (ProviderConfigurationState.NotRequired, null),
-            ("apple-musickit", ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) =>
+            (ProviderIds.AppleMusicKit, ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) =>
                 IsConfiguredValue(_appleMusicSettings.BaseUrl)
                     ? (ProviderConfigurationState.Configured, null)
                     : (ProviderConfigurationState.NeedsConfiguration, "missing_sidecar_url"),
@@ -849,7 +849,7 @@ public class ProviderStatusManager
         {
             ("musixmatch", ProviderCapabilities.Lyrics) => IsConfiguredValue(SecretValue(secrets, "usertoken")),
             ("spicylyrics", ProviderCapabilities.Lyrics) => IsConfiguredValue(SecretValue(secrets, "apikey")),
-            ("apple-musickit", _) => IsConfiguredValue(SecretValue(secrets, "musicusertoken", "mediausertoken")) &&
+            (ProviderIds.AppleMusicKit, _) => IsConfiguredValue(SecretValue(secrets, "musicusertoken", "mediausertoken")) &&
                 (baseline.Capability is ProviderCapabilities.Metadata or ProviderCapabilities.Playlist || IsConfiguredValue(_appleMusicSettings.BaseUrl)),
             ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) =>
                 IsConfiguredValue(SecretValue(secrets, "sessioncookie", "spdc", "cookie")),
@@ -950,8 +950,8 @@ public class ProviderStatusManager
             return extensionCapability!.HasUsableImplementation;
         return (provider, capability) switch
         {
-            ("apple-musickit", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist) => true,
-            ("apple-musickit", ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) =>
+            (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata or ProviderCapabilities.Playlist) => true,
+            (ProviderIds.AppleMusicKit, ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) =>
                 _appleDownloadSnapshot?.Capability(capability).State != AppleDownloadCapabilityState.Unsupported,
             ("deezer", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
@@ -987,7 +987,7 @@ public class ProviderStatusManager
         }
         return (provider, capability) switch
         {
-            ("apple-musickit", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) => true,
+            (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) => true,
             ("deezer", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => true,
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => true,
             ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) => true,
@@ -1027,8 +1027,8 @@ public class ProviderStatusManager
                 cancellationToken),
             ("spotify", ProviderCapabilities.Lyrics) => await TestSpotifyLyricsAsync(
                 SecretValue(accountSecrets, "sessioncookie", "spdc", "cookie") ?? _spotifySettings.SessionCookie, cancellationToken),
-            ("apple-musickit", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist) => await TestAppleMusicAsync(capability, accountSecrets, cancellationToken),
-            ("apple-musickit", ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) => await AsOutcome(TestAppleDownloadAsync(capability, cancellationToken)),
+            (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata or ProviderCapabilities.Playlist) => await TestAppleMusicAsync(capability, accountSecrets, cancellationToken),
+            (ProviderIds.AppleMusicKit, ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) => await AsOutcome(TestAppleDownloadAsync(capability, cancellationToken)),
             ("deezer", ProviderCapabilities.Metadata) => await TestDeezerMetadataAsync(cancellationToken),
             ("deezer", ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => await TestDeezerAccountAsync(
                 SecretValue(accountSecrets, "arl") ?? _deezerSettings.Arl,
@@ -1705,11 +1705,5 @@ public class ProviderStatusManager
         !string.IsNullOrWhiteSpace(value) &&
         !value.Trim().StartsWith("your-", StringComparison.OrdinalIgnoreCase);
 
-    private static string Normalize(string value)
-    {
-        var normalized = string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
-        return normalized is "applemusic" or "apple-music" or "apple_music" or "apple-download"
-            ? "apple-musickit"
-            : normalized;
-    }
+    private static string Normalize(string value) => ProviderIds.Canonical(value);
 }

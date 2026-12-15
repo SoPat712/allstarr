@@ -27,7 +27,7 @@ public sealed class ProviderStreamOpener(
     PlayTraceService? traces = null)
 {
     internal static readonly IReadOnlySet<string> PreparationProviders = new HashSet<string>(StringComparer.Ordinal)
-    { "apple-musickit", "apple-download" };
+    { ProviderIds.AppleMusicKit, ProviderIds.AppleDownload };
 
     public async Task PrepareAsync(ProtocolExecutionContext context, string itemId)
     {

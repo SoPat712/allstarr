@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
@@ -104,7 +105,7 @@ internal static class MusicAlbumReleases
         }
         Add(album.ExternalProvider, album.ExternalId);
         foreach (var (provider, id) in album.ProviderIds)
-            if (provider.ToLowerInvariant() is "apple" or "apple-download" or "apple-musickit" or
+            if (provider.ToLowerInvariant() is "apple" or ProviderIds.AppleDownload or ProviderIds.AppleMusicKit or
                 "deezer" or "spotify" or "tidal" or "qobuz" or "musicbrainzalbum")
                 Add(provider.Equals("musicbrainzalbum", StringComparison.OrdinalIgnoreCase) ? "musicbrainz-album" : provider, id);
         return result;

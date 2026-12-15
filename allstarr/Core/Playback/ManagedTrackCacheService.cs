@@ -956,7 +956,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             var cacheFacts = FileFacts.Measured ?? new TrackMediaFacts(Media, available);
             FileStream? finalizedAnchor = null;
             string? finalizedHash = null;
-            if ((provider is "apple-musickit" or "apple-download") && (Media.Codec is "flac" or "aac" or "alac"))
+            if (ProviderIds.IsAppleMusicKitOrDownload(provider) && (Media.Codec is "flac" or "aac" or "alac"))
             {
                 var candidate = path + $".{Guid.NewGuid():N}.partial";
                 try

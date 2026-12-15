@@ -424,7 +424,7 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
 
     public ProviderRouteHealthSnapshot GetRouteStatus(string providerId, Guid? accountId, ProviderCapabilityKind capability)
     {
-        if (ProviderRuntimeStatusKey.CreateAccountFree(providerId, capability.ToString()).Provider == "apple-musickit" &&
+        if (ProviderRuntimeStatusKey.CreateAccountFree(providerId, capability.ToString()).Provider == ProviderIds.AppleMusicKit &&
             capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Download or ProviderCapabilityKind.Lyrics &&
             AppleDownloadSnapshot is { } apple)
         {

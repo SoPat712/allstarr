@@ -81,8 +81,8 @@ public sealed class TrackMatchTargetResolver(
         {
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
             var providerIds = visible.Select(item => item.Target.ProviderId).Distinct().ToList();
-            if (providerIds.Contains("apple-musickit"))
-                providerIds.AddRange(["apple-download", "applemusic", "apple-music", "apple_music"]);
+            if (providerIds.Contains(ProviderIds.AppleMusicKit))
+                providerIds.AddRange(ProviderIds.AppleMusicKitStoredSpellings);
             var externalIds = visible.Select(item => item.Target.ExternalId).Distinct().ToArray();
             var identities = await db.ProviderTrackIdentities.AsNoTracking()
                 .Where(item => providerIds.Contains(item.ProviderId) && externalIds.Contains(item.ExternalId) &&
@@ -140,8 +140,8 @@ public sealed class TrackMatchTargetResolver(
             if (cache != null && (target.Title == null || target.Artist == null || target.Album == null ||
                                   target.DurationMilliseconds == null))
             {
-                var providers = target.ProviderId == "apple-musickit"
-                    ? new[] { target.ProviderId, "apple-download" } : [target.ProviderId];
+                var providers = target.ProviderId == ProviderIds.AppleMusicKit
+                    ? new[] { target.ProviderId, ProviderIds.AppleDownload } : [target.ProviderId];
                 foreach (var provider in providers)
                 {
                     var key = (provider, target.ExternalId);

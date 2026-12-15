@@ -50,11 +50,11 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
     IProviderAccountSecretAccessor secrets, IProviderAccountSettingsReader? settings = null, TimeProvider? time = null)
 {
     public const string HttpClientName = "AppleMusicApi";
-    public const string ProviderId = "apple-musickit";
+    public const string ProviderId = ProviderIds.AppleMusicKit;
 
     // Older spellings of the Apple Music id that stored rows and links still carry. The registry resolves each to
     // ProviderId, so it must list every valid id NormalizeProviderId maps there ("apple_music" is not a valid id).
-    public static readonly string[] CompatibilityAliases = ["apple-download", "applemusic", "apple-music"];
+    public static readonly string[] CompatibilityAliases = [.. ProviderIds.AppleMusicKitAliases];
     public static readonly Uri ApiOrigin = new("https://amp-api.music.apple.com/");
     private const int MaximumResponseBytes = 16 * 1024 * 1024;
     private static readonly TimeSpan RateLimitFallback = TimeSpan.FromSeconds(30);
@@ -63,11 +63,7 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
     private readonly Lock rateLimitLock = new();
     private DateTimeOffset rateLimitedUntil;
 
-    public static string NormalizeProviderId(string providerId) => providerId.Trim().ToLowerInvariant() switch
-    {
-        "apple-download" or "applemusic" or "apple-music" or "apple_music" => ProviderId,
-        var value => value
-    };
+    public static string NormalizeProviderId(string providerId) => ProviderIds.Canonical(providerId);
 
     public static ProviderError? Validate(ProviderExecutionContext context, bool personal)
     {

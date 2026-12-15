@@ -82,7 +82,7 @@ internal static class ReleaseInboxProjection
         var complete = album.TrackCount is > 0 && album.Tracks.Count == album.TrackCount &&
             album.Tracks.All(item => !string.IsNullOrWhiteSpace(item.Isrc));
         var aliases = album.ProviderIds.Where(item => item.Key.ToLowerInvariant() is "deezer" or "qobuz" or "apple" or
-                "apple-download" or "apple-musickit" or "spotify" or "tidal" or "musicbrainzalbum")
+                ProviderIds.AppleDownload or ProviderIds.AppleMusicKit or ProviderIds.Spotify or "tidal" or "musicbrainzalbum")
             .Select(item => Alias(item.Key, item.Value)).Append(Alias(album.Id.ProviderId, album.Id.Value)).ToArray();
         Dates(album.ReleaseDate, out _, out _, out var precision);
         return new(album.Id.ProviderId, album.Id.Value, album.Title, album.Artists[0].Name, album.ReleaseDate,

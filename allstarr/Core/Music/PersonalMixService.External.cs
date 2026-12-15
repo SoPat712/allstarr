@@ -1,4 +1,5 @@
 using System.Globalization;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Playlists;
@@ -29,7 +30,7 @@ public sealed partial class PersonalMixService
             link.TargetBackendInstanceId == user.BackendInstanceId && (!availableOnly || db.ProviderAccounts.Any(account =>
                 account.OwnerUserId == user.Id && account.Enabled && account.ProviderId == link.SourceProviderId &&
                 (account.Id == link.ProviderAccountId || link.ProviderAccountId == null &&
-                    (link.SourceProviderId == "spotify" || link.SourceProviderId == "apple-musickit")))));
+                    (link.SourceProviderId == ProviderIds.Spotify || link.SourceProviderId == ProviderIds.AppleMusicKit)))));
 
     internal async Task RepairExternalAppsAsync(ProtocolExecutionContext context, CancellationToken token, IReadOnlyList<PersonalMix>? feeds = null)
     {
@@ -48,7 +49,7 @@ public sealed partial class PersonalMixService
         var kinds = await PlaylistSourceKinds.LatestAsync(db, links.Select(link => link.Id).ToArray(), token);
         var publish = (bool)(await settings.GetAsync(PublishKey, token)).Value;
         links = links.Where(link => context.Policy?.IsEnabled(link.SourceProviderId) != false && (IsExternalLink(link) ? publish :
-            (link.SourceProviderId is "spotify" or "apple-musickit") && (kinds.GetValueOrDefault(link.Id) == PlaylistSourceKinds.Feed ||
+            (link.SourceProviderId is ProviderIds.Spotify or ProviderIds.AppleMusicKit) && (kinds.GetValueOrDefault(link.Id) == PlaylistSourceKinds.Feed ||
                 feeds?.Any(feed => (feed.ProviderAccountId == link.ProviderAccountId || link.ProviderAccountId == null) &&
                     feed.Source == link.SourceProviderId && feed.SourcePlaylistId == link.SourcePlaylistId) == true))).ToArray();
         foreach (var link in links.Where(link => link.Mode != PlaylistLinkMode.Virtual || link.ProjectionMode == PlaylistProjectionMode.Target))
@@ -89,7 +90,7 @@ public sealed partial class PersonalMixService
         var available = await ExternalLinks(db, user, availableOnly: false).Where(link => id == null || link.Id == id).AsNoTracking()
             .OrderByDescending(link => link.Enabled).ThenBy(link => link.CreatedAt).ToArrayAsync(token);
         var kinds = await PlaylistSourceKinds.LatestAsync(db, available.Select(link => link.Id).ToArray(), token);
-        var links = available.Where(link => IsExternalLink(link) || (link.SourceProviderId is "spotify" or "apple-musickit") && kinds.GetValueOrDefault(link.Id) == PlaylistSourceKinds.Feed ||
+        var links = available.Where(link => IsExternalLink(link) || (link.SourceProviderId is ProviderIds.Spotify or ProviderIds.AppleMusicKit) && kinds.GetValueOrDefault(link.Id) == PlaylistSourceKinds.Feed ||
             feeds?.Any(feed => (feed.ProviderAccountId == link.ProviderAccountId || link.ProviderAccountId == null) && feed.Source == link.SourceProviderId && feed.SourcePlaylistId == link.SourcePlaylistId) == true).ToArray();
         if (links.Length == 0) return [];
         var reader = new DurablePlaylistProjectionReader(factory, libraryAccess, providers, policies);
@@ -209,7 +210,7 @@ public sealed partial class PersonalMixService
     { SourceLabel = ExternalSourceLabel(link), AppsUnavailableReason = "Preparing this mix for your apps." };
 
     private static string ExternalSourceLabel(PlaylistLinkRecord link) => link.SourceProviderId switch
-    { "lastfm" => "Last.fm", "listenbrainz" => "ListenBrainz", "spotify" => "Spotify", "apple-musickit" => "Apple Music", _ => "your music service" };
+    { "lastfm" => "Last.fm", "listenbrainz" => "ListenBrainz", ProviderIds.Spotify => "Spotify", ProviderIds.AppleMusicKit => "Apple Music", _ => "your music service" };
 
     private static string ExternalName(PlaylistLinkRecord link) => link.SourceProviderId is not ("lastfm" or "listenbrainz") ? "Service playlist" : link.SourceProviderId == "listenbrainz"
         ? link.SourcePlaylistId == Providers.ListenBrainz.ListenBrainzPlaylistCapabilityAdapter.Recommended ? "Recommended for you"
@@ -226,7 +227,7 @@ public sealed partial class PersonalMixService
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var link = await ExternalLinks(db, user, availableOnly: enabled).SingleOrDefaultAsync(item => item.Id == id, token);
-        if (link == null || !IsExternalLink(link) && link.SourceProviderId is not ("spotify" or "apple-musickit")) return false;
+        if (link == null || !IsExternalLink(link) && link.SourceProviderId is not (ProviderIds.Spotify or ProviderIds.AppleMusicKit)) return false;
         if (!IsExternalLink(link) && (await PlaylistSourceKinds.LatestAsync(db, [link.Id], token)).GetValueOrDefault(link.Id) != PlaylistSourceKinds.Feed &&
             !(await ServiceFeedCardsAsync(user, token)).Any(feed => (feed.ProviderAccountId == link.ProviderAccountId || link.ProviderAccountId == null) && feed.Source == link.SourceProviderId && feed.SourcePlaylistId == link.SourcePlaylistId)) return false;
         if (enabled && playlistSync != null && await PlaylistAppRemoval.FindAsync(db, link, token) != null)
@@ -296,7 +297,7 @@ public sealed partial class PersonalMixService
         if (links.Count == 0) return hidden;
         await using var db = await factory.CreateDbContextAsync(token);
         var kinds = await PlaylistSourceKinds.LatestAsync(db, links.Where(link => !IsExternalLink(link) &&
-            link.ImportMode == PlaylistImportMode.Linked && link.SourceProviderId is "spotify" or "apple-musickit").Select(link => link.Id).ToArray(), token);
+            link.ImportMode == PlaylistImportMode.Linked && link.SourceProviderId is ProviderIds.Spotify or ProviderIds.AppleMusicKit).Select(link => link.Id).ToArray(), token);
         var gated = links.Where(link => IsExternalLink(link) || kinds.GetValueOrDefault(link.Id) == PlaylistSourceKinds.Feed).ToArray();
         if (gated.Length == 0) return hidden;
         var owner = context.Actor?.EffectiveUserId;

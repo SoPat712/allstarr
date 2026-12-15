@@ -2546,7 +2546,7 @@ public sealed partial class ProtocolProviderGateway(
     private void ThrowRejectedRoute(ProviderRouteCandidateDecision rejection, bool quiet = false)
     {
         PlaybackStartTimings.Current?.Refuse(rejection.ReasonCode);
-        if (rejection.ProviderId == "apple-musickit" &&
+        if (rejection.ProviderId == ProviderIds.AppleMusicKit &&
             rejection.ReasonCode is "account-personal-to-another-listener" or "account-scope-denied")
             throw new ProtocolProviderAccountAccessException();
         if (rejection.ReasonCode == ProviderError.AppleDownloadGatewayUpdateRequired().Code)
@@ -2555,7 +2555,7 @@ public sealed partial class ProtocolProviderGateway(
             throw new ProtocolProviderUnavailableException(ProviderError.AppleDownloadGatewayUpdateRequired());
         }
         if (rejection.ReasonCode == ProviderError.AppleDownloadSignInRequired().Code ||
-            rejection.ProviderId == "apple-musickit" && rejection.ReasonCode == "account-required")
+            rejection.ProviderId == ProviderIds.AppleMusicKit && rejection.ReasonCode == "account-required")
         {
             if (!quiet) logger?.LogWarning("Apple download needs sign-in ({Provider})", rejection.ProviderId);
             throw new ProtocolProviderUnavailableException(ProviderError.AppleDownloadSignInRequired());
@@ -2825,8 +2825,8 @@ public sealed partial class ProtocolProviderGateway(
     };
 
     private static string PublicProviderId(ProviderExternalResourceId id) =>
-        id.ProviderId == "apple-musickit" && !allstarr.Core.Providers.AppleMusicKit.AppleMusicKitMetadataCapabilityAdapter.IsLibrary(id.Value)
-            ? "apple-download" : id.ProviderId;
+        id.ProviderId == ProviderIds.AppleMusicKit && !allstarr.Core.Providers.AppleMusicKit.AppleMusicKitMetadataCapabilityAdapter.IsLibrary(id.Value)
+            ? ProviderIds.AppleDownload : id.ProviderId;
 
     private static int? ReleaseYear(string? date) =>
         date?.Length >= 4 && int.TryParse(date[..4], out var year) && year > 0 ? year : null;
@@ -2914,7 +2914,7 @@ public sealed partial class ProtocolProviderGateway(
 
     private static string NormalizeProvider(string? provider) => provider?.ToLowerInvariant() switch
     {
-        "applemusic" or "apple-download" => "apple-musickit",
+        ProviderIds.AppleMusicLegacy or ProviderIds.AppleDownload => ProviderIds.AppleMusicKit,
         null or "" => "unknown",
         var value => value
     };

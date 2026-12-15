@@ -1278,7 +1278,7 @@ public sealed partial class PlaylistLinksController(
                 ? account.ProviderId.ToLowerInvariant() switch
                 {
                     "spotify" => "Spotify",
-                    "apple-musickit" => "Apple Music",
+                    ProviderIds.AppleMusicKit => "Apple Music",
                     "deezer" => "Deezer",
                     "qobuz" => "Qobuz",
                     _ => account.ProviderId

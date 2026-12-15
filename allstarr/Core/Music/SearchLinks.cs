@@ -36,7 +36,7 @@ public sealed record SearchLink(string Service, SearchLinkKind Kind, string Id, 
         var service = host switch
         {
             "open.spotify.com" => "spotify",
-            "music.apple.com" or "geo.music.apple.com" => "apple-musickit",
+            "music.apple.com" or "geo.music.apple.com" => ProviderIds.AppleMusicKit,
             "deezer.com" or "www.deezer.com" => "deezer",
             "qobuz.com" or "www.qobuz.com" or "play.qobuz.com" or "open.qobuz.com" => "qobuz",
             "tidal.com" or "www.tidal.com" or "listen.tidal.com" => "tidal",
@@ -50,7 +50,7 @@ public sealed record SearchLink(string Service, SearchLinkKind Kind, string Id, 
         var artist = Array.FindIndex(segments, segment => segment == "artist");
         if (artist >= 0 && artist < segments.Length - 1)
         {
-            var id = service is "apple-musickit" or "qobuz" ? segments[^1] : segments[artist + 1];
+            var id = service is ProviderIds.AppleMusicKit or ProviderIds.Qobuz ? segments[^1] : segments[artist + 1];
             return Valid(id) ? new(service, SearchLinkKind.Artist, id, text) : null;
         }
         if (service == "tidal")

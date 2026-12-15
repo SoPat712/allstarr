@@ -47,7 +47,7 @@ public sealed class DurableProviderRouteAccountResolver(
                     request.AllowManagedDiagnosticAccount),
                 cancellationToken);
         }
-        catch (UnauthorizedAccessException) when (request.ProviderId == "apple-musickit" && request.RequestedAccountId.HasValue)
+        catch (UnauthorizedAccessException) when (request.ProviderId == ProviderIds.AppleMusicKit && request.RequestedAccountId.HasValue)
         {
             if (await resolver.HasOtherPersonalAccountAsync(userId.Value, request.ProviderId, cancellationToken, request.RequestedAccountId))
                 throw new ProviderAccountAudienceDeniedException();
@@ -73,7 +73,7 @@ public sealed class DurableProviderRouteAccountResolver(
             }) ?? candidates.FirstOrDefault();
         if (resolved == null)
         {
-            if (request.ProviderId == "apple-musickit" &&
+            if (request.ProviderId == ProviderIds.AppleMusicKit &&
                 await resolver.HasOtherPersonalAccountAsync(userId.Value, request.ProviderId, cancellationToken))
                 throw new ProviderAccountAudienceDeniedException();
             return null;

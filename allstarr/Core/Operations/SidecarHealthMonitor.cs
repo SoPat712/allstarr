@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
 using allstarr.Services.AppleMusic;
 using System.Net;
@@ -151,7 +152,7 @@ public sealed class SidecarHealthMonitor : BackgroundService
             if (previous?.State != snapshot.State || previous?.ReasonCode != snapshot.ReasonCode)
             {
                 if (snapshot.State == AppleDownloadEndpointState.NeedsAuthentication)
-                    _logger.LogWarning("Apple download needs sign-in ({Provider})", "apple-musickit");
+                    _logger.LogWarning("Apple download needs sign-in ({Provider})", ProviderIds.AppleMusicKit);
                 else
                     _logger.LogInformation("Apple download readiness: {State} ({ReasonCode})", snapshot.State,
                         snapshot.ReasonCode ?? "ready");

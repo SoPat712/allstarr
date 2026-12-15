@@ -1,3 +1,5 @@
+using allstarr.Core.Capabilities;
+
 namespace allstarr.Core.Providers;
 
 public enum ProviderConfigurationState
@@ -48,13 +50,7 @@ public readonly record struct ProviderRuntimeStatusKey(
                 ? throw new ArgumentException("Provider account ID cannot be empty.", nameof(providerAccountId))
                 : providerAccountId);
 
-    private static string Normalize(string value)
-    {
-        var normalized = string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
-        return normalized is "applemusic" or "apple-music" or "apple_music" or "apple-download"
-            ? "apple-musickit"
-            : normalized;
-    }
+    private static string Normalize(string value) => ProviderIds.Canonical(value);
 }
 
 public sealed record ProviderRuntimeStatus

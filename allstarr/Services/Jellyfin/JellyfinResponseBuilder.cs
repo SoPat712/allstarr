@@ -1,4 +1,5 @@
 using allstarr.Core.Caching;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Playback;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -614,8 +615,8 @@ public partial class JellyfinResponseBuilder
         {
             "deezer" => "D",
             "qobuz" or "qobuz-web" => "Q",
-            "applemusic" or "apple-download" => "AM",
-            "apple-music" or "apple-musickit" => "AM",
+            "applemusic" or ProviderIds.AppleDownload => "AM",
+            "apple-music" or ProviderIds.AppleMusicKit => "AM",
             "amazon" or "amazonmusic" or "amazon-music" => "AmM",
             "spotify" => "S",
             "tidal" or "tidal-web" => "T",

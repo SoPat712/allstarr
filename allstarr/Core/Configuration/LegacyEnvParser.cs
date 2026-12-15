@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Cronos;
+using allstarr.Core.Capabilities;
 
 namespace allstarr.Core.Configuration;
 
@@ -433,7 +434,7 @@ public static class LegacyEnvParser
             value = string.Join(',', value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(item => !item.Equals("squidwtf", StringComparison.OrdinalIgnoreCase) &&
                     !allstarr.Core.Settings.RetiredProviderSettings.IsRetired(item))
-                .Select(item => item.Equals("applemusic", StringComparison.OrdinalIgnoreCase) ? "apple-musickit" : item));
+                .Select(item => item.Equals("applemusic", StringComparison.OrdinalIgnoreCase) ? ProviderIds.AppleMusicKit : item));
         if (key.Equals("SPOTIFY_IMPORT_PLAYLISTS", StringComparison.OrdinalIgnoreCase))
         {
             return new(key, value, line, LegacyEnvDisposition.PlaylistHandoff,

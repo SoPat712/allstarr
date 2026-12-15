@@ -15,6 +15,11 @@ capabilities continue to require the authenticated viewer and an eligible accoun
 
 Built-in registrations may reserve explicit compatibility aliases. Routing resolves them before account selection and identity translation; extensions cannot claim those aliases. Apple keeps `apple-download` and `applemusic` readable while its one implementation uses the existing `apple-musickit` account identity. Catalog protocol IDs retain the `apple-download` prefix.
 
+`ProviderIds` owns the provider ids code compares by name and every mapping of older Apple spellings. Use its
+constants and helpers instead of string literals. It keeps the Apple catalog identity (`apple-musickit`) apart
+from the Apple download identity (`apple-download`), and names each narrower mapping some readers still apply
+(the legacy file spellings, the compact playback key) rather than folding them into `Canonical`.
+
 External IDs keep the provider, resource kind, catalog, and opaque source value separate. They never contain
 account access. Cross-provider use needs a verified identity link supplied by the host.
 
@@ -41,6 +46,7 @@ provider-specific and is reported by the support catalog.
 Focused contract tests live in:
 
 - `ProviderExecutionContextTests`
+- `ProviderIdsTests`
 - `ProviderRegistryTests`
 - `ProviderCapabilityContractTests`
 - `ProviderRouterTests`

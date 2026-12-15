@@ -1583,7 +1583,7 @@ public class AdminUiController : ControllerBase
         },
         new()
         {
-            Id = "apple-musickit",
+            Id = ProviderIds.AppleMusicKit,
             Name = "Apple Music",
             Icon = "applemusic",
             Status = "available",

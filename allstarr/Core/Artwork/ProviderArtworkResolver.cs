@@ -37,8 +37,8 @@ internal static class ProviderArtworkResolver
     private static readonly object RequestCacheKey = new();
     private static readonly IReadOnlyDictionary<string, string> Brands = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["apple-musickit"] = "applemusic",
-        ["apple-download"] = "applemusic",
+        [ProviderIds.AppleMusicKit] = "applemusic",
+        [ProviderIds.AppleDownload] = "applemusic",
         ["apple-music"] = "applemusic",
         ["spotiflac-apple-music"] = "applemusic",
         ["spotify"] = "spotify",

@@ -691,7 +691,7 @@ public sealed partial class ProtocolLyricsResolver(
             var prefix = sourceProvider switch
             {
                 "spotify" or "spicylyrics" => "spotify",
-                "applemusic" or "apple-musickit" or "apple-download" => "apple",
+                ProviderIds.AppleMusicLegacy or ProviderIds.AppleMusicKit or ProviderIds.AppleDownload => ProviderIds.AppleShort,
                 "netease" or "neteaselyrics" => "netease",
                 "qq" or "qqlyrics" => "qq",
                 _ => null
@@ -701,7 +701,7 @@ public sealed partial class ProtocolLyricsResolver(
             if (SpotifyTrackReference.TryNormalize(spotifyTrackId, out var knownSpotify)) return "spotify:" + knownSpotify;
         }
         // Zarz-LRC reads by Apple song id, so an Apple song passes its id and any other song is found by search.
-        if (providerId == "zarzlrc" && sourceProvider is ("applemusic" or "apple-musickit" or "apple-download") &&
+        if (providerId == "zarzlrc" && ProviderIds.IsAppleSongSource(sourceProvider) &&
             !string.IsNullOrWhiteSpace(sourceExternalId)) return "apple:" + sourceExternalId;
         if (providerId.Equals(sourceProvider, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(sourceExternalId))
             return sourceExternalId;
@@ -710,9 +710,9 @@ public sealed partial class ProtocolLyricsResolver(
         if (providerId.Equals(sourceProvider, StringComparison.OrdinalIgnoreCase)) return sourceExternalId;
         var sourceIsApple = sourceProvider is not null &&
                             (sourceProvider.Equals("applemusic", StringComparison.OrdinalIgnoreCase) ||
-                             sourceProvider.Equals("apple-download", StringComparison.OrdinalIgnoreCase) ||
+                             sourceProvider.Equals(ProviderIds.AppleDownload, StringComparison.OrdinalIgnoreCase) ||
                              sourceProvider.Equals("spotiflac-apple-music", StringComparison.OrdinalIgnoreCase));
-        return sourceIsApple && providerId is "apple-download" or "spotiflac-apple-music"
+        return sourceIsApple && providerId is ProviderIds.AppleDownload or "spotiflac-apple-music"
             ? sourceExternalId
             : null;
     }

@@ -657,7 +657,7 @@ public sealed partial class CollectionMigrationService(IDbContextFactory<Allstar
             item.BackendPrincipalId == execution.VerifiedBackendPrincipalId, token) ?? throw new UnauthorizedAccessException();
     private static async Task<ProviderAccountRecord> AccountAsync(AllstarrDbContext db, Guid owner, Guid id, CancellationToken token) =>
         await db.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id && item.Enabled && item.OwnerUserId == owner &&
-            (item.ProviderId == "spotify" || item.ProviderId == "apple-musickit"), token)
+            (item.ProviderId == ProviderIds.Spotify || item.ProviderId == ProviderIds.AppleMusicKit), token)
             ?? throw new UnauthorizedAccessException();
     private async Task<CollectionMigrationSource> SourceAsync(ProtocolExecutionContext execution, ProviderAccountRecord account, CancellationToken token)
     {

@@ -194,7 +194,7 @@ public sealed class PlaylistUrlResolver(
         var valid = providerId switch
         {
             "spotify" => host == "open.spotify.com",
-            "apple-musickit" or "apple-download" => host == "music.apple.com",
+            ProviderIds.AppleMusicKit or ProviderIds.AppleDownload => host == "music.apple.com",
             "deezer" => host is "deezer.com" or "www.deezer.com",
             "qobuz" => host is "qobuz.com" or "www.qobuz.com" or "play.qobuz.com" or "open.qobuz.com",
             _ => false
@@ -211,8 +211,8 @@ public sealed class PlaylistUrlResolver(
                 _ => (ProviderResourceKind?)null
             };
             if (kind == null) continue;
-            var id = providerId is "apple-musickit" or "apple-download" or "qobuz" ? segments[^1] : segments[index + 1];
-            if (providerId is "apple-musickit" or "apple-download")
+            var id = providerId is ProviderIds.AppleMusicKit or ProviderIds.AppleDownload or ProviderIds.Qobuz ? segments[^1] : segments[index + 1];
+            if (ProviderIds.IsAppleMusicKitOrDownload(providerId))
             {
                 var track = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query).GetValueOrDefault("i").ToString();
                 if (track.Length > 0) { kind = ProviderResourceKind.Track; id = track; }

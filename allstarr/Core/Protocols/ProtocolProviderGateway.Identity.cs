@@ -148,7 +148,7 @@ public sealed partial class ProtocolProviderGateway
 
     private static int DisplayProviderPriority(string? provider) => NormalizeProvider(provider) switch
     {
-        "apple-musickit" => 0,
+        ProviderIds.AppleMusicKit => 0,
         "deezer" => 1,
         "qobuz" => 2,
         "tidal" or "spotiflac-tidal-web" => 3,

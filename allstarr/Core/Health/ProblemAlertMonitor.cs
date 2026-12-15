@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Providers;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
@@ -110,7 +111,7 @@ public sealed class ProblemAlertMonitor(IDbContextFactory<AllstarrDbContext> fac
         }
         if (health.AppleDownloadSnapshot is { } apple && health.AppleDownloadObservedAt is { } appleAt &&
             apple.State is Services.AppleMusic.AppleDownloadEndpointState.Available or Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication)
-            await alerts.ObserveAsync(new("provider-login", "apple-download", null,
+            await alerts.ObserveAsync(new("provider-login", ProviderIds.AppleDownload, null,
                 apple.State == Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication, "warning", appleAt), token);
         var thresholds = ProblemAlertService.ParseThresholds(await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token));
         foreach (var sample in disks.Sample())

@@ -115,7 +115,7 @@ public static class RichLyricsMapper
         "lrclib" => "LRCLIB",
         "lrcred" => "lrc.red",
         "spotify" => "Spotify",
-        "apple" or "apple-musickit" => "Apple Music",
+        "apple" or ProviderIds.AppleMusicKit => "Apple Music",
         "genius" => "Genius",
         "unison" => "Unison",
         "backend" => "Library",

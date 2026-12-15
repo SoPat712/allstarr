@@ -1,5 +1,6 @@
 namespace allstarr.Services.Spotify;
 
+using allstarr.Core.Capabilities;
 using allstarr.Models.Domain;
 
 public static class ExternalTrackPlaybackPolicy
@@ -31,13 +32,5 @@ public static class ExternalTrackPlaybackPolicy
         return normalized.Length > 0;
     }
 
-    public static string Normalize(string? provider)
-    {
-        var normalized = (provider ?? string.Empty)
-            .Trim()
-            .ToLowerInvariant()
-            .Replace("-", string.Empty, StringComparison.Ordinal)
-            .Replace("_", string.Empty, StringComparison.Ordinal);
-        return normalized is "applemusic" or "applemusickit" ? "appledownload" : normalized;
-    }
+    public static string Normalize(string? provider) => ProviderIds.CompactKey(provider);
 }

@@ -32,7 +32,7 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
     private const string RateKind = "release-rate";
     private const string DismissKind = "release-dismissal";
     private const int FollowTopArtists = 25, FollowMinimumPlays = 5, ListConcurrency = 4;
-    private static readonly string[] FollowSources = ["deezer", "apple-musickit", "spotiflac-deezer", "spotiflac-tidal-web", "spotiflac-spotify-web", "spotiflac-apple-music"];
+    private static readonly string[] FollowSources = [ProviderIds.Deezer, ProviderIds.AppleMusicKit, "spotiflac-deezer", "spotiflac-tidal-web", "spotiflac-spotify-web", "spotiflac-apple-music"];
 
     public Task<IReadOnlyList<FollowedReleaseArtist>> ListAsync(Guid owner, CancellationToken token = default) =>
         ListAsync(owner, new ReadRoutes(), token);

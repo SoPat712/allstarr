@@ -264,7 +264,7 @@ public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.ICl
         var identity = ExternalPlaybackMetadataResolver.ParseTrackIdentity(itemId);
         if (identity == null) return itemId;
         var provider = identity.Value.Provider.ToLowerInvariant();
-        if (provider == "applemusic") provider = "apple-download";
+        if (provider == ProviderIds.AppleMusicLegacy) provider = ProviderIds.AppleDownload;
         return $"ext-{provider}-song-{identity.Value.ExternalId}";
     }
 

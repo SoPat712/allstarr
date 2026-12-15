@@ -68,7 +68,7 @@ public sealed partial class TrackIdentityService
                 if (kind != "track") continue;
                 var album = LocalLibraryService.ParseExternalResource(ReadDisplaySong(snapshot.PayloadJson, snapshot.ProviderId, resource.Value)?.AlbumId ?? "");
                 if (!album.isExternal || album.type != "album") continue;
-                var provider = album.provider is "apple-download" or "applemusic" ? "apple-musickit" : album.provider!;
+                var provider = ProviderIds.IsLegacyAppleFileSpelling(album.provider) ? ProviderIds.AppleMusicKit : album.provider!;
                 if (await GetStoredArtworkUriAsync(new(provider, ProviderResourceKind.Album, album.externalId!), cancellationToken) is { } stored) return stored;
             }
             catch (JsonException) { }

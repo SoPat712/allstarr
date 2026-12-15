@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -58,7 +59,7 @@ public static class DownloadPacingSettings
         {
             ["qobuz"] = new(30, 400),
             ["deezer"] = new(30, 400),
-            ["apple-musickit"] = new(60, 200)
+            [ProviderIds.AppleMusicKit] = new(60, 200)
         };
 
     public static DownloadPacingRule Default(string providerId) => Defaults.GetValueOrDefault(providerId, Off);

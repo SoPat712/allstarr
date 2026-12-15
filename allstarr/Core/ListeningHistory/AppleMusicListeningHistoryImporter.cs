@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using allstarr.Core.Capabilities;
 
 namespace allstarr.Core.Intelligence;
 
@@ -12,7 +13,7 @@ namespace allstarr.Core.Intelligence;
 public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImporter
 {
     public const string ImporterRevision = "apple-music-play-activity-v1";
-    public const string ProviderId = "apple-musickit";
+    public const string ProviderId = ProviderIds.AppleMusicKit;
     private const string PlayActivityName = "Apple Music Play Activity.csv";
     private const string DailyTracksName = "Apple Music - Play History Daily Tracks.csv";
     private const string LibraryTracksName = "Apple Music Library Tracks.json";

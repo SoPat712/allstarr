@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Core.Capabilities;
 using allstarr.Services.Local;
 using allstarr.Core.Providers.AppleMusicKit;
 
@@ -38,7 +39,7 @@ internal sealed record SharedTagMetadata(string Title, string Artist, IReadOnlyL
                 if (Text(id, "value") is { Length: > 0 } value)
                     keys.Add(ArtistIdentity(Text(id, "providerId") ?? provider, value));
             }
-        var source = provider == "apple-musickit" ? "apple" : provider;
+        var source = provider == ProviderIds.AppleMusicKit ? "apple" : provider;
         return new(Text(root, "title") ?? "", names.FirstOrDefault() ?? "", keys.Where(key => key.Length > 0).Distinct().ToArray(),
             [new(source, genres.Distinct(StringComparer.OrdinalIgnoreCase).Select(label => new SharedTagInput(label, IsGenre: true)).ToArray(), fetchedAt)], names, Text(root, "isrc"));
     }
@@ -51,7 +52,7 @@ internal sealed record SharedTagMetadata(string Title, string Artist, IReadOnlyL
         var value = parsed.isExternal ? parsed.externalId! : id;
         if (value.StartsWith("credit:", StringComparison.Ordinal) ||
             provider.StartsWith("apple", StringComparison.Ordinal) && AppleMusicKitMetadataCapabilityAdapter.IsLibrary(value)) return "";
-        if (provider is "apple" or "apple-musickit") provider = "apple-download";
+        if (provider is "apple" or ProviderIds.AppleMusicKit) provider = ProviderIds.AppleDownload;
         return $"ext-{provider}-artist-{value}";
     }
 }

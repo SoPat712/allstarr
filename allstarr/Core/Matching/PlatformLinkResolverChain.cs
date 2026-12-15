@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using allstarr.Core.Capabilities;
 using allstarr.Services.MusicBrainz;
 
 namespace allstarr.Core.Matching;
@@ -120,7 +121,7 @@ internal sealed class PlatformLinkResolverChain
                 foreach (var pair in found) links.TryAdd(pair.Key, pair.Value);
                 // song.link's own page now leaves out Apple Music, Spotify and YouTube, so keep asking until those are known too.
                 if (links.Count >= 4 && new[] { "deezer", "tidal", "amazon", "qobuz" }.Count(links.ContainsKey) >= 2 &&
-                    new[] { "apple-musickit", "spotify", "youtube" }.All(links.ContainsKey)) break;
+                    new[] { ProviderIds.AppleMusicKit, ProviderIds.Spotify, "youtube" }.All(links.ContainsKey)) break;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception error) when (error is OperationCanceledException or HttpRequestException or JsonException or
@@ -132,7 +133,7 @@ internal sealed class PlatformLinkResolverChain
         cancellationToken.ThrowIfCancellationRequested();
         // SongPort allows few conversions a month, so it is asked last and only when nothing else found the song anywhere.
         if (links.Keys.All(provider => provider == source.Provider) && !string.IsNullOrWhiteSpace(songPortKey) && !token.IsCancellationRequested &&
-            source.Provider is "spotify" or "apple-musickit" or "deezer" or "tidal" or "youtube" &&
+            source.Provider is ProviderIds.Spotify or ProviderIds.AppleMusicKit or ProviderIds.Deezer or "tidal" or "youtube" &&
             Interlocked.Read(ref _songPortUnavailableUntil) <= _clock.GetUtcNow().UtcTicks)
         {
             try

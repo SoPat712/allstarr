@@ -13,7 +13,7 @@ namespace allstarr.Core.Providers.AppleMusicKit;
 
 public sealed partial class AppleMusicKitPlaylistCapabilityAdapter : IProviderPlaylistCapability
 {
-    public const string StableProviderId = "apple-musickit";
+    public const string StableProviderId = ProviderIds.AppleMusicKit;
     private static readonly Uri ApiOrigin = AppleMusicClient.ApiOrigin;
     private readonly HttpClient _http;
     private readonly AppleMusicClient _client;

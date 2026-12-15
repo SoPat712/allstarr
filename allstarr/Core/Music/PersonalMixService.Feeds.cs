@@ -37,7 +37,7 @@ public sealed partial class PersonalMixService
             var context = await ContextAsync(user, token);
             var accounts = await db.ProviderAccounts.AsNoTracking().Where(account => account.OwnerUserId == user.Id &&
                 account.Enabled &&
-                (account.ProviderId == "spotify" || account.ProviderId == "apple-musickit" || account.ProviderId == "lastfm" || account.ProviderId == "listenbrainz"))
+                (account.ProviderId == ProviderIds.Spotify || account.ProviderId == ProviderIds.AppleMusicKit || account.ProviderId == "lastfm" || account.ProviderId == "listenbrainz"))
                 .OrderBy(account => account.CreatedAt).ThenBy(account => account.Id).ToArrayAsync(token);
             var result = new List<PersonalMix>();
             foreach (var account in accounts)
@@ -210,7 +210,7 @@ public sealed partial class PersonalMixService
             if (id != null && card.Id != id) continue;
             result.Add(prepared == null ? await PreparedServiceFeedAsync(user, card, token) : prepared[card.Id]);
         }
-        return result.DistinctBy(mix => (mix.Source is "spotify" or "apple-musickit" ? (Guid?)null : mix.ProviderAccountId,
+        return result.DistinctBy(mix => (mix.Source is ProviderIds.Spotify or ProviderIds.AppleMusicKit ? (Guid?)null : mix.ProviderAccountId,
             mix.Source, mix.SourcePlaylistId ?? mix.Id.ToString())).ToArray();
     }
 

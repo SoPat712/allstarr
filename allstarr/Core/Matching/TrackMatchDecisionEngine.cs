@@ -408,13 +408,7 @@ public sealed class TrackMatchDecisionEngine
                 : 0);
     }
 
-    internal static string NormalizeProvider(string provider)
-    {
-        var normalized = provider.Trim().ToLowerInvariant()
-            .Replace("-", string.Empty, StringComparison.Ordinal)
-            .Replace("_", string.Empty, StringComparison.Ordinal);
-        return normalized is "applemusic" or "applemusickit" ? "appledownload" : normalized;
-    }
+    internal static string NormalizeProvider(string provider) => ProviderIds.CompactKey(provider);
 
     public bool CanSkipProviderComparison(TrackMatchDecision decision) =>
         decision.State == TrackMatchReviewState.Accepted &&

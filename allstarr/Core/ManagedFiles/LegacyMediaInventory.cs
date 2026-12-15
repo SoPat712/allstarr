@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Configuration;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -226,7 +227,7 @@ public sealed partial class LegacyMediaInventory(IConfiguration configuration, I
         var match = SourceSuffix().Match(stem);
         string? provider = match.Success ? match.Groups["provider"].Value.ToLowerInvariant() : null;
         var external = match.Success ? match.Groups["id"].Value : null;
-        provider = provider is "applemusic" or "apple-download" ? "apple-musickit" : provider;
+        provider = ProviderIds.IsLegacyAppleFileSpelling(provider) ? ProviderIds.AppleMusicKit : provider;
         var title = TrackPrefix().Replace(match.Success ? stem[..match.Index].Trim() : stem, "");
         var parts = Path.GetRelativePath(root.RootPath, info.FullName).Split(Path.DirectorySeparatorChar);
         var metadata = new KeptRecordingMetadata(title.Length == 0 ? "Saved track" : title,

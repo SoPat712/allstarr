@@ -322,7 +322,7 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
 
     internal static bool IsInApps(PersonalMix mix, bool publish) =>
         mix.Added && mix.AppsUnavailableReason == null && (mix.Kind == "external" || mix.Generation > 0) &&
-        (mix.Source is "spotify" or "apple-musickit" || publish);
+        (mix.Source is ProviderIds.Spotify or ProviderIds.AppleMusicKit || publish);
 
     private static bool SameNativeId(string? first, string second) => first == second ||
         Guid.TryParse(first, out var firstId) && Guid.TryParse(second, out var secondId) && firstId == secondId;

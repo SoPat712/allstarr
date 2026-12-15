@@ -15,11 +15,11 @@ internal abstract class CollectionMigrationSource(ProviderRouteCandidate<IProvid
     public static CollectionMigrationSource Create(ProviderRouteCandidate<IProviderPlaylistCapability> route) => route.Context.ProviderId switch
     {
         "spotify" => new SpotifySource(route),
-        "apple-musickit" => new AppleMusicSource(route),
+        ProviderIds.AppleMusicKit => new AppleMusicSource(route),
         _ => throw new UnauthorizedAccessException()
     };
 
-    public static string DisplayName(string providerId) => providerId == "apple-musickit" ? "Apple Music" : "Spotify";
+    public static string DisplayName(string providerId) => providerId == ProviderIds.AppleMusicKit ? "Apple Music" : "Spotify";
 
     private sealed class SpotifySource(ProviderRouteCandidate<IProviderPlaylistCapability> route) : CollectionMigrationSource(route)
     {

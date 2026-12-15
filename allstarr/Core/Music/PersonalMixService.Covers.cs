@@ -62,7 +62,7 @@ public sealed partial class PersonalMixService
         if (mix != null && mix.Kind == "external")
         {
             var publish = (bool)(await settings.GetAsync(PublishKey, token)).Value;
-            if (mix.Added && (mix.Source is "spotify" or "apple-musickit" || publish && mix.Generation > 0))
+            if (mix.Added && (mix.Source is ProviderIds.Spotify or ProviderIds.AppleMusicKit || publish && mix.Generation > 0))
                 return;
         }
         throw new KeyNotFoundException();

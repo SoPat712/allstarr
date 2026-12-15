@@ -1,4 +1,5 @@
 using allstarr.Core.Caching;
+using allstarr.Core.Capabilities;
 using allstarr.Services.MusicBrainz;
 using Microsoft.Extensions.Options;
 
@@ -106,7 +107,7 @@ public class OdesliService(
         {
             "spotify" => $"https://open.spotify.com/track/{id}",
             "deezer" => $"https://www.deezer.com/track/{id}",
-            "apple-musickit" => $"https://music.apple.com/us/song/{id}",
+            ProviderIds.AppleMusicKit => $"https://music.apple.com/us/song/{id}",
             "qobuz" => $"https://open.qobuz.com/track/{id}",
             "tidal" => $"https://tidal.com/browse/track/{id}",
             "amazon" => $"https://music.amazon.com/tracks/{id}",
@@ -123,7 +124,7 @@ public class OdesliService(
         {
             "open.spotify.com" => "spotify",
             "www.deezer.com" or "deezer.com" => "deezer",
-            "music.apple.com" or "geo.music.apple.com" => "apple-musickit",
+            "music.apple.com" or "geo.music.apple.com" => ProviderIds.AppleMusicKit,
             "open.qobuz.com" or "play.qobuz.com" => "qobuz",
             "tidal.com" or "www.tidal.com" or "listen.tidal.com" => "tidal",
             "music.amazon.com" => "amazon",
@@ -133,7 +134,7 @@ public class OdesliService(
         if (provider == null) return null;
         var path = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         string? id = null;
-        if (provider == "apple-musickit")
+        if (provider == ProviderIds.AppleMusicKit)
         {
             if (Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query).TryGetValue("i", out var queryId) && queryId.Count == 1)
                 id = queryId[0];
@@ -181,7 +182,8 @@ public class OdesliService(
             "youtubemusic" or "youtube-music" => "youtube",
             "qobuz-web" => "qobuz",
             "tidal-web" => "tidal",
-            "applemusic" or "apple-music" or "apple-download" => "apple-musickit",
+            // Narrower than ProviderIds.Canonical: apple_music passes through unchanged here.
+            ProviderIds.AppleMusicLegacy or ProviderIds.AppleMusicHyphenated or ProviderIds.AppleDownload => ProviderIds.AppleMusicKit,
             _ => normalized
         };
     }

@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Models.Admin;
 
 namespace allstarr.Core.Providers;
@@ -23,7 +24,7 @@ public static class CurrentProviderSupportCatalog
     public static IReadOnlyList<AdminUiProviderSupport> All { get; } =
     [
         Provider(
-            "apple-musickit", "apple-musickit", "Apple Music", "user",
+            ProviderIds.AppleMusicKit, ProviderIds.AppleMusicKit, "Apple Music", "user",
             "Personal Media User Token and storefront; public catalog access requires no user token.",
             Capability("metadata", Supported, "Public catalog search, ISRC, track/album/artist detail and paging; private library lookups use the selected account. Web-player authorization is fetched automatically.", "AppleMusicKitMetadataCapabilityAdapterTests; AppleMusicClientTests; AppleWebTokenProviderTests"),
             Capability("playlist", Supported, "Public playlists and selected personal-library playlists, with ordered paging and bounded artwork. Source writeback is unavailable.", "AppleMusicKitPlaylistCapabilityAdapterTests; AppleMusicClientTests"),
