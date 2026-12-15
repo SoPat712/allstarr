@@ -43,6 +43,61 @@ public sealed partial class JobsControllerTests
         Assert.IsType<ForbidResult>(await controller.RunLyrics());
     }
 
+    [Fact]
+    public async Task ActivityTasks_HousekeepingSchedulesShowTheirCadenceAndAFailedRunWithItsReason()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var next = now.AddMinutes(20);
+        var discovery = UpkeepSchedules.Describe(UpkeepSchedules.RecordingDiscoveryJobType)!;
+        var wantedSongs = UpkeepSchedules.Describe(UpkeepSchedules.WantedSongsJobType)!;
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            foreach (var definition in new[] { discovery, wantedSongs })
+                db.JobSchedules.Add(new()
+                {
+                    Id = definition.ScheduleId,
+                    JobType = definition.JobType,
+                    Enabled = true,
+                    CronExpression = definition.CronExpression,
+                    TimeZoneId = "UTC",
+                    NextRunAt = next
+                });
+            db.Jobs.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                Type = discovery.JobType,
+                IdempotencyKey = $"schedule:{discovery.ScheduleId:N}:1",
+                State = DurableJobState.Failed,
+                PayloadJson = "{}",
+                LastErrorCode = "upkeep_failed",
+                LastErrorMessage = "Recording identity backfill could not run (TimeoutException). It runs again at its next scheduled time.",
+                StartedAt = now.AddMinutes(-40),
+                CompletedAt = now.AddMinutes(-40),
+                CreatedAt = now.AddMinutes(-40),
+                UpdatedAt = now.AddMinutes(-40)
+            });
+            await db.SaveChangesAsync();
+        }
+        var controller = new ActivityTasksController(_factory) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, true);
+        using var mine = Json(await controller.List());
+        Assert.Empty(mine.RootElement.GetProperty("items").EnumerateArray());
+        using var household = Json(await controller.List(scope: "everyone"));
+        var tasks = household.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(2, tasks.Length);
+        var failed = Assert.Single(tasks, item => item.GetProperty("name").GetString() == "Recording identity backfill");
+        Assert.Equal("maintenance", failed.GetProperty("kind").GetString());
+        Assert.Equal("Household", failed.GetProperty("ownerName").GetString());
+        Assert.Equal("Hourly", failed.GetProperty("cadence").GetString());
+        Assert.Equal("Needs attention", failed.GetProperty("state").GetString());
+        Assert.Contains("could not run (TimeoutException)", failed.GetProperty("detail").GetString());
+        Assert.Equal(next, failed.GetProperty("nextRunAt").GetDateTimeOffset());
+        var waiting = Assert.Single(tasks, item => item.GetProperty("name").GetString() == "Wanted song retries");
+        Assert.Equal("Scheduled", waiting.GetProperty("state").GetString());
+        Assert.Equal("Hourly", waiting.GetProperty("cadence").GetString());
+        Assert.Equal(wantedSongs.Detail, waiting.GetProperty("detail").GetString());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

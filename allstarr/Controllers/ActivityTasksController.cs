@@ -90,8 +90,9 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
             var serviceSchedules = await db.JobSchedules.AsNoTracking()
                 .Where(item => item.JobType == HealthSmokeService.JobType && (everyone || item.OwnerUserId == session.AllstarrUserId) ||
                     everyone && item.JobType == DurableBackupService.JobType && item.Id == DurableBackupService.ScheduleId && item.OwnerUserId == null ||
-                    everyone && item.JobType == LyricsRefreshService.Type && item.Id == LyricsRefreshSchedule.ScheduleId && item.OwnerUserId == null)
-                .OrderBy(item => item.NextRunAt).ThenBy(item => item.Id).Take(10).ToArrayAsync(cancellationToken);
+                    everyone && item.JobType == LyricsRefreshService.Type && item.Id == LyricsRefreshSchedule.ScheduleId && item.OwnerUserId == null ||
+                    everyone && UpkeepSchedules.JobTypes.Contains(item.JobType) && item.OwnerUserId == null)
+                .OrderBy(item => item.NextRunAt).ThenBy(item => item.Id).Take(10 + UpkeepSchedules.JobTypes.Length).ToArrayAsync(cancellationToken);
             var serviceTypes = serviceSchedules.Select(item => item.JobType).Distinct().ToArray();
             var serviceOwners = serviceSchedules.Select(item => item.OwnerUserId).Distinct().ToArray();
             var recent = serviceTypes.Length == 0 ? [] : await db.Jobs.AsNoTracking()
@@ -103,7 +104,8 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
             {
                 Schedule = schedule,
                 Job = recent.FirstOrDefault(job => job.OwnerUserId == schedule.OwnerUserId && job.Type == schedule.JobType &&
-                    (schedule.JobType is DurableBackupService.JobType or LyricsRefreshService.Type || BelongsToSchedule(job.PayloadJson, schedule.Id)))
+                    (schedule.JobType is DurableBackupService.JobType or LyricsRefreshService.Type || UpkeepSchedules.IsUpkeep(schedule.JobType) ||
+                     BelongsToSchedule(job.PayloadJson, schedule.Id)))
             }).ToArray();
             var displays = await ActivityJobPresentation.ResolveAsync(db,
                 latest.Where(item => item.Job != null).Select(item => item.Job!).ToArray(), cancellationToken, administrator: true);
@@ -112,6 +114,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 var schedule = entry.Schedule;
                 var health = schedule.JobType == HealthSmokeService.JobType;
                 var lyrics = schedule.JobType == LyricsRefreshService.Type;
+                var upkeep = UpkeepSchedules.Describe(schedule.JobType);
                 var configuration = health ? HealthSmokeService.Parse<HealthSmokeSchedule>(schedule.PayloadTemplateJson) : null;
                 var display = entry.Job == null ? null : displays.GetValueOrDefault(entry.Job.Id);
                 var problem = ScheduleProblem(schedule);
@@ -127,8 +130,8 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 items.Add(new
                 {
                     id = schedule.Id.ToString("D"),
-                    kind = health ? "health" : lyrics ? "lyrics" : "backup",
-                    name = health ? "Health checks" : lyrics ? "Look for better lyrics" : "Database and keyring backups",
+                    kind = health ? "health" : lyrics ? "lyrics" : upkeep != null ? "maintenance" : "backup",
+                    name = health ? "Health checks" : lyrics ? "Look for better lyrics" : upkeep?.Name ?? "Database and keyring backups",
                     ownerName = schedule.OwnerUserId.HasValue ? ActivityPresentation.UserName(serviceNames.GetValueOrDefault(schedule.OwnerUserId.Value)) : "Household",
                     enabled = schedule.Enabled,
                     state,
@@ -136,9 +139,11 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                         ? Interval(configuration.IntervalMinutes) : CronCadence(schedule.CronExpression, schedule.TimeZoneId),
                     lastRunAt = entry.Job?.CompletedAt ?? entry.Job?.StartedAt,
                     nextRunAt = schedule.Enabled ? schedule.NextRunAt : null,
-                    detail = problem?.Detail ?? display?.Summary ?? (lyrics ? "Looks for better lyrics and keeps pinned choices." : "No recorded runs yet."),
-                    actionHref = health ? "#/settings/health" : lyrics ? "#/activity?view=history" : "#/settings/backups",
-                    actionLabel = health ? "Open Health" : lyrics ? "View history" : "Open Backups",
+                    // A housekeeping task says what it does; its last run's own words show only when that run failed.
+                    detail = problem?.Detail ?? (upkeep != null && entry.Job?.State != DurableJobState.Failed ? upkeep.Detail : null) ??
+                        display?.Summary ?? (lyrics ? "Looks for better lyrics and keeps pinned choices." : "No recorded runs yet."),
+                    actionHref = health ? "#/settings/health" : lyrics || upkeep != null ? "#/activity?view=history" : "#/settings/backups",
+                    actionLabel = health ? "Open Health" : lyrics || upkeep != null ? "View history" : "Open Backups",
                     runEndpoint = lyrics ? "/api/admin/activity/tasks/lyrics/run" : null
                 });
             }
@@ -232,7 +237,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
         if (fields is [var minute, var hour, "*", "*", "*"] &&
             int.TryParse(minute, out var m) && m is >= 0 and < 60 && int.TryParse(hour, out var h) && h is >= 0 and < 24)
             return $"Daily at {h:00}:{m:00} · {timeZone}";
-        if (fields is ["0", "*", "*", "*", "*"]) return "Hourly";
+        if (fields is [var each, "*", "*", "*", "*"] && int.TryParse(each, out var past) && past is >= 0 and < 60) return "Hourly";
         return $"Custom schedule · {timeZone}";
     }
 

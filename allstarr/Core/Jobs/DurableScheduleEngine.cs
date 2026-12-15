@@ -59,6 +59,7 @@ public sealed class DurableScheduleEngine
     private readonly allstarr.Core.Music.PersonalMixService? _mixes;
     private readonly allstarr.Core.Playlists.PlaylistOrchestrationService? _playlists;
     private readonly LyricsRefreshSchedule? _lyrics;
+    private readonly UpkeepSchedules? _upkeep;
     private readonly ILogger _logger;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _preparationFailures = new(StringComparer.Ordinal);
     private static readonly TimeSpan MaximumBackoff = TimeSpan.FromHours(6);
@@ -72,7 +73,8 @@ public sealed class DurableScheduleEngine
         allstarr.Core.Music.PersonalMixService? mixes = null,
         allstarr.Core.Playlists.PlaylistOrchestrationService? playlists = null,
         LyricsRefreshSchedule? lyrics = null,
-        ILogger<DurableScheduleEngine>? logger = null)
+        ILogger<DurableScheduleEngine>? logger = null,
+        UpkeepSchedules? upkeep = null)
     {
         _logger = logger ?? (ILogger)NullLogger.Instance;
         _contextFactory = contextFactory;
@@ -83,6 +85,7 @@ public sealed class DurableScheduleEngine
         _mixes = mixes;
         _playlists = playlists;
         _lyrics = lyrics;
+        _upkeep = upkeep;
     }
 
     public DurableScheduleEngine(
@@ -113,6 +116,7 @@ public sealed class DurableScheduleEngine
         if (_mixes != null) await PrepareAsync("mixes", _mixes.EnsureSchedulesAsync, cancellationToken);
         if (_playlists != null) await PrepareAsync("artwork", _playlists.EnsureSpotifyArtworkRepairsAsync, cancellationToken);
         if (_lyrics != null) await PrepareAsync("lyrics", _lyrics.EnsureAsync, cancellationToken);
+        if (_upkeep != null) await PrepareAsync("upkeep", _upkeep.EnsureAsync, cancellationToken);
         await using var scan = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var dueSchedules = scan.JobSchedules.AsNoTracking()
             .Where(item => item.Enabled && item.NextRunAt != null && item.NextRunAt <= now)
@@ -320,6 +324,11 @@ public sealed class DurableScheduleEngine
                 if (_lyrics == null || schedule.Id != LyricsRefreshSchedule.ScheduleId || schedule.OwnerUserId != null)
                     throw new InvalidOperationException("The lyrics refresh schedule is invalid.");
             }
+            else if (UpkeepSchedules.IsUpkeep(jobType))
+            {
+                if (_upkeep?.Owns(schedule) != true)
+                    throw new InvalidOperationException("The housekeeping schedule is invalid.");
+            }
             else if (jobType != HealthSmokeService.JobType)
                 throw new InvalidOperationException("The enabled schedule job type is unsupported.");
 
@@ -377,6 +386,11 @@ public sealed class DurableScheduleEngine
                     await _queue.EnqueueInExistingTransactionAsync(context,
                         new DurableJobEnqueueRequest<LyricsRefreshRequest>(jobType, $"{idempotencyPrefix}{dueAt.UtcTicks}",
                             new LyricsRefreshRequest(), OwnerUserId: null, MaxDeferrals: 10000,
+                            CorrelationId: $"schedule-{schedule.Id:N}-{dueAt.UtcTicks}"), cancellationToken);
+                else if (UpkeepSchedules.IsUpkeep(jobType))
+                    await _queue.EnqueueInExistingTransactionAsync(context,
+                        new DurableJobEnqueueRequest<object>(jobType, $"{idempotencyPrefix}{dueAt.UtcTicks}",
+                            new { }, OwnerUserId: null, MaxAttempts: 1,
                             CorrelationId: $"schedule-{schedule.Id:N}-{dueAt.UtcTicks}"), cancellationToken);
                 else if (health != null)
                     await _queue.EnqueueInExistingTransactionAsync(context,

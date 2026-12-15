@@ -63,6 +63,20 @@ public sealed class WantedSongsTests : IAsyncLifetime
     public async Task DisposeAsync() => await database.DisposeAsync();
 
     [Fact]
+    public async Task TheScheduledCheckKeepsExactlyOneRetryQueuedForEveryListener()
+    {
+        var upkeep = new WantedSongsUpkeep(wanted, factory);
+        Assert.Equal(UpkeepSchedules.WantedSongsJobType, upkeep.JobType);
+
+        await upkeep.RunAsync(default);
+        await upkeep.RunAsync(default);
+
+        await using var db = factory.CreateDbContext();
+        var owners = await db.Jobs.Where(item => item.Type == WantedSongs.JobType).Select(item => item.OwnerUserId).ToArrayAsync();
+        Assert.Equal(new Guid?[] { listener, other }.Order(), owners.Order());
+    }
+
+    [Fact]
     public async Task PlaylistSongsNoServiceCanPlayAreListedWithAReasonAndTriedAtOnce()
     {
         var songs = await wanted.ListAsync(listener);

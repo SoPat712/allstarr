@@ -22,6 +22,7 @@ public static class DurableJobRegistration
         services.AddSingleton<JobPayloadPolicy>();
         services.AddSingleton<DurableJobContextAuthorizer>();
         services.AddSingleton<DurableJobQueue>();
+        services.AddSingleton<UpkeepSchedules>();
         services.AddSingleton<DurableScheduleEngine>();
         services.AddSingleton<SidecarJobGate>();
         services.AddHostedService<DurableJobWorker>();

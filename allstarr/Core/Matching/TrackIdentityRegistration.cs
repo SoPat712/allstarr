@@ -35,7 +35,7 @@ public static class TrackIdentityRegistration
         services.AddHostedService<CatalogIdentityMaintenanceService>();
         services.TryAddSingleton<RecordingMusicBrainzEnrichmentQueue>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDurableJobHandler, RecordingMusicBrainzEnrichmentJobHandler>());
-        services.AddHostedService<RecordingMusicBrainzEnrichmentService>();
+        services.AddUpkeepTask<RecordingMusicBrainzDiscovery>();
         services.TryAddSingleton<LibraryRecordingLinkQueue>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDurableJobHandler, LibraryRecordingLinkJobHandler>());
         services.AddHostedService<LibraryRecordingLinkDiscoveryService>();

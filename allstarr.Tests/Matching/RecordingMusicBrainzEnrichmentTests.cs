@@ -176,6 +176,26 @@ public sealed partial class TrackIdentityServiceTests
     }
 
     [Fact]
+    public async Task RecordingEvidence_TheScheduledDiscoveryQueuesOneLookupPerRecording()
+    {
+        var recording = await _service.CreateRecordingAsync(Actor(_userA), "scheduled-discovery", "USRC17607839");
+        var client = new Mock<IMusicBrainzCatalogClient>(MockBehavior.Strict);
+        client.SetupGet(item => item.ConfiguredSourceRevision).Returns("fixture:ws2");
+        var options = new DurableJobOptions();
+        var jobs = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), _clock);
+        var discovery = new RecordingMusicBrainzDiscovery(new RecordingMusicBrainzEnrichmentQueue(
+            _factory, jobs, Options.Create(new MusicBrainzSettings()), client.Object, _clock));
+        Assert.Equal(UpkeepSchedules.RecordingDiscoveryJobType, discovery.JobType);
+
+        await discovery.RunAsync(default);
+        await discovery.RunAsync(default);
+
+        await using var db = await _factory.CreateDbContextAsync();
+        var job = await db.Jobs.SingleAsync(item => item.Type == RecordingMusicBrainzEnrichmentQueue.JobType);
+        Assert.Contains(recording.Recording.Id.ToString("N"), job.IdempotencyKey);
+    }
+
+    [Fact]
     public async Task RecordingEvidenceJob_UnexpectedFailureOnlyRetriesOptionalWork()
     {
         var recording = await _service.CreateRecordingAsync(Actor(_userA), "source", "USRC17607839");

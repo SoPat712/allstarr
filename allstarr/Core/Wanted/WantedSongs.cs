@@ -366,33 +366,15 @@ public sealed class WantedSongsJobHandler(WantedSongs wanted, IDbContextFactory<
 }
 
 /// <summary>Keeps one retry job queued for every listener, including after a job ran out of attempts.</summary>
-public sealed class WantedSongsStarter(WantedSongs wanted, IDbContextFactory<AllstarrDbContext> factory, DurableStorageState storage,
-    ILogger<WantedSongsStarter> logger) : BackgroundService
+public sealed class WantedSongsUpkeep(WantedSongs wanted, IDbContextFactory<AllstarrDbContext> factory) : IUpkeepTask
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public string JobType => UpkeepSchedules.WantedSongsJobType;
+
+    public async Task RunAsync(CancellationToken cancellationToken)
     {
-        try
-        {
-            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                if (storage.GetSnapshot().Readiness == DurableStorageReadiness.Ready)
-                {
-                    try
-                    {
-                        await using var db = await factory.CreateDbContextAsync(stoppingToken);
-                        var owners = await db.Users.AsNoTracking().Where(item => item.Enabled && !item.IsSynthetic)
-                            .Select(item => item.Id).ToArrayAsync(stoppingToken);
-                        foreach (var owner in owners) await wanted.EnsureJobAsync(owner, nudge: false, stoppingToken);
-                    }
-                    catch (Exception error) when (error is not OperationCanceledException)
-                    {
-                        logger.LogWarning("Wanted-song retries could not be queued this pass ({ErrorType})", error.GetType().Name);
-                    }
-                }
-                await Task.Delay(WantedSongs.LookEvery, stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var owners = await db.Users.AsNoTracking().Where(item => item.Enabled && !item.IsSynthetic)
+            .Select(item => item.Id).ToArrayAsync(cancellationToken);
+        foreach (var owner in owners) await wanted.EnsureJobAsync(owner, nudge: false, cancellationToken);
     }
 }

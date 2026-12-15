@@ -54,38 +54,12 @@ public sealed class RecordingMusicBrainzEnrichmentQueue(
     }
 }
 
-public sealed class RecordingMusicBrainzEnrichmentService(
-    RecordingMusicBrainzEnrichmentQueue queue,
-    DurableStorageState storage,
-    IOptions<MusicBrainzSettings> settings,
-    ILogger<RecordingMusicBrainzEnrichmentService> logger, BackgroundTaskActivity? taskActivity = null) : BackgroundService
+/// <summary>The hourly look for recordings that still need a MusicBrainz lookup; each one found becomes its own job.</summary>
+public sealed class RecordingMusicBrainzDiscovery(RecordingMusicBrainzEnrichmentQueue queue) : IUpkeepTask
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        _ = settings;
-        taskActivity?.Register("recording-enrichment", "Recording identity backfill", TimeSpan.FromHours(1));
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            if (storage.GetSnapshot().Readiness != DurableStorageReadiness.Ready)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
-                continue;
-            }
-            taskActivity?.Started("recording-enrichment");
-            try
-            {
-                await queue.EnqueuePendingAsync(stoppingToken);
-                if (taskActivity != null) await taskActivity.CompletedAsync("recording-enrichment", true, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
-            catch (Exception error)
-            {
-                logger.LogWarning("Recording enrichment discovery failed ({ErrorType})", error.GetType().Name);
-                if (taskActivity != null) await taskActivity.CompletedAsync("recording-enrichment", false, stoppingToken);
-            }
-            await Task.Delay(TimeSpan.FromHours(1), stoppingToken);
-        }
-    }
+    public string JobType => UpkeepSchedules.RecordingDiscoveryJobType;
+
+    public async Task RunAsync(CancellationToken cancellationToken) => await queue.EnqueuePendingAsync(cancellationToken);
 }
 
 public sealed class RecordingMusicBrainzEnrichmentJobHandler(

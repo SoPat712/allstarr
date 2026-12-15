@@ -91,6 +91,13 @@ public sealed class DurableJobContextAuthorizer
             return new(null, null, null, RedactCorrelationId(correlationId),
                 JsonSerializer.Serialize(LyricsRefreshSnapshot()));
         }
+        if (UpkeepSchedules.IsUpkeep(jobType))
+        {
+            if (ownerUserId != null || providerAccountId != null || capability != null)
+                throw new ArgumentException("Housekeeping cannot carry user or provider authority.");
+            return new(null, null, null, RedactCorrelationId(correlationId),
+                JsonSerializer.Serialize(UpkeepSnapshot()));
+        }
         if (!ownerUserId.HasValue || ownerUserId == Guid.Empty)
         {
             throw new ArgumentException(
@@ -150,7 +157,8 @@ public sealed class DurableJobContextAuthorizer
         CancellationToken cancellationToken = default)
     {
         if ((!claim.OwnerUserId.HasValue || claim.OwnerUserId == Guid.Empty) &&
-            claim.Type is not (ManagedStorageRecovery.JobType or ExtensionSessionVerificationJobHandler.Type or DurableBackupService.JobType or allstarr.Core.Music.LyricsRefreshService.Type))
+            claim.Type is not (ManagedStorageRecovery.JobType or ExtensionSessionVerificationJobHandler.Type or DurableBackupService.JobType or allstarr.Core.Music.LyricsRefreshService.Type) &&
+            !UpkeepSchedules.IsUpkeep(claim.Type))
         {
             return DurableJobContextAuthorization.Deny(
                 "job_context_missing",
@@ -201,6 +209,12 @@ public sealed class DurableJobContextAuthorizer
                 claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
                 ? DurableJobContextAuthorization.Allow()
                 : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The lyrics refresh policy does not match this exact job.");
+
+        if (UpkeepSchedules.IsUpkeep(claim.Type) || savedSnapshot.AuthorizationRule == "household_upkeep")
+            return UpkeepSchedules.IsUpkeep(claim.Type) && savedSnapshot == UpkeepSnapshot() &&
+                claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
+                ? DurableJobContextAuthorization.Allow()
+                : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The housekeeping policy does not match this exact job.");
 
         if (claim.OwnerUserId is not { } recordedOwner || recordedOwner == Guid.Empty)
             return DurableJobContextAuthorization.Deny("job_context_missing", "The durable job does not contain an initiating user.");
@@ -282,6 +296,9 @@ public sealed class DurableJobContextAuthorizer
 
     private static DurableJobPolicySnapshot StorageSnapshot() =>
         new(SnapshotVersion, "managed_storage_verification", null, null, null);
+
+    private static DurableJobPolicySnapshot UpkeepSnapshot() =>
+        new(SnapshotVersion, "household_upkeep", null, null, null);
 
     private static DurableJobPolicySnapshot LyricsRefreshSnapshot() =>
         new(SnapshotVersion, "household_lyrics_refresh", null, null, null);

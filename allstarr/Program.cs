@@ -137,7 +137,7 @@ builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequir
 builder.Services.AddSingleton<allstarr.Core.Wanted.IWantedPlaylistSource, allstarr.Core.Wanted.ProjectedWantedPlaylists>();
 builder.Services.AddSingleton<allstarr.Core.Wanted.WantedSongs>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Wanted.WantedSongsJobHandler>();
-builder.Services.AddHostedService<allstarr.Core.Wanted.WantedSongsStarter>();
+builder.Services.AddUpkeepTask<allstarr.Core.Wanted.WantedSongsUpkeep>();
 builder.Services.AddFavoriteActions();
 builder.Services.AddSingleton<allstarr.Core.Releases.NewReleasesService>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Releases.NewReleasesJobHandler>();
