@@ -102,7 +102,9 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // /me/preferences reads and saves privateListening: plays while it is on stay in history but don't shape mixes, taste or Recap.
                 ["privateListening"] = true,
                 // Smart playlists: rules the listener writes, kept current by Allstarr and shown as read-only playlists.
-                ["smartPlaylists"] = true
+                ["smartPlaylists"] = true,
+                // GET /artists/{id}?include=page reads one artist across the library and the services.
+                ["artistPages"] = true
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

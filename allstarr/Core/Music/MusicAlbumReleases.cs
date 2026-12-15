@@ -12,12 +12,16 @@ internal static class MusicAlbumReleases
     {
         var rows = albums.ToArray();
         var groups = Partition(rows);
-        var selected = groups.OrderBy(group => group.Min(album => Array.IndexOf(rows, album)))
+        // Where each album first stands in the list, looked up instead of searched for: an artist with hundreds of
+        // releases on several services is collapsed on every page that lists them.
+        var position = new Dictionary<Album, int>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < rows.Length; index++) position.TryAdd(rows[index], index);
+        var selected = groups.OrderBy(group => group.Min(album => position[album]))
             .Select(group =>
             {
                 var album = group.OrderByDescending(item => item.IsLocal)
                     .ThenByDescending(item => preferredIds?.Contains(item.Id) == true)
-                    .ThenBy(item => Array.IndexOf(rows, item)).First();
+                    .ThenBy(item => position[item]).First();
                 if (album.IsExplicit != null || !group.Any(member => member.IsExplicit.HasValue)) return album;
                 var copy = Copy(album, album.Title);
                 copy.IsExplicit = group.First(member => member.IsExplicit.HasValue).IsExplicit;
@@ -32,13 +36,19 @@ internal static class MusicAlbumReleases
     internal static List<Album> WithoutServiceRepeats(IEnumerable<Album> albums)
     {
         var kept = new List<Album>();
+        // Each album's family is worked out once and looked up, not compared with every album kept so far.
+        var families = new Dictionary<string, List<Album>>(StringComparer.Ordinal);
         foreach (var album in albums)
         {
-            if (!album.IsLocal && kept.Any(other => FamilyKey(other) == FamilyKey(album) && Agree(other.IsExplicit, album.IsExplicit) &&
+            var family = FamilyKey(album);
+            var known = families.GetValueOrDefault(family);
+            if (!album.IsLocal && known?.Any(other => Agree(other.IsExplicit, album.IsExplicit) &&
                     (other.IsLocal || Service(other.ExternalProvider) != Service(album.ExternalProvider) &&
-                     Agree(other.Year, album.Year) && Agree(other.SongCount, album.SongCount))))
+                     Agree(other.Year, album.Year) && Agree(other.SongCount, album.SongCount))) == true)
                 continue;
             kept.Add(album);
+            if (known == null) families[family] = known = [];
+            known.Add(album);
         }
         return kept;
     }
@@ -51,17 +61,31 @@ internal static class MusicAlbumReleases
     {
         var rows = albums.ToArray();
         var groups = new List<List<Album>>();
+        // Only albums with the same artist, title and edition can be one release, so an album is compared with the
+        // groups of its own family instead of with every group.
+        var families = new Dictionary<string, List<List<Album>>>(StringComparer.Ordinal);
         foreach (var album in rows.OrderByDescending(album => album.IsExplicit.HasValue))
         {
-            var matches = groups.Where(group => group.All(member => Compatible(member, album)) &&
+            // An album without an artist or a title is no one's release but its own.
+            var family = ArtistKey(album).Length > 0 && TitleKey(album).Length > 0 ? FamilyKey(album) : null;
+            var known = family != null && families.TryGetValue(family, out var listed) ? listed : null;
+            var matches = known == null ? [] : known.Where(group => group.All(member => Compatible(member, album)) &&
                 group.Any(member => SameRelease(member, album))).ToArray();
             if (matches.Length > 1)
             {
                 var exact = matches.Where(group => group.Any(member => SameCatalog(member, album))).ToArray();
                 if (exact.Length == 1) matches = exact;
             }
-            if (matches.Length == 1) matches[0].Add(album);
-            else groups.Add([album]);
+            if (matches.Length == 1)
+            {
+                matches[0].Add(album);
+                continue;
+            }
+            var started = new List<Album> { album };
+            groups.Add(started);
+            if (family == null) continue;
+            if (known == null) families[family] = known = [];
+            known.Add(started);
         }
         return groups;
     }

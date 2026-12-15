@@ -177,6 +177,14 @@ public sealed record V2AlbumSummary(
     [JsonPropertyName("explicit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("True for a service's explicit edition, false for its clean one; absent when unknown.")]
     public bool? Explicit { get; init; }
+
+    [JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), AllowedValues("album", "ep", "single", null),
+     Description("On an artist page: what kind of release it is, as a service says or, when none does, by its number of songs.")]
+    public string? Type { get; init; }
+
+    [JsonPropertyName("provider"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On an artist page: the service of an album that is not in the library.")]
+    public V2Provider? Provider { get; init; }
 }
 
 /// <summary>A song of a service album that is the listener's own song on the library album.</summary>
@@ -268,7 +276,7 @@ public sealed record V2LibraryArtistRef(
     public string? LibraryId => V2Ids.LibrarySource(Id, V2IdKind.Artist);
 
     [JsonPropertyName("by"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
-     Description("On libraryArtist, why they are the same: `songs` (songs with the same ISRC in the library and on the service) or `fix` (a person said so).")]
+     Description("On libraryArtist, why they are the same: `songs` (songs with the same ISRC in the library and on the service), `musicbrainz` (both carry the same MusicBrainz artist id) or `fix` (a person said so).")]
     public string? By { get; init; }
 
     [JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
@@ -342,6 +350,62 @@ public sealed record V2ArtistResponse([property: JsonPropertyName("artist")] V2A
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("missing")]
     public IReadOnlyList<string>? Missing { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("page"),
+     Description("With include=page: the artist as one page across the library and the listener's services, the same whichever of its ids was asked for.")]
+    public V2ArtistPage? Page { get; init; }
+}
+
+/// <summary>
+/// One artist across the media server library and the listener's services. A library artist and a service artist are
+/// one page only on proof: the same MusicBrainz artist id, songs with the same ISRC, or a person's answer.
+/// </summary>
+public sealed record V2ArtistPage(
+    [property: JsonPropertyName("artist"), Description("The library artist when the artist is in the library, otherwise the service artist. Its artwork is the library's photo, or a service's photo of the artist when the library has none.")] V2ArtistSummary Artist,
+    [property: JsonPropertyName("ids"), Description("Every artist id that opens this same page: the artist's own and each service's.")] IReadOnlyList<string> Ids,
+    [property: JsonPropertyName("services"), Description("The listener's services that have this artist, and why each counts as the same artist.")] IReadOnlyList<V2ArtistService> Services,
+    [property: JsonPropertyName("topSongs"), Description("Up to 20 songs: the library's most played first, then a service's top songs the library does not have. A service song the listener owns reads as the library copy.")] IReadOnlyList<V2Track> TopSongs,
+    [property: JsonPropertyName("albums"), Description("Albums the artist leads, newest first, one row per release: the library's copy when there is one, otherwise one service's.")] IReadOnlyList<V2AlbumSummary> Albums,
+    [property: JsonPropertyName("eps")] IReadOnlyList<V2AlbumSummary> Eps,
+    [property: JsonPropertyName("singles")] IReadOnlyList<V2AlbumSummary> Singles,
+    [property: JsonPropertyName("appearsOn"), Description("Releases led by someone else that the artist is on, such as features and compilations.")] IReadOnlyList<V2AlbumSummary> AppearsOn,
+    [property: JsonPropertyName("similar"), Description("Up to 12 similar artists, from the first service that names any.")] IReadOnlyList<V2ArtistCard> Similar,
+    [property: JsonPropertyName("complete"), Description("False while the services have not answered yet: the page then holds what the library has, and reading it again shortly fills in the rest.")] bool Complete)
+{
+    [JsonPropertyName("bio"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("The artist's biography as the library or, failing that, a service gives it; absent when none has one.")]
+    public string? Bio { get; init; }
+}
+
+/// <summary>A service's artist on an artist page.</summary>
+public sealed record V2ArtistService(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("provider")] V2Provider? Provider,
+    [property: JsonPropertyName("by"), AllowedValues("id", "musicbrainz", "songs", "fix", "albums"),
+     Description("Why it is this artist: `id` (it is the artist asked for), `musicbrainz` (the same MusicBrainz artist id as the library artist), " +
+        "`songs` (songs with the same ISRC in the library and on the service), `fix` (a person said so) or, between two services, `albums` (the same name and a shared album).")]
+    string By)
+{
+    [JsonPropertyName("aliases"), Description("The older service id, which the media-server routes and the artist link routes accept.")]
+    public IReadOnlyList<string> Aliases => V2Ids.ServiceSource(Id, V2IdKind.Artist) is { } source ? [source] : [];
+}
+
+/// <summary>An artist shown as a card, such as a similar artist.</summary>
+public sealed record V2ArtistCard(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("isExternal")] bool IsExternal,
+    [property: JsonPropertyName("artwork")] V2Artwork? Artwork)
+{
+    [JsonPropertyName("libraryId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LibraryId => V2Ids.LibrarySource(Id, V2IdKind.Artist);
+
+    [JsonPropertyName("aliases"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Aliases => V2Ids.ServiceSource(Id, V2IdKind.Artist) is { } source ? [source] : null;
+
+    [JsonPropertyName("provider"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public V2Provider? Provider { get; init; }
 }
 
 /// <summary>One track's listener facts without its title, artists, album or artwork, for apps that already show those.</summary>

@@ -1141,7 +1141,7 @@
           {
             "name": "include",
             "in": "query",
-            "description": "\u0060albums\u0060 adds up to 50 of the artist\u0027s albums, for a service artist also its albums from the listener\u0027s other services; \u0060tracks\u0060 adds up to 20 top songs as native track shapes.",
+            "description": "\u0060albums\u0060 adds up to 50 of the artist\u0027s albums, for a service artist also its albums from the listener\u0027s other services; \u0060tracks\u0060 adds up to 20 top songs as native track shapes; \u0060page\u0060 adds the artist as one page across the library and the listener\u0027s services: photo, biography, top songs, albums, EPs, singles, appearances, similar artists and the services that have the artist.",
             "schema": {
               "type": "string"
             }
@@ -10910,6 +10910,28 @@
               "boolean"
             ],
             "description": "True for a service\u0027s explicit edition, false for its clean one; absent when unknown."
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "On an artist page: what kind of release it is, as a service says or, when none does, by its number of songs."
+          },
+          "provider": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "On an artist page: the service of an album that is not in the library.",
+                "$ref": "#/components/schemas/V2Provider"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11078,6 +11100,69 @@
           }
         }
       },
+      "V2ArtistCard": {
+        "required": [
+          "id",
+          "name",
+          "isExternal",
+          "artwork"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isExternal": {
+            "type": "boolean"
+          },
+          "artwork": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2Artwork"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "libraryId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "aliases": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "provider": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2Provider"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "V2ArtistFollow": {
         "required": [
           "followed",
@@ -11214,6 +11299,92 @@
           }
         }
       },
+      "V2ArtistPage": {
+        "required": [
+          "artist",
+          "ids",
+          "services",
+          "topSongs",
+          "albums",
+          "eps",
+          "singles",
+          "appearsOn",
+          "similar",
+          "complete"
+        ],
+        "type": "object",
+        "properties": {
+          "artist": {
+            "description": "The library artist when the artist is in the library, otherwise the service artist. Its artwork is the library\u0027s photo, or a service\u0027s photo of the artist when the library has none.",
+            "$ref": "#/components/schemas/V2ArtistSummary"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every artist id that opens this same page: the artist\u0027s own and each service\u0027s."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2ArtistService"
+            },
+            "description": "The listener\u0027s services that have this artist, and why each counts as the same artist."
+          },
+          "topSongs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2Track"
+            },
+            "description": "Up to 20 songs: the library\u0027s most played first, then a service\u0027s top songs the library does not have. A service song the listener owns reads as the library copy."
+          },
+          "albums": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumSummary"
+            },
+            "description": "Albums the artist leads, newest first, one row per release: the library\u0027s copy when there is one, otherwise one service\u0027s."
+          },
+          "eps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumSummary"
+            }
+          },
+          "singles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumSummary"
+            }
+          },
+          "appearsOn": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumSummary"
+            },
+            "description": "Releases led by someone else that the artist is on, such as features and compilations."
+          },
+          "similar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2ArtistCard"
+            },
+            "description": "Up to 12 similar artists, from the first service that names any."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "False while the services have not answered yet: the page then holds what the library has, and reading it again shortly fills in the rest."
+          },
+          "bio": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The artist\u0027s biography as the library or, failing that, a service gives it; absent when none has one."
+          }
+        }
+      },
       "V2ArtistResponse": {
         "required": [
           "artist"
@@ -11276,6 +11447,66 @@
             "items": {
               "type": "string"
             }
+          },
+          "page": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "With include=page: the artist as one page across the library and the listener\u0027s services, the same whichever of its ids was asked for.",
+                "$ref": "#/components/schemas/V2ArtistPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "V2ArtistService": {
+        "required": [
+          "id",
+          "name",
+          "provider",
+          "by"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2Provider"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "by": {
+            "type": "string",
+            "description": "Why it is this artist: \u0060id\u0060 (it is the artist asked for), \u0060musicbrainz\u0060 (the same MusicBrainz artist id as the library artist), \u0060songs\u0060 (songs with the same ISRC in the library and on the service), \u0060fix\u0060 (a person said so) or, between two services, \u0060albums\u0060 (the same name and a shared album)."
+          },
+          "aliases": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The older service id, which the media-server routes and the artist link routes accept."
           }
         }
       },
@@ -12577,7 +12808,7 @@
               "null",
               "string"
             ],
-            "description": "On libraryArtist, why they are the same: \u0060songs\u0060 (songs with the same ISRC in the library and on the service) or \u0060fix\u0060 (a person said so)."
+            "description": "On libraryArtist, why they are the same: \u0060songs\u0060 (songs with the same ISRC in the library and on the service), \u0060musicbrainz\u0060 (both carry the same MusicBrainz artist id) or \u0060fix\u0060 (a person said so)."
           },
           "reason": {
             "type": [

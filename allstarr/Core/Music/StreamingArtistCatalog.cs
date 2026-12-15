@@ -40,6 +40,18 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
         return MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(own.Concat(others.SelectMany(found => found))));
     }
 
+    /// <summary>
+    /// The same artist on the listener's other services, by the shared-album rule above, as provider and artist id.
+    /// Empty when there is none, or when finding out takes longer than <paramref name="wait"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<(string Provider, string ArtistId)>> LinksAsync(ProtocolExecutionContext context, string provider,
+        string artistId, string name, TimeSpan wait)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return [];
+        var linked = await LinkedAsync(context, provider, artistId, name, OwnAsync(context, provider, artistId), wait);
+        return linked.Select(link => (link.Provider, link.ArtistId)).ToArray();
+    }
+
     private async Task<List<Album>> OwnAsync(ProtocolExecutionContext context, string provider, string artistId)
     {
         var own = MusicAlbumReleases.Collapse(await providers.GetArtistAlbumsAsync(context, provider, artistId));
@@ -49,7 +61,7 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
     }
 
     private async Task<IReadOnlyList<Link>> LinkedAsync(ProtocolExecutionContext context, string provider, string artistId,
-        string name, Task<List<Album>> own)
+        string name, Task<List<Album>> own, TimeSpan? wait = null)
     {
         var key = $"{context.Actor?.EffectiveUserId}|{Service(provider)}|{artistId}";
         var now = (clock ?? TimeProvider.System).GetUtcNow();
@@ -65,7 +77,7 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
             work = kept.Work;
         }
         // A slow first visit shows this service's albums; the links finish in the background for the next one.
-        try { return await work.WaitAsync(FirstWait, context.CancellationToken); }
+        try { return await work.WaitAsync(wait ?? FirstWait, context.CancellationToken); }
         catch (TimeoutException) { return []; }
         catch (OperationCanceledException) when (!context.CancellationToken.IsCancellationRequested) { return []; }
         catch (Exception error) when (error is not OperationCanceledException) { return []; }

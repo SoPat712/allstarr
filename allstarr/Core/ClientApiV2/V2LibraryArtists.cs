@@ -1,5 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Matching;
+using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Capabilities;
 using allstarr.Models.Domain;
@@ -79,24 +80,27 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
 
     /// <summary>
     /// For a service artist: the library artist it is proven to be, or the same-named library artist it could be. Only
-    /// shared songs or a person's answer prove it, and reading the page never saves a link; a person's "not the same"
-    /// leaves both empty. A library artist it could be comes with what a person compares the two by; the service
-    /// artist's albums are compared only when the page loaded them (<paramref name="serviceAlbums"/>).
+    /// shared songs, the same MusicBrainz artist id on both or a person's answer prove it, and reading the page never
+    /// saves a link; a person's "not the same" leaves both empty, and so do two different MusicBrainz artist ids. A
+    /// library artist it could be comes with what a person compares the two by; the service artist's albums are
+    /// compared only when the page loaded them (<paramref name="serviceAlbums"/>).
     /// </summary>
+    /// <param name="musicBrainz">The MusicBrainz artist id the service gives its artist, when it gives one.</param>
     internal async Task<(V2LibraryArtistRef? Library, IReadOnlyList<V2LibraryArtistRef>? CouldBe)> IdentifyAsync(HttpContext http,
         ProtocolExecutionContext execution, string provider, string artistId, string name, V2AlbumEndpoints? albums = null,
-        IReadOnlyCollection<Album>? serviceAlbums = null)
+        IReadOnlyCollection<Album>? serviceAlbums = null, Guid? musicBrainz = null)
     {
         if (links == null || execution.Actor?.EffectiveUserId is not { } owner) return (null, null);
         var key = FuzzyMatcher.NormalizeForMatching(name);
         if (key.Length == 0 || !(await ByNameAsync(http, execution)).TryGetValue(key, out var libraryId)) return (null, null);
         string? by;
         LibraryArtistComparison comparison;
+        LibraryArtistFix? fix;
         try
         {
             comparison = await links.ReadComparisonAsync(owner, name, execution.CancellationToken);
             var proof = comparison.Proof;
-            var fix = proof.Fixes.FirstOrDefault(item => ServiceCatalog.Same(item.ProviderId, item.ArtistId, provider, artistId));
+            fix = proof.Fixes.FirstOrDefault(item => ServiceCatalog.Same(item.ProviderId, item.ArtistId, provider, artistId));
             if (fix is { Same: false }) return (null, null);
             by = fix != null ? "fix" : proof.Songs.Any(link => ServiceCatalog.Same(link.ProviderId, link.ArtistId, provider, artistId)) ? "songs" : null;
         }
@@ -110,7 +114,13 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
         var albumsRead = by == null && albums != null ? LibraryAlbumsAsync(http, execution, albums, libraryId)
             : Task.FromResult<(IReadOnlyList<V2AlbumSummary>? Albums, int? Count)>((null, null));
         await Task.WhenAll(itemRead, albumsRead);
-        var (shown, artwork, genres) = await itemRead;
+        var (shown, artwork, genres, libraryMusicBrainz) = await itemRead;
+        // Both sides naming a MusicBrainz artist settles it either way, unless a person already answered.
+        if (fix == null && ArtistMusicBrainzIds.Same(libraryMusicBrainz, musicBrainz) is { } sameAct)
+        {
+            if (!sameAct) return (null, null);
+            by ??= "musicbrainz";
+        }
         var library = new V2LibraryArtistRef(V2Ids.Artist(libraryId), shown ?? name, artwork);
         if (by != null) return (library with { By = by }, null);
         var (newest, albumCount) = await albumsRead;
@@ -125,8 +135,55 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
         }]);
     }
 
-    // The library artist's name, picture and genres as the media server has them; nothing when it does not answer.
-    private async Task<(string? Name, V2Artwork? Artwork, IReadOnlyList<string>? Genres)> LibraryArtistAsync(HttpContext http,
+    /// <summary>
+    /// The service artists proven to be a library artist, each with why: a person's answer (<c>fix</c>), songs with the
+    /// same ISRC on both sides (<c>songs</c>), or a same-named service artist carrying the library artist's MusicBrainz
+    /// artist id (<c>musicbrainz</c>). A service artist a person refused, or one whose MusicBrainz artist id differs
+    /// from the library's, is left out even when songs tie it.
+    /// </summary>
+    internal async Task<IReadOnlyList<ArtistServiceLink>> ServiceArtistsAsync(ProtocolExecutionContext execution, string name, Guid? musicBrainz,
+        IProtocolProviderGateway providers)
+    {
+        if (links == null || execution.Actor?.EffectiveUserId is not { } owner) return [];
+        var token = execution.CancellationToken;
+        LibraryArtistProof proof;
+        IReadOnlyList<LibraryArtistEvidence> candidates = [];
+        try
+        {
+            proof = await links.ReadProofAsync(owner, name, token);
+            if (musicBrainz != null)
+                candidates = (await links.ReadReviewAsync(owner, [name], token)).GetValueOrDefault(name)?.Candidates ?? [];
+        }
+        // Without the saved ties the page shows the library alone rather than a link someone may have refused.
+        catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return []; }
+        var settled = proof.Fixes.Select(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId)).ToHashSet(StringComparer.Ordinal);
+        var found = proof.Fixes.Where(fix => fix.Same).Select(fix => new ArtistServiceLink(fix.ProviderId, fix.ArtistId, "fix")).ToList();
+        async Task<bool?> SameActAsync(string provider, string artistId)
+        {
+            if (musicBrainz == null) return null;
+            try
+            {
+                return ArtistMusicBrainzIds.Same(musicBrainz,
+                    ArtistMusicBrainzIds.Of((await providers.GetStoredArtistAsync(execution, provider, artistId))?.ProviderIds));
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return null; }
+        }
+        foreach (var link in proof.Songs)
+            if (settled.Add(ServiceCatalog.Key(link.ProviderId, link.ArtistId)) && await SameActAsync(link.ProviderId, link.ArtistId) != false)
+                found.Add(new(link.ProviderId, link.ArtistId, "songs"));
+        foreach (var candidate in candidates.Take(MusicBrainzCandidates))
+            if (!settled.Contains(ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId)) &&
+                await SameActAsync(candidate.ProviderId, candidate.ArtistId) == true &&
+                settled.Add(ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId)))
+                found.Add(new(candidate.ProviderId, candidate.ArtistId, "musicbrainz"));
+        return found.DistinctBy(link => ServiceCatalog.Key(link.Provider, link.ArtistId)).ToArray();
+    }
+
+    private const int MusicBrainzCandidates = 8;
+
+    // The library artist's name, picture, genres and MusicBrainz artist id as the media server has them; nothing when
+    // it does not answer.
+    private async Task<(string? Name, V2Artwork? Artwork, IReadOnlyList<string>? Genres, Guid? MusicBrainz)> LibraryArtistAsync(HttpContext http,
         ProtocolExecutionContext execution, string libraryId)
     {
         try
@@ -136,18 +193,18 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
                 null, http.Request.Headers, execution.CancellationToken);
             using (body)
             {
-                if (status != 200 || body == null) return (null, null, null);
+                if (status != 200 || body == null) return (null, null, null, null);
                 var root = body.RootElement;
                 return (root.TryGetProperty("Name", out var libraryName) && libraryName.ValueKind == JsonValueKind.String &&
                         libraryName.GetString() is { Length: > 0 } value ? value : null,
                     V2ArtworkUrls.For(libraryId, root.TryGetProperty("ImageTags", out var tags) && tags.ValueKind == JsonValueKind.Object &&
                         tags.TryGetProperty("Primary", out var primary) ? primary.GetString() : null),
-                    V2ArtistEndpoints.Genres(root));
+                    V2ArtistEndpoints.Genres(root), V2ArtistEndpoints.MusicBrainz(root));
             }
         }
         catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested)
         {
-            return (null, null, null);
+            return (null, null, null, null);
         }
     }
 
