@@ -57,6 +57,7 @@ public sealed class ProviderIconTests : IDisposable
     [InlineData("artistgrid", "artistgrid")]
     [InlineData("koito", "koito")]
     [InlineData("allstarr", "allstarr")]
+    [InlineData("file", "allstarr")]
     [InlineData("musicbrainz-enrichment", "musicbrainz")]
     [InlineData("spotiflac-new-service", "new-service")]
     public void ProviderIdsMapToTheirBrand(string id, string brand) =>

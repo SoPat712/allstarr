@@ -86,6 +86,8 @@ internal static class ProviderArtworkResolver
         ["allstarr"] = "allstarr",
         // Public charts come from several services; the playlist's own cover says which.
         ["charts"] = "allstarr",
+        // A playlist imported from a file is Allstarr's own copy, with no service behind it.
+        ["file"] = "allstarr",
     };
 
     internal static string Brand(string id) => Brands.GetValueOrDefault(id) ??
