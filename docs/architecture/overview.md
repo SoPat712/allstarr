@@ -76,7 +76,7 @@ The public protocol controllers preserve client compatibility. Provider metadata
 | Server health checks and alerts | `allstarr/Core/Health` |
 | Good-news notifications: the `IListenerNotifications` hook, batching, quiet hours, templates and channel kinds; delivery stays in the alert job | `allstarr/Core/Notifications` |
 | Outbound request guard, problem reports, background task activity and audit retention | `allstarr/Core/Operations` |
-| Development-only generated sets and automation | `allstarr/Shelved/Intelligence` |
+| Development-only generated sets, automation and the AudioMuse account adapter | `allstarr/Shelved/Intelligence`, `allstarr/Shelved/AudioMuse`; their tables stay in the SQLite model (`allstarr/Core/Storage`), and the listener scope every build shares is in `allstarr/Core/ListeningHistory` |
 | Admin and protocol HTTP surfaces | `allstarr/Controllers` |
 | WebUI source and static assets | `webui/`, `allstarr/wwwroot` |
 

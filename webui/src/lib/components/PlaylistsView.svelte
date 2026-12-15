@@ -1096,7 +1096,7 @@
   }}
 />{/await}{/if}
 
-{#if sourceUpdateOpen}{#await import("$lib/shelved/PlaylistSourceUpdateDialog.svelte") then module}<module.default
+{#if sourceUpdateOpen}{#await import("$lib/components/PlaylistSourceUpdateDialog.svelte") then module}<module.default
   bind:open={sourceUpdateOpen}
   playlist={selected ?? null}
   providerName={providerName(selected?.sourceProviderId)}

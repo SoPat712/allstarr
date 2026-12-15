@@ -28,7 +28,7 @@ public interface IRecommendationRunService
         int limit, string idempotencyKey, CancellationToken cancellationToken = default);
 }
 
-public sealed class IntelligencePolicyService(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock,
+public sealed partial class IntelligencePolicyService(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock,
     ListeningHistoryImportArtifactStore? historyArtifacts = null)
     : IIntelligencePolicyService
 {
@@ -187,28 +187,15 @@ public sealed class IntelligencePolicyService(IDbContextFactory<AllstarrDbContex
             schedule.Enabled = false; schedule.NextRunAt = null; schedule.UpdatedAt = now; schedule.Revision++;
         }
     }
-    internal static void ValidateScope(IntelligenceScope s)
-    {
-        if (s.OwnerUserId == Guid.Empty || s.Protocol is not ("jellyfin" or "subsonic") ||
-            string.IsNullOrWhiteSpace(s.BackendInstanceId)) throw new ArgumentException("The intelligence scope is invalid.");
-    }
-    internal static IQueryable<IntelligencePolicyRecord> Query(AllstarrDbContext db, IntelligenceScope s) => db.IntelligencePolicies.Where(x => x.OwnerUserId == s.OwnerUserId && x.Protocol == s.Protocol && x.BackendInstanceId == s.BackendInstanceId);
     internal static IQueryable<ListeningSignalRecord> ScopedSignals(AllstarrDbContext db, IntelligenceScope s) => db.ListeningSignals.Where(x => x.OwnerUserId == s.OwnerUserId && x.Protocol == s.Protocol && x.BackendInstanceId == s.BackendInstanceId);
     internal static IQueryable<ListeningProfileRecord> ScopedProfiles(AllstarrDbContext db, IntelligenceScope s) => db.ListeningProfiles.Where(x => x.OwnerUserId == s.OwnerUserId && x.Protocol == s.Protocol && x.BackendInstanceId == s.BackendInstanceId);
     internal static IQueryable<RecommendationRunRecord> ScopedRuns(AllstarrDbContext db, IntelligenceScope s) => db.RecommendationRuns.Where(x => x.OwnerUserId == s.OwnerUserId && x.Protocol == s.Protocol && x.BackendInstanceId == s.BackendInstanceId);
-    internal static Task<bool> OwnsBackendAsync(AllstarrDbContext db, IntelligenceScope scope,
-        CancellationToken cancellationToken) => db.Users.AsNoTracking().AnyAsync(item =>
-            item.Id == scope.OwnerUserId && item.Enabled && item.BackendType == scope.Protocol &&
-            item.BackendInstanceId == scope.BackendInstanceId,
-            cancellationToken);
     private static bool JobMatchesScope(string payloadJson, IntelligenceScope scope)
     {
         try { return JsonSerializer.Deserialize<MusicBrainzListeningEnrichmentPayload>(payloadJson)?.Scope == scope; }
         catch (JsonException) { return false; }
     }
     internal static bool ValidRetentionDays(int days) => days is >= 0 and <= 3650;
-    internal static DateTimeOffset? RetentionCutoff(DateTimeOffset now, int days) =>
-        days == 0 ? null : now.AddDays(-days);
     internal static string Normalize(string value) { value = value?.Trim().ToLowerInvariant() ?? ""; if (value.Length is < 1 or > 100 || value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_')) throw new ArgumentException("An intelligence catalog value is invalid."); return value; }
 }
 

@@ -4,7 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using allstarr.Core.AudioMuse;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.Spotify;
 
@@ -13,7 +13,7 @@ namespace allstarr.Core.Providers.AudioMuse;
 public sealed class AudioMuseIntelligenceCapabilityAdapter : IProviderIntelligenceCapability
 {
     public const string StableProviderId = "audiomuse-ai";
-    public const string HttpClientName = "AudioMuseAccountBound";
+    public const string HttpClientName = AudioMuseCredential.HttpClientName;
     private readonly AudioMuseEndpointClient _endpoint;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
@@ -527,38 +527,4 @@ internal sealed class AudioMuseEndpointClient(HttpClient http, IProviderAccountS
         >= HttpStatusCode.InternalServerError => new(ProviderErrorKind.TransientFailure),
         _ => new(ProviderErrorKind.PermanentFailure)
     };
-}
-
-internal sealed record AudioMuseCredential
-{
-    [JsonPropertyName("baseUrl")]
-    public string? BaseUrl { get; init; }
-
-    [JsonPropertyName("apiToken")]
-    public string? ApiToken { get; init; }
-
-    [JsonPropertyName("server")]
-    public string? Server { get; init; }
-
-    [JsonIgnore]
-    public Uri? BaseUri => TryBaseUri(BaseUrl, out var uri) ? uri : null;
-
-    public static bool TryBaseUri(string? value, out Uri? uri)
-    {
-        uri = null;
-        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var parsed) ||
-            parsed.Scheme is not ("http" or "https") ||
-            !string.IsNullOrEmpty(parsed.UserInfo) ||
-            !string.IsNullOrEmpty(parsed.Query) ||
-            !string.IsNullOrEmpty(parsed.Fragment))
-            return false;
-        uri = new Uri(parsed.AbsoluteUri.TrimEnd('/') + "/");
-        return true;
-    }
-
-    public static bool IsAllowed(Uri uri, Uri? origin) => origin != null &&
-        string.Equals(uri.Scheme, origin.Scheme, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(uri.Host, origin.Host, StringComparison.OrdinalIgnoreCase) &&
-        uri.Port == origin.Port &&
-        uri.AbsolutePath.StartsWith(origin.AbsolutePath, StringComparison.Ordinal);
 }

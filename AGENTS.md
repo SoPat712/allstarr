@@ -44,7 +44,7 @@ Running code, migrations, tests, and checked-in configuration are authoritative 
 | `allstarr/Core/Storage/` | SQLite model, migrations, and backups |
 | `allstarr/Providers/Extensions/` | Extension package lifecycle and permissions |
 | `allstarr/Providers/`, `allstarr/Services/` | Built-in provider adapters and external gateways |
-| `allstarr/Shelved/` | Features kept in the code but switched off |
+| `allstarr/Shelved/`, `webui/src/lib/shelved/` | Features that run only in the development profile (generated sets, recommendation runs, the AudioMuse account adapter). Code a release build uses belongs with its owner, not here |
 | `webui/` | Svelte 5/SvelteKit administration interface |
 | `allstarr.Tests/` | .NET unit, integration, protocol, and migration coverage |
 | `webui/tests/` | Browser behavior and responsive coverage |

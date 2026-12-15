@@ -1,8 +1,5 @@
 namespace allstarr.Core.Intelligence;
 
-public sealed record IntelligenceScope(Guid OwnerUserId, string Protocol,
-    string BackendInstanceId);
-
 public sealed record RecommendationSignal(string Code, double Weight, string Explanation);
 public sealed record RecommendationTrackIdentity(string? ProviderId = null, string? ProviderTrackId = null,
     string? MusicBrainzRecordingId = null, string? Isrc = null, string? Title = null,
@@ -64,14 +61,4 @@ public interface IGeneratedSetMaterializer
     string Protocol { get; }
     Task<GeneratedSetMaterializationResult> MaterializeAsync(GeneratedSetMaterializationRequest request,
         CancellationToken cancellationToken);
-}
-public interface IRecommendationSignalWriter
-{
-    Task<bool> WriteAsync(IntelligenceScope scope, string signalType, string trackKey,
-        double value, DateTimeOffset observedAt, CancellationToken cancellationToken = default);
-}
-public interface IIdempotentRecommendationSignalWriter : IRecommendationSignalWriter
-{
-    Task<bool> WriteIdempotentAsync(IntelligenceScope scope, string signalType, string trackKey, double value,
-        DateTimeOffset observedAt, string signalKey, Guid sourceJobId, CancellationToken cancellationToken = default);
 }

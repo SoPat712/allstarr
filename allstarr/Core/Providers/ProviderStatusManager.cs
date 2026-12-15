@@ -18,7 +18,7 @@ using Microsoft.Extensions.Options;
 using allstarr.Core.Health;
 using allstarr.Core.Operations;
 using allstarr.Services.AppleMusic;
-using allstarr.Core.Providers.AudioMuse;
+using allstarr.Core.AudioMuse;
 
 namespace allstarr.Core.Providers;
 
@@ -1090,7 +1090,7 @@ public class ProviderStatusManager
         try
         {
             using var response = await _httpClientFactory
-                .CreateClient(AudioMuseIntelligenceCapabilityAdapter.HttpClientName)
+                .CreateClient(AudioMuseCredential.HttpClientName)
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             return response.StatusCode switch
             {

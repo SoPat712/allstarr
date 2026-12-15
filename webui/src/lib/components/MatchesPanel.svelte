@@ -19,7 +19,7 @@
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import RecordingLyricsPicker from "$lib/components/RecordingLyricsPicker.svelte";
-  import ArtworkSimilarity from "$lib/shelved/ArtworkSimilarity.svelte";
+  import ArtworkSimilarity from "$lib/components/ArtworkSimilarity.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
 
