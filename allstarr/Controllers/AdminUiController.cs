@@ -1857,7 +1857,7 @@ public class AdminUiController : ControllerBase
                     Id = item.Id,
                     Name = item.DisplayName,
                     Description = item.Description,
-                    Icon = item.Id == "monochrome" ? "monochrome" : "extension",
+                    Icon = item.Id is "monochrome" or "tidal" ? item.Id : "extension",
                     LogoUrl = item.Origin == ProviderOrigin.Extension && item.Branding != null
                         ? $"/api/admin/extensions/providers/{Uri.EscapeDataString(item.Id)}/icon"
                         : null,

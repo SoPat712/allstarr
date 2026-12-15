@@ -111,8 +111,9 @@ public sealed class ManualAuthorityIntegrationTests
             new("local", LibraryTrackId: Guid.CreateVersion7(), AuthorityScope: "personal",
                 ExpectedAuthority: Revision(layers.Personal!)), "invalid-target");
         Assert.Equal(TrackMatchCommandFailure.NotFound, invalid.Failure);
-        var invalidProvider = await fixture.Resolve(fixture.Admin, fixture.SourceA, "personal", "ext-tidal-unplayable",
-            Revision(layers.Personal!));
+        var invalidProvider = await fixture.Service.ResolveSnapshotAsync(fixture.Admin, fixture.SourceA,
+            new("provider", ExternalProvider: " ", ExternalId: "unplayable", AuthorityScope: "personal",
+                ExpectedAuthority: Revision(layers.Personal!)), "test");
         Assert.Equal(TrackMatchCommandFailure.Invalid, invalidProvider.Failure);
         var next = await fixture.Read(fixture.Admin, fixture.SourceA);
         Assert.Equal(layers.Personal!.Id, next.Personal!.Id);

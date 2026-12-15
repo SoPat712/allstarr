@@ -50,7 +50,7 @@ The public protocol controllers preserve client compatibility. Provider metadata
 | --- | --- |
 | Composition and middleware | `allstarr/Program.cs`, `allstarr/Middleware` |
 | Provider contracts, registration, selection and routing policy | `allstarr/Providers/Contracts` |
-| Built-in providers | `allstarr/Providers/<name>` (Apple, ArtistGrid, Deezer, Last.fm, ListenBrainz, LRCLIB, Monochrome, MusicBrainz, Qobuz, Spotify) and `allstarr/Core/Providers` (Apple download and MusicKit, AudioMuse, lyrics sources, Qobuz, Spotify, source checks) |
+| Built-in providers | `allstarr/Providers/<name>` (Apple, ArtistGrid, Deezer, Last.fm, ListenBrainz, LRCLIB, Monochrome, MusicBrainz, Qobuz, Spotify, Tidal) and `allstarr/Core/Providers` (Apple download and MusicKit, AudioMuse, lyrics sources, Qobuz, Spotify, source checks) |
 | Extension control plane and SDK | `allstarr/Providers/Extensions` |
 | Shared music behavior across protocols | `allstarr/Core/Music` |
 | Protocol gateway, search adapters, and relay shaping | `allstarr/Core/Protocols` |
@@ -109,6 +109,8 @@ One deployment serves one household. The `users` table has a stable internal ID 
 Deezer's catalog implements the typed metadata contract directly. Catalog, streaming, and managed-download capabilities share bounded Deezer HTTP handling; streaming and downloads share media preparation and decryption. An unreadable track can use a verified provider alternative while retaining its requested public identity. The alternative's own ID determines its token and decryption key. No default credential or shared cookie state participates in an account-scoped request.
 
 Qobuz's typed catalog and playlist reads use the selected account credential only for that operation; public reads carry no user token. Playlist pages preserve source order, repeated recordings, and global positions. Playlist and album paging are bounded and reject inconsistent offsets. Streaming and downloads share signed media resolution, with quality fallback limited to the requested ceiling. Public bundle discovery publishes the app ID and signing keys together and coalesces refreshes.
+
+Tidal's catalog and streams always use the selected account; there are no public reads. The encrypted account secret holds a refresh token issued to Tidal's public web player client (or a client the account names); `TidalAuthClient` mints access tokens from it, keeps them only in memory per account revision, renews them ten minutes before expiry one at a time, and renews once more when Tidal rejects a token. The dashboard sign-in sends the user to Tidal with a PKCE challenge held in memory for ten minutes; the pasted redirect address is exchanged when the account is saved, and a pasted refresh token is checked by one renewal. Streaming asks for the best tier the request and household ceiling allow. Lossless and lossy tiers are one signed file with real byte ranges; hi-res FLAC arrives as DASH segments, which are relayed in order as one fragmented MP4 whose header length is filled in from the manifest, without byte ranges. Previews and encrypted files are refused. Monochrome remains a separate, account-free source with its own track IDs.
 
 ## Shared music core
 

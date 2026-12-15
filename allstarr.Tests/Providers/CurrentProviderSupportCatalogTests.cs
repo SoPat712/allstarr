@@ -38,6 +38,9 @@ public sealed class CurrentProviderSupportCatalogTests
         AssertState("qobuz", "metadata", CurrentProviderSupportCatalog.Supported);
         AssertState("qobuz", "streaming", CurrentProviderSupportCatalog.Supported);
         AssertState("qobuz", "download", CurrentProviderSupportCatalog.Supported);
+        AssertState("tidal", "metadata", CurrentProviderSupportCatalog.Supported);
+        AssertState("tidal", "streaming", CurrentProviderSupportCatalog.Supported);
+        AssertState("tidal", "download", CurrentProviderSupportCatalog.Unavailable);
         AssertState("monochrome", "streaming", CurrentProviderSupportCatalog.Supported);
         AssertState("monochrome", "health", CurrentProviderSupportCatalog.Supported);
         AssertState("monochrome", "metadata", CurrentProviderSupportCatalog.Unavailable);

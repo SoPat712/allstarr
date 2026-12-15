@@ -167,6 +167,12 @@ public sealed partial class ProviderAccountsController : ControllerBase
         if (request.Secret is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } suppliedSecret &&
             !TryNormalizeProviderSecret(normalized.ProviderId, suppliedSecret, out normalizedSecret))
             return BadRequest(new { error = "Enter a Musixmatch user token or Debug Info containing a valid [UserToken]." });
+        if (normalizedSecret != null && normalized.ProviderId == allstarr.Core.Providers.Tidal.TidalProvider.StableProviderId)
+        {
+            var tidal = await NormalizeTidalSecretAsync(session.AllstarrUserId, normalizedSecret, cancellationToken);
+            if (tidal.Error != null) return BadRequest(new { error = tidal.Error });
+            normalizedSecret = tidal.Secret;
+        }
 
         var now = DateTimeOffset.UtcNow;
         var account = new ProviderAccountRecord
@@ -305,6 +311,12 @@ public sealed partial class ProviderAccountsController : ControllerBase
             using var replacement = JsonDocument.Parse(bytes);
             if (!TryNormalizeProviderSecret(account.ProviderId, replacement.RootElement, out bytes))
                 return BadRequest(new { error = "Enter a Musixmatch user token or Debug Info containing a valid [UserToken]." });
+        }
+        if (account.ProviderId == allstarr.Core.Providers.Tidal.TidalProvider.StableProviderId)
+        {
+            var tidal = await NormalizeTidalSecretAsync(session.AllstarrUserId, bytes, cancellationToken);
+            if (tidal.Error != null) return BadRequest(new { error = tidal.Error });
+            bytes = tidal.Secret!;
         }
         using var merged = JsonDocument.Parse(bytes);
         if (ValidateScrobbleAddress(account.ProviderId, merged.RootElement) is { } addressError)

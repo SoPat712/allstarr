@@ -69,6 +69,8 @@ public class ProviderStatusManager
         ("qobuz", ProviderCapabilities.Streaming, ProviderAccountRequirement.Required),
         ("qobuz", ProviderCapabilities.Download, ProviderAccountRequirement.Required),
         ("qobuz", ProviderCapabilities.Playlist, ProviderAccountRequirement.Required),
+        ("tidal", ProviderCapabilities.Metadata, ProviderAccountRequirement.Required),
+        ("tidal", ProviderCapabilities.Streaming, ProviderAccountRequirement.Required),
         ("amll", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
         ("zarzlrc", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
         ("neteaselyrics", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
@@ -793,6 +795,9 @@ public class ProviderStatusManager
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) =>
                 (ProviderConfigurationState.NeedsConfiguration, "missing_qobuz_account"),
 
+            ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) =>
+                (ProviderConfigurationState.NeedsConfiguration, "missing_tidal_account"),
+
             ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) =>
                 IsConfiguredValue(_spotifySettings.SessionCookie)
                     ? (ProviderConfigurationState.Configured, null)
@@ -858,6 +863,8 @@ public class ProviderStatusManager
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) =>
                 IsConfiguredValue(SecretValue(secrets, "userauthtoken", "token")) &&
                 IsConfiguredValue(SecretValue(secrets, "userid")),
+            ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) =>
+                IsConfiguredValue(SecretValue(secrets, "refreshtoken")),
             ("lastfm", ProviderCapabilities.Scrobbling) =>
                 IsConfiguredValue(SecretValue(secrets, "apikey")) &&
                 IsConfiguredValue(SecretValue(secrets, "sharedsecret")) &&
@@ -955,6 +962,7 @@ public class ProviderStatusManager
                 _appleDownloadSnapshot?.Capability(capability).State != AppleDownloadCapabilityState.Unsupported,
             ("deezer", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
+            ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) => true,
             ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) => true,
             ("lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => true,
             ("spicylyrics", ProviderCapabilities.Lyrics) => true,
@@ -990,6 +998,7 @@ public class ProviderStatusManager
             (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) => true,
             ("deezer", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => true,
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => true,
+            ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) => true,
             ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) => true,
             ("lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => true,
             ("spicylyrics", ProviderCapabilities.Lyrics) => true,
@@ -1039,6 +1048,8 @@ public class ProviderStatusManager
                 SecretValue(accountSecrets, "userauthtoken", "token") ?? _qobuzSettings.UserAuthToken,
                 SecretValue(accountSecrets, "userid") ?? _qobuzSettings.UserId,
                 cancellationToken),
+            ("tidal", ProviderCapabilities.Metadata) => await ProbeDiagnosticAsync(provider, ProviderCapabilityKind.Metadata, providerAccountId, cancellationToken),
+            ("tidal", ProviderCapabilities.Streaming) => await ProbeDiagnosticAsync(provider, ProviderCapabilityKind.Streaming, providerAccountId, cancellationToken),
             ("lrclib", ProviderCapabilities.Lyrics) => await TestLrclibAsync(cancellationToken),
             ("lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => await TestMetadataLyricsAsync(provider, accountSecrets, cancellationToken),
             ("lastfm", ProviderCapabilities.Scrobbling) => await TestLastFmAsync(accountSecrets, cancellationToken),

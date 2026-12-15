@@ -55,6 +55,15 @@ public static class CurrentProviderSupportCatalog
             Capability("playlist", Partial, "Read/discovery only.", "QobuzProviderTests"),
             Capability("health", Partial, "Account-scoped metadata, playlist, stream, and download probes with durable capability samples.", "ProviderStatusManagerTests; ConfigControllerAuthorizationTests")),
         Provider(
+            "tidal",
+            "tidal",
+            "Tidal",
+            "user",
+            "A refresh token from the listener's own Tidal sign-in belongs to each managed account; access tokens stay in memory.",
+            Capability("metadata", Supported, "Account-bound song, album, artist, ISRC and similar-song reads with artwork, explicit flags and quality labels.", "TidalProviderTests"),
+            Capability("streaming", Supported, "Selected-account lossless and lossy files keep real byte ranges; hi-res FLAC is relayed as one sequential fragmented MP4 with its length filled in.", "TidalProviderTests"),
+            Capability("health", Partial, "Account-scoped metadata and stream checks through shared diagnostic samples.", "ProviderStatusManagerTests")),
+        Provider(
             "monochrome", "monochrome", "Monochrome", "none",
             "Account-free lossless streaming; uses verified Tracks identities or one exact ISRC lookup during playback.",
             Capability("streaming", Supported, "Direct FLAC with measured byte ranges or duration guidance and progressive caching. Tidal IDs are a separate namespace.", "MonochromeProviderTests; TrackIdentityServiceTests"),

@@ -106,7 +106,7 @@ public sealed class DurableProviderRouteSelectorTests
             qobuz,
             unknown,
             otherAccount,
-            Identity(canonical, "tidal", "not-playable"),
+            Identity(canonical, "soundcloud", "not-configured"),
             Identity(Guid.CreateVersion7(), "qobuz", "other-recording"),
             new ProviderTrackIdentityRecord { CanonicalRecordingId = canonical, ProviderId = "qobuz", ResourceKind = ProviderResourceKind.Album, ExternalId = "wrong-kind", Verification = ProviderIdentityVerification.Verified }
         ], ["qobuz", "deezer", "tidal"]);

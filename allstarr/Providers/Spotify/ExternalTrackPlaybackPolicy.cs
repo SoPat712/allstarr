@@ -17,19 +17,8 @@ public static class ExternalTrackPlaybackPolicy
 
     public static bool CanUseForPlayback(string? provider, string? trackId = null)
     {
-        var normalized = Normalize(provider);
-        if (normalized == "tidal")
-        {
-            return false;
-        }
-
-        var normalizedTrackId = (trackId ?? string.Empty).Trim().ToLowerInvariant();
-        if (normalizedTrackId.StartsWith("ext-tidal-", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return normalized.Length > 0;
+        // Tidal was once a metadata-only catalog; it is now a built-in streaming source like the others.
+        return Normalize(provider).Length > 0;
     }
 
     public static string Normalize(string? provider) => ProviderIds.CompactKey(provider);

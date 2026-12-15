@@ -10,7 +10,7 @@ Allstarr is a self-hosted music gateway for your Jellyfin or Subsonic/OpenSubson
 
 ## What you get
 
-- **One search for your library and your services.** Connect Spotify, Deezer, Qobuz or Apple Music with your own accounts, or install extensions. Results from your library and the services that can play come back together in every app.
+- **One search for your library and your services.** Connect Spotify, Deezer, Qobuz, Tidal or Apple Music with your own accounts, or install extensions. Results from your library and the services that can play come back together in every app.
 - **Your own copy first.** Each song is matched to your library and to the services that have it. A song you own plays from your library; the evidence for every match is there to review and correct.
 - **Playlists from anywhere.** Import a playlist from a service or a public link once, or keep it in sync, and keep downloaded copies of its songs if you like.
 - **Mixes and new releases.** Mixes made for you from your own listening, mood mixes, new music from artists you follow, and a Recap of your plays.

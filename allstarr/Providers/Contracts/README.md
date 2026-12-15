@@ -54,3 +54,4 @@ Focused contract tests live in:
 - `ProviderCatalogMetadataTests`
 - `DeezerProviderTests`
 - `QobuzProviderTests` and `QobuzProviderPagingTests`
+- `TidalProviderTests`

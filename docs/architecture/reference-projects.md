@@ -101,6 +101,57 @@ These adaptations are distributed under Allstarr's [GPL-3.0 license](../../LICEN
 with their corresponding source in this repository. Optional provider services
 and their media remain separately operated upstream resources.
 
+## Tidal implementation notice
+
+The built-in Tidal source in `allstarr/Providers/Tidal/` adapts the
+[Octo-Fiesta implementation at 7d7bd1a01a62538f752f1bb28cc64bf62f96b586](https://github.com/V1ck3s/octo-fiesta/tree/7d7bd1a01a62538f752f1bb28cc64bf62f96b586),
+licensed under [GPL-3.0](https://github.com/V1ck3s/octo-fiesta/blob/7d7bd1a01a62538f752f1bb28cc64bf62f96b586/LICENSE):
+
+| Allstarr file | Upstream source |
+| --- | --- |
+| `TidalPkce.cs` | `octo-fiesta/Services/Tidal/Helpers/TidalPkce.cs` |
+| `TidalAuthClient.cs` | `octo-fiesta/Services/Tidal/TidalAuthService.cs` |
+| `TidalDashManifest.cs` | `octo-fiesta/Services/Common/TidalDashManifestParser.cs`, `Mp4DurationPatcher.cs` |
+| `TidalStreamingCapabilityAdapter.cs` | `octo-fiesta/Services/Tidal/TidalDownloadService.cs`, `TidalOfficialApi.cs` |
+
+Modified for Allstarr on 2026-12-14: tokens are minted per provider account and
+revision from its encrypted refresh token and kept only in memory; the PKCE
+verifier lives in memory for ten minutes per dashboard user; DASH parsing
+refuses DTDs and unbounded segment counts; the duration patch works on the
+initialization segment before relay; hi-res segments are streamed in order
+rather than written to a file; previews and encrypted files are refused rather
+than decrypted. These adaptations are distributed under Allstarr's
+[GPL-3.0 license](../../LICENSE).
+
+The catalog endpoints, the `tracks?isrc=` lookup and the artwork address
+pattern in `TidalProvider.cs` follow
+[hifi-api at bf46988bff97bd2609a4fe92c91b573b60c41b8f](https://github.com/binimum/hifi-api/tree/bf46988bff97bd2609a4fe92c91b573b60c41b8f)
+(`main.py`), a fork of [hifi](https://github.com/sachinsenal0x64/hifi), which carries this notice:
+
+```text
+MIT License
+
+Copyright (c) 2023 sachin senal
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Track label normalization notice
 
 The edition-label pattern in `Services/Common/FuzzyMatcher.cs` and regression

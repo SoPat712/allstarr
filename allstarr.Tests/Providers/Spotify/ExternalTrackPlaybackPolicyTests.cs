@@ -6,20 +6,16 @@ namespace allstarr.Tests;
 public class ExternalTrackPlaybackPolicyTests
 {
     [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(null)]
+    public void MissingProvidersCannotBecomePlaybackMappings(string? provider)
+    {
+        Assert.False(ExternalTrackPlaybackPolicy.CanUseForPlayback(provider, "ext-tidal-song-25"));
+    }
+
+    [Theory]
     [InlineData("tidal")]
-    public void MetadataOnlyProvidersCannotBecomePlaybackMappings(string provider)
-    {
-        Assert.False(ExternalTrackPlaybackPolicy.CanUseForPlayback(provider));
-    }
-
-    [Theory]
-    [InlineData("ext-tidal-song-25")]
-    public void LegacyTrackIdsCannotHideMetadataOnlyProvider(string trackId)
-    {
-        Assert.False(ExternalTrackPlaybackPolicy.CanUseForPlayback("unknown", trackId));
-    }
-
-    [Theory]
     [InlineData("deezer")]
     [InlineData("qobuz")]
     [InlineData("applemusic")]
@@ -54,7 +50,7 @@ public class ExternalTrackPlaybackPolicyTests
     }
 
     [Fact]
-    public void CachedMetadataOnlySongsAreRejectedWhenTheyAreNotLocal()
+    public void TidalSongsArePlayableNowThatTidalStreams()
     {
         var song = new Song
         {
@@ -64,6 +60,6 @@ public class ExternalTrackPlaybackPolicyTests
             ExternalId = "25"
         };
 
-        Assert.False(ExternalTrackPlaybackPolicy.CanUseForPlayback(song));
+        Assert.True(ExternalTrackPlaybackPolicy.CanUseForPlayback(song));
     }
 }
