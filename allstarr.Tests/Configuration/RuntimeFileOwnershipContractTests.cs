@@ -40,6 +40,8 @@ public sealed class RuntimeFileOwnershipContractTests
             ["Providers/Extensions/ExtensionSignedSessionClient.cs"] = "protected extension session",
             ["Core/ListeningHistory/ListeningHistoryImportPersistence.cs"] = "bounded listening-history upload",
             ["Core/Matching/LibraryDuplicates.Quarantine.cs"] = "duplicate copies Allstarr placed, moved aside to its quarantine folder and back",
+            ["Core/Matching/LibraryBetterCopies.Jobs.cs"] = "tags copied onto a better copy in its private workspace",
+            ["Core/Matching/LibraryBetterCopies.Replace.cs"] = "private better-copy workspace, and the lyrics sidecar beside a better copy Allstarr placed",
             ["Core/ManagedFiles/FilePlacementService.cs"] = "managed audio and artwork",
             ["Core/ManagedFiles/FilePlacementService.Recovery.cs"] = "owned data-folder identity marker",
             ["Core/ManagedFiles/RecordingKeptFiles.CacheMove.cs"] = "managed audio and lyrics sidecars",

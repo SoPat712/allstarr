@@ -110,6 +110,7 @@ public sealed partial class AllstarrDbContext(DbContextOptions<AllstarrDbContext
         ConfigureListenerMarks(modelBuilder);
         ConfigureQuarantine(modelBuilder);
         ConfigurePlaylistFiles(modelBuilder);
+        ConfigureBetterCopies(modelBuilder);
         ConfigureSharedTags(modelBuilder);
         ConfigureTaste(modelBuilder);
         IntelligenceModelConfiguration.Configure(modelBuilder);

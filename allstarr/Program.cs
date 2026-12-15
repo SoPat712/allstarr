@@ -120,6 +120,13 @@ builder.Services.AddSingleton<IDurableJobHandler, LegacyMediaImportJobHandler>()
 builder.Services.AddProviderDownloadArtifacts(builder.Configuration);
 builder.Services.AddSingleton<PromotionRoots>();
 builder.Services.AddSingleton<allstarr.Core.Matching.LibraryDuplicates>();
+// Better copies are proposals only; a swap needs the song's listener to approve it in the dashboard.
+builder.Services.AddSingleton<allstarr.Core.Matching.ILibraryBetterCopyAudio, allstarr.Core.Matching.LibraryBetterCopyAudio>();
+builder.Services.AddSingleton<allstarr.Core.Matching.ILibraryBetterCopyDownloads, allstarr.Core.Matching.LibraryBetterCopyDownloads>();
+builder.Services.AddSingleton<allstarr.Core.Matching.LibraryBetterCopies>();
+builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Matching.LibraryBetterCopyScanJobHandler>();
+builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Matching.LibraryBetterCopyReplaceJobHandler>();
+builder.Services.AddUpkeepTask<allstarr.Core.Matching.LibraryBetterCopyScanUpkeep>();
 builder.Services.AddSingleton<allstarr.Core.Music.LibraryFileLyrics>();
 builder.Services.AddSingleton<allstarr.Core.Music.JellyfinItemLyrics>();
 builder.Services.AddSingleton<allstarr.Core.Music.AddedSongLyrics>();

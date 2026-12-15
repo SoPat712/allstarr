@@ -314,7 +314,8 @@ public sealed class ProviderHealthMigrationTests
 
         string[] libraryCareObjects = ["library_listener_marks", "IX_library_listener_marks_OwnerUserId_Protocol_BackendInstanceId_BackendItemId",
             "IX_library_listener_marks_Protocol_BackendInstanceId_BackendItemId", "library_quarantine", "IX_library_quarantine_ManagedFileId",
-            "IX_library_quarantine_QuarantinedAt"];
+            "IX_library_quarantine_QuarantinedAt", "library_better_copies", "IX_library_better_copies_LibraryTrackId",
+            "IX_library_better_copies_OwnerUserId", "IX_library_better_copies_Protocol_BackendInstanceId_State"];
         Assert.DoesNotContain(before, row => libraryCareObjects.Contains(row.Name));
         Assert.Equal(libraryCareObjects.Order(StringComparer.Ordinal), after.Where(row => libraryCareObjects.Contains(row.Name))
             .Select(row => row.Name).Order(StringComparer.Ordinal));

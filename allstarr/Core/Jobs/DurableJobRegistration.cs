@@ -17,6 +17,9 @@ public static class DurableJobRegistration
         options.TypeConcurrencyLimits[allstarr.Core.Playlists.PlaylistLibraryAdditions.Type] = 1;
         // Wanted-song retries are background housekeeping; one listener at a time leaves room for playback work.
         options.TypeConcurrencyLimits[allstarr.Core.Wanted.WantedSongs.JobType] = 1;
+        // One library scan for better copies, and one approved swap, at a time.
+        options.TypeConcurrencyLimits[allstarr.Core.Matching.LibraryBetterCopies.ScanJobType] = 1;
+        options.TypeConcurrencyLimits[allstarr.Core.Matching.LibraryBetterCopies.ReplaceJobType] = 1;
         options.Validate();
         services.AddSingleton(options);
         services.AddSingleton<JobPayloadPolicy>();

@@ -25,6 +25,7 @@ public sealed class UpkeepSchedules(
 {
     public const string RecordingDiscoveryJobType = "recording.musicbrainz.discover";
     public const string WantedSongsJobType = "wanted.keep-queued";
+    public const string BetterCopiesJobType = "library.better-copies.weekly";
     internal const string TimeZoneId = "UTC";
     internal const string FailureCode = "upkeep_failed";
 
@@ -36,7 +37,10 @@ public sealed class UpkeepSchedules(
         new(Guid.Parse("b0a5c1c2-6f0e-4a55-9d0b-3a1f1f6f7c01"), RecordingDiscoveryJobType, "0 * * * *",
             "Recording identity backfill", "Queues a MusicBrainz lookup for songs known only by their ISRC."),
         new(Guid.Parse("b0a5c1c2-6f0e-4a55-9d0b-3a1f1f6f7c02"), WantedSongsJobType, "30 * * * *",
-            "Wanted song retries", "Keeps one retry queued for every listener's wanted songs.")
+            "Wanted song retries", "Keeps one retry queued for every listener's wanted songs."),
+        // Weekly, early on Sunday (UTC): the scan reads every library song, so it stays clear of the busy hours.
+        new(Guid.Parse("b0a5c1c2-6f0e-4a55-9d0b-3a1f1f6f7c03"), BetterCopiesJobType, "15 6 * * 0",
+            "Better copies scan", "Looks for better copies of library songs. It only proposes them; nothing changes without approval.")
     ];
 
     public static readonly string[] JobTypes = All.Select(item => item.JobType).ToArray();

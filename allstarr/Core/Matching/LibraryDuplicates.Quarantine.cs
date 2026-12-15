@@ -11,6 +11,10 @@ namespace allstarr.Core.Matching;
 public sealed record LibraryQuarantineEntry(Guid Id, string Title, string Artist, string? Album, string OriginalPath,
     string BackendItemId, string KeptBackendItemId, DateTimeOffset QuarantinedAt, DateTimeOffset? RestoredAt);
 
+/// <summary>What a held file was in the library: its song, and the item that took its place.</summary>
+public sealed record LibraryHoldSubject(string Protocol, string BackendInstanceId, string BackendItemId, string KeptBackendItemId,
+    string Title, string Artist, string? Album);
+
 public sealed record LibraryDuplicateAction(LibraryDuplicateGroup Group, IReadOnlyList<LibraryQuarantineEntry> Quarantined,
     IReadOnlyList<LibraryDuplicateCopy> LeftForYou);
 
@@ -23,7 +27,7 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
 
     // The files Allstarr placed that the media server lists, by library song. A placed file is under a library folder
     // Allstarr writes to; the media server sees that folder at its own path, so the two are compared from there down.
-    private async Task<Dictionary<Guid, ManagedFileOwnershipEntity>> PlacedFilesAsync(AllstarrDbContext db,
+    internal async Task<Dictionary<Guid, ManagedFileOwnershipEntity>> PlacedFilesAsync(AllstarrDbContext db,
         IReadOnlyList<LibraryTrackRecord> tracks, CancellationToken token)
     {
         var folders = await roots.ReadAsync(token);
@@ -79,8 +83,38 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
         var tracks = await db.LibraryTracks.AsNoTracking().Where(item => item.Id == copy.LibraryTrackId).ToArrayAsync(token);
         var placed = (await PlacedFilesAsync(db, tracks, token)).GetValueOrDefault(copy.LibraryTrackId);
         if (placed == null) return null;
-        var file = await db.ManagedFiles.SingleAsync(item => item.Id == placed.Id, token);
-        if (!OwnedFileIsIntact(file)) return null;
+        var record = await HoldCoreAsync(db, placed.Id, new(protocol, instance, copy.BackendItemId, kept.BackendItemId, copy.Title,
+            copy.Artist, copy.Album), actor, "library-duplicates", "duplicate.quarantined", token);
+        if (record == null) return null;
+        // What pointed at the copy that went (playlists, matches, choices, plays, hearts) now points at the one kept.
+        if (index is LibraryIndexService library)
+            await library.ReplaceGoneAsync(kept.LibraryTrackId, [copy.LibraryTrackId], "library-duplicates", token);
+        logger?.LogInformation("A duplicate copy Allstarr added was moved to the library's holding folder");
+        return Entry(record);
+    }
+
+    /// <summary>
+    /// Moves one file Allstarr placed, with its lyrics sidecar, to the holding folder of its library folder, as a
+    /// duplicate is moved, and records it so it can be put back. Null when the file is no longer exactly as Allstarr
+    /// placed it or could not be moved; nothing is changed then.
+    /// </summary>
+    internal async Task<LibraryQuarantineEntry?> HoldAsync(Guid managedFileId, LibraryHoldSubject subject, Guid? actor,
+        string category, string action, CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync(token);
+            return await HoldCoreAsync(db, managedFileId, subject, actor, category, action, token) is { } record ? Entry(record) : null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<LibraryQuarantineRecord?> HoldCoreAsync(AllstarrDbContext db, Guid managedFileId, LibraryHoldSubject subject,
+        Guid? actor, string category, string action, CancellationToken token)
+    {
+        var file = await db.ManagedFiles.SingleOrDefaultAsync(item => item.Id == managedFileId && item.IsManaged && item.RemovedAt == null, token);
+        if (file == null || !OwnedFileIsIntact(file)) return null;
         var id = Guid.CreateVersion7();
         var holding = Path.Combine(Path.GetFullPath(file.TargetRootPath), HoldingFolder, id.ToString("N"));
         var target = Path.Combine(holding, Path.GetFileName(file.CanonicalPath));
@@ -106,33 +140,33 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
                 ManagedFileId = file.Id,
                 OriginalPath = file.CanonicalPath,
                 QuarantinePath = target,
-                Protocol = protocol,
-                BackendInstanceId = instance,
-                BackendItemId = copy.BackendItemId,
-                KeptBackendItemId = kept.BackendItemId,
-                Title = copy.Title,
-                Artist = copy.Artist,
-                Album = copy.Album,
+                Protocol = subject.Protocol,
+                BackendInstanceId = subject.BackendInstanceId,
+                BackendItemId = subject.BackendItemId,
+                KeptBackendItemId = subject.KeptBackendItemId,
+                Title = subject.Title,
+                Artist = subject.Artist,
+                Album = subject.Album,
                 ActorUserId = actor,
                 QuarantinedAt = now
             };
             db.LibraryQuarantine.Add(record);
-            db.AuditEvents.Add(Audit("duplicate.quarantined", actor, record));
+            db.AuditEvents.Add(Audit(category, action, actor, record));
             await db.SaveChangesAsync(token);
-            // What pointed at the copy that went (playlists, matches, choices, plays, hearts) now points at the one kept.
-            if (index is LibraryIndexService library)
-                await library.ReplaceGoneAsync(kept.LibraryTrackId, [copy.LibraryTrackId], "library-duplicates", token);
-            logger?.LogInformation("A duplicate copy Allstarr added was moved to the library's holding folder");
-            return Entry(record);
+            return record;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DbUpdateException)
         {
             foreach (var move in Enumerable.Reverse(done))
                 if (File.Exists(move.To) && !File.Exists(move.From)) File.Move(move.To, move.From);
-            logger?.LogWarning("A duplicate copy could not be moved to the holding folder ({ErrorType})", error.GetType().Name);
+            if (Directory.Exists(holding) && !Directory.EnumerateFileSystemEntries(holding).Any()) Directory.Delete(holding);
+            logger?.LogWarning("A copy could not be moved to the holding folder ({ErrorType})", error.GetType().Name);
             return null;
         }
     }
+
+    /// <summary>Whether a file Allstarr placed is still exactly as it placed it, and so may be moved aside.</summary>
+    internal bool IsIntact(ManagedFileOwnershipEntity file) => OwnedFileIsIntact(file);
 
     // Only a file still exactly as Allstarr placed it is moved: same length and, where recorded, the same file on disk.
     private bool OwnedFileIsIntact(ManagedFileOwnershipEntity file)
@@ -183,21 +217,21 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
             record.Revision++;
             file.RemovedAt = null;
             file.Revision++;
-            db.AuditEvents.Add(Audit("duplicate.restored", actor, record));
+            db.AuditEvents.Add(Audit("library-duplicates", "duplicate.restored", actor, record));
             await db.SaveChangesAsync(token);
             return true;
         }
         finally { _gate.Release(); }
     }
 
-    private AuditEventRecord Audit(string action, Guid? actor, LibraryQuarantineRecord record) => new()
+    private AuditEventRecord Audit(string category, string action, Guid? actor, LibraryQuarantineRecord record) => new()
     {
         Id = Guid.CreateVersion7(),
         ActorUserId = actor,
-        Category = "library-duplicates",
+        Category = category,
         Action = action,
         Outcome = "succeeded",
-        CorrelationId = "library-duplicates",
+        CorrelationId = category,
         SubjectType = "managed-file",
         SubjectId = record.ManagedFileId.ToString("D"),
         DetailsJson = JsonSerializer.Serialize(new
