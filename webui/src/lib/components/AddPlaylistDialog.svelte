@@ -54,12 +54,15 @@
     onSaved,
     initialSource = null,
     existingPlaylists = [],
+    onFile,
   }: {
     open: boolean;
     providers: ProviderDefinition[];
     onSaved: (message: string) => void | Promise<void>;
     initialSource?: InitialSource | null;
     existingPlaylists?: PlaylistLink[];
+    /** Hands over to the playlist file import, which has its own dialog. */
+    onFile?: () => void;
   } = $props();
 
   type PlaylistChoice = { account: PlaylistSourceAccount; playlist: PlaylistDiscoveryItem };
@@ -183,6 +186,7 @@
   });
 
   function changeSourceTab(value: string) {
+    if (value === "file" && onFile) { open = false; onFile(); return; }
     sourceTab = value;
     clearLink(); chosenPlaylists = []; sourcePlaylistId = ""; accountId = ""; publicProviderId = "";
     if (value === "charts" && chartsLoadedFor !== chartSource) void loadCharts();
@@ -644,7 +648,7 @@
 
       <div class="playlist-add-body" bind:this={addBody} aria-busy={loading}>
         {#if step === 1}
-          <SegmentedNav variant="segments" label="Choose playlist source" items={[{ id: "link", label: "Paste a link" }, { id: "accounts", label: "From my accounts" }, ...(chartsAvailable ? [{ id: "charts", label: "Charts" }] : [])]} active={sourceTab} onchange={changeSourceTab} />
+          <SegmentedNav variant="segments" label="Choose playlist source" items={[{ id: "link", label: "Paste a link" }, { id: "accounts", label: "From my accounts" }, ...(chartsAvailable ? [{ id: "charts", label: "Charts" }] : []), ...(onFile ? [{ id: "file", label: "From a file" }] : [])]} active={sourceTab} onchange={changeSourceTab} />
           {#if sourceTab === "link"}<section class="pl-section">
             <form class="url-import-form" onsubmit={(event) => { event.preventDefault(); void resolveLink(); }}>
               <label class="url-import-field">

@@ -98,8 +98,8 @@ public static class TidalProviderRegistration
                     ProviderSettingScope.ProviderAccount,
                     "Tidal sign-in",
                     required: true,
-                    helpText: "Open /api/admin/provider-accounts/tidal/sign-in in a new tab and sign in to Tidal. Then paste " +
-                              "the address Tidal sends you to (it starts with https://tidal.com/login/auth?code=) within ten minutes. " +
+                    helpText: "Choose Sign in with Tidal and sign in there. Then paste the address Tidal sends you to " +
+                              "(it starts with https://tidal.com/login/auth?code=) within ten minutes. " +
                               "A Tidal refresh token also works. It is checked once and stored encrypted."),
                 new ProviderSettingDescriptor(
                     TidalSignIn.ClientSettingKey,

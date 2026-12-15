@@ -715,7 +715,6 @@
     <article class="library-list">
       <header class="library-heading"><h2>Playlists</h2><div class="library-actions">
         <RefreshButton label="Refresh playlists" disabled={Boolean(action) || refreshing} onrefresh={() => refreshSources()} />
-        <Button variant="outline" onclick={() => fileOpen = true}>Import from a file</Button>
         <Button onclick={() => addOpen = true}>Import playlist</Button>
       </div></header>
       <PageStatus label="Playlist status" items={[
@@ -1111,7 +1110,7 @@
 />{/await}{/if}
 {#if rematchOpen}{#await import("$lib/components/BulkRematchDialog.svelte") then module}<module.default kind="playlist" bind:open={rematchOpen} onQueued={sourceUpdateQueued} />{/await}{/if}
 
-{#if LoadedAddDialog}<LoadedAddDialog bind:open={addOpen} {providers} existingPlaylists={playlists} onSaved={playlistAdded} />{/if}
+{#if LoadedAddDialog}<LoadedAddDialog bind:open={addOpen} {providers} existingPlaylists={playlists} onSaved={playlistAdded} onFile={() => fileOpen = true} />{/if}
 {#if LoadedFileDialog}<LoadedFileDialog bind:open={fileOpen} onSaved={playlistAdded} />{/if}
 {#if LoadedMatchDialog}
   <LoadedMatchDialog

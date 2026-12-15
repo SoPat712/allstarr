@@ -204,6 +204,7 @@
                   />
                 {/if}
                 {#if field.sensitive && account?.configuredFields?.includes(field.key)}<small>Configured · replace</small>{/if}
+                {#if selected.id === "tidal" && field.key === "refreshToken"}<a class={buttonVariants({ variant: "outline", size: "sm" }) + " rounded-full sign-in-link"} href="/api/admin/provider-accounts/tidal/sign-in" target="_blank" rel="noopener">Sign in with Tidal</a>{/if}
                 {#if field.helpText}<small>{field.helpText}</small>{/if}
               </label>
             {/each}
@@ -292,4 +293,5 @@
     font-size: var(--text-sm);
     line-height: 1.4;
   }
+  .field :global(.sign-in-link) { justify-self: start; width: fit-content; margin-top: var(--space-1); }
 </style>
