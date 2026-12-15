@@ -151,6 +151,9 @@
   let refreshInFlight = false;
   let addOpen = $state(false);
   let LoadedAddDialog = $state<typeof import("$lib/components/AddPlaylistDialog.svelte").default | null>(null);
+  let fileOpen = $state(false);
+  let LoadedFileDialog = $state<typeof import("$lib/components/PlaylistFileImportDialog.svelte").default | null>(null);
+  $effect(() => { if (fileOpen && !LoadedFileDialog) void import("$lib/components/PlaylistFileImportDialog.svelte").then(module => LoadedFileDialog = module.default).catch(() => { fileOpen = false; toast.error("The file import dialog could not load. Try again."); }); });
   let sourceFilter = $state("");
   let songsOpen = $state(true);
   $effect(() => { if (addOpen && !LoadedAddDialog) void import("$lib/components/AddPlaylistDialog.svelte").then(module => LoadedAddDialog = module.default).catch(() => { addOpen = false; toast.error("The import dialog could not load. Try again."); }); });
@@ -330,6 +333,8 @@
   const provider = (providerId: string) => findProviderDefinition(providers, providerId);
 
   function providerName(providerId?: string | null) {
+    // A playlist imported from a file has no service behind it.
+    if (providerId === "file") return "File";
     return mediaServerName(providerId) ?? providerDisplayName(providers, providerId, "Unresolved");
   }
 
@@ -710,6 +715,7 @@
     <article class="library-list">
       <header class="library-heading"><h2>Playlists</h2><div class="library-actions">
         <RefreshButton label="Refresh playlists" disabled={Boolean(action) || refreshing} onrefresh={() => refreshSources()} />
+        <Button variant="outline" onclick={() => fileOpen = true}>Import from a file</Button>
         <Button onclick={() => addOpen = true}>Import playlist</Button>
       </div></header>
       <PageStatus label="Playlist status" items={[
@@ -1106,6 +1112,7 @@
 {#if rematchOpen}{#await import("$lib/components/BulkRematchDialog.svelte") then module}<module.default kind="playlist" bind:open={rematchOpen} onQueued={sourceUpdateQueued} />{/await}{/if}
 
 {#if LoadedAddDialog}<LoadedAddDialog bind:open={addOpen} {providers} existingPlaylists={playlists} onSaved={playlistAdded} />{/if}
+{#if LoadedFileDialog}<LoadedFileDialog bind:open={fileOpen} onSaved={playlistAdded} />{/if}
 {#if LoadedMatchDialog}
   <LoadedMatchDialog
     bind:open={matchOpen}

@@ -88,6 +88,8 @@ Choose **Import playlist** to bring a playlist into your apps. Nothing changes o
    - **New playlist** creates a playlist in your apps with the source name. **Existing playlist** keeps the playable songs in a playlist you already manage. Allstarr never takes over a playlist just because its name matches.
    - **Keep downloaded copies** saves permanent copies of the external songs Allstarr can download. It is off by default. Songs in your library are already permanent.
 
+**Import from a file** brings in a playlist saved as a file, up to 2 MB: a CSV, TSV or text file (such as Exportify's Spotify CSV, any table with a header row, or one `Artist - Title` per line), an M3U or M3U8 playlist, or JSON (including Allstarr's own export). Allstarr reads the file and shows the songs it found before anything is imported. For a table, check which column holds the title, artist, album, length, ISRC and link under **Columns**, and change any it guessed wrong. Lines that name no song are left out. Name the playlist and choose **Import playlist**: it is imported once as a new playlist, and its songs are matched like any other import's.
+
 After the import, unsure songs wait in [Matches](#matches), and songs with no match show as not playable in the playlist's details. Through Allstarr, your apps play the playlist with its service songs. The copy stored in your media server holds only songs from your library, so it still works when opened without Allstarr.
 
 Open a playlist for its songs and details. Its **Actions** menu has:

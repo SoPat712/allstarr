@@ -2614,6 +2614,27 @@ export type HistoryPlay = {
 export type HistoryPlayEdit = { title?: string; artist?: string; album?: string; playedAt?: string };
 
 /** The listener's own plays, one at a time: list newest first, correct or remove one. */
+export type PlaylistFileMapping = { title?: number; artist?: number; album?: number; duration?: number; isrc?: number; link?: number };
+export type PlaylistFileSong = { position: number; title: string; artists: string[]; album: string | null; durationMs: number | null; isrc: string | null; sourceUrl: string | null };
+export type PlaylistFilePreview = {
+  uploadId: string; name: string; format: string; columns: string[]; mapping: PlaylistFileMapping | null;
+  songCount: number; songs: PlaylistFileSong[]; unreadable: string[];
+};
+
+/** A playlist file: read and previewed on the server, its columns chosen again if needed, then imported. */
+export const playlistFiles = {
+  preview: async (file: File) => json<PlaylistFilePreview>(`/api/admin/playlist-links/file-preview?${new URLSearchParams({ fileName: file.name })}`, {
+    method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+  }),
+  map: (uploadId: string, mapping: PlaylistFileMapping) => json<PlaylistFilePreview>(`/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/mapping`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mapping),
+  }),
+  import: (uploadId: string, name?: string) => json<{ id: string; virtualPlaylistId: string; initialJobId?: string | null }>(
+    `/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/import`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+    }),
+};
+
 export const historyPlays = {
   list: (before = "", limit = 50) => json<{ plays: HistoryPlay[]; next: string | null }>(
     `/api/admin/history/plays?${new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) })}`),

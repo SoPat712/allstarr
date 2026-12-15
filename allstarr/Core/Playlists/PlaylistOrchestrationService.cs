@@ -126,7 +126,8 @@ public sealed class ProviderPlaylistSourceGateway(
         var entries = new List<CollectedPlaylistSourceEntry>(collected.Entries.Count);
         foreach (var entry in collected.Entries)
         {
-            if (entry.TrackId is not { } track)
+            // A playlist file's songs are words only; they have no song of their own to remember.
+            if (entry.TrackId is not { } track || link.SourceProviderId == PlaylistFiles.ProviderId)
             {
                 entries.Add(entry);
                 continue;

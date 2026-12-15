@@ -24,7 +24,9 @@ public sealed class ProviderUseController(
         {
             personalRevision = personal.Revision,
             householdRevision = household.Revision,
-            providers = registry.Providers.Select(provider => provider.Id).Append("musicbrainz")
+            // A playlist file is the listener's own upload, not a service to turn on or off.
+            providers = registry.Providers.Select(provider => provider.Id).Where(id => id != Core.Playlists.PlaylistFiles.ProviderId)
+                .Append("musicbrainz")
                 .Distinct(StringComparer.Ordinal).Select(providerId => new
                 {
                     providerId,

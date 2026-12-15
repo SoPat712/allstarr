@@ -24,8 +24,12 @@ namespace allstarr.Core.ClientApiV2;
 public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSearchService music,
     JellyfinProxyService proxy, JellyfinResponseBuilder builder, JellyfinItemResponseFilter itemFilter,
     IApplicationCache cache, TimeProvider clock, LibraryProviderResolver libraryProvider, IProviderRegistry registry,
-    ILibrarySpellings? spellings = null, ListeningLibraries? libraries = null, ILogger<V2SearchStream>? logger = null)
+    ILibrarySpellings? spellings = null, ListeningLibraries? libraries = null, ILogger<V2SearchStream>? logger = null,
+    SearchLinkResolver? searchLinks = null)
 {
+    // Reading what a pasted link names comes before the search, so it gets a bound of its own.
+    private static readonly TimeSpan LinkWait = TimeSpan.FromSeconds(4);
+
     // An answer that takes this long to handle is worth a line saying when each arrived and what it cost.
     private static readonly TimeSpan SlowAnswers = TimeSpan.FromMilliseconds(300);
 
@@ -35,6 +39,25 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         ConcurrentDictionary<string, JsonElement>? libraryItems = null)
     {
         var disconnected = http.RequestAborted;
+        // A pasted link searches for what it names by its words and keeps only the rows that are it; a playlist link
+        // answers with that playlist, and a link nothing reads with nothing.
+        var link = searchLinks == null ? null : SearchLink.Parse(query);
+        SearchLinkTarget? target = null;
+        ExternalPlaylist? linkedPlaylist = null;
+        if (link != null)
+        {
+            using var linkWait = CancellationTokenSource.CreateLinkedTokenSource(disconnected);
+            linkWait.CancelAfter(LinkWait);
+            try
+            {
+                if (link.Kind == SearchLinkKind.Playlist)
+                    linkedPlaylist = requested.Contains("Playlist") ? await searchLinks!.PlaylistAsync(execution, link, linkWait.Token) : null;
+                else target = await searchLinks!.ResolveAsync(execution, link, linkWait.Token);
+            }
+            catch (OperationCanceledException) when (!disconnected.IsCancellationRequested) { }
+            if (target is { Text.Length: > 0 }) query = target.Text;
+            else target = null;
+        }
         using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(2750), clock);
         // Past this nothing a snapshot waits for (song reads, artwork) is waited for any more: the final snapshot goes out
         // with what is known. Only the listener leaving stops it.
@@ -55,6 +78,13 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             ? music.WithLibraryWordsAsync(execution, query, limit, native,
                 native.ReadAsync(query, limit, requested, token), token, native.KeepChosenAsync)
             : native.ReadAsync(query, limit, requested, token), token);
+        if (link != null)
+        {
+            var found = nativeTask;
+            nativeTask = target == null ? Task.FromResult<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>>([]) :
+                Task.Run(async () => (IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>)(await found)
+                    .Where(item => SearchLinkResolver.Keeps(item, target)).ToArray(), token);
+        }
         var sentIds = new HashSet<string>(StringComparer.Ordinal);
         var sentArtists = new List<Artist>();
         var seenArtists = new List<Artist>();
@@ -115,18 +145,26 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         var cut = new List<string>();
         try
         {
-            late = await providers.StreamSearchAsync(execution, query, limit, requested.Contains("Audio"),
-                requested.Contains("MusicAlbum"), requested.Contains("MusicArtist"), requested.Contains("Playlist"),
-                (provider, results, playlists, _) =>
+            Task Answer(string provider, allstarr.Models.Search.SearchResult results, IReadOnlyList<ExternalPlaylist> playlists)
+            {
+                lock (handling)
                 {
-                    lock (handling)
-                    {
-                        var added = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                        handling.Add(HandleAsync(provider, results, playlists, lastAdded, added));
-                        lastAdded = added.Task;
-                    }
-                    return Task.CompletedTask;
-                }, token);
+                    var added = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    handling.Add(HandleAsync(provider, results, playlists, lastAdded, added));
+                    lastAdded = added.Task;
+                }
+                return Task.CompletedTask;
+            }
+            if (link == null)
+                late = await providers.StreamSearchAsync(execution, query, limit, requested.Contains("Audio"),
+                    requested.Contains("MusicAlbum"), requested.Contains("MusicArtist"), requested.Contains("Playlist"),
+                    (provider, results, playlists, _) => Answer(provider, results, playlists), token);
+            else if (target != null)
+                late = await providers.StreamSearchAsync(execution, query, limit, requested.Contains("Audio"),
+                    requested.Contains("MusicAlbum"), requested.Contains("MusicArtist"), false,
+                    (provider, results, _, _) => Answer(provider, SearchLinkResolver.Keep(results, target), []), token);
+            else if (linkedPlaylist != null)
+                await Answer(linkedPlaylist.Provider, new(), [linkedPlaylist]);
             await Task.WhenAll(Handling());
             // An answer the search ran out of time for while handling it is as late as one that never came.
             lock (cut) if (cut.Count > 0) late = late.Concat(cut).Distinct(StringComparer.Ordinal).ToArray();

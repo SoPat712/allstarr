@@ -236,6 +236,25 @@ public sealed class SearchLinkResolver(IProtocolProviderGateway providers, Odesl
         _ => new([], [], [])
     };
 
+    /// <summary>The service rows of one answer that are the linked thing, for search that adds rows as answers arrive.</summary>
+    public static allstarr.Models.Search.SearchResult Keep(allstarr.Models.Search.SearchResult result, SearchLinkTarget target) => new()
+    {
+        Songs = target.Kind == SearchLinkKind.Song
+            ? result.Songs.Where(song => SongRank(new MusicSearchEntry<object> { Song = song }, target) >= 0).ToList() : [],
+        Albums = target.Kind == SearchLinkKind.Album
+            ? result.Albums.Where(album => SameAlbum(new MusicSearchEntry<object> { Album = album }, target)).ToList() : [],
+        Artists = target.Kind == SearchLinkKind.Artist ? result.Artists.Where(artist => SameName(artist.Name, target.Artist)).ToList() : []
+    };
+
+    /// <summary>Whether a library row is the linked thing.</summary>
+    public static bool Keeps<TPayload>(NativeMusicItem<TPayload> item, SearchLinkTarget target) => (item.Kind, target.Kind) switch
+    {
+        (MusicItemKind.Song, SearchLinkKind.Song) => SongFacts(item.Name, item.ArtistText, item.DurationSeconds, target),
+        (MusicItemKind.Album, SearchLinkKind.Album) => SameAlbum(new MusicSearchEntry<TPayload> { Native = item }, target),
+        (MusicItemKind.Artist, SearchLinkKind.Artist) => SameName(item.Name, target.Artist),
+        _ => false
+    };
+
     /// <summary>0 for the same ISRC, 1 for the same title, main artist and length, -1 for anything else.</summary>
     public static int SongRank<TPayload>(MusicSearchEntry<TPayload> entry, SearchLinkTarget target)
     {

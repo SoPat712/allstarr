@@ -689,6 +689,11 @@ builder.Services.AddHostedService<allstarr.Core.Health.PlaybackStartMemoryRestor
 builder.Services.AddSingleton<IPlaybackMetadataResolver, ExternalPlaybackMetadataResolver>();
 builder.Services.AddSingleton<IProtocolProviderGateway, ProtocolProviderGateway>();
 builder.Services.AddSingleton<allstarr.Core.Music.SearchLinkResolver>();
+builder.Services.AddSingleton<allstarr.Core.Playlists.PlaylistImports>();
+builder.Services.AddSingleton<allstarr.Core.Playlists.PlaylistFiles>();
+builder.Services.AddSingleton<allstarr.Core.Playlists.FilePlaylistCapability>();
+builder.Services.AddSingleton(provider => allstarr.Core.Playlists.FilePlaylistCapability.Registration(
+    provider.GetRequiredService<allstarr.Core.Playlists.FilePlaylistCapability>()));
 builder.Services.AddSingleton<allstarr.Core.Music.MusicSearchService>();
 builder.Services.AddSingleton<allstarr.Core.Music.ProviderStreamOpener>();
 builder.Services.AddSingleton<allstarr.Core.Music.ProviderHlsSessions>();
