@@ -6,7 +6,7 @@
 
 Allstarr is a self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server. Your music apps connect to Allstarr instead of the media server. Your own library keeps working as before, and Allstarr adds the music services you connect, their playlists, mixes, lyrics, scrobbling and listening history. You keep the apps you already use.
 
-> **Beta:** version 3 is in public beta. `3.0.0-beta.12` is for testing: back up before you upgrade, and never run two Allstarr versions against the same data or media folders. The default branch, `main`, still holds version 2; the version 3 beta is on the `beta` branch. Already running version 2? Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start.
+> **Beta:** version 3 is in public beta. `3.0.0-beta.13` is for testing: back up before you upgrade, and never run two Allstarr versions against the same data or media folders. The default branch, `main`, still holds version 2; the version 3 beta is on the `beta` branch. Already running version 2? Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start.
 
 ## What you get
 
@@ -120,7 +120,7 @@ Most settings live in the dashboard. A few values are needed before Allstarr sta
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-beta.12` | Image to run. |
+| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-beta.13` | Image to run. |
 | `ALLSTARR_DATA_PATH` | `./data` | Host folder or named volume for the data folder. |
 | `ALLSTARR_RELEASE_PROFILE` | `core` | Feature set. Leave it at `core`. |
 | `PROXY_BIND_ADDRESS`, `PROXY_PORT` | `0.0.0.0`, `5274` | Where music apps connect. |
