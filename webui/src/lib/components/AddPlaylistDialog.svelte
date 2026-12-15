@@ -186,7 +186,6 @@
   });
 
   function changeSourceTab(value: string) {
-    if (value === "file" && onFile) { open = false; onFile(); return; }
     sourceTab = value;
     clearLink(); chosenPlaylists = []; sourcePlaylistId = ""; accountId = ""; publicProviderId = "";
     if (value === "charts" && chartsLoadedFor !== chartSource) void loadCharts();
@@ -702,6 +701,11 @@
               {#if chartsCursor}<Button class="pl-more" variant="secondary" disabled={chartsLoading} onclick={() => void loadCharts(chartsCursor)}>Load more charts</Button>{/if}
             {:else if !chartsError}<p class="pl-help">No charts are available right now.</p>{/if}
           </section>{/if}
+          <!-- A tab only shows its choice; the file import has its own dialog, opened from here on purpose. -->
+          {#if sourceTab === "file" && onFile}<section class="pl-section file-section" aria-label="Playlist file">
+            <p class="pl-help">Bring in a playlist saved as a file: a CSV or text list, an M3U or M3U8 playlist, or JSON, up to 2 MB. You check the songs Allstarr finds before anything is imported.</p>
+            <Button variant="secondary" onclick={() => { open = false; onFile(); }}>Choose a playlist file…</Button>
+          </section>{/if}
         {/if}
         {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 
@@ -952,6 +956,7 @@
 
 <style>
   .chart-section { display: grid; gap: var(--space-3); }
+  .file-section { display: grid; justify-items: start; gap: var(--space-3); }
   .chart-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
   .chart-grid .pl-option strong { overflow-wrap: anywhere; }
   .chart-grid .pl-option.disabled { cursor: default; opacity: .7; }

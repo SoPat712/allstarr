@@ -226,6 +226,10 @@ for (const width of [1280, 390]) for (const theme of ["dark", "light"] as const)
     await expect(sources.getByRole("tab").first()).toBeFocused();
     await expect(sources.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowRight");
+    await expect(sources.getByRole("tab").nth(1)).toBeFocused();
+    await expect(sources.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
+    // The last source opens its own dialog only from its button, so reaching it by keyboard keeps focus here.
+    await page.keyboard.press("End");
     await expect(sources.getByRole("tab").last()).toBeFocused();
     await expect(sources.getByRole("tab").last()).toHaveAttribute("aria-selected", "true");
     await expectRing(sources.getByRole("tab").last());

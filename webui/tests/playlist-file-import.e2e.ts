@@ -40,6 +40,7 @@ async function openAndChoose(page: Page) {
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   await page.getByRole("dialog", { name: "Import a playlist" }).getByRole("tab", { name: "From a file", exact: true }).click();
+  await page.getByRole("dialog", { name: "Import a playlist" }).getByRole("button", { name: "Choose a playlist file…", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Import from a file" });
   await expect(dialog).toBeVisible();
   await dialog.locator('input[type="file"]').setInputFiles({ name: "Road trip.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
