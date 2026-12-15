@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using allstarr.Core.Enrichment;
 using allstarr.Core.ManagedFiles;
@@ -80,11 +81,16 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
         LibraryDuplicateCopy copy, Guid? actor, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
-        var tracks = await db.LibraryTracks.AsNoTracking().Where(item => item.Id == copy.LibraryTrackId).ToArrayAsync(token);
-        var placed = (await PlacedFilesAsync(db, tracks, token)).GetValueOrDefault(copy.LibraryTrackId);
+        var tracks = await db.LibraryTracks.AsNoTracking().Where(item => item.Id == copy.LibraryTrackId || item.Id == kept.LibraryTrackId)
+            .ToArrayAsync(token);
+        var files = await PlacedFilesAsync(db, tracks, token);
+        var placed = files.GetValueOrDefault(copy.LibraryTrackId);
         if (placed == null) return null;
+        // What kept the copy (its addition, hearts) keeps the copy that stays when Allstarr placed that one too; a media
+        // server's own file takes no references, so then they are let go. Either way they come back with the copy.
         var record = await HoldCoreAsync(db, placed.Id, new(protocol, instance, copy.BackendItemId, kept.BackendItemId, copy.Title,
-            copy.Artist, copy.Album), actor, "library-duplicates", "duplicate.quarantined", token);
+            copy.Artist, copy.Album), actor, "library-duplicates", "duplicate.quarantined", token,
+            files.GetValueOrDefault(kept.LibraryTrackId)?.Id);
         if (record == null) return null;
         // What pointed at the copy that went (playlists, matches, choices, plays, hearts) now points at the one kept.
         if (index is LibraryIndexService library)
@@ -95,23 +101,25 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
 
     /// <summary>
     /// Moves one file Allstarr placed, with its lyrics sidecar, to the holding folder of its library folder, as a
-    /// duplicate is moved, and records it so it can be put back. Null when the file is no longer exactly as Allstarr
-    /// placed it or could not be moved; nothing is changed then.
+    /// duplicate is moved, and records it so it can be put back. Its references go to <paramref name="referencesTo"/>,
+    /// a placed file that stays, or are let go; putting it back takes them back. Null when the file is no longer exactly
+    /// as Allstarr placed it or could not be moved; nothing is changed then, references included.
     /// </summary>
     internal async Task<LibraryQuarantineEntry?> HoldAsync(Guid managedFileId, LibraryHoldSubject subject, Guid? actor,
-        string category, string action, CancellationToken token)
+        string category, string action, CancellationToken token, Guid? referencesTo = null)
     {
         await _gate.WaitAsync(token);
         try
         {
             await using var db = await factory.CreateDbContextAsync(token);
-            return await HoldCoreAsync(db, managedFileId, subject, actor, category, action, token) is { } record ? Entry(record) : null;
+            return await HoldCoreAsync(db, managedFileId, subject, actor, category, action, token, referencesTo) is { } record
+                ? Entry(record) : null;
         }
         finally { _gate.Release(); }
     }
 
     private async Task<LibraryQuarantineRecord?> HoldCoreAsync(AllstarrDbContext db, Guid managedFileId, LibraryHoldSubject subject,
-        Guid? actor, string category, string action, CancellationToken token)
+        Guid? actor, string category, string action, CancellationToken token, Guid? referencesTo)
     {
         var file = await db.ManagedFiles.SingleOrDefaultAsync(item => item.Id == managedFileId && item.IsManaged && item.RemovedAt == null, token);
         if (file == null || !OwnedFileIsIntact(file)) return null;
@@ -131,7 +139,14 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
                 _files.MoveNoReplace(move.From, move.To);
                 done.Add(move);
             }
+            // Once a file has moved, its records follow even if the caller gives up, or it would sit in the holding folder
+            // with nothing to put it back. One transaction: references, file and record change together or not at all.
+            token = CancellationToken.None;
             var now = clock.UtcNow;
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await HandOverReferencesAsync(db, file.Id, referencesTo, now, token);
+            // The reference count the database keeps changed the file's revision.
+            await db.Entry(file).ReloadAsync(token);
             file.RemovedAt = now;
             file.Revision++;
             var record = new LibraryQuarantineRecord
@@ -153,10 +168,13 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
             db.LibraryQuarantine.Add(record);
             db.AuditEvents.Add(Audit(category, action, actor, record));
             await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
             return record;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or DbUpdateException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or DbUpdateException or DbException)
         {
+            // The transaction was rolled back as it left scope: every reference is as it was.
+            db.ChangeTracker.Clear();
             foreach (var move in Enumerable.Reverse(done))
                 if (File.Exists(move.To) && !File.Exists(move.From)) File.Move(move.To, move.From);
             if (Directory.Exists(holding) && !Directory.EnumerateFileSystemEntries(holding).Any()) Directory.Delete(holding);
@@ -190,7 +208,10 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
             .OrderByDescending(item => item.QuarantinedAt).Take(500).ToArrayAsync(token)).Select(Entry).ToArray();
     }
 
-    /// <summary>Puts a held copy back where it was. Refused (false) when something else now has its place.</summary>
+    /// <summary>
+    /// Puts a held copy back where it was, with the references it had when it was held (taken back from the copy that
+    /// kept them). Refused (false) when something else now has its place.
+    /// </summary>
     public async Task<bool?> RestoreAsync(string protocol, string backendInstanceId, Guid id, Guid? actor, CancellationToken token)
     {
         await _gate.WaitAsync(token);
@@ -202,23 +223,33 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
             if (record == null) return null;
             if (record.RestoredAt != null) return true;
             var file = await db.ManagedFiles.SingleOrDefaultAsync(item => item.Id == record.ManagedFileId, token);
-            if (file == null || !File.Exists(record.QuarantinePath) || File.Exists(record.OriginalPath)) return false;
+            if (file == null) return false;
+            // A restore cut short after the file went back finishes now: what is in its place is still the file held.
+            var resumed = !File.Exists(record.QuarantinePath) && file.CanonicalPath == record.OriginalPath && OwnedFileIsIntact(file);
+            if (!resumed && (!File.Exists(record.QuarantinePath) || File.Exists(record.OriginalPath))) return false;
             var holding = Path.GetDirectoryName(record.QuarantinePath)!;
-            var moves = Directory.EnumerateFiles(holding).Select(path => (From: path,
+            (string From, string To)[] moves = !Directory.Exists(holding) ? [] : Directory.EnumerateFiles(holding).Select(path => (From: path,
                 To: Path.Combine(Path.GetDirectoryName(record.OriginalPath)!, Path.GetFileName(path) == Path.GetFileName(record.QuarantinePath)
                     ? Path.GetFileName(record.OriginalPath) : Path.GetFileName(path)))).ToArray();
-            if (moves.Any(move => File.Exists(move.To))) return false;
+            if (!resumed && moves.Any(move => File.Exists(move.To))) return false;
             var created = LibraryFileOwner.Missing(Path.GetFullPath(file.TargetRootPath), Path.GetDirectoryName(record.OriginalPath)!);
             Directory.CreateDirectory(Path.GetDirectoryName(record.OriginalPath)!);
             LibraryFileOwner.MatchParent(created);
-            foreach (var move in moves) _files.MoveNoReplace(move.From, move.To);
-            if (!Directory.EnumerateFileSystemEntries(holding).Any()) Directory.Delete(holding);
-            record.RestoredAt = clock.UtcNow;
+            foreach (var move in moves.Where(move => !File.Exists(move.To))) _files.MoveNoReplace(move.From, move.To);
+            if (Directory.Exists(holding) && !Directory.EnumerateFileSystemEntries(holding).Any()) Directory.Delete(holding);
+            // The file is back, so its records follow even if the caller gives up. One transaction: the file, its record
+            // and its references change together; a failure leaves it to the next restore, which finishes from here.
+            token = CancellationToken.None;
+            var now = clock.UtcNow;
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            record.RestoredAt = now;
             record.Revision++;
             file.RemovedAt = null;
             file.Revision++;
             db.AuditEvents.Add(Audit("library-duplicates", "duplicate.restored", actor, record));
             await db.SaveChangesAsync(token);
+            await TakeBackReferencesAsync(db, record, now, token);
+            await transaction.CommitAsync(token);
             return true;
         }
         finally { _gate.Release(); }

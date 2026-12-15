@@ -14,8 +14,11 @@ namespace allstarr.Tests;
 
 public sealed class LibraryDuplicatesTests : IAsyncLifetime
 {
+    private const string AddedReference = "promotion:added-fixture";
+    private const string KeptReference = "promotion:kept-fixture";
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "allstarr-duplicates", Guid.NewGuid().ToString("N"));
     private readonly Guid _owner = Guid.CreateVersion7();
+    private readonly Guid _listener = Guid.CreateVersion7();
     private readonly Guid _rootId = Guid.CreateVersion7();
     private readonly DateTimeOffset _now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
     private SqliteTestDatabase _database = null!;
@@ -40,6 +43,17 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
                 BackendType = "jellyfin",
                 BackendInstanceId = "backend",
                 BackendPrincipalId = "principal-ada",
+                CreatedAt = _now,
+                UpdatedAt = _now
+            });
+            db.Users.Add(new UserRecord
+            {
+                Id = _listener,
+                DisplayName = "Listener B",
+                Enabled = true,
+                BackendType = "jellyfin",
+                BackendInstanceId = "backend",
+                BackendPrincipalId = "principal-b",
                 CreatedAt = _now,
                 UpdatedAt = _now
             });
@@ -100,6 +114,9 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
             Assert.NotNull((await db.ManagedFiles.SingleAsync()).RemovedAt);
             Assert.False(await db.LibraryTracks.AnyAsync(item => item.Id == added));
         }
+        // The copy that stays is the media server's own file, which takes no references: the addition's is let go.
+        Assert.Empty(await ActiveReferencesAsync(placed));
+        Assert.Equal(0, (await FileAsync(placed)).ReferenceCount);
         // The media server's own files are never touched.
         Assert.True(File.Exists(Path.Combine(_music, "Artist", "Album", "01 Song.flac")));
 
@@ -111,6 +128,96 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
         await using var verify = _factory.CreateDbContext();
         Assert.Null((await verify.ManagedFiles.SingleAsync()).RemovedAt);
         Assert.NotNull((await verify.LibraryQuarantine.SingleAsync()).RestoredAt);
+        // Back with what kept it, so nothing treats it as an unused file.
+        Assert.Equal([AddedReference], await ActiveReferencesAsync(placed));
+        Assert.Equal(1, (await FileAsync(placed)).ReferenceCount);
+    }
+
+    [Fact]
+    public async Task MovingACopyAsideHandsItsAdditionToAKeptCopyAllstarrPlacedAndRestoreTakesItBack()
+    {
+        await TrackAsync("kept", "/media/music/Artist/Album/01 Song.flac", "Song", "Album", "USX9P0000003", 200_000);
+        await TrackAsync("added", "/media/music/Artist/Album/01 Song (2).mp3", "Song", "Album", "USX9P0000003", 200_500);
+        // Another listener's addition placed the copy that stays.
+        var kept = await PlacedFileAsync("Artist/Album/01 Song.flac", KeptReference, _listener);
+        var placed = await PlacedFileAsync("Artist/Album/01 Song (2).mp3");
+        var group = Assert.Single(await _duplicates.FindAsync("jellyfin", "backend", default));
+        Assert.Equal(["keep", "quarantine"], group.Copies.Select(copy => copy.Action));
+
+        var action = await _duplicates.QuarantineAsync("jellyfin", "backend", group.Key, _owner, default);
+
+        var held = Assert.Single(action!.Quarantined);
+        Assert.False(File.Exists(placed));
+        Assert.NotNull((await FileAsync(placed)).RemovedAt);
+        Assert.Empty(await ActiveReferencesAsync(placed));
+        // The song's addition still keeps a file in the library: the one that stays, in that file's own scope.
+        Assert.Equal([AddedReference, KeptReference], await ActiveReferencesAsync(kept));
+        var keptFile = await FileAsync(kept);
+        Assert.Null(keptFile.RemovedAt);
+        Assert.Equal(2, keptFile.ReferenceCount);
+        await using (var db = _factory.CreateDbContext())
+            Assert.Equal(_listener, (await db.ManagedFileReferences.SingleAsync(item => item.ManagedFileId == keptFile.Id &&
+                item.ReferenceKey == AddedReference)).OwnerUserId);
+
+        Assert.True(await _duplicates.RestoreAsync("jellyfin", "backend", held.Id, _owner, default));
+
+        Assert.True(File.Exists(placed));
+        Assert.Equal([AddedReference], await ActiveReferencesAsync(placed));
+        Assert.Equal([KeptReference], await ActiveReferencesAsync(kept));
+        Assert.Equal(1, (await FileAsync(placed)).ReferenceCount);
+        Assert.Equal(1, (await FileAsync(kept)).ReferenceCount);
+    }
+
+    [Fact]
+    public async Task AHoldThatFailsLeavesEveryReferenceAsItWas()
+    {
+        await TrackAsync("kept", "/media/music/Artist/Album/01 Song.flac", "Song", "Album", "USX9P0000004", 200_000);
+        await TrackAsync("added", "/media/music/Artist/Album/01 Song (2).mp3", "Song", "Album", "USX9P0000004", 200_500);
+        var kept = await PlacedFileAsync("Artist/Album/01 Song.flac", KeptReference);
+        var placed = await PlacedFileAsync("Artist/Album/01 Song (2).mp3");
+        var group = Assert.Single(await _duplicates.FindAsync("jellyfin", "backend", default));
+        await using (var db = _factory.CreateDbContext())
+        {
+            // The hold's record cannot be written, after the references were already handed over.
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER \"TR_test_quarantine_refused\" BEFORE INSERT ON library_quarantine BEGIN SELECT RAISE(ABORT, 'refused'); END;");
+        }
+        int rows;
+        await using (var db = _factory.CreateDbContext()) rows = await db.ManagedFileReferences.CountAsync();
+
+        var action = await _duplicates.QuarantineAsync("jellyfin", "backend", group.Key, _owner, default);
+
+        Assert.Empty(action!.Quarantined);
+        Assert.True(File.Exists(placed));
+        Assert.Null((await FileAsync(placed)).RemovedAt);
+        Assert.Equal([AddedReference], await ActiveReferencesAsync(placed));
+        Assert.Equal([KeptReference], await ActiveReferencesAsync(kept));
+        Assert.Equal(1, (await FileAsync(placed)).ReferenceCount);
+        Assert.Equal(1, (await FileAsync(kept)).ReferenceCount);
+        await using var verify = _factory.CreateDbContext();
+        Assert.Equal(rows, await verify.ManagedFileReferences.CountAsync());
+        Assert.False(await verify.LibraryQuarantine.AnyAsync());
+        Assert.False(Directory.EnumerateFileSystemEntries(Path.Combine(_music, LibraryDuplicates.HoldingFolder)).Any());
+    }
+
+    [Fact]
+    public async Task ARestoreCutShortAfterTheFileWentBackFinishesOnTheNextTry()
+    {
+        await TrackAsync("original", "/media/music/Artist/Album/01 Song.flac", "Song", "Album", "USX9P0000005", 200_000);
+        await TrackAsync("added", "/media/music/Artist/Album/01 Song (2).flac", "Song", "Album", "USX9P0000005", 200_500);
+        var placed = await PlacedFileAsync("Artist/Album/01 Song (2).flac");
+        var group = Assert.Single(await _duplicates.FindAsync("jellyfin", "backend", default));
+        var held = Assert.Single((await _duplicates.QuarantineAsync("jellyfin", "backend", group.Key, _owner, default))!.Quarantined);
+        // The file went back but the host stopped before the records did.
+        var holding = Path.Combine(_music, LibraryDuplicates.HoldingFolder, held.Id.ToString("N"));
+        File.Move(Path.Combine(holding, "01 Song (2).flac"), placed);
+
+        Assert.True(await _duplicates.RestoreAsync("jellyfin", "backend", held.Id, _owner, default));
+
+        Assert.True(File.Exists(placed));
+        Assert.False(Directory.Exists(holding));
+        Assert.Null((await FileAsync(placed)).RemovedAt);
+        Assert.Equal([AddedReference], await ActiveReferencesAsync(placed));
     }
 
     [Fact]
@@ -193,29 +300,57 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
         return id;
     }
 
-    private async Task<string> PlacedFileAsync(string relative)
+    // A file a library addition placed, kept (as every real one is) by the addition's own reference.
+    private async Task<string> PlacedFileAsync(string relative, string reference = AddedReference, Guid? owner = null)
     {
         var path = Path.Combine(_music, relative);
         var length = new FileInfo(path).Length;
+        var id = Guid.CreateVersion7();
+        var user = owner ?? _owner;
+        var scope = ManagedFileScopeKey.Create(user, _rootId);
         await using var db = _factory.CreateDbContext();
         db.ManagedFiles.Add(new ManagedFileOwnershipEntity
         {
-            Id = Guid.CreateVersion7(),
+            Id = id,
             RootId = _rootId,
             TargetRootPath = _music,
             CanonicalPath = path,
             ContentSha256 = new string('a', 64),
             Length = length,
             PlacementMethod = ManagedFilePlacementMethod.Copy,
-            OwnerUserId = _owner,
-            ScopeKey = ManagedFileScopeKey.Create(_owner, _rootId),
+            OwnerUserId = user,
+            ScopeKey = scope,
             ReferenceCount = 1,
             IsManaged = true,
-            CreatedAt = _now,
+            CreatedAt = _now.AddDays(-1),
             Revision = 1
         });
         await db.SaveChangesAsync();
+        db.ManagedFileReferences.Add(new ManagedFileReferenceEntity
+        {
+            Id = Guid.CreateVersion7(),
+            ManagedFileId = id,
+            OwnerUserId = user,
+            ScopeKey = scope,
+            ReferenceKey = reference,
+            CreatedAt = _now.AddDays(-1)
+        });
+        await db.SaveChangesAsync();
         return path;
+    }
+
+    private async Task<ManagedFileOwnershipEntity> FileAsync(string path)
+    {
+        await using var db = _factory.CreateDbContext();
+        return await db.ManagedFiles.AsNoTracking().SingleAsync(item => item.CanonicalPath == path);
+    }
+
+    private async Task<string[]> ActiveReferencesAsync(string path)
+    {
+        await using var db = _factory.CreateDbContext();
+        var file = await db.ManagedFiles.AsNoTracking().SingleAsync(item => item.CanonicalPath == path);
+        return (await db.ManagedFileReferences.AsNoTracking().Where(item => item.ManagedFileId == file.Id && item.ReleasedAt == null)
+            .Select(item => item.ReferenceKey).ToArrayAsync()).Order(StringComparer.Ordinal).ToArray();
     }
 
     private sealed class Clock(DateTimeOffset now) : IPlatformClock

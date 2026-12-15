@@ -196,10 +196,9 @@ public sealed partial class LibraryBetterCopies
         row.NewFilePath = Clip(placed.CanonicalPath, 4096);
         await SaveStateAsync(db, row, Replacing, "Moving the original to the holding folder.", token);
 
-        // What kept the original (its addition, hearts) keeps the better copy instead; a file still kept cannot be held.
-        await MoveReferencesAsync(file.Id, placed.Id, null, token);
+        // What kept the original (its addition, hearts) keeps the better copy instead, handed over as the original is held.
         var held = await duplicates.HoldAsync(file.Id, new(row.Protocol, row.BackendInstanceId, row.BackendItemId, row.BackendItemId,
-            row.Title, row.Artist, row.Album), owner, Category, "better-copy.original-held", token);
+            row.Title, row.Artist, row.Album), owner, Category, "better-copy.original-held", token, placed.Id);
         if (held == null)
         {
             var aside = await SetAsideAsync(row, owner, CancellationToken.None);
@@ -230,7 +229,7 @@ public sealed partial class LibraryBetterCopies
     }
 
     // Takes a placed better copy back out of the library: what was moved to it goes back to the original, its own
-    // reference is let go, and it goes to the holding folder. Nothing is deleted.
+    // reference is let go as it is held, and it goes to the holding folder. Nothing is deleted.
     private async Task<bool> SetAsideAsync(LibraryBetterCopyRecord row, Guid owner, CancellationToken token)
     {
         if (row.NewManagedFileId is not { } copy) return true;
@@ -238,8 +237,7 @@ public sealed partial class LibraryBetterCopies
         {
             await using (var db = await factory.CreateDbContextAsync(token))
                 if (row.ManagedFileId is { } original && await db.ManagedFiles.AnyAsync(item => item.Id == original && item.RemovedAt == null, token))
-                    await MoveReferencesAsync(copy, original, OwnReference(row), token);
-            await ReleaseReferencesAsync(copy, token);
+                    await duplicates.MoveReferencesAsync(copy, original, OwnReference(row), token);
             var held = await duplicates.HoldAsync(copy, new(row.Protocol, row.BackendInstanceId, row.BackendItemId, row.BackendItemId,
                 row.Title, row.Artist, row.Album), owner, Category, "better-copy.copy-held", token);
             row.NewQuarantineId = held?.Id;
@@ -253,46 +251,6 @@ public sealed partial class LibraryBetterCopies
     }
 
     private static string OwnReference(LibraryBetterCopyRecord row) => $"better-copy:{row.Id:N}";
-
-    // Moves every active reference from one placed file to another in the same scope, adding before releasing so the
-    // file being moved to is never left unkept.
-    private async Task MoveReferencesAsync(Guid from, Guid to, string? skip, CancellationToken token)
-    {
-        await using var db = await factory.CreateDbContextAsync(token);
-        var references = await db.ManagedFileReferences.AsNoTracking().Where(item => item.ManagedFileId == from && item.ReleasedAt == null &&
-            item.ReferenceKey != skip).ToArrayAsync(token);
-        if (references.Length == 0) return;
-        using var scope = scopes.CreateScope();
-        var store = scope.ServiceProvider.GetRequiredService<IManagedFileOwnershipStore>();
-        foreach (var reference in references)
-        {
-            await store.AddReferenceAsync(to, new(Guid.CreateVersion7(), to, reference.OwnerUserId, reference.ScopeKey,
-                reference.ReferenceKey, reference.CreatedAt), token);
-            await store.ReleaseReferenceAsync(from, reference.ReferenceKey, token);
-        }
-    }
-
-    // Lets go of a file's active references so it can be held, and returns them to be attached again.
-    private async Task<IReadOnlyList<ManagedFileReferenceEntity>> ReleaseReferencesAsync(Guid file, CancellationToken token)
-    {
-        await using var db = await factory.CreateDbContextAsync(token);
-        var references = await db.ManagedFileReferences.AsNoTracking().Where(item => item.ManagedFileId == file && item.ReleasedAt == null)
-            .ToArrayAsync(token);
-        if (references.Length == 0) return references;
-        using var scope = scopes.CreateScope();
-        var store = scope.ServiceProvider.GetRequiredService<IManagedFileOwnershipStore>();
-        foreach (var reference in references) await store.ReleaseReferenceAsync(file, reference.ReferenceKey, token);
-        return references;
-    }
-
-    private async Task AttachReferencesAsync(Guid file, IEnumerable<ManagedFileReferenceEntity> references, CancellationToken token)
-    {
-        using var scope = scopes.CreateScope();
-        var store = scope.ServiceProvider.GetRequiredService<IManagedFileOwnershipStore>();
-        foreach (var reference in references)
-            await store.AddReferenceAsync(file, new(Guid.CreateVersion7(), file, reference.OwnerUserId, reference.ScopeKey,
-                reference.ReferenceKey, reference.CreatedAt), token);
-    }
 
     /// <summary>
     /// Puts the original back after a swap: the better copy goes to the holding folder and the original returns to its
@@ -309,24 +267,21 @@ public sealed partial class LibraryBetterCopies
             if (Refuse(row, viewer, id, Replaced) is { } refused) return refused;
             if (row!.NewManagedFileId is not { } copy || row.QuarantineId is not { } original)
                 return new(id, false, "conflict", "This swap has nothing recorded to put back.", null);
-            // A file still kept cannot be held: the better copy lets go of what keeps it, and the original takes it back.
-            var references = await ReleaseReferencesAsync(copy, token);
+            // The better copy lets go of what keeps it as it is held, and the original takes back what it had when it
+            // was held. A failed hold changes nothing; a failed return puts the better copy back with its references.
             var held = await duplicates.HoldAsync(copy, new(row.Protocol, row.BackendInstanceId, row.BackendItemId, row.BackendItemId,
                 row.Title, row.Artist, row.Album), viewer.UserId, Category, "better-copy.copy-held", token);
-            if (held == null)
-            {
-                await AttachReferencesAsync(copy, references, CancellationToken.None);
-                return new(id, false, "conflict", "The better copy changed or is missing, so nothing was moved.", null);
-            }
+            if (held == null) return new(id, false, "conflict", "The better copy changed or is missing, so nothing was moved.", null);
             var back = await duplicates.RestoreAsync(row.Protocol, row.BackendInstanceId, original, viewer.UserId, token);
             if (back != true)
             {
                 await duplicates.RestoreAsync(row.Protocol, row.BackendInstanceId, held.Id, viewer.UserId, CancellationToken.None);
-                await AttachReferencesAsync(copy, references, CancellationToken.None);
                 return new(id, false, "conflict", "Another file now has the original's place, or the held original is missing; nothing was moved.", null);
             }
+            // What came to the better copy since the swap (a heart, say) stays with the song.
             if (row.ManagedFileId is { } restored)
-                await AttachReferencesAsync(restored, references.Where(item => item.ReferenceKey != OwnReference(row)), CancellationToken.None);
+                await duplicates.AttachReferencesAsync(restored, (await duplicates.HeldReferencesAsync(held.Id, CancellationToken.None))
+                    .Where(item => item.ReferenceKey != OwnReference(row)), CancellationToken.None);
             var now = clock.UtcNow;
             row.State = Restored;
             row.NewQuarantineId = held.Id;
