@@ -43,10 +43,8 @@ public sealed class ProviderAccountResolver(IDbContextFactory<AllstarrDbContext>
             throw new ArgumentException("Provider and capability are required.", nameof(request));
 
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
-        if (!await context.Users.AsNoTracking().AnyAsync(item => item.Id == request.Principal.UserId && item.Enabled,
-                cancellationToken))
-            throw new UnauthorizedAccessException("The requesting user is unavailable.");
         var providerId = request.ProviderId.Trim().ToLowerInvariant();
+        var principalId = request.Principal.UserId;
         var allowPersonal = request.AllowedScopes == null || request.AllowedScopes.Contains(ProviderAccountScope.Personal);
         var allowShared = request.AllowSharedAccount &&
             (request.AllowedScopes == null || request.AllowedScopes.Contains(ProviderAccountScope.Shared));
@@ -54,17 +52,27 @@ public sealed class ProviderAccountResolver(IDbContextFactory<AllstarrDbContext>
             request.Principal.IsAdministrator &&
             request.RequestedAccountId.HasValue &&
             allowPersonal;
-        var accounts = await context.ProviderAccounts.AsNoTracking()
-            .Where(item => item.Enabled && item.ProviderId == providerId &&
-                (allowPersonal && item.OwnerUserId == request.Principal.UserId ||
-                 allowManagedDiagnosticAccount && item.Id == request.RequestedAccountId && item.OwnerUserId.HasValue ||
-                 allowShared && item.OwnerUserId == null))
-            .Where(item => !item.SecretReferenceId.HasValue || context.SecretReferences.Any(secret =>
-                secret.Id == item.SecretReferenceId && secret.RevokedAt == null))
+        // One read: the requesting user, when enabled, with the accounts it may use for this provider (no row at all
+        // when the user is unavailable). Playback plans ask this for every provider that needs an account, so a
+        // separate user check per provider adds up.
+        var rows = await (
+                from user in context.Users.AsNoTracking().Where(user => user.Id == principalId && user.Enabled)
+                from account in context.ProviderAccounts.AsNoTracking()
+                    .Where(item => item.Enabled && item.ProviderId == providerId &&
+                        (allowPersonal && item.OwnerUserId == principalId ||
+                         allowManagedDiagnosticAccount && item.Id == request.RequestedAccountId && item.OwnerUserId.HasValue ||
+                         allowShared && item.OwnerUserId == null))
+                    .Where(item => !item.SecretReferenceId.HasValue || context.SecretReferences.Any(secret =>
+                        secret.Id == item.SecretReferenceId && secret.RevokedAt == null))
+                    .DefaultIfEmpty()
+                select account)
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0) throw new UnauthorizedAccessException("The requesting user is unavailable.");
+        var accounts = rows.OfType<ProviderAccountRecord>()
             .OrderByDescending(item => item.OwnerUserId.HasValue)
             .ThenBy(item => item.CreatedAt)
             .ThenBy(item => item.Id)
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         accounts.RemoveAll(ProviderAccountSettings.IsRemoved);
         if (request.RequestedAccountId.HasValue)
