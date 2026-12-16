@@ -27,6 +27,7 @@
   import ReleaseRuleDialog from "$lib/components/ReleaseRuleDialog.svelte";
   import ReleaseLabelsDialog from "$lib/components/ReleaseLabelsDialog.svelte";
   import ReleaseUpcoming from "$lib/components/ReleaseUpcoming.svelte";
+  import ReleaseConcerts from "$lib/components/ReleaseConcerts.svelte";
 
   let { initialRelease = "", administrator = false }: { initialRelease?: string; administrator?: boolean } = $props();
   let inbox = $state<ReleaseInbox | null>(null), artists = $state<FollowedReleaseArtist[]>([]);
@@ -252,6 +253,7 @@
       </article>
     {/each}</div>{/if}
     <ReleaseUpcoming upcoming={inbox.upcoming ?? []} onchange={upcomingChanged} />
+    <ReleaseConcerts {administrator} />
     {#if unchecked.length}<div class="checking-note"><AdvancedFold placement="flush" label={`Couldn't check ${countLabel(unchecked.length, "artist")}.`}><p>Some releases may be missing.</p><ul>{#each unchecked as item}<li>{item.artist.displayName}{#if item.reason} · {item.reason}{/if}</li>{/each}</ul></AdvancedFold><Button variant="text" size="sm" disabled={Boolean(pendingAction) || checking} onclick={() => void checkAgain()}>{checking ? "Checking…" : "Check again"}</Button></div>{/if}
     {#if hidden.length}<details class="release-disclosure"><summary class="disclosure-summary"><DisclosureLabel title={`Hidden: ${countLabel(hidden.length, "release")}`} /></summary><ul>{#each hidden as entry}<li><strong>{entry.title}</strong> · {entry.artist} · {hiddenReason(entry.exclusionReason)}</li>{/each}</ul></details>{/if}
   {/if}
