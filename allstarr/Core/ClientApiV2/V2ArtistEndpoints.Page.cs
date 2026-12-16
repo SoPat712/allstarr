@@ -211,14 +211,16 @@ public sealed partial class V2ArtistEndpoints
             .OrderBy(album => album.Year == null).ThenByDescending(album => album.Year)
             .Select(album =>
             {
-                var type = Kind(album.ReleaseType ?? kinds.GetValueOrDefault(MusicAlbumReleases.FamilyKey(album)), album.SongCount);
+                // A library album whose kind no service states stays an album, as the media server lists it: its song count
+                // says only how much of it the library holds.
+                var type = Kind(album.ReleaseType ?? kinds.GetValueOrDefault(MusicAlbumReleases.FamilyKey(album)), album.IsLocal ? null : album.SongCount);
                 return album.IsLocal && summaries.TryGetValue(album.Id, out var summary)
                     ? summary with { Type = type }
                     : V2AlbumEndpoints.Summary(album.Id, album) with { Type = type, Provider = libraryArtists?.ServiceProvider(V2Ids.Album(album.Id), V2IdKind.Album) };
             }).DistinctBy(album => album.Id).ToList();
     }
 
-    // A service's own word first; otherwise up to three songs is a single and up to six an EP.
+    // A service's own word first; otherwise, for a service release, up to three songs is a single and up to six an EP.
     private static string Kind(string? releaseType, int? songs) => releaseType?.Trim().ToLowerInvariant() switch
     {
         "single" => "single",

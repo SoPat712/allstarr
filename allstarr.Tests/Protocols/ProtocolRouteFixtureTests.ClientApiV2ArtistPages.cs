@@ -39,11 +39,13 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(page["services"]!.AsArray());
         Assert.Empty(page["similar"]!.AsArray());
         Assert.True(page["complete"]!.GetValue<bool>());
-        // The library does not say what kind a release is, so its number of songs does.
-        Assert.Equal([V2Ids.Album("album1")], page["albums"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
-        Assert.Equal("album", page["albums"]![0]!["type"]!.GetValue<string>());
-        Assert.Equal([V2Ids.Album("album2")], page["eps"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
-        Assert.Equal([V2Ids.Album("album3")], page["singles"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
+        // The library does not say what kind a release is and no service does either, so its releases stay albums, as the
+        // media server lists them: a short one may just be partly held.
+        Assert.Equal([V2Ids.Album("album3"), V2Ids.Album("album1"), V2Ids.Album("album2")],
+            page["albums"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
+        Assert.All(page["albums"]!.AsArray(), album => Assert.Equal("album", album!["type"]!.GetValue<string>()));
+        Assert.Empty(page["eps"]!.AsArray());
+        Assert.Empty(page["singles"]!.AsArray());
         Assert.Equal([V2Ids.Album("album9")], page["appearsOn"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
         Assert.Equal("native1", Assert.Single(page["topSongs"]!.AsArray())!["libraryItemId"]!.GetValue<string>());
 
@@ -183,12 +185,12 @@ public sealed partial class ProtocolRouteFixtureTests
         var known = Assert.Single(page["services"]!.AsArray())!;
         Assert.Equal(service, known["id"]!.GetValue<string>());
         Assert.Equal("musicbrainz", known["by"]!.GetValue<string>());
-        // One row per release: the owned album once, as the library's copy.
-        var album = Assert.Single(page["albums"]!.AsArray())!;
-        Assert.Equal(V2Ids.Album("album1"), album["id"]!.GetValue<string>());
-        Assert.False(album["isExternal"]!.GetValue<bool>());
-        Assert.Equal([V2Ids.Album("album2")], page["eps"]!.AsArray().Select(item => item!["id"]!.GetValue<string>()));
-        Assert.Equal([V2Ids.Album("ext-deezer-album-8"), V2Ids.Album("album3")], page["singles"]!.AsArray().Select(item => item!["id"]!.GetValue<string>()));
+        // One row per release: the owned albums once each, as the library's copies, and kept as albums since no service
+        // calls them anything else.
+        Assert.Equal([V2Ids.Album("album3"), V2Ids.Album("album1"), V2Ids.Album("album2")], page["albums"]!.AsArray().Select(item => item!["id"]!.GetValue<string>()));
+        Assert.All(page["albums"]!.AsArray(), item => Assert.False(item!["isExternal"]!.GetValue<bool>()));
+        Assert.Empty(page["eps"]!.AsArray());
+        Assert.Equal([V2Ids.Album("ext-deezer-album-8")], page["singles"]!.AsArray().Select(item => item!["id"]!.GetValue<string>()));
         Assert.Equal([V2Ids.Album("album9"), V2Ids.Album("ext-deezer-album-6")], page["appearsOn"]!.AsArray().Select(item => item!["id"]!.GetValue<string>()));
         // Library songs first, then the service song the library lacks; the one it has is not listed twice.
         var songs = page["topSongs"]!.AsArray();
@@ -269,7 +271,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var own = (await ReadArtistPageAsync(client, library))["page"]!;
         Assert.Empty(own["services"]!.AsArray());
         Assert.Equal([library], own["ids"]!.AsArray().Select(id => id!.GetValue<string>()));
-        Assert.Equal([V2Ids.Album("album1")], own["albums"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
+        Assert.Equal([V2Ids.Album("album3"), V2Ids.Album("album1"), V2Ids.Album("album2")], own["albums"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
         Assert.Equal("native1", Assert.Single(own["topSongs"]!.AsArray())!["libraryItemId"]!.GetValue<string>());
     }
 
@@ -305,7 +307,7 @@ public sealed partial class ProtocolRouteFixtureTests
             // The service has not answered: the page says so and shows what the library has.
             Assert.False(waiting["complete"]!.GetValue<bool>());
             Assert.Equal(V2Ids.Artist("artist1"), waiting["artist"]!["id"]!.GetValue<string>());
-            Assert.Equal([V2Ids.Album("album1")], waiting["albums"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
+            Assert.Equal([V2Ids.Album("album3"), V2Ids.Album("album1"), V2Ids.Album("album2")], waiting["albums"]!.AsArray().Select(album => album!["id"]!.GetValue<string>()));
             Assert.Equal("musicbrainz", Assert.Single(waiting["services"]!.AsArray())!["by"]!.GetValue<string>());
             Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"The first read took {clock.Elapsed}.");
 
