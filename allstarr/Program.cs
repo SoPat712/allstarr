@@ -727,6 +727,7 @@ builder.Services.AddSingleton<allstarr.Core.Playlists.Smart.SmartPlaylistService
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Playlists.Smart.SmartPlaylistJobHandler>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Music.ServiceFeedPreparationJobHandler>();
 builder.Services.AddSingleton<allstarr.Core.Music.MusicMixService>();
+builder.Services.AddSingleton<allstarr.Core.Music.AutoplaySeedRoutes>();
 builder.Services.AddSingleton<allstarr.Core.Music.MusicCatalogMerge>();
 builder.Services.AddSingleton<allstarr.Core.Music.StreamingArtistCatalog>();
 builder.Services.AddSingleton<allstarr.Core.Music.ArtistServicePages>();

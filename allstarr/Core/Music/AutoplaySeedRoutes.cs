@@ -1,0 +1,175 @@
+using System.Text.Json;
+using allstarr.Core.Capabilities;
+using allstarr.Core.Matching;
+using allstarr.Core.Protocols;
+using allstarr.Core.Storage;
+using allstarr.Models.Domain;
+using allstarr.Services.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace allstarr.Core.Music;
+
+/// <summary>A library song that may seed a service radio: its media server id and what identifies the recording.</summary>
+public sealed record AutoplayLibrarySeed(string Source, Guid? Recording, string Title, string Artist, string? Isrc);
+
+/// <summary>A service song, named by its service and the service's own id.</summary>
+public sealed record AutoplayServiceSong(string Provider, string ExternalId)
+{
+    public string Id => $"ext-{Provider}-song-{ExternalId}";
+}
+
+/// <summary>
+/// Finds the service song a library song can seed radio and similar songs from, so a song played from the library
+/// gets the same service radio, similar-song sources and taste ranking as one played from a service. A copy linked to
+/// the song's recording or named in its media server tags is used first; otherwise, when asked, one search at the
+/// first service the listener uses automatically looks for the same artist and title. Only services the listener uses
+/// automatically are chosen. Answers are kept for a while, so the following pages of one autoplay ask once.
+/// </summary>
+public sealed class AutoplaySeedRoutes(IDbContextFactory<AllstarrDbContext> factory, IProtocolProviderGateway providers,
+    ILogger<AutoplaySeedRoutes> logger) : IDisposable
+{
+    private static readonly TimeSpan Found = TimeSpan.FromMinutes(30), NotFound = TimeSpan.FromMinutes(10);
+    private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 4096 });
+
+    /// <summary>
+    /// The service song each library seed can stand for, keyed by its media server id; seeds with none are left out.
+    /// Reads every seed's library row and linked copies in one database visit. With <paramref name="search"/>, a seed
+    /// with no stored copy is looked for at the listener's first automatic service.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, AutoplayServiceSong>> FindAsync(ProtocolExecutionContext context,
+        IReadOnlyList<AutoplayLibrarySeed> seeds, bool search, CancellationToken token)
+    {
+        var user = context.Actor?.EffectiveUserId;
+        var result = new Dictionary<string, AutoplayServiceSong>(StringComparer.Ordinal);
+        if (user == null || seeds.Count == 0) return result;
+        var automatic = AutomaticProviders(context);
+        if (automatic.Count == 0) return result;
+        var unknown = new List<AutoplayLibrarySeed>();
+        foreach (var seed in seeds.DistinctBy(seed => seed.Source))
+        {
+            if (!cache.TryGetValue(Key(user.Value, seed.Source), out AutoplayServiceSong[]? known) || known == null) unknown.Add(seed);
+            else if (Usable(known, automatic) is { } song) result[seed.Source] = song;
+        }
+        if (unknown.Count == 0) return result;
+        var stored = await StoredAsync(context, user.Value, unknown, token);
+        foreach (var seed in unknown)
+        {
+            var found = stored.GetValueOrDefault(seed.Source) ?? [];
+            if (found.Length == 0 && !search) continue; // Not searched for: a later search may still find a copy.
+            if (found.Length == 0 && await SearchAsync(context, automatic, seed, token) is { } match) found = [match];
+            cache.Set(Key(user.Value, seed.Source), found, new MemoryCacheEntryOptions
+            { Size = 1, AbsoluteExpirationRelativeToNow = found.Length > 0 ? Found : NotFound });
+            if (Usable(found, automatic) is { } song) result[seed.Source] = song;
+        }
+        return result;
+    }
+
+    /// <summary>Something an autoplay worked out for this listener and wants to read again on its next page.</summary>
+    internal bool TryRemembered<T>(string key, out T value) where T : class
+    {
+        value = null!;
+        if (!cache.TryGetValue(key, out T? found) || found == null) return false;
+        value = found;
+        return true;
+    }
+
+    internal void Remember<T>(string key, T value, TimeSpan duration) where T : class =>
+        cache.Set(key, value, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = duration });
+
+    private static string Key(Guid user, string source) => $"route:{user:N}:{source}";
+
+    private IReadOnlyList<string> AutomaticProviders(ProtocolExecutionContext context)
+    {
+        var available = providers.GetProviderOrder(ProviderCapabilityKind.Metadata) ?? [];
+        return (context.Policy?.ApplyAutomaticProviderAvailability(ProviderCapabilityKind.Metadata, available) ?? available)
+            .Where(provider => provider != "allstarr" && context.Policy?.IsAutomatic(provider) != false).ToArray();
+    }
+
+    // A remembered copy at a service the listener has since turned off or set to manual is not used.
+    private static AutoplayServiceSong? Usable(IEnumerable<AutoplayServiceSong> songs, IReadOnlyList<string> automatic) =>
+        songs.Select(song => (Song: song, Rank: Array.IndexOf(automatic.ToArray(), song.Provider)))
+            .Where(item => item.Rank >= 0).OrderBy(item => item.Rank).Select(item => item.Song).FirstOrDefault();
+
+    private async Task<Dictionary<string, AutoplayServiceSong[]>> StoredAsync(ProtocolExecutionContext context, Guid user,
+        IReadOnlyList<AutoplayLibrarySeed> seeds, CancellationToken token)
+    {
+        var sources = seeds.Select(seed => seed.Source).ToArray();
+        await using var db = await factory.CreateDbContextAsync(token);
+        // The library keeps a row for each listener a shared song belongs to; the listener's own comes first.
+        var rows = await db.LibraryTracks.AsNoTracking().Where(item => sources.Contains(item.BackendItemId) &&
+                item.BackendInstanceId == context.BackendInstanceId && item.IndexedAt != LibraryTrackRecord.Gone)
+            .Select(item => new { item.BackendItemId, item.OwnerUserId, item.CanonicalRecordingId, item.ProviderIdsJson })
+            .ToArrayAsync(token);
+        var recordings = seeds.Select(seed => seed.Source).ToDictionary(source => source, source =>
+            seeds.First(seed => seed.Source == source).Recording ?? rows.Where(row => row.BackendItemId == source)
+                .OrderByDescending(row => row.OwnerUserId == user).Select(row => row.CanonicalRecordingId).FirstOrDefault(id => id != null),
+            StringComparer.Ordinal);
+        var ids = recordings.Values.OfType<Guid>().Distinct().ToArray();
+        var identities = ids.Length == 0 ? [] : await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
+                ids.Contains(item.CanonicalRecordingId) && item.ResourceKind == ProviderResourceKind.Track &&
+                (item.Scope == ProviderIdentityScope.Catalog || db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId &&
+                    account.Enabled && (account.OwnerUserId == user || account.OwnerUserId == null))))
+            .ToArrayAsync(token);
+        var result = new Dictionary<string, AutoplayServiceSong[]>(StringComparer.Ordinal);
+        foreach (var source in sources)
+        {
+            var linked = recordings[source] is { } recording
+                ? CatalogIdentityPolicy.OrderForPlayback(identities.Where(item => item.CanonicalRecordingId == recording)
+                    .Where(CatalogIdentityPolicy.IsPlaybackEligible)).Select(item => new AutoplayServiceSong(item.ProviderId, item.ExternalId))
+                : [];
+            var tagged = rows.Where(row => row.BackendItemId == source).OrderByDescending(row => row.OwnerUserId == user)
+                .SelectMany(row => TaggedSongs(row.ProviderIdsJson));
+            result[source] = linked.Concat(tagged).DistinctBy(song => song.Id).ToArray();
+        }
+        return result;
+    }
+
+    // Media server tags can name a service's own id for the song, such as a "Deezer" id written by a tagger.
+    private IEnumerable<AutoplayServiceSong> TaggedSongs(string json)
+    {
+        Dictionary<string, string>? tags = null;
+        try { tags = JsonSerializer.Deserialize<Dictionary<string, string>>(json); }
+        catch (JsonException) { }
+        var known = providers.GetProviderOrder(ProviderCapabilityKind.Metadata) ?? [];
+        foreach (var (name, value) in tags ?? new Dictionary<string, string>())
+            if (known.FirstOrDefault(provider => string.Equals(provider, name, StringComparison.OrdinalIgnoreCase)) is { } provider &&
+                !string.IsNullOrWhiteSpace(value) && value.Length <= 200 && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.' or ':'))
+                yield return new(provider, value.Trim());
+    }
+
+    private async Task<AutoplayServiceSong?> SearchAsync(ProtocolExecutionContext context, IReadOnlyList<string> automatic,
+        AutoplayLibrarySeed seed, CancellationToken token)
+    {
+        var title = FuzzyMatcher.StripDecorators(MusicLyrics.StripPresentationLabels(seed.Title));
+        var artist = MusicLyrics.StripPresentationLabels(seed.Artist);
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist)) return null;
+        var provider = automatic[0];
+        try
+        {
+            var answer = await providers.SearchAutomaticProviderSongsAsync(context, provider, title + " " + artist, 5).WaitAsync(token);
+            if (!answer.IsSuccess) return null;
+            var titleKey = FuzzyMatcher.NormalizeForMatching(title);
+            var artistKey = FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SplitCredits(artist).FirstOrDefault() ?? artist);
+            var isrc = Isrc(seed.Isrc);
+            var songs = answer.RequireValue().Where(song => song.ExternalProvider == provider && !string.IsNullOrWhiteSpace(song.ExternalId)).ToArray();
+            var match = songs.FirstOrDefault(song => isrc != null && Isrc(song.Isrc) == isrc) ?? songs.FirstOrDefault(song =>
+                MusicCatalogMerge.LeadArtistMatches(song.Artist, artistKey) &&
+                FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(song.Title)) == titleKey);
+            return match == null ? null : new(provider, match.ExternalId!);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested)
+        {
+            logger.LogDebug("Autoplay could not look up a library song at a service ({ErrorType})", error.GetType().Name);
+            return null;
+        }
+    }
+
+    internal static string? Isrc(string? value)
+    {
+        var normalized = value?.Replace("-", "", StringComparison.Ordinal).Trim().ToUpperInvariant();
+        return normalized?.Length == 12 ? normalized : null;
+    }
+
+    public void Dispose() => cache.Dispose();
+}

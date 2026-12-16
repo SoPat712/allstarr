@@ -102,9 +102,15 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
         return new(200, response with { Views = read, ViewStatus = status });
     }
 
-    public async Task<V2Result> AutoplayAsync(HttpContext http, ProtocolExecutionContext execution, string id, string? cursor, int limit)
+    /// <summary>
+    /// One autoplay page. <paramref name="seeds"/> are up to 3 of the listener's other recent songs, whose shared
+    /// neighbours come first; <paramref name="exclude"/> are up to 200 songs never to return. Both are optional.
+    /// </summary>
+    public async Task<V2Result> AutoplayAsync(HttpContext http, ProtocolExecutionContext execution, string id, string? cursor, int limit,
+        IEnumerable<string?>? seeds = null, IEnumerable<string?>? exclude = null)
     {
-        if (limit is < 1 or > 50 || !V2AutoplayReader.TryCursor(id, cursor, out var position)) return new(400, null);
+        if (limit is < 1 or > 50 || !V2AutoplayReader.TryCursor(id, cursor, out var position) ||
+            !V2AutoplayReader.TryHints(id, seeds ?? [], exclude ?? [], out var hints)) return new(400, null);
         var deadline = PageDeadline(execution);
         using var timeout = new CancellationTokenSource(Remaining(deadline), clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(execution.CancellationToken, timeout.Token);
@@ -116,7 +122,7 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
         if (result.Tracks.Count == 0) return new(cursor == null ? 404 : 400, null);
         var track = result.Tracks[0];
         if (cursor != null && position.Seed != V2AutoplayReader.Identity(track)) return new(400, null);
-        var (page, _) = await autoplay.ReadAsync(http, V2AutoplayReader.Bounded(execution, deadline, execution.CancellationToken), track, sources[track.Id], position, limit);
+        var (page, _) = await autoplay.ReadAsync(http, V2AutoplayReader.Bounded(execution, deadline, execution.CancellationToken), track, sources[track.Id], position, limit, hints);
         return new(200, page);
     }
 

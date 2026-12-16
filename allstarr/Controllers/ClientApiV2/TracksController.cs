@@ -53,11 +53,18 @@ public sealed class TracksController(V2TrackEndpoints tracks) : ClientApiV2Contr
 
     [HttpGet("{id}/autoplay")]
     [EndpointName("getTrackAutoplay")]
-    [EndpointDescription("Continues after a track: InstantMix or service radio, similar songs, the same artist, then the album. Follow `next` to extend the queue without repeats; a partial page still has a cursor. Continuations retain at most a few hundred track identifiers.")]
+    [EndpointDescription("Continues after a track: service radio and similar songs, ranked by the listener's taste, then the same artist, then the album. " +
+        "A library song uses the service copy of its recording when one is known, with the library's own InstantMix blended in, and keeps the " +
+        "library's mix when there is none. Follow `next` to extend the queue without repeats; a partial page still has a cursor. Continuations " +
+        "retain at most a few hundred track identifiers.")]
     [ProducesResponseType<V2AutoplayResponse>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Autoplay(string id,
         [FromQuery, Description("Opaque cursor from the previous page.")] string? cursor,
-        [FromQuery, Range(1, 50), Description("Tracks per page, from 1 to 50; defaults to 25.")] int limit = 25) =>
-        Respond(await tracks.AutoplayAsync(HttpContext, Execution, id, cursor ?? (Request.Query.ContainsKey("cursor") ? "" : null), limit));
+        [FromQuery, Range(1, 50), Description("Tracks per page, from 1 to 50; defaults to 25.")] int limit = 25,
+        [FromQuery, Description("Up to 3 of the listener's other recent songs, repeated or comma-separated. Songs near several of them come first; they are never suggested themselves. Session feature `autoplaySeeds`.")] string[]? seed = null,
+        [FromQuery, Description("Up to 200 song ids never to return, repeated or comma-separated, such as songs already played this session or removed from Autoplay. Session feature `autoplaySeeds`.")] string[]? exclude = null) =>
+        // The raw values, so an empty entry is refused rather than bound away; the parameters above document them.
+        Respond(await tracks.AutoplayAsync(HttpContext, Execution, id, cursor ?? (Request.Query.ContainsKey("cursor") ? "" : null), limit,
+            Request.Query["seed"], Request.Query["exclude"]));
 }

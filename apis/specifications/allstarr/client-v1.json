@@ -9047,7 +9047,7 @@
         "tags": [
           "Tracks"
         ],
-        "description": "Continues after a track: InstantMix or service radio, similar songs, the same artist, then the album. Follow \u0060next\u0060 to extend the queue without repeats; a partial page still has a cursor. Continuations retain at most a few hundred track identifiers.",
+        "description": "Continues after a track: service radio and similar songs, ranked by the listener\u0027s taste, then the same artist, then the album. A library song uses the service copy of its recording when one is known, with the library\u0027s own InstantMix blended in, and keeps the library\u0027s mix when there is none. Follow \u0060next\u0060 to extend the queue without repeats; a partial page still has a cursor. Continuations retain at most a few hundred track identifiers.",
         "operationId": "getTrackAutoplay",
         "parameters": [
           {
@@ -9076,6 +9076,28 @@
               "type": "integer",
               "format": "int32",
               "default": 25
+            }
+          },
+          {
+            "name": "seed",
+            "in": "query",
+            "description": "Up to 3 of the listener\u0027s other recent songs, repeated or comma-separated. Songs near several of them come first; they are never suggested themselves. Session feature \u0060autoplaySeeds\u0060.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "description": "Up to 200 song ids never to return, repeated or comma-separated, such as songs already played this session or removed from Autoplay. Session feature \u0060autoplaySeeds\u0060.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           {

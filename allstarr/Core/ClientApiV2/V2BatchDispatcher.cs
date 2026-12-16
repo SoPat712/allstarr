@@ -18,7 +18,7 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
     private static readonly string[] AlbumKeys = ["include", "views"];
     private static readonly string[] ArtistKeys = ["include"];
     private static readonly string[] TrackKeys = ["include", "views"];
-    private static readonly string[] AutoplayKeys = ["cursor", "limit"];
+    private static readonly string[] AutoplayKeys = ["cursor", "limit", "seed", "exclude"];
 
     public async Task<V2BatchResponse> RunAsync(HttpContext http, ProtocolExecutionContext execution, IReadOnlyList<V2BatchItem> requests)
     {
@@ -121,7 +121,7 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
             ["tracks", _, "lyrics", "translation"] => new(400, null),
             ["tracks", var id, "autoplay"] when Allowed(query, AutoplayKeys) && int.TryParse(Value(query, "limit") ?? "25",
                 System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var limit) =>
-                await tracks.AutoplayAsync(http, execution, id, Value(query, "cursor"), limit),
+                await tracks.AutoplayAsync(http, execution, id, Value(query, "cursor"), limit, [Value(query, "seed")], [Value(query, "exclude")]),
             ["tracks", _, "autoplay"] => new(400, null),
             ["me", "history"] when Allowed(query, ["limit", "before"]) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "history"),
             ["me", "history", "rows"] when Allowed(query, ["limit", "before"]) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "history/rows"),

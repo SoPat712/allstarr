@@ -5,22 +5,51 @@ using System.Text.Json.Serialization;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
+using allstarr.Models.Domain;
+using allstarr.Services.Common;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace allstarr.Core.ClientApiV2;
 
-/// <summary>Continues a track through the existing mix sources, retaining the page when a later source times out.</summary>
+/// <summary>
+/// Continues a track through the existing mix sources, retaining the page when a later source times out. A library song
+/// gets the same service radio, similar songs and taste ranking as a service song through the service copy of its
+/// recording, with the library's own mix blended in; the listener's other recent songs raise the songs near all of them.
+/// </summary>
 public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes, IProtocolProviderGateway providers,
     JellyfinProxyService jellyfin, IEffectiveProviderPolicyResolver policies, TimeProvider clock, ILogger<V2AutoplayReader> logger,
-    ListeningLibraries? libraries = null)
+    ListeningLibraries? libraries = null, AutoplaySeedRoutes? routes = null, TasteService? taste = null)
 {
     private const int SourceLimit = 200;
     private const int MaximumSeen = 200;
+    private const int NeighbourLimit = 50;
+    private const int SharedLimit = 10;
+    internal const int MaximumSeeds = 3;
+    internal const int MaximumExcluded = 200;
+    // A library song's service radio and the neighbours of the other seeds get this long, so a slow service never holds
+    // back the library's own mix; whatever the radio gathered by then is used.
+    private static readonly TimeSpan ServiceBudget = TimeSpan.FromSeconds(2.5);
+    private static readonly TimeSpan NeighboursKept = TimeSpan.FromMinutes(10);
     private static readonly JsonSerializerOptions CursorJson = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
     internal sealed record Cursor(string Seed, int Source, int Offset, string[] Seen);
+
+    /// <summary>The listener's other recent songs, which raise their shared neighbours, and songs never to return.</summary>
+    internal sealed record Hints(IReadOnlyList<string> Seeds, IReadOnlyList<string> Exclude)
+    {
+        public static readonly Hints None = new([], []);
+    }
+
+    /// <summary>A song a source suggested, with what it knows of the recording so several sources can be compared.</summary>
+    internal sealed record Candidate(string Id, string? Title = null, string? Artist = null, string? Isrc = null);
+
+    /// <summary>The songs near the listener's other recent songs, one key set per seed, and those songs' own keys.</summary>
+    internal sealed record Neighbourhood(IReadOnlyList<IReadOnlySet<string>> Sets, IReadOnlyList<Candidate> Shared, IReadOnlySet<string> Seeds)
+    {
+        public static readonly Neighbourhood None = new([], [], new HashSet<string>());
+    }
 
     internal static bool TryCursor(string id, string? value, out Cursor cursor)
     {
@@ -46,23 +75,53 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         catch (Exception error) when (error is FormatException or JsonException or ArgumentException) { return false; }
     }
 
-    internal async Task<(V2AutoplayResponse Page, bool Partial)> ReadAsync(HttpContext http, ProtocolExecutionContext execution,
-        V2Track seed, string source, Cursor cursor, int limit)
+    /// <summary>
+    /// Reads the optional <c>seed</c> and <c>exclude</c> lists, each given as repeated values, comma-separated ids or
+    /// both. False for an empty entry, an id that cannot be a song, or more than 3 seeds or 200 excluded ids.
+    /// </summary>
+    internal static bool TryHints(string id, IEnumerable<string?> seeds, IEnumerable<string?> exclude, out Hints hints)
     {
+        hints = Hints.None;
+        if (!TryList(seeds, MaximumSeeds, out var seedIds) || !TryList(exclude, MaximumExcluded, out var excluded)) return false;
+        hints = seedIds.Length == 0 && excluded.Length == 0 ? Hints.None
+            : new(seedIds.Where(seed => seed != id).ToArray(), excluded);
+        return true;
+
+        static bool TryList(IEnumerable<string?> values, int maximum, out string[] ids)
+        {
+            ids = values.OfType<string>().SelectMany(value => value.Split(',', StringSplitOptions.TrimEntries)).ToArray();
+            if (ids.Any(item => item.Length == 0 || !V2Ids.TryDecode(item, V2IdKind.Track, out _))) return false;
+            ids = ids.Distinct(StringComparer.Ordinal).ToArray();
+            return ids.Length <= maximum;
+        }
+    }
+
+    internal async Task<(V2AutoplayResponse Page, bool Partial)> ReadAsync(HttpContext http, ProtocolExecutionContext execution,
+        V2Track seed, string source, Cursor cursor, int limit, Hints? hints = null)
+    {
+        hints ??= Hints.None;
         var deadline = clock.GetUtcNow().AddSeconds(5);
         if (execution.Deadline < deadline) deadline = execution.Deadline;
         using var timeout = new CancellationTokenSource(deadline > clock.GetUtcNow() ? deadline - clock.GetUtcNow() : TimeSpan.Zero, clock);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, execution.CancellationToken);
+        using var neighbourStop = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
         var context = Bounded(execution, deadline, caller.Token);
         var result = new List<V2Track>();
         var seen = cursor.Seen.ToHashSet(StringComparer.Ordinal);
         seen.UnionWith(Keys(seed));
+        // The other seeds are never suggested either; excluded ids are matched however the client spelled them.
+        var excluded = hints.Exclude.Concat(hints.Seeds).SelectMany(IdKeys).ToHashSet(StringComparer.Ordinal);
         var stage = cursor.Source;
         var offset = cursor.Offset;
         var partial = false;
+        Task<Neighbourhood>? neighbours = null;
+        Neighbourhood? near = null;
         try
         {
             context = context with { Policy = execution.Policy ?? await policies.ResolveForUserAsync(execution.RequireActor().EffectiveUserId!.Value, caller.Token).WaitAsync(caller.Token) };
+            // Only the seed's radio and similar songs are reordered; the artist and album keep their own order.
+            if (hints.Seeds.Count > 0 && stage < 2)
+                neighbours = await NeighboursAsync(http, Bounded(context, deadline, neighbourStop.Token), hints.Seeds);
             while (stage < 4 && result.Count < limit && seen.Count <= MaximumSeen - 4)
             {
                 // Leave time to shape songs retained by radio when its own source budget expires.
@@ -71,11 +130,20 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
                 using var sourceTimeout = new CancellationTokenSource(sourceDeadline > clock.GetUtcNow() ? sourceDeadline - clock.GetUtcNow() : TimeSpan.Zero, clock);
                 using var sourceStop = CancellationTokenSource.CreateLinkedTokenSource(caller.Token, sourceTimeout.Token);
                 var radio = stage == 0 && source.StartsWith("ext-", StringComparison.Ordinal);
-                var bounded = Bounded(context, sourceDeadline, radio ? caller.Token : sourceStop.Token);
+                var wait = radio ? caller.Token : sourceStop.Token;
+                var bounded = Bounded(context, sourceDeadline, wait);
                 IReadOnlyList<string> ids;
                 try
                 {
-                    ids = await SourceAsync(http, bounded, seed, source, stage).WaitAsync(radio ? caller.Token : sourceStop.Token);
+                    var found = await SourceAsync(http, bounded, seed, source, stage).WaitAsync(wait);
+                    if (stage < 2 && neighbours != null)
+                    {
+                        near ??= await neighbours.WaitAsync(wait);
+                        found = Boost(found, near);
+                    }
+                    // Library songs come only from the libraries this listener chose; service songs are unaffected.
+                    ids = found.Select(candidate => candidate.Id).ToArray();
+                    if (libraries != null) ids = await libraries.KeepChosenAsync(bounded, ids, wait).WaitAsync(wait);
                 }
                 catch (OperationCanceledException) when (!execution.CancellationToken.IsCancellationRequested)
                 {
@@ -101,9 +169,9 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
                         // Aliases retain every requested id, including ids merged into one returned track.
                         var track = page.Tracks.FirstOrDefault(track => track.Id == id || track.Aliases.Contains(id, StringComparer.Ordinal));
                         offset++;
-                        if (track == null) continue;
+                        if (track == null || excluded.Count > 0 && TrackKeys(track).Any(excluded.Contains)) continue;
                         var keys = Keys(track).ToArray();
-                        if (keys.Any(seen.Contains)) continue;
+                        if (keys.Any(seen.Contains) || near != null && keys.Any(near.Seeds.Contains)) continue;
                         seen.UnionWith(keys);
                         result.Add(track);
                     }
@@ -118,46 +186,36 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
             logger.LogWarning(error, "Autoplay page is incomplete");
             partial = true;
         }
+        finally
+        {
+            // Neighbours still being read are not needed once the page is done.
+            if (neighbours != null)
+            {
+                await neighbourStop.CancelAsync();
+                try { await neighbours; }
+                catch (Exception error) when (error is OperationCanceledException or HttpRequestException) { }
+            }
+        }
         execution.CancellationToken.ThrowIfCancellationRequested();
         var next = stage < 4 && offset < SourceLimit && seen.Count <= MaximumSeen - 4
             ? Encode(new(Identity(seed), stage, offset, seen.Order(StringComparer.Ordinal).ToArray())) : null;
         return (new(result, next), partial);
     }
 
-    // Library songs come only from the libraries this listener chose; service songs are unaffected.
-    private async Task<IReadOnlyList<string>> SourceAsync(HttpContext http, ProtocolExecutionContext context, V2Track seed, string source, int stage)
-    {
-        var ids = await AnyLibrarySourceAsync(http, context, seed, source, stage);
-        return libraries == null ? ids : await libraries.KeepChosenAsync(context, ids, context.CancellationToken);
-    }
-
-    private async Task<IReadOnlyList<string>> AnyLibrarySourceAsync(HttpContext http, ProtocolExecutionContext context, V2Track seed, string source, int stage)
+    private async Task<IReadOnlyList<Candidate>> SourceAsync(HttpContext http, ProtocolExecutionContext context, V2Track seed, string source, int stage)
     {
         var parsed = LocalLibraryService.ParseExternalResource(source);
-        if (parsed.provider == "allstarr")
+        if (parsed.provider == "allstarr" && ServiceOf(seed, source) is { } copy)
         {
-            var service = seed.ExternalIds.FirstOrDefault(pair => pair.Key is not ("isrc" or "musicbrainzRecording"));
-            var candidate = $"ext-{service.Key}-song-{service.Value}";
-            if (service.Key != null && V2Ids.IsValidSource(candidate, V2IdKind.Track))
-            {
-                source = candidate;
-                parsed = LocalLibraryService.ParseExternalResource(source);
-            }
+            source = copy.Id;
+            parsed = LocalLibraryService.ParseExternalResource(source);
         }
         if (parsed.isExternal)
         {
-            if (stage == 0)
-            {
-                var radio = await mixes.RadioAsync(context, parsed.provider!, "song", parsed.externalId!, source, 50, new NativeSearch(http, context, jellyfin));
-                return radio.Select(row => row.Native?.Id ?? row.Song?.Id).OfType<string>().ToArray();
-            }
-            if (stage == 1)
-                return (await mixes.SimilarSongsAsync(context, parsed.provider!, parsed.externalId!, source, SourceLimit))
-                    .Where(song => context.Policy?.Includes(song) != false).Select(song => song.Id).ToArray();
+            if (stage == 0) return await RadioAsync(http, context, parsed.provider!, parsed.externalId!, source);
+            if (stage == 1) return await SimilarAsync(context, parsed.provider!, parsed.externalId!, source);
         }
-        if (stage < 2)
-            return await NativeIdsAsync(http, context, $"Items/{Uri.EscapeDataString(source)}/{(stage == 0 ? "InstantMix" : "Similar")}",
-                new() { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = SourceLimit.ToString() });
+        if (stage < 2) return await LibraryMixAsync(http, context, seed, source, stage);
         var reference = stage == 2 ? seed.Artists.FirstOrDefault(artist => artist.Id != null)?.Id : seed.Album?.Id;
         if (!V2Ids.TryDecode(reference, stage == 2 ? V2IdKind.Artist : V2IdKind.Album, out var decoded) || decoded.Source == null) return [];
         var related = LocalLibraryService.ParseExternalResource(decoded.Source);
@@ -165,9 +223,9 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         {
             var songs = stage == 2 ? await providers.GetArtistTracksAsync(context, related.provider!, related.externalId!)
                 : (await providers.GetAlbumAsync(context, related.provider!, related.externalId!))?.Songs ?? [];
-            return songs.Where(song => context.Policy?.Includes(song) != false).Take(SourceLimit).Select(song => song.Id).ToArray();
+            return songs.Where(song => context.Policy?.Includes(song) != false).Take(SourceLimit).Select(FromSong).ToArray();
         }
-        return await NativeIdsAsync(http, context, $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items",
+        return await NativeCandidatesAsync(http, context, $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items",
             new()
             {
                 [stage == 2 ? "artistIds" : "parentId"] = decoded.Source,
@@ -179,14 +237,299 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
             });
     }
 
-    private async Task<IReadOnlyList<string>> NativeIdsAsync(HttpContext http, ProtocolExecutionContext context, string path, Dictionary<string, string> query)
+    private async Task<IReadOnlyList<Candidate>> RadioAsync(HttpContext http, ProtocolExecutionContext context, string provider, string externalId, string publicId)
+    {
+        var radio = await mixes.RadioAsync(context, provider, "song", externalId, publicId, 50, new NativeSearch(http, context, jellyfin));
+        return radio.Select(row => (row.Native?.Id ?? row.Song?.Id) is { } id
+                ? new Candidate(id, row.Song?.Title ?? row.Origin?.Title ?? row.Native?.Name, row.Song?.Artist ?? row.Origin?.Artist ?? row.Native?.ArtistText,
+                    row.Song?.Isrc ?? row.Origin?.Isrc)
+                : null)
+            .OfType<Candidate>().ToArray();
+    }
+
+    private async Task<IReadOnlyList<Candidate>> SimilarAsync(ProtocolExecutionContext context, string provider, string externalId, string publicId) =>
+        (await mixes.SimilarSongsAsync(context, provider, externalId, publicId, SourceLimit))
+            .Where(song => context.Policy?.Includes(song) != false).Select(FromSong).ToArray();
+
+    /// <summary>
+    /// A library song's radio (stage 0) or similar songs (stage 1): the service copy's, already ranked by taste, with
+    /// the library's own InstantMix or Similar list, ranked by taste as well, blended in. A song with no service copy, or
+    /// whose service answers nothing in time, keeps the library's own list.
+    /// </summary>
+    private async Task<IReadOnlyList<Candidate>> LibraryMixAsync(HttpContext http, ProtocolExecutionContext context, V2Track seed, string source, int stage)
+    {
+        var service = ServiceMixAsync(http, context, seed, source, stage);
+        IReadOnlyList<Candidate> library;
+        try
+        {
+            library = await NativeCandidatesAsync(http, context, $"Items/{Uri.EscapeDataString(source)}/{(stage == 0 ? "InstantMix" : "Similar")}",
+                new() { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = SourceLimit.ToString() });
+        }
+        catch (OperationCanceledException)
+        {
+            // The service read stops with the same token; it is not left running after the page.
+            try { await service; }
+            catch (OperationCanceledException) { }
+            throw;
+        }
+        catch (Exception error)
+        {
+            // The library's own list failing still leaves the service's.
+            var gathered = await service;
+            if (gathered.Count == 0) throw;
+            logger.LogInformation("Autoplay used only the service list because the library mix is unavailable ({ErrorType})", error.GetType().Name);
+            return gathered.Where(candidate => !Same(candidate.Id, source)).ToArray();
+        }
+        // The radio starts with the seed's own library copy, which would only take a service song's place in the blend.
+        var ranked = await RankAsync(context, library, seed.Artists.FirstOrDefault()?.Name);
+        return Blend((await service).Where(candidate => !Same(candidate.Id, source)).ToArray(), ranked);
+
+        static bool Same(string id, string other) => id == other || Guid.TryParse(id, out var first) && Guid.TryParse(other, out var second) && first == second;
+    }
+
+    private async Task<IReadOnlyList<Candidate>> ServiceMixAsync(HttpContext http, ProtocolExecutionContext context, V2Track seed, string source, int stage)
+    {
+        if (routes == null) return [];
+        var budget = clock.GetUtcNow().Add(ServiceBudget);
+        if (context.Deadline < budget) budget = context.Deadline;
+        using var timeout = new CancellationTokenSource(Remaining(budget), clock);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, timeout.Token);
+        try
+        {
+            var found = await routes.FindAsync(Bounded(context, budget, stop.Token), [LibrarySeed(seed, source)], search: true, stop.Token);
+            if (!found.TryGetValue(source, out var song)) return [];
+            // The radio and similar songs keep what they gathered when their own budget, ending here, runs out.
+            var bounded = Bounded(context, budget, context.CancellationToken);
+            return stage == 0 ? await RadioAsync(http, bounded, song.Provider, song.ExternalId, song.Id)
+                : await SimilarAsync(bounded, song.Provider, song.ExternalId, song.Id);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested)
+        {
+            if (error is not OperationCanceledException)
+                logger.LogInformation("Autoplay could not use the service copy of a library song ({ErrorType})", error.GetType().Name);
+            return [];
+        }
+    }
+
+    /// <summary>Two service songs, then one from the library's own mix, so both have a say near the top.</summary>
+    internal static IReadOnlyList<Candidate> Blend(IReadOnlyList<Candidate> service, IReadOnlyList<Candidate> library)
+    {
+        if (service.Count == 0) return library;
+        var result = new List<Candidate>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        int fromService = 0, fromLibrary = 0;
+        while (fromService < service.Count || fromLibrary < library.Count)
+        {
+            for (var taken = 0; taken < 2 && fromService < service.Count; fromService++)
+                if (ids.Add(service[fromService].Id)) { result.Add(service[fromService]); taken++; }
+            for (var taken = 0; taken < 1 && fromLibrary < library.Count; fromLibrary++)
+                if (ids.Add(library[fromLibrary].Id)) { result.Add(library[fromLibrary]); taken++; }
+        }
+        return result.Take(SourceLimit).ToArray();
+    }
+
+    /// <summary>
+    /// Songs near more of the listener's other recent songs come first; the source's own order breaks ties. Library
+    /// songs that two or more of those songs share join the list even when the seed's own sources missed them.
+    /// </summary>
+    internal static IReadOnlyList<Candidate> Boost(IReadOnlyList<Candidate> found, Neighbourhood near)
+    {
+        if (near.Sets.Count == 0) return found;
+        var known = found.SelectMany(CandidateKeys).ToHashSet(StringComparer.Ordinal);
+        var joined = near.Shared.Where(candidate => !CandidateKeys(candidate).Any(known.Contains)).Take(SharedLimit);
+        return found.Concat(joined)
+            .Select((candidate, index) => (Candidate: candidate, Index: index, Score: near.Sets.Count(set => CandidateKeys(candidate).Any(set.Contains))))
+            .OrderByDescending(item => item.Score).ThenBy(item => item.Index).Select(item => item.Candidate).Take(SourceLimit).ToArray();
+    }
+
+    // Taste moves the listener's favourite artists up and their skipped ones down, and leaves out songs and artists
+    // they never want to hear. A failed ranking keeps the source's order.
+    private async Task<IReadOnlyList<Candidate>> RankAsync(ProtocolExecutionContext context, IReadOnlyList<Candidate> found, string? seedArtist)
+    {
+        if (taste == null || found.Count == 0 || context.Actor?.EffectiveUserId is not { } user) return found;
+        var songs = found.Select(candidate => new Song
+        {
+            Id = candidate.Id,
+            Title = candidate.Title ?? "",
+            Artist = candidate.Artist ?? "",
+            Artists = candidate.Artist is { Length: > 0 } artist ? [artist] : [],
+            Isrc = candidate.Isrc,
+            IsLocal = true
+        }).ToArray();
+        try
+        {
+            var ranked = await taste.RankAsync(user, songs, seedArtist, context.CancellationToken).WaitAsync(context.CancellationToken);
+            var byId = new Dictionary<string, Candidate>(StringComparer.Ordinal);
+            foreach (var candidate in found) byId.TryAdd(candidate.Id, candidate);
+            return ranked.Select(song => byId[song.Id]).ToArray();
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            logger.LogDebug("Autoplay kept the library order because taste ranking failed ({ErrorType})", error.GetType().Name);
+            return found;
+        }
+    }
+
+    /// <summary>
+    /// Starts reading the songs near the listener's other recent songs. The seeds themselves are read first, in order,
+    /// so the track reader is never used twice at once; their neighbours are then fetched beside the page's own
+    /// sources. Kept for a while per listener and seeds, so following pages ask nothing again.
+    /// </summary>
+    private async Task<Task<Neighbourhood>> NeighboursAsync(HttpContext http, ProtocolExecutionContext context, IReadOnlyList<string> seeds)
+    {
+        var key = $"neighbours:{context.RequireActor().EffectiveUserId:N}:{string.Join(',', seeds.Order(StringComparer.Ordinal))}";
+        if (routes != null && routes.TryRemembered(key, out Neighbourhood known)) return Task.FromResult(known);
+        var budget = clock.GetUtcNow().Add(ServiceBudget);
+        if (context.Deadline < budget) budget = context.Deadline;
+        var timeout = new CancellationTokenSource(Remaining(budget), clock);
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, timeout.Token);
+        var bounded = Bounded(context, budget, stop.Token);
+        var handedOver = false;
+        try
+        {
+            var (read, sources) = await tracks.ReadWithSourcesAsync(http, bounded, seeds, false);
+            var library = read.Tracks.Where(track => !IsExternal(sources[track.Id])).Select(track => LibrarySeed(track, sources[track.Id])).ToArray();
+            var copies = routes == null || library.Length == 0 ? new Dictionary<string, AutoplayServiceSong>()
+                : await routes.FindAsync(bounded, library, search: false, stop.Token);
+            handedOver = true;
+            return GatherAsync(read.Tracks, sources, copies);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || timeout.IsCancellationRequested)
+        {
+            if (error is not OperationCanceledException)
+                logger.LogInformation("Autoplay could not read the listener's other recent songs ({ErrorType})", error.GetType().Name);
+            return Task.FromResult(Neighbourhood.None);
+        }
+        finally
+        {
+            if (!handedOver)
+            {
+                stop.Dispose();
+                timeout.Dispose();
+            }
+        }
+
+        async Task<Neighbourhood> GatherAsync(IReadOnlyList<V2Track> others, IReadOnlyDictionary<string, string> sources,
+            IReadOnlyDictionary<string, AutoplayServiceSong> copies)
+        {
+            try
+            {
+                var lists = await Task.WhenAll(others.Select(track => NeighbourListAsync(http, bounded, track, sources[track.Id], copies.GetValueOrDefault(sources[track.Id]))));
+                var sets = lists.Select(list => (IReadOnlySet<string>)list.SelectMany(CandidateKeys).ToHashSet(StringComparer.Ordinal)).ToArray();
+                var shared = lists.SelectMany(list => list).Where(candidate => !IsExternal(candidate.Id)).DistinctBy(candidate => candidate.Id)
+                    .Where(candidate => sets.Count(set => CandidateKeys(candidate).Any(set.Contains)) >= 2).Take(SharedLimit).ToArray();
+                var result = new Neighbourhood(sets, shared, others.SelectMany(Keys).ToHashSet(StringComparer.Ordinal));
+                if (!timeout.IsCancellationRequested && routes != null) routes.Remember(key, result, NeighboursKept);
+                return result;
+            }
+            catch (Exception error) when (error is not OperationCanceledException || timeout.IsCancellationRequested)
+            {
+                if (error is not OperationCanceledException)
+                    logger.LogInformation("Autoplay could not read what is near the listener's other recent songs ({ErrorType})", error.GetType().Name);
+                return Neighbourhood.None;
+            }
+            finally
+            {
+                stop.Dispose();
+                timeout.Dispose();
+            }
+        }
+    }
+
+    // A recent song's library mix and its service copy's similar songs; either can be missing.
+    private async Task<IReadOnlyList<Candidate>> NeighbourListAsync(HttpContext http, ProtocolExecutionContext context, V2Track track, string source,
+        AutoplayServiceSong? copy)
+    {
+        var lists = new List<Task<IReadOnlyList<Candidate>>>();
+        if (!IsExternal(source))
+            lists.Add(Quiet(NativeCandidatesAsync(http, context, $"Items/{Uri.EscapeDataString(source)}/InstantMix",
+                new() { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = NeighbourLimit.ToString() })));
+        if ((copy ?? ServiceOf(track, source)) is { } song && context.Policy?.IsAutomatic(song.Provider) != false)
+            lists.Add(Quiet(SimilarServiceSongsAsync(context, song)));
+        return (await Task.WhenAll(lists)).SelectMany(list => list).ToArray();
+
+        async Task<IReadOnlyList<Candidate>> Quiet(Task<IReadOnlyList<Candidate>> read)
+        {
+            try { return await read; }
+            catch (Exception error) when (error is not OperationCanceledException) { return []; }
+        }
+    }
+
+    private async Task<IReadOnlyList<Candidate>> SimilarServiceSongsAsync(ProtocolExecutionContext context, AutoplayServiceSong song) =>
+        (await providers.GetSimilarSongsAsync(context, song.Provider, song.ExternalId, NeighbourLimit))
+            .Where(item => context.Policy?.Includes(item) != false).Select(FromSong).ToArray();
+
+    /// <summary>The service song a track read from a service stands for, or null for a library song.</summary>
+    private static AutoplayServiceSong? ServiceOf(V2Track track, string source)
+    {
+        var parsed = LocalLibraryService.ParseExternalResource(source);
+        if (parsed.isExternal && parsed.provider != "allstarr" && parsed.type == "song" && parsed.externalId != null)
+            return new(parsed.provider!, parsed.externalId);
+        if (parsed.provider != "allstarr") return null;
+        var service = track.ExternalIds.FirstOrDefault(pair => pair.Key is not ("isrc" or "musicbrainzRecording"));
+        return service.Key != null && V2Ids.IsValidSource($"ext-{service.Key}-song-{service.Value}", V2IdKind.Track)
+            ? new(service.Key, service.Value) : null;
+    }
+
+    private static AutoplayLibrarySeed LibrarySeed(V2Track track, string source) => new(source,
+        Guid.TryParse(track.CanonicalRecordingId, out var recording) ? recording : null, track.Title,
+        track.Artists.FirstOrDefault()?.Name ?? "", track.ExternalIds.GetValueOrDefault("isrc"));
+
+    private static Candidate FromSong(Song song) => new(song.Id, song.Title, song.Artist, song.Isrc);
+
+    private async Task<IReadOnlyList<Candidate>> NativeCandidatesAsync(HttpContext http, ProtocolExecutionContext context, string path, Dictionary<string, string> query)
     {
         var (body, status) = await jellyfin.GetJsonAsync(path, query, http.Request.Headers, context.CancellationToken);
         using var document = body;
         if (status != 200 || document == null) throw new HttpRequestException("Library mix is unavailable.");
-        return document.RootElement.TryGetProperty("Items", out var items) && items.ValueKind == JsonValueKind.Array
-            ? items.EnumerateArray().Where(item => item.TryGetProperty("Id", out var id) && id.ValueKind == JsonValueKind.String)
-                .Select(item => item.GetProperty("Id").GetString()!).Where(id => V2Ids.IsValidSource(id, V2IdKind.Track)).Take(SourceLimit).ToArray() : [];
+        if (!document.RootElement.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array) return [];
+        var result = new List<Candidate>();
+        foreach (var item in items.EnumerateArray())
+        {
+            if (V2TrackReader.String(item, "Id") is not { } id || !V2Ids.IsValidSource(id, V2IdKind.Track)) continue;
+            var artist = V2TrackReader.Refs(item, "ArtistItems").FirstOrDefault()?.Name ?? V2TrackReader.Refs(item, "AlbumArtists").FirstOrDefault()?.Name ??
+                (item.TryGetProperty("Artists", out var names) && names.ValueKind == JsonValueKind.Array
+                    ? names.EnumerateArray().Where(name => name.ValueKind == JsonValueKind.String).Select(name => name.GetString()).FirstOrDefault() : null);
+            result.Add(new(id, V2TrackReader.String(item, "Name"), artist));
+            if (result.Count == SourceLimit) break;
+        }
+        return result;
+    }
+
+    private static bool IsExternal(string id) => id.StartsWith("ext-", StringComparison.Ordinal);
+
+    // What a source suggestion is recognised by across sources: its id, its ISRC and its lead artist and title.
+    private static IEnumerable<string> CandidateKeys(Candidate candidate)
+    {
+        yield return "id:" + (Guid.TryParse(candidate.Id, out var native) ? native.ToString("N") : candidate.Id);
+        if (AutoplaySeedRoutes.Isrc(candidate.Isrc) is { } isrc) yield return "isrc:" + isrc;
+        if (string.IsNullOrWhiteSpace(candidate.Title) || string.IsNullOrWhiteSpace(candidate.Artist)) yield break;
+        var artist = FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SplitCredits(candidate.Artist).FirstOrDefault() ?? candidate.Artist);
+        var title = FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(candidate.Title));
+        if (artist.Length > 0 && title.Length > 0) yield return "name:" + artist + "|" + title;
+    }
+
+    // Every spelling of a song id reduces to its recording or its library or service id, so an excluded song is
+    // recognised whichever of its ids the client holds.
+    private static IEnumerable<string> IdKeys(string? id)
+    {
+        if (!V2Ids.TryDecode(id, V2IdKind.Track, out var decoded)) yield break;
+        if (decoded.Recording is { } recording)
+        {
+            yield return "rec:" + recording.ToString("N");
+            yield break;
+        }
+        var source = decoded.Source!;
+        var parsed = LocalLibraryService.ParseExternalResource(source);
+        if (parsed.provider == "allstarr" && Guid.TryParse(parsed.externalId, out var canonical)) yield return "rec:" + canonical.ToString("N");
+        else yield return "src:" + (Guid.TryParse(source, out var native) ? native.ToString("N") : source);
+    }
+
+    private static IEnumerable<string> TrackKeys(V2Track track)
+    {
+        foreach (var id in track.Aliases.Prepend(track.Id).Append(track.LibraryItemId ?? track.Id))
+            foreach (var key in IdKeys(id)) yield return key;
+        if (Guid.TryParse(track.CanonicalRecordingId, out var recording)) yield return "rec:" + recording.ToString("N");
     }
 
     private static IEnumerable<string> Keys(V2Track track)
@@ -208,6 +551,12 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(cursor, CursorJson);
         return WebEncoders.Base64UrlEncode(bytes) + "." + Fingerprint(bytes);
+    }
+
+    private TimeSpan Remaining(DateTimeOffset deadline)
+    {
+        var duration = deadline - clock.GetUtcNow();
+        return duration > TimeSpan.Zero ? duration : TimeSpan.Zero;
     }
 
     internal static ProtocolExecutionContext Bounded(ProtocolExecutionContext context, DateTimeOffset deadline, CancellationToken token) =>
