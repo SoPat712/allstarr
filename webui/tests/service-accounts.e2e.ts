@@ -878,7 +878,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
       id: "deezer-account", providerId: "deezer", displayName: "Deezer", scope: "Shared", ownerUserId: null, supportedAudiences: ["Personal", "Shared"],
       enabled: true, canManage: true, secret: { configured: false, revoked: false } }] } }));
     await page.route("**/api/admin/providers/status", route => route.fulfill({ json: [
-      ["metadata", true, null], ["streaming", false, "Forbidden"], ["downloads", false, "sign_in_needed"], ["playlists", false, "sign_in_needed"],
+      ["metadata", true, null], ["streaming", false, "service_unavailable"], ["downloads", false, "sign_in_needed"], ["playlists", false, "sign_in_needed"],
     ].map(([capability, ready, reasonCode]) => ({
       provider: "deezer", providerAccountId: "deezer-account", providerAccountName: "Deezer", capability, accountScope: "shared",
       supported: true, enabled: true, configuration: "configured", health: ready ? "healthy" : "degraded", ready, canAttempt: true, canTest: true,
@@ -900,6 +900,12 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
       // comes from font metrics settling on a slow runner, so the limit sits between the two.
       const [label, state] = [await row.locator(".service-check-name").boundingBox(), await row.locator(".service-check-status").boundingBox()];
       expect(Math.abs(label!.y + label!.height / 2 - (state!.y + state!.height / 2))).toBeLessThan(13);
+    }
+    // A long state ("Source service unavailable") wraps inside its own column; it never covers the check's name.
+    await expect(account.locator(".service-check").filter({ hasText: "Streaming" })).toContainText("Source service unavailable");
+    for (const row of await account.locator(".service-check").all()) {
+      const [label, state] = [await row.locator(".service-check-name").boundingBox(), await row.locator(".service-check-status .badge").boundingBox()];
+      expect(label!.x + label!.width, await row.innerText()).toBeLessThanOrEqual(state!.x + 1);
     }
     for (const button of await account.locator('[data-slot="button"]').all())
       expect((await button.boundingBox())!.height, await button.innerText()).toBeLessThanOrEqual(40);

@@ -6346,9 +6346,10 @@
     padding: 0 var(--space-6) var(--space-5);
   }
 
+  /* The name keeps at least its longest word; a long state wraps inside its own column instead of covering it. */
   .service-check {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) auto auto;
     align-items: center;
     gap: var(--space-3);
     min-height: 3rem;
@@ -6362,6 +6363,18 @@
     gap: 2px;
     padding-block: var(--space-2);
     text-align: right;
+  }
+
+  .service-check-status {
+    min-width: 0;
+  }
+
+  .service-check-status > .badge {
+    max-width: 100%;
+    padding-block: 3px;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
   }
 
   .service-check-status > small {
