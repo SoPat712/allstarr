@@ -683,7 +683,82 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
 
 internal static class PersistenceGuard
 {
-    private static readonly string[] ForbiddenNames = ["password", "secret", "token", "cookie", "authorization", "credential", "audio", "mediaBytes", "base64"];
+    // A property name is refused by the meaning of its words, not by any substring, so a harmless name such as
+    // audioQuality, hasAudio, nextPageToken or tokenCount is kept while a secret or a media payload is still refused.
+    // The name is split into lowercase words at camelCase, snake_case, kebab-case and dot boundaries, then:
+    //  - a name that holds one of these anywhere, even run together ("authpassword"), is always refused: they have no
+    //    harmless use in a stored match or playlist payload;
+    //  - a word that contains "token" is refused (access, refresh, auth, api, bearer, session, id and plain tokens),
+    //    except a pagination cursor (pageToken, nextPageToken, continuationToken, cursorToken, syncToken) or a count
+    //    of tokens (tokenCount), which carry no credential;
+    //  - "audio" or "media" is refused when it names the payload itself: a bare "audio", rawAudio/rawMedia, or either
+    //    followed by bytes, data, base64, blob, payload, buffer or content. A word that describes audio (audioQuality,
+    //    hasAudio) is kept, and so is a bare "Media", which stored track media facts use for codec and container.
+    // String values are checked separately, whatever their name: data: media URIs, signed URLs and long base64 runs.
+    private static readonly string[] ForbiddenFragments =
+    [
+        "password", "passwd", "passphrase", "secret", "cookie", "credential", "authorization", "bearer", "base64",
+        "mediabytes", "audiobytes", "audiodata", "apikey", "privatekey", "signingkey"
+    ];
+    private static readonly HashSet<string> TokenCursorPrefixes = ["page", "next", "prev", "previous", "continuation", "cursor", "sync"];
+    private static readonly HashSet<string> TokenCountSuffixes = ["count", "counts"];
+    private static readonly HashSet<string> AllowedTokenWords = ["pagetoken", "nextpagetoken", "nexttoken", "prevtoken", "continuationtoken", "cursortoken", "synctoken", "tokencount"];
+    private static readonly HashSet<string> PayloadSuffixes = ["bytes", "data", "base64", "blob", "payload", "buffer", "content"];
+    private static readonly HashSet<string> MediaWords = ["audio", "media"];
+    private static readonly string[] SignedUrlMarkers = ["X-Amz-Signature=", "X-Goog-Signature=", "Key-Pair-Id="];
+
+    internal static bool IsForbiddenName(string name)
+    {
+        var words = NameWords(name);
+        var joined = string.Concat(words);
+        if (ForbiddenFragments.Any(fragment => joined.Contains(fragment, StringComparison.Ordinal))) return true;
+        for (var index = 0; index < words.Count; index++)
+        {
+            var word = words[index];
+            var previous = index > 0 ? words[index - 1] : null;
+            var next = index + 1 < words.Count ? words[index + 1] : null;
+            if (word.Contains("token", StringComparison.Ordinal))
+            {
+                var cursor = word is "token" or "tokens" &&
+                    ((previous != null && TokenCursorPrefixes.Contains(previous)) || (next != null && TokenCountSuffixes.Contains(next)));
+                if (!cursor && !AllowedTokenWords.Contains(word)) return true;
+            }
+            if (MediaWords.Contains(word) && ((words.Count == 1 && word == "audio") || previous == "raw" ||
+                (next != null && PayloadSuffixes.Contains(next)))) return true;
+        }
+        return false;
+    }
+
+    private static List<string> NameWords(string name)
+    {
+        var words = new List<string>();
+        var current = new System.Text.StringBuilder();
+        for (var index = 0; index < name.Length; index++)
+        {
+            var character = name[index];
+            if (!char.IsLetterOrDigit(character))
+            {
+                Flush();
+                continue;
+            }
+            // A new word starts at a lower-to-upper change (pageToken) and at the last capital of an acronym
+            // that is followed by lowercase (APIToken is api + token).
+            if (char.IsUpper(character) && current.Length > 0 &&
+                (char.IsLower(name[index - 1]) || char.IsDigit(name[index - 1]) ||
+                 index + 1 < name.Length && char.IsLower(name[index + 1]) && char.IsUpper(name[index - 1])))
+                Flush();
+            current.Append(char.ToLowerInvariant(character));
+        }
+        Flush();
+        return words;
+
+        void Flush()
+        {
+            if (current.Length > 0) words.Add(current.ToString());
+            current.Clear();
+        }
+    }
+
     public static bool IsPublicPlaylistSource(IProviderRegistry? registry, string providerId) =>
         registry != null && registry.TryGet(providerId, out var descriptor) && descriptor!.Capabilities.Any(item => item.Capability == ProviderCapabilityKind.Playlist &&
             item.SupportsPublicRead && item.SupportState == ProviderCapabilitySupportState.Supported) &&
@@ -706,8 +781,12 @@ internal static class PersistenceGuard
     }
     private static void Walk(JsonElement value, string name)
     {
-        if (value.ValueKind == JsonValueKind.Object) foreach (var property in value.EnumerateObject()) { if (ForbiddenNames.Any(forbidden => property.Name.Contains(forbidden, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Credentials and media payloads may not be persisted.", name); Walk(property.Value, name); }
+        if (value.ValueKind == JsonValueKind.Object) foreach (var property in value.EnumerateObject()) { if (IsForbiddenName(property.Name)) throw new ArgumentException("Credentials and media payloads may not be persisted.", name); Walk(property.Value, name); }
         else if (value.ValueKind == JsonValueKind.Array) foreach (var item in value.EnumerateArray()) Walk(item, name);
-        else if (value.ValueKind == JsonValueKind.String) { var text = value.GetString(); if (text?.StartsWith("data:audio", StringComparison.OrdinalIgnoreCase) == true || text?.Contains("X-Amz-Signature=", StringComparison.OrdinalIgnoreCase) == true) throw new ArgumentException("Signed URLs and media payloads may not be persisted.", name); }
+        else if (value.ValueKind == JsonValueKind.String) { var text = value.GetString(); if (text?.StartsWith("data:audio", StringComparison.OrdinalIgnoreCase) == true || SignedUrlMarkers.Any(marker => text?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true) || IsEncodedBlob(text)) throw new ArgumentException("Signed URLs and media payloads may not be persisted.", name); }
     }
+
+    // A long unbroken run of base64 characters is an encoded file whatever its property is called.
+    private static bool IsEncodedBlob(string? text) =>
+        text is { Length: >= 4096 } && text.All(character => char.IsAsciiLetterOrDigit(character) || character is '+' or '/' or '=' or '-' or '_');
 }
