@@ -178,6 +178,10 @@ public class AdminAuthenticationMiddleware
 
         if (path.TrimEnd('/').Equals("/api/admin/preferences", StringComparison.OrdinalIgnoreCase))
             return HttpMethods.IsGet(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
+        // A listener's own music libraries and starting artists; the clean-only lock under users/ stays an administrator's.
+        if (path.TrimEnd('/').Equals("/api/admin/preferences/libraries", StringComparison.OrdinalIgnoreCase) ||
+            path.TrimEnd('/').Equals("/api/admin/preferences/starting-artists", StringComparison.OrdinalIgnoreCase))
+            return HttpMethods.IsGet(method) || HttpMethods.IsPut(method);
 
         if (path.TrimEnd('/').Equals("/api/admin/stats", StringComparison.OrdinalIgnoreCase) ||
             path.TrimEnd('/').Equals("/api/admin/stats/art", StringComparison.OrdinalIgnoreCase))

@@ -130,6 +130,61 @@ test("a listener picks their own music libraries and keeps at least one", async 
   expect(writes).toEqual([["mine"], null]);
 });
 
+for (const [width, theme] of [[390, "light"], [1280, "dark"], [1280, "light"], [390, "dark"]] as const) {
+  test(`a listener picks starting artists for their mixes at ${width}px ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    const writes: string[][] = [];
+    let names = ["Robyn"];
+    await mockShell(page, false, route => fulfillJson(route, response({ explicitFilter: "All", showExternalLabel: true,
+      showExplicitLabel: true, revision: "current", usesHouseholdDefaults: true })));
+    await page.route("**/api/admin/preferences/starting-artists", async route => {
+      if (route.request().method() === "PUT") { names = route.request().postDataJSON().names; writes.push(names); }
+      return fulfillJson(route, { names, maximum: 10, revision: writes.length });
+    });
+    await page.route("**/api/admin/releases/artists/search?**", route => fulfillJson(route, [
+      { providerId: "deezer", artistId: "1", displayName: "Björk" },
+      { providerId: "deezer", artistId: "2", displayName: "Björk Guðmundsdóttir & Tríó Guðmundar Ingólfssonar" },
+    ]));
+    await page.goto("/#/preferences");
+    const card = page.getByRole("region", { name: "Starting artists", exact: true });
+    const picked = card.getByRole("list", { name: "Your starting artists" });
+    await expect(picked.getByRole("listitem")).toHaveText(["Robyn"]);
+
+    await card.getByRole("searchbox", { name: "Add an artist" }).fill("bjork");
+    await card.getByRole("button", { name: "Add Björk", exact: true }).click();
+    await expect(picked.getByRole("listitem")).toHaveText(["Robyn", "Björk"]);
+    await expect(card.getByRole("searchbox", { name: "Add an artist" })).toHaveValue("");
+
+    // A name no service lists can still be picked as written.
+    await card.getByRole("searchbox", { name: "Add an artist" }).fill("The Knife");
+    await card.getByRole("button", { name: "Add “The Knife” as written" }).click();
+    await expect(picked.getByRole("listitem")).toHaveText(["Robyn", "Björk", "The Knife"]);
+    await card.getByRole("searchbox", { name: "Add an artist" }).fill("Robyn");
+    await expect(card.getByRole("button", { name: "Add “Robyn” as written" })).toBeDisabled();
+    await card.getByRole("searchbox", { name: "Add an artist" }).fill("");
+    await page.screenshot({ path: `test-results/shots-uisettings/starting-artists-${width}-${theme}.png`, fullPage: true });
+
+    await card.getByRole("button", { name: "Remove Robyn" }).click();
+    await expect(picked.getByRole("listitem")).toHaveText(["Björk", "The Knife"]);
+    expect(writes).toEqual([["Robyn", "Björk"], ["Robyn", "Björk", "The Knife"], ["Björk", "The Knife"]]);
+    if (width === 390) await expectContainedMobileGeometry(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+test("a listener with ten starting artists is told to remove one before adding", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockShell(page, false, route => fulfillJson(route, response({ explicitFilter: "All", showExternalLabel: true,
+    showExplicitLabel: true, revision: "current", usesHouseholdDefaults: true })));
+  await page.route("**/api/admin/preferences/starting-artists", route =>
+    fulfillJson(route, { names: Array.from({ length: 10 }, (_, index) => `Artist ${index + 1}`), maximum: 10, revision: 3 }));
+  await page.goto("/#/preferences");
+  const card = page.getByRole("region", { name: "Starting artists", exact: true });
+  await expect(card.getByRole("status")).toHaveText("That's 10, the most you can pick. Remove one to add another.");
+  await expect(card.getByRole("searchbox")).toHaveCount(0);
+});
+
 test("listener autosaves each change and resets with the latest returned revision", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });

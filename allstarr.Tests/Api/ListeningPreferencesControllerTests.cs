@@ -135,6 +135,48 @@ public sealed class ListeningPreferencesControllerTests
         Assert.DoesNotContain("private", System.Text.Json.JsonSerializer.Serialize(forbidden.Value));
     }
 
+    [Fact]
+    public async Task StartingArtistsAreReadAndReplacedOnlyForTheSignedInListener()
+    {
+        var user = Guid.CreateVersion7();
+        var settings = new Mock<IDurableRuntimeSettings>(MockBehavior.Strict);
+        var stored = new StartingArtistsSetting([], 0);
+        settings.Setup(s => s.GetStartingArtistsAsync(user, It.IsAny<CancellationToken>())).ReturnsAsync(() => stored);
+        settings.Setup(s => s.UpdateStartingArtistsAsync(user, It.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "Robyn", "Björk" })),
+                It.IsAny<CancellationToken>()))
+            .Callback(() => stored = new StartingArtistsSetting(["Robyn", "Björk"], 1)).Returns(Task.CompletedTask);
+        var controller = Controller(settings.Object, user, false);
+
+        var empty = System.Text.Json.JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await controller.GetStartingArtists(default)).Value);
+        Assert.Contains("\"names\":[]", empty);
+        Assert.Contains("\"maximum\":10", empty);
+        var saved = System.Text.Json.JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(
+            await controller.UpdateStartingArtists(new(["Robyn", "Björk"]), default)).Value, new System.Text.Json.JsonSerializerOptions
+            { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        Assert.Contains("\"names\":[\"Robyn\",\"Björk\"]", saved);
+        Assert.Contains("\"revision\":1", saved);
+        Assert.Equal("private, no-store", controller.Response.Headers.CacheControl.ToString());
+        settings.VerifyAll();
+    }
+
+    [Fact]
+    public async Task StartingArtistsRefuseBadListsAndUnlinkedSessionsWithoutDetails()
+    {
+        var user = Guid.CreateVersion7();
+        var settings = new Mock<IDurableRuntimeSettings>(MockBehavior.Strict);
+        settings.Setup(s => s.UpdateStartingArtistsAsync(user, It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("private detail"));
+        var bad = Assert.IsType<BadRequestObjectResult>(await Controller(settings.Object, user, false)
+            .UpdateStartingArtists(new(Enumerable.Range(0, 11).Select(index => $"Artist {index}").ToArray()), default));
+        Assert.DoesNotContain("private", System.Text.Json.JsonSerializer.Serialize(bad.Value));
+
+        var unlinked = Controller(settings.Object, null, false);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await unlinked.GetStartingArtists(default)).StatusCode);
+        unlinked.HttpContext.Items.Clear();
+        Assert.IsType<UnauthorizedResult>(await unlinked.UpdateStartingArtists(new(["Robyn"]), default));
+        settings.Verify(s => s.UpdateStartingArtistsAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static ListeningPreferencesController Controller(IDurableRuntimeSettings settings,
         Guid? user, bool administrator)
     {

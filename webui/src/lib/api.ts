@@ -2242,12 +2242,18 @@ export const providerUse = {
 };
 
 export type MyLibraries = { selected: string[] | null; available: { id: string; name: string }[] };
+/** Artists a listener picked to start their mixes, in their order; `maximum` is how many they may pick. */
+export type StartingArtists = { names: string[]; maximum: number; revision: number };
 
 export const listeningPreferences = {
   get: () => json<PersonalListeningPreferences>("/api/admin/preferences"),
   libraries: () => json<MyLibraries>("/api/admin/preferences/libraries"),
   saveLibraries: (selected: string[] | null) => json<MyLibraries>("/api/admin/preferences/libraries", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selected }),
+  }),
+  startingArtists: () => json<StartingArtists>("/api/admin/preferences/starting-artists"),
+  saveStartingArtists: (names: string[]) => json<StartingArtists>("/api/admin/preferences/starting-artists", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names }),
   }),
   lock: (userId: string) => json<PersonalListeningPreferences>(`/api/admin/preferences/users/${encodeURIComponent(userId)}/clean-only-lock`),
   saveLock: (userId: string, locked: boolean, expectedRevision: string) =>

@@ -136,6 +136,10 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("/api/admin/library-promotions/019f48f2-5f28-7b11-b42d-0d9b76b73b40/songs/019f48f2-5f28-7b11-b42d-0d9b76b73b41/review", "POST")]
     [InlineData("/api/admin/preferences", "PUT")]
     [InlineData("/api/admin/preferences", "DELETE")]
+    [InlineData("/api/admin/preferences/libraries", "GET")]
+    [InlineData("/api/admin/preferences/libraries", "PUT")]
+    [InlineData("/api/admin/preferences/starting-artists", "GET")]
+    [InlineData("/api/admin/preferences/starting-artists", "PUT")]
     [InlineData("/api/admin/releases", "GET")]
     [InlineData("/api/admin/releases/artists", "GET")]
     [InlineData("/api/admin/releases/artists", "PUT")]
@@ -367,6 +371,9 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("/api/admin/activity/tasks/anything", "GET")]
     [InlineData("/api/admin/favorite-action-policies", "GET")]
     [InlineData("/api/admin/jellyfin/playlists", "GET")]
+    [InlineData("/api/admin/preferences/users/11111111-1111-1111-1111-111111111111/clean-only-lock", "PUT")]
+    [InlineData("/api/admin/preferences/starting-artists", "DELETE")]
+    [InlineData("/api/admin/preferences/libraries/extra", "GET")]
     public async Task InvokeAsync_NonAdminUser_RemainsBlockedFromAdminAndInvalidAccountRoutes(
         string path,
         string method)

@@ -39,6 +39,38 @@ public sealed class ListeningPreferencesController(IDurableRuntimeSettings setti
         catch (HttpRequestException) { return StatusCode(503, new { error = "Your music libraries can't be read right now. Try again shortly." }); }
     }
 
+    /// <summary>The artists this listener picked to start their mixes while they have little listening history.</summary>
+    [HttpGet("starting-artists")]
+    public Task<IActionResult> GetStartingArtists(CancellationToken cancellationToken) =>
+        StartingArtistsAsync(userId => settings.GetStartingArtistsAsync(userId, cancellationToken));
+
+    /// <summary>Replaces this listener's starting artists, in the order given; an empty list clears them.</summary>
+    [HttpPut("starting-artists")]
+    public Task<IActionResult> UpdateStartingArtists([FromBody] UpdateStartingArtistsRequest request, CancellationToken cancellationToken) =>
+        StartingArtistsAsync(async userId =>
+        {
+            await settings.UpdateStartingArtistsAsync(userId, request.Names ?? [], cancellationToken);
+            return await settings.GetStartingArtistsAsync(userId, cancellationToken);
+        });
+
+    private async Task<IActionResult> StartingArtistsAsync(Func<Guid, Task<StartingArtistsSetting>> action)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (session.AllstarrUserId is not { } userId) return StatusCode(403, new { error = "A linked backend user is required." });
+        try
+        {
+            var setting = await action(userId);
+            return Ok(new { names = setting.Names, maximum = StartingArtistsSetting.Maximum, revision = setting.Revision });
+        }
+        catch (UnauthorizedAccessException) { return StatusCode(403, new { error = "This user cannot change listening preferences." }); }
+        catch (RuntimeSettingConflictException) { return Conflict(new { error = "Your starting artists changed. Reload them and try again." }); }
+        catch (ArgumentException)
+        {
+            return BadRequest(new { error = $"Pick up to {StartingArtistsSetting.Maximum} artists, each name 1 to {StartingArtistsSetting.MaximumNameLength} characters." });
+        }
+    }
+
     [HttpGet]
     public Task<IActionResult> Get(CancellationToken cancellationToken) => ExecuteAsync(
         userId => settings.GetPreferencesAsync(userId, cancellationToken));
@@ -86,3 +118,4 @@ public sealed record UpdateListeningPreferencesRequest(
 public sealed record ResetListeningPreferencesRequest(string ExpectedRevision);
 public sealed record UpdateCleanOnlyLockRequest(bool Locked, string ExpectedRevision);
 public sealed record UpdateMyLibrariesRequest(IReadOnlyList<string>? Selected);
+public sealed record UpdateStartingArtistsRequest(IReadOnlyList<string>? Names);

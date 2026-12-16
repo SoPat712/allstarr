@@ -18,6 +18,7 @@
   import { audioQualityOptions, playbackStartLabel, playbackStartOptions } from "$lib/settings";
   import SelectField from "$lib/components/SelectField.svelte";
   import MyLibrariesCard from "$lib/components/MyLibrariesCard.svelte";
+  import StartingArtistsCard from "$lib/components/StartingArtistsCard.svelte";
   import ConnectCard from "$lib/components/ConnectCard.svelte";
 
   // Settings passes the household's status so the page has one status line.
@@ -231,6 +232,7 @@
     </section>
 
     <MyLibrariesCard {administrator} />
+    <StartingArtistsCard {administrator} />
 
     <div class="settings-card preferences-panel elsewhere-panel">
       <header class="panel-heading"><h3>Elsewhere</h3></header>

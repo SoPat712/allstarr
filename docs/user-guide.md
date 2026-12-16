@@ -260,6 +260,7 @@ Open your name in the sidebar, or **More → Listening settings** on a phone. Th
 - **Playback start:** **Fast start** prefers the quickest lossless source, **Balanced** (the default) favors quality when songs still start within about three seconds, **Best quality** always prefers the highest quality. Between services of the same quality, the one that has been starting soonest goes first; your household's service order decides when none has been timed yet.
 - **Quality limit** can be lower than the household's limit, not higher. It applies to everything you play, your own library included.
 - **Your music libraries**, shown when there are several, picks the libraries your mixes, autoplay and search draw from, in every app. A streaming song whose only copy in your library sits in a library you left out shows as the streaming song.
+- **Starting artists** gives a new listener's mixes somewhere to start: Discover Weekly and the mood mixes grow from the artists you play most, and until you have played enough they start from up to ten artists you pick here (with none, from the charts). Type a name to see matching artists, or add it as written.
 - **Reset to household defaults** drops your choices.
 
 Reload search results, playlists or queues in your app to see changes.
