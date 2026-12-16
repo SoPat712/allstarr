@@ -66,7 +66,7 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
         var search = string.IsNullOrWhiteSpace(query)
             ? string.Empty
             : $"&SearchTerm={Escape(query.Trim())}";
-        var path = $"Users/{Escape(context.VerifiedPrincipalId)}/Items?IncludeItemTypes=Playlist&Recursive=true&Fields=Overview,ChildCount,PrimaryImageTag,DateCreated&StartIndex={offset}&Limit={limit}{search}";
+        var path = $"Items?userId={Escape(context.VerifiedPrincipalId)}&IncludeItemTypes=Playlist&Recursive=true&Fields=Overview,ChildCount,PrimaryImageTag,DateCreated&StartIndex={offset}&Limit={limit}{search}";
         var response = await SendAsync(context, HttpMethod.Get, path, null, cancellationToken);
         if (!response.IsSuccess)
             return ConvertFailure<IReadOnlyList<BackendPlaylistSummary>>(response);
@@ -117,7 +117,7 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
         string name,
         CancellationToken cancellationToken)
     {
-        var path = $"Users/{Escape(context.VerifiedPrincipalId)}/Items?IncludeItemTypes=Playlist&Recursive=true&SearchTerm={Escape(name)}";
+        var path = $"Items?userId={Escape(context.VerifiedPrincipalId)}&IncludeItemTypes=Playlist&Recursive=true&SearchTerm={Escape(name)}";
         var response = await SendAsync(context, HttpMethod.Get, path, null, cancellationToken);
         if (!response.IsSuccess) return ConvertFailure<BackendPlaylistSnapshot?>(response);
 
@@ -143,7 +143,7 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
         foreach (var batch in backendItemIds.Distinct(StringComparer.Ordinal).Chunk(100))
         {
             var response = await SendAsync(context, HttpMethod.Get,
-                $"Users/{Escape(context.VerifiedPrincipalId)}/Items?Ids={Csv(batch)}&Fields=RunTimeTicks&Limit=100",
+                $"Items?userId={Escape(context.VerifiedPrincipalId)}&Ids={Csv(batch)}&Fields=RunTimeTicks&Limit=100",
                 null, cancellationToken);
             if (!response.IsSuccess) return ConvertFailure<IReadOnlyList<BackendPlaylistMember>>(response);
             using var document = JsonDocument.Parse(response.Body!);
@@ -171,7 +171,7 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
         using var gate = new SemaphoreSlim(ConcurrentMemberPages);
         var pages = new Dictionary<int, Task<HttpResult>>();
         // The metadata and the first page of members don't depend on each other, so both are asked for together.
-        var metadataRead = SendAsync(context, HttpMethod.Get, $"Users/{Escape(context.VerifiedPrincipalId)}/Items/{Escape(backendPlaylistId)}", null, reads.Token);
+        var metadataRead = SendAsync(context, HttpMethod.Get, JellyfinItemRoutes.Item(context.VerifiedPrincipalId, backendPlaylistId), null, reads.Token);
         pages[0] = ReadPageAsync(0);
         try
         {

@@ -58,7 +58,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task TimingTrackReadsAndHistoryExposeTheirWork()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""")
             : Json(200, """{"Items":[{"Id":"native","Type":"Audio","Name":"Track"}]}"""));
         using var client = CreateClientApiClient(factory);
@@ -98,7 +98,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task TimingLyricsSearchExposesMatchingAndIndexWaits()
     {
-        using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientApiFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
@@ -130,7 +130,7 @@ public sealed partial class ProtocolRouteFixtureTests
         HttpResponseMessage Backend(HttpRequestMessage request)
         {
             Interlocked.Increment(ref backendCalls);
-            return request.RequestUri!.AbsolutePath == "/Users/Me" ? Json(200, """{"Id":"listener"}""") :
+            return BackendRoute(request) == "/Users/Me" ? Json(200, """{"Id":"listener"}""") :
                 Json(200, """{"Items":[{"Id":"native","Type":"Audio","Name":"Track","Artists":["Artist"]}],"TotalRecordCount":1,"StartIndex":0}""");
         }
         using var factory = new ProtocolFactory("Jellyfin", Backend, services =>

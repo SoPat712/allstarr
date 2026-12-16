@@ -78,7 +78,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientMixFactory(new(), configure: services => services.Configure<MvcOptions>(options =>
             options.Filters.Add(new ClientApiObservationFilter(context => observed = context))), observe: request =>
         {
-            if (request.RequestUri!.AbsolutePath != "/Users/listener/Items") return;
+            if (BackendRoute(request) != "/Users/listener/Items") return;
             Interlocked.Increment(ref nativeReads);
             Thread.Sleep(150);
         });

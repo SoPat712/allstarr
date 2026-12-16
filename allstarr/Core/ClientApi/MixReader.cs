@@ -288,7 +288,7 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
         var result = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var batch in ids.Chunk(100))
         {
-            var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
+            var (body, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
                 new()
                 {
                     ["ids"] = string.Join(',', batch),

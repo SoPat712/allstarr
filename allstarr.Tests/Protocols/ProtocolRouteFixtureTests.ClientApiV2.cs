@@ -33,8 +33,8 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientDetailsFactory(request =>
         {
             authorizations.Add(request.Headers.TryGetValues("Authorization", out var values) ? values.Single() : "");
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            Assert.Equal("/Users/listener/Items", request.RequestUri.AbsolutePath);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            Assert.Equal("/Users/listener/Items", BackendRoute(request));
             return Json(200, V2LibrarySong);
         });
         using var fixtures = new ProviderIconFiles();
@@ -108,7 +108,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<LibraryRecordingLookup> lookups, CancellationToken _) =>
                 (IReadOnlyDictionary<string, string>)lookups.Where(lookup => lookup.RecordingId == null && lookup.Isrc == "USAT21900001")
                     .ToDictionary(lookup => lookup.PublicId, _ => "native1", StringComparer.Ordinal));
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(200, V2LibrarySong), services =>
             {
                 services.RemoveAll<IProtocolProviderGateway>();
@@ -180,7 +180,7 @@ public sealed partial class ProtocolRouteFixtureTests
         };
         gateway.Setup(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(StoredSong);
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"), services =>
             {
                 services.RemoveAll<IProtocolProviderGateway>();
@@ -281,7 +281,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("/allstarr/v1/tracks/native1?include=artist")]
     public async Task ClientApiV2_TracksRejectInvalidRequests(string path)
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
@@ -292,7 +292,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApiV2_TrackListsReportIdsThatCannotBeSongsAsMissing()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
@@ -307,7 +307,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApiV2_TracksRejectTooManyIds()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
@@ -344,11 +344,11 @@ public sealed partial class ProtocolRouteFixtureTests
         var imageAuthorizations = new List<string?>();
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             // The relay first confirms the signed-in listener can see the item.
-            if (request.RequestUri.AbsolutePath == "/Items")
+            if (BackendRoute(request) == "/Items")
                 return Json(200, """{"Items":[{"Id":"native1","Type":"Audio"}],"TotalRecordCount":1}""");
-            images.Add(request.RequestUri);
+            images.Add(request.RequestUri!);
             imageAuthorizations.Add(request.Headers.TryGetValues("Authorization", out var values) ? values.Single() : null);
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent([0x89, 0x50, 0x4e, 0x47]) { Headers = { ContentType = new("image/png") } } };
         });
@@ -389,7 +389,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(["deezer"]);
         gateway.Setup(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(() => new Song { Id = "ext-deezer-song-known", Title = "Stored song", Artist = "Stored artist", ExternalProvider = "deezer", ExternalId = "known" });
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"), services =>
             {
                 services.RemoveAll<IProtocolProviderGateway>();
@@ -440,8 +440,8 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            Assert.Equal("/Users/listener/Items", request.RequestUri.AbsolutePath);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            Assert.Equal("/Users/listener/Items", BackendRoute(request));
             return Json(200, V2LibrarySong);
         });
         using var fixtures = new ProviderIconFiles();
@@ -491,7 +491,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             return Json(200, V2LibrarySong);
         });
         using var fixtures = new ProviderIconFiles();
@@ -516,7 +516,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData(2, true)]
     public async Task ClientApiV2_BatchRejectsEmptyOversizedAndDuplicateRequests(int count, bool duplicate)
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");

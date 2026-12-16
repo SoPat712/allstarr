@@ -36,8 +36,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 cache: provider.GetRequiredService<IApplicationCache>()));
         }, nativeResponse: request =>
         {
-            if (request.RequestUri!.AbsolutePath != "/Items") return null;
-            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
+            if (BackendRoute(request) != "/Items") return null;
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
             var ids = query["Ids"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries);
             if (ids.Length == 0) return Json(200, """{"Items":[],"TotalRecordCount":0}""");
             return Json(200, JsonSerializer.Serialize(new { Items = ids.Select(id => new { Id = id, Type = "Audio", Name = "Song " + id, ServerId = "server", RunTimeTicks = 1800000000L }), TotalRecordCount = ids.Length }));
@@ -148,7 +148,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.RemoveAll<IDbContextFactory<AllstarrDbContext>>();
             services.AddSingleton<IDbContextFactory<AllstarrDbContext>>(provider => new AdminAuthTestDbContextFactory(
                 new DbContextOptionsBuilder<AllstarrDbContext>(provider.GetRequiredService<DbContextOptions<AllstarrDbContext>>()).AddInterceptors(reads).Options));
-        }, nativeResponse: request => request.RequestUri!.AbsolutePath is "/Items" or "/Users/listener/Items"
+        }, nativeResponse: request => BackendRoute(request) is "/Items" or "/Users/listener/Items"
             ? Json(200, """{"Items":[],"TotalRecordCount":0}""") : null);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");

@@ -44,13 +44,13 @@ public sealed partial class ProtocolRouteFixtureTests
             });
         using var factory = ClientReleaseFactory(metadata, new(), library: request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/listener/Items/native-release-artist")
+            if (BackendRoute(request) == "/Users/listener/Items/native-release-artist")
             {
                 nativeReads++;
                 return Json(200, """{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist"}""");
             }
-            return request.RequestUri.AbsolutePath == "/Users/listener/Items" ? Json(200,
-                request.RequestUri.Query.Contains("ArtistIds", StringComparison.Ordinal)
+            return BackendRoute(request) == "/Users/listener/Items" ? Json(200,
+                request.RequestUri!.Query.Contains("ArtistIds", StringComparison.Ordinal)
                     ? """{"Items":[{"Name":"New record","Type":"MusicAlbum"}]}""" : """{"Items":[]}""") : null;
         });
         using var client = CreateClientApiClient(factory);
@@ -94,9 +94,9 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task Release_reads_schedule_favorite_discovery_without_existing_follows()
     {
         var metadata = ClientReleaseMetadata();
-        using var factory = ClientReleaseFactory(metadata, new(), library: request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientReleaseFactory(metadata, new(), library: request => BackendRoute(request) switch
         {
-            "/Users/listener/Items" => Json(200, request.RequestUri.Query.Contains("IsFavorite", StringComparison.Ordinal)
+            "/Users/listener/Items" => Json(200, request.RequestUri!.Query.Contains("IsFavorite", StringComparison.Ordinal)
                 ? """{"Items":[{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist"}]}"""
                 : """{"Items":[{"Name":"New record","Type":"MusicAlbum"}]}"""),
             _ => null
@@ -141,7 +141,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var nativeReads = 0;
         using var factory = ClientReleaseFactory(metadata, new(), library: request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/listener/Items/native-release-artist")
+            if (BackendRoute(request) == "/Users/listener/Items/native-release-artist")
             {
                 nativeReads++;
                 return Json(200, JsonSerializer.Serialize(new
@@ -153,8 +153,8 @@ public sealed partial class ProtocolRouteFixtureTests
                     ProviderIds = new { MusicBrainzArtist = newMbid }
                 }));
             }
-            if (request.RequestUri.AbsolutePath == "/Users/listener/Items") return Json(200,
-                request.RequestUri.Query.Contains("ArtistIds=", StringComparison.Ordinal)
+            if (BackendRoute(request) == "/Users/listener/Items") return Json(200,
+                request.RequestUri!.Query.Contains("ArtistIds=", StringComparison.Ordinal)
                     ? """{"Items":[{"Name":"New record","Type":"MusicAlbum"}]}""" : """{"Items":[]}""");
             return null;
         });
@@ -194,7 +194,7 @@ public sealed partial class ProtocolRouteFixtureTests
         access.Setup(value => value.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid owner, CancellationToken token) => new BackendLibraryAccessContext(new(ProtocolKind.Jellyfin, "primary", "listener",
                 new(owner, "jellyfin", "primary", "listener", "Listener", false), "artist-index", DateTimeOffset.UtcNow.AddMinutes(10), token), new(true, ["music"])));
-        using var factory = ClientReleaseFactory(metadata, gateway, library: request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientReleaseFactory(metadata, gateway, library: request => BackendRoute(request) switch
         {
             "/Users/listener/Items/indexed-album" => Json(200, """{"Id":"indexed-album","Name":"Owned album","Type":"MusicAlbum","AlbumArtist":"Release artist"}"""),
             _ => null
@@ -284,7 +284,7 @@ public sealed partial class ProtocolRouteFixtureTests
         byte[] art = [137, 80, 78, 71, 13, 10, 26, 10];
         using var factory = ClientReleaseFactory(metadata, gateway, request => new(HttpStatusCode.OK)
         { Content = new ByteArrayContent(art) { Headers = { ContentType = new("image/png") } } },
-            library: request => request.RequestUri!.AbsolutePath == "/UserViews"
+            library: request => BackendRoute(request) == "/UserViews"
                 ? Json(200, """{"Items":[{"Id":"library","CollectionType":"music"}]}""") : null);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
@@ -465,7 +465,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApi_LibraryFollowKeepsNativeIdentityAndPictureEvenWithoutAServiceMatch(bool overlap)
     {
         var metadata = ClientReleaseMetadata();
-        using var factory = ClientReleaseFactory(metadata, new(), library: request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientReleaseFactory(metadata, new(), library: request => BackendRoute(request) switch
         {
             "/Users/listener/Items/native-release-artist" => Json(200,
                 """{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist","ProviderIds":null,"ImageTags":{"Primary":"native-picture"}}"""),
@@ -523,7 +523,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderArtistMetadata>>.Success(new("deezer",
                 [new(new("deezer", ProviderResourceKind.Artist, "release-artist"), "Release artist",
                     providerIds: new Dictionary<string, string> { ["MusicBrainzArtist"] = mbid })])));
-        using var factory = ClientReleaseFactory(metadata, new(), library: request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientReleaseFactory(metadata, new(), library: request => BackendRoute(request) switch
         {
             "/Users/listener/Items/native-release-artist" => Json(200, JsonSerializer.Serialize(new
             {
@@ -558,7 +558,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(service => service.GetArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "release-artist"))
             .ReturnsAsync(new Artist { Id = "ext-deezer-artist-release-artist", Name = "Release artist" });
-        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => request.RequestUri!.AbsolutePath == "/Users/listener/Items"
+        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => BackendRoute(request) == "/Users/listener/Items"
             ? Json(200, """{"Items":[{"Name":"New record","Type":"MusicAlbum"}]}""") : null);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
@@ -583,13 +583,13 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData(true)]
     public async Task Release_checks_repair_legacy_library_follows_backed_by_native_hearts(bool overlap)
     {
-        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), new(), library: request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), new(), library: request => BackendRoute(request) switch
         {
             "/Items" => Json(200, """{"Items":[{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist"}]}"""),
             "/UserFavoriteItems/native-release-artist" => Json(200, "{}"),
             "/Users/listener/Items/native-release-artist" => Json(200,
                 """{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist","ImageTags":{"Primary":"native-picture"}}"""),
-            "/Users/listener/Items" => Json(200, request.RequestUri.Query.Contains("IsFavorite", StringComparison.Ordinal)
+            "/Users/listener/Items" => Json(200, request.RequestUri!.Query.Contains("IsFavorite", StringComparison.Ordinal)
                 ? """{"Items":[{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist"}]}"""
                 : overlap ? """{"Items":[{"Name":"New record","Type":"MusicAlbum"}]}""" : """{"Items":[]}"""),
             _ => null
@@ -639,12 +639,12 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task Release_checks_repair_legacy_follows_without_hearts_after_client_and_admin_reads(bool overlap, bool admin, bool accessible)
     {
         var searches = 0;
-        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), new(), library: request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), new(), library: request => BackendRoute(request) switch
         {
             "/Users/listener/Items/native-release-artist" => accessible ? Json(200,
                 """{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist","ImageTags":{"Primary":"native-picture"}}""") : Json(403, "{}"),
-            "/Users/listener/Items" when request.RequestUri.Query.Contains("SearchTerm", StringComparison.Ordinal) => Search(),
-            "/Users/listener/Items" when request.RequestUri.Query.Contains("ArtistIds", StringComparison.Ordinal) => Json(200, overlap
+            "/Users/listener/Items" when request.RequestUri!.Query.Contains("SearchTerm", StringComparison.Ordinal) => Search(),
+            "/Users/listener/Items" when request.RequestUri!.Query.Contains("ArtistIds", StringComparison.Ordinal) => Json(200, overlap
                 ? """{"Items":[{"Name":"New record","Type":"MusicAlbum"}]}""" : """{"Items":[]}"""),
             "/Users/listener/Items" => Json(200, """{"Items":[]}"""),
             _ => null
@@ -731,7 +731,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(new allstarr.Models.Search.SearchResult());
         var picture = LibraryArtistPicture();
         var imageRequests = 0;
-        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => BackendRoute(request) switch
         {
             "/Users/listener/Items/native-release-artist" => accessible ? Json(200,
                 """{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist","ImageTags":{"Primary":"native-picture"}}""") : Json(403, "{}"),
@@ -780,7 +780,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         var picture = LibraryArtistPicture();
         var imageRequests = 0;
-        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientReleaseFactory(ClientReleaseMetadata(), gateway, library: request => BackendRoute(request) switch
         {
             "/Users/listener/Items/native-release-artist" => Json(200,
                 """{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist","ImageTags":{"Primary":"native-picture"}}"""),
@@ -846,7 +846,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         if (request.RequestUri!.Host == "covers.example.test") return artwork!(request);
         if (library?.Invoke(request) is { } response) return response;
-        return request.RequestUri.AbsolutePath switch
+        return BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal) ? """{"Id":"other"}""" : """{"Id":"listener","Policy":{"IsAdministrator":true}}"""),
             "/Users/listener/Items/native-release-artist" => Json(200, """{"Id":"native-release-artist","Name":"Release artist","Type":"MusicArtist"}"""),

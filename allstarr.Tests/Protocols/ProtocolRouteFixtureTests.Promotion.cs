@@ -23,8 +23,8 @@ public sealed partial class ProtocolRouteFixtureTests
         library.Setup(item => item.ResolveKnownTrackAsync(It.IsAny<ProtocolExecutionContext>(), external, It.IsAny<CancellationToken>())).ReturnsAsync("native-track");
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"verified-user"}""");
-            Assert.Equal("/UserFavoriteItems/native-track", request.RequestUri.AbsolutePath);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"verified-user"}""");
+            Assert.Equal("/UserFavoriteItems/native-track", BackendRoute(request));
             Assert.Equal(favorite ? HttpMethod.Post : HttpMethod.Delete, request.Method);
             return Json(200, """{"Unknown":{"Keep":true,"Value":1.00}}""");
         }, services =>
@@ -58,14 +58,14 @@ public sealed partial class ProtocolRouteFixtureTests
         library.Setup(item => item.ResolveKnownTrackAsync(It.IsAny<ProtocolExecutionContext>(), external, It.IsAny<CancellationToken>())).ReturnsAsync(native);
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"user-1","Name":"Owner"}""");
             if (path == $"/Users/user-1/Items/{native}")
                 return Json(200, $$$"""{"Id":"{{{native}}}","Type":"Audio","Name":"Library title","Artists":["Library artist"],"AlbumId":"native-album","Future":{"Keep":true,"Number":1.00}}""");
             Assert.Equal($"/Playlists/{playlist}/Items", path);
             if (request.Method == HttpMethod.Post)
             {
-                var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+                var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
                 if (!query.ContainsKey("Ids")) return new HttpResponseMessage(readOnly ? HttpStatusCode.Forbidden : HttpStatusCode.NoContent);
                 var added = query["Ids"].ToString().Split(',');
                 Assert.Equal(new[] { native, native }, added);

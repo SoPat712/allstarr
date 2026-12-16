@@ -489,7 +489,7 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
         var folder = await CachedReadAsync<PlaylistFolderCacheEntry>(context, "playlist-folder", async (execution, readToken) =>
         {
             var (body, status) = await proxyService.GetJsonAsync(
-                $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items?IncludeItemTypes=Playlist&Recursive=true&Limit=1&Fields=ParentId",
+                JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId) + "&IncludeItemTypes=Playlist&Recursive=true&Limit=1&Fields=ParentId",
                 clientHeaders: httpContexts?.HttpContext?.Request.Headers, cancellationToken: readToken);
             using (body)
             {

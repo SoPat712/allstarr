@@ -21,7 +21,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApiV2_TrackFactsPreserveTheItemDetailsSourceFacts()
     {
         var gateway = V2BatchGateway();
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""), services =>
             {
                 services.RemoveAll<IProtocolProviderGateway>();
@@ -54,7 +54,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApiV2_TrackFactsDoNotExposeAnotherListenersStoredTrack()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(404, "{}"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
@@ -75,11 +75,11 @@ public sealed partial class ProtocolRouteFixtureTests
         var itemReads = 0;
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (request.RequestUri.AbsolutePath == "/Users/listener/Items")
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(request) == "/Users/listener/Items")
             {
                 itemReads++;
-                var ids = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query)["ids"].ToString().Split(',');
+                var ids = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query)["ids"].ToString().Split(',');
                 Assert.Equal(100, ids.Length);
                 return Json(200, JsonSerializer.Serialize(new { Items = ids.Select(id => new { Id = id, Type = "Audio", Name = "Library song" }) }));
             }
@@ -100,7 +100,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var reads = new ItemDetailsReads();
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(["deezer"]);
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""), services =>
             {
                 services.RemoveAll<IProtocolProviderGateway>();

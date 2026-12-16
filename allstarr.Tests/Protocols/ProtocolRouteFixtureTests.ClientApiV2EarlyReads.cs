@@ -212,7 +212,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 new(ProtocolKind.Jellyfin, "primary", "listener", new(owner, "jellyfin", "primary", "listener", "Listener", false),
                     "fixture", DateTimeOffset.UtcNow.AddMinutes(1), default), new(true, ["music"])));
         var gateway = V2BatchGateway();
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/Artists" => Json(200, """{"Items":[{"Id":"artist1","Name":"STORED ARTIST"},{"Id":"artist2","Name":"Someone else"}]}"""),

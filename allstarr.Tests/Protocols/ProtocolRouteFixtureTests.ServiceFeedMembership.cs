@@ -31,7 +31,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ServiceFeedMembership_SpotifyAliasOnlyHidesTheVirtualRowWhenItsNativeRowIsPresent(bool nativePresent, bool published)
     {
         using var factory = ClientMixFactory(new(), nativeResponse: request =>
-            request.RequestUri!.AbsolutePath == "/Users/listener/Items" && request.RequestUri.Query.Contains("IncludeItemTypes=Playlist", StringComparison.OrdinalIgnoreCase)
+            BackendRoute(request) == "/Users/listener/Items" && request.RequestUri!.Query.Contains("IncludeItemTypes=Playlist", StringComparison.OrdinalIgnoreCase)
                 ? Json(200, nativePresent ? """{"Items":[{"Id":"older-playlist","Name":"Discover Weekly","Type":"Playlist","ChildCount":1}],"TotalRecordCount":1}"""
                     : """{"Items":[],"TotalRecordCount":0}""") : null,
             configure: services =>
@@ -141,9 +141,9 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ServiceFeedMembership_UnreadableDestinationReturnsAReason()
     {
         using var factory = ClientMixFactory(new(), nativeResponse: request =>
-            request.RequestUri!.AbsolutePath == "/Users/listener/Items" && request.RequestUri.Query.Contains("IncludeItemTypes=Playlist", StringComparison.OrdinalIgnoreCase)
+            BackendRoute(request) == "/Users/listener/Items" && request.RequestUri!.Query.Contains("IncludeItemTypes=Playlist", StringComparison.OrdinalIgnoreCase)
                 ? Json(200, """{"Items":[],"TotalRecordCount":0}""")
-                : request.RequestUri.AbsolutePath.EndsWith("/missing-feed", StringComparison.Ordinal) ? Json(404, "{}") : null,
+                : BackendRoute(request).EndsWith("/missing-feed", StringComparison.Ordinal) ? Json(404, "{}") : null,
             configure: UseFixturePlaylistTarget);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");

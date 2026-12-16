@@ -48,7 +48,7 @@ public sealed partial class ListeningStatsService
                 int status;
                 try
                 {
-                    (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(access!.Context!.VerifiedBackendPrincipalId)}/Items",
+                    (body, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(access!.Context!.VerifiedBackendPrincipalId),
                     new() { ["ids"] = string.Join(',', batch), ["fields"] = "ArtistItems,Artists,AlbumId,ImageTags", ["limit"] = "100" }, headers, token);
                 }
                 catch (HttpRequestException) { continue; }

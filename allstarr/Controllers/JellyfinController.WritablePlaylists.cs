@@ -328,7 +328,7 @@ public partial class JellyfinController
                     {
                         var context = HttpContext.RequireProtocolExecutionContext();
                         var (body, status) = await _proxyService.GetJsonAsync(
-                            $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(member.ItemId)}",
+                            JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, member.ItemId),
                             new Dictionary<string, string> { ["Fields"] = Request.Query["Fields"].ToString() }, Request.Headers);
                         using (body)
                         {

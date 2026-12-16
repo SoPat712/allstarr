@@ -262,9 +262,9 @@ public partial class JellyfinController
             cancellationToken => GetLocalSearchResultForCurrentRequest(
                 cleanQuery, includeItemTypes, artistSearch ? int.MaxValue : integratedFetchLimit, recursive, userId, cancellationToken),
             (id, cancellationToken) => _proxyService.GetJsonAsync(
-                $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(id)}",
+                JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
                 null, Request.Headers, cancellationToken), CaptureNativeQueryRows,
-            (ids, cancellationToken) => _proxyService.GetJsonAsync($"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items",
+            (ids, cancellationToken) => _proxyService.GetJsonAsync(JellyfinItemRoutes.Items(context.VerifiedBackendPrincipalId),
                 new()
                 {
                     ["Ids"] = string.Join(',', ids),
@@ -572,7 +572,7 @@ public partial class JellyfinController
         var native = new JellyfinNativeHintSearch(
             cancellationToken => GetLocalSearchHintsResultForCurrentRequest(cleanQuery, userId),
             (id, cancellationToken) => _proxyService.GetJsonAsync(
-                $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(id)}",
+                JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
                 null, Request.Headers));
         // A kind the client did not ask for has a zero limit, so none of its provider rows join.
         var merged = await _musicSearch.SearchAsync(

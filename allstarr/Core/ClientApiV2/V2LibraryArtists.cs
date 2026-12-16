@@ -189,7 +189,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
         try
         {
             var (body, status) = await jellyfin.GetJsonAsync(
-                $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(libraryId)}",
+                JellyfinItemRoutes.Item(execution.VerifiedBackendPrincipalId, libraryId),
                 null, http.Request.Headers, execution.CancellationToken);
             using (body)
             {

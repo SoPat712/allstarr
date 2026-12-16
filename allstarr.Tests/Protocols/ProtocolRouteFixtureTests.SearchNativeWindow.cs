@@ -43,8 +43,8 @@ public sealed partial class ProtocolRouteFixtureTests
         }).ToArray();
         HttpResponseMessage Respond(HttpRequestMessage request)
         {
-            var path = request.RequestUri!.AbsolutePath;
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query)
+            var path = BackendRoute(request);
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
             calls.Add((path, query));
             if (path == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
@@ -75,11 +75,11 @@ public sealed partial class ProtocolRouteFixtureTests
             var delay = 0;
             if (media && start == 0 && limit == 40)
             {
-                if (request.RequestUri!.AbsolutePath == "/Users/Me") delay = 150;
+                if (BackendRoute(request) == "/Users/Me") delay = 150;
                 else
                 {
                     using var payload = JsonDocument.Parse(await reply.Content.ReadAsStringAsync());
-                    var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+                    var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
                     delay = query["Fields"].ToString().Contains("MediaSources", StringComparison.Ordinal)
                         ? 20 + 7 * payload.RootElement.GetProperty("Items").GetArrayLength() : 20;
                 }
@@ -215,9 +215,9 @@ public sealed partial class ProtocolRouteFixtureTests
         }).ToArray();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
-            Assert.Equal("/Items", request.RequestUri.AbsolutePath);
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query)
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
+            Assert.Equal("/Items", BackendRoute(request));
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
             queries.Add(query);
             return Json(200, JsonSerializer.Serialize(new { Items = rows.Take(int.Parse(query["Limit"])), TotalRecordCount = rows.Length }));
@@ -274,12 +274,12 @@ public sealed partial class ProtocolRouteFixtureTests
             services.RemoveAll<IHttpClientFactory>();
             services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(new SearchWindowHttpHandler(async request =>
             {
-                var path = request.RequestUri!.AbsolutePath;
+                var path = BackendRoute(request);
                 if (path == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
                 // The playlists folder lookup names the user; the search's own library views read below does not.
-                if (path == "/Users/user-1/Views" || path == "/UserViews" && request.RequestUri.Query.Contains("userId=", StringComparison.OrdinalIgnoreCase)) return Json(200,
+                if (path == "/Users/user-1/Views" || path == "/UserViews" && request.RequestUri!.Query.Contains("userId=", StringComparison.OrdinalIgnoreCase)) return Json(200,
                     """{"Items":[{"Id":"playlists-folder","Type":"PlaylistsFolder","CollectionType":"playlists"}]}""");
-                requests.Add(request.RequestUri.PathAndQuery);
+                requests.Add(request.RequestUri!.PathAndQuery);
                 if (path == "/UserViews")
                 {
                     viewsStarted.TrySetResult();
@@ -290,7 +290,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 nativeStarted.TrySetResult();
                 await release.Task;
                 await Task.Delay(150);
-                var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+                var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
                 var rows = new[] { SearchWindowRow(0, false), SearchWindowRow(1, false) };
                 var selected = query.TryGetValue("Ids", out var ids)
                     ? rows.Where(row => ids.ToString().Split(',').Contains(row["Id"]!.ToString())) : rows;
@@ -333,8 +333,8 @@ public sealed partial class ProtocolRouteFixtureTests
         }).ToArray();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query)
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
             calls.Add(query);
             var selected = rows.Reverse();
@@ -386,8 +386,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var calls = new List<(string Path, Dictionary<string, string> Query)>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query)
+            var path = BackendRoute(request);
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
             calls.Add((path, query));
             if (path == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
@@ -427,8 +427,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var calls = new List<(string Path, Dictionary<string, string> Query)>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query)
+            var path = BackendRoute(request);
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
             calls.Add((path, query));
             return path == "/Users/Me" ? Json(200, """{"Id":"user-1"}""") : Json(200, """{"Items":[],"TotalRecordCount":0}""");
@@ -457,8 +457,8 @@ public sealed partial class ProtocolRouteFixtureTests
         }).ToArray();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query)
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
             calls.Add(query);
             var selected = rows.AsEnumerable();

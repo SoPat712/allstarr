@@ -59,7 +59,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApiV2_HistoryKeepsRecordedFactsAndUsesNativeTracksWithPaging()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal)
                 ? """{"Id":"other"}""" : """{"Id":"listener"}""")
             : Json(200, V2LibrarySong));
@@ -167,8 +167,8 @@ public sealed partial class ProtocolRouteFixtureTests
             });
         using var factory = ClientDetailsFactory(request =>
         {
-            upstream.Enqueue(request.RequestUri!.AbsolutePath + " " + request.Headers.Authorization);
-            return request.RequestUri.AbsolutePath == "/Users/Me" ? Json(200, """{"Id":"listener"}""") : Json(200, V2LibrarySong);
+            upstream.Enqueue(BackendRoute(request) + " " + request.Headers.Authorization);
+            return BackendRoute(request) == "/Users/Me" ? Json(200, """{"Id":"listener"}""") : Json(200, V2LibrarySong);
         }, services =>
         {
             services.RemoveAll<IBackendLibraryPermissionSource>();
@@ -226,8 +226,8 @@ public sealed partial class ProtocolRouteFixtureTests
         // The media server answers at most `limit` items, as Jellyfin does with 100.
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
             var ids = query["ids"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Take(int.TryParse(query["limit"], out var limit) ? limit : int.MaxValue);
             return Json(200, JsonSerializer.Serialize(new { Items = ids.Select(id => new { Id = id, Type = "Audio", Name = "Library song " + id }) }));
@@ -311,7 +311,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(service => service.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BackendLibraryAccess(true, []));
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal)
                 ? """{"Id":"other"}""" : """{"Id":"listener"}""")
             : Json(200, """{"Items":[]}"""), services =>
@@ -390,7 +390,7 @@ public sealed partial class ProtocolRouteFixtureTests
         index.Setup(service => service.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
                 It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string>());
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""), services =>
         {
             services.RemoveAll<IBackendLibraryAccessResolver>();
@@ -474,13 +474,13 @@ public sealed partial class ProtocolRouteFixtureTests
         var searches = new System.Collections.Concurrent.ConcurrentQueue<(string? Library, string Types)>();
         using var factory = ClientApiFactory(request =>
         {
-            switch (request.RequestUri!.AbsolutePath)
+            switch (BackendRoute(request))
             {
                 case "/Users/Me": return Json(200, """{"Id":"listener"}""");
                 case "/UserViews": return Json(200, """{"Items":[{"Id":"mine","Name":"My music","CollectionType":"music"},{"Id":"kids","Name":"Kids","CollectionType":"music"}]}""");
             }
-            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
-            if (request.RequestUri.AbsolutePath == "/Users/listener/Items" && query.ContainsKey("SearchTerm"))
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
+            if (BackendRoute(request) == "/Users/listener/Items" && query.ContainsKey("SearchTerm"))
                 searches.Enqueue((query.TryGetValue("ParentId", out var parent) ? parent.ToString() : null, query["IncludeItemTypes"].ToString()));
             return Json(200, """{"Items":[]}""");
         });
@@ -515,13 +515,13 @@ public sealed partial class ProtocolRouteFixtureTests
         var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var factory = ClientApiFactory(request =>
         {
-            switch (request.RequestUri!.AbsolutePath)
+            switch (BackendRoute(request))
             {
                 case "/Users/Me": return Json(200, """{"Id":"listener"}""");
                 case "/UserViews": return Json(200, """{"Items":[{"Id":"mine","Name":"My music","CollectionType":"music"},{"Id":"kids","Name":"Kids","CollectionType":"music"}]}""");
             }
-            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
-            if (request.RequestUri.AbsolutePath != "/Users/listener/Items" || query["IncludeItemTypes"] != "Audio") return Json(200, """{"Items":[]}""");
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
+            if (BackendRoute(request) != "/Users/listener/Items" || query["IncludeItemTypes"] != "Audio") return Json(200, """{"Items":[]}""");
             var library = query["ParentId"].ToString();
             var start = int.Parse(query["StartIndex"].ToString(), System.Globalization.CultureInfo.InvariantCulture);
             asked.Enqueue($"{library}@{start}");
@@ -573,12 +573,12 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApiV2_PreferencesChooseTheListenersOwnMusicLibraries()
     {
         var log = new LibraryLog();
-        using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientApiFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal)
                 ? """{"Id":"other"}""" : """{"Id":"listener"}"""),
             "/UserViews" => Json(200, """{"Items":[{"Id":"mine","Name":"My music","CollectionType":"music"},{"Id":"kids","Name":"Kids","CollectionType":"music"},{"Id":"films","Name":"Films","CollectionType":"movies"}]}"""),
-            _ => throw new InvalidOperationException("Unexpected upstream request " + request.RequestUri.PathAndQuery)
+            _ => throw new InvalidOperationException("Unexpected upstream request " + request.RequestUri!.PathAndQuery)
         }, services => services.AddSingleton<ILogger<ListeningLibraries>>(log));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
@@ -667,7 +667,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApiV2_StatsArtworkHidesAnotherListenersArtist()
     {
-        using var factory = ClientApiFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientApiFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(404, "{}"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");

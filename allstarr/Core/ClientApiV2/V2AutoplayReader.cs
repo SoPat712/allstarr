@@ -225,7 +225,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
                 : (await providers.GetAlbumAsync(context, related.provider!, related.externalId!))?.Songs ?? [];
             return songs.Where(song => context.Policy?.Includes(song) != false).Take(SourceLimit).Select(FromSong).ToArray();
         }
-        return await NativeCandidatesAsync(http, context, $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items",
+        return await NativeCandidatesAsync(http, context, JellyfinItemRoutes.Items(context.VerifiedBackendPrincipalId),
             new()
             {
                 [stage == 2 ? "artistIds" : "parentId"] = decoded.Source,
@@ -569,7 +569,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
 
         public async Task<NativeMusicItem<string>?> GetSongAsync(string id, CancellationToken cancellationToken)
         {
-            var (body, status) = await proxy.GetJsonAsync($"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(id)}", null, http.Request.Headers, cancellationToken);
+            var (body, status) = await proxy.GetJsonAsync(JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id), null, http.Request.Headers, cancellationToken);
             using var document = body;
             if (status != 200 || document == null || !document.RootElement.TryGetProperty("Id", out var itemId) || itemId.GetString() != id ||
                 !document.RootElement.TryGetProperty("Type", out var type) || type.GetString() != "Audio" ||

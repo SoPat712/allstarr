@@ -241,13 +241,13 @@ public sealed partial class ProtocolRouteFixtureTests
         return ClientDetailsFactory(request =>
         {
             var uri = request.RequestUri!;
-            if (uri.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (uri.AbsolutePath == "/UserViews")
+            if (BackendRoute(uri) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(uri) == "/UserViews")
                 return Json(200, """{"Items":[{"Id":"library-open","Name":"Music","Type":"CollectionFolder","CollectionType":"music"}]}""");
             var query = QueryHelpers.ParseQuery(uri.Query);
             if (query.TryGetValue("ids", out var ids))
                 return Json(200, JsonSerializer.Serialize(new { Items = ids.ToString().Split(',').Select(Item).ToArray() }));
-            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var segments = BackendRoute(uri).Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (segments is ["Users", "listener", "Items", var single]) return Json(200, JsonSerializer.Serialize(Item(single)));
             if (segments is ["Items", var seed, "InstantMix"])
                 return Json(200, JsonSerializer.Serialize(new { Items = (mixes.GetValueOrDefault(seed) ?? []).Select(Item).ToArray() }));

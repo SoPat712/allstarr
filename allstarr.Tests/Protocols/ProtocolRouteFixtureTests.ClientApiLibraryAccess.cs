@@ -84,8 +84,8 @@ public sealed partial class ProtocolRouteFixtureTests
     // A media server that, like Jellyfin, reads an item of any library by id; the listener's own views list one library.
     private static ProtocolFactory LibraryAccessFactory(ConcurrentBag<string> asked) => ClientDetailsFactory(request =>
     {
-        var path = request.RequestUri!.AbsolutePath;
-        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
+        var path = BackendRoute(request);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
         if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
         if (path == "/UserViews")
             return Json(200, """{"Items":[{"Id":"library-open","Name":"Music","Type":"CollectionFolder","CollectionType":"music"}]}""");

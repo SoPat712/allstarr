@@ -3383,7 +3383,7 @@ public sealed partial class ProtocolRouteFixtureTests
                     "/Users/Me" => Json(
                         StatusCodes.Status200OK,
                         """{"Id":"user-1","Name":"Fixture User"}"""),
-                    "/Users/user-1/Items" => Json(200, """{"Items":[{"Id":"backend-target","Type":"Playlist","ParentId":"playlists-folder"}],"TotalRecordCount":1}"""),
+                    "/Items" when request.RequestUri.Query.Contains("IncludeItemTypes=Playlist", StringComparison.Ordinal) => Json(200, """{"Items":[{"Id":"backend-target","Type":"Playlist","ParentId":"playlists-folder"}],"TotalRecordCount":1}"""),
                     "/Items" => Json(
                         StatusCodes.Status200OK,
                         $$"""{"Items":[{{originalItem}}],"TotalRecordCount":1,"StartIndex":0}"""),
@@ -3457,7 +3457,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(stale.GetProperty("MediaSources").EnumerateArray());
         Assert.Equal(1, observed.Count(path => path == "/Users/Me?ApiKey=fixture-key"));
         var hydration = Assert.Single(observed, path =>
-            path.StartsWith("/Items?", StringComparison.Ordinal));
+            path.StartsWith("/Items?Ids=", StringComparison.Ordinal));
         Assert.Contains("Ids=local-song-a", hydration, StringComparison.Ordinal);
         Assert.Contains("stale-local-song", hydration, StringComparison.Ordinal);
         Assert.Contains("UserId=user-1", hydration, StringComparison.Ordinal);
@@ -4750,6 +4750,30 @@ public sealed partial class ProtocolRouteFixtureTests
         Content = new StringContent(body, Encoding.UTF8, "application/json")
     };
 
+    // Allstarr reads a listener's library as Items?userId=u and Items/{id}?userId=u, the shapes Jellyfin 10.9 to 12 all
+    // answer. Stubs for those reads match on the listener's older path: this gives /Users/u/Items[/id] for the newer
+    // shape and the request path unchanged otherwise, so relays of a client's own /Users/u/Items request still match too.
+    private static string BackendRoute(HttpRequestMessage request) => BackendRoute(request.RequestUri!);
+
+    private static string BackendRoute(Uri uri)
+    {
+        var path = uri.AbsolutePath;
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length is not (1 or 2) || segments[0] != "Items") return path;
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        var user = query.FirstOrDefault(pair => pair.Key.Equals("userId", StringComparison.OrdinalIgnoreCase)).Value.ToString();
+        if (string.IsNullOrEmpty(user)) return path;
+        return segments.Length == 1 ? $"/Users/{user}/Items" : $"/Users/{user}/Items/{segments[1]}";
+    }
+
+    // The older user-scoped item routes, which Jellyfin 12 no longer answers.
+    private static bool IsLegacyUserItemsRoute(string path)
+    {
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length is 3 or 4 && segments[0].Equals("Users", StringComparison.OrdinalIgnoreCase) &&
+               segments[2].Equals("Items", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsItemLookup(HttpRequestMessage request, string itemId) =>
         request.RequestUri!.AbsolutePath == "/Items" &&
         QueryHelpers.ParseQuery(request.RequestUri.Query)["ids"] == itemId;
@@ -4952,9 +4976,27 @@ public sealed partial class ProtocolRouteFixtureTests
                 services.RemoveAll<IApplicationCache>();
                 services.AddSingleton<IApplicationCache, TestMemoryApplicationCache>();
                 services.AddSingleton<IHttpClientFactory>(
-                    new StubHttpClientFactory(new StubHttpMessageHandler(_responder)));
+                    new StubHttpClientFactory(new StubHttpMessageHandler(GuardOwnLibraryReads)));
                 _configureServices?.Invoke(services);
             });
+        }
+
+        // Reads Allstarr makes for its own client API must use the item routes Jellyfin 12 still answers. A relay of
+        // a client's own /Users/{id}/Items request keeps that shape, so only requests served under Allstarr's API count.
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _legacyOwnReads = new();
+
+        private HttpResponseMessage GuardOwnLibraryReads(HttpRequestMessage request)
+        {
+            var incoming = new HttpContextAccessor().HttpContext?.Request.Path.Value ?? "";
+            if (IsLegacyUserItemsRoute(request.RequestUri!.AbsolutePath) &&
+                (incoming.StartsWith("/allstarr/", StringComparison.OrdinalIgnoreCase) ||
+                 incoming.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)))
+            {
+                _legacyOwnReads.Enqueue($"{incoming} asked the media server for {request.RequestUri.AbsolutePath}");
+                throw new InvalidOperationException(
+                    $"Allstarr read {request.RequestUri.AbsolutePath}; use Items?userId= or Items/{{id}}?userId= (Jellyfin 12 has no /Users/{{id}}/Items).");
+            }
+            return _responder(request);
         }
 
         protected override void Dispose(bool disposing)
@@ -4964,6 +5006,12 @@ public sealed partial class ProtocolRouteFixtureTests
             {
                 _database.ClearHostPool();
                 _database.DisposeAsync().GetAwaiter().GetResult();
+            }
+            if (disposing && !_legacyOwnReads.IsEmpty)
+            {
+                var reads = string.Join("; ", _legacyOwnReads);
+                _legacyOwnReads.Clear();
+                throw new InvalidOperationException("Allstarr used the older user-scoped item routes: " + reads);
             }
         }
     }

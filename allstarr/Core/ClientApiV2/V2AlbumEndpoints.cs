@@ -154,7 +154,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
 
     internal async Task<JsonDocument?> LibraryAsync(HttpContext http, ProtocolExecutionContext execution, Dictionary<string, string> query)
     {
-        var (document, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
+        var (document, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
             query, http.Request.Headers, execution.CancellationToken);
         if (status == 200) return document;
         document?.Dispose();

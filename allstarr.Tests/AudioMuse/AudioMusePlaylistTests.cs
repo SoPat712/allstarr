@@ -19,7 +19,7 @@ public sealed class AudioMusePlaylistTests
                 Assert.Contains("Ids=two%2Cone", request.RequestUri.Query, StringComparison.OrdinalIgnoreCase);
                 return Fixture.Json("{\"Id\":\"ordinary\"}");
             }
-            if (request.RequestUri.AbsolutePath == "/Users/listener/Items/ordinary")
+            if (request.RequestUri.AbsolutePath == "/Items/ordinary" && request.RequestUri.Query.Contains("userId=listener", StringComparison.Ordinal))
                 return Fixture.Json("{\"Id\":\"ordinary\",\"Name\":\"Saved\"}");
             if (request.RequestUri.AbsolutePath == "/Playlists/ordinary/Items")
                 return Fixture.Json("{\"Items\":[{\"Id\":\"two\"},{\"Id\":\"one\"}]}");

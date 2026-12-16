@@ -463,7 +463,7 @@ public sealed class ItemDetailsReader(
         // The media server answers at most 100 items a request, so longer lists are asked for 100 at a time.
         foreach (var batch in unread.Where(readable.Contains).GroupBy(id => Guid.TryParse(id, out _)).SelectMany(group => group.Chunk(100)))
         {
-            var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
+            var (body, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
                 new() { ["ids"] = string.Join(',', batch), ["limit"] = "100", ["enableUserData"] = "true" }, http.Request.Headers, execution.CancellationToken);
             using var responseBody = body;
             if (status is 400 or 401 or 403 or 404) continue;

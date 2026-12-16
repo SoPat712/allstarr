@@ -155,7 +155,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private static ProtocolFactory ClientPlaybackFactory(Mock<IProtocolProviderGateway>? gateway = null) => ClientApiFactory(request =>
     {
-        var path = request.RequestUri!.AbsolutePath;
+        var path = BackendRoute(request);
         if (path == "/Users/Me")
         {
             var other = request.Headers.TryGetValues("Authorization", out var values) &&

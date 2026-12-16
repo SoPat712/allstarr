@@ -170,7 +170,7 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
         CancellationToken token)
     {
         if (jellyfin == null || protocol.Protocol != ProtocolKind.Jellyfin) return null;
-        var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(protocol.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(artistId)}",
+        var (body, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Item(protocol.VerifiedBackendPrincipalId, artistId),
             clientHeaders: headers, cancellationToken: token);
         using (body)
         {

@@ -79,7 +79,7 @@ public sealed partial class BackendPlaylistTargetTests
             var query = ParseQuery(request.RequestUri.Query);
             var isPage = path == "Playlists/p1/Items";
             var start = isPage ? int.Parse(query["StartIndex"].Single()) : 0;
-            var key = path == "Users/user-1/Items/p1" ? "metadata" : isPage ? $"page:{start}" : path;
+            var key = path == "Items/p1" && query.TryGetValue("userId", out var user) && user.Single() == "user-1" ? "metadata" : isPage ? $"page:{start}" : path;
             Requests.Enqueue(key);
             Arrival(key).TrySetResult();
             if (!isPage) return await AnswerAsync(key, () => Json(new { Id = "p1", Name = "Long playlist" }), cancellationToken);

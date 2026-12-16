@@ -144,19 +144,19 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private ProtocolFactory JellyfinCatalogFactory(IProtocolProviderGateway gateway, string kind, string native,
         Func<HttpRequestMessage, string?>? page = null, bool? showLabel = null) =>
-        new("Jellyfin", request => request.RequestUri!.AbsolutePath switch
+        new("Jellyfin", request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/Users/user-1/Items/native-parent" => Json(200, kind == "artist"
                 ? """{"Id":"native-parent","Type":"MusicArtist","Name":"Grimes"}"""
                 : """{"Id":"native-parent","Type":"MusicAlbum","Name":"Visions","AlbumArtist":"Grimes"}"""),
             "/Items" or "/Users/user-1/Items" => Json(200,
-                QueryHelpers.ParseQuery(request.RequestUri.Query).ContainsKey("ids")
+                QueryHelpers.ParseQuery(request.RequestUri!.Query).ContainsKey("ids")
                     ? kind == "artist"
                         ? """{"Items":[{"Id":"native-parent","Type":"MusicArtist","Name":"Grimes"}],"TotalRecordCount":1}"""
                         : """{"Items":[{"Id":"native-parent","Type":"MusicAlbum","Name":"Visions","AlbumArtist":"Grimes"}],"TotalRecordCount":1}"""
                     : page?.Invoke(request) ?? native),
-            _ => throw new InvalidOperationException($"Unexpected fixture path: {request.RequestUri.AbsolutePath}")
+            _ => throw new InvalidOperationException($"Unexpected fixture path: {BackendRoute(request)}")
         }, services =>
         {
             services.RemoveAll<IProtocolProviderGateway>();

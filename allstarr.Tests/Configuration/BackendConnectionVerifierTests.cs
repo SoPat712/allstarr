@@ -92,7 +92,7 @@ public sealed class BackendConnectionVerifierTests
         Assert.NotNull(found);
         Assert.Equal(new[] { ("jf-exact", true), ("jf-near", false) }, found.Select(item => (item.BackendPlaylistId, item.Writable)).ToArray());
         Assert.Equal(2, handler.Requests.Count);
-        Assert.StartsWith("http://backend.test/Users/admin-fixture/Items?IncludeItemTypes=Playlist", handler.Requests[0].Address, StringComparison.Ordinal);
+        Assert.StartsWith("http://backend.test/Items?userId=admin-fixture&IncludeItemTypes=Playlist", handler.Requests[0].Address, StringComparison.Ordinal);
         Assert.Contains("SearchTerm=Discover", handler.Requests[0].Address, StringComparison.Ordinal);
         Assert.Equal(("POST", "http://backend.test/Playlists/jf-exact/Items?UserId=admin-fixture"),
             (handler.Requests[1].Method, handler.Requests[1].Address));

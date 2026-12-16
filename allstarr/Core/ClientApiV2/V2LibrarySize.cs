@@ -37,7 +37,7 @@ public sealed class V2LibrarySizeReader(JellyfinProxyService jellyfin, Listening
         foreach (var library in access.LibraryIds)
             for (var start = 0; ; start += Page)
             {
-                var (document, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
+                var (document, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
                     new Dictionary<string, string>
                     {
                         ["parentId"] = library,

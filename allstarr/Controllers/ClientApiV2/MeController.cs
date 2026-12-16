@@ -169,7 +169,7 @@ public sealed class MeController(V2MeEndpoints me, RecapArtworkReader artwork, J
             if (!V2Ids.TryDecode(libraryArtistId, V2IdKind.Artist, out var decoded) || decoded.Source!.StartsWith("ext-", StringComparison.Ordinal))
                 return Respond(new(400, null));
             source = decoded.Source;
-            var (document, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(Execution.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(source!)}",
+            var (document, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Item(Execution.VerifiedBackendPrincipalId, source!),
                 new(), Request.Headers, Execution.CancellationToken);
             using var visible = document;
             if (status is 400 or 401 or 403 or 404) return Respond(new(404, null));

@@ -27,23 +27,23 @@ public sealed partial class ProtocolRouteFixtureTests
         var nativeOpened = false;
         using var factory = new ProtocolFactory(backend, request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"verified-user"}""");
             if (path.Contains("ping", StringComparison.Ordinal)) return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
             if (backend == "Jellyfin")
             {
                 Assert.Equal("/Audio/native-track/stream", path);
-                Assert.Contains("fixture-key", request.RequestUri.Query, StringComparison.Ordinal);
+                Assert.Contains("fixture-key", request.RequestUri!.Query, StringComparison.Ordinal);
                 // The app named the service song as its media source; the media server fails on any id but its own.
-                var sent = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
+                var sent = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
                 Assert.Equal("native-track", sent["MediaSourceId"].ToString());
                 Assert.Equal("true", sent["static"].ToString());
-                Assert.DoesNotContain(publicId, request.RequestUri.Query, StringComparison.Ordinal);
+                Assert.DoesNotContain(publicId, request.RequestUri!.Query, StringComparison.Ordinal);
             }
             else
             {
                 Assert.Equal("/rest/stream", path);
-                var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
+                var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
                 Assert.Equal("native-track", query["id"].ToString());
                 Assert.Equal("listener", query["u"].ToString());
             }
@@ -89,7 +89,7 @@ public sealed partial class ProtocolRouteFixtureTests
             });
         using var factory = new ProtocolFactory(backend, request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"verified-user"}""");
             if (path.Contains("ping", StringComparison.Ordinal)) return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
             if (path == "/Items") return Json(200, """{"Items":[],"TotalRecordCount":0}""");
@@ -98,7 +98,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<subsonic-response xmlns=\"http://subsonic.org/restapi\" status=\"ok\"><searchResult3 /></subsonic-response>", Encoding.UTF8, "application/xml") };
             if (denied) return Json(403, """{"error":"unavailable"}""");
             if (path.EndsWith("/Users/verified-user/Items", StringComparison.Ordinal) &&
-                request.RequestUri.Query.Contains("Ids=native-track", StringComparison.Ordinal))
+                request.RequestUri!.Query.Contains("Ids=native-track", StringComparison.Ordinal))
                 return Json(200, """{"Items":[{"Id":"native-track","Type":"Audio","Name":"Fixture","Artists":["Artist"],"UnknownField":{"Keep":"native"}}],"TotalRecordCount":1}""");
             if (path.EndsWith("/Items/native-track", StringComparison.Ordinal))
                 return Json(200, """{"Id":"native-track","Type":"Audio","Name":"Fixture","Artists":["Artist"],"UnknownField":{"Keep":"native"}}""");

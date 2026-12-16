@@ -74,8 +74,8 @@ public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBac
         client.Timeout = TimeSpan.FromSeconds(15);
         client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
         var user = Uri.EscapeDataString(principalId);
-        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint + "/Users/" + user +
-            "/Items?IncludeItemTypes=Playlist&Recursive=true&Fields=ChildCount&StartIndex=0&Limit=200&SearchTerm=" + Uri.EscapeDataString(name));
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint + "/Items?userId=" + user +
+            "&IncludeItemTypes=Playlist&Recursive=true&Fields=ChildCount&StartIndex=0&Limit=200&SearchTerm=" + Uri.EscapeDataString(name));
         request.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(credential));
         using var response = await client.SendAsync(request, token);
         if (!response.IsSuccessStatusCode) return null;

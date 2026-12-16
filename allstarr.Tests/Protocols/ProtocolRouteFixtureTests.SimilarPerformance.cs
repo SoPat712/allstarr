@@ -46,7 +46,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("library", items[0].GetProperty("AllstarrSource").GetString());
         Assert.Equal("jellyfin", items[0].GetProperty("AllstarrProvider").GetProperty("id").GetString());
         Assert.Equal("Newest full album [A]", items[2].GetProperty("Name").GetString());
-        var library = reads.Requests.Where(uri => uri.AbsolutePath is "/Users/listener/Items" or "/Artists/AlbumArtists").ToArray();
+        var library = reads.Requests.Where(uri => BackendRoute(uri) is "/Users/listener/Items" or "/Artists/AlbumArtists").ToArray();
         Assert.InRange(library.Length, 1, 2);
         var bulk = Assert.Single(library, uri => QueryHelpers.ParseQuery(uri.Query).ContainsKey("includeItemTypes"));
         Assert.Equal("PlayCount,CommunityRating,ProductionYear", QueryHelpers.ParseQuery(bulk.Query)["sortBy"].ToString());
@@ -187,7 +187,7 @@ public sealed partial class ProtocolRouteFixtureTests
         foreach (var concurrent in await ReadConcurrentTimingAsync(client, "/Items/native-seed/Similar?Limit=3"))
             Assert.Equal(await cold.Content.ReadAsByteArrayAsync(), concurrent);
         Assert.Equal(7, before.JellyfinCalls);
-        Assert.InRange(reads.Requests.Count(uri => uri.AbsolutePath is "/Users/listener/Items" or "/Artists/AlbumArtists"), 1, 2);
+        Assert.InRange(reads.Requests.Count(uri => BackendRoute(uri) is "/Users/listener/Items" or "/Artists/AlbumArtists"), 1, 2);
         Assert.Equal(await cold.Content.ReadAsStringAsync(), await warm.Content.ReadAsStringAsync());
     }
 
@@ -233,7 +233,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("Newest full album [A]", items[^1].GetProperty("Name").GetString());
         Assert.Equal("deezer", items[^1].GetProperty("AllstarrSource").GetString());
         Assert.Equal("deezer", items[^1].GetProperty("AllstarrProvider").GetProperty("id").GetString());
-        var libraryCalls = reads.Requests.Where(uri => uri.AbsolutePath is "/Users/listener/Items" or "/Artists/AlbumArtists").ToArray();
+        var libraryCalls = reads.Requests.Where(uri => BackendRoute(uri) is "/Users/listener/Items" or "/Artists/AlbumArtists").ToArray();
         var calls = reads.Requests.Count;
         using var warm = await client.GetAsync(path);
         warm.EnsureSuccessStatusCode();
@@ -245,7 +245,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.DoesNotContain(libraryCalls, uri => QueryHelpers.ParseQuery(uri.Query).ContainsKey("searchTerm"));
         Assert.DoesNotContain(libraryCalls, uri => QueryHelpers.ParseQuery(uri.Query).ContainsKey("albumArtistIds"));
         Assert.Equal(7, before.JellyfinCalls);
-        Assert.Equal(2, reads.Requests.Count(uri => uri.AbsolutePath != "/Users/Me"));
+        Assert.Equal(2, reads.Requests.Count(uri => BackendRoute(uri) != "/Users/Me"));
         Assert.Equal(calls, reads.Requests.Count);
         gateway.Verify(service => service.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "cedar", It.IsAny<int>()), Times.Once);
     }
@@ -263,7 +263,7 @@ public sealed partial class ProtocolRouteFixtureTests
         cold.EnsureSuccessStatusCode();
         var expected = await cold.Content.ReadAsStringAsync();
         var calls = reads.Requests.Count;
-        var coldLibraryCalls = reads.Requests.Count(uri => uri.AbsolutePath != "/Users/Me");
+        var coldLibraryCalls = reads.Requests.Count(uri => BackendRoute(uri) != "/Users/Me");
         var providerCalls = SimilarUpstreamProviderCalls(gateway);
         using var warm = await client.GetAsync(path);
         warm.EnsureSuccessStatusCode();
@@ -492,17 +492,17 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             var uri = request.RequestUri!;
             Requests.Add(uri);
-            if (uri.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(uri) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             var query = QueryHelpers.ParseQuery(uri.Query);
-            var bulk = uri.AbsolutePath == "/Users/listener/Items" && query.ContainsKey("includeItemTypes") && !query.ContainsKey("albumArtistIds");
+            var bulk = BackendRoute(uri) == "/Users/listener/Items" && query.ContainsKey("includeItemTypes") && !query.ContainsKey("albumArtistIds");
             if (bulk) BulkStarted?.TrySetResult();
             if (bulk && BulkMayFinish != null) await BulkMayFinish.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             if (Delay > 0) await Task.Delay(Delay, cancellationToken);
             if (bulk) BulkFinished = true;
-            if (bulk && AlbumsUnavailable || uri.AbsolutePath == "/Artists/AlbumArtists" && !query.ContainsKey("searchTerm") && ArtistsUnavailable)
+            if (bulk && AlbumsUnavailable || BackendRoute(uri) == "/Artists/AlbumArtists" && !query.ContainsKey("searchTerm") && ArtistsUnavailable)
                 return Json(503, "{}");
-            if (ArtistLookupUnavailable && uri.AbsolutePath == "/Artists/AlbumArtists" && query.GetValueOrDefault("searchTerm").ToString() == "Quartz" ||
-                AlbumLookupUnavailable && uri.AbsolutePath == "/Users/listener/Items" && query.GetValueOrDefault("albumArtistIds").ToString() == "quartz-id")
+            if (ArtistLookupUnavailable && BackendRoute(uri) == "/Artists/AlbumArtists" && query.GetValueOrDefault("searchTerm").ToString() == "Quartz" ||
+                AlbumLookupUnavailable && BackendRoute(uri) == "/Users/listener/Items" && query.GetValueOrDefault("albumArtistIds").ToString() == "quartz-id")
                 return Json(503, "{}");
             const string rows = """{"Items":[{"Id":"velvet-best","Type":"MusicAlbum","Name":"Velvet favorite","AlbumArtist":"Velvet","AlbumArtists":[{"Id":"velvet-id","Name":"Velvet"}],"ProductionYear":1999},{"Id":"quartz-best","Type":"MusicAlbum","Name":"Quartz favorite","AlbumArtist":"Quartz","AlbumArtists":[{"Id":"quartz-id","Name":"Quartz"}],"ProductionYear":2010,"ChildCount":9,"Overview":"native-overview","Genres":["Rock"],"PrimaryImageAspectRatio":1.25,"ImageTags":{"Primary":"native-art"},"BackdropImageTags":["backdrop-art"],"UserData":{"PlayCount":19}},{"Id":"quartz-new","Type":"MusicAlbum","Name":"Quartz newest","AlbumArtist":"Quartz","AlbumArtists":[{"Id":"quartz-id","Name":"Quartz"}],"ProductionYear":2025},{"Id":"native-seed","Type":"MusicAlbum","Name":"Seed album","AlbumArtist":"Seed","AlbumArtists":[{"Id":"seed-id","Name":"Seed"}]}]}""";
             using var document = JsonDocument.Parse(rows);
@@ -520,7 +520,7 @@ public sealed partial class ProtocolRouteFixtureTests
             if (Ambiguous)
                 albums.Insert(0, JsonSerializer.SerializeToElement(new { Id = "quartz-namesake", Type = "MusicAlbum", Name = "Wrong namesake", AlbumArtist = "Quartz", AlbumArtists = new[] { new { Id = "quartz-other", Name = "Quartz" } } }));
             if (bulk) return Json(200, JsonSerializer.Serialize(new { Items = albums, TotalRecordCount = albums.Count + (TruncatedAlbums ? 1 : 0) }));
-            if (uri.AbsolutePath == "/Artists/AlbumArtists")
+            if (BackendRoute(uri) == "/Artists/AlbumArtists")
             {
                 var artists = new List<object> { new { Id = "quartz-id", Name = "Quartz" }, new { Id = "velvet-id", Name = "Velvet" }, new { Id = "seed-id", Name = "Seed" } };
                 if (ArtistWithoutAlbums) artists.Add(new { Id = "cedar-id", Name = "Cedar" });
@@ -539,15 +539,15 @@ public sealed partial class ProtocolRouteFixtureTests
                     JsonSerializer.SerializeToElement(item).GetProperty("Name").GetString() == term).ToList()
                 }));
             }
-            if (uri.AbsolutePath == "/Users/listener/Items" && query.ContainsKey("albumArtistIds"))
+            if (BackendRoute(uri) == "/Users/listener/Items" && query.ContainsKey("albumArtistIds"))
                 return Json(200, JsonSerializer.Serialize(new
                 {
                     Items = albums.Where(item => item.GetProperty("AlbumArtists").EnumerateArray()
                     .Any(credit => credit.GetProperty("Id").GetString() == query["albumArtistIds"].ToString())).Take(1)
                 }));
-            if ((uri.AbsolutePath is "/Users/listener/Items" or "/Items") && query.ContainsKey("Ids"))
+            if ((BackendRoute(uri) is "/Users/listener/Items" or "/Items") && query.ContainsKey("Ids"))
                 return Json(200, JsonSerializer.Serialize(new { Items = albums.Where(item => query["Ids"].ToString().Split(',').Contains(item.GetProperty("Id").GetString())) }));
-            if (uri.AbsolutePath == "/Users/listener/Items/native-seed")
+            if (BackendRoute(uri) == "/Users/listener/Items/native-seed")
                 return Json(200, """{"Id":"native-seed","Type":"MusicAlbum","Name":"Seed album","AlbumArtist":"Seed"}""");
             return Json(200, """{"Items":[],"TotalRecordCount":0}""");
         }

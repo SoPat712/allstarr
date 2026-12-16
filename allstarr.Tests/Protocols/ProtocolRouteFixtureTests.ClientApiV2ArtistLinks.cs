@@ -25,7 +25,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync((Guid owner, CancellationToken _) => new BackendLibraryAccessContext(
                 new(ProtocolKind.Jellyfin, "primary", "listener", new(owner, "jellyfin", "primary", "listener", "Listener", true),
                     "fixture", DateTimeOffset.UtcNow.AddMinutes(1), default), new(true, [])));
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener","Policy":{"IsAdministrator":true}}"""),
             "/Users/listener/Items/artist1" => Json(200, """{"Id":"artist1","Type":"MusicArtist","Name":"Say Now"}"""),
@@ -63,7 +63,7 @@ public sealed partial class ProtocolRouteFixtureTests
             new Album { Id = "ext-deezer-album-7", Title = "Owned album (Deluxe)", Artist = "Library artist", ArtistId = "ext-deezer-artist-9" }]);
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 0, 0, 20, null))
             .ReturnsAsync(new allstarr.Models.Search.SearchResult { Artists = [serviceArtist] });
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/Artists" => Json(200, """{"Items":[{"Id":"artist1","Name":"Library artist"}]}"""),
@@ -260,7 +260,7 @@ public sealed partial class ProtocolRouteFixtureTests
             // The newest is a compilation it only appears on; its own albums come first.
             ServiceAlbum(7, "Harbor Lights Collection", 2025, 18, "Various Artists")
         });
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/Artists" => Json(200, """{"Items":[{"Id":"artist1","Name":"Library artist"}]}"""),
@@ -381,7 +381,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             new() { Id = "ext-deezer-album-50", Title = "Brick By Brick", Year = 2015, Artist = "Say Now" }
         });
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/Users/listener/Items/artist1" => Json(200, """{"Id":"artist1","Type":"MusicArtist","Name":"Say Now"}"""),
@@ -440,7 +440,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private static HttpClient ArtistLinksClient(ILibraryArtistLinks links, out ProtocolFactory factory)
     {
-        factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/Users/listener/Items/artist1" => Json(200, """{"Id":"artist1","Type":"MusicArtist","Name":"Say Now"}"""),

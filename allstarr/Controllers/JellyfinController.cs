@@ -1304,7 +1304,7 @@ public partial class JellyfinController : ControllerBase
         return new JellyfinNativeMusicSearch(
             _ => Task.FromResult<(JsonDocument?, int)>((null, 200)),
             (id, token) => _proxyService.GetJsonAsync(
-                $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(id)}",
+                JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
                 null, Request.Headers, token));
     }
 

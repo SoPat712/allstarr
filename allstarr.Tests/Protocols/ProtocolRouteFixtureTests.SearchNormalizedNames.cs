@@ -34,7 +34,7 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(service => service.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "charli", 0, 0, 200, null))
             .ReturnsAsync(new SearchResult { Artists = [new Artist { Id = "ext-deezer-artist-charli", Name = "Charli XCX" }] });
         var nativeArtistJson = JsonSerializer.Serialize(new { Id = "native-artist", Type = "MusicArtist", Name = nativeArtist });
-        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory("Jellyfin", request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/Artists" => Json(200, "{\"Items\":[" + nativeArtistJson + "],\"TotalRecordCount\":1}"),

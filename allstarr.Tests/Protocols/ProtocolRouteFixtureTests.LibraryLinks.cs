@@ -24,7 +24,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var nativeOpened = false;
         using var factory = ClientDetailsFactory(request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == "/Users/listener/Items") return Json(200,
                 """{"Items":[{"Id":"native-mix-song","Type":"Audio","Name":"Stay Alive","Artists":["전정국"]}]}""");

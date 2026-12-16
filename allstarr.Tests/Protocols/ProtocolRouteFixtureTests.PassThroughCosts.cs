@@ -106,7 +106,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var forwarded = new List<(string Path, string Body)>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == $"/Items/{id}")
             {
@@ -147,9 +147,9 @@ public sealed partial class ProtocolRouteFixtureTests
         var forwarded = new List<(string Path, string Body)>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            Assert.StartsWith("/Sessions/Playing", request.RequestUri.AbsolutePath);
-            forwarded.Add((request.RequestUri.AbsolutePath, request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            Assert.StartsWith("/Sessions/Playing", BackendRoute(request));
+            forwarded.Add((BackendRoute(request), request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
             return Json(204, "{}");
         });
         using var client = factory.CreateClient();
@@ -258,7 +258,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == "/Items")
             {

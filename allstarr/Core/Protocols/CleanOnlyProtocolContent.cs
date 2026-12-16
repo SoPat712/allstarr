@@ -54,7 +54,7 @@ public sealed class CleanOnlyProtocolContent(IEffectiveProviderPolicyResolver po
             if (context.Protocol == ProtocolKind.Jellyfin)
             {
                 var (body, status) = await jellyfin.GetJsonAsync(
-                    $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(id)}",
+                    JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
                     queryParams: JellyfinCredentials(http), clientHeaders: http.Request.Headers, cancellationToken: http.RequestAborted);
                 using (body)
                     item = status == 200 && body != null ? JsonNode.Parse(body.RootElement.GetRawText()) : null;
@@ -82,7 +82,7 @@ public sealed class CleanOnlyProtocolContent(IEffectiveProviderPolicyResolver po
         const string key = "allstarr.clean-only.playlist-parent";
         if (http.Items.TryGetValue(key, out var known)) return known is true;
         var (body, status) = await jellyfin.GetJsonAsync(
-            $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(parent)}",
+            JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, parent),
             queryParams: JellyfinCredentials(http), clientHeaders: http.Request.Headers, cancellationToken: http.RequestAborted);
         using (body)
         {

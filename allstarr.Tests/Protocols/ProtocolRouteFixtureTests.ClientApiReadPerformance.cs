@@ -62,12 +62,12 @@ public sealed partial class ProtocolRouteFixtureTests
         var libraryReads = 0;
         using var factory = ClientDetailsFactory(request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path != "/Users/listener/Items") return Json(200, """{"Items":[]}""");
             Interlocked.Increment(ref libraryReads);
             // Songs moved or removed since they were played are no longer returned.
-            var ids = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query)["ids"].ToString()
+            var ids = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query)["ids"].ToString()
                 .Split(',', StringSplitOptions.RemoveEmptyEntries).Where(id => id.StartsWith("native", StringComparison.Ordinal));
             return Json(200, System.Text.Json.JsonSerializer.Serialize(new
             {

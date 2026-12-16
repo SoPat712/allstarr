@@ -58,7 +58,7 @@ public sealed partial class ProtocolRouteFixtureTests
                     query.GetValueOrDefault("enableUserData") == "true" ? V2LibrarySong
                     : """{"Items":[{"Id":"native1","Type":"Audio","Name":"Library song","Album":"Library album","RunTimeTicks":2000000000}]}""");
             }
-            lock (reads) reads.Add(request.RequestUri.PathAndQuery);
+            lock (reads) reads.Add(request.RequestUri!.PathAndQuery);
             return Json(200, V2LibrarySong);
         });
         using var icons = new ProviderIconFiles();
@@ -459,13 +459,13 @@ public sealed partial class ProtocolRouteFixtureTests
     private static ProtocolFactory SearchV2Factory(Mock<IProtocolProviderGateway> gateway,
         Func<HttpRequestMessage, HttpResponseMessage>? library = null, Action<IServiceCollection>? configure = null) => ClientDetailsFactory(request =>
     {
-        if (request.RequestUri!.AbsolutePath == "/Users/Me")
+        if (BackendRoute(request) == "/Users/Me")
             return Json(200, request.Headers.GetValues("Authorization").Single().Contains("other-token", StringComparison.Ordinal)
                 ? """{"Id":"other"}""" : """{"Id":"listener"}""");
-        if (request.RequestUri.AbsolutePath is "/Users/listener/Items" or "/Users/other/Items")
+        if (BackendRoute(request) is "/Users/listener/Items" or "/Users/other/Items")
         {
             if (library != null) return library(request);
-            var listener = request.RequestUri.AbsolutePath.Contains("/other/", StringComparison.Ordinal) ? "other" : "listener";
+            var listener = BackendRoute(request).Contains("/other/", StringComparison.Ordinal) ? "other" : "listener";
             return Json(200, JsonSerializer.Serialize(new { Items = new[] { new { Id = "private-" + listener, Name = "Private playlist", Type = "Playlist" } } }));
         }
         return Json(200, """{"Items":[]}""");

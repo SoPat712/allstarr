@@ -103,15 +103,15 @@ public sealed partial class ProtocolRouteFixtureTests
             .ToDictionary(id => id, id => new { Id = id, Type = "Audio", Name = id, ProviderIds = new { MusicBrainzTrack = id.Replace("copy-", "", StringComparison.Ordinal) } });
         return ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
             if (query.TryGetValue("ids", out var requested))
             {
                 var ids = requested.ToString().Split(',');
                 if (query.ContainsKey("fields")) { reads.Add(ids); beforeRead?.Invoke(ids); }
                 return Json(200, JsonSerializer.Serialize(new { Items = ids.Reverse().Where(songs.ContainsKey).Select(id => songs[id]).ToArray() }));
             }
-            var selected = request.RequestUri.AbsolutePath.EndsWith("/InstantMix", StringComparison.Ordinal) ? candidates : [];
+            var selected = BackendRoute(request).EndsWith("/InstantMix", StringComparison.Ordinal) ? candidates : [];
             return Json(200, JsonSerializer.Serialize(new { Items = selected.Select(id => new { Id = id }).ToArray() }));
         }, services =>
         {
@@ -128,8 +128,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var songs = new[] { seed, ready, last }.Select(id => new { Id = id.ToString("N"), Type = "Audio", Name = id == seed ? "Seed" : id == ready ? "Ready" : "Last" }).ToArray();
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
             if (query.TryGetValue("ids", out var value))
             {
                 var ids = value.ToString().Split(',').Select(Guid.Parse).ToArray();
@@ -152,8 +152,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var songs = Enumerable.Range(0, 60).Select(index => new { Id = "song" + index, Type = "Audio", Name = "Song " + index }).ToArray();
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
             var ids = query.TryGetValue("ids", out var requested) ? requested.ToString().Split(',') : [];
             return Json(200, JsonSerializer.Serialize(new { Items = query.ContainsKey("ids") ? songs.Where(song => ids.Contains(song.Id)).ToArray() : songs }));
         });
@@ -288,7 +288,7 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(value => value.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", It.IsAny<int>())).ReturnsAsync([seed, same, ready]);
         gateway.Setup(value => value.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>())).ReturnsAsync(true);
         gateway.Setup(value => value.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "artist")).ReturnsAsync([]);
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected library request"), services => services.AddSingleton(gateway.Object));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");

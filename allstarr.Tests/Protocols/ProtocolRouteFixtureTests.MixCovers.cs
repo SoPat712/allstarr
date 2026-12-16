@@ -181,7 +181,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
         playlists.Setup(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), model.ProtocolId,
             It.IsAny<CancellationToken>())).ReturnsAsync(() => readable ? model : null);
-        using var factory = new ProtocolFactory(backend, request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory(backend, request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/Users/user-1/Items" => Json(200, """{"Items":[{"Id":"native-playlist","Type":"Playlist","ParentId":"playlists-folder"}],"TotalRecordCount":1}"""),
@@ -266,13 +266,13 @@ public sealed partial class ProtocolRouteFixtureTests
         var relays = 0;
         using var factory = new ProtocolFactory(backend, request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
             if (path == "/rest/ping.view") return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
             if (backend == "Jellyfin" && IsItemLookup(request, "native-playlist"))
                 return ItemLookup("""{"Id":"native-playlist","Type":"Playlist"}""");
             Assert.Equal(backend == "Jellyfin" ? "/Items/native-playlist/Images/Primary" : "/rest/getCoverArt", path);
-            if (backend == "Subsonic") Assert.Contains($"id={id}", request.RequestUri.Query);
+            if (backend == "Subsonic") Assert.Contains($"id={id}", request.RequestUri!.Query);
             relays++;
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(expected) { Headers = { ContentType = new("image/jpeg") } } };
         }, services =>

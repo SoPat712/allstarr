@@ -390,12 +390,12 @@ public sealed partial class ProtocolRouteFixtureTests
             (photo ? ""","ImageTags":{"Primary":"face"}""" : "") + artistFields + "}";
         return ClientDetailsFactory(request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == "/Artists") return Json(200, $$"""{"Items":[{{libraryArtists}}]}""");
             if (path == "/Users/listener/Items/artist1") return Json(200, artist);
             if (path != "/Users/listener/Items") return Json(200, """{"Items":[]}""");
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
             if (query.GetValueOrDefault("ids") == "artist1") return Json(200, $$"""{"Items":[{{artist}}]}""");
             if (query.ContainsKey("albumArtistIds"))
                 return Json(200,

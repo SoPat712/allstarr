@@ -346,7 +346,7 @@ public sealed class V2TrackReader(
         }
         foreach (var batch in unread.Chunk(V2Contract.MaximumIdsPerRequest))
         {
-            var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
+            var (body, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
                 new() { ["ids"] = string.Join(',', batch), ["limit"] = "100", ["fields"] = LibraryFields, ["enableUserData"] = "false" },
                 http.Request.Headers, execution.CancellationToken);
             using var document = body;

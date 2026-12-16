@@ -45,7 +45,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var requests = new List<string>();
         using var factory = ClientDetailsFactory(request =>
         {
-            requests.Add(request.RequestUri!.AbsolutePath);
+            requests.Add(BackendRoute(request));
             return Json(200, """{"Id":"listener"}""");
         });
         using var client = CreateClientApiClient(factory, enabled: false);
@@ -63,11 +63,11 @@ public sealed partial class ProtocolRouteFixtureTests
         var requests = new List<string>();
         using var factory = ClientDetailsFactory(request =>
         {
-            requests.Add(request.RequestUri!.AbsolutePath);
-            if (request.RequestUri.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            Assert.Equal("/Users/listener/Items", request.RequestUri.AbsolutePath);
+            requests.Add(BackendRoute(request));
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            Assert.Equal("/Users/listener/Items", BackendRoute(request));
             Assert.Contains("Token=\"listener-token\"", request.Headers.GetValues("Authorization").Single());
-            Assert.Contains("native", request.RequestUri.Query);
+            Assert.Contains("native", request.RequestUri!.Query);
             return Json(200, """{"Items":[{"Id":"native","Type":"Audio","UserData":{"IsFavorite":true}}]}""");
         });
         using var client = CreateClientApiClient(factory);
@@ -103,7 +103,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(service => service.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(["deezer"]);
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"), services =>
             {
                 services.RemoveAll<IProtocolProviderGateway>();
@@ -173,7 +173,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("unison")]
     public async Task ClientApi_ItemDetailsReadsCachedLyricsAndHonorsPersonalPinnedChoice(string source)
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
@@ -219,7 +219,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApi_ItemDetailsAcceptsOneHundredIdsAndCanonicalIdsWithoutLosingRequestedIds()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
@@ -239,7 +239,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApi_ItemDetailsCachedAccountLyricsAreBoundToTheListener()
     {
         const string spotifyId = "1234567890123456789012";
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
@@ -291,7 +291,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApi_ItemDetailsReadsOnlyTheListenersStoredMetadataCache()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
@@ -322,8 +322,8 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientDetailsFactory(request =>
         {
             requests++;
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            return request.RequestUri.Query.Contains("malformed", StringComparison.Ordinal)
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            return request.RequestUri!.Query.Contains("malformed", StringComparison.Ordinal)
                 ? Json(400, "{}") : Json(200, $$"""{"Items":[{"Id":"{{native:N}}"}]}""");
         }, services => services.AddSingleton(errors.Object));
         using var client = CreateClientApiClient(factory);
@@ -460,7 +460,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApi_ItemDetailsAppliesHouseholdAuthorityToMatchedNativeRecordings()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[{"Id":"native"}]}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");

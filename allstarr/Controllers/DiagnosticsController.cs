@@ -97,18 +97,15 @@ public class DiagnosticsController : ControllerBase
 
         try
         {
-            var itemsEndpoint = string.IsNullOrWhiteSpace(_jellyfinSettings.UserId)
-                ? "Items"
-                : $"Users/{Uri.EscapeDataString(_jellyfinSettings.UserId)}/Items";
-            var (itemsDocument, statusCode) = await proxy.GetJsonAsyncInternal(
-                itemsEndpoint,
-                new Dictionary<string, string>
-                {
-                    ["Recursive"] = "true",
-                    ["IncludeItemTypes"] = "Audio",
-                    ["Limit"] = "25",
-                    ["Fields"] = "PrimaryImageAspectRatio,ProviderIds"
-                });
+            var itemsQuery = new Dictionary<string, string>
+            {
+                ["Recursive"] = "true",
+                ["IncludeItemTypes"] = "Audio",
+                ["Limit"] = "25",
+                ["Fields"] = "PrimaryImageAspectRatio,ProviderIds"
+            };
+            if (!string.IsNullOrWhiteSpace(_jellyfinSettings.UserId)) itemsQuery["userId"] = _jellyfinSettings.UserId;
+            var (itemsDocument, statusCode) = await proxy.GetJsonAsyncInternal("Items", itemsQuery);
             using (itemsDocument)
             {
                 if (statusCode < 200 || statusCode >= 300 || itemsDocument == null)

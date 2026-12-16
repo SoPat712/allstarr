@@ -639,9 +639,9 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     private ProtocolFactory ProviderQueryFactory(IProtocolProviderGateway gateway, Func<HttpRequestMessage, string>? native = null) =>
-        new("Jellyfin", request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        new("Jellyfin", request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"user-1"}""")
-            : native != null ? Json(200, native(request)) : throw new InvalidOperationException($"Unexpected fixture path: {request.RequestUri.AbsolutePath}"), services =>
+            : native != null ? Json(200, native(request)) : throw new InvalidOperationException($"Unexpected fixture path: {BackendRoute(request)}"), services =>
         {
             services.RemoveAll<IProtocolProviderGateway>();
             services.AddSingleton(gateway);

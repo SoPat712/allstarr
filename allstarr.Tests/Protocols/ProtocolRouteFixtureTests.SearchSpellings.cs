@@ -31,8 +31,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var searched = new List<string>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
-            var term = QueryHelpers.ParseQuery(request.RequestUri.Query).FirstOrDefault(pair =>
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
+            var term = QueryHelpers.ParseQuery(request.RequestUri!.Query).FirstOrDefault(pair =>
                 pair.Key.Equals("SearchTerm", StringComparison.OrdinalIgnoreCase)).Value.ToString();
             lock (searched) searched.Add(term);
             // The media server only knows the spaced title, as Jellyfin's own search does.
@@ -130,10 +130,10 @@ public sealed partial class ProtocolRouteFixtureTests
         var askedTogether = false;
         using var factory = ClientApiFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (request.RequestUri.AbsolutePath == "/System/Info/Public") return Json(200, """{"Id":"native-server"}""");
-            if (request.RequestUri.AbsolutePath != "/Users/listener/Items") return Json(404, "{}");
-            var term = QueryHelpers.ParseQuery(request.RequestUri.Query).FirstOrDefault(pair =>
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(request) == "/System/Info/Public") return Json(200, """{"Id":"native-server"}""");
+            if (BackendRoute(request) != "/Users/listener/Items") return Json(404, "{}");
+            var term = QueryHelpers.ParseQuery(request.RequestUri!.Query).FirstOrDefault(pair =>
                 pair.Key.Equals("SearchTerm", StringComparison.OrdinalIgnoreCase)).Value.ToString();
             const string song = """{"Items":[{"Id":"native-cybersex","Name":"Cyber Sex","Type":"Audio","Artists":["Doja Cat"],"Album":"Hot Pink","RunTimeTicks":1950000000}],"TotalRecordCount":1}""";
             // The song's own details, read by id for its track.

@@ -196,7 +196,7 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         if (!V2Ids.TryDecode(libraryArtistId, V2IdKind.Artist, out var id) || id.Source is not { } source ||
             source.StartsWith("ext-", StringComparison.Ordinal)) return null;
         var (body, status) = await jellyfin.GetJsonAsync(
-            $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(source)}",
+            JellyfinItemRoutes.Item(execution.VerifiedBackendPrincipalId, source),
             null, http.Request.Headers, http.RequestAborted);
         using (body)
         {

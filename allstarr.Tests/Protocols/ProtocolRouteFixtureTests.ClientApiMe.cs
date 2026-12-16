@@ -36,7 +36,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             var id = QueryHelpers.ParseQuery(request.RequestUri!.Query).GetValueOrDefault("id").ToString();
             var sample = id.Contains("sample", StringComparison.Ordinal);
-            return request.RequestUri.AbsolutePath switch
+            return BackendRoute(request) switch
             {
                 "/Users/Me" => Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal)
                     ? """{"Id":"other"}""" : JsonSerializer.Serialize(new { Id = "listener", Policy = new { IsAdministrator = administrator } })),
@@ -314,7 +314,7 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     private static ProtocolFactory ClientMeFactory(bool administrator = false, Action<IServiceCollection>? configure = null) =>
-        ClientApiFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        ClientApiFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal)
                 ? """{"Id":"other"}"""
                 : JsonSerializer.Serialize(new { Id = "listener", Policy = new { IsAdministrator = administrator } }))

@@ -92,10 +92,10 @@ public sealed partial class ProtocolRouteFixtureTests
         var broken = new UnansweringSource(BrokenSourceId, true, release.Token);
         using var factory = ClientApiFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (request.RequestUri.AbsolutePath == "/UserViews") return Json(200, """{"Items":[]}""");
-            Assert.Equal("/Users/listener/Items", request.RequestUri.AbsolutePath);
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(request) == "/UserViews") return Json(200, """{"Items":[]}""");
+            Assert.Equal("/Users/listener/Items", BackendRoute(request));
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
             if (query.GetValueOrDefault("ids") == "artist1")
                 return Json(200, """{"Items":[{"Id":"artist1","Name":"Library artist","Type":"MusicArtist"}]}""");
             if (query.GetValueOrDefault("includeItemTypes") == "MusicAlbum")
@@ -169,7 +169,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private static HttpResponseMessage LibraryPagesNative(HttpRequestMessage request)
     {
-        var path = request.RequestUri!.AbsolutePath;
+        var path = BackendRoute(request);
         if (path == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
         if (path.Contains("ping", StringComparison.Ordinal))
             return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
@@ -182,7 +182,7 @@ public sealed partial class ProtocolRouteFixtureTests
             "/Users/user-1/Items/library-album" =>
                 Json(200, """{"Id":"library-album","Type":"MusicAlbum","Name":"Visions","AlbumArtist":"Grimes"}"""),
             "/Users/user-1/Items/library-artist" => Json(200, """{"Id":"library-artist","Type":"MusicArtist","Name":"Grimes"}"""),
-            "/Items" or "/Users/user-1/Items" => Json(200, QueryHelpers.ParseQuery(request.RequestUri.Query).ContainsKey("ArtistIds")
+            "/Items" or "/Users/user-1/Items" => Json(200, QueryHelpers.ParseQuery(request.RequestUri!.Query).ContainsKey("ArtistIds")
                 ? """{"Items":[{"Id":"library-album","Name":"Visions","Type":"MusicAlbum","AlbumArtist":"Grimes"}],"TotalRecordCount":1,"StartIndex":0}"""
                 : """{"Items":[{"Id":"library-song","Name":"Oblivion","Type":"Audio","AlbumId":"library-album"}],"TotalRecordCount":1,"StartIndex":0}"""),
             _ => throw new InvalidOperationException($"Unexpected library request: {path}")

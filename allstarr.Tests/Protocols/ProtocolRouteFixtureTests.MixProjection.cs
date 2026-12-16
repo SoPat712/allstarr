@@ -40,7 +40,7 @@ public sealed partial class ProtocolRouteFixtureTests
         interaction.Setup(adapter => adapter.CanRunOptionalUserWork(It.IsAny<ProtocolExecutionContext?>())).Returns(true);
         interaction.Setup(adapter => adapter.ShapeInstantMix(It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
             .Returns((IReadOnlyList<Dictionary<string, object?>> items) => new JellyfinInteractionProtocolAdapter().ShapeInstantMix(items));
-        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory("Jellyfin", request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, "{\"Id\":\"user-1\"}"),
             "/Users/user-1/Items/native-song-43" => Json(200,
@@ -87,7 +87,7 @@ public sealed partial class ProtocolRouteFixtureTests
             "Jellyfin",
             request =>
             {
-                var requestPath = request.RequestUri!.AbsolutePath;
+                var requestPath = BackendRoute(request);
                 if (requestPath == "/Users/Me")
                     return Json(StatusCodes.Status200OK, "{\"Id\":\"user-1\"}");
                 if (requestPath == $"/Users/user-1/Items/{MixNativeSongId}")
@@ -164,13 +164,13 @@ public sealed partial class ProtocolRouteFixtureTests
             "Subsonic",
             request =>
             {
-                var requestPath = request.RequestUri!.AbsolutePath;
+                var requestPath = BackendRoute(request);
                 if (requestPath == "/rest/ping.view")
                     return Json(StatusCodes.Status200OK,
                         "{\"subsonic-response\":{\"status\":\"ok\",\"version\":\"1.16.1\"}}");
                 if (requestPath == "/rest/getSong")
                 {
-                    var id = QueryHelpers.ParseQuery(request.RequestUri.Query)["id"].ToString();
+                    var id = QueryHelpers.ParseQuery(request.RequestUri!.Query)["id"].ToString();
                     Assert.Equal(MixNativeSongId, id);
                     nativeLookups.Add(id);
                     if (!nativeReadable)

@@ -307,7 +307,7 @@ public sealed partial class ProtocolRouteFixtureTests
             });
         }, observe: request =>
         {
-            if (request.RequestUri!.AbsolutePath != "/Users/listener/Items/native-mix-song") return;
+            if (BackendRoute(request) != "/Users/listener/Items/native-mix-song") return;
             overlapped = savedStarted.Task.IsCompleted;
             nativeStarted.TrySetResult();
         });
@@ -342,7 +342,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.AddSingleton(provider => new MixCoverImageService(MixCoverRenderer.Render, (_, _) => Task.FromResult<byte[]?>(MixPicture()),
                 cache: provider.GetRequiredService<IApplicationCache>()));
             configure?.Invoke(services);
-        }, nativeResponse: request => request.RequestUri!.AbsolutePath is "/Items" or "/Users/listener/Items"
+        }, nativeResponse: request => BackendRoute(request) is "/Items" or "/Users/listener/Items"
             ? Json(200, """{"Items":[{"Id":"native-0","Type":"Audio","Name":"Song 0","AlbumPrimaryImageTag":"art-0"},{"Id":"native-mix-song","Type":"Audio","Name":"Library song","AlbumPrimaryImageTag":"native-album-art"}],"TotalRecordCount":2}""") : null, observe: observe);
 
     private static async Task<(Guid Owner, Guid Link)> SeedWarmFeedAsync(ProtocolFactory factory)

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
+using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -68,7 +69,7 @@ public partial class JellyfinController
         if (ids.Count == 0) return found;
         var user = HttpContext.RequireProtocolExecutionContext().VerifiedBackendPrincipalId;
         var fields = Request.Query["Fields"].ToString();
-        var (body, status) = await _proxyService.GetJsonAsync($"Users/{Uri.EscapeDataString(user)}/Items", new()
+        var (body, status) = await _proxyService.GetJsonAsync(JellyfinItemRoutes.Items(user), new()
         {
             ["Ids"] = string.Join(',', ids),
             ["Fields"] = string.IsNullOrWhiteSpace(fields) ? "PrimaryImageAspectRatio,ProductionYear,ChildCount" : fields

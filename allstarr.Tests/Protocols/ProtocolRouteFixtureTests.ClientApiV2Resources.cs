@@ -32,7 +32,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task ClientApiV2_SessionReturnsTheListenerFeaturesAndTheDashboard()
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, request.Headers.Authorization?.ToString().Contains("other-token", StringComparison.Ordinal) == true
                 ? """{"Id":"other","Name":"Other listener"}""" : """{"Id":"listener","Name":"Music listener"}""")
             : Json(200, """{"Items":[]}"""));
@@ -101,7 +101,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var recording = Guid.NewGuid();
         var upstream = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var factory = ClientLyricsFactory(recording, new() { ["lrclib"] = ClientLyricsResult("line") }, observe: request => upstream.Enqueue(request.RequestUri!.AbsolutePath), backendLyrics: """{"Metadata":{"IsSynced":true,"Length":100000000},"Lyrics":[{"Start":10000000,"Text":"Library line"}]}""",
+        using var factory = ClientLyricsFactory(recording, new() { ["lrclib"] = ClientLyricsResult("line") }, observe: request => upstream.Enqueue(BackendRoute(request)), backendLyrics: """{"Metadata":{"IsSynced":true,"Length":100000000},"Lyrics":[{"Start":10000000,"Text":"Library line"}]}""",
             libraryCopy: "native");
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
@@ -169,7 +169,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("GET", "appearances")]
     public async Task ClientApiV2_TrackResourcesRejectMalformedAndForeignIds(string method, string suffix)
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(404, "{}"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
@@ -237,7 +237,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync([new Artist { Name = "Other artist", ExternalProvider = "deezer", ExternalId = "other" }]);
         gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "other", It.IsAny<int>()))
             .ReturnsAsync([new Album { Id = "ext-deezer-album-other", Title = "Other album", Artist = "Other artist", ArtistId = "ext-deezer-artist-other", SongCount = 10, Year = 2020 }]);
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/Artists/AlbumArtists" when library => Json(200, """{"Items":[{"Id":"library-artist","Name":"Other artist"}]}"""),
@@ -273,8 +273,8 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("album1", "?limit=wrong", 400)]
     public async Task ClientApiV2_SimilarAlbumsValidateIdsAndLimits(string id, string query, int expected)
     {
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
-            ? Json(200, """{"Id":"listener"}""") : Json(request.RequestUri.AbsolutePath.Contains("hidden", StringComparison.Ordinal) ? 403 : 404, "{}"));
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
+            ? Json(200, """{"Id":"listener"}""") : Json(BackendRoute(request).Contains("hidden", StringComparison.Ordinal) ? 403 : 404, "{}"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         var path = $"/allstarr/v1/albums/{id}/similar{query}";

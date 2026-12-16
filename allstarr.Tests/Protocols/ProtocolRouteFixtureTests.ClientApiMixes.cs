@@ -448,10 +448,10 @@ public sealed partial class ProtocolRouteFixtureTests
         observe?.Invoke(request);
         var nativeItem = $$"""{"Id":"native-mix-song","Type":"Audio","Name":"Library song","AlbumId":"native-album","ArtistItems":[{"Id":"native-artist","Name":"Library artist"}],{{nativeArtwork}}}""";
         var nativeItems = nativeItem + (duplicateAlbum ? "," + nativeItem.Replace("native-mix-song", "native-second-song", StringComparison.Ordinal) : "");
-        if (request.RequestUri!.AbsolutePath.StartsWith("/Users/", StringComparison.Ordinal))
+        if (BackendRoute(request).StartsWith("/Users/", StringComparison.Ordinal))
             Assert.Contains(request.Headers.ToString().Contains("other-token", StringComparison.Ordinal) ? "other-token" : "listener-token", request.Headers.ToString());
         if (nativeResponse?.Invoke(request) is { } response) return response;
-        return request.RequestUri!.AbsolutePath switch
+        return BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal) ? """{"Id":"other"}""" : """{"Id":"listener"}"""),
             "/Users/listener/Items/native-mix-song" => nativeVisible ? Json(200, nativeItem) : Json(404, "{}"),

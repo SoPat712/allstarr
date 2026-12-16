@@ -166,7 +166,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         }
         if (artistId.StartsWith("ext-", StringComparison.Ordinal)) return null;
         var (body, status) = await jellyfin.GetJsonAsync(
-            $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(artistId)}",
+            JellyfinItemRoutes.Item(execution.VerifiedBackendPrincipalId, artistId),
             clientHeaders: http.Request.Headers, cancellationToken: execution.CancellationToken);
         using var native = body;
         if (status is 400 or 401 or 403 or 404) return null;
@@ -196,7 +196,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         try
         {
             var (catalog, catalogStatus) = await jellyfin.GetJsonAsync(
-                $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
+                JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
                 new() { ["ArtistIds"] = nativeId, ["IncludeItemTypes"] = "MusicAlbum,Audio", ["Recursive"] = "true", ["Limit"] = "200" },
                 http.Request.Headers, execution.CancellationToken);
             using (catalog)
@@ -278,7 +278,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
                 {
                     if (repaired == 10) break;
                     var (matches, matchStatus) = await jellyfin.GetJsonAsync(
-                        $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
+                        JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
                         new() { ["SearchTerm"] = follow.DisplayName, ["IncludeItemTypes"] = "MusicArtist", ["Recursive"] = "true", ["Limit"] = "200" },
                         http.Request.Headers, execution.CancellationToken);
                     using (matches)
@@ -299,7 +299,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
                     }
                 }
                 var (body, status) = await jellyfin.GetJsonAsync(
-                    $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items",
+                    JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
                     new() { ["IsFavorite"] = "true", ["IncludeItemTypes"] = "MusicArtist", ["Recursive"] = "true", ["Limit"] = "200" },
                     http.Request.Headers, execution.CancellationToken);
                 using (body)

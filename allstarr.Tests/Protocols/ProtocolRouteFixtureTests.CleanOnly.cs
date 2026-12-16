@@ -21,7 +21,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("Subsonic")]
     public async Task CleanOnlyVerifiedNativeLyricsRemainAvailable(string backend)
     {
-        using var factory = new ProtocolFactory(backend, request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory(backend, request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/rest/ping.view" => Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}"""),
@@ -49,7 +49,7 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), null))
             .ReturnsAsync(new allstarr.Models.Search.SearchResult());
         gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        using var factory = new ProtocolFactory(backend, request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory(backend, request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/rest/ping.view" => Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}"""),
@@ -81,7 +81,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("Subsonic", "xml")]
     public async Task CleanOnlyDirectNativeItemDoesNotExposeExplicitMetadata(string backend, string format)
     {
-        using var factory = new ProtocolFactory(backend, request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory(backend, request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/rest/ping.view" => Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}"""),
@@ -100,7 +100,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("xml")]
     public async Task SubsonicCleanOnlyTreatsEditedAndUnknownRatingsConsistently(string format)
     {
-        using var factory = new ProtocolFactory("Subsonic", request => request.RequestUri!.AbsolutePath == "/rest/ping.view"
+        using var factory = new ProtocolFactory("Subsonic", request => BackendRoute(request) == "/rest/ping.view"
             ? Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""")
             : format == "json"
                 ? Json(200, """{"subsonic-response":{"status":"ok","randomSongs":{"song":[{"id":"edited","explicitStatus":"edited"},{"id":"unknown","explicitStatus":"unrecognized"}]}}}""")
@@ -125,9 +125,9 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
             requests.Enqueue(request.RequestUri!.PathAndQuery);
-            return request.RequestUri.AbsolutePath == "/Users/Me"
+            return BackendRoute(request) == "/Users/Me"
                 ? Json(200, """{"Id":"user-1"}""")
-                : request.RequestUri.Query.Contains("ids=", StringComparison.OrdinalIgnoreCase) && IsItemLookup(request, "native-album") ? ItemLookup("""{"Id":"native-album","Type":"MusicAlbum"}""")
+                : request.RequestUri!.Query.Contains("ids=", StringComparison.OrdinalIgnoreCase) && IsItemLookup(request, "native-album") ? ItemLookup("""{"Id":"native-album","Type":"MusicAlbum"}""")
                 : Json(200, """{"Items":[{"Id":"clean","Type":"Audio","Name":"Clean","OfficialRating":"Clean"},{"Id":"explicit","Type":"Audio","Name":"Explicit","OfficialRating":"Explicit"},{"Id":"unknown","Type":"Audio","Name":"Unknown"}],"TotalRecordCount":3}""");
         }, CleanOnlyServices("Jellyfin"));
         using var client = factory.CreateClient();
@@ -155,7 +155,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var container = method switch { "getAlbumList2" => "albumList2", "getAlbum" => "album", "getPlaylist" => "playlist", "getRandomSongs" => "randomSongs", _ => "similarSongs2" };
         var row = method switch { "getPlaylist" => "entry", "getAlbumList2" => "album", _ => "song" };
-        using var factory = new ProtocolFactory("Subsonic", request => request.RequestUri!.AbsolutePath == "/rest/ping.view"
+        using var factory = new ProtocolFactory("Subsonic", request => BackendRoute(request) == "/rest/ping.view"
             ? Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""")
             : format == "json"
                 ? Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1","CONTAINER":{"ROW":[{"id":"clean","title":"Clean","explicitStatus":"clean"},{"id":"explicit","title":"Explicit","explicitStatus":"explicit"},{"id":"unknown","title":"Unknown"}]}}}""".Replace("CONTAINER", container).Replace("ROW", row))
@@ -195,7 +195,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var opened = false;
         using var factory = new ProtocolFactory(backend, request =>
         {
-            var target = request.RequestUri!.AbsolutePath;
+            var target = BackendRoute(request);
             if (target == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
             if (IsItemLookup(request, "native")) return ItemLookup(JsonSerializer.Serialize(new { Id = "native", Type = "Audio", OfficialRating = rating }));
             if (target == "/rest/ping.view") return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
@@ -230,7 +230,7 @@ public sealed partial class ProtocolRouteFixtureTests
             });
         if (available == null)
             gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Track Artist", 20, 0, 0, null)).ThrowsAsync(new HttpRequestException("unavailable"));
-        using var factory = new ProtocolFactory(backend, request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory(backend, request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/rest/ping.view" => Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}"""),
@@ -263,7 +263,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("/Items/native/File?api_key=fixture", "HEAD")]
     public async Task JellyfinCleanOnlyKeepsVerifiedNativeStreamingAndHeadSemantics(string path, string method)
     {
-        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory("Jellyfin", request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/Items" when IsItemLookup(request, "native") => ItemLookup("""{"Id":"native","Type":"Audio","OfficialRating":"Clean"}"""),
@@ -291,7 +291,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var index = new Mock<allstarr.Core.Matching.ILibraryIndexService>(MockBehavior.Strict);
         index.Setup(item => item.ResolveKnownTrackAsync(It.IsAny<ProtocolExecutionContext>(), "ext-deezer-song-clean", It.IsAny<CancellationToken>()))
             .ReturnsAsync("native");
-        using var factory = new ProtocolFactory(backend, request => request.RequestUri!.AbsolutePath switch
+        using var factory = new ProtocolFactory(backend, request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
             "/rest/ping.view" => Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}"""),
@@ -316,7 +316,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task SubsonicCleanOnlyDirectoryKeepsFoldersAndVerifiedSongs()
     {
-        using var factory = new ProtocolFactory("Subsonic", request => request.RequestUri!.AbsolutePath == "/rest/ping.view"
+        using var factory = new ProtocolFactory("Subsonic", request => BackendRoute(request) == "/rest/ping.view"
             ? Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""")
             : Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1","directory":{"id":"root","name":"Music","child":[{"id":"folder","isDir":true,"title":"Folder"},{"id":"clean","isDir":false,"title":"Clean","explicitStatus":"clean"},{"id":"unknown","isDir":false,"title":"Unknown"}]}}}"""), CleanOnlyServices("Subsonic"));
         using var client = factory.CreateClient();
@@ -333,8 +333,8 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         using var factory = new ProtocolFactory(backend, request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
-            if (request.RequestUri.AbsolutePath == "/rest/ping.view") return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
+            if (BackendRoute(request) == "/rest/ping.view") return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
             Assert.Empty(request.Headers.IfNoneMatch);
             Assert.Null(request.Headers.IfModifiedSince);
             return backend == "Jellyfin"
@@ -358,8 +358,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var opened = false;
         using var factory = new ProtocolFactory("Subsonic", request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/rest/ping.view") return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
-            if (request.RequestUri.AbsolutePath == "/rest/getSong.view") return Json(200, """{"subsonic-response":{"status":"failed","song":{"id":"native","explicitStatus":"clean"}}}""");
+            if (BackendRoute(request) == "/rest/ping.view") return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+            if (BackendRoute(request) == "/rest/getSong.view") return Json(200, """{"subsonic-response":{"status":"failed","song":{"id":"native","explicitStatus":"clean"}}}""");
             opened = true;
             return NativeCleanAudioResponse();
         }, CleanOnlyServices("Subsonic"));

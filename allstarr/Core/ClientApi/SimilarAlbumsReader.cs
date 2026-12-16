@@ -176,7 +176,7 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
             string.Equals(id.GetString(), itemId, StringComparison.OrdinalIgnoreCase));
         if (existing.ValueKind == JsonValueKind.Object) return LibrarySeed(existing);
         var (body, status) = await jellyfin.GetJsonAsync(
-            $"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(itemId)}",
+            JellyfinItemRoutes.Item(execution.VerifiedBackendPrincipalId, itemId),
             clientHeaders: http.Request.Headers, cancellationToken: execution.CancellationToken);
         using (body)
         {
@@ -200,7 +200,7 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         using var stage = RequestTiming.Current?.Stage("library");
         try
         {
-            var (body, status) = await jellyfin.GetJsonAsync($"Users/{Uri.EscapeDataString(execution.VerifiedBackendPrincipalId)}/Items", new()
+            var (body, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId), new()
             {
                 ["includeItemTypes"] = "MusicAlbum",
                 ["recursive"] = "true",
@@ -338,7 +338,6 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
             return null;
 
         // Ambiguous names keep the server's search limit and first exact match.
-        var user = Uri.EscapeDataString(execution.VerifiedBackendPrincipalId);
         var (artists, status) = await jellyfin.GetJsonAsync("Artists/AlbumArtists", new()
         {
             ["userId"] = execution.VerifiedBackendPrincipalId,
@@ -358,7 +357,7 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         if (artistId == null) return null;
         var ranked = libraryAlbums.FirstOrDefault(album => AlbumArtists(album).Any(item => item.Id == artistId));
         if (ranked.ValueKind == JsonValueKind.Object) return LibraryAlbum(ranked, artist, artistId);
-        var (albums, albumStatus) = await jellyfin.GetJsonAsync($"Users/{user}/Items", new()
+        var (albums, albumStatus) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId), new()
         {
             ["includeItemTypes"] = "MusicAlbum",
             ["recursive"] = "true",

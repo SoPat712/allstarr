@@ -22,7 +22,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(service => service.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(BackendLibraryAccessContext.Unavailable);
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/own-cover" => ArtistImage(222),
@@ -142,7 +142,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync((Guid owner, CancellationToken token) => new BackendLibraryAccessContext(
                 new(ProtocolKind.Jellyfin, "primary", "listener", new(owner, "jellyfin", "primary", "listener", "Listener", false),
                     "fixture", DateTimeOffset.UtcNow.AddMinutes(1), token), new(true, ["music"])));
-        return ClientApiFactory(request => request.RequestUri!.AbsolutePath switch
+        return ClientApiFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal)
                 ? """{"Id":"other"}""" : """{"Id":"listener"}"""),
@@ -152,7 +152,7 @@ public sealed partial class ProtocolRouteFixtureTests
             "/Users/listener/Items/artist-flo" => Json(200, """{"Id":"artist-flo","Type":"MusicArtist","ImageTags":{"Primary":"portrait-tag"}}"""),
             "/Items/artist-flo/Images/Primary" => portrait ? ArtistImage(111) : Json(404, "{}"),
             "/Items/own-cover/Images/Primary" => ArtistImage(222),
-            _ => throw new InvalidOperationException("Unexpected artwork or metadata request: " + request.RequestUri.AbsolutePath)
+            _ => throw new InvalidOperationException("Unexpected artwork or metadata request: " + BackendRoute(request))
         }, services =>
         {
             services.RemoveAll<IBackendLibraryAccessResolver>();

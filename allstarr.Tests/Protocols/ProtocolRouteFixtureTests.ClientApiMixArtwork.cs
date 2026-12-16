@@ -302,7 +302,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "mix-song")).ReturnsAsync(stored);
         const string native = """{"Id":"native-mix-song","Type":"Audio","Name":"Library song","Album":"Server album","AlbumId":"native-album","RunTimeTicks":2230000000,"ArtistItems":[{"Id":"native-artist","Name":"Library artist"},{"Id":"featured-artist","Name":"Featured artist"}]}""";
-        using var factory = ClientMixFactory(gateway, nativeResponse: request => request.RequestUri!.AbsolutePath == "/Users/listener/Items"
+        using var factory = ClientMixFactory(gateway, nativeResponse: request => BackendRoute(request) == "/Users/listener/Items"
             ? Json(200, "{\"Items\":[" + native + "]}") : null);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");

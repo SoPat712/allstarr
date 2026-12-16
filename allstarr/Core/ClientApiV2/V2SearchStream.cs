@@ -624,7 +624,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 };
                 if (library != null) parameters["ParentId"] = library;
                 AskForTracks(parameters, queryTypes);
-                var (body, status) = await proxy.GetJsonAsync($"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items",
+                var (body, status) = await proxy.GetJsonAsync(JellyfinItemRoutes.Items(context.VerifiedBackendPrincipalId),
                     parameters, headers, token);
                 using (body)
                 {
@@ -651,7 +651,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 ["Limit"] = ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
             };
             AskForTracks(parameters, ["Audio"]);
-            var (body, status) = await proxy.GetJsonAsync($"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items",
+            var (body, status) = await proxy.GetJsonAsync(JellyfinItemRoutes.Items(context.VerifiedBackendPrincipalId),
                 parameters, headers, cancellationToken);
             using (body)
             {
@@ -666,7 +666,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
 
         public async Task<NativeMusicItem<Dictionary<string, object?>>?> GetSongAsync(string id, CancellationToken cancellationToken)
         {
-            var (body, status) = await proxy.GetJsonAsync($"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(id)}",
+            var (body, status) = await proxy.GetJsonAsync(JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
                 null, headers, cancellationToken);
             using (body)
             {

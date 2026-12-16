@@ -149,8 +149,8 @@ public sealed class ItemAppearancesReader(PersonalMixService mixes, IDbContextFa
             }).Where(song => song.LocalId != null || song.Provider != null && song.ExternalId != null).ToArray());
         }
 
-        var user = Uri.EscapeDataString(execution.VerifiedBackendPrincipalId);
-        var (body, status) = await jellyfin.GetJsonAsync($"Users/{user}/Items/{Uri.EscapeDataString(itemId)}", null,
+        var user = execution.VerifiedBackendPrincipalId;
+        var (body, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Item(user, itemId), null,
             http.Request.Headers, execution.CancellationToken);
         using (body)
         {
@@ -161,7 +161,7 @@ public sealed class ItemAppearancesReader(PersonalMixService mixes, IDbContextFa
             if (type == "Audio") return await WithRecordingsAsync(execution, [new(body.RootElement.GetProperty("Id").GetString(), null, null, null)]);
             if (type != "MusicAlbum") throw new ArgumentException("Only albums and songs have appearances.");
         }
-        var (children, childStatus) = await jellyfin.GetJsonAsync($"Users/{user}/Items", new()
+        var (children, childStatus) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(user), new()
         {
             ["parentId"] = itemId,
             ["includeItemTypes"] = "Audio",

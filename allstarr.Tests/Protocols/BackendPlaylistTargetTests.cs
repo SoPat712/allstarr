@@ -944,12 +944,14 @@ public sealed partial class BackendPlaylistTargetTests
                     !Playlists[path.Split('/')[1]].Artwork ? new(HttpStatusCode.NotFound) :
                     new(HttpStatusCode.OK) { Content = new ByteArrayContent(ExistingArtwork) };
 
-            if (request.Method == HttpMethod.Get && path.StartsWith("Users/", StringComparison.Ordinal) && path.Contains("/Items", StringComparison.Ordinal))
+            // The listener's own reads: Items?userId= and Items/{id}?userId=. The older Users/{id}/Items routes are not
+            // answered, as on Jellyfin 12.
+            if (request.Method == HttpMethod.Get && path.Split('/') is ["Items"] or ["Items", _] && query.ContainsKey("userId"))
             {
                 var parts = path.Split('/');
-                if (parts.Length == 4)
+                if (parts.Length == 2)
                 {
-                    var id = parts[3];
+                    var id = parts[1];
                     return Json(new { Id = id, Name = Playlists[id].Name, Overview = Playlists[id].Description, ImageTags = new { Primary = UseArtworkHashTag ? ArtworkTag : Playlists[id].Artwork ? "art" : null } });
                 }
                 if (query.ContainsKey("Ids"))

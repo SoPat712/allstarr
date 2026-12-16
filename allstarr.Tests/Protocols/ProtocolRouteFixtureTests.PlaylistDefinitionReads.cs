@@ -22,7 +22,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var events = new ConcurrentQueue<string>();
         using var factory = LinkedPlaylistLookupFactory(false, new PlaylistSummaryReads(), upstream: request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             if (path == $"/Users/user-1/Items/{id}")
             {
                 events.Enqueue("metadata");
@@ -30,7 +30,7 @@ public sealed partial class ProtocolRouteFixtureTests
             }
             if (path == $"/Playlists/{id}/Items")
             {
-                var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+                var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
                 var start = int.Parse(query["StartIndex"].ToString());
                 events.Enqueue($"page:{start}");
                 var rows = native.Skip(start).Take(int.Parse(query["Limit"].ToString())).Select(item => new JsonObject
@@ -86,8 +86,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var observed = new ConcurrentQueue<string>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            observed.Enqueue(request.RequestUri!.AbsolutePath);
-            return request.RequestUri.AbsolutePath switch
+            observed.Enqueue(BackendRoute(request));
+            return BackendRoute(request) switch
             {
                 "/Users/Me" => Json(200, """{"Id":"user-1","Name":"Fixture User"}"""),
                 "/Playlists/backend-target" => Json(200, """{"OpenAccess":false,"Shares":[{"UserId":"user-1","CanEdit":true}],"ItemIds":["stale"]}"""),

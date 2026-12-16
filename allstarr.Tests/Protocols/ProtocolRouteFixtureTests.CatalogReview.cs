@@ -19,9 +19,9 @@ public sealed partial class ProtocolRouteFixtureTests
         const string native = """{"Items":[{"Id":"native-child","Type":"Audio","Future":true}],"TotalRecordCount":1}""";
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
             observed.Add(Observe(request));
-            if (request.RequestUri.AbsolutePath == "/Items") return Json(200, native);
+            if (BackendRoute(request) == "/Items") return Json(200, native);
             return Json(200, """{"Id":"parent","Type":"Folder","Name":"Native folder"}""");
         });
         using var client = factory.CreateClient();
@@ -81,7 +81,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var cache = new TestMemoryApplicationCache();
         using var factory = new ProtocolFactory("Jellyfin", request =>
-            request.RequestUri!.AbsolutePath == "/Users/Me"
+            BackendRoute(request) == "/Users/Me"
                 ? Json(200, """{"Id":"user-1"}""")
                 : Json(200, """{"Items":[{"Id":"album","Type":"MusicAlbum"},{"Id":"artist","Type":"MusicArtist"},{"Id":"song","Type":"Audio"},{"Id":"folder","Type":"Folder"},{"Id":"playlist","Type":"Playlist"}],"TotalRecordCount":5}"""),
             services =>
@@ -117,9 +117,9 @@ public sealed partial class ProtocolRouteFixtureTests
                 : """{ "Items":[{"Id":"native-child","Type":"Audio","Name":"Oblivion"}], "TotalRecordCount":1 }""";
             using var factory = new ProtocolFactory("Jellyfin", request =>
             {
-                if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
+                if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
                 observed.Add(Observe(request));
-                if (request.RequestUri.AbsolutePath == "/Items") return Json(200, native);
+                if (BackendRoute(request) == "/Items") return Json(200, native);
                 return Json(200, kind == "artist"
                     ? """{"Id":"native-parent","Type":"MusicArtist","Name":"Grimes"}"""
                     : """{"Id":"native-parent","Type":"MusicAlbum","Name":"Visions","AlbumArtist":"Grimes"}""");

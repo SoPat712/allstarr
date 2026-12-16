@@ -423,7 +423,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var copy = Enumerable.Range(0, 64).Select(value => (byte)value).ToArray();
         using var factory = V2PlaybackFactory(configure: services => services.AddSingleton<ILogger<V2PlaybackReader>>(notes), converted: request =>
         {
-            lock (asked) asked.Add(request.RequestUri!.Host + ":" + request.RequestUri.Port);
+            lock (asked) asked.Add(request.RequestUri!.Host + ":" + request.RequestUri!.Port);
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(copy) };
         });
         using var client = CreateClientApiClient(factory);
@@ -670,15 +670,15 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(() => source?.Invoke() ?? V2ServiceAudio());
         return ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me")
+            if (BackendRoute(request) == "/Users/Me")
                 return Json(200, request.Headers.Authorization?.ToString().Contains("other-token") == true ? """{"Id":"other"}""" : """{"Id":"listener"}""");
-            if (request.RequestUri.AbsolutePath == "/UserViews") return Json(200, """{"Items":[]}""");
-            if (request.RequestUri.AbsolutePath == "/Users/listener/Items")
+            if (BackendRoute(request) == "/UserViews") return Json(200, """{"Items":[]}""");
+            if (BackendRoute(request) == "/Users/listener/Items")
                 return Json(200, lossy ? V2LibrarySong.Replace("flac", "aac").Replace("2000000", "128000") : V2LibrarySong);
             // A download's converted copy is read from the server's own stream route; the fixture stands in for that route.
-            if (request.RequestUri.AbsolutePath.StartsWith("/allstarr/v1/stream/", StringComparison.Ordinal))
+            if (BackendRoute(request).StartsWith("/allstarr/v1/stream/", StringComparison.Ordinal))
                 return (converted ?? throw new InvalidOperationException("No converted copy was expected to be made."))(request);
-            Assert.Equal("/Audio/native1/stream", request.RequestUri.AbsolutePath);
+            Assert.Equal("/Audio/native1/stream", BackendRoute(request));
             Assert.DoesNotContain("listener-token", request.Headers.Authorization?.ToString() ?? "");
             return audio?.Invoke(request) ?? V2AudioResponse(request);
         }, services =>

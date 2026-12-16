@@ -20,10 +20,10 @@ public sealed partial class ProtocolRouteFixtureTests
         var calls = 0;
         using var factory = ClientMixFactory(new(), nativeResponse: request =>
         {
-            if (request.RequestUri!.AbsolutePath != "/Users/listener/Items") return null;
+            if (BackendRoute(request) != "/Users/listener/Items") return null;
             Interlocked.Increment(ref calls);
             Thread.Sleep(150);
-            var ids = QueryHelpers.ParseQuery(request.RequestUri.Query)["ids"].ToString().Split(',');
+            var ids = QueryHelpers.ParseQuery(request.RequestUri!.Query)["ids"].ToString().Split(',');
             return Json(200, JsonSerializer.Serialize(new
             {
                 Items = ids.Select(id => new

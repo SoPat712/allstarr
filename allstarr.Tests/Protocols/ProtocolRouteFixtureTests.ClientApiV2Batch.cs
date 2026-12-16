@@ -85,10 +85,10 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync([album, new() { Id = other, Title = "Another album", Artist = album.Artist, ArtistId = artist }]);
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (request.RequestUri.AbsolutePath == "/UserViews") return Json(200, """{"Items":[]}""");
-            Assert.Equal("/Users/listener/Items", request.RequestUri.AbsolutePath);
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(request) == "/UserViews") return Json(200, """{"Items":[]}""");
+            Assert.Equal("/Users/listener/Items", BackendRoute(request));
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
             if (query.GetValueOrDefault("includeItemTypes") == "MusicAlbum")
                 return Json(200, query.ContainsKey("albumArtistIds")
                     ? """{"Items":[{"Id":"album1","Name":"Library album","Type":"MusicAlbum"},{"Id":"album2","Name":"Another album","Type":"MusicAlbum"}]}"""
@@ -154,10 +154,10 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9", 20)).ReturnsAsync([V2BatchSong("known")]);
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (request.RequestUri.AbsolutePath == "/UserViews") return Json(200, """{"Items":[]}""");
-            Assert.Equal("/Users/listener/Items", request.RequestUri.AbsolutePath);
-            var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (BackendRoute(request) == "/UserViews") return Json(200, """{"Items":[]}""");
+            Assert.Equal("/Users/listener/Items", BackendRoute(request));
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
             if (query.GetValueOrDefault("ids") == "artist1")
                 return Json(200, """{"Items":[{"Id":"artist1","Name":"Library artist","Type":"MusicArtist","Genres":["Pop"],"ImageTags":{"Primary":"face"}}]}""");
             if (query.GetValueOrDefault("includeItemTypes") == "MusicAlbum")
@@ -212,7 +212,7 @@ public sealed partial class ProtocolRouteFixtureTests
         lyrics.Setup(item => item.GetRichLyricsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>(), It.IsAny<string>(), It.IsAny<ProtocolLyricsSources?>()))
             .ReturnsAsync((ProtocolExecutionContext _, Song _, string key, ProtocolLyricsSources? _) =>
                 new RichLyrics(new("fixture", "Fixture"), "line", [new(1000, 2000, key, "vocal", [])]));
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/UserViews" => Json(200, """{"Items":[]}"""),
@@ -266,7 +266,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApiV2_TrackMetadataAndConditionalReadsAgreeInsideAndOutsideBatch()
     {
         var title = "Library song";
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(200, V2LibrarySong.Replace("Library song", title)));
         using var icons = new ProviderIconFiles();
         using var client = CreateClientApiClient(factory);

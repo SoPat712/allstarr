@@ -37,8 +37,8 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync([new Album { Id = "ext-deezer-album-seed-album", Title = "Seed album", Artist = "Seed Artist", ExternalProvider = "deezer", ExternalId = "seed-album" }]);
         using var factory = ClientDetailsFactory(request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
-            var query = Uri.UnescapeDataString(request.RequestUri.Query);
+            var path = BackendRoute(request);
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == "/Artists/AlbumArtists" && query.Contains("searchTerm=Library Friend", StringComparison.Ordinal))
                 return Json(200, """{"Items":[{"Id":"lib-artist","Name":"Library Friend"}]}""");
@@ -100,8 +100,8 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync([new Album { Id = "ext-deezer-album-other-album", Title = "Other album", Artist = "Service Friend", ArtistId = "ext-deezer-artist-other", Year = 2020, SongCount = 10, ExternalProvider = "deezer", ExternalId = "other-album" }]);
         using var factory = ClientDetailsFactory(request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
-            var query = Uri.UnescapeDataString(request.RequestUri.Query);
+            var path = BackendRoute(request);
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == "/Users/listener/Items" && query.Contains("includeItemTypes=MusicAlbum", StringComparison.Ordinal))
                 return Json(200, """{"Items":[{"Id":"lib-album","Type":"MusicAlbum","Name":"Owned album","AlbumArtist":"Library Friend","AlbumArtists":[{"Id":"lib-artist","Name":"Library Friend"}],"ProductionYear":2019,"ChildCount":9,"ImageTags":{"Primary":"owned-art"}}]}""");
@@ -141,11 +141,11 @@ public sealed partial class ProtocolRouteFixtureTests
         var asked = new List<string>();
         using var factory = ClientDetailsFactory(request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = BackendRoute(request);
             asked.Add(path);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == "/Users/listener/Items/lib-song") return Json(200, """{"Id":"lib-song","Type":"Audio","Name":"Library song"}""");
-            if (path == "/Items" && request.RequestUri.Query.Contains("ids=lib-song", StringComparison.OrdinalIgnoreCase))
+            if (path == "/Items" && request.RequestUri!.Query.Contains("ids=lib-song", StringComparison.OrdinalIgnoreCase))
                 return Json(200, """{"Items":[{"Id":"lib-song","Type":"Audio","Name":"Library song"}],"TotalRecordCount":1}""");
             if (path == "/Items/lib-song/Similar") return Json(200, """{"Items":[{"Id":"native-similar","Type":"Audio","Name":"Native pick"}],"TotalRecordCount":1}""");
             return Json(200, """{"Items":[],"TotalRecordCount":0}""");
@@ -179,7 +179,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync([new Artist { Name = "Service Friend", ExternalProvider = "deezer", ExternalId = "other" }]);
         gateway.Setup(service => service.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "other", It.IsAny<int>()))
             .ReturnsAsync([new Album { Id = "ext-deezer-album-other-album", Title = "Other album", Artist = "Service Friend", ExternalProvider = "deezer", ExternalId = "other-album" }]);
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/Users/listener/Items/library-seed" => Json(200, """{"Id":"library-seed","Type":"MusicAlbum","Name":"Seed album","AlbumArtist":"Seed Artist"}"""),
@@ -214,7 +214,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync([new Artist { Name = "Service Friend", ExternalProvider = "deezer", ExternalId = "other" }]);
         gateway.Setup(service => service.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "other", It.IsAny<int>()))
             .ReturnsAsync([new Album { Id = "ext-deezer-album-other-album", Title = "Other album", Artist = "Service Friend", ExternalProvider = "deezer", ExternalId = "other-album" }]);
-        using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath switch
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
             "/Users/listener/Items/library-fallback" => Json(200, """{"Id":"library-fallback","Type":"MusicAlbum","Name":"Seed album","AlbumArtist":"Seed Artist"}"""),
@@ -254,7 +254,7 @@ public sealed partial class ProtocolRouteFixtureTests
             { UserId = user, Preferences = new(clean ? "CleanOnly" : "All") });
         using var factory = ClientDetailsFactory(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/Users/Me")
+            if (BackendRoute(request) == "/Users/Me")
                 return Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal) ? """{"Id":"other"}""" : """{"Id":"listener"}""");
             return Json(200, """{"Items":[],"TotalRecordCount":0}""");
         }, services =>

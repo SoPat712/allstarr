@@ -31,7 +31,7 @@ public partial class JellyfinController
         using var detailCancellation = albumSongs && unfiltered
             ? CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted) : null;
         var detailTask = albumSongs && unfiltered ? _proxyService.GetJsonAsync(
-            $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(parent)}",
+            JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, parent),
             null, Request.Headers, detailCancellation!.Token) : null;
         HttpResponseMessage? upstream = null;
         try
@@ -45,7 +45,7 @@ public partial class JellyfinController
             var envelope = JsonNode.Parse(bytes) as JsonObject;
             if (envelope?["Items"] is not JsonArray original) return new ProtocolRelayResponseResult(upstream);
             var (detail, status) = await (detailTask ?? _proxyService.GetJsonAsync(
-                $"Users/{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}/Items/{Uri.EscapeDataString(parent)}",
+                JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, parent),
                 null, Request.Headers));
             detailTask = null;
             using (detail)
