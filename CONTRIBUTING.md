@@ -171,6 +171,7 @@ Check local Markdown links after renaming or removing files. Never paste real se
 3. Run the focused tests and the full Release suite.
 4. Check Compose configuration if deployment files changed.
 5. Explain the user-visible behavior, compatibility risk, migration impact, and verification in the pull request.
+6. Say whether AI tools helped, which ones and for what, and keep any co-author trailers they add to commits. AI-assisted contributions are welcome; we only ask that they are disclosed.
 
 Keep commits small enough to review. Follow the existing code patterns, use clear names and explicit failure paths, and avoid drive-by formatting in unrelated files. If your work changes a client-visible contract, provider permission, durable schema, filesystem boundary, or recovery procedure, call that out directly.
 

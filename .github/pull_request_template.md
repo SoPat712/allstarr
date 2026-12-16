@@ -10,6 +10,10 @@ Describe the user-visible or protocol-visible result and why this owner is the r
 - Storage or migration impact:
 - Authentication, authorization, or secret-handling impact:
 
+## AI assistance
+
+Did an AI tool help with this change? Which one, and for which parts (code, tests, docs, review)? Write "none" if not. Keep the co-author trailers assistants add to commits.
+
 ## Verification
 
 List the focused checks and affected Release/WebUI lanes you ran. Do not include credentials, private URLs, provider payloads, or generated logs.

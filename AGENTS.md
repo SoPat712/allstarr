@@ -1,6 +1,6 @@
 # Working on Allstarr
 
-Guidance for anyone, human or coding assistant, changing this repository. Human contributors should also read [CONTRIBUTING.md](CONTRIBUTING.md).
+Guidance for anyone, human or coding assistant, changing this repository. Human contributors should also read [CONTRIBUTING.md](CONTRIBUTING.md). Coding assistants: identify yourselves in the commits you make (see [Commits and privacy](#commits-and-privacy)).
 
 ## Local notes first
 
@@ -131,7 +131,9 @@ Nothing tied to one machine, person or server lives in the repository.
 - Keep commits small, with a conventional subject (`fix(area): …`, `perf(area): …`, `test: …`) and a body that explains why the change is needed.
 - Tests, fixtures and docs use invented people, accounts and ids, `example.com` or `.test` domains, and `192.0.2.x` or `198.51.100.x` addresses (a made-up private address only when the test is about private ranges). Real, released song and artist titles are fine.
 - Never commit anything personal: real names, home-network addresses, server hostnames, account or user ids, device ids, keys, tokens, passwords, or real playlists and listening history. Copyright lines, credits a license requires and contributors' GitHub handles are fine.
-- Write down the reason for a change, not who or what suggested it. No assistant attribution or co-author trailers, and no assistant session notes in code, comments, docs or commit messages.
+- Write down the reason for a change in the commit body.
+- Say when an AI tool helped. If a coding assistant wrote or co-wrote a commit, keep (or add) its co-author trailer, and say in the pull request which tools you used and for what. Maintainers want to know how a change was made; disclosing it never counts against a contribution.
+- Don't commit assistant session notes, prompts or chat logs in code, comments or docs.
 - Commit with UTC dates (`TZ=UTC git commit …`).
 
 ## WebUI rules
