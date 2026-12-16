@@ -1,5 +1,7 @@
 using System.Text.Json;
+using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
+using allstarr.Core.Protocols;
 using allstarr.Core.Configuration;
 using allstarr.Core.Settings;
 using allstarr.Middleware;
@@ -47,6 +49,65 @@ public sealed class ClientApiMiddlewareTests
 
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
         Assert.Contains(LogLevel.Error, levels);
+    }
+
+    [Fact]
+    public async Task AClientThatLeftIs499WithoutABodyOrAWarning()
+    {
+        var levels = new List<LogLevel>();
+        var middleware = new ClientApiMiddleware(_ => throw new TaskCanceledException("fixture"),
+            new BackendSelectionAuthority(BackendType.Jellyfin, "Jellyfin", "test", true, false, null),
+            new ClientApiAvailability(Mock.Of<IDurableRuntimeSettings>()), new LevelLogger(levels));
+        var context = Context();
+        context.RequestAborted = new CancellationToken(true);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(StatusCodes.Status499ClientClosedRequest, context.Response.StatusCode);
+        Assert.Equal(0, context.Response.Body.Length);
+        Assert.DoesNotContain(levels, level => level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task AClientThatLeftIsNotAnsweredByTheOuterClientApiLayer()
+    {
+        // The pipeline runs this middleware twice; the outer one sees the inner one's 499.
+        var levels = new List<LogLevel>();
+        var middleware = new ClientApiMiddleware(context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+                return Task.CompletedTask;
+            },
+            new BackendSelectionAuthority(BackendType.Jellyfin, "Jellyfin", "test", true, false, null),
+            new ClientApiAvailability(Mock.Of<IDurableRuntimeSettings>()), new LevelLogger(levels));
+        var context = Context();
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(StatusCodes.Status499ClientClosedRequest, context.Response.StatusCode);
+        Assert.Equal(0, context.Response.Body.Length);
+    }
+
+    [Fact]
+    public async Task ATimeoutOrAnUnavailableServiceIsTemporarilyUnavailableAndOnlyAWarning()
+    {
+        foreach (var exception in new Exception[]
+                 {
+                     new TaskCanceledException("fixture"),
+                     new ProtocolProviderUnavailableException(new(ProviderErrorKind.TransientFailure))
+                 })
+        {
+            var levels = new List<LogLevel>();
+            var middleware = new ClientApiMiddleware(_ => throw exception,
+                new BackendSelectionAuthority(BackendType.Jellyfin, "Jellyfin", "test", true, false, null),
+                new ClientApiAvailability(Mock.Of<IDurableRuntimeSettings>()), new LevelLogger(levels));
+            var context = Context();
+
+            await middleware.InvokeAsync(context);
+
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+            Assert.Equal([LogLevel.Warning], levels);
+        }
     }
 
     private static DefaultHttpContext Context()

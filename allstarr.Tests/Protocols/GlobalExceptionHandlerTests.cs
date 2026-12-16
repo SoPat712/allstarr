@@ -50,13 +50,74 @@ public sealed class GlobalExceptionHandlerTests
         Assert.Equal([LogLevel.Warning, LogLevel.Error], logger.Levels);
     }
 
+    [Theory]
+    [InlineData("/Items")]
+    [InlineData("/Playlists/fixture-playlist")]
+    [InlineData("/allstarr/v1/library/additions")]
+    public async Task AClientThatLeftIs499WithoutAnErrorOrABody(string path)
+    {
+        var logger = new LevelLogger();
+        var handler = new GlobalExceptionHandler(logger);
+        var context = new DefaultHttpContext { RequestAborted = new CancellationToken(true) };
+        context.Request.Path = path;
+        context.Response.Body = new MemoryStream();
+
+        Assert.True(await handler.TryHandleAsync(context, new TaskCanceledException("fixture"), default));
+
+        Assert.Equal(StatusCodes.Status499ClientClosedRequest, context.Response.StatusCode);
+        Assert.Equal(0, context.Response.Body.Length);
+        Assert.All(logger.Levels, level => Assert.True(level <= LogLevel.Debug));
+    }
+
+    [Fact]
+    public async Task AnInternalTimeoutIsAGatewayTimeoutWarningNotA500()
+    {
+        var logger = new LevelLogger();
+        var handler = new GlobalExceptionHandler(logger);
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/Items/fixture-item";
+        context.Response.Body = new MemoryStream();
+
+        Assert.True(await handler.TryHandleAsync(context, new TaskCanceledException("fixture"), default));
+
+        Assert.Equal(StatusCodes.Status504GatewayTimeout, context.Response.StatusCode);
+        Assert.Equal([LogLevel.Warning], logger.Levels);
+    }
+
+    [Fact]
+    public async Task ExpectedClientApiUnavailabilityIsAWarningAndFaultsStayErrors()
+    {
+        var logger = new LevelLogger();
+        var handler = new GlobalExceptionHandler(logger);
+        foreach (var exception in new Exception[]
+                 {
+                     new ProtocolProviderUnavailableException(new(allstarr.Core.Capabilities.ProviderErrorKind.TransientFailure)),
+                     new OperationCanceledException("fixture"),
+                     new NotSupportedException("fixture")
+                 })
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Path = "/allstarr/v1/search";
+            context.Response.Body = new MemoryStream();
+            Assert.True(await handler.TryHandleAsync(context, exception, default));
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+        }
+
+        Assert.Equal([LogLevel.Warning, LogLevel.Warning, LogLevel.Error], logger.Levels);
+        Assert.Equal([false, false, true], logger.HadException);
+    }
+
     private sealed class LevelLogger : ILogger<GlobalExceptionHandler>
     {
         public List<LogLevel> Levels { get; } = [];
+        public List<bool> HadException { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
             Levels.Add(logLevel);
+            HadException.Add(exception != null);
+        }
     }
 
     [Theory]

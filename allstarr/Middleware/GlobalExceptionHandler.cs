@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -26,10 +27,27 @@ public class GlobalExceptionHandler : IExceptionHandler
         Exception exception,
         CancellationToken cancellationToken)
     {
+        // A client that closed the connection is not a server failure: nobody reads an answer, and a 500 here would
+        // count against the server's health. 499 is the conventional status for it.
+        if (RequestFailure.ClientLeft(httpContext, exception))
+        {
+            _logger.LogDebug("Client closed the connection before {Path} was answered",
+                SafeOperationalText.Sanitize(httpContext.Request.Path.Value));
+            if (!httpContext.Response.HasStarted) httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            return true;
+        }
+
         if (httpContext.Request.Path.StartsWithSegments("/allstarr"))
         {
-            _logger.LogError(exception, "Client request failed");
-            await allstarr.Core.ClientApi.ClientApiError.WriteAsync(httpContext, 503);
+            // The client API answers every temporary condition as 503 (its contract has no 504), but only a fault is
+            // an error worth a stack.
+            if (RequestFailure.ExpectedUnavailability(httpContext, exception))
+                _logger.LogWarning("Client request {Path} could not be answered now: {Reason}",
+                    SafeOperationalText.Sanitize(httpContext.Request.Path.Value), RequestFailure.Reason(exception));
+            else
+                _logger.LogError(exception, "Client request failed");
+            if (!httpContext.Response.HasStarted)
+                await allstarr.Core.ClientApi.ClientApiError.WriteAsync(httpContext, 503);
             return true;
         }
 
@@ -57,9 +75,10 @@ public class GlobalExceptionHandler : IExceptionHandler
         var (statusCode, subsonicErrorCode, errorMessage) = MapExceptionToResponse(exception);
         if (jellyfin && exception is UnauthorizedAccessException) statusCode = StatusCodes.Status403Forbidden;
         var routePattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched";
-        // An answer in the 400s blames the request, so it is a warning; the stack stays for finding the cause.
+        // An answer in the 400s blames the request, and a gateway timeout means the request ran out of time rather
+        // than hit a fault, so both are warnings; the stack stays for finding the cause.
         _logger.Log(
-            statusCode < 500 ? LogLevel.Warning : LogLevel.Error,
+            statusCode < 500 || statusCode == StatusCodes.Status504GatewayTimeout ? LogLevel.Warning : LogLevel.Error,
             exception,
             "Unhandled {ErrorKind} on route {RoutePattern}; returning {StatusCode}",
             exception.GetType().Name,
@@ -111,7 +130,9 @@ public class GlobalExceptionHandler : IExceptionHandler
 
             // External service errors (502)
             HttpRequestException => (502, 0, "External service unavailable"),
-            TimeoutException => (504, 0, "Request timeout"),
+            // A client that left is answered before this, so a cancellation here is an internal time limit, such as
+            // an outgoing call's timeout, while the client still waits.
+            TimeoutException or OperationCanceledException => (504, 0, "Request timeout"),
 
             // Generic server error (500)
             _ => (500, 0, "An internal server error occurred")
