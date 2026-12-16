@@ -117,7 +117,7 @@ public sealed partial class ProtocolProviderGateway
         var windowKey = "search-window:" + CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId,
             context.Account?.Revision, scope, query, 0, songs, albums, artists);
         var history = Intelligence.HistoryRequestBudget.Current != null;
-        backgroundWork |= history;
+        backgroundWork |= history || BackgroundSearchScope.Value;
         // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.
         var workKey = history ? key + ":history" : backgroundWork ? key + ":background" : key;
         // Some sources do real work before their first await, so each starts on its own and can't hold up the others.
@@ -202,6 +202,14 @@ public sealed partial class ProtocolProviderGateway
                     return null;
                 }
             }
+            var turn = TakeSearchTurn(failures, backgroundWork, clock.GetUtcNow(), settings.SearchBackgroundWindow / 2);
+            if (turn == null)
+            {
+                logger?.LogDebug("Background search for {ProviderId} skipped; the source is paced after pushing back",
+                    candidate.Provider.Id);
+                return null;
+            }
+            if (turn > TimeSpan.Zero) await Task.Delay(turn.Value, clock, timeout.Token);
 
             // Search may warm the cache after the listener response has finished.
             var execution = new ProviderExecutionContext(context.Actor, context.ProviderId, context.Account,
@@ -288,6 +296,7 @@ public sealed partial class ProtocolProviderGateway
                     if (retryAfter is { } delay) lane.RetryAfter = clock.GetUtcNow() + delay;
                     if (lane.Count < 3) return;
                     lane.RetryAfter = clock.GetUtcNow() + settings.SearchFailureCooldown;
+                    failures.PushedBackAt = clock.GetUtcNow();
                     if (backgroundWork)
                         logger?.LogInformation("Background search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
                             candidate.Provider.Id, lane.RetryAfter, reason);
@@ -306,6 +315,7 @@ public sealed partial class ProtocolProviderGateway
                 lock (failures)
                 {
                     var now = clock.GetUtcNow();
+                    failures.PushedBackAt = now;
                     var opened = false;
                     if (!backgroundWork && now + wait > failures.Interactive.RateLimitedUntil)
                     {
@@ -425,10 +435,58 @@ public sealed partial class ProtocolProviderGateway
     /// Search pauses for one source account. Listeners' searches and background work (matching, history) keep separate
     /// failure counts, so a batch job that trips a source never takes it away from the search box.
     /// </summary>
+    // Background searches against a source that pushed back within the last hour (a rate limit, or a cooldown after
+    // repeated failures) are spaced to a few a minute, so matching, mixes and feeds cannot use up what the source allows
+    // and leave listeners rate limited. Listener searches never wait for a turn; each one they send moves background
+    // work's next turn back. A background search whose turn is further off than half its window is skipped, as during a
+    // cooldown, so waiting searches cannot pile up.
+    internal static readonly TimeSpan BackgroundSearchSpacing = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan BackgroundPacingMemory = TimeSpan.FromHours(1);
+
+    private static readonly AsyncLocal<bool> BackgroundSearchScope = new();
+
+    /// <summary>
+    /// Marks the searches started in the calling flow, until disposed, as background work: they wait behind listeners'
+    /// searches and are paced against a source that pushed back. For durable jobs whose searches otherwise look like a
+    /// listener's.
+    /// </summary>
+    internal static IDisposable BackgroundSearches()
+    {
+        var previous = BackgroundSearchScope.Value;
+        BackgroundSearchScope.Value = true;
+        return new BackgroundSearchMark(previous);
+    }
+
+    private sealed class BackgroundSearchMark(bool previous) : IDisposable
+    {
+        public void Dispose() => BackgroundSearchScope.Value = previous;
+    }
+
+    /// <summary>How long a search waits for its turn: zero to go now, null to skip it.</summary>
+    private static TimeSpan? TakeSearchTurn(SearchFailureState failures, bool background, DateTimeOffset now, TimeSpan longestWait)
+    {
+        lock (failures)
+        {
+            if (failures.PushedBackAt == default || now - failures.PushedBackAt > BackgroundPacingMemory) return TimeSpan.Zero;
+            if (!background)
+            {
+                if (now + BackgroundSearchSpacing > failures.NextBackgroundSearch)
+                    failures.NextBackgroundSearch = now + BackgroundSearchSpacing;
+                return TimeSpan.Zero;
+            }
+            var turn = failures.NextBackgroundSearch > now ? failures.NextBackgroundSearch : now;
+            if (turn - now > longestWait) return null;
+            failures.NextBackgroundSearch = turn + BackgroundSearchSpacing;
+            return turn - now;
+        }
+    }
+
     private sealed class SearchFailureState
     {
         public SearchLaneState Interactive { get; } = new();
         public SearchLaneState Background { get; } = new();
+        public DateTimeOffset PushedBackAt { get; set; }
+        public DateTimeOffset NextBackgroundSearch { get; set; }
     }
 
     private sealed class SearchLaneState
