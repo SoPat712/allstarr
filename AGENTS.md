@@ -40,6 +40,7 @@ Running code, migrations, tests, and checked-in configuration are authoritative 
 | `allstarr/Core/Playlists/` | Playlist ingestion, projection, and synchronization |
 | `allstarr/Core/Playback/` | Playback observations and client sessions |
 | `allstarr/Core/ListeningHistory/`, `allstarr/Core/AudioMuse/` | Listening history and imports; the AudioMuse connection |
+| `allstarr/Core/NewReleases/`, `allstarr/Core/Concerts/` | Followed artists and their new releases; their upcoming concerts |
 | `allstarr/Core/Jobs/` | Durable jobs, schedules, leases, retries, and outbox |
 | `allstarr/Core/Storage/` | SQLite model, migrations, and backups |
 | `allstarr/Providers/Extensions/` | Extension package lifecycle and permissions |

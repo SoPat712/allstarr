@@ -106,7 +106,9 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // Smart playlists: rules the listener writes, kept current by Allstarr and shown as read-only playlists.
                 ["smartPlaylists"] = true,
                 // GET /artists/{id}?include=page reads one artist across the library and the services.
-                ["artistPages"] = true
+                ["artistPages"] = true,
+                // /concerts and /artists/{id}/concerts list upcoming concerts once an administrator saved a Ticketmaster key.
+                ["concerts"] = (await settings.GetAsync(allstarr.Core.Concerts.ConcertSettings.ReferenceKey, execution.CancellationToken)).NormalizedValue.Length > 0
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

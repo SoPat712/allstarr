@@ -84,6 +84,14 @@ public class AdminAuthenticationMiddleware
         var path = request.Path.Value ?? string.Empty;
         var method = request.Method;
 
+        // Listeners read concerts and set their own place; the Ticketmaster key and the household's place are for administrators.
+        if (path.StartsWith("/api/admin/concerts", StringComparison.OrdinalIgnoreCase))
+        {
+            var concerts = path.TrimEnd('/').ToLowerInvariant();
+            return concerts is "/api/admin/concerts" or "/api/admin/concerts/artist" && HttpMethods.IsGet(method) ||
+                concerts == "/api/admin/concerts/place" && (HttpMethods.IsGet(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method));
+        }
+
         if (path.StartsWith("/api/admin/mixes", StringComparison.OrdinalIgnoreCase))
         {
             var segments = path.TrimEnd('/').ToLowerInvariant().Split('/', StringSplitOptions.RemoveEmptyEntries);

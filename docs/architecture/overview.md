@@ -67,6 +67,7 @@ The public protocol controllers preserve client compatibility. Provider metadata
 | Private listening-history imports | `allstarr/Core/ListeningHistory` |
 | Private taste and ranking | `allstarr/Core/Music` |
 | Followed artists and release inbox | `allstarr/Core/NewReleases` |
+| Concerts of followed artists from Ticketmaster: the encrypted key, the place, on-demand lookups and their pacing | `allstarr/Core/Concerts` |
 | Optional AudioMuse connection and previews | `allstarr/Core/AudioMuse` |
 | Library additions, shared recording and artist tags | `allstarr/Core/Enrichment` |
 | Collection migrations from a service account | `allstarr/Core/Migrations` |

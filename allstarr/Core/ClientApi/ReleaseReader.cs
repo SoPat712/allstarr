@@ -44,17 +44,20 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
                 new(library?.LibraryArtistId ?? (artistId == null ? null : ClientCatalogIds.Resource(source.ArtistProviderId ?? source.ProviderId, ProviderResourceKind.Artist, artistId)),
                     library?.DisplayName ?? entry.Artist, library == null ? null : ArtistImage(library.LibraryArtistId, library.LibraryImageTag)),
                 ClientCatalogIds.Resource(source.ProviderId, ProviderResourceKind.Album, source.AlbumId), $"/allstarr/v1/releases/{entry.Id}/cover");
-        }).ToArray(), follows.Select(artist =>
-        {
-            var id = artist.LibraryArtistId ?? ClientCatalogIds.Resource(artist.ProviderId, ProviderResourceKind.Artist, artist.ArtistId);
-            return new ClientReleaseArtist(id, artist.DisplayName, ArtistImage(id, artist.LibraryImageTag));
-        }).ToArray())
+        }).ToArray(), follows.Select(FollowedArtist).ToArray())
         {
             Upcoming = inbox.Upcoming.Select(release => new ClientUpcomingRelease(release.Id, release.Title, release.Type,
                 release.ReleaseDate, release.DatePrecision, UpcomingArtist(release),
                 release.ProviderId == null || release.AlbumId == null ? null : ClientCatalogIds.Resource(release.ProviderId, ProviderResourceKind.Album, release.AlbumId),
                 release.PreAdded)).ToArray()
         };
+    }
+
+    /// <summary>A followed artist as apps see it: the library artist when there is one, else the service artist.</summary>
+    internal static ClientReleaseArtist FollowedArtist(FollowedReleaseArtist artist)
+    {
+        var id = artist.LibraryArtistId ?? ClientCatalogIds.Resource(artist.ProviderId, ProviderResourceKind.Artist, artist.ArtistId);
+        return new(id, artist.DisplayName, ArtistImage(id, artist.LibraryImageTag));
     }
 
     public async Task<ClientUpcomingRelease?> PreAddAsync(HttpContext http, ProtocolExecutionContext execution, string releaseId, bool add)

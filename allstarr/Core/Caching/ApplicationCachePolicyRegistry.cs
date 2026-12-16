@@ -103,7 +103,8 @@ public static class ApplicationCachePolicyRegistry
                 "protocol:metadata:v2:",
                 "jellyfin:item-type:v1:",
                 "jellyfin:item-type:v2:",
-                "backend:libraries:v1:"))
+                "backend:libraries:v1:",
+                "concerts:v1:"))
             category = ApplicationCacheCategory.ProviderResponse;
 
         return category != default ||

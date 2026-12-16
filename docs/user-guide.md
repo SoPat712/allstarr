@@ -326,6 +326,24 @@ Some services have their own setup:
 
 **Shared provider hearts** links a Jellyfin profile and a Subsonic profile that belong to the same person, so hearts on service songs apply to both. Both must have signed in before. Review the names and profile codes before you confirm; matching names alone don't prove it's the same person. The first link combines existing hearts and can't be undone here. Everything else stays separate.
 
+### Concerts
+
+Allstarr can list upcoming concerts of the artists you follow: the dates near you, and each artist's other dates. The dates come from Ticketmaster, and every date links to Ticketmaster's own page for tickets. Allstarr sells and reserves nothing.
+
+Concerts are off until an administrator saves a Ticketmaster key:
+
+1. Create a free account at [developer.ticketmaster.com](https://developer.ticketmaster.com/) and open **My Apps**. The app made for you there has a **Consumer Key**: that is the API key. A free key allows 5,000 requests a day.
+2. Save the key and where "near" is: a two-letter country code, and either a city or a latitude and longitude with a radius in kilometres. With only a country, the whole country counts as near.
+
+The dashboard has no page for concerts yet. Until it does, an administrator saves both with `PUT /api/admin/concerts/settings` on the dashboard address while signed in, with a body such as `{"apiKey":"…","countryCode":"DE","city":"Berlin","revision":""}`; `GET` on the same address returns `revision` for the next change and whether a key is saved. The key is stored encrypted and never shown again. Music apps read concerts through the [client API](api/v1.md#concerts), where each listener can also set a place of their own.
+
+What to expect:
+
+- Ticketmaster is asked only when someone opens a page that shows concerts. An artist's dates are then kept for 12 hours, so a first visit can take a few seconds per ten artists and later visits are immediate. Nothing is checked in the background.
+- When the day's requests are used up, concerts pause until Ticketmaster's reset time and the dates already known stay visible.
+- An artist is found by exact name. An artist Ticketmaster doesn't list under that name shows no dates, and a tribute act or a sports team with a similar name is never shown in its place.
+- Ticketmaster receives the names of the artists you follow and, for artists with very many dates, the place you saved. It receives nothing about who is listening.
+
 ### Settings
 
 Settings saves as you change it. Settings marked **Restarts Allstarr** restart it when saved. **Find a setting** at the top searches every setting. Each page says whether it affects **Just you** or **Everyone**.

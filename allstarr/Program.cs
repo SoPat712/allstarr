@@ -94,6 +94,9 @@ builder.Services.AddSingleton<LinkServiceKeySettingsService>();
 builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseSettings>();
 builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseClient>();
 builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseDiscovery>();
+builder.Services.AddSingleton<allstarr.Core.Concerts.ConcertSettings>();
+builder.Services.AddSingleton<allstarr.Core.Concerts.TicketmasterClient>();
+builder.Services.AddSingleton<allstarr.Core.Concerts.ConcertService>();
 builder.Services.AddSingleton<allstarr.Core.Music.SoundProfileService>();
 builder.Services.AddPlatformIdentity(builder.Configuration);
 var releaseComposition = ReleaseComposition.Resolve(builder.Configuration);
@@ -389,6 +392,9 @@ builder.Services.ConfigureAll<HttpClientFactoryOptions>(options =>
 
 builder.Services.AddHttpClient("AudioMuse", client => client.Timeout = TimeSpan.FromSeconds(3)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+// The Ticketmaster key travels in the request address, so this client logs nothing.
+builder.Services.AddHttpClient(allstarr.Core.Concerts.TicketmasterClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(8)).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 
 builder.Services.AddHttpClient(BackendConnectionVerifier.HttpClientName, client =>
 {
@@ -509,6 +515,7 @@ builder.Services.AddScoped<V2SessionReader>();
 builder.Services.AddScoped<V2AlbumEndpoints>();
 builder.Services.AddScoped<V2ArtistEndpoints>();
 builder.Services.AddScoped<V2LibraryEndpoints>();
+builder.Services.AddScoped<V2ConcertEndpoints>();
 builder.Services.AddScoped<V2WantedEndpoints>();
 builder.Services.AddScoped<V2LibraryAllowanceReader>();
 builder.Services.AddScoped<V2SmartPlaylistEndpoints>();

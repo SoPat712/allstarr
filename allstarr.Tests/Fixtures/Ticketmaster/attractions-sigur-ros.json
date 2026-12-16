@@ -1,0 +1,48 @@
+{
+  "_embedded": {
+    "attractions": [
+      {
+        "name": "Sigur Rós Tribute Night",
+        "type": "attraction",
+        "id": "KfixtureTribute01",
+        "url": "https://www.ticketmaster.example/sigur-ros-tribute-night-tickets/artist/900001",
+        "classifications": [
+          { "primary": true, "segment": { "id": "KZFzniwnSyZfZ7v7nJ", "name": "Music" }, "genre": { "id": "KnvZfZ7vAeA", "name": "Rock" } }
+        ],
+        "upcomingEvents": { "_total": 12, "ticketmaster": 12 }
+      },
+      {
+        "name": "Sigur Ros",
+        "type": "attraction",
+        "id": "KfixtureSports01",
+        "url": "https://www.ticketmaster.example/sigur-ros-tickets/artist/900002",
+        "classifications": [
+          { "primary": true, "segment": { "id": "KZFzniwnSyZfZ7v7nE", "name": "Sports" }, "genre": { "id": "KnvZfZ7vAdE", "name": "Football" } }
+        ],
+        "upcomingEvents": { "_total": 40, "ticketmaster": 40 }
+      },
+      {
+        "name": "Sigur Rós",
+        "type": "attraction",
+        "id": "KfixtureMusic01",
+        "url": "https://www.ticketmaster.example/sigur-ros-tickets/artist/900003",
+        "classifications": [
+          { "primary": false, "segment": { "id": "KZFzniwnSyZfZ7v7na", "name": "Arts & Theatre" } },
+          { "primary": true, "segment": { "id": "KZFzniwnSyZfZ7v7nJ", "name": "Music" }, "genre": { "id": "KnvZfZ7vAeA", "name": "Rock" } }
+        ],
+        "upcomingEvents": { "_total": 5, "ticketmaster": 5 }
+      },
+      {
+        "name": "SIGUR RÓS",
+        "type": "attraction",
+        "id": "KfixtureMusic02",
+        "url": "https://www.ticketmaster.example/sigur-ros-tickets/artist/900004",
+        "classifications": [
+          { "primary": true, "segment": { "id": "KZFzniwnSyZfZ7v7nJ", "name": "Music" } }
+        ],
+        "upcomingEvents": { "_total": 0 }
+      }
+    ]
+  },
+  "page": { "size": 20, "totalElements": 4, "totalPages": 1, "number": 0 }
+}
