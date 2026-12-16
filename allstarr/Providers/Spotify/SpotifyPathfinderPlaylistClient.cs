@@ -368,7 +368,8 @@ public sealed partial class SpotifyPathfinderPlaylistClient
             var hasNext = consumed > 0 && (total == null
                 ? consumed >= request.Page.Limit
                 : nextOffset < total);
-            logger?.LogInformation(
+            // Every page of every synced playlist completes like this, so it is detail for debugging, not news.
+            logger?.LogDebug(
                 "Spotify Pathfinder page completed. Operation: {Operation}. QueryVersion: {QueryVersion}. QueryHash: {QueryHash}. Account: {Account}. Playlist: {Playlist}. Offset: {Offset}. Limit: {Limit}. HttpOutcome: {HttpOutcome}. ElapsedMilliseconds: {ElapsedMilliseconds}. DeclaredCount: {DeclaredCount}. RawCount: {RawCount}. MappedCount: {MappedCount}. NextOffset: {NextOffset}. ResponseByteCount: {ResponseByteCount}",
                 operation.OperationName,
                 operation.Version,
@@ -415,7 +416,11 @@ public sealed partial class SpotifyPathfinderPlaylistClient
         int? failingSourcePosition = null)
     {
         var operation = request.PlaylistId.Value == SpotifyPlaylistReference.LikedSongsId ? CurrentLikedSongsQuery : CurrentPlaylistQuery;
-        logger?.LogWarning(
+        // A page Spotify refused (rate limited, signed out, playlist gone) is reported by the playlist sync that asked
+        // for it, so these page details are information. An answer that cannot be parsed means Spotify changed its
+        // contract and stays a warning; an item that cannot be read has its own warning above.
+        logger?.Log(
+            reasonCode == "invalid_json" ? LogLevel.Warning : LogLevel.Information,
             "Spotify Pathfinder page completed. Operation: {Operation}. QueryVersion: {QueryVersion}. QueryHash: {QueryHash}. Account: {Account}. Playlist: {Playlist}. Offset: {Offset}. Limit: {Limit}. HttpOutcome: {HttpOutcome}. ElapsedMilliseconds: {ElapsedMilliseconds}. DeclaredCount: {DeclaredCount}. RawCount: {RawCount}. MappedCount: {MappedCount}. NextOffset: {NextOffset}. ReasonCode: {ReasonCode}. FailingSourcePosition: {SourcePosition}. ResponseByteCount: {ResponseByteCount}",
             operation.OperationName,
             operation.Version,

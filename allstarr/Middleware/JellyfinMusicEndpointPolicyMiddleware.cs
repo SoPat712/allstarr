@@ -155,7 +155,10 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
 
     private async Task DenyAsync(HttpContext context, string reason)
     {
-        logger.LogWarning(
+        // Opening the media server's own web app through Allstarr asks for dozens of scripts, styles, fonts and icons,
+        // each refused here by design; they are debug detail. A refused API route stays a warning.
+        logger.Log(
+            IsStaticWebAsset(context.Request.Path) ? LogLevel.Debug : LogLevel.Warning,
             "Blocked non-music Jellyfin route {Method} {Path}; reason={Reason}",
             context.Request.Method,
             context.Request.Path.Value,
@@ -168,6 +171,22 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
             error = "This Allstarr endpoint only exposes music-related Jellyfin operations.",
             route = context.Request.Path.Value
         }, cancellationToken: context.RequestAborted);
+    }
+
+    private static readonly HashSet<string> StaticWebAssetExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".js", ".mjs", ".css", ".map", ".woff", ".woff2", ".ttf", ".eot", ".otf", ".png", ".jpg", ".jpeg", ".gif",
+        ".svg", ".ico", ".webp", ".webmanifest", ".html", ".htm", ".wasm"
+    };
+
+    internal static bool IsStaticWebAsset(PathString path)
+    {
+        var value = path.Value ?? "";
+        if (path.StartsWithSegments("/web", StringComparison.OrdinalIgnoreCase) ||
+            value.Contains("favicon", StringComparison.OrdinalIgnoreCase)) return true;
+        var name = value[(value.LastIndexOf('/') + 1)..];
+        var dot = name.LastIndexOf('.');
+        return dot > 0 && StaticWebAssetExtensions.Contains(name[dot..]);
     }
 
     private static bool IsInfrastructureRoute(PathString path) =>

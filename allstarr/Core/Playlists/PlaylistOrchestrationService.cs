@@ -681,7 +681,9 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                 : await db.PlaylistSourceEntries.AsNoTracking().CountAsync(
                     item => item.PlaylistSourceSnapshotId == retained.Id,
                     cancellationToken);
-            _logger?.LogWarning(
+            // Keeping the last good copy is the designed answer to a source that could not be read; the failure itself
+            // is rethrown and reported by the sync job, so this decision is information.
+            _logger?.LogInformation(
                 "Provider playlist snapshot decision. Account: {Account}. PlaylistLink: {PlaylistLink}. ProviderRevision: {ProviderRevision}. ContentFingerprint: {ContentFingerprint}. SnapshotVersion: {SnapshotVersion}. MappedCount: {MappedCount}. PersistedCount: {PersistedCount}. Decision: {Decision}. ReasonCode: {ReasonCode}",
                 Hash(link.ProviderAccountId?.ToString("N") ?? $"public:{link.OwnerUserId:N}:{link.SourceProviderId}")[..12],
                 Hash(link.Id.ToString("N"))[..12],
