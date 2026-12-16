@@ -107,6 +107,10 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["smartPlaylists"] = true,
                 // GET /artists/{id}?include=page reads one artist across the library and the services.
                 ["artistPages"] = true,
+                // /labels searches and follows record labels, whose new releases arrive in /releases.
+                ["labelFollows"] = true,
+                // /me/preferences/together reads and changes this listener's agreements to shared household mixes.
+                ["togetherMixes"] = true,
                 // /concerts and /artists/{id}/concerts list upcoming concerts once an administrator saved a Ticketmaster key.
                 ["concerts"] = (await settings.GetAsync(allstarr.Core.Concerts.ConcertSettings.ReferenceKey, execution.CancellationToken)).NormalizedValue.Length > 0
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),

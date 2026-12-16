@@ -531,6 +531,8 @@ builder.Services.AddScoped<V2ArtistLinkEndpoints>();
 builder.Services.AddScoped<V2BatchDispatcher>();
 builder.Services.AddScoped<V2MeEndpoints>();
 builder.Services.AddScoped<V2NotificationEndpoints>();
+builder.Services.AddScoped<V2LabelEndpoints>();
+builder.Services.AddScoped<V2TogetherEndpoints>();
 builder.Services.AddScoped<V2DatedPlays>();
 builder.Services.AddScoped<V2StatsWarmUp>();
 builder.Services.AddSingleton<V2StatsRowsWarmer>();

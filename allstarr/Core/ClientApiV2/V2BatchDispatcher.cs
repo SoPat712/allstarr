@@ -132,6 +132,9 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
             ["me", "wanted"] => new(400, null),
             ["me", "preferences", "notifications"] when Allowed(query, []) =>
                 await scope.ServiceProvider.GetRequiredService<V2NotificationEndpoints>().ReadAsync(execution),
+            ["me", "preferences", "together"] when Allowed(query, []) =>
+                await scope.ServiceProvider.GetRequiredService<V2TogetherEndpoints>().ReadAsync(execution),
+            ["labels", "followed"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LabelEndpoints>().FollowedAsync(execution),
             ["me", var resource] when resource is "sound" or "taste" or "preferences" && Allowed(query, []) =>
                 await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, resource),
             ["search", "lyrics"] when Allowed(query, ["q", "limit"]) && int.TryParse(Value(query, "limit") ?? "20",
@@ -142,7 +145,7 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
                 bool.TryParse(Value(query, "resolve") ?? "true", out var resolveServices) =>
                 await scope.ServiceProvider.GetRequiredService<V2ServiceLyricsSearch>().SearchAsync(http, execution, Value(query, "q"), servicesLimit, resolveServices),
             ["me", "history"] or ["me", "history", "rows"] or ["me", "history", "imports"] or ["me", "history", "imports", "recheck"] or
-                ["me", "stats" or "sound" or "taste" or "preferences"] or ["me", "preferences", "notifications"] or ["search", "lyrics"] or ["search", "lyrics", "services"] => new(400, null),
+                ["me", "stats" or "sound" or "taste" or "preferences"] or ["me", "preferences", "notifications" or "together"] or ["labels", "followed"] or ["search", "lyrics"] or ["search", "lyrics", "services"] => new(400, null),
             ["tracks"] or ["tracks", _] or ["albums", _] => new(400, null),
             _ => new(404, null)
         };

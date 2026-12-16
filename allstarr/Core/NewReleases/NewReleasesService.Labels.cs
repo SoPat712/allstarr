@@ -37,7 +37,9 @@ public sealed partial class NewReleasesService
                 catalog?.Releases.Count(item => item.Label == label.Name) ?? 0)).ToArray();
     }
 
-    public async Task FollowLabelAsync(Guid owner, FollowedReleaseLabel label, bool followed, CancellationToken token = default)
+    /// <summary>Follows or unfollows a label. Returns the label as followed, or the one removed; null when an unfollowed
+    /// label was not followed.</summary>
+    public async Task<FollowedReleaseLabel?> FollowLabelAsync(Guid owner, FollowedReleaseLabel label, bool followed, CancellationToken token = default)
     {
         var id = MusicBrainzService.NormalizeMbid(label.MusicBrainzLabelId) ?? throw new ArgumentException("A MusicBrainz label id is required.");
         if (followed && (string.IsNullOrWhiteSpace(label.Name) || label.Name.Length > 300 || label.Name.Any(char.IsControl)))
@@ -50,12 +52,13 @@ public sealed partial class NewReleasesService
             var labels = (Read<FollowedReleaseLabel[]>(await LatestAsync(db, LabelFollowsKind, Scope(user), token)) ?? []).ToList();
             var removed = labels.FirstOrDefault(item => item.MusicBrainzLabelId == id);
             var had = labels.RemoveAll(item => item.MusicBrainzLabelId == id) > 0;
+            var result = removed;
             if (followed)
             {
                 if (labels.Count >= MaximumLabels) throw new ArgumentException("Too many followed labels.");
-                labels.Add(label with { MusicBrainzLabelId = id, Name = label.Name.Trim() });
+                labels.Add(result = label with { MusicBrainzLabelId = id, Name = label.Name.Trim() });
             }
-            else if (!had) return;
+            else if (!had) return null;
             await SaveAsync(db, user, LabelFollowsKind, Scope(user), labels.ToArray(), token);
             // A changed list is read again on the next check rather than waiting for tomorrow.
             var catalog = Read<LabelCatalog>(await LatestAsync(db, LabelCatalogKind, Scope(user), token));
@@ -67,6 +70,7 @@ public sealed partial class NewReleasesService
                 }, token);
             if (followed) await EnsureScheduleAsync(db, user, token);
             await db.SaveChangesAsync(token);
+            return result;
         }
         finally { Gate.Release(); }
     }

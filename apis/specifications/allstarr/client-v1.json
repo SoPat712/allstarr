@@ -2103,6 +2103,367 @@
         }
       }
     },
+    "/allstarr/v1/labels": {
+      "get": {
+        "tags": [
+          "Labels"
+        ],
+        "description": "Searches MusicBrainz for record labels to follow (session feature labelFollows), saying which ones this listener follows. 503 when MusicBrainz does not answer. Cannot be batched.",
+        "operationId": "searchV2Labels",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "description": "The label name to look for, up to 200 characters.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2LabelSearch"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/labels/followed": {
+      "get": {
+        "tags": [
+          "Labels"
+        ],
+        "description": "Lists the record labels this listener follows for new releases (session feature labelFollows). Their releases arrive in /releases like a followed artist\u0027s. Can be batched.",
+        "operationId": "listV2FollowedLabels",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2FollowedLabels"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/labels/{id}/follow": {
+      "put": {
+        "tags": [
+          "Labels"
+        ],
+        "description": "Follows a record label by its MusicBrainz label id for this listener, with the name a label search returned. Repeating the request has the same result. A malformed id or a missing name returns 400.",
+        "operationId": "followV2Label",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2FollowLabel"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2FollowLabel"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2FollowLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2LabelFollow"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Labels"
+        ],
+        "description": "Unfollows a record label for this listener; its releases leave the release inbox. Other listeners\u0027 follows are unchanged. Repeating the request has the same result.",
+        "operationId": "unfollowV2Label",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2LabelFollow"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/allstarr/v1/library/additions": {
       "get": {
         "tags": [
@@ -7973,6 +8334,207 @@
         }
       }
     },
+    "/allstarr/v1/me/preferences/together": {
+      "get": {
+        "tags": [
+          "Together"
+        ],
+        "description": "Lists the other listeners of the household and whether each of the two agreed to a shared mix (session feature togetherMixes). The mix, kind together-\u003Clistener id\u003E, is made once both agreed. Can be batched.",
+        "operationId": "getTogetherPreferencesV2",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The stored ETag; a matching representation returns 304 without a body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2TogetherPreferences"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "description": "Representation validator, also returned by the batch entry.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/me/preferences/together/{listenerId}": {
+      "put": {
+        "tags": [
+          "Together"
+        ],
+        "description": "Agrees, or with enabled false stops agreeing, to a shared mix with another listener of the household. Stopping clears the mix for both. Changes only this listener\u0027s own agreement; a listener outside the household returns 404. Repeating the request has the same result.",
+        "operationId": "setTogetherPreferenceV2",
+        "parameters": [
+          {
+            "name": "listenerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SetTogether"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SetTogether"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SetTogether"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2TogetherPreferences"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/allstarr/v1/tracks/{id}/lyrics": {
       "get": {
         "tags": [
@@ -12730,6 +13292,77 @@
           }
         }
       },
+      "V2FollowedLabel": {
+        "required": [
+          "label",
+          "status",
+          "checkedAt",
+          "releases"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/V2Label"
+          },
+          "status": {
+            "type": "string",
+            "description": "known after a complete daily check, partial when MusicBrainz answered only some of it, unknown before the first check after a change."
+          },
+          "checkedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "releases": {
+            "type": "integer",
+            "description": "Releases of the last 60 days on this label, found by the last check.",
+            "format": "int32"
+          }
+        }
+      },
+      "V2FollowedLabels": {
+        "required": [
+          "labels"
+        ],
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2FollowedLabel"
+            }
+          }
+        }
+      },
+      "V2FollowLabel": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disambiguation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "The label to follow, as a label search returned it."
+      },
       "V2FollowRule": {
         "required": [
           "action",
@@ -13308,6 +13941,86 @@
             ],
             "description": "For an inProgress keep whose download is waiting its turn on a paced account or for a paused service: when it starts again.",
             "format": "date-time"
+          }
+        }
+      },
+      "V2Label": {
+        "required": [
+          "id",
+          "name",
+          "country",
+          "disambiguation"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The MusicBrainz label id."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Absent only when an unfollowed label was not followed."
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disambiguation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "MusicBrainz\u0027s note that tells same-named labels apart."
+          }
+        },
+        "description": "A record label, known by its MusicBrainz label id."
+      },
+      "V2LabelFollow": {
+        "required": [
+          "followed",
+          "label"
+        ],
+        "type": "object",
+        "properties": {
+          "followed": {
+            "type": "boolean"
+          },
+          "label": {
+            "$ref": "#/components/schemas/V2Label"
+          }
+        }
+      },
+      "V2LabelSearch": {
+        "required": [
+          "labels"
+        ],
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2LabelSearchResult"
+            }
+          }
+        }
+      },
+      "V2LabelSearchResult": {
+        "required": [
+          "label",
+          "followed"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/V2Label"
+          },
+          "followed": {
+            "type": "boolean"
           }
         }
       },
@@ -15992,6 +16705,20 @@
           }
         }
       },
+      "V2SetTogether": {
+        "required": [
+          "enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
       "V2SimilarAlbum": {
         "required": [
           "id",
@@ -16674,6 +17401,48 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TasteNudge"
+            }
+          }
+        }
+      },
+      "V2TogetherListener": {
+        "required": [
+          "id",
+          "name",
+          "youShare",
+          "theyShare"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The other listener\u0027s id, as their session\u0027s listener.id.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "youShare": {
+            "type": "boolean",
+            "description": "True when this listener agreed to share a mix with them."
+          },
+          "theyShare": {
+            "type": "boolean",
+            "description": "True when they agreed to share a mix with this listener."
+          }
+        },
+        "description": "Another listener of the household, and whether each of the two agreed to a shared mix. The mix is made once both agreed."
+      },
+      "V2TogetherPreferences": {
+        "required": [
+          "listeners"
+        ],
+        "type": "object",
+        "properties": {
+          "listeners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2TogetherListener"
             }
           }
         }
@@ -17566,6 +18335,9 @@
       "name": "KaraokeModel"
     },
     {
+      "name": "Labels"
+    },
+    {
       "name": "LibraryAdditions"
     },
     {
@@ -17606,6 +18378,9 @@
     },
     {
       "name": "SmartPlaylists"
+    },
+    {
+      "name": "Together"
     },
     {
       "name": "TrackResources"
