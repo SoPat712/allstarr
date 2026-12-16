@@ -17,7 +17,9 @@ public sealed partial class ProtocolProviderGateway
         var deadline = clock.GetUtcNow().Add(SearchSettings.SearchBudget);
         if (protocol.Deadline < deadline) deadline = protocol.Deadline;
         var remaining = deadline - clock.GetUtcNow();
-        if (remaining <= TimeSpan.Zero) return false;
+        // What each provider answered, by provider id and outcome only, so a play that could not move on says why.
+        var outcomes = new List<string>();
+        if (remaining <= TimeSpan.Zero) return NoneFound("out-of-time");
         using var timeout = new CancellationTokenSource(remaining, clock);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken, timeout.Token);
         var matcher = (playbackMatcher ?? new TrackMatchDecisionEngine()).WithLocalPriorityWindow(
@@ -26,22 +28,23 @@ public sealed partial class ProtocolProviderGateway
         foreach (var provider in order.Where(provider => provider != source.ProviderId && IsAutomaticProvider(provider, policy)))
         {
             protocol.CancellationToken.ThrowIfCancellationRequested();
-            if (bounded.IsCancellationRequested) break;
+            if (bounded.IsCancellationRequested) { outcomes.Add($"{provider}=out-of-time"); break; }
             try
             {
                 var streaming = await router.PlanAsync<IProviderStreamingCapability>(Request(protocol.RequireActor(),
                     ProviderCapabilityKind.Streaming, "playback-alternative", [provider], null, quality,
                     allowManagedDownloads: true, correlationId: protocol.CorrelationId, deadline: deadline, cancellationToken: bounded.Token));
                 var authorized = streaming.Candidates.FirstOrDefault();
-                if (authorized == null) continue;
+                if (authorized == null) { outcomes.Add($"{provider}=not-routable"); continue; }
                 var evidence = await identities.GetRecordingAvailabilityAsync(authorized.Context, ProtocolItemId(source), bounded.Token);
-                if (evidence == null || evidence.ProviderIds.ContainsKey(provider) ||
-                    !Guid.TryParse(evidence.SampleId, out var recordingId) || policy?.Includes(evidence.ExplicitContentLyrics) == false) continue;
+                if (evidence == null || !Guid.TryParse(evidence.SampleId, out var recordingId)) { outcomes.Add($"{provider}=no-recording"); continue; }
+                if (evidence.ProviderIds.ContainsKey(provider)) { outcomes.Add($"{provider}=already-linked"); continue; }
+                if (policy?.Includes(evidence.ExplicitContentLyrics) == false) { outcomes.Add($"{provider}=filtered"); continue; }
                 var plan = await router.PlanAsync<IProviderMetadataCapability>(Request(protocol.RequireActor(),
                     ProviderCapabilityKind.Metadata, "playback-alternative-match", [provider], null,
                     correlationId: protocol.CorrelationId, deadline: deadline, cancellationToken: bounded.Token));
                 var metadata = plan.Candidates.FirstOrDefault();
-                if (metadata == null) continue;
+                if (metadata == null) { outcomes.Add($"{provider}=no-metadata"); continue; }
                 var sourceSnapshot = new ExternalTrackMatchSnapshot(evidence.SampleId, source.ProviderId, source.Value,
                     evidence.Title, string.Join(", ", evidence.ArtistNames), null, null, evidence.DurationMilliseconds,
                     evidence.Isrc, null, evidence.ExplicitContentLyrics switch { 1 => true, 0 or 3 => false, _ => null }, recordingId);
@@ -52,14 +55,22 @@ public sealed partial class ProtocolProviderGateway
                 {
                     var exact = await metadata.Implementation.LookupByIsrcAsync(metadata.Context, new(evidence.Isrc)).WaitAsync(bounded.Token);
                     if (exact.IsSuccess) tracks.Add(exact.RequireValue());
-                    if (await AcceptAsync()) return true;
+                    if (await AcceptAsync()) return Found("isrc");
                 }
-                if (string.IsNullOrWhiteSpace(evidence.Title) || evidence.ArtistNames.Count == 0) continue;
+                if (string.IsNullOrWhiteSpace(evidence.Title) || evidence.ArtistNames.Count == 0) { outcomes.Add($"{provider}=no-match"); continue; }
                 var query = $"{evidence.Title} {string.Join(' ', evidence.ArtistNames)}";
                 if (query.Length > 500) query = query[..500];
                 var search = await metadata.Implementation.SearchTracksAsync(metadata.Context, new(query, new(15))).WaitAsync(bounded.Token);
                 if (search.IsSuccess) tracks.AddRange(search.RequireValue().Items);
-                if (await AcceptAsync()) return true;
+                if (await AcceptAsync()) return Found("search");
+                outcomes.Add($"{provider}={(search.IsSuccess ? "no-match" : search.Error!.Code)}");
+
+                bool Found(string method)
+                {
+                    logger?.LogInformation("Found a {SourceProvider} song at {Provider} by {Method} for playback",
+                        source.ProviderId, provider, method);
+                    return true;
+                }
 
                 async Task<bool> AcceptAsync()
                 {
@@ -80,9 +91,18 @@ public sealed partial class ProtocolProviderGateway
                 }
             }
             catch (Exception error) when (error is not OperationCanceledException || !protocol.CancellationToken.IsCancellationRequested)
-            { logger?.LogDebug("Playback match is unavailable for {Provider} ({ErrorType})", provider, error.GetType().Name); }
+            {
+                outcomes.Add(bounded.IsCancellationRequested ? $"{provider}=out-of-time" : $"{provider}=error:{error.GetType().Name}");
+                logger?.LogDebug("Playback match is unavailable for {Provider} ({ErrorType})", provider, error.GetType().Name);
+            }
         }
         protocol.CancellationToken.ThrowIfCancellationRequested();
-        return false;
+        return NoneFound(outcomes.Count == 0 ? "no-other-source" : string.Join(", ", outcomes));
+
+        bool NoneFound(string why)
+        {
+            logger?.LogInformation("No other source found for a {SourceProvider} song ({Outcomes})", source.ProviderId, why);
+            return false;
+        }
     }
 }

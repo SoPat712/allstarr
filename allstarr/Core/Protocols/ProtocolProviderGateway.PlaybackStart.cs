@@ -76,7 +76,7 @@ public sealed partial class ProtocolProviderGateway
         Func<Task<ProviderRoutePlan<IProviderStreamingCapability>?>> resolveAvailability,
         HashSet<(string Provider, Guid? Account, string Track)>? attempted = null,
         Func<CancellationToken, Task<ProviderRoutePlan<IProviderStreamingCapability>?>>? laterSources = null,
-        ProviderError? originalFailure = null)
+        ProviderError? originalFailure = null, string? failedProvider = null)
     {
         var clock = timeProvider ?? TimeProvider.System;
         attempted ??= [];
@@ -92,10 +92,13 @@ public sealed partial class ProtocolProviderGateway
             ? eligible.Select(candidate => outcomes?.GetPlaybackCooldownFailure(candidate.Context, candidate.TrackId ?? requestedTrack, quality))
                 .FirstOrDefault(error => error != null)
             : null;
+        if (cooldownFailure != null)
+            failedProvider ??= eligible.FirstOrDefault(candidate =>
+                outcomes?.GetPlaybackCooldownFailure(candidate.Context, candidate.TrackId ?? requestedTrack, quality) != null)?.Provider.Id;
         if (facts.Count == 0 && await resolveAvailability() is { } refreshedSources)
             return await OpenWithStartPreferenceAsync(protocol, refreshedSources, requestedTrack, quality, policy,
                 startDeadline, transferDeadline, requestedRange, startDeadlineCancellation, streamCancellation,
-                opened, resolveAvailability, attempted, originalFailure: originalFailure ?? cooldownFailure);
+                opened, resolveAvailability, attempted, originalFailure: originalFailure ?? cooldownFailure, failedProvider: failedProvider);
         var startReason = mode switch
         {
             "FastStart" => "playback-start-fast",
@@ -109,6 +112,7 @@ public sealed partial class ProtocolProviderGateway
             return qualityMode != "FastStart" && PlaybackStartPolicy.CompareQuality(fact.AvailableMedia, fact.Media) > 0 ? fact.AvailableMedia : fact.Media;
         }).ToList();
         var localCapacity = 0;
+        var laterSourceStarted = false;
         ProviderError? lastFailure = null;
         string? fallbackReason = null;
         var count = Math.Min(4 - attempted.Count, plan.Candidates.Count);
@@ -135,6 +139,10 @@ public sealed partial class ProtocolProviderGateway
             if (result.Stream != null)
             {
                 var stream = result.TakeStream();
+                var movedFrom = failedProvider ?? (laterSourceStarted && result.Index > 0 ? plan.Candidates[0].Provider.Id : null);
+                if (movedFrom != null && movedFrom != stream.ServingProviderId)
+                    logger?.LogInformation("Playback moved from {FromProvider} to {ToProvider} ({Reason})", movedFrom,
+                        stream.ServingProviderId, failedProvider == null ? "slow-start" : originalFailure?.Code ?? cooldownFailure?.Code ?? "unavailable");
                 try
                 {
                     var selected = await opened(stream, result.Execution, result.Track);
@@ -146,11 +154,13 @@ public sealed partial class ProtocolProviderGateway
             if (result.Error?.Code == LocalCapacityException.Code) throw new LocalCapacityException();
             lastFailure = result.Error ?? new(ProviderErrorKind.TransientFailure);
             originalFailure ??= lastFailure;
+            failedProvider ??= plan.Candidates[result.Index].Provider.Id;
             var fallback = router.EvaluateFallback(plan, result.Index, lastFailure);
             if (fallback.Disposition == ProviderFallbackDisposition.Exhausted && attempted.Count < 4 &&
                 await resolveAvailability() is { } refreshed)
                 return await OpenWithStartPreferenceAsync(protocol, refreshed, requestedTrack, quality, policy,
-                    startDeadline, transferDeadline, requestedRange, startDeadlineCancellation, streamCancellation, opened, resolveAvailability, attempted, originalFailure: originalFailure);
+                    startDeadline, transferDeadline, requestedRange, startDeadlineCancellation, streamCancellation, opened, resolveAvailability, attempted,
+                    originalFailure: originalFailure, failedProvider: failedProvider);
             if (fallback.Disposition != ProviderFallbackDisposition.Advance) ThrowRouteFailure(originalFailure);
             fallbackReason = $"fallback-{lastFailure.Code}";
             if (hedged) index++;
@@ -182,6 +192,7 @@ public sealed partial class ProtocolProviderGateway
             if (patience > TimeSpan.Zero) await Task.Delay(patience, clock, cancellation);
             plan = plan with { Candidates = [.. plan.Candidates, added] };
             orderedMedia.Add(fact.Media);
+            laterSourceStarted = true;
             return await StartAsync(plan.Candidates.Count - 1, cancellation, abandonment);
         }
 

@@ -1,0 +1,242 @@
+using System.Collections.Immutable;
+using System.Diagnostics;
+using allstarr.Core.Capabilities;
+using allstarr.Core.Health;
+using allstarr.Core.Matching;
+using allstarr.Core.Protocols;
+using allstarr.Core.Routing;
+using allstarr.Core.Settings;
+using allstarr.Models.Domain;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Moq;
+
+namespace allstarr.Tests;
+
+// A song known at only one source, a community download source that stops after its time limit: the play moves on to a
+// household source that has the same song, and the failing source stays paused.
+public sealed partial class ProtocolProviderStreamingGatewayTests
+{
+    [Theory]
+    [InlineData(1800)]
+    [InlineData(4000)]
+    public async Task SoleSourceFallback_FailingOnlySourceMovesToAnotherSourceWithinTheRequest(int sourceFailsAfterMs)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(sourceFailsAfterMs));
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromMilliseconds(1500));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Equal("matched", opened.ServingExternalId);
+        Assert.Equal("matched", Assert.Single(fixture.Links).ExternalId.Value);
+        Assert.Equal(1, fixture.SourceStarts);
+        // A source still starting after the hedge delay is raced by the one found for it, not waited out.
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(Math.Min(sourceFailsAfterMs, 3000) + 2000));
+        Assert.Contains(fixture.Log.Lines, line => line.StartsWith("Playback moved from community-source to qobuz", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SoleSourceFallback_SecondPlayDuringTheSourcePauseOpensTheRememberedSourceAtOnce()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(1800));
+        using (var first = (await fixture.Open(TimeSpan.FromMilliseconds(1500)))!.Response) { }
+        var searches = fixture.Searches;
+        var started = Stopwatch.StartNew();
+
+        var second = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(second);
+        using var response = second.Response;
+        Assert.Equal("qobuz", second.ServingProviderId);
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1));
+        Assert.Equal(searches, fixture.Searches);
+        // The failing source stays paused: it is not tried again.
+        Assert.Equal(1, fixture.SourceStarts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SoleSourceFallback_PausedOnlySourceSearchesForAnotherBeforeRefusing(bool routeRejected)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.Zero, sourceRejected: routeRejected);
+        fixture.PauseSource();
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Single(fixture.Links);
+        Assert.Equal(0, fixture.SourceStarts);
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task SoleSourceFallback_NoOtherSourceAnswersTheOriginalFailureWithoutLongWaits()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(1800), found: false);
+        var started = Stopwatch.StartNew();
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => fixture.Open(TimeSpan.FromMilliseconds(1500)));
+
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(6));
+        Assert.Empty(fixture.Links);
+        Assert.True(fixture.Searches > 0);
+        Assert.Contains(fixture.Log.Lines, line => line.StartsWith("No other source found for a community-source song", StringComparison.Ordinal));
+
+        // While the source is paused, the refusal comes back at once.
+        started.Restart();
+        await Assert.ThrowsAsync<HttpRequestException>(() => fixture.Open(TimeSpan.FromSeconds(30)));
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+        Assert.Equal(1, fixture.SourceStarts);
+    }
+
+    private sealed class SoleSourceFixture
+    {
+        private const string Source = "community-source";
+        private int sourceStarts;
+        private int searches;
+        internal List<TrackIdentityLinkRequest> Links { get; } = [];
+        internal int SourceStarts => Volatile.Read(ref sourceStarts);
+        internal int Searches => Volatile.Read(ref searches);
+        internal FallbackLog Log { get; } = new();
+        private readonly ProviderRuntimeHealth health = new();
+        private readonly ProtocolProviderGateway gateway;
+        private readonly Mock<IProviderStreamingCapability> source;
+
+        internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false)
+        {
+            source = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
+            source.As<IProviderDownloadStreamingCapability>();
+            source.SetupGet(item => item.ProviderId).Returns(Source);
+            source.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
+            source.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
+                .Returns(async (ProviderExecutionContext context, ProviderStreamLeaseRequest _) =>
+                {
+                    Interlocked.Increment(ref sourceStarts);
+                    try { await Task.Delay(sourceFailsAfter, context.CancellationToken); }
+                    catch (OperationCanceledException)
+                    { return ProviderOutcome<ProviderStreamLease>.Failure(new ProviderError(ProviderErrorKind.Canceled)); }
+                    // What the community download source answers once its download stops by its time limit.
+                    return ProviderOutcome<ProviderStreamLease>.Failure(ProviderError.ServiceUnavailable());
+                });
+            var household = Streaming("qobuz", (_, _) => Task.FromResult(AudioResponse()));
+            var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
+            metadata.SetupGet(item => item.ProviderId).Returns("qobuz");
+            metadata.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
+            var matched = new ProviderTrackMetadata(new("qobuz", ProviderResourceKind.Track, "matched"),
+                found ? "The Black Dog" : "The Black Dog (Piano Cover)", [new ProviderArtistCredit(found ? "Taylor Swift" : "Piano Covers")],
+                duration: TimeSpan.FromSeconds(238), isrc: found ? "USUG12400910" : null, isExplicit: false);
+            metadata.Setup(item => item.LookupByIsrcAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderIsrcLookupRequest>()))
+                .Callback(() => Interlocked.Increment(ref searches))
+                .ReturnsAsync(found ? ProviderOutcome<ProviderTrackMetadata>.Success(matched)
+                    : ProviderOutcome<ProviderTrackMetadata>.Failure(new ProviderError(ProviderErrorKind.NotFound)));
+            metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+                .Callback(() => Interlocked.Increment(ref searches))
+                .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("qobuz", [matched])));
+            var descriptors = MetadataRegistry(metadata.Object);
+            var registry = new ProviderRegistry([
+                new(Registry(source.Object).GetRequired(Source), [source.Object]),
+                new(descriptors.GetRequired("qobuz"), [metadata.Object, household.Object])]);
+            var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+            router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
+                .ReturnsAsync((ProviderRouteRequest request) =>
+                {
+                    // Like the real router, an expired request is refused rather than planned.
+                    if (request.Deadline <= DateTimeOffset.UtcNow) throw new TimeoutException("The provider route deadline has expired.");
+                    if (request.SourceTrackId == null) return Plan(request, registry, household.Object);
+                    var linked = Links.Count > 0;
+                    if (sourceRejected)
+                    {
+                        if (!linked) return SourceRejectedPlan(request);
+                        return Matched(Plan(request, registry, household.Object));
+                    }
+                    return linked ? Matched(Plan(request, registry, household.Object, source.Object)) : Plan(request, registry, source.Object);
+                });
+            router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
+                .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry, metadata.Object));
+            router.Setup(item => item.EvaluateFallback(It.IsAny<ProviderRoutePlan<IProviderStreamingCapability>>(), It.IsAny<int>(), It.IsAny<ProviderError>()))
+                .Returns((ProviderRoutePlan<IProviderStreamingCapability> plan, int index, ProviderError error) => new ProviderFallbackDecision<IProviderStreamingCapability>(
+                    index + 1 < plan.Candidates.Count ? ProviderFallbackDisposition.Advance : ProviderFallbackDisposition.Exhausted, error.Code, null));
+            var recording = Guid.NewGuid();
+            var identities = new Mock<ITrackIdentityService>();
+            identities.Setup(item => item.GetRecordingAvailabilityAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new ProviderRecordingAvailabilityRequest(recording.ToString("D"), "The Black Dog", ["Taylor Swift"],
+                    "USUG12400910", 238000, Links.Count > 0
+                        ? new Dictionary<string, string> { [Source] = "tidal:1", ["qobuz"] = "matched" }
+                        : new Dictionary<string, string> { [Source] = "tidal:1" })
+                { ExplicitContentLyrics = 0 });
+            identities.Setup(item => item.LinkAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<TrackIdentityLinkRequest>(), It.IsAny<CancellationToken>()))
+                .Callback<ProviderExecutionContext, TrackIdentityLinkRequest, CancellationToken>((_, request, _) => Links.Add(request))
+                .ReturnsAsync(new TrackIdentityLinkResult(TrackIdentityLinkStatus.Created, recording, Guid.NewGuid(), null));
+            identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([new Song { ExternalProvider = Source, ExternalId = "tidal:1", ExplicitContentLyrics = 0 },
+                    new Song { ExternalProvider = "qobuz", ExternalId = "matched", ExplicitContentLyrics = 0 }]);
+            var policies = new Mock<IEffectiveProviderPolicyResolver>();
+            policies.Setup(item => item.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new EffectiveProviderPolicySnapshot(
+                    ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty.Add(ProviderCapabilityKind.Streaming, [Source, "qobuz"]),
+                    ImmutableHashSet<string>.Empty, AudioQualityPolicy.DefaultStep, 0.07));
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Providers:StreamingOrder"] = $"{Source},qobuz",
+                ["Cache:SearchBudgetMilliseconds"] = "3500",
+                ["ProtocolExecution:DownloadStreamTimeoutSeconds"] = "30"
+            }).Build();
+            gateway = new(router.Object, registry, new HttpClientFactory(), configuration, identities: identities.Object,
+                effectivePolicies: policies.Object, outcomes: health, audioVerifier: FixtureAudioVerifier.Instance, logger: Log);
+
+            static ProviderRoutePlan<IProviderStreamingCapability> Matched(ProviderRoutePlan<IProviderStreamingCapability> plan) => plan with
+            {
+                Candidates = plan.Candidates.Select(candidate => candidate.Provider.Id == "qobuz"
+                    ? candidate with { TrackId = new("qobuz", ProviderResourceKind.Track, "matched") } : candidate).ToArray()
+            };
+
+            static ProviderRoutePlan<IProviderStreamingCapability> SourceRejectedPlan(ProviderRouteRequest request) => new(request, [],
+                new ProviderRouteDecisionRecord(request.CorrelationId, ProviderCapabilityKind.Streaming, null, null,
+                [
+                    new ProviderRouteCandidateDecision(Source, null, ProviderRouteDecisionStatus.Rejected, "circuit-open", 0),
+                    new ProviderRouteCandidateDecision("qobuz", null, ProviderRouteDecisionStatus.Rejected, "verified-identity-required", 1)
+                ]));
+        }
+
+        // The pause a failed start leaves on the song at this source.
+        internal void PauseSource() => health.ObservePlayback(
+            new ProviderExecutionContext(ClientContext().RequireActor(), Source, null,
+                new ProviderExecutionPolicy(new ProviderQualityPolicy(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
+                    ProviderExplicitContentPolicy.Allow, true, true, true, [Source]),
+                "pause", "pause", DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None),
+            new(Source, ProviderResourceKind.Track, "tidal:1"), PausedQuality(), ProviderError.ServiceUnavailable(), TimeSpan.FromSeconds(15));
+
+        private static ProviderAudioQuality PausedQuality() => AudioQualityPolicy.Limit(
+            AudioQualityPolicy.RequestedQuality(AudioQualityPolicy.DefaultStep), AudioQualityPolicy.DefaultStep);
+
+        internal Task<ProtocolProviderStream?> Open(TimeSpan deadline)
+        {
+            var original = ClientContext();
+            var context = new ProtocolExecutionContext(original.Protocol, original.BackendInstanceId, original.VerifiedBackendPrincipalId,
+                original.Principal, original.CorrelationId, DateTimeOffset.UtcNow.Add(deadline), CancellationToken.None, original.Client);
+            return gateway.OpenStreamAsync(context, Source, "tidal:1", ProviderAudioQuality.Any, null);
+        }
+    }
+
+    private sealed class FallbackLog : ILogger<ProtocolProviderGateway>
+    {
+        private readonly object sync = new();
+        private readonly List<string> lines = [];
+        public IReadOnlyList<string> Lines { get { lock (sync) return lines.ToArray(); } }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (level < LogLevel.Information) return;
+            lock (sync) lines.Add(formatter(state, exception));
+        }
+    }
+}
