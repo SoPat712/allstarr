@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace allstarr.Core.Storage;
 
@@ -39,7 +40,12 @@ public sealed class DurableStorageInitializer(
                 SetIncompatible(before);
                 return;
             }
-            if (options.AutoMigrate)
+            if (options.AutoMigrate && before.AppliedSchemaVersion == "none")
+            {
+                await using var creating = ForInitialCreate(context);
+                await creating.Database.MigrateAsync(cancellationToken);
+            }
+            else if (options.AutoMigrate)
                 await context.Database.MigrateAsync(cancellationToken);
             var current = await DurableSchemaCompatibility.InspectAsync(context, cancellationToken);
             if (!current.IsCurrent)
@@ -71,6 +77,19 @@ public sealed class DurableStorageInitializer(
             state.Set(DurableStorageReadiness.Unavailable, errorCode: restoring ? "restore_application_failed" : "database_initialization_failed");
             logger.LogError("SQLite storage initialization failed ({ExceptionType}); restore pending: {RestorePending}", exception.GetType().Name, restoring);
         }
+    }
+
+    // A new database is built by running every migration from the first. EF Core warns, once per migration, that a
+    // table rebuild or a step outside a transaction could leave data half changed; an empty database has none to lose, so
+    // on that first start the notes are logged at debug. An upgrade of an existing database keeps them as warnings.
+    internal static AllstarrDbContext ForInitialCreate(AllstarrDbContext context)
+    {
+        var current = (DbContextOptions<AllstarrDbContext>)context.GetService<IDbContextOptions>();
+        return new AllstarrDbContext(new DbContextOptionsBuilder<AllstarrDbContext>(current)
+            .ConfigureWarnings(warnings => warnings.Log(
+                (Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.NonTransactionalMigrationOperationWarning, LogLevel.Debug),
+                (Microsoft.EntityFrameworkCore.Diagnostics.SqliteEventId.TableRebuildPendingWarning, LogLevel.Debug)))
+            .Options);
     }
 
     // Without table statistics SQLite guesses that a listener's id narrows any search and walks every row they own

@@ -26,6 +26,19 @@ public sealed class OnboardingController(
             cancellationToken));
     }
 
+    public sealed record AcknowledgeImportRequest(Guid ImportId);
+
+    /// <summary>Marks the version 2 import's result as read, so the dashboard stops pointing at it.</summary>
+    [HttpPost("legacy-import/acknowledge")]
+    public async Task<IActionResult> AcknowledgeImport([FromBody] AcknowledgeImportRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetAdminScope(out _, out var userId, out var error)) return error!;
+        if (!await legacyMigration.AcknowledgeAsync(request.ImportId, userId, cancellationToken))
+            return NotFound(new { error = "No import with this id has a result to acknowledge.", code = "import_not_found" });
+        return Ok(await CreateResponseAsync(await onboarding.GetAsync(userId, cancellationToken), false, cancellationToken));
+    }
+
     public sealed record SetupStepRequest(string StepId, string Action, long ExpectedRevision);
 
     [HttpPost("step")]
@@ -95,6 +108,7 @@ public sealed class OnboardingController(
         CancellationToken cancellationToken)
     {
         var migration = await legacyMigration.GetStatusAsync(cancellationToken);
+        var libraryIndex = await SubsonicAccessAsync(cancellationToken);
         return new
         {
             completed = state.Completed,
@@ -117,9 +131,28 @@ public sealed class OnboardingController(
                 migration.FirstRun,
                 migration.LastAppliedAt,
                 // Old settings are within reach (a mounted file or the container environment): the guide opens on them.
-                SourcePresent = HttpContext?.RequestServices?.GetService<MountedLegacyEnvironment>()?.IsAvailable == true
-            }
+                SourcePresent = HttpContext?.RequestServices?.GetService<MountedLegacyEnvironment>()?.IsAvailable == true,
+                // What the last import did, kept across restarts; null before any import.
+                migration.LastResult,
+                // An import ran by itself and nobody has acknowledged its result yet.
+                migration.NeedsReview,
+                // Parts of the old settings an import without an administrator left for an administrator's import.
+                migration.WaitingForAdministrator
+            },
+            // Subsonic only (null otherwise): whether the library index can read the signed-in listener's library.
+            libraryIndex
         };
+    }
+
+    private async Task<allstarr.Core.Matching.SubsonicLibraryAccessStatus?> SubsonicAccessAsync(CancellationToken cancellationToken)
+    {
+        var services = HttpContext?.RequestServices;
+        if (services?.GetService<BackendSelectionAuthority>() is not { } backend ||
+            services.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<allstarr.Core.Storage.AllstarrDbContext>>() is not { } factory ||
+            !TryGetAdminScope(out _, out var userId, out _))
+            return null;
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        return await allstarr.Core.Matching.SubsonicLibraryAccessStatus.ReadAsync(db, backend.Type.ToString(), userId, cancellationToken);
     }
 
     private bool TryGetAdminScope(

@@ -284,7 +284,7 @@ A report started from a song includes its details, such as the saved match and w
 5. Set the address listeners use in **Settings → Apps → Music-client address**, so each listener's settings can show it.
 6. Test ordinary library playback in a music app before adding playlists or services.
 
-Upgrading from version 2: keep your Compose file and `.env`, and start the new image. On a Jellyfin server, version 3 imports your old settings by itself on its first start and restarts once, so your music apps keep working. After you sign in, the setup guide's **Review previous settings** step shows what was imported and which accounts need you; on a Subsonic server you preview and import your old settings there. See [upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2) and [legacy `.env` import](operations/legacy-env-import.md).
+Upgrading from version 2: keep your Compose file and `.env`, and start the new image. Version 3 imports your old settings by itself on its first start and restarts once, so your music apps keep working. After you sign in, the setup guide's **Review previous settings** step shows what was imported and which accounts need you. A Subsonic server cannot name its administrator, so there the personal Last.fm and ListenBrainz accounts wait until an administrator runs the import from that step. On Subsonic, the library index also needs one listener's permission to keep their password: tick **Let Allstarr manage my playlists** when you sign in, or allow it later in **Sources → Accounts**. See [upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2) and [legacy `.env` import](operations/legacy-env-import.md).
 
 ### Sources
 

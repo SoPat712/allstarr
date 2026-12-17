@@ -315,6 +315,48 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EnqueueStaleIndexes_ASubsonicListenerWithoutAccessWaitsForItWithAReasonAndAFix()
+    {
+        var identity = Identity(Guid.CreateVersion7(), "subsonic", "listener");
+        identity.IsAdmin = true;
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.Users.Add(identity);
+            await db.SaveChangesAsync();
+        }
+        var logger = new WarningLogger();
+
+        Assert.Equal(0, await Service(diagnostics: new LibraryIndexDiagnostics(_factory, _clock, logger)).EnqueueStaleIndexesAsync(default));
+
+        // Waiting for a permission is not a failure: no warning, and the event names the wait and what gives it.
+        Assert.Empty(logger.Messages);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var audit = await db.AuditEvents.SingleAsync(item => item.Category == "library-index");
+            Assert.Equal(LibraryIndexDiagnostics.WaitingForSubsonicAccessAction, audit.Action);
+            Assert.Equal(identity.Id, audit.ActorUserId);
+            Assert.Contains("subsonic_access_not_granted", audit.DetailsJson);
+            var waiting = await SubsonicLibraryAccessStatus.ReadAsync(db, "Subsonic", identity.Id, default);
+            Assert.NotNull(waiting);
+            Assert.Equal(SubsonicLibraryAccessStatus.Waiting, waiting.State);
+            Assert.Equal(SubsonicLibraryAccessStatus.NotGranted, waiting.Reason);
+            Assert.False(waiting.SignedInListenerHasAccess);
+            Assert.Equal((0, 1), (waiting.ListenersWithAccess, waiting.Listeners));
+            Assert.Equal("grant_subsonic_access", waiting.Action!.Kind);
+            Assert.Equal("/api/admin/auth/playlist-consent", waiting.Action.Route);
+            Assert.Null(await SubsonicLibraryAccessStatus.ReadAsync(db, "Jellyfin", identity.Id, default));
+            db.SecretReferences.Add(Credential(identity.Id, _now));
+            await db.SaveChangesAsync();
+            var ready = await SubsonicLibraryAccessStatus.ReadAsync(db, "Subsonic", identity.Id, default);
+            Assert.Equal(SubsonicLibraryAccessStatus.Ready, ready!.State);
+            Assert.Null(ready.Action);
+        }
+
+        // Once the listener allows it, the next refresh indexes their library.
+        Assert.Equal(1, await Service().EnqueueStaleIndexesAsync(default));
+    }
+
+    [Fact]
     public async Task EnqueueStaleIndexes_TransientPermissionFailurePreservesTheExistingRetry()
     {
         var identity = Identity(Guid.CreateVersion7(), "jellyfin", "listener");

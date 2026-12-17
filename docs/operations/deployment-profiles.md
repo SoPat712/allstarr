@@ -81,7 +81,7 @@ With it off, an extension that needs the check shows it on its page under **Sour
 
 ## Upgrade from version 2
 
-This section is for an installation that runs version 2 with its own Compose file and `.env`. Version 3 starts with both as they are and, on a Jellyfin server, brings the old settings over by itself on its first start. Nothing in the version 2 files and folders is changed, so you can go back.
+This section is for an installation that runs version 2 with its own Compose file and `.env`. Version 3 starts with both as they are and brings the old settings over by itself on its first start (on a Subsonic server, what belongs to the whole household; one listener's accounts wait for an administrator). Nothing in the version 2 files and folders is changed, so you can go back.
 
 ### Your Compose file
 

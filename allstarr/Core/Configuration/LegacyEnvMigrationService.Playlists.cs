@@ -228,6 +228,13 @@ public sealed partial class LegacyEnvMigrationService
         PreviewState state,
         CancellationToken cancellationToken)
     {
+        // An import made for the household keeps its own receipt, so an administrator's import of the same file later
+        // is that file's first import and brings over what was left for them, kept files included.
+        if (state.Household)
+        {
+            var household = HouseholdReceiptKey(state.Document.SourceSha256);
+            return (household, await FindPriorResultAsync(db, household, cancellationToken, state.Document.SourceSha256));
+        }
         var first = await FindPriorResultAsync(db, state.Document.SourceSha256, cancellationToken);
         if (first == null || !state.PreviouslyImported ||
             !await HasMissingWorkAsync(db, state.Document, state.Items, state.ProviderAccounts, state.Backend, cancellationToken))
@@ -236,6 +243,9 @@ public sealed partial class LegacyEnvMigrationService
             $"rerun:{state.Document.SourceSha256}:{state.Revision}")));
         return (key, await FindPriorResultAsync(db, key, cancellationToken, state.Document.SourceSha256));
     }
+
+    private static string HouseholdReceiptKey(string sourceSha256) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"household:{sourceSha256}")));
 
     private static async Task<bool> HasMissingWorkAsync(
         AllstarrDbContext db,

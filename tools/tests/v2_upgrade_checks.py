@@ -2,7 +2,8 @@
 """Fixture values and assertions for tools/tests/v2_image_upgrade.sh.
 
     prepare EXAMPLE_ENV WORK            write WORK/.env and WORK/fixture.json with new fake values
-    login-body FIXTURE OUT              write the dashboard sign-in request body
+    login-body FIXTURE OUT [manage-playlists]  write the dashboard sign-in request body (optionally allowing
+                                        Allstarr to keep a Subsonic password for the library index)
     login FIXTURE RESPONSE              check the sign-in answer
     status RESPONSE first|done          check the import status
     preview FIXTURE RESPONSE first|again OUT   check a preview; write the matching apply request
@@ -17,10 +18,14 @@ For a Subsonic installation (fake_subsonic.py):
     subsonic-prepare EXAMPLE_ENV WORK   write WORK/.env and WORK/fixture.json with new fake values
     subsonic-ping-query FIXTURE         print the query of a music app's signed ping
     subsonic-ping FIXTURE RESPONSE      check that the ping answer came from the fake server
-    subsonic-status RESPONSE first|done check the import status
-    subsonic-preview FIXTURE RESPONSE first|again OUT   check a preview; write the matching apply request
-    subsonic-apply FIXTURE RESPONSE first|again         check an apply answer
-    subsonic-database FIXTURE WORK      check the imported state in the SQLite database (needs root)
+    subsonic-wait-import WORK SECONDS   wait until version 3 has imported the old .env by itself (needs root)
+    subsonic-status RESPONSE automatic|done  check the import status
+    subsonic-onboarding RESPONSE OUT    check the setup status after sign-in; write the acknowledge request
+    subsonic-acknowledged RESPONSE      check that the automatic import's result is marked as read
+    subsonic-wait-index WORK SECONDS    wait until the library index holds the Subsonic library's songs (needs root)
+    subsonic-preview FIXTURE RESPONSE administrator|again OUT   check a preview; write the matching apply request
+    subsonic-apply FIXTURE RESPONSE administrator|again         check an apply answer
+    subsonic-database FIXTURE WORK automatic|administrator      check the imported state in SQLite (needs root)
 
 For a new installation (version 3's own compose file, an empty data folder):
     setup-body FIXTURE OUT              write the first-run request that connects the fake media server
@@ -143,9 +148,20 @@ def prepare(example_env, work):
     (work / "fixture.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
 
 
-def login_body(fixture, out):
+def login_body(fixture, out, manage_playlists=False):
     pathlib.Path(out).write_text(json.dumps(
-        {"Username": fixture["user"]["name"], "Password": fixture["user"]["password"], "RememberMe": False}))
+        {"Username": fixture["user"]["name"], "Password": fixture["user"]["password"], "RememberMe": False,
+         "ManagePlaylists": manage_playlists}))
+
+
+def field(answer, name):
+    """Reads a field whichever way the endpoint names it (the admin API mixes PascalCase and camelCase)."""
+    if not isinstance(answer, dict):
+        return None
+    for key in (name, name[:1].lower() + name[1:], name[:1].upper() + name[1:]):
+        if key in answer:
+            return answer[key]
+    return None
 
 
 def login(fixture, response):
@@ -504,12 +520,83 @@ def subsonic_status(response, expected):
     print("Import status:", json.dumps(answer, sort_keys=True))
     check(answer.get("Available") is True, "the import is not available")
     check(answer.get("SourcePresent") is True, "the mounted .env was not found")
-    if expected == "first":
-        check(answer.get("Completed") is False and answer.get("FirstRun") is True,
-              "the import reports an earlier run before anything was imported")
+    check(answer.get("Completed") is True and answer.get("FirstRun") is False and answer.get("LastAppliedAt"),
+          "the finished import is not remembered, so the dashboard would ask to import again")
+    if expected == "automatic":
+        last = field(answer, "LastResult") or {}
+        check(field(last, "Automatic") is True, "the import's result does not say it ran by itself")
+        check(field(answer, "NeedsReview") is True, "the automatic import's result is not offered for review")
+        check(field(last, "SettingsImported") and field(last, "BackendConnectionSaved") is True,
+              "the automatic import did not report its settings and the saved connection")
+        waiting = {field(part, "Part"): part for part in field(answer, "WaitingForAdministrator") or []}
+        personal = waiting.get("personal_accounts") or {}
+        check(field(personal, "Reason") == "administrator_unknown" and
+              sorted(field(personal, "Items") or []) == ["lastfm", "listenbrainz"],
+              "the personal accounts do not wait for an administrator with their reason")
     else:
-        check(answer.get("Completed") is True and answer.get("FirstRun") is False and answer.get("LastAppliedAt"),
-              "the finished import is not remembered, so the dashboard would ask to import again")
+        check(not field(answer, "WaitingForAdministrator"), "something still waits for an administrator")
+
+
+def subsonic_onboarding(response, out):
+    answer = json.loads(load(response))
+    migration = field(answer, "migration") or {}
+    index = field(answer, "libraryIndex") or {}
+    print("Setup status:", json.dumps({"migration": migration, "libraryIndex": index}, sort_keys=True))
+    check(field(migration, "NeedsReview") is True, "the setup status does not point at the automatic import's result")
+    last = field(migration, "LastResult") or {}
+    check(field(last, "ImportId"), "the setup status does not name the import to acknowledge")
+    check(field(index, "State") == "ready" and field(index, "SignedInListenerHasAccess") is True,
+          "the library index still waits for Subsonic access after the administrator allowed it at sign-in")
+    pathlib.Path(out).write_text(json.dumps({"ImportId": field(last, "ImportId")}))
+
+
+def subsonic_acknowledged(response):
+    answer = json.loads(load(response))
+    migration = field(answer, "migration") or {}
+    check(field(migration, "NeedsReview") is False, "the acknowledged import is still offered for review")
+    check(field(field(migration, "LastResult") or {}, "AcknowledgedAt"), "the acknowledgment was not kept")
+
+
+def subsonic_wait_import(work, seconds):
+    path = pathlib.Path(work) / "cache/allstarr-v3/allstarr.db"
+    deadline = time.time() + float(seconds)
+    counts = None
+    while time.time() < deadline:
+        if path.is_file():
+            try:
+                db = sqlite3.connect(path, timeout=5)
+                try:
+                    counts = (db.execute("select count(*) from legacy_env_imports where ActorUserId is null").fetchone()[0],
+                              db.execute("select count(*) from onboarding_states").fetchone()[0])
+                finally:
+                    db.close()
+                if counts == (1, 0):
+                    print("Version 3 imported the old .env by itself for the household, without an administrator.")
+                    return
+            except sqlite3.Error:
+                pass
+        time.sleep(2)
+    fail(f"version 3 did not import the old .env by itself within {seconds} s (household imports, setup records: {counts})")
+
+
+def subsonic_wait_index(work, seconds):
+    path = pathlib.Path(work) / "cache/allstarr-v3/allstarr.db"
+    deadline = time.time() + float(seconds)
+    count = None
+    while time.time() < deadline:
+        try:
+            db = sqlite3.connect(path, timeout=5)
+            try:
+                count = db.execute("select count(*) from library_tracks where Protocol = 'subsonic'").fetchone()[0]
+            finally:
+                db.close()
+            if count:
+                print(f"The library index holds {count} songs of the Subsonic library.")
+                return
+        except sqlite3.Error:
+            pass
+        time.sleep(2)
+    fail(f"the library index held no Subsonic songs within {seconds} s of the administrator allowing access ({count})")
 
 
 def subsonic_preview(fixture, response, round_name, out):
@@ -531,11 +618,14 @@ def subsonic_preview(fixture, response, round_name, out):
           "the preview does not show the Subsonic server as the media server")
     check(backend.get("ServiceAccessAction") == "not_provided",
           "the preview plans a media-server key, which a Subsonic installation does not have")
-    if round_name == "first":
-        check(answer.get("Conflicts") == [], "the first preview has conflicts")
-        check(backend.get("SavesConnection") is True, "the preview does not plan to save the Subsonic connection")
-    else:
-        check(backend.get("SavesConnection") is False, "a repeated preview plans to save the connection again")
+    check(backend.get("SavesConnection") is False, "the connection the automatic import saved is planned again")
+    actions = {item["Key"]: item["Action"] for item in answer.get("Items", [])}
+    check("requires_administrator" not in actions.values(), "an administrator's preview still leaves something for an administrator")
+    if round_name == "administrator":
+        personal = {key: action for key, action in actions.items() if key.startswith(("SCROBBLING_LASTFM_", "SCROBBLING_LISTENBRAINZ_"))
+                    and key.endswith(("_API_KEY", "_SHARED_SECRET", "_USERNAME", "_PASSWORD", "_SESSION_KEY", "_USER_TOKEN"))}
+        check(personal and set(personal.values()) == {"import_for_current_user"},
+              f"the administrator's preview does not import the personal accounts that waited: {personal}")
     pathlib.Path(out).write_text(json.dumps(
         {"PreviewToken": answer["PreviewToken"], "Revision": answer["Revision"], "Confirmed": True}))
 
@@ -548,23 +638,20 @@ def subsonic_apply(fixture, response, round_name):
         "AccountChecks", "BackendConnectionSaved", "BackendServiceAccess", "MediaFilesQueued")}
     print("Apply:", json.dumps(summary, sort_keys=True))
     check(answer.get("Success") is True, "the import did not succeed")
-    if round_name == "first":
-        check(answer.get("AlreadyApplied") is False, "the first import reports that it was already applied")
-        check(answer.get("RequiresRestart") is True, "the import did not ask for the restart that loads the saved connection")
-        check(answer.get("BackendConnectionSaved") is True and answer.get("BackendServiceAccess") == "not_provided",
-              "the import did not save the Subsonic connection")
+    if round_name == "administrator":
+        check(answer.get("AlreadyApplied") is False, "the administrator's import reports that it was already applied")
+        check(answer.get("RequiresRestart") is False, "the administrator's import asked for a restart it does not need")
+        check({"lastfm", "listenbrainz"} <= set(answer.get("CreatedProviders") or []),
+              "the administrator's import did not bring over the personal accounts")
+        check(not answer.get("WaitingForAdministrator"), "the administrator's import still leaves something waiting")
     else:
         check(answer.get("AlreadyApplied") is True and answer.get("RequiresRestart") is False,
               "a repeated import of the same file did not say it was already applied")
 
 
-def subsonic_database(fixture, work):
+def subsonic_database(fixture, work, stage):
     db = connect(work)
-    imports = db.execute("select count(*) from legacy_env_imports").fetchone()[0]
-    check(imports == 1, f"expected one import record, found {imports}")
-    users = db.execute("select IsAdmin from users where lower(BackendType) = 'subsonic' and BackendPrincipalId = ?",
-                       (fixture["user"]["name"],)).fetchall()
-    check(len(users) == 1 and users[0][0] == 1, "the importing administrator is not a single administrator user")
+    imports = db.execute("select ActorUserId from legacy_env_imports order by AppliedAt").fetchall()
     accounts = db.execute("select ProviderId, OwnerUserId, Enabled from provider_accounts order by ProviderId").fetchall()
     print("Accounts:", json.dumps([[provider, "personal" if owner else "shared", bool(enabled)]
                                    for provider, owner, enabled in accounts]))
@@ -573,6 +660,21 @@ def subsonic_database(fixture, work):
     print(f"Imported settings: {len(settings)} stored")
     check({"Backend:Type", "Backend:Url"} <= settings, "the Subsonic connection was not saved")
     check("Backend:ServiceCredentialReference" not in settings, "a media-server key was saved for a Subsonic server")
+    shared = {provider for provider, owner, _ in accounts if owner is None}
+    personal = {provider for provider, owner, _ in accounts if owner is not None}
+    check({"deezer", "spotify"} <= shared, "the shared service accounts were not imported")
+    songs = db.execute("select count(*) from library_tracks where Protocol = 'subsonic'").fetchone()[0]
+    if stage == "automatic":
+        check(len(imports) == 1 and imports[0][0] is None, f"expected one import made for the household, found {imports}")
+        check(not personal, "an import without an administrator gave someone personal accounts")
+        check(songs == 0, "the library was indexed before any listener allowed Allstarr to keep a Subsonic password")
+        return
+    check(len(imports) == 2 and imports[0][0] is None and imports[1][0], f"expected the household and the administrator's import, found {imports}")
+    users = db.execute("select Id, IsAdmin from users where lower(BackendType) = 'subsonic' and BackendPrincipalId = ?",
+                       (fixture["user"]["name"],)).fetchall()
+    check(len(users) == 1 and users[0][1] == 1, "the importing administrator is not a single administrator user")
+    check({"lastfm", "listenbrainz"} <= personal, "the personal accounts did not reach the administrator")
+    check(songs > 0, "the library index holds no Subsonic songs")
 
 
 def setup_body(fixture, out):
@@ -617,6 +719,7 @@ def main(arguments):
     commands = {
         "prepare": (2, lambda a: prepare(a[0], a[1])),
         "login-body": (2, lambda a: login_body(fixture_of(a[0]), a[1])),
+        "login-body-manage": (2, lambda a: login_body(fixture_of(a[0]), a[1], True)),
         "login": (2, lambda a: login(fixture_of(a[0]), a[1])),
         "status": (2, lambda a: status(a[0], a[1])),
         "preview": (4, lambda a: preview(fixture_of(a[0]), a[1], a[2], a[3])),
@@ -629,10 +732,14 @@ def main(arguments):
         "subsonic-prepare": (2, lambda a: subsonic_prepare(a[0], a[1])),
         "subsonic-ping-query": (1, lambda a: subsonic_ping_query(fixture_of(a[0]))),
         "subsonic-ping": (2, lambda a: subsonic_ping(fixture_of(a[0]), a[1])),
+        "subsonic-wait-import": (2, lambda a: subsonic_wait_import(a[0], a[1])),
         "subsonic-status": (2, lambda a: subsonic_status(a[0], a[1])),
+        "subsonic-onboarding": (2, lambda a: subsonic_onboarding(a[0], a[1])),
+        "subsonic-acknowledged": (1, lambda a: subsonic_acknowledged(a[0])),
+        "subsonic-wait-index": (2, lambda a: subsonic_wait_index(a[0], a[1])),
         "subsonic-preview": (4, lambda a: subsonic_preview(fixture_of(a[0]), a[1], a[2], a[3])),
         "subsonic-apply": (3, lambda a: subsonic_apply(fixture_of(a[0]), a[1], a[2])),
-        "subsonic-database": (2, lambda a: subsonic_database(fixture_of(a[0]), a[1])),
+        "subsonic-database": (3, lambda a: subsonic_database(fixture_of(a[0]), a[1], a[2])),
         "setup-body": (2, lambda a: setup_body(fixture_of(a[0]), a[1])),
         "setup-status": (2, lambda a: setup_status(a[0], a[1])),
         "guide": (1, lambda a: guide(a[0])),

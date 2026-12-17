@@ -17,12 +17,23 @@ public sealed partial class LegacyEnvMigrationService
     private sealed record BackendSnapshot(string Type, string Endpoint, string PrincipalId, string InstanceId,
         bool SavesConnection, bool ExistingServiceAccess);
 
-    private async Task<BackendSnapshot?> BuildBackendSnapshotAsync(Guid? actor, CancellationToken token)
+    private async Task<BackendSnapshot?> BuildBackendSnapshotAsync(Guid? actor, bool household, CancellationToken token)
     {
-        if (_configuration == null || !actor.HasValue ||
+        if (_configuration == null || !actor.HasValue && !household ||
             !OutboundRequestGuard.TryCreateConfiguredServiceUri(_configuration[_backendSelection.EffectiveValue + ":Url"], out var endpoint, out _))
             return null;
         await using var db = await _factory.CreateDbContextAsync(token);
+        if (!actor.HasValue)
+        {
+            // Without an administrator the connection in use is saved as it is; a media-server key is never stored this way.
+            var saved = await db.RuntimeSettings.AsNoTracking().Where(item => item.OwnerUserId == null &&
+                (item.Key == "Backend:Type" || item.Key == "Backend:ServiceCredentialReference")).ToListAsync(token);
+            var instance = _configuration["Identity:BackendInstanceId"]?.Trim();
+            return new(_backendSelection.EffectiveValue, endpoint!.AbsoluteUri.TrimEnd('/'), string.Empty,
+                string.IsNullOrEmpty(instance) ? "primary" : instance, !saved.Any(item => item.Key == "Backend:Type"),
+                saved.Any(item => item.Key == "Backend:ServiceCredentialReference" &&
+                    Guid.TryParse(DurableRuntimeSettingsService.ProjectStoredRecord(item).NormalizedValue, out _)));
+        }
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(item => item.Id == actor && item.Enabled && item.IsAdmin, token);
         if (user == null || !user.BackendType.Equals(_backendSelection.EffectiveValue, StringComparison.OrdinalIgnoreCase)) return null;
         var rows = await db.RuntimeSettings.AsNoTracking().Where(item => item.OwnerUserId == null &&
@@ -49,7 +60,7 @@ public sealed partial class LegacyEnvMigrationService
         AllstarrDbContext db, PreviewState state, bool verified, CancellationToken token)
     {
         if (state.Backend is not { } backend) return ([], "not_provided");
-        if (!await db.Users.AsNoTracking().AnyAsync(user => user.Id == state.ActorUserId && user.Enabled && user.IsAdmin &&
+        if (!state.Household && !await db.Users.AsNoTracking().AnyAsync(user => user.Id == state.ActorUserId && user.Enabled && user.IsAdmin &&
                 user.BackendType == backend.Type.ToLower() && user.BackendInstanceId == backend.InstanceId &&
                 user.BackendPrincipalId == backend.PrincipalId, token))
             throw new LegacyEnvMigrationException("user_unavailable", "The verified backend administrator changed. Sign in and preview again.");
@@ -76,7 +87,7 @@ public sealed partial class LegacyEnvMigrationService
             if (!existing.ContainsKey(key)) writes.Add(new(key, value));
         existing.TryGetValue("Backend:ServiceCredentialReference", out var serviceReference);
         if (Guid.TryParse(serviceReference?.NormalizedValue, out _)) return (writes, "kept_existing");
-        if (backend.Type != "Jellyfin" || string.IsNullOrWhiteSpace(BackendKey(state))) return (writes, "not_provided");
+        if (backend.Type != "Jellyfin" || state.Household || string.IsNullOrWhiteSpace(BackendKey(state))) return (writes, "not_provided");
         if (!verified) return (writes, "needs_review");
         var bytes = Encoding.UTF8.GetBytes(BackendKey(state));
         try

@@ -125,7 +125,6 @@ public sealed partial class LegacyEnvMigrationServiceTests
     [Theory]
     [InlineData("several-unnamed")]
     [InlineData("refused-key")]
-    [InlineData("subsonic")]
     [InlineData("no-key")]
     public async Task Automatic_WhatOnlyAPersonCanSettleIsLeftForTheDashboard(string situation)
     {
@@ -135,8 +134,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var source = situation == "no-key"
             ? AutomaticSource.Replace("JELLYFIN_API_KEY=private-backend-key\n", "", StringComparison.Ordinal)
             : AutomaticSource;
-        var automatic = AutomaticImporter(BackendConfiguration(), verifier.Object, Mock.Of<IHostApplicationLifetime>(), source,
-            situation == "subsonic" ? BackendType.Subsonic : BackendType.Jellyfin);
+        var automatic = AutomaticImporter(BackendConfiguration(), verifier.Object, Mock.Of<IHostApplicationLifetime>(), source);
 
         Assert.Equal(AutomaticLegacyImportOutcome.LeftForDashboard, await automatic.RunOnceAsync(default));
 

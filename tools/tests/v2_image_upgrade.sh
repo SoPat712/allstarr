@@ -10,6 +10,8 @@ FAKE_SUBSONIC="$ROOT/tools/tests/fake_subsonic.py"
 # The compose file names this image; each phase points the tag at the release under test.
 COMPOSE_IMAGE=ghcr.io/sopat712/allstarr:latest
 V2_IMAGE=ghcr.io/sopat712/allstarr:2.0.4
+# 2.0.4 stopped at start in Subsonic mode; 2.0.5 runs there, so the Subsonic installation is made by version 2 itself.
+V2_SUBSONIC_IMAGE=ghcr.io/sopat712/allstarr:2.0.5
 V3_IMAGE=allstarr-v2-qualification:current
 WORK="$(mktemp -d)"
 # The Subsonic installation's folders; the same compose project, so every cleanup below also removes its container.
@@ -94,7 +96,8 @@ check_subsonic_relay() {
   python3 "$CHECKS" subsonic-ping "$SWORK/fixture.json" "$SWORK/ping.json"
 }
 sign_in_subsonic() {
-  python3 "$CHECKS" login-body "$SWORK/fixture.json" "$SWORK/login-request.json"
+  # manage-playlists: the administrator also allows Allstarr to keep their Subsonic password (the sign-in checkbox).
+  python3 "$CHECKS" "login-body${2:+-manage}" "$SWORK/fixture.json" "$SWORK/login-request.json"
   admin "$1" POST /api/admin/auth/login "$SWORK/login-request.json" "$SWORK/login.json"
   python3 "$CHECKS" login "$SWORK/fixture.json" "$SWORK/login.json"
 }
@@ -322,49 +325,75 @@ code="$(dashboard_status)"
 echo 'Dashboard access code: written to the log on request, let one browser in once, and survived a restart.'
 echo 'Upgrade from version 2 passed: import, repeat, rollback to version 2 and return to version 3.'
 
-# A Subsonic installation. The public version 2 image stops at start in Subsonic mode (it cannot resolve
-# JellyfinProxyService for SpotifyMappingValidationService), so it cannot run first here. The folders it would have
-# left are made by hand instead: the .env, a cache folder with one entry, and the download and kept folders.
+# A Subsonic installation. Version 2.0.5 runs first in Subsonic mode on its folders, as for Jellyfin above.
 compose down --remove-orphans
 mkdir -p "$SWORK/cache" "$SWORK/downloads" "$SWORK/kept"
 python3 "$CHECKS" subsonic-prepare "$FIXTURE/example.env" "$SWORK"
 printf 'legacy kept bytes\n' > "$SWORK/kept/unidentified.flac"
 printf 'legacy download bytes\n' > "$SWORK/downloads/unidentified.flac"
 printf 'legacy cache bytes\n' > "$SWORK/cache/legacy-entry"
-cp "$SWORK/.env" "$SWORK/input.env"
-subsonic_owned_checksums > "$SWORK/v2-owned.sha256"
-test -s "$SWORK/v2-owned.sha256"
 python3 -u "$FAKE_SUBSONIC" serve "$SWORK/fixture.json" > "$SWORK/fake/server.log" 2>&1 &
 SUBSONIC_PID=$!
 for _ in $(seq 1 50); do
   if curl --fail --silent --max-time 2 -X POST 'http://127.0.0.1:14533/__harness/phase?name=setup' 2>/dev/null; then break; fi
   sleep 0.2
 done
-subsonic_phase subsonic-start
+docker pull --quiet "$V2_SUBSONIC_IMAGE"
+docker tag "$V2_SUBSONIC_IMAGE" "$COMPOSE_IMAGE"
+subsonic_phase subsonic-v2-first
 compose_subsonic up -d --no-deps allstarr
 wait_health
 check_subsonic_relay
+compose_subsonic down --remove-orphans
+subsonic_owned_checksums > "$SWORK/v2-owned.sha256"
+test -s "$SWORK/v2-owned.sha256"
+cp "$SWORK/.env" "$SWORK/input.env"
+
+# Upgrade by swapping only the image: nobody opens the dashboard. A Subsonic server cannot name its administrator, so
+# version 3 imports what belongs to the whole household by itself and restarts once to load the saved connection;
+# one listener's accounts wait for an administrator.
+docker tag "$V3_IMAGE" "$COMPOSE_IMAGE"
+subsonic_phase subsonic-start
+compose_subsonic up -d --no-deps allstarr
+first_start="$(started_at)"
+sudo python3 "$CHECKS" subsonic-wait-import "$SWORK" 180
+wait_restart "$first_start"
+wait_health
+check_subsonic_relay
+docker logs allstarr > "$SWORK/first-start.log" 2>&1 || true
+grep -q 'settings on the first start of version 3' "$SWORK/first-start.log" ||
+  { echo 'The automatic Subsonic import did not say what it imported.' >&2; exit 1; }
+grep -q 'wait for an administrator' "$SWORK/first-start.log" ||
+  { echo 'The automatic Subsonic import did not say what waits for an administrator.' >&2; exit 1; }
 curl --fail --silent http://127.0.0.1:5275/ > "$SWORK/admin.html"
 test -s "$SWORK/admin.html"
-sudo test -s "$SWORK/cache/allstarr-v3/allstarr.db"
-sudo test -s "$SWORK/cache/allstarr-v3/keyring.json"
-echo 'Subsonic layout: health, relayed ping, dashboard and persistent database/key ring passed.'
+sudo python3 "$CHECKS" subsonic-database "$SWORK/fixture.json" "$SWORK" automatic
+echo 'Subsonic upgrade before the dashboard: version 2.0.5 first, automatic household import, one restart, relayed ping passed.'
 
+# The first administrator signs in and allows Allstarr to keep their Subsonic password, which the library index needs
+# (a Subsonic server answers only to a listener's own password, and version 2 kept none). The index then runs at once.
 subsonic_phase subsonic-import
-sign_in_subsonic "$SWORK/import.jar"
+sign_in_subsonic "$SWORK/import.jar" manage-playlists
 admin "$SWORK/import.jar" GET /api/admin/config/migration/status "" "$SWORK/status-before.json"
-python3 "$CHECKS" subsonic-status "$SWORK/status-before.json" first
+python3 "$CHECKS" subsonic-status "$SWORK/status-before.json" automatic
+admin "$SWORK/import.jar" GET /api/admin/onboarding/status "" "$SWORK/onboarding-before.json"
+python3 "$CHECKS" subsonic-onboarding "$SWORK/onboarding-before.json" "$SWORK/acknowledge-request.json"
+admin "$SWORK/import.jar" POST /api/admin/onboarding/legacy-import/acknowledge "$SWORK/acknowledge-request.json" "$SWORK/acknowledged.json"
+python3 "$CHECKS" subsonic-acknowledged "$SWORK/acknowledged.json"
+sudo python3 "$CHECKS" subsonic-wait-index "$SWORK" 180
+# The administrator's own import brings over what waited for them; the household part is already there.
 admin "$SWORK/import.jar" POST /api/admin/config/migration/preview-mounted "" "$SWORK/preview.json"
-python3 "$CHECKS" subsonic-preview "$SWORK/fixture.json" "$SWORK/preview.json" first "$SWORK/apply-request.json"
+python3 "$CHECKS" subsonic-preview "$SWORK/fixture.json" "$SWORK/preview.json" administrator "$SWORK/apply-request.json"
 before_apply="$(started_at)"
 admin "$SWORK/import.jar" POST /api/admin/config/migration/apply "$SWORK/apply-request.json" "$SWORK/apply.json"
-python3 "$CHECKS" subsonic-apply "$SWORK/fixture.json" "$SWORK/apply.json" first
-wait_restart "$before_apply"
+python3 "$CHECKS" subsonic-apply "$SWORK/fixture.json" "$SWORK/apply.json" administrator
+sleep 5
+[[ "$(started_at)" == "$before_apply" ]] || { echo "The administrator's import restarted the container." >&2; exit 1; }
 wait_health
 check_subsonic_relay
 
 subsonic_phase subsonic-after-import
-sudo python3 "$CHECKS" subsonic-database "$SWORK/fixture.json" "$SWORK"
+sudo python3 "$CHECKS" subsonic-database "$SWORK/fixture.json" "$SWORK" administrator
 sudo python3 "$CHECKS" snapshot "$SWORK" "$SWORK/state-after-import.json"
 sign_in_subsonic "$SWORK/again.jar"
 admin "$SWORK/again.jar" GET /api/admin/config/migration/status "" "$SWORK/status-after.json"
@@ -384,7 +413,7 @@ cmp "$SWORK/.env" "$SWORK/input.env"
 sha256sum --check "$WORK/fixture-sha256"
 compose_subsonic down --remove-orphans
 python3 "$FAKE_SUBSONIC" report "$SWORK/fixture.json"
-echo 'Upgrade of a Subsonic installation passed: import, restart, repeat and unchanged version 2 files.'
+echo 'Upgrade of a Subsonic installation passed: version 2 first, automatic import, library index after access, administrator import, repeat and unchanged version 2 files.'
 
 # A new installation as the README starts it: version 3's own compose file, no .env and an empty data folder. The
 # first visit to the dashboard connects the media server as its administrator; Allstarr keeps the address, forgets

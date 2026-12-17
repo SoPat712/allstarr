@@ -229,8 +229,9 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var service = BackendImporter(BackendConfiguration(), verifier.Object);
         var preview = await service.PreviewAsync(source, Actor());
         var result = await service.ApplyAsync(preview.PreviewToken, preview.Revision, true, Actor());
+        // The three connection settings are saved and reported as the connection, apart from the old file's settings.
         Assert.True(result.BackendConnectionSaved);
-        Assert.Equal(3, result.SettingsImported);
+        Assert.Equal(0, result.SettingsImported);
         await using var verify = await _factory.CreateDbContextAsync();
         Assert.Equal(2, await verify.LegacyEnvImports.CountAsync());
         Assert.Equal(oldJson, (await verify.LegacyEnvImports.SingleAsync(item => item.SchemaVersion == "legacy-env-import-v3")).ResultJson);

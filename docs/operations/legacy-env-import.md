@@ -1,6 +1,6 @@
 # Legacy `.env` import
 
-Version 3 brings safe settings from a version 2 `.env` over through an import. On a Jellyfin server it runs by itself on the first start; an administrator can also preview and confirm it in the dashboard. Before the import, version 3 reads only a few deployment values from the old file, such as the media-server address and the dashboard network settings. For the whole upgrade, from backup to tidy-up, follow [upgrade from version 2](deployment-profiles.md#upgrade-from-version-2). This page explains the import itself.
+Version 3 brings safe settings from a version 2 `.env` over through an import. It runs by itself on the first start; an administrator can also preview and confirm it in the dashboard. Before the import, version 3 reads only a few deployment values from the old file, such as the media-server address and the dashboard network settings. For the whole upgrade, from backup to tidy-up, follow [upgrade from version 2](deployment-profiles.md#upgrade-from-version-2). This page explains the import itself.
 
 ## Automatic import on the first start
 
@@ -9,9 +9,11 @@ When version 3 starts with version 2's settings (the mounted `.env`, or the old 
 - It acts as the media server's administrator: the account version 2 named in `JELLYFIN_USER_ID` when that account is an administrator, otherwise the server's only administrator.
 - It is the same import as the one below. Accounts that still sign in are switched on; the others stay off with their reason. Playlists are linked with their schedules, and your personal Last.fm and ListenBrainz accounts go to that administrator.
 - Allstarr then restarts once to load the saved media-server connection. It exits, and Docker's restart policy starts it again; the version 2 Compose file has `restart: unless-stopped`.
-- The container log says what was imported. The setup guide's **Review previous settings** step shows **What was imported**, with each account's state.
+- The container log says what was imported. The setup guide's **Review previous settings** step shows **What was imported**, with each account's state, until an administrator marks it as read. The import's entry in **Activity** opens the same report.
 
-It is left for you, with a line in the container log saying why, when the media server is Subsonic, when version 2's settings hold no `JELLYFIN_API_KEY` or the media server refuses it, when the server has several administrators and version 2 named none of them, or when an old setting needs a choice, such as an invalid value. When the media server doesn't answer yet, Allstarr tries again for about a day.
+A Subsonic server cannot tell Allstarr who its administrator is, so there the first start imports only what belongs to the whole household: the media-server connection, the settings, the shared service accounts (Deezer, Qobuz, Spotify) and extension catalogs. Your personal Last.fm and ListenBrainz accounts, playlists and kept files belong to one listener; they wait, and the log and the setup guide say so. They are brought over when an administrator signs in and runs the import from **Review previous settings**; everything already imported is kept as it is.
+
+It is left for you, with a line in the container log saying why, when version 2's settings hold no `JELLYFIN_API_KEY` or the media server refuses it, when the server has several administrators and version 2 named none of them, or when an old setting needs a choice, such as an invalid value. When the media server doesn't answer yet, Allstarr tries again for about a day.
 
 To review the import before anything is saved, add `Setup__AutomaticLegacyImport=false` to the container's environment and import from the dashboard as described below.
 

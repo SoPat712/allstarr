@@ -22,9 +22,12 @@ public enum AutomaticLegacyImportOutcome
 /// <summary>
 /// Imports version 2's settings by itself on the first start of version 3, so an installation moved to version 3 by an
 /// image update keeps its service accounts, playlists and scrobbling without anyone opening the dashboard. It runs only
-/// while nothing was ever imported and nobody has gone through setup, acts as the media server's administrator, and
-/// uses the same import as the dashboard: accounts that still sign in are switched on, the others stay off with their
-/// reason, and the dashboard shows the result. Set Setup:AutomaticLegacyImport to false to review the import first.
+/// while nothing was ever imported and nobody has gone through setup, and uses the same import as the dashboard:
+/// accounts that still sign in are switched on, the others stay off with their reason, and the dashboard shows the
+/// result. On Jellyfin it acts as the media server's administrator. A Subsonic server cannot name its administrator,
+/// so there it brings over what belongs to the whole household (the media-server connection, settings and shared
+/// service accounts) and leaves one listener's accounts, playlists and kept files for an administrator's import in the
+/// dashboard. Set Setup:AutomaticLegacyImport to false to review the import first.
 /// </summary>
 public sealed class AutomaticLegacyImport(
     IDbContextFactory<AllstarrDbContext> factory,
@@ -77,8 +80,7 @@ public sealed class AutomaticLegacyImport(
                 return AutomaticLegacyImportOutcome.NotNeeded;
         }
 
-        if (backend.Type != BackendType.Jellyfin)
-            return Leave("a Subsonic server cannot tell Allstarr who its administrator is");
+        if (backend.Type != BackendType.Jellyfin) return await ImportForHouseholdAsync(token);
         if (!OutboundRequestGuard.TryCreateConfiguredServiceUri(configuration["Jellyfin:Url"], out var address, out _))
             return Leave("the media-server address is missing or not allowed");
         var endpoint = address!.AbsoluteUri.TrimEnd('/');
@@ -112,48 +114,82 @@ public sealed class AutomaticLegacyImport(
             var principal = await identities.ResolveAsync(new(backend.Type.ToString(), administrator.UserId, administrator.Name, IsAdministrator: true), token);
             if (principal == null) return AutomaticLegacyImportOutcome.RetryLater;
             var run = Guid.CreateVersion7().ToString("N");
-            var actor = new LegacyEnvMigrationActor("automatic-import:" + run, principal.UserId, "automatic-import-" + run);
-
-            var preview = await migration.PreviewAsync(bytes, actor, token, sourceKind: kind);
-            if (!preview.CanApply)
-                return Leave($"{preview.Conflicts.Count} of the old settings need someone to choose");
-            var result = await migration.ApplyAsync(preview.PreviewToken, preview.Revision, confirmed: true, actor, token);
-
-            logger.LogInformation(
-                "Imported version 2's settings on the first start of version 3 as {Administrator}: {Settings} settings, {Accounts} service accounts " +
-                "({Enabled} switched on), {Playlists} playlists linked. The dashboard shows each account's state and anything that needs you under Setup.",
-                administrator.Name, result.SettingsImported, result.AccountChecks.Count, result.AccountChecks.Count(item => item.Enabled),
-                result.PlaylistLinksCreated);
-            if (result.RequiresRestart)
-            {
-                configuration["Setup:RestartPending"] = "true";
-                logger.LogInformation("Allstarr restarts once now so the imported media-server connection takes effect");
-                lifetime.StopApplication();
-            }
-            return AutomaticLegacyImportOutcome.Imported;
+            var actor = new LegacyEnvMigrationActor("automatic-import:" + run, principal.UserId, "automatic-import-" + run) { Automatic = true };
+            return await ImportAsync(bytes, kind, actor, administrator.Name, token);
         }
-        catch (LegacyEnvParseException)
+        catch (Exception error) when (Settle(error, token) is { } outcome)
         {
-            return Leave("version 2's settings file could not be read");
-        }
-        catch (LegacyEnvMigrationException error) when (error.Code is "state_changed" or "provider_account_conflict")
-        {
-            // Something changed between the preview and the import; the next attempt starts over.
-            return AutomaticLegacyImportOutcome.RetryLater;
-        }
-        catch (LegacyEnvMigrationException error)
-        {
-            return Leave(error.Message);
-        }
-        catch (Exception error) when (!token.IsCancellationRequested && error is IOException or UnauthorizedAccessException)
-        {
-            return Leave("version 2's settings file could not be read");
+            return outcome;
         }
         finally
         {
             if (bytes != null) CryptographicOperations.ZeroMemory(bytes);
         }
     }
+
+    // Subsonic: nothing here needs an administrator's identity except what belongs to one listener, which the import
+    // leaves waiting with its reason; the dashboard shows it and an administrator's import brings it over.
+    private async Task<AutomaticLegacyImportOutcome> ImportForHouseholdAsync(CancellationToken token)
+    {
+        if (!OutboundRequestGuard.TryCreateConfiguredServiceUri(configuration[backend.EffectiveValue + ":Url"], out _, out _))
+            return Leave("the media-server address is missing or not allowed");
+        byte[]? bytes = null;
+        try
+        {
+            (bytes, var kind) = await source.ReadWithSourceAsync(token);
+            LegacyEnvParser.Parse(bytes);
+            var run = Guid.CreateVersion7().ToString("N");
+            var actor = new LegacyEnvMigrationActor("automatic-import:" + run, null, "automatic-import-" + run)
+            {
+                Automatic = true,
+                Household = true
+            };
+            return await ImportAsync(bytes, kind, actor, null, token);
+        }
+        catch (Exception error) when (Settle(error, token) is { } outcome)
+        {
+            return outcome;
+        }
+        finally
+        {
+            if (bytes != null) CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private async Task<AutomaticLegacyImportOutcome> ImportAsync(byte[] bytes, string kind, LegacyEnvMigrationActor actor,
+        string? administrator, CancellationToken token)
+    {
+        var preview = await migration.PreviewAsync(bytes, actor, token, sourceKind: kind);
+        if (!preview.CanApply)
+            return Leave($"{preview.Conflicts.Count} of the old settings need someone to choose");
+        var result = await migration.ApplyAsync(preview.PreviewToken, preview.Revision, confirmed: true, actor, token);
+
+        logger.LogInformation(
+            "Imported version 2's settings on the first start of version 3 as {Administrator}: {Settings} settings, {Accounts} service accounts " +
+            "({Enabled} switched on), {Playlists} playlists linked. The dashboard shows each account's state and anything that needs you under Setup.",
+            administrator ?? "the household", result.SettingsImported, result.AccountChecks.Count, result.AccountChecks.Count(item => item.Enabled),
+            result.PlaylistLinksCreated);
+        foreach (var waiting in result.WaitingForAdministrator)
+            logger.LogInformation("Version 2's {Part} ({Count}) wait for an administrator: a Subsonic server cannot name one. " +
+                                  "Import the settings again in the dashboard under Setup, Review previous settings.", waiting.Part, waiting.Count);
+        if (result.RequiresRestart)
+        {
+            configuration["Setup:RestartPending"] = "true";
+            logger.LogInformation("Allstarr restarts once now so the imported media-server connection takes effect");
+            lifetime.StopApplication();
+        }
+        return AutomaticLegacyImportOutcome.Imported;
+    }
+
+    private AutomaticLegacyImportOutcome? Settle(Exception error, CancellationToken token) => error switch
+    {
+        LegacyEnvParseException => Leave("version 2's settings file could not be read"),
+        // Something changed between the preview and the import; the next attempt starts over.
+        LegacyEnvMigrationException { Code: "state_changed" or "provider_account_conflict" } => AutomaticLegacyImportOutcome.RetryLater,
+        LegacyEnvMigrationException migrationError => Leave(migrationError.Message),
+        IOException or UnauthorizedAccessException when !token.IsCancellationRequested => Leave("version 2's settings file could not be read"),
+        _ => null
+    };
 
     private AutomaticLegacyImportOutcome Leave(string reason)
     {

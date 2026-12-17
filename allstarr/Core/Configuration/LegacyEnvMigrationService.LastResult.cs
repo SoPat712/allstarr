@@ -24,7 +24,19 @@ public sealed record LegacyEnvMigrationLastResult(
     IReadOnlyList<string> MediaNotices,
     // "upload", "file" or "environment"; null when the import did not say where its settings came from.
     string? Source,
-    DateTimeOffset AppliedAt);
+    DateTimeOffset AppliedAt)
+{
+    // The stored import this result belongs to; the dashboard passes it back to acknowledge the result.
+    public Guid? ImportId { get; init; }
+    // The import ran by itself on the first start of version 3, before anyone opened the dashboard.
+    public bool Automatic { get; init; }
+    // The media-server connection in use was saved with the import (counted apart from SettingsImported).
+    public bool BackendConnectionSaved { get; init; }
+    // What waits for an administrator's import in the dashboard; empty when nothing does.
+    public IReadOnlyList<LegacyWaitingPart> WaitingForAdministrator { get; init; } = [];
+    // When an administrator marked this result as read; null until then.
+    public DateTimeOffset? AcknowledgedAt { get; init; }
+}
 
 public sealed partial class LegacyEnvMigrationService
 {
@@ -33,7 +45,8 @@ public sealed partial class LegacyEnvMigrationService
     private const string SummaryProperty = "summary";
     private const string SummaryMarker = "\"" + SummaryProperty + "\"";
 
-    private sealed record StoredSummary(bool Changed, LegacyEnvMigrationLastResult? Result);
+    private sealed record StoredSummary(bool Changed, LegacyEnvMigrationLastResult? Result,
+        DateTimeOffset? AcknowledgedAt = null, Guid? AcknowledgedByUserId = null);
 
     private static string? KnownSourceKind(string? sourceKind) =>
         sourceKind is UploadSource or MountedLegacyEnvironment.FileSource or MountedLegacyEnvironment.EnvironmentSource
@@ -65,7 +78,12 @@ public sealed partial class LegacyEnvMigrationService
             // A later run of the same file adds no files, so the notes about the file scan belong to the first run.
             rerun ? [] : state.Media.Notices.Distinct(StringComparer.Ordinal).ToArray(),
             state.SourceKind,
-            result.AppliedAt);
+            result.AppliedAt)
+        {
+            Automatic = result.Automatic,
+            BackendConnectionSaved = result.BackendConnectionSaved,
+            WaitingForAdministrator = result.WaitingForAdministrator
+        };
     }
 
     private static string ReceiptJson(LegacyEnvMigrationApplyResult result, LegacyEnvMigrationLastResult summary, bool changed)
@@ -86,15 +104,34 @@ public sealed partial class LegacyEnvMigrationService
             .Where(item => item.ResultJson.Contains(SummaryMarker))
             .OrderByDescending(item => item.AppliedAt)
             .ThenByDescending(item => item.Id)
-            .Select(item => item.ResultJson)
+            .Select(item => new { item.Id, item.ResultJson })
             .AsAsyncEnumerable();
-        await foreach (var json in receipts.WithCancellation(cancellationToken))
+        await foreach (var receipt in receipts.WithCancellation(cancellationToken))
         {
-            if (ReadSummary(json) is not { Result: { } result } stored) continue;
-            if (stored.Changed) return result;
+            if (ReadSummary(receipt.ResultJson) is not { Result: { } stored } summary) continue;
+            var result = stored with { ImportId = receipt.Id, AcknowledgedAt = summary.AcknowledgedAt };
+            if (summary.Changed) return result;
             newest ??= result;
         }
         return newest;
+    }
+
+    /// <summary>
+    /// Marks an import's result as read by an administrator, so the dashboard stops pointing at it. The mark is kept
+    /// with the import's own receipt; marking it again keeps the first time. Returns false when the import is unknown.
+    /// </summary>
+    public async Task<bool> AcknowledgeAsync(Guid importId, Guid administratorUserId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+        var receipt = await db.LegacyEnvImports.SingleOrDefaultAsync(item => item.Id == importId, cancellationToken);
+        if (receipt == null || ReadSummary(receipt.ResultJson) is not { } summary) return false;
+        if (summary.AcknowledgedAt.HasValue) return true;
+        var node = System.Text.Json.Nodes.JsonNode.Parse(receipt.ResultJson)!.AsObject();
+        node[SummaryProperty] = JsonSerializer.SerializeToNode(
+            summary with { AcknowledgedAt = _clock.UtcNow, AcknowledgedByUserId = administratorUserId }, JsonOptions);
+        receipt.ResultJson = node.ToJsonString(JsonOptions);
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     private static StoredSummary? ReadSummary(string json)

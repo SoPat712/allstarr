@@ -698,6 +698,20 @@ public class AdminUiController : ControllerBase
             .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
             .Take(scanLimit)
             .ToListAsync(cancellationToken);
+        if (session.IsAdministrator && !everyone)
+        {
+            // An import made by itself on a Subsonic server has no administrator to belong to; every administrator sees it.
+            var householdImports = await context.AuditEvents.AsNoTracking()
+                .Where(item => item.ActorUserId == null && item.Category == "configuration-migration" && item.Action == "legacy-env.apply" &&
+                    (!before.HasValue || item.CreatedAt < before.Value ||
+                     (item.CreatedAt == before.Value && beforeId.HasValue && item.Id.CompareTo(beforeId.Value) < 0)))
+                .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
+                .Take(scanLimit)
+                .ToListAsync(cancellationToken);
+            if (householdImports.Count > 0)
+                audits = audits.Concat(householdImports).OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
+                    .Take(scanLimit).ToList();
+        }
         activityTimings.Add(("audits", Stopwatch.GetTimestamp()));
         var extensionLogs = await context.ExtensionLogs.AsNoTracking()
             .Where(item => everyone && (!before.HasValue || item.CreatedAt < before.Value ||
@@ -1255,6 +1269,7 @@ public class AdminUiController : ControllerBase
             "health-check" when item.Action == "configured" => "Health monitoring settings were saved.",
             "health-check" when item.Action == "started" => "The Health check started.",
             "library-index" when item.Action == "scan.completed" => LibraryScanDetail(item.DetailsJson),
+            "configuration-migration" when item.Action == "legacy-env.apply" => LegacyImportDetail(item.DetailsJson),
             "scrobble" => AuditDetail(item.DetailsJson, "message") ?? TrackDetail(item.DetailsJson),
             "provider-route" => RouteDetail(item.DetailsJson),
             _ => AuditDetail(item.DetailsJson, "message") ?? HumanizeAuditCategory(item.Category)
@@ -1269,6 +1284,9 @@ public class AdminUiController : ControllerBase
             "health-check" when item.Action == "configured" => "Health monitoring updated",
             "health-check" => "Health check",
             "scrobble" => "Scrobble recorded",
+            "configuration-migration" when item.Action == "legacy-env.apply" => "Allstarr 2 settings imported",
+            "library-index" when item.Action == allstarr.Core.Matching.LibraryIndexDiagnostics.WaitingForSubsonicAccessAction =>
+                "Library index waiting for Subsonic access",
             "provider-route" when item.Action == "plan" => "Playback route selected",
             "provider-route" => "Provider request completed",
             "library-promotion" => item.Action switch
@@ -1305,8 +1323,45 @@ public class AdminUiController : ControllerBase
             DurationMilliseconds: LongDetail(details, "durationMilliseconds", "durationMs"),
             TechnicalDetails: details,
             JobId: activityJobId,
-            ActionHref: category == "background-task" ? "#/activity?view=tasks" : null,
-            ActionLabel: category == "background-task" ? "Open Tasks" : null);
+            ActionHref: category switch
+            {
+                "background-task" => "#/activity?view=tasks",
+                "configuration-migration" when item.Action == "legacy-env.apply" => LegacyImportReportHref,
+                "library-index" when item.Action == allstarr.Core.Matching.LibraryIndexDiagnostics.WaitingForSubsonicAccessAction =>
+                    allstarr.Core.Matching.LibraryIndexDiagnostics.SubsonicAccessHref,
+                _ => null
+            },
+            ActionLabel: category switch
+            {
+                "background-task" => "Open Tasks",
+                "configuration-migration" when item.Action == "legacy-env.apply" => "Open the import report",
+                "library-index" when item.Action == allstarr.Core.Matching.LibraryIndexDiagnostics.WaitingForSubsonicAccessAction =>
+                    "Allow Subsonic access",
+                _ => null
+            });
+    }
+
+    // The report of what the version 2 import did lives in the setup guide's import step; the dashboard reads its counts
+    // from the migration status (lastResult) and opens it from this event.
+    internal const string LegacyImportReportHref = "#/settings/setup?step=" + OnboardingStateService.LegacyEnvironmentStep;
+
+    private static string LegacyImportDetail(string json)
+    {
+        int Count(string key) => int.TryParse(AuditDetail(json, key), out var value) && value > 0 ? value : 0;
+        string Counted(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
+        var parts = new List<string> { Counted(Count("settingsImported"), "setting", "settings") };
+        var on = Count("accountsSwitchedOn");
+        var off = Count("accountsLeftOff");
+        if (on + off > 0) parts.Add($"{Counted(on + off, "service account", "service accounts")} ({on} switched on, {off} left off)");
+        var linked = Count("playlistLinksCreated");
+        var paused = Count("playlistLinksPaused");
+        if (linked > 0) parts.Add(paused > 0 ? $"{Counted(linked, "playlist", "playlists")} linked ({paused} paused)" : $"{Counted(linked, "playlist", "playlists")} linked");
+        var text = string.Join(", ", parts) + ".";
+        if (string.Equals(AuditDetail(json, "automatic"), "true", StringComparison.OrdinalIgnoreCase))
+            text = "Imported by itself on the first start of version 3: " + text;
+        if (Count("waitingForAdministrator") > 0)
+            text += " Some of the old settings belong to one listener and wait for an administrator to import them.";
+        return text;
     }
 
     /// <summary>Setup's own events read as what happened, not as their internal names ("Onboarding Step").</summary>

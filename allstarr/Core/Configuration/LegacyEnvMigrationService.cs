@@ -21,7 +21,15 @@ namespace allstarr.Core.Configuration;
 public sealed record LegacyEnvMigrationActor(
     string SessionId,
     Guid? ActorUserId,
-    string CorrelationId);
+    string CorrelationId)
+{
+    // The import ran by itself on the first start of version 3, not from the dashboard.
+    public bool Automatic { get; init; }
+
+    // No administrator is known (a Subsonic server cannot name one): the import brings over only what belongs to the
+    // whole household, and leaves what belongs to one listener for an administrator's import in the dashboard.
+    public bool Household { get; init; }
+}
 
 public sealed record LegacyEnvPreviewItem(
     string Key,
@@ -99,7 +107,18 @@ public sealed record LegacyEnvMigrationApplyResult(
     public bool BackendConnectionSaved { get; init; }
     public string BackendServiceAccess { get; init; } = "not_provided";
     public bool RequiresRestart { get; init; }
+    // The import ran by itself on the first start of version 3.
+    public bool Automatic { get; init; }
+    // What this import left for an administrator's import in the dashboard; empty when nothing waits.
+    public IReadOnlyList<LegacyWaitingPart> WaitingForAdministrator { get; init; } = [];
 }
+
+/// <summary>
+/// A part of the old settings an import made without an administrator could not bring over. <c>Part</c> is
+/// "personal_accounts", "playlists" or "kept_files"; <c>Reason</c> is a stable code ("administrator_unknown"); Items
+/// names the services (provider ids) or counts the playlists and files.
+/// </summary>
+public sealed record LegacyWaitingPart(string Part, string Reason, int Count, IReadOnlyList<string> Items);
 
 public sealed record LegacyEnvMigrationStatus(
     bool Available,
@@ -113,6 +132,10 @@ public sealed record LegacyEnvMigrationStatus(
     public string? Source { get; init; }
     // What the most recent import that changed anything did (or the newest import, when none did), kept across restarts.
     public LegacyEnvMigrationLastResult? LastResult { get; init; }
+    // An import ran by itself and no administrator has marked its result as read yet: the dashboard should show it.
+    public bool NeedsReview => LastResult is { Automatic: true, AcknowledgedAt: null };
+    // Parts of the old settings still waiting for an administrator's import in the dashboard.
+    public IReadOnlyList<LegacyWaitingPart> WaitingForAdministrator => LastResult?.WaitingForAdministrator ?? [];
 }
 
 public sealed class LegacyEnvMigrationException(string code, string message) : Exception(message)
@@ -233,7 +256,8 @@ public sealed partial class LegacyEnvMigrationService
         IReadOnlyList<UserRecord> existingBackendIdentities = [];
         IReadOnlyDictionary<string, bool> existingPlaylistTargets =
             new Dictionary<string, bool>(StringComparer.Ordinal);
-        if (actor.ActorUserId.HasValue)
+        var scoped = actor.ActorUserId.HasValue || actor.Household;
+        if (scoped)
         {
             existingSettings = await _settings.GetManyAsync(
                 durableEntries.Select(item => item.DurableKey!).Concat(["Cors:AllowedOrigins", "Cors:AllowCredentials"]),
@@ -280,7 +304,7 @@ public sealed partial class LegacyEnvMigrationService
         }
 
         var conflicts = new List<string>();
-        if (!actor.ActorUserId.HasValue)
+        if (!scoped)
         {
             conflicts.Add("The administrator session is not linked to an Allstarr user.");
         }
@@ -290,7 +314,13 @@ public sealed partial class LegacyEnvMigrationService
             document, actor, existingBackendIdentities, _backendSelection.Type);
         document = document with
         {
-            Playlists = PlanPlaylists(
+            Playlists = actor.Household
+                ? document.Playlists.Select(item => item with
+                {
+                    Action = HouseholdWaitAction,
+                    Reason = HouseholdPlaylistReason
+                }).ToArray()
+                : PlanPlaylists(
                 document.Playlists,
                 identityPlan,
                 existingProviders.Contains("spotify") || existingUserProviders.Contains("spotify") ||
@@ -298,7 +328,7 @@ public sealed partial class LegacyEnvMigrationService
                     item.ProviderId == "spotify" && item.Action == "create_disabled_if_missing"),
                 existingPlaylistTargets)
         };
-        var backend = await BuildBackendSnapshotAsync(actor.ActorUserId, cancellationToken);
+        var backend = await BuildBackendSnapshotAsync(actor.ActorUserId, actor.Household, cancellationToken);
         document = document with
         {
             Playlists = await CompletePlaylistPlanAsync(document, identityPlan, backend, cancellationToken)
@@ -348,7 +378,7 @@ public sealed partial class LegacyEnvMigrationService
                     action = "ignore_empty";
                     reason = entry.ExamplePlaceholder ? LegacyEnvParser.PlaceholderReason : "Empty values are not imported.";
                 }
-                else if (!actor.ActorUserId.HasValue)
+                else if (!scoped)
                 {
                     action = "conflict_missing_user";
                 }
@@ -375,6 +405,11 @@ public sealed partial class LegacyEnvMigrationService
                     reason = entry.ExamplePlaceholder
                         ? LegacyEnvParser.PlaceholderReason + " Personal credentials are imported only when set."
                         : "Empty personal credentials are not imported.";
+                }
+                else if (actor.Household)
+                {
+                    action = HouseholdWaitAction;
+                    reason = HouseholdAccountReason;
                 }
                 else if (!actor.ActorUserId.HasValue)
                 {
@@ -438,11 +473,11 @@ public sealed partial class LegacyEnvMigrationService
         }
 
         var rerun = await ReviewRerunAsync(document, previewItems, accountPreviews, backend, cancellationToken);
-        var revision = await ComputeRevisionAsync(document.SourceSha256, actor.ActorUserId, cancellationToken);
+        var revision = await ComputeRevisionAsync(document.SourceSha256, actor.ActorUserId, actor.Household, cancellationToken);
         var rawToken = Base64Url(RandomNumberGenerator.GetBytes(32));
         var tokenHash = HashToken(rawToken);
         var expiresAt = _clock.UtcNow.Add(PreviewLifetime);
-        var canApply = actor.ActorUserId.HasValue &&
+        var canApply = scoped &&
                        !previewItems.Any(item => item.Action is "conflict_missing_user" or "conflict_invalid_value") &&
                        !accountPreviews.Any(item => item.Action is "conflict_incomplete" or "conflict_invalid_value");
         var state = new PreviewState(
@@ -459,7 +494,9 @@ public sealed partial class LegacyEnvMigrationService
             backend)
         {
             PreviouslyImported = rerun.PreviouslyImported,
-            SourceKind = KnownSourceKind(sourceKind)
+            SourceKind = KnownSourceKind(sourceKind),
+            Household = actor.Household,
+            Automatic = actor.Automatic
         };
         StorePreview(tokenHash, state);
 
@@ -476,7 +513,8 @@ public sealed partial class LegacyEnvMigrationService
                 .Select(item => item.ProviderId).Where(item => item != null)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             previewItems.Count(item => item.Action is "retain_in_deployment" or "per_user_manual" or
-                "manual_review" or "deprecated_manual_review" or "requires_target_selection" or "choose_source" or "setup_apple"),
+                "manual_review" or "deprecated_manual_review" or "requires_target_selection" or "choose_source" or "setup_apple" or
+                HouseholdWaitAction),
             previewItems,
             accountPreviews,
             document.Playlists,
@@ -533,13 +571,14 @@ public sealed partial class LegacyEnvMigrationService
             throw new LegacyEnvMigrationException("revision_mismatch", "The submitted preview revision does not match.");
         }
 
-        if (!state.ActorUserId.HasValue)
+        if (!state.ActorUserId.HasValue && !state.Household)
         {
             throw new LegacyEnvMigrationException("user_required", "The administrator session is not linked to an Allstarr user.");
         }
 
-        await using (var authorityDb = await _factory.CreateDbContextAsync(cancellationToken))
+        if (!state.Household)
         {
+            await using var authorityDb = await _factory.CreateDbContextAsync(cancellationToken);
             if (!await authorityDb.Users.AsNoTracking().AnyAsync(user =>
                     user.Id == state.ActorUserId && user.Enabled && user.IsAdmin, cancellationToken))
                 throw new LegacyEnvMigrationException("user_unavailable", "An active administrator is required.");
@@ -588,6 +627,7 @@ public sealed partial class LegacyEnvMigrationService
                 var currentRevision = await ComputeRevisionAsync(
                     state.Document.SourceSha256,
                     state.ActorUserId,
+                    state.Household,
                     cancellationToken);
                 if (!FixedEquals(currentRevision, state.Revision))
                 {
@@ -609,19 +649,21 @@ public sealed partial class LegacyEnvMigrationService
                     return state.Result;
                 }
 
-                if (!await db.Users.AnyAsync(item => item.Id == state.ActorUserId && item.Enabled && item.IsAdmin, cancellationToken))
+                if (!state.Household &&
+                    !await db.Users.AnyAsync(item => item.Id == state.ActorUserId && item.Enabled && item.IsAdmin, cancellationToken))
                     throw new LegacyEnvMigrationException("user_unavailable", "An active administrator is required.");
 
                 var backendWrites = await StageBackendAsync(db, state, checkedBackend, cancellationToken);
-                var settingWrites = state.Items
+                var importedSettings = state.Items
                     .Where(item => item.Action == "import_if_absent" && item.DurableKey != null)
                     .Select(item =>
                     {
                         var sourceEntry = state.Document.Entries.Single(entry => entry.Key == item.Key);
                         return new RuntimeSettingWrite(item.DurableKey!, sourceEntry.Value, ExpectedRevision: null);
                     })
-                    .Concat(backendWrites.Writes)
                     .ToArray();
+                // The media-server connection is saved with the settings but counted on its own, as the preview shows it.
+                var settingWrites = importedSettings.Concat(backendWrites.Writes).ToArray();
                 IReadOnlyList<StagedRuntimeSetting> stagedSettings = [];
                 if (settingWrites.Length > 0)
                 {
@@ -744,7 +786,7 @@ public sealed partial class LegacyEnvMigrationService
 
                 var spotifyAccount = createdProviderRecords.FirstOrDefault(item => item.ProviderId == "spotify") ??
                                      await SharedSpotifyAccountAsync(db, cancellationToken) ??
-                                     await OwnSpotifyAccountAsync(db, state.ActorUserId.Value, cancellationToken);
+                                     (state.ActorUserId is { } importer ? await OwnSpotifyAccountAsync(db, importer, cancellationToken) : null);
                 var pausedReason = PausedPlaylistReason(state.Document, spotifyAccount);
                 var createdSchedules = new List<JobScheduleRecord>();
                 var createdPlaylistLinks = new List<PlaylistLinkRecord>();
@@ -902,6 +944,9 @@ public sealed partial class LegacyEnvMigrationService
                         appliedAt,
                         cancellationToken);
                 }
+                var importId = Guid.CreateVersion7();
+                var waiting = WaitingForAdministrator(state);
+                var accountChecks = checkedAccounts.Values.Select(item => item.Check).ToArray();
                 var audit = new AuditEventRecord
                 {
                     Id = Guid.CreateVersion7(),
@@ -915,20 +960,27 @@ public sealed partial class LegacyEnvMigrationService
                     {
                         sourceSha256 = state.Document.SourceSha256,
                         schemaVersion = MigrationSchemaVersion,
-                        settingsImported = settingWrites.Length,
+                        settingsImported = importedSettings.Length,
+                        mediaServerConnectionSaved = backendWrites.Writes.Any(item => item.Key == "Backend:Type"),
                         createdProviders,
                         backendIdentitiesCreated = 0,
                         playlistLinksCreated = createdPlaylistLinks.Count,
+                        playlistLinksPaused = createdPlaylistLinks.Count(item => !item.Enabled),
                         schedulesCreated = createdSchedules.Count,
-                        playlistHandoffsPending = state.Document.Playlists.Count(IsPlaylistHandoffPending)
+                        playlistHandoffsPending = state.Document.Playlists.Count(IsPlaylistHandoffPending),
+                        accountsSwitchedOn = accountChecks.Count(item => item.Enabled),
+                        accountsLeftOff = accountChecks.Count(item => !item.Enabled),
+                        automatic = state.Automatic,
+                        waitingForAdministrator = waiting.Count,
+                        importId = importId.ToString("N")
                     }, JsonOptions),
                     CreatedAt = appliedAt
                 };
-                var importId = Guid.CreateVersion7();
                 Guid? mediaJobId = null;
                 // Files are adopted by the first import of this file; a later run only adds what is missing.
                 var rerun = receiptKey != state.Document.SourceSha256;
-                if ((state.Media.Files.Count > 0 || state.Media.MoreThanOnePass) && !rerun)
+                // The file import belongs to an administrator; an import made for the household leaves it to theirs.
+                if ((state.Media.Files.Count > 0 || state.Media.MoreThanOnePass) && !rerun && !state.Household)
                 {
                     if (_mediaImport == null) throw new LegacyEnvMigrationException("media_import_unavailable", "The file import worker is unavailable.");
                     mediaJobId = (await _mediaImport.StageAsync(db, importId, state.ActorUserId!.Value, state.CorrelationId, cancellationToken)).JobId;
@@ -936,12 +988,13 @@ public sealed partial class LegacyEnvMigrationService
                 var appliedResult = new LegacyEnvMigrationApplyResult(
                     true,
                     false,
-                    settingWrites.Length,
+                    importedSettings.Length,
                     createdProviders.Count,
                     state.Items.Count(item => item.Action is "conflict_existing" or "ignore_empty"),
                     state.ProviderAccounts.Count(item => item.Action == "conflict_existing"),
                     state.Items.Count(item => item.Action is "retain_in_deployment" or "per_user_manual" or
-                        "manual_review" or "deprecated_manual_review" or "requires_target_selection" or "choose_source" or "setup_apple"),
+                        "manual_review" or "deprecated_manual_review" or "requires_target_selection" or "choose_source" or "setup_apple" or
+                        HouseholdWaitAction),
                     state.Document.Playlists.Count(IsPlaylistHandoffPending),
                     createdProviders,
                     state.Document.SourceSha256,
@@ -955,10 +1008,12 @@ public sealed partial class LegacyEnvMigrationService
                     SchedulesCreated = createdSchedules.Count,
                     PlaylistLinksPaused = createdPlaylistLinks.Count(item => !item.Enabled),
                     PlaylistResults = playlistResults,
-                    AccountChecks = checkedAccounts.Values.Select(item => item.Check).ToArray(),
+                    AccountChecks = accountChecks,
                     MediaJobId = mediaJobId,
-                    MediaFilesQueued = rerun ? 0 : state.Media.Files.Count,
-                    MediaMoreThanOnePass = !rerun && state.Media.MoreThanOnePass
+                    MediaFilesQueued = rerun || state.Household ? 0 : state.Media.Files.Count,
+                    MediaMoreThanOnePass = !rerun && !state.Household && state.Media.MoreThanOnePass,
+                    Automatic = state.Automatic,
+                    WaitingForAdministrator = waiting
                 };
                 db.AuditEvents.Add(audit);
                 db.LegacyEnvImports.Add(new LegacyEnvImportRecord
@@ -1110,11 +1165,12 @@ public sealed partial class LegacyEnvMigrationService
     private async Task<string> ComputeRevisionAsync(
         string sourceSha256,
         Guid? actorUserId,
+        bool household,
         CancellationToken cancellationToken)
     {
-        var builder = new StringBuilder(sourceSha256).Append('|').Append(actorUserId?.ToString("N") ?? "none");
+        var builder = new StringBuilder(sourceSha256).Append('|').Append(actorUserId?.ToString("N") ?? (household ? "household" : "none"));
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        if (actorUserId.HasValue)
+        if (actorUserId.HasValue || household)
         {
             var settings = await db.RuntimeSettings.AsNoTracking()
                 .Where(item => item.OwnerUserId == null)
@@ -1455,6 +1511,29 @@ public sealed partial class LegacyEnvMigrationService
         }
     }
 
+    // Marks what an import made for the household leaves for an administrator.
+    internal const string HouseholdWaitAction = "requires_administrator";
+    internal const string AdministratorUnknown = "administrator_unknown";
+    private const string HouseholdAccountReason =
+        "This account belonged to one listener in version 2. It is imported for the administrator who imports these settings in the dashboard.";
+    private const string HouseholdPlaylistReason =
+        "Playlists are linked for the listener they belong to. This one is linked when an administrator imports these settings in the dashboard.";
+
+    private static IReadOnlyList<LegacyWaitingPart> WaitingForAdministrator(PreviewState state)
+    {
+        if (!state.Household) return [];
+        var parts = new List<LegacyWaitingPart>();
+        var accounts = state.Items.Where(item => item.Action == HouseholdWaitAction)
+            .Select(item => PersonalProviderId(item.Key)).OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
+        if (accounts.Length > 0) parts.Add(new("personal_accounts", AdministratorUnknown, accounts.Length, accounts));
+        var playlists = state.Document.Playlists.Count(item => item.Action == HouseholdWaitAction);
+        if (playlists > 0) parts.Add(new("playlists", AdministratorUnknown, playlists, []));
+        var files = Math.Max(0, state.Media.Files.Count - state.Media.AlreadyRecorded);
+        if (files > 0 || state.Media.MoreThanOnePass) parts.Add(new("kept_files", AdministratorUnknown, files, []));
+        return parts;
+    }
+
     private static void ValidateActor(LegacyEnvMigrationActor actor)
     {
         if (string.IsNullOrWhiteSpace(actor.SessionId))
@@ -1561,6 +1640,8 @@ public sealed partial class LegacyEnvMigrationService
         public bool Reset { get; set; }
         public bool PreviouslyImported { get; init; }
         public string? SourceKind { get; init; }
+        public bool Household { get; init; }
+        public bool Automatic { get; init; }
 
         public void ClearPlaintext() =>
             Document = new LegacyEnvDocument(Document.SourceSha256, [], []);

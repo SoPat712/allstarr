@@ -437,14 +437,35 @@ public sealed class AdminAuthController : ControllerBase
                 return Unauthorized(new { error = "Backend reauthentication failed." });
             var principal = await ConsentPrincipalAsync(session, cancellationToken, reauthenticated);
             if (principal == null) return Unauthorized();
-            return Ok(ConsentStatus(await _secrets.StoreSubsonicPlaylistGrantAsync(
-                principal, request.Password, cancellationToken)));
+            var grant = await _secrets.StoreSubsonicPlaylistGrantAsync(principal, request.Password, cancellationToken);
+            await IndexSubsonicLibraryAsync(principal, grant, cancellationToken);
+            return Ok(ConsentStatus(grant));
         }
         catch (Exception exception) when (exception is JsonException or HttpRequestException)
         {
             return StatusCode(502, new { error = "Backend reauthentication is unavailable. Try again." });
         }
         catch (UnauthorizedAccessException) { return Unauthorized(); }
+    }
+
+    // The library index waits for this permission on Subsonic; once it is given, the listener's library is indexed now
+    // rather than at the next quarter-hour refresh.
+    private async Task IndexSubsonicLibraryAsync(AllstarrPrincipal principal, BackendCredentialGrant grant, CancellationToken cancellationToken)
+    {
+        if (HttpContext.RequestServices.GetService<allstarr.Core.Jobs.DurableJobQueue>() is not { } jobs) return;
+        try
+        {
+            await jobs.EnqueueLibraryIndexAsync(new allstarr.Core.Jobs.DurableJobEnqueueRequest<allstarr.Core.Matching.LibraryIndexJobPayload>(
+                "library.index", $"library-index:granted:{principal.UserId:N}:{grant.ReferenceId:N}",
+                new(null, principal.BackendInstanceId, principal.BackendPrincipalId, grant.ReferenceId, 200),
+                principal.UserId, CorrelationId: HttpContext.TraceIdentifier), cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The quarter-hourly refresh indexes the library anyway.
+            _logger.LogInformation("The library index could not be queued after Subsonic access was allowed ({ExceptionType})",
+                exception.GetType().Name);
+        }
     }
 
     [HttpDelete("playlist-consent")]
@@ -586,7 +607,8 @@ public sealed class AdminAuthController : ControllerBase
         {
             if (_secrets == null)
                 return StatusCode(503, new { error = "Playlist consent could not be saved. Try again." });
-            await _secrets.StoreSubsonicPlaylistGrantAsync(principal, request.Password!, HttpContext.RequestAborted);
+            var grant = await _secrets.StoreSubsonicPlaylistGrantAsync(principal, request.Password!, HttpContext.RequestAborted);
+            await IndexSubsonicLibraryAsync(principal, grant, HttpContext.RequestAborted);
         }
         var session = await _sessionService.CreateSessionAsync(
             userId,

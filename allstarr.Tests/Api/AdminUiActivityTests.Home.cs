@@ -111,6 +111,72 @@ public sealed partial class AdminUiActivityTests
     }
 
     [Fact]
+    public async Task Activity_TheVersion2ImportOpensItsReport_AndASubsonicIndexWaitingForAccessSaysWhatFixesIt()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Owner", BackendType = "subsonic", BackendInstanceId = "fixture", BackendPrincipalId = "owner", IsAdmin = true });
+            // An import made by itself on Subsonic belongs to no administrator; every administrator sees it.
+            db.AuditEvents.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                ActorUserId = null,
+                Category = "configuration-migration",
+                Action = "legacy-env.apply",
+                Outcome = "succeeded",
+                CreatedAt = now,
+                DetailsJson = JsonSerializer.Serialize(new
+                {
+                    settingsImported = 30,
+                    accountsSwitchedOn = 1,
+                    accountsLeftOff = 2,
+                    playlistLinksCreated = 0,
+                    automatic = true,
+                    waitingForAdministrator = 1,
+                    importId = Guid.CreateVersion7().ToString("N")
+                })
+            });
+            db.AuditEvents.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                ActorUserId = owner,
+                Category = "library-index",
+                Action = LibraryIndexDiagnostics.WaitingForSubsonicAccessAction,
+                Outcome = "skipped",
+                CreatedAt = now.AddMinutes(-1),
+                DetailsJson = JsonSerializer.Serialize(new
+                {
+                    errorCode = LibraryIndexDiagnostics.CredentialUnavailableCode,
+                    reason = SubsonicLibraryAccessStatus.NotGranted,
+                    message = LibraryIndexDiagnostics.SubsonicAccessMessage
+                })
+            });
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+
+        var page = Assert.IsType<AdminUiActivityPage>(Assert.IsType<OkObjectResult>(
+            await Controller(factory, matches, owner).GetDashboardActivity(20)).Value);
+
+        var import = Assert.Single(page.Items, item => item.Action == "legacy-env.apply");
+        Assert.Equal("Allstarr 2 settings imported", import.Label);
+        Assert.Equal("#/settings/setup?step=legacy-environment", import.ActionHref);
+        Assert.Equal("Open the import report", import.ActionLabel);
+        Assert.StartsWith("Imported by itself on the first start of version 3: 30 settings, 3 service accounts (1 switched on, 2 left off).", import.Detail);
+        Assert.Contains("wait for an administrator", import.Detail);
+        Assert.Equal("30", import.TechnicalDetails!["settingsImported"]);
+        var waiting = Assert.Single(page.Items, item => item.Action == LibraryIndexDiagnostics.WaitingForSubsonicAccessAction);
+        Assert.Equal("Library index waiting for Subsonic access", waiting.Label);
+        Assert.Equal(LibraryIndexDiagnostics.SubsonicAccessMessage, waiting.Detail);
+        Assert.Equal("#/sources/accounts", waiting.ActionHref);
+        Assert.Equal("Allow Subsonic access", waiting.ActionLabel);
+    }
+
+    [Fact]
     public async Task Activity_SetupEventsReadAsWhatHappenedInsteadOfTheirInternalNames()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

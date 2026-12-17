@@ -45,6 +45,15 @@ WRITES = {
 #               Core/Matching/BackendLibraryIndexing.cs SubsonicLibraryCatalogScanner (library index discovery)
 #   search3     Core/Matching/BackendLibraryIndexing.cs SubsonicLibraryCatalogScanner (library index pages)
 KNOWN = {"ping", "getUser", "getMusicFolders", "search3"}
+# The library: released songs with invented ids and paths, enough for the library index to have something to show.
+SONGS = [
+    {"id": "fixture-song-1", "title": "Bohemian Rhapsody", "artist": "Queen", "album": "A Night at the Opera", "year": 1975,
+     "duration": 354, "track": 11, "path": "Queen/A Night at the Opera/11 Bohemian Rhapsody.flac"},
+    {"id": "fixture-song-2", "title": "Hey Jude", "artist": "The Beatles", "album": "Hey Jude", "year": 1970,
+     "duration": 431, "track": 1, "path": "The Beatles/Hey Jude/01 Hey Jude.flac"},
+    {"id": "fixture-song-3", "title": "Dreams", "artist": "Fleetwood Mac", "album": "Rumours", "year": 1977,
+     "duration": 257, "track": 2, "path": "Fleetwood Mac/Rumours/02 Dreams.flac"},
+]
 
 
 class Fixture:
@@ -221,8 +230,14 @@ class Handler(BaseHTTPRequestHandler):
             folder = params.get("musicFolderId")
             if folder is not None and folder != str(fixture.folder["id"]):
                 return fixture.error(70, "Music folder not found")
-            # The fake library holds no songs: scans and searches see an empty music library.
-            return fixture.envelope(searchResult3={})
+            # An empty query lists the whole library page by page, as the library index asks; any other query matches titles.
+            query = params["query"].strip('"').lower()
+            matches = [song for song in SONGS if not query or query in song["title"].lower()]
+            offset, count = int(params.get("songOffset", "0")), int(params.get("songCount", "20"))
+            page = [{**song, "parent": "fixture-album", "isDir": False, "type": "music", "suffix": "flac",
+                     "contentType": "audio/flac", "created": "2026-01-15T00:00:00Z", "albumId": "fixture-album",
+                     "artistId": "fixture-artist"} for song in matches[offset:offset + count]]
+            return fixture.envelope(searchResult3={"song": page} if page else {})
         raise KeyError(name)
 
     def answer(self, status, payload):
