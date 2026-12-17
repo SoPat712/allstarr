@@ -3,6 +3,7 @@ using allstarr.Core.Matching;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
+using allstarr.Models.Domain;
 
 namespace allstarr.Core.Protocols;
 
@@ -25,6 +26,7 @@ public sealed partial class ProtocolProviderGateway
         var matcher = (playbackMatcher ?? new TrackMatchDecisionEngine()).WithLocalPriorityWindow(
             policy?.LocalPreferenceWindow ?? 0.07, policy?.Preferences.ExplicitFilter == "CleanOnly"
                 ? ProviderExplicitContentPolicy.CleanOnly : ProviderExplicitContentPolicy.Allow);
+        var rememberTried = false;
         foreach (var provider in order.Where(provider => provider != source.ProviderId && IsAutomaticProvider(provider, policy)))
         {
             protocol.CancellationToken.ThrowIfCancellationRequested();
@@ -37,6 +39,12 @@ public sealed partial class ProtocolProviderGateway
                 var authorized = streaming.Candidates.FirstOrDefault();
                 if (authorized == null) { outcomes.Add($"{provider}=not-routable"); continue; }
                 var evidence = await identities.GetRecordingAvailabilityAsync(authorized.Context, ProtocolItemId(source), bounded.Token);
+                if (evidence == null && !rememberTried)
+                {
+                    rememberTried = true;
+                    if (await RememberFailedSourceAsync(protocol, source, bounded.Token))
+                        evidence = await identities.GetRecordingAvailabilityAsync(authorized.Context, ProtocolItemId(source), bounded.Token);
+                }
                 if (evidence == null || !Guid.TryParse(evidence.SampleId, out var recordingId)) { outcomes.Add($"{provider}=no-recording"); continue; }
                 if (evidence.ProviderIds.ContainsKey(provider)) { outcomes.Add($"{provider}=already-linked"); continue; }
                 if (policy?.Includes(evidence.ExplicitContentLyrics) == false) { outcomes.Add($"{provider}=filtered"); continue; }
@@ -102,6 +110,50 @@ public sealed partial class ProtocolProviderGateway
         bool NoneFound(string why)
         {
             logger?.LogInformation("No other source found for a {SourceProvider} song ({Outcomes})", source.ProviderId, why);
+            return false;
+        }
+    }
+
+    // A song is remembered, with the metadata it plays by, once its stream opens. One only ever listed at the source
+    // that now fails never opened, so nothing names it yet and the search for another source has nothing to search
+    // with. It is remembered here from what is known about it: what its listing showed, or the source's own page when
+    // that still answers.
+    private async Task<bool> RememberFailedSourceAsync(ProtocolExecutionContext protocol, ProviderExternalResourceId source,
+        CancellationToken cancellationToken)
+    {
+        if (identities == null) return false;
+        try
+        {
+            var routed = await PlanExactAsync<IProviderMetadataCapability>(protocol, source.ProviderId,
+                ProviderCapabilityKind.Metadata, "remember-track", source);
+            if (routed.Candidate is not { } candidate) return false;
+            var track = candidate.TrackId ?? source;
+            var song = Same(await ReadPlaybackMetadataAsync(candidate.Context, track));
+            if (song == null)
+            {
+                var outcome = await candidate.Implementation.GetTrackAsync(candidate.Context, new(track)).WaitAsync(cancellationToken);
+                if (outcome.IsSuccess) song = Same(Map(outcome.RequireValue()));
+            }
+            if (song == null) return false;
+            var scope = candidate.Context.Account != null && !IsPublicMetadataProvider(track.ProviderId)
+                ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog;
+            var isrc = NormalizeIsrc(song.Isrc);
+            try { await identities.RememberSourceAsync(candidate.Context, track, ProtocolItemId(source), scope, isrc, cancellationToken); }
+            catch (Exception error) when (isrc != null && error is RecordingMergeConflictException or ArgumentException)
+            {
+                await identities.RememberSourceAsync(candidate.Context, track, ProtocolItemId(source), scope,
+                    cancellationToken: cancellationToken);
+            }
+            await identities.RememberPlaybackMetadataAsync(candidate.Context, track, song, cancellationToken);
+            return true;
+
+            Song? Same(Song? known) => known != null && !known.IsLocal && NormalizeProvider(known.ExternalProvider) == track.ProviderId &&
+                known.ExternalId == track.Value ? known : null;
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !protocol.CancellationToken.IsCancellationRequested)
+        {
+            logger?.LogInformation("Could not name a {SourceProvider} song for another source ({ErrorType})",
+                source.ProviderId, error.GetType().Name);
             return false;
         }
     }

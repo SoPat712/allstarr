@@ -34,6 +34,74 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Single(await db.ExternalMetadataSnapshots.Where(item => item.ResourceKind == "playback-metadata").ToArrayAsync());
     }
 
+    // A song first played from a source that needs an account is remembered under that account. The search for the same
+    // song at another source asks with that other source's account, and must still see what the song is.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecordingAvailabilityEvidence_ReadsASongRememberedUnderAnotherUsableAccount(bool askingAccount)
+    {
+        var actor = Actor(_userA);
+        var community = await SeedSharedAccount("community-source");
+        var source = Context(actor, "community-source", community);
+        var track = Track("community-source", "tidal:1");
+        var id = await _service.RememberSourceAsync(source, track, "ext-community-source-song-tidal:1", ProviderIdentityScope.Account);
+        await _service.RememberPlaybackMetadataAsync(source, track, new()
+        { Title = "The Black Dog", Artist = "Taylor Swift", Duration = 238, Isrc = "USUG12400910" });
+        var asking = askingAccount ? Context(actor, "qobuz", await SeedSharedAccount("qobuz")) : Context(actor, "qobuz");
+
+        var evidence = await _service.GetRecordingAvailabilityAsync(asking, "ext-community-source-song-tidal:1");
+
+        Assert.NotNull(evidence);
+        Assert.Equal(id.ToString("D"), evidence.SampleId);
+        Assert.Equal("The Black Dog", evidence.Title);
+        Assert.Equal(["Taylor Swift"], evidence.ArtistNames);
+        Assert.Equal("USUG12400910", evidence.Isrc);
+        Assert.Equal(238000, evidence.DurationMilliseconds);
+        // Linked only under the other account, so not a source this one can already open.
+        Assert.Empty(evidence.ProviderIds);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecordingAvailabilityEvidence_LeavesOutAnotherListenersAndDisabledAccounts(bool disabled)
+    {
+        var account = disabled ? await SeedSharedAccount("community-source") : await SeedUserAccount("community-source", _userB);
+        var owner = Actor(disabled ? _userA : _userB);
+        var track = Track("community-source", "tidal:2");
+        await _service.RememberSourceAsync(Context(owner, "community-source", account), track,
+            "ext-community-source-song-tidal:2", ProviderIdentityScope.Account);
+        await _service.RememberPlaybackMetadataAsync(Context(owner, "community-source", account), track, new()
+        { Title = "Private title", Artist = "Private artist", Duration = 200 });
+        if (disabled)
+        {
+            await using var db = await _factory.CreateDbContextAsync();
+            var stored = await db.ProviderAccounts.SingleAsync(item => item.Id == account.Id);
+            stored.Enabled = false;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Null(await _service.GetRecordingAvailabilityAsync(Context(Actor(_userA), "qobuz"), "ext-community-source-song-tidal:2"));
+    }
+
+    private async Task<ProviderAccountRecord> SeedSharedAccount(string providerId)
+    {
+        var account = new ProviderAccountRecord
+        {
+            Id = Guid.CreateVersion7(),
+            ProviderId = providerId,
+            DisplayName = $"{providerId} shared",
+            Enabled = true,
+            CreatedAt = _clock.UtcNow,
+            UpdatedAt = _clock.UtcNow
+        };
+        await using var context = await _factory.CreateDbContextAsync();
+        context.ProviderAccounts.Add(account);
+        await context.SaveChangesAsync();
+        return account;
+    }
+
     [Fact]
     public async Task RecordingAvailabilityEvidence_ExcludesSuggestionsAndPrivateSnapshots()
     {

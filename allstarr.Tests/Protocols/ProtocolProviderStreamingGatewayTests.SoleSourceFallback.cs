@@ -6,6 +6,7 @@ using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
+using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -76,6 +77,43 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
     }
 
+    // A song only ever listed at the source and requested while that source is paused: it never opened, so nothing was
+    // stored about it. It is named from the source's own page and found at another source instead of refused at once.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SoleSourceFallback_PausedSongNeverOpenedIsNamedFromItsSourceAndFoundElsewhere(bool routeRejected)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.Zero, sourceRejected: routeRejected, sourceKnown: false);
+        fixture.PauseSource();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Equal("matched", Assert.Single(fixture.Links).ExternalId.Value);
+        Assert.Equal(1, fixture.RememberedSongs);
+        Assert.Equal(1, fixture.SourceReads);
+        Assert.Equal(0, fixture.SourceStarts);
+        Assert.Contains(fixture.Log.Lines, line => line.StartsWith("Found a community-source song at qobuz", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SoleSourceFallback_FailedSongNeverOpenedIsNamedFromItsSourceAndFoundElsewhere()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(1800), sourceKnown: false);
+
+        var opened = await fixture.Open(TimeSpan.FromMilliseconds(1500));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Single(fixture.Links);
+        Assert.Equal(1, fixture.RememberedSongs);
+        Assert.Equal(1, fixture.SourceStarts);
+    }
+
     [Fact]
     public async Task SoleSourceFallback_NoOtherSourceAnswersTheOriginalFailureWithoutLongWaits()
     {
@@ -101,6 +139,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         private const string Source = "community-source";
         private int sourceStarts;
         private int searches;
+        private int sourceReads;
+        internal int SourceReads => Volatile.Read(ref sourceReads);
+        internal int RememberedSongs { get; private set; }
         internal List<TrackIdentityLinkRequest> Links { get; } = [];
         internal int SourceStarts => Volatile.Read(ref sourceStarts);
         internal int Searches => Volatile.Read(ref searches);
@@ -109,7 +150,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         private readonly ProtocolProviderGateway gateway;
         private readonly Mock<IProviderStreamingCapability> source;
 
-        internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false)
+        internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false, bool sourceKnown = true)
         {
             source = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
             source.As<IProviderDownloadStreamingCapability>();
@@ -139,9 +180,19 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
                 .Callback(() => Interlocked.Increment(ref searches))
                 .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("qobuz", [matched])));
-            var descriptors = MetadataRegistry(metadata.Object);
+            // The source's own page, which still answers while its downloads fail.
+            var sourceMetadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
+            sourceMetadata.SetupGet(item => item.ProviderId).Returns(Source);
+            sourceMetadata.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
+            sourceMetadata.Setup(item => item.GetTrackAsync(It.IsAny<ProviderExecutionContext>(),
+                    It.Is<ProviderTrackLookupRequest>(request => request.Id.ProviderId == Source && request.Id.Value == "tidal:1")))
+                .Callback(() => Interlocked.Increment(ref sourceReads))
+                .ReturnsAsync(ProviderOutcome<ProviderTrackMetadata>.Success(new(new(Source, ProviderResourceKind.Track, "tidal:1"),
+                    "The Black Dog", [new ProviderArtistCredit("Taylor Swift")], duration: TimeSpan.FromSeconds(238),
+                    isrc: "USUG12400910", isExplicit: false)));
+            var descriptors = MetadataRegistry(metadata.Object, sourceMetadata.Object);
             var registry = new ProviderRegistry([
-                new(Registry(source.Object).GetRequired(Source), [source.Object]),
+                new(descriptors.GetRequired(Source), [sourceMetadata.Object, source.Object]),
                 new(descriptors.GetRequired("qobuz"), [metadata.Object, household.Object])]);
             var router = new Mock<IProviderRouter>(MockBehavior.Strict);
             router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
@@ -159,15 +210,31 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     return linked ? Matched(Plan(request, registry, household.Object, source.Object)) : Plan(request, registry, source.Object);
                 });
             router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
-                .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry, metadata.Object));
+                .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry,
+                    request.ProviderPriority.SequenceEqual([Source]) ? sourceMetadata.Object : metadata.Object));
             router.Setup(item => item.EvaluateFallback(It.IsAny<ProviderRoutePlan<IProviderStreamingCapability>>(), It.IsAny<int>(), It.IsAny<ProviderError>()))
                 .Returns((ProviderRoutePlan<IProviderStreamingCapability> plan, int index, ProviderError error) => new ProviderFallbackDecision<IProviderStreamingCapability>(
                     index + 1 < plan.Candidates.Count ? ProviderFallbackDisposition.Advance : ProviderFallbackDisposition.Exhausted, error.Code, null));
             var recording = Guid.NewGuid();
             var identities = new Mock<ITrackIdentityService>();
+            // A song only ever listed at the source and never opened has no recording and no stored metadata, so nothing
+            // names it until it is remembered from what is known about it.
+            var sourceRemembered = false;
+            identities.Setup(item => item.RememberSourceAsync(It.IsAny<ProviderExecutionContext>(),
+                    It.Is<ProviderExternalResourceId>(track => track.ProviderId == Source && track.Value == "tidal:1"),
+                    It.IsAny<string>(), It.IsAny<ProviderIdentityScope>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Callback(() => sourceRemembered = true).ReturnsAsync(recording);
+            identities.Setup(item => item.RememberPlaybackMetadataAsync(It.IsAny<ProviderExecutionContext>(),
+                    It.Is<ProviderExternalResourceId>(track => track.ProviderId == Source && track.Value == "tidal:1"),
+                    It.IsAny<Song>(), It.IsAny<CancellationToken>()))
+                .Callback<ProviderExecutionContext, ProviderExternalResourceId, Song, CancellationToken>((_, _, song, _) =>
+                {
+                    if (sourceRemembered && song.Title == "The Black Dog" && song.Isrc == "USUG12400910") RememberedSongs++;
+                })
+                .Returns(Task.CompletedTask);
             identities.Setup(item => item.GetRecordingAvailabilityAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => new ProviderRecordingAvailabilityRequest(recording.ToString("D"), "The Black Dog", ["Taylor Swift"],
-                    "USUG12400910", 238000, Links.Count > 0
+                .ReturnsAsync(() => !sourceKnown && RememberedSongs == 0 ? null : new ProviderRecordingAvailabilityRequest(recording.ToString("D"),
+                    "The Black Dog", ["Taylor Swift"], "USUG12400910", 238000, Links.Count > 0
                         ? new Dictionary<string, string> { [Source] = "tidal:1", ["qobuz"] = "matched" }
                         : new Dictionary<string, string> { [Source] = "tidal:1" })
                 { ExplicitContentLyrics = 0 });

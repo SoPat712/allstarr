@@ -80,20 +80,29 @@ public sealed partial class TrackIdentityService
         var account = await ValidateExecutionContextAsync(db, execution, cancellationToken);
         var recording = await FindRecordingByPublicIdAsync(db, execution.Actor, publicId, cancellationToken);
         if (recording == null) return null;
+        // What a recording is known by is read from every source the listener can use, not only the one asking: a song
+        // first played from a source that needs an account is remembered under that account, and the search for it at
+        // another source asks with that other source's account. Another listener's personal accounts stay out.
+        var userId = execution.Actor.EffectiveUserId;
         var links = await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
             item.CanonicalRecordingId == recording.Id && item.ResourceKind == ProviderResourceKind.Track &&
-            (item.Scope == ProviderIdentityScope.Catalog || account != null && item.ProviderAccountId == account.Id))
+            (item.Scope == ProviderIdentityScope.Catalog || account != null && item.ProviderAccountId == account.Id ||
+             userId != null && db.ProviderAccounts.Any(usable => usable.Id == item.ProviderAccountId && usable.Enabled &&
+                 (usable.OwnerUserId == null || usable.OwnerUserId == userId))))
             .ToArrayAsync(cancellationToken);
         if (await HasAvailabilityAuthorityConflictAsync(db, links, execution.Actor.EffectiveUserId, cancellationToken)) return null;
         var linkIds = links.Select(item => item.Id).ToArray();
-        var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
-            item.ProviderTrackIdentityId != null && linkIds.Contains(item.ProviderTrackIdentityId.Value) &&
-            (item.ProviderAccountId == null || account != null && item.ProviderAccountId == account.Id))
-            .OrderByDescending(item => item.RetrievedAt).ToArrayAsync(cancellationToken);
+        var linkAccounts = links.Where(item => item.ProviderAccountId != null).Select(item => item.ProviderAccountId!.Value).ToHashSet();
+        var snapshots = (await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
+            item.ProviderTrackIdentityId != null && linkIds.Contains(item.ProviderTrackIdentityId.Value))
+            .OrderByDescending(item => item.RetrievedAt).ToArrayAsync(cancellationToken))
+            .Where(item => item.ProviderAccountId == null || linkAccounts.Contains(item.ProviderAccountId.Value)).ToArray();
         var verified = links.Where(item => item.Verification == ProviderIdentityVerification.Verified &&
             CatalogIdentityPolicy.IsPlaybackEligible(item)).ToArray();
         var verifiedIds = verified.Select(item => item.Id).ToHashSet();
-        var providerIds = verified.Where(item => execution.Policy.AllowsProvider(item.ProviderId) || item.Scope == ProviderIdentityScope.Catalog)
+        // The sources already linked for the asking account: another account's link doesn't route through this one.
+        var providerIds = verified.Where(item => item.Scope == ProviderIdentityScope.Catalog ||
+                account != null && item.ProviderAccountId == account.Id && execution.Policy.AllowsProvider(item.ProviderId))
             .GroupBy(item => item.ProviderId).Where(group => group.Count() == 1)
             .ToDictionary(group => group.Key, group => group.Single().ExternalId);
         foreach (var snapshot in snapshots.Where(item => verifiedIds.Contains(item.ProviderTrackIdentityId!.Value)))
