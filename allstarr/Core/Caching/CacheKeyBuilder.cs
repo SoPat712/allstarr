@@ -33,6 +33,14 @@ public static class CacheKeyBuilder
         $"negative:playback:route:v1:{DigestIdentity(
             userId, provider, itemId, quality)}";
 
+    public static string BuildPlaybackRouteAvailableKey(
+        Guid? userId,
+        string provider,
+        string itemId,
+        string quality) =>
+        $"playback:route:available:v1:{DigestIdentity(
+            userId, provider, itemId, quality)}";
+
     public static string BuildJellyfinItemTypeKey(string itemId) =>
         $"jellyfin:item-type:v2:{Digest(itemId.Trim())}";
 

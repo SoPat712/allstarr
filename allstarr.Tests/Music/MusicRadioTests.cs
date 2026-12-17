@@ -274,6 +274,44 @@ public sealed class MusicRadioTests
         gateway.VerifyAll();
     }
 
+    [Fact]
+    public async Task SongRadio_KeepsSuggestionsFoundBeforeASlowSearchAtItsDeadline()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var gateway = Gateway();
+        var studio = Song("studio", "qobuz");
+        studio.Title = "Suggested";
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Suggested", 3, 0, 0, null))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Songs = [studio] });
+        var hanging = new TaskCompletionSource<allstarr.Models.Search.SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Missing", 3, 0, 0, null))
+            .Returns(hanging.Task);
+        // A taken song is remembered for its listener, which shows the radio has it before its deadline is reached.
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.RememberTrackAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()))
+            .Callback<ProtocolExecutionContext, string>((_, id) => { if (id == studio.Id) taken.TrySetResult(); })
+            .Returns(Task.CompletedTask);
+        using var handler = new SuggestionsHandler();
+        using var http = new HttpClient(handler);
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(http);
+        var lastFm = new LastFmSimilarTracks(clients.Object, new SuggestionAccount(), NullLogger<LastFmSimilarTracks>.Instance);
+        using var service = new MusicMixService(gateway.Object, new SimilarSongSources(lastFm), timeProvider: clock);
+        var linked = MusicObservationsTests.Context();
+        var context = new ProtocolExecutionContext(linked.Protocol, linked.BackendInstanceId, linked.VerifiedBackendPrincipalId,
+            linked.Principal, linked.CorrelationId, clock.GetUtcNow().AddSeconds(2.5), default);
+
+        var request = Radio(service, context, 50);
+        // The first suggestion's search answered while the second still runs: at its deadline the radio keeps the
+        // song already found instead of answering with fewer songs.
+        await taken.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(TimeSpan.FromSeconds(2.5));
+        var result = await request.WaitAsync(TimeSpan.FromSeconds(10));
+        hanging.SetResult(new());
+
+        Assert.Equal(["ext-deezer-song-seed", "ext-qobuz-song-studio"], result.Select(row => row.Song!.Id));
+    }
+
     private sealed class SuggestionAccount : IScopedRecommendationAccountAccessor
     {
         public Task<bool> HasAccountAsync(IntelligenceScope scope, string providerId, CancellationToken cancellationToken) => Task.FromResult(true);

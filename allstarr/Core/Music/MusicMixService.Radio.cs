@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
@@ -70,21 +71,31 @@ public sealed partial class MusicMixService : IDisposable
             }
             else if (resourceType == "song")
             {
-                var seed = await providers.GetSongAsync(context, providerId, externalId).WaitAsync(token);
+                Song? seed;
+                using (RequestTiming.Current?.Stage("sources")) seed = await providers.GetSongAsync(context, providerId, externalId).WaitAsync(token);
                 if (seed == null) return [];
                 seedArtist = seed.Artist;
                 await AddAsync([seed]);
                 if (result.Count < limit && !token.IsCancellationRequested)
-                    await AddAsync(await ReadRadioSourceAsync(providers.GetSimilarSongsAsync(context, providerId, externalId, limit), token) ?? []);
+                {
+                    IReadOnlyList<Song> similar;
+                    using (RequestTiming.Current?.Stage("sources"))
+                        similar = await ReadRadioSourceAsync(providers.GetSimilarSongsAsync(context, providerId, externalId, limit), token) ?? [];
+                    await AddAsync(similar);
+                }
                 if (result.Count < limit && !token.IsCancellationRequested && similarSongs != null)
                 {
-                    var suggestions = (await similarSongs.FindAsync(context, seed.Artist, seed.Title, seed.Id,
-                        Math.Min(limit, SuggestionLookups), token).WaitAsync(token)).Suggestions;
+                    IReadOnlyList<SimilarTrackSuggestion> suggestions;
+                    using (RequestTiming.Current?.Stage("sources"))
+                        suggestions = (await similarSongs.FindAsync(context, seed.Artist, seed.Title, seed.Id,
+                            Math.Min(limit, SuggestionLookups), token).WaitAsync(token)).Suggestions;
                     foreach (var suggestion in suggestions)
                     {
                         if (result.Count >= limit || token.IsCancellationRequested) break;
-                        var found = await ReadRadioSourceAsync(providers.SearchAsync(context,
-                            $"{suggestion.Artist} {suggestion.Title}", 3, 0, 0), token);
+                        allstarr.Models.Search.SearchResult? found;
+                        using (RequestTiming.Current?.Stage("sources"))
+                            found = await ReadRadioSourceAsync(providers.SearchAsync(context,
+                                $"{suggestion.Artist} {suggestion.Title}", 3, 0, 0), token);
                         await AddAsync(found?.Songs.Where(song =>
                             MusicCatalogMerge.LeadArtistMatches(song.Artist, FuzzyMatcher.NormalizeForMatching(suggestion.Artist)) &&
                             FuzzyMatcher.NormalizeForMatching(song.Title) == FuzzyMatcher.NormalizeForMatching(suggestion.Title)).ToArray() ?? []);
@@ -159,7 +170,10 @@ public sealed partial class MusicMixService : IDisposable
             candidates.AddRange(songs.Take(50));
             if (taste != null && context.Actor?.EffectiveUserId is { } user)
             {
-                try { songs = await taste.RankAsync(user, songs, seedArtist, token); }
+                try
+                {
+                    using (RequestTiming.Current?.Stage("rank")) songs = await taste.RankAsync(user, songs, seedArtist, token);
+                }
                 catch (OperationCanceledException) when (!IsCallerAbort()) { return; }
                 catch (Exception) { }
             }
@@ -174,9 +188,13 @@ public sealed partial class MusicMixService : IDisposable
                 if (context.Policy?.Includes(song) == false || accepted.Any(other => SameRadioRecording(other, song))) continue;
                 try
                 {
-                    var rows = await projection.ProjectSongsAsync(context, [song], native, token).WaitAsync(token);
+                    IReadOnlyList<MusicSearchEntry<TPayload>> rows;
+                    using (RequestTiming.Current?.Stage("match")) rows = await projection.ProjectSongsAsync(context, [song], native, token).WaitAsync(token);
                     var row = rows.FirstOrDefault();
-                    if (row == null || row.Native == null && !await providers.CanPlaySongAsync(context, song).WaitAsync(token)) continue;
+                    if (row == null) continue;
+                    if (row.Native == null)
+                        using (RequestTiming.Current?.Stage("playable"))
+                            if (!await providers.CanPlaySongAsync(context, song).WaitAsync(token)) continue;
                     if (token.IsCancellationRequested)
                     {
                         if (IsCallerAbort()) caller.Token.ThrowIfCancellationRequested();
@@ -186,7 +204,8 @@ public sealed partial class MusicMixService : IDisposable
                     accepted.Add(song);
                     result.Add(row);
                     if (context.Actor?.EffectiveUserId != null)
-                        await providers.RememberTrackAsync(context, song.Id).WaitAsync(token);
+                        using (RequestTiming.Current?.Stage("store"))
+                            await providers.RememberTrackAsync(context, song.Id).WaitAsync(token);
                 }
                 catch (OperationCanceledException) when (!IsCallerAbort())
                 {

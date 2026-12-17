@@ -16,6 +16,12 @@ namespace allstarr.Core.Protocols;
 public sealed partial class ProtocolProviderGateway
 {
     private readonly ConcurrentDictionary<string, Lazy<Task<bool>>> availabilityLookups = new(StringComparer.Ordinal);
+    // A granted lease says the song streams; the answer is reused while that lease would still be valid, at most this
+    // long, so a radio or autoplay asking about the same songs again doesn't resolve each lease again.
+    private static readonly TimeSpan PlayableRouteKept = TimeSpan.FromMinutes(10);
+
+    /// <summary>The source and account whose lease showed a song streams, and until when that holds.</summary>
+    internal sealed record PlayableRoute(string ProviderId, Guid? AccountId, long? AccountRevision, DateTimeOffset Until);
 
     public async Task<bool> CanPlaySongAsync(ProtocolExecutionContext protocol, Song song)
     {
@@ -35,13 +41,31 @@ public sealed partial class ProtocolProviderGateway
                 StoredStreamingOrder(policy), source, CacheKeyBuilder.BuildPlaybackRouteNegativeKey(
                     protocol.Actor.EffectiveUserId, provider, song.ExternalId, quality.ToString()), policy, quality))
             plan = await router.PlanAsync<IProviderStreamingCapability>(request);
+        var clock = timeProvider ?? TimeProvider.System;
+        var availableKey = CacheKeyBuilder.BuildPlaybackRouteAvailableKey(protocol.Actor.EffectiveUserId, provider, song.ExternalId,
+            quality.ToString());
+        // The plan is made every time, so a source now cooling down, unhealthy or turned off is never vouched for by an
+        // earlier answer: only a source and account the plan still offers count.
+        if (applicationCache?.IsEnabled == true && await applicationCache.GetAsync<PlayableRoute>(availableKey) is { } known &&
+            known.Until > clock.GetUtcNow() && plan.Candidates.Any(candidate => candidate.Context.ProviderId == known.ProviderId &&
+                candidate.Context.Account?.AccountId == known.AccountId && candidate.Context.Account?.Revision == known.AccountRevision))
+            return true;
         for (var index = 0; index < plan.Candidates.Count; index++)
         {
             var candidate = plan.Candidates[index];
             // Resolving a lease checks availability without opening or probing audio.
             var outcome = await candidate.Implementation.GetStreamLeaseAsync(candidate.Context,
                 new(candidate.TrackId ?? source, quality));
-            if (outcome.IsSuccess && outcome.RequireValue().ExpiresAt > (timeProvider ?? TimeProvider.System).GetUtcNow()) return true;
+            var now = clock.GetUtcNow();
+            if (outcome.IsSuccess && outcome.RequireValue().ExpiresAt > now)
+            {
+                var until = outcome.RequireValue().ExpiresAt;
+                if (until > now + PlayableRouteKept) until = now + PlayableRouteKept;
+                if (applicationCache?.IsEnabled == true)
+                    await applicationCache.SetAsync(availableKey, new PlayableRoute(candidate.Context.ProviderId,
+                        candidate.Context.Account?.AccountId, candidate.Context.Account?.Revision, until), until - now);
+                return true;
+            }
             if (outcome.IsSuccess || router.EvaluateFallback(plan, index, outcome.Error!)?.Disposition != ProviderFallbackDisposition.Advance) break;
         }
         return false;

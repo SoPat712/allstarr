@@ -47,7 +47,8 @@ public sealed class RequestTiming : IDisposable
     public StageScope Stage(string name)
     {
         if (name is not ("lock" or "build" or "render" or "match" or "merge" or "serialize" or "queue" or
-            "library" or "sources" or "saved" or "owned" or "resolve" or "fetch" or "store" or "linked" or "prepared")) return default;
+            "library" or "sources" or "saved" or "owned" or "resolve" or "fetch" or "store" or "linked" or "prepared" or
+            "radio" or "similar" or "neighbours" or "rank" or "playable")) return default;
         lock (stageLock)
         {
             stages ??= new(StringComparer.Ordinal);

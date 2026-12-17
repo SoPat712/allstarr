@@ -59,6 +59,57 @@ public sealed partial class ProtocolRouteFixtureTests
             route == "search" ? Times.Once() : Times.Never());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClientApiV2_AutoplayLibrarySeedOnATestClockBlendsLibraryCopiesOrAnswersWithinTheRadioBudget(bool slow)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var seedSong = AutoplaySeedSong("seedsong", "Seed Song", "Seed Artist", "USSEE1200001");
+        var owned = AutoplaySeedSong("ownedsong", "Owned Song", "Other Artist", "USOWN1200001");
+        var service = AutoplaySeedSong("servicesong", "Service Song", "Service Artist", "USSER1200001");
+        var gateway = AutoplaySeedGateway([seedSong, owned, service]);
+        var pending = new TaskCompletionSource<List<Song>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!slow) pending.SetResult([owned, service]);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The radio's similar songs (50) hang or answer at once; the similar-songs source asked after it (200) has nothing.
+        gateway.Setup(value => value.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seedsong", It.IsAny<int>()))
+            .ReturnsAsync([]);
+        gateway.Setup(value => value.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seedsong", 50))
+            .Returns(() => { started.TrySetResult(); return pending.Task; });
+        using var factory = AutoplaySeedLibraryFactory(new() { ["seed"] = ["seed", "mixA", "b", "c"] }, services =>
+        {
+            services.AddSingleton(gateway.Object);
+            services.AddSingleton<TimeProvider>(new RecommendationClock(clock));
+        });
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        await SeedClientDetailsAsync(factory, "listener", "servicesong", personal: false);
+        await StoreAutoplaySongAsync(factory, service);
+        await SeedAutoplayLibraryAsync(factory, ("seed", "USSEE1200001", null, """{"Deezer":"seedsong"}"""),
+            ("owned1", "USOWN1200001", null, "{}"), ("mixA", null, null, "{}"));
+        // The library rows are dated by the wall clock and a song indexed after "now" is not offered yet, so the test
+        // clock first catches up with them; without this the radio's library copy was left out on a test clock.
+        clock.Advance(DateTimeOffset.UtcNow - clock.GetUtcNow() + TimeSpan.FromSeconds(1));
+
+        var request = client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay?limit=5&exclude=b");
+        if (slow)
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            // The service never answers in time: at the end of its budget the page is the library's own mix, still
+            // without the excluded song.
+            clock.Advance(TimeSpan.FromSeconds(2.5));
+            var page = JsonNode.Parse(await request.WaitAsync(TimeSpan.FromSeconds(10)))!;
+            Assert.Equal(["Mix Song", "C song"], AutoplayTitles(page));
+            pending.SetResult([]);
+            return;
+        }
+        var blended = JsonNode.Parse(await request.WaitAsync(TimeSpan.FromSeconds(10)))!;
+        // Two radio songs, the one in the library as its library copy, then the library's own mix.
+        Assert.Equal(["Owned Song", "Service Song", "Mix Song", "C song"], AutoplayTitles(blended));
+        Assert.Equal("owned1", blended["tracks"]![0]!["libraryItemId"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task ClientApiV2_AutoplayLibrarySeedWithoutAServiceCopyKeepsTheInstantMix()
     {

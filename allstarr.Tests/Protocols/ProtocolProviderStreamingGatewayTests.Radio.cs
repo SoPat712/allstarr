@@ -102,4 +102,41 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         streaming.Verify(item => item.ProbeStreamAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()), Times.Never);
         streaming.Verify(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()), allowed ? Times.Once : Times.Never);
     }
+
+    [Fact]
+    public async Task RadioQualification_ReusesAGrantedLeaseOnlyWhileItsSourceIsStillOffered()
+    {
+        var streaming = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
+        streaming.SetupGet(item => item.ProviderId).Returns("deezer");
+        streaming.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
+        streaming.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Success(new("fixture",
+                new Uri("https://audio.invalid/track"), DateTimeOffset.UtcNow.AddMinutes(30), true, true,
+                new("audio/flac", "flac", "flac"), ProviderStreamRetryBehavior.DoNotRetry)));
+        var registry = MetadataRegistry(Mock.Of<IProviderMetadataCapability>(item =>
+            item.ProviderId == "deezer" && item.Capability == ProviderCapabilityKind.Metadata));
+        var offered = true;
+        var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => offered ? Plan(request, registry, streaming.Object) :
+                EmptyPlan<IProviderStreamingCapability>(request));
+        router.Setup(item => item.EvaluateFallback(It.IsAny<ProviderRoutePlan<IProviderStreamingCapability>>(),
+                It.IsAny<int>(), It.IsAny<ProviderError>()))
+            .Returns(new ProviderFallbackDecision<IProviderStreamingCapability>(ProviderFallbackDisposition.Exhausted, "fallback-exhausted", null));
+        var gateway = new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), audioVerifier: FixtureAudioVerifier.Instance,
+            applicationCache: new TestMemoryApplicationCache());
+        var song = new Song { Id = "ext-deezer-song-track", ExternalProvider = "deezer", ExternalId = "track" };
+        var context = Context();
+
+        Assert.True(await gateway.CanPlaySongAsync(context, song));
+        Assert.True(await gateway.CanPlaySongAsync(context, song));
+        // Another listener asks for a lease of their own.
+        Assert.True(await gateway.CanPlaySongAsync(Context(), song));
+        // The listener's second answer came from their first lease.
+        streaming.Verify(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()), Times.Exactly(2));
+
+        // A source the plan no longer offers, cooling down or turned off, is never vouched for by the earlier lease.
+        offered = false;
+        Assert.False(await gateway.CanPlaySongAsync(context, song));
+    }
 }

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using allstarr.Core.ClientApi;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 
@@ -116,7 +117,11 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(execution.CancellationToken, timeout.Token);
         var bounded = V2AutoplayReader.Bounded(execution, deadline, stop.Token);
         (V2TracksResponse result, IReadOnlyDictionary<string, string> sources) readTrack;
-        try { readTrack = await reader.ReadWithSourcesAsync(http, bounded, [id], false).WaitAsync(stop.Token); }
+        try
+        {
+            using (RequestTiming.Current?.Stage("resolve"))
+                readTrack = await reader.ReadWithSourcesAsync(http, bounded, [id], false).WaitAsync(stop.Token);
+        }
         catch (OperationCanceledException) when (!execution.CancellationToken.IsCancellationRequested) { return new(503, null); }
         var (result, sources) = readTrack;
         if (result.Tracks.Count == 0) return new(cursor == null ? 404 : 400, null);
