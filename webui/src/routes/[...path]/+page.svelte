@@ -486,6 +486,10 @@
       authBusy = false;
     }
   }
+  // Home's setup banner: after an automatic upgrade, the import's result until it is looked at; otherwise how far setup got.
+  const setupImportPending = $derived(Boolean(onboardingState?.migration?.completed &&
+    (onboardingState.steps ?? []).some((step) => step.id === "legacy-environment" && step.state === "pending")));
+  const setupStarted = $derived((onboardingState?.steps ?? []).some((step) => step.state !== "pending" && step.id !== "backend-identity"));
 </script>
 
 <svelte:head>
@@ -675,9 +679,15 @@
 
       {#if route === "/" && administrator && onboardingState && !onboardingState.completed}
         <section class="panel p-5 m-4 space-y-2" aria-label="Setup progress">
-          <h2>Continue setting up Allstarr</h2><p>Your choices are saved. Review sources, imported songs and household settings when you are ready.</p>
-          <ul>{#each (onboardingState.steps ?? []).filter((step) => step.state === "pending").slice(0, 3) as step}<li>{step.title} · {step.required ? "Required" : "Optional"}</li>{/each}</ul>
-          <Button href="#/settings/setup">Continue setup</Button>
+          {#if setupImportPending}
+            <!-- An automatic upgrade imports version 2's settings before anyone signs in; this stays until the result is looked at. -->
+            <h2>Your Allstarr 2 settings were brought over</h2><p>{onboardingState.migration.lastAppliedAt ? `Imported ${new Date(onboardingState.migration.lastAppliedAt).toLocaleDateString(undefined, { day: "numeric", month: "long" })}. ` : ""}Some accounts or playlists may be off until you sign in to them again. See what came over and what still needs you.</p>
+            <Button href="#/settings/setup">See what was imported</Button>
+          {:else}
+            <h2>{setupStarted ? "Continue setting up Allstarr" : "Set up Allstarr"}</h2><p>{setupStarted ? "Your progress is saved." : "A few optional steps:"} Review sources, playlists and household settings when you are ready.</p>
+            <ul>{#each (onboardingState.steps ?? []).filter((step) => step.state === "pending").slice(0, 3) as step}<li>{step.title} · {step.required ? "Required" : "Optional"}</li>{/each}</ul>
+            <Button href="#/settings/setup">{setupStarted ? "Continue setup" : "Start setup"}</Button>
+          {/if}
         </section>
       {/if}
       {#if forbiddenRoute}

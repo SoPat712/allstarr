@@ -8,10 +8,24 @@
 
   // Asked of every installation: these extensions are what plays music nobody here owns without an account. The
   // catalog is only offered. Adding it, and installing anything from it, stays the administrator's choice.
-  let { fromVersion2 = false }: { fromVersion2?: boolean } = $props();
   let adding = $state(false);
   let added = $state(false);
+  let saving = $state(false);
   let field: HTMLInputElement | undefined = $state();
+
+  // "Yes" adds the catalog at once (Allstarr checks the address first), then opens its list to choose services from.
+  async function addCatalog() {
+    if (adding || saving) return;
+    if (added) { adding = true; return; }
+    saving = true;
+    try {
+      await extensions.addRegistry(spotiflacCatalog.name, spotiflacCatalog.url);
+      added = true;
+      adding = true;
+    } catch (cause) {
+      toast.error(cause instanceof Error && cause.message ? cause.message : "The catalog could not be added. Check the server's internet connection and try again.");
+    } finally { saving = false; }
+  }
 
   async function check() {
     try { added = (await extensions.registries()).some((item) => item.registryUrl === spotiflacCatalog.url); }
@@ -36,7 +50,7 @@
 
 <section class="settings-card catalog-offer" aria-labelledby="catalog-offer-title">
   <header><div><h3 id="catalog-offer-title">Use the SpotiFLAC extensions?</h3></div>{#if added}<Badge state="healthy">Added</Badge>{/if}</header>
-  <p>{fromVersion2 ? "Version 2 streamed through SquidWTF, which has shut down. " : ""}The SpotiFLAC extensions, now published as Mornye, let Allstarr search and play music that nobody here owns, without an account of your own, from services such as Deezer, Tidal, Qobuz, YouTube Music and SoundCloud. Other people make them, not Allstarr. You choose which ones to install and see what each one may do before it is turned on.</p>
+  <p>The SpotiFLAC extensions, now published as Mornye, let Allstarr search and play music that nobody here owns, without an account of your own, from services such as Deezer, Tidal, Qobuz, YouTube Music and SoundCloud. Other people make them, not Allstarr. You choose which ones to install and see what each one may do before it is turned on.</p>
   <p>Some of them, such as Deezer and Tidal, sign in through a check page. Allstarr's sign-in helper does that by itself; only if it can't, their page under Sources shows how to finish it by hand.</p>
   <div class="catalog-address">
     <label for="catalog-offer-address">Catalog address</label>
@@ -46,7 +60,7 @@
     </span>
   </div>
   <footer>
-    <Button onclick={() => adding = true}><PackagePlus size={16} aria-hidden="true" />{added ? "Choose services" : "Yes, add this catalog"}</Button>
+    <Button disabled={saving} onclick={() => void addCatalog()}><PackagePlus size={16} aria-hidden="true" />{saving ? "Adding…" : added ? "Choose services" : "Yes, add this catalog"}</Button>
     <Button variant="text" href={spotiflacCatalog.page} target="_blank" rel="noopener noreferrer">About these extensions</Button>
   </footer>
 </section>

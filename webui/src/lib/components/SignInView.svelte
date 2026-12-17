@@ -6,6 +6,15 @@
     backend: string; oidc: OidcStatus; username?: string; password?: string; rememberMe?: boolean; managePlaylists?: boolean; busy?: boolean; error?: string;
     onlogin: () => Promise<void>; oncancel: () => Promise<void>;
   } = $props();
+  // Right after setup saves the media-server connection, the administrator who just typed their account signs in with
+  // it again; the name is carried over for this browser tab only (never the password).
+  let justConnected = $state(false);
+  $effect.pre(() => {
+    try {
+      const name = sessionStorage.getItem("allstarr.setup.username");
+      if (name) { justConnected = true; if (!username) username = name; sessionStorage.removeItem("allstarr.setup.username"); }
+    } catch { /* storage can be unavailable; the form still works */ }
+  });
 </script>
   <main class="grid min-h-screen place-items-center p-6">
     <section class="panel sign-in-card w-full max-w-sm p-6 sm:p-8" aria-labelledby="login-title">
@@ -17,8 +26,10 @@
           {#if backend.toLowerCase() === "subsonic"}
             Allstarr will keep your media-server credential encrypted to verify future SSO logins.
           {/if}
+        {:else if justConnected}
+          Your {backend} server is connected. Sign in with the administrator account you just used.
         {:else}
-          Use your {backend} account.
+          Use your {backend} account: the same username and password your music apps use.
         {/if}
       </p>
 
@@ -38,7 +49,7 @@
         {#if backend.toLowerCase() === "subsonic"}
           <label class="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
             <input bind:checked={managePlaylists} type="checkbox" class="size-4 accent-signal" disabled={busy} />
-            Let Allstarr manage my playlists
+            <span>Let Allstarr manage my playlists<small class="block text-xs">Keeps your sign-in, encrypted, so Allstarr can read your library and change your playlists on {backend} for you.</small></span>
           </label>
         {/if}
         {#if error}<p class="notice-error" role="alert">{error}</p>{/if}

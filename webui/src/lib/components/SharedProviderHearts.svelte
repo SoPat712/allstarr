@@ -205,7 +205,7 @@
   {#if message}<p class="notice-info" role="status">{message}</p>{/if}
   {#if !loaded && !error}<Skeleton class="skeleton-panel" aria-label="Loading shared hearts" aria-busy="true" />{:else if loaded}
     {#if nothingToLink}
-      <p class="setting-help">{!subsonicMembers.length ? "No eligible Subsonic profile is available" : "No eligible Jellyfin profile is available"}. Profiles must have previously signed in, be enabled, and not already be linked or used for testing.</p>
+      <p class="setting-help">Only needed when the same person has signed in through both Jellyfin and Subsonic on this server. {!subsonicMembers.length ? "No eligible Subsonic profile is available" : "No eligible Jellyfin profile is available"}. Profiles must have previously signed in, be enabled, and not already be linked or used for testing.</p>
     {:else}
     <p class="setting-help">Current music protocol: {protocol(activeProtocol)}. Each profile keeps its library access, source accounts, history and settings.</p>
     {#each links as link (link.id)}

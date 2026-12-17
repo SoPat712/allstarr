@@ -198,7 +198,7 @@ for (const [administrator, backend] of [[true, "Jellyfin"], [false, "Navidrome"]
     await expect(page.locator(".profile small")).toHaveText(administrator ? "Administrator" : "Listener");
     await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Listening settings", exact: true })).toHaveCount(0);
-    if (administrator) await expect(page.getByText(/^Allstarr · beta /)).toBeVisible();
+    if (administrator) await expect(page.getByText(/^Allstarr \d/)).toBeVisible();
     const settingsNav = page.getByRole("navigation", { name: "Settings categories", exact: true }).first();
     await expect(settingsNav.getByText("You", { exact: true })).toBeVisible();
     await settingsNav.getByRole("link", { name: /^Listening/ }).click();

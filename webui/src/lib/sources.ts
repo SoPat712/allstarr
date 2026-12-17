@@ -288,7 +288,12 @@ export function sourceCounts(providers: ProviderDefinition[], accounts: Provider
     sourceStatus(item, accounts, health) !== "disabled");
   const attention = inUse.filter(item =>
     ["degraded", "needs_verification", "needs_config", "partial_config"].includes(sourceStatus(item, accounts, health)));
-  return { inUse, attention, working: inUse.length - attention.length, total: providers.length };
+  // Sources that can play music nobody here owns: in use, with a streaming check that is set up and switched on.
+  // Song details and lyrics services count as working without being one of these.
+  const playing = inUse.filter(item => health.some(check => check.provider.toLowerCase() === item.id.toLowerCase() &&
+    check.capability.toLowerCase() === "streaming" && check.enabled !== false && check.supported !== false &&
+    check.configuration !== "missing" && check.configuration !== "not_configured"));
+  return { inUse, attention, working: inUse.length - attention.length, total: providers.length, playing };
 }
 
 export function sourceUpdateNeedsRefresh(update: UpdateEvent) {

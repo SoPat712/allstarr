@@ -25,7 +25,7 @@
   import SearchField from "$lib/components/SearchField.svelte";
   import SegmentedNav from "$lib/components/SegmentedNav.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
-  import { availablePackages, currentPackages, extensionAttentionRow, extensionFailureReason, extensionReviewAction, redundantOffers, valueChanges } from "$lib/extensions";
+  import { availablePackages, currentPackages, extensionAttentionRow, extensionFailureReason, extensionReviewAction, noAccountFirst, noAccountRank, redundantOffers, valueChanges } from "$lib/extensions";
   import { humanize, sourceDescription } from "$lib/sources";
 
   let {
@@ -96,8 +96,8 @@
   const installed = $derived(currentPackages(packages));
   const catalog = $derived(availablePackages(store, installed));
   const notOffered = $derived(redundantOffers(store, installed));
-  const available = $derived(catalog
-    .filter((item) => `${item.displayName} ${item.description ?? ""}`.toLowerCase().includes(search.toLowerCase())));
+  const available = $derived(noAccountFirst(catalog
+    .filter((item) => `${item.displayName} ${item.description ?? ""}`.toLowerCase().includes(search.toLowerCase()))));
   const attention = $derived(installed.filter((item) =>
     item.permissionReviewRequired ||
     ["failed", "staged", "disabled", "reviewrequired"].includes(item.state.toLowerCase()) ||
@@ -662,7 +662,7 @@
                 <li class="extension-row">
                   <ProviderArtwork id={item.id} definition={definition(item)} />
                   <div class="extension-copy">
-                    <span class="extension-title"><strong>{item.displayName}</strong> <small>Version {item.version}{item.author ? ` · ${item.author}` : ""}</small></span>
+                    <span class="extension-title"><strong>{item.displayName}</strong> <small>Version {item.version}{item.author ? ` · ${item.author}` : ""}</small>{#if noAccountRank(item.id) >= 0}<Badge state="healthy">No account needed</Badge>{/if}</span>
                     <p>{item.description ? sourceDescription(item.description) : "No description from the publisher."}</p>
                   </div>
                   <span></span>

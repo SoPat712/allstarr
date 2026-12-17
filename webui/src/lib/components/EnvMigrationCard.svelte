@@ -103,7 +103,9 @@
 <ServiceAccessRestore />
 <article class="settings-card maintenance-card env-migration-card">
   <header>
-    <div><strong>Bring your Allstarr 2 setup over</strong> <small>Allstarr reads your old settings and shows what it would do with them. Nothing changes until you press Import, and your old files are never changed.</small></div>
+    <div><strong>{status?.completed || result ? "Your Allstarr 2 setup" : "Bring your Allstarr 2 setup over"}</strong> <small>{status?.completed || result
+      ? "What came over from version 2 and what still needs you is listed below. Your old files were not changed."
+      : "Allstarr reads your old settings and shows what it would do with them. Nothing changes until you press Import, and your old files are never changed."}</small></div>
     <Badge state={status?.completed ? "healthy" : "suggested"}>
       {status?.completed ? "Imported" : "Optional"}
     </Badge>
@@ -176,19 +178,19 @@
       </ul>
     </section>
     {/if}
-    {#if status?.sourcePresent}
+    {#if status?.sourcePresent && !result}
       <div class="settings-row">
         <div><strong>{status.completed ? "Your old settings were imported" : "Your old settings were found"}</strong> <small>{status.completed ? "You can look at them again. Importing again adds only what is still missing." : status.source === "environment" ? "No .env file is mounted, so they were read from the container's settings. See what Allstarr would bring over before anything is imported." : "See what Allstarr would bring over before anything is imported."}</small></div>
-        <Button variant={status.completed ? "secondary" : "default"} disabled={Boolean(action)} onclick={() => void inspect(true)}>{action === "preview-mounted" ? "Reading…" : "Show what will be imported"}</Button>
+        <Button variant={status.completed ? "secondary" : "default"} disabled={Boolean(action)} onclick={() => void inspect(true)}>{action === "preview-mounted" ? "Reading…" : status.completed ? "Look for anything missed" : "Show what will be imported"}</Button>
       </div>
     {/if}
-    <form onsubmit={(event) => { event.preventDefault(); void inspect(); }}>
+    {#if !result}<form onsubmit={(event) => { event.preventDefault(); void inspect(); }}>
       <div class="settings-row">
         <div><strong>{status?.sourcePresent ? "Or use another file" : "Choose your old .env file"}</strong> <small>The <code>.env</code> file from your Allstarr 2 folder. It is read once and not stored.</small></div>
         <FilePicker label="Old .env file" onselect={(files) => { file = files[0] ?? null; }} />
       </div>
       {#if file}<footer><Button variant="secondary" type="submit" disabled={Boolean(action)}>{action === "preview" ? "Reading…" : "Show what will be imported"}</Button></footer>{/if}
-    </form>
+    </form>{/if}
   {/if}
 
   {#if feedback}<p class:notice-error={failed} class="migration-feedback" role={failed ? "alert" : "status"}>{feedback}</p>{/if}

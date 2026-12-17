@@ -4,30 +4,32 @@
   import { matchReview, onboarding, playlistLinks, type OnboardingState } from "$lib/api";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
+  import { ChevronDown } from "@lucide/svelte";
   import EnvMigrationCard from "$lib/components/EnvMigrationCard.svelte";
   import StorageVerificationCard from "$lib/components/StorageVerificationCard.svelte";
   import ExtensionCatalogOffer from "$lib/components/ExtensionCatalogOffer.svelte";
   let { state: guideState, onChanged, embedded = false }: { state: OnboardingState; onChanged: (value: OnboardingState) => void; embedded?: boolean } = $props();
   let selected = $state(""), busy = $state(false), error = $state("");
   let showAll = $state(false);
+  // On a phone the list of steps folds away so the step itself comes first.
+  let stepsOpen = $state(false);
   let heading: HTMLHeadingElement | undefined = $state();
   const steps = $derived(guideState.steps ?? []);
-  // Someone upgrading from version 2 starts on the import: it also saves the media-server connection.
-  const upgrade = $derived(guideState.migration?.sourcePresent && !guideState.migration.completed
+  // Someone upgrading from version 2 starts on the import: before it, to run it (it also saves the media-server
+  // connection); after an automatic import, to see what came over until they mark it reviewed.
+  const upgrade = $derived(guideState.migration?.sourcePresent || guideState.migration?.completed
     ? steps.find((step) => step.id === "legacy-environment" && step.state === "pending") : undefined);
-  // The steps about version 2's files are only in the guide of an installation that came from version 2.
-  const fromVersion2 = $derived(steps.some((step) => step.id === "original-media" || step.id === "deployment"));
   const current = $derived(steps.find((step) => step.id === selected) ?? upgrade ?? steps.find((step) => step.state === "pending") ?? steps[0]);
   // Each step's button names the page it opens.
   const destinations: Record<string, string> = {
     "#/sources/services": "Sources", "#/sources/accounts": "Accounts", "#/sources/services/apple-musickit": "Apple downloads",
-    "#/settings": "Settings", "#/settings/quality": "Sound quality", "#/settings/sources": "Music sources","#/settings/backups": "Backups and health",
+    "#/settings": "Settings", "#/settings/people": "People and sign-in", "#/settings/quality": "Sound quality", "#/settings/sources": "Music sources","#/settings/backups": "Backups and health",
     "#/library/playlists": "Playlists", "#/library/matches": "Matches", "#/library/kept": "Kept songs",
   };
   // A step whose address is not listed (an older alias) still gets its page's name.
   const stepDestinations: Record<string, string> = {
     sources: "Sources", "routing-quality": "Sound quality", playlists: "Playlists", matching: "Matches",
-    "lyrics-kept": "Music sources", scrobbling: "Accounts", listeners: "Settings", apple: "Apple downloads",
+    "lyrics-kept": "Music sources", scrobbling: "Accounts", listeners: "People and sign-in", apple: "Apple downloads",
     "original-media": "Kept songs", deployment: "Backups and health",
   };
   const openLabel = (href: string) => {
@@ -55,6 +57,12 @@
       // The step list already shows each step as reviewed or skipped, and any step can be opened again, so routine
       // progress needs no notification.
       const next = await onboarding.step(current.id, action, guideState.revision);
+      // The last step reviewed or skipped finishes setup: there is nothing left to press "Finish" for.
+      if (action !== "reset" && !next.completed && !(next.steps ?? []).some((step) => step.state === "pending")) {
+        onChanged(await onboarding.complete());
+        window.location.hash = "#/";
+        return;
+      }
       onChanged(next);
       selected = next.steps?.find((step) => step.state === "pending")?.id ?? current.id;
       await tick();
@@ -83,8 +91,9 @@
   {:else}
     {#if embedded}<Button variant="text" onclick={() => selected = ""}>Back to all steps</Button>{/if}
     <div class="setup-layout">
-      <nav class="settings-card setup-steps" aria-label="Setup steps">
-        {#each steps as step, index (step.id)}<button type="button" class:active={current?.id === step.id} aria-current={current?.id === step.id ? "step" : undefined} onclick={() => selected = step.id}><span class="step-number">{step.state === "reviewed" ? "✓" : index + 1}</span><span>{step.title}<small>{step.state === "reviewed" ? "Reviewed" : step.state === "skipped" ? "Skipped" : step.required ? "Required" : "Optional"}</small></span></button>{/each}
+      <button type="button" class="steps-toggle settings-card" aria-expanded={stepsOpen} aria-controls="setup-step-list" onclick={() => stepsOpen = !stepsOpen}><span>Step {steps.findIndex(step => step.id === current?.id) + 1} of {steps.length}<small>{stepsOpen ? "Hide the steps" : "All steps"}</small></span><ChevronDown size={18} aria-hidden="true" class={stepsOpen ? "open" : ""} /></button>
+      <nav id="setup-step-list" class="settings-card setup-steps" class:folded={!stepsOpen} aria-label="Setup steps">
+        {#each steps as step, index (step.id)}<button type="button" class:active={current?.id === step.id} aria-current={current?.id === step.id ? "step" : undefined} onclick={() => { selected = step.id; stepsOpen = false; }}><span class="step-number">{step.state === "reviewed" ? "✓" : index + 1}</span><span>{step.title}<small>{step.state === "reviewed" ? "Reviewed" : step.state === "skipped" ? "Skipped" : step.required ? "Required" : "Optional"}</small></span></button>{/each}
       </nav>
       <div class="setup-content settings-stack">
         {#if current}
@@ -93,7 +102,7 @@
           {:else if current.id === "backend-identity"}
             {#await import("./SetupMediaServerStep.svelte") then { default: MediaServer }}<MediaServer />{/await}
           {:else if current.id === "original-media"}<StorageVerificationCard />
-          {:else if current.id === "sources"}<ExtensionCatalogOffer {fromVersion2} /><Button variant="outline" href={current.href ?? "#/sources/services"}>{openLabel(current.href ?? "#/sources/services")}</Button>
+          {:else if current.id === "sources"}<ExtensionCatalogOffer /><Button variant="outline" href={current.href ?? "#/sources/services"}>{openLabel(current.href ?? "#/sources/services")}</Button>
           {:else if current.href}<Button variant="outline" href={current.href}>{openLabel(current.href)}</Button>{/if}
           <div class="step-actions"><span class="settings-muted">Progress saves for your account.</span><div>{#if !current.required}<Button variant="text" disabled={busy} onclick={() => save("skip")}>Skip for now</Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Reviewed, continue</Button>{#if current.state !== "pending" && !current.required}<Button variant="text" disabled={busy} onclick={() => save("reset")}>Review again later</Button>{/if}</div></div>
         {/if}
@@ -128,5 +137,17 @@
   .step-actions > div { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
   /* The note keeps a readable width; with three buttons beside it, the buttons move to their own line instead. */
   .step-actions > span, .setup-finish p { flex: 1 1 14rem; margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); }
-  @media (max-width: 900px) { .setup-layout { grid-template-columns: minmax(0, 1fr); } .setup-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .steps-toggle { display: none; }
+  @media (max-width: 900px) {
+    .setup-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+    .setup-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .setup-steps.folded { display: none; }
+    /* The folded list's button already says which step this is. */
+    .step-count { display: none; }
+    .steps-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; min-height: 56px; padding: var(--space-2) var(--space-4); border: 0; color: var(--color-ink); font: inherit; font-size: var(--text-sm); font-weight: 500; text-align: left; cursor: pointer; }
+    .steps-toggle small { display: block; color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 400; }
+    .steps-toggle :global(svg) { flex: none; transition: transform 160ms var(--ease-standard, ease); }
+    .steps-toggle :global(svg.open) { transform: rotate(180deg); }
+  }
+  @media (prefers-reduced-motion: reduce) { .steps-toggle :global(svg) { transition: none; } }
 </style>

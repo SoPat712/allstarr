@@ -88,13 +88,15 @@ const guideSteps = [
   { id: "sources", title: "Choose your sources", explanation: "SquidWTF is no longer available, and nothing is chosen in its place. To search and play music you do not own, connect a Deezer or Qobuz account or install an extension. Accounts brought over from version 2 are switched on only if their sign-in still works.", required: false, href: "#/sources/services" },
   { id: "apple", title: "Optional Apple downloads", explanation: "Apple downloads are off by default. Run the displayed host command only when you want downloads.", required: false, href: "#/integrations/services/apple-musickit" },
 ];
-async function guideFixture(page: import("@playwright/test").Page, finished = false, steps = guideSteps) {
+async function guideFixture(page: import("@playwright/test").Page, finished = false, steps = guideSteps,
+  options: { migration?: Record<string, unknown>; migrationStatus?: Record<string, unknown>; completeCalls?: string[]; open?: boolean } = {}) {
   const reviewed = new Set<string>(); const skipped = new Set<string>();
   if (finished) reviewed.add("backend-identity");
-  let revision = 0, complete = finished;
+  // "finished" signs the administrator's media server in; "open" keeps setup itself unfinished.
+  let revision = 0, complete = finished && !options.open;
   const state = () => ({ completed: complete, setupOpen: true, shouldRedirectToSetup: !reviewed.has("backend-identity"),
     completedSteps: [...reviewed], skippedSteps: [...skipped], revision, recoveryNotices: [],
-    migration: { available: true, completed: false }, steps: steps.map((step) => ({ ...step, state: reviewed.has(step.id) ? "reviewed" : skipped.has(step.id) ? "skipped" : "pending" })),
+    migration: options.migration ?? { available: true, completed: false }, steps: steps.map((step) => ({ ...step, state: reviewed.has(step.id) ? "reviewed" : skipped.has(step.id) ? "skipped" : "pending" })),
   });
   await page.route("**/api/admin/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -106,12 +108,12 @@ async function guideFixture(page: import("@playwright/test").Page, finished = fa
       (body.action === "skip" ? skipped : reviewed).add(body.stepId); revision++;
       return route.fulfill({ json: state() });
     }
-    if (path.endsWith("/onboarding/complete")) { complete = true; revision++; return route.fulfill({ json: state() }); }
+    if (path.endsWith("/onboarding/complete")) { options.completeCalls?.push(path); complete = true; revision++; return route.fulfill({ json: state() }); }
     if (path.endsWith("/ui/home")) return route.fulfill({ json: { schema: { providers: [] }, status: {}, stats: {}, activity: { items: [] }, providerHealth: { providers: [] } } });
     if (path.endsWith("/ui/now-playing")) return route.fulfill({ json: { items: [] } });
     if (path.endsWith("/ui/schema")) return route.fulfill({ json: { configSections: [], providers: [], priorityGroups: [] } });
     if (path.endsWith("/config")) return route.fulfill({ json: {} });
-    if (path.endsWith("/migration/status")) return route.fulfill({ json: { available: true, sourcePresent: true, completed: false } });
+    if (path.endsWith("/migration/status")) return route.fulfill({ json: options.migrationStatus ?? { available: true, sourcePresent: true, completed: false } });
     if (path.endsWith("/access/backend")) return route.fulfill({ json: { settings: { supported: false, revision: "r1" }, csrfToken: "fixture" } });
     return route.fulfill({ json: {} });
   });
@@ -143,12 +145,17 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(offer).not.toContainText("SquidWTF");
     await page.reload();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
+    // On a phone the list of steps folds away behind the current step's number.
+    if (width === 390) {
+      await expect(page.getByRole("button", { name: /Review previous settings Skipped/ })).toBeHidden();
+      await guide.getByRole("button", { name: /^Step \d+ of \d+/ }).click();
+    }
     await expect(page.getByRole("button", { name: /Review previous settings Skipped/ })).toBeVisible();
     await page.getByRole("button", { name: /Optional Apple downloads Optional/ }).click();
     await expect(guide.getByText(/Apple downloads are off by default/)).toBeVisible();
     await expect(guide.getByRole("link", { name: "Open Apple downloads", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `/tmp/allstarr-setup-${width}-${theme}.png`, fullPage: true });
+    await page.screenshot({ path: `test-results/setup-guide-${width}-${theme}.png`, fullPage: true });
     await guide.getByRole("button", { name: "Finish setup", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Home", exact: true, level: 1 })).toBeVisible();
     await page.reload();
@@ -312,12 +319,14 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
   });
 }
 
-test("The setup guide asks whether to use the SpotiFLAC extension catalog and adds it only once confirmed", async ({ page }) => {
+test("The setup guide asks whether to use the SpotiFLAC extension catalog and adds it when the administrator says yes", async ({ page }) => {
   const address = "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json";
-  await guideFixture(page, false, [...guideSteps,
+  await guideFixture(page, false, [...guideSteps.map(step => step.id === "sources"
+    ? { ...step, explanation: "SquidWTF is no longer available, and nothing is chosen in its place." } : step),
     { id: "deployment", title: "Finish the upgrade", explanation: "Download a backup and keep your original folders.", required: false, href: "#/settings/backups" }]);
   const registries: Array<Record<string, unknown>> = [];
   let posted: Record<string, unknown> | null = null;
+  const item = (id: string, displayName: string) => ({ id, displayName, version: "1.0.0", downloadUrl: `https://example.com/${id}.zip`, sha256: "a".repeat(64), registryId: "catalog-1" });
   await page.route("**/api/admin/extensions/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/extensions/registries") && route.request().method() === "POST") {
@@ -326,7 +335,8 @@ test("The setup guide asks whether to use the SpotiFLAC extension catalog and ad
       return route.fulfill({ json: registries[0] });
     }
     if (path.endsWith("/extensions/registries")) return route.fulfill({ json: registries });
-    if (path.endsWith("/extensions/store")) return route.fulfill({ json: { items: [], errors: [] } });
+    if (path.endsWith("/extensions/store")) return route.fulfill({ json: { items: registries.length
+      ? [item("amazon", "Amazon Music"), item("apple-music", "Apple Music"), item("soundcloud", "SoundCloud"), item("deezer", "Deezer")] : [], errors: [] } });
     return route.fulfill({ json: [] });
   });
   await page.goto("#/");
@@ -336,24 +346,64 @@ test("The setup guide asks whether to use the SpotiFLAC extension catalog and ad
   await guide.getByRole("button", { name: "Skip for now" }).click();
   await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
   const hint = guide.getByRole("region", { name: "Use the SpotiFLAC extensions?" });
-  await expect(hint).toContainText("SquidWTF, which has shut down");
+  // SquidWTF's shutdown is said once, by the step; the card doesn't repeat it.
+  await expect(guide.getByText("SquidWTF is no longer available", { exact: false })).toBeVisible();
+  await expect(hint).not.toContainText("SquidWTF");
   await hint.screenshot({ path: "test-results/catalog-offer.png" });
   await expect(hint.getByLabel("Catalog address", { exact: true })).toHaveValue(address);
   await expect(hint.getByRole("link", { name: "About these extensions" })).toHaveAttribute("href", "https://github.com/mornyeapp/Mornye-Extension");
-  await hint.getByRole("button", { name: "Yes, add this catalog" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Add a catalog" })).toBeVisible();
-  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("SpotiFLAC extensions (Mornye)");
-  await expect(dialog.getByLabel("Registry JSON URL")).toHaveValue(address);
-  // Nothing is added until the administrator confirms.
   expect(posted).toBeNull();
-  await dialog.getByRole("button", { name: "Validate and add" }).click();
+  // "Yes" adds the catalog right away (Allstarr checks the address) and opens its list.
+  await hint.getByRole("button", { name: "Yes, add this catalog" }).click();
   await expect.poll(() => posted).toEqual({ name: "SpotiFLAC extensions (Mornye)", registryUrl: address, enabled: true });
-  // The dialog moves on to the catalog, where extensions are chosen.
-  await expect(dialog.getByRole("heading", { name: "Add a catalog" })).toHaveCount(0);
+  const dialog = page.getByRole("dialog");
+  const list = dialog.getByRole("list", { name: "Available extensions" });
+  // The ones that need no account of your own come first, in the order the card names them, and say so.
+  await expect(list.locator(".extension-title strong")).toHaveText(["Deezer", "SoundCloud", "Amazon Music", "Apple Music"]);
+  await expect(list.getByRole("listitem").filter({ hasText: "Deezer" })).toContainText("No account needed");
+  await expect(list.getByRole("listitem").filter({ hasText: "Amazon Music" })).not.toContainText("No account needed");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   // Once added, the guide says so and offers to choose services instead.
   await expect(hint.getByText("Added", { exact: true })).toBeVisible();
   await expect(hint.getByRole("button", { name: "Choose services" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+
+test("Reviewing the last step finishes setup and returns Home", async ({ page }) => {
+  const completeCalls: string[] = [];
+  await guideFixture(page, true, guideSteps.filter(step => step.id === "backend-identity" || step.id === "sources"), { completeCalls, open: true });
+  await page.goto("#/settings/setup");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  await guide.getByRole("button", { name: /Choose your sources/ }).first().click();
+  await guide.getByRole("button", { name: "Reviewed, continue" }).click();
+  await expect.poll(() => completeCalls.length).toBe(1);
+  await expect(page).toHaveURL(/#\/$/);
+  // Home no longer asks to continue setup.
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Setup progress" })).toHaveCount(0);
+});
+
+test("After an automatic upgrade, Home shows the import until its result is looked at", async ({ page }) => {
+  await guideFixture(page, true, guideSteps, {
+    open: true,
+    migration: { available: true, completed: true, sourcePresent: true, lastAppliedAt: "2026-12-17T10:00:00Z" },
+    migrationStatus: { available: true, sourcePresent: true, completed: true, lastResult: { appliedAt: "2026-12-17T10:00:00Z", settingsImported: 37,
+      accountChecks: [{ providerId: "deezer", enabled: false, reason: "Deezer refused the saved sign-in. Sign in again under Sources › Accounts." }],
+      playlistResults: [{ name: "Road trip", enabled: false, outcome: "linked_paused", reason: "Spotify failed its check, so the playlist is paused." }] } },
+  });
+  await page.goto("#/");
+  const banner = page.getByRole("region", { name: "Setup progress" });
+  await expect(banner.getByRole("heading", { name: "Your Allstarr 2 settings were brought over" })).toBeVisible();
+  await expect(banner).toContainText("Some accounts or playlists may be off until you sign in to them again.");
+  await banner.getByRole("link", { name: "See what was imported" }).click();
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  // The guide opens on the import's result, and nothing there says the import is still to come.
+  await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
+  await expect(guide).toContainText("What came over from version 2 and what still needs you is listed below.");
+  await expect(guide).not.toContainText("Nothing changes until you press Import");
+  await expect(guide).toContainText("Deezer: left off");
+  await expect(guide).toContainText("Playlist “Road trip”: paused");
+  await expect(guide.getByRole("button", { name: "Look for anything missed" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -192,6 +192,18 @@
     catch { if (current === appleRequest) appleStatusError = "Apple Music setup could not be checked. Open step 2 and refresh status."; }
   }
   $effect(() => { if (administrator && pageId === "apple-musickit") void loadAppleStatus(); });
+  // Why an account brought over from Allstarr 2 was left off: the last import's check result, by service. Read once,
+  // only when an administrator has an account that is off.
+  let importReasons = $state<Record<string, string>>({});
+  let importReasonsRead = false;
+  $effect(() => {
+    if (!administrator || importReasonsRead || !accounts.some(account => !account.enabled)) return;
+    importReasonsRead = true;
+    void settings.migrationStatus().then(status => {
+      const checks = status.lastResult?.accountChecks ?? [];
+      importReasons = Object.fromEntries(checks.filter(check => !check.enabled && check.reason).map(check => [check.providerId.toLowerCase(), check.reason]));
+    }).catch(() => {});
+  });
   function diagnosticError(cause: unknown, capability?: string) {
     const details = cause instanceof ApiError ? normalizeResponse(cause.details) as DiagnosticFailure : {};
     return diagnosticFailureMessage({ ...details, capability });
@@ -341,7 +353,8 @@
     const timing = sourceTimingLabel(item, summary(item.id));
     const fact = item.useMode === "off" || state === "disabled" ? "Not used" : problem
       ? `${problem}${metrics.total ? ` · ${metrics.passing} of ${countLabel(metrics.total, "check")} passed` : ""}`
-      : state === "needs_verification" ? "Sign in again" : state === "needs_config" ? "Connect an account to use this source"
+      : state === "needs_verification" ? "Sign in again" : state === "needs_config"
+        ? accounts.some(account => account.providerId.toLowerCase() === item.id.toLowerCase() && !account.enabled) ? "Account is off · sign in again to switch it on" : "Connect an account to use this source"
       : [qualityOf(item.id), timing === "Not applicable" ? "" : timing].filter(Boolean).join(" · ") || (sourceNeedsAccount(item) ? "Account connected" : "No account needed");
     return `${sourceOriginLabel(item)} · ${fact}`;
   }
@@ -745,7 +758,7 @@
           {#if hasLabels}{@const accountLabels = [...new Set(group.map(item => labels.get(item.id)).filter(Boolean))].join(", ")}<td data-label={accountLabels ? "Account" : undefined}>{accountLabels}</td>{/if}
           <td data-label="Owner">{[...new Set(group.map(item => item.ownerDisplayName || item.creatorDisplayName || (item.scope === "Shared" ? "Household" : "")).filter(Boolean))].join(", ")}</td>
           <td data-label="Shared with">{[...new Set(group.map(item => item.scope === "Shared" ? "Everyone" : `Just ${item.ownerDisplayName || "you"}`))].join(", ")}</td>
-          <td data-label="State">{#each [groupState(group)] as state}<StatePill tone={state.worst === "Working" ? "ok" : state.worst === "Service down" ? "stop" : ["Off", "Connected"].includes(state.worst) ? "neutral" : "warn"} text={state.text} />{#if state.worst.endsWith(" waiting")}<small class="waiting-detail">{waitingDetail(group)}</small>{/if}{/each}</td>
+          <td data-label="State">{#each [groupState(group)] as state}<StatePill tone={state.worst === "Working" ? "ok" : state.worst === "Service down" ? "stop" : ["Off", "Connected"].includes(state.worst) ? "neutral" : "warn"} text={state.text} />{#if state.worst.endsWith(" waiting")}<small class="waiting-detail">{waitingDetail(group)}</small>{:else if group.every(item => !item.enabled) && importReasons[account.providerId.toLowerCase()]}<small class="waiting-detail">Left off after the Allstarr 2 import: {importReasons[account.providerId.toLowerCase()]}</small>{/if}{/each}</td>
           <td><div class="account-menus">{#if group.some(item => item.canManage || item.canChangeAudience)}{@render accountMenu(group.filter(item => item.canManage || item.canChangeAudience), serviceName(account))}{:else}<span class="muted">Read only</span>{/if}</div></td>
         </tr>
       {/each}

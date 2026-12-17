@@ -195,3 +195,19 @@ export const spotiflacCatalog = {
   url: "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json",
   page: "https://github.com/mornyeapp/Mornye-Extension",
 };
+
+// The catalog's extensions that search and play without an account of the listener's own, in the order the setup
+// guide names them. The catalog itself doesn't say which need one, so they are listed here and shown first.
+const withoutAccount = ["deezer", "tidal-web", "qobuz-web", "ytmusic-spotiflac", "soundcloud"];
+
+/** Where an extension sits among those that need no account, or -1 when it isn't one of them. */
+export function noAccountRank(id: string) {
+  const key = id.toLowerCase().replace(/^spotiflac-/, "");
+  return withoutAccount.indexOf(key);
+}
+
+/** Catalog entries with the ones that need no account first, in their guide order; the rest keep their order. */
+export function noAccountFirst<T extends { id: string }>(items: T[]) {
+  const rank = (item: T) => { const index = noAccountRank(item.id); return index < 0 ? withoutAccount.length : index; };
+  return items.map((item, index) => ({ item, index })).sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index).map(entry => entry.item);
+}

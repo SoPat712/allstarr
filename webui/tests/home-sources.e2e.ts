@@ -50,11 +50,11 @@ test("Home shows no account count for sources that need no account", async ({ pa
   const setup = page.getByRole("region", { name: "Your setup", exact: true });
   const sources = setup.locator(".setup-tile").filter({ has: page.getByRole("heading", { name: "Sources", exact: true }) });
   // As the Services page counts them: the two that need no account are in use and working; Deezer and Spotify,
-  // with no account connected, are not in use.
-  await expect(sources).toContainText("Working");
+  // with no account connected, are not in use. Neither of the two plays music, so the household plays its library only.
+  await expect(sources).toContainText("Library only");
   await expect(sources.locator(".tile-number")).toHaveText("2");
   await expect(sources.locator(".tile-label")).toHaveText("of 2 working");
-  await expect(sources).toContainText("2 in use of 4");
+  await expect(sources).toContainText("Song details and lyrics work. Add an account or extension to play music you don't own.");
   await expect(setup).not.toContainText(/connected accounts/);
 });
 

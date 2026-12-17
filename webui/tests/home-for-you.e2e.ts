@@ -304,7 +304,7 @@ for (const { width, theme } of modes) {
     await appearance(page, width, theme); await mockForYou(page);
     await page.route("**/api/admin/auth/me", route => route.fulfill({ json: { authenticated: false, backend: "Jellyfin" } }));
     await page.goto("/"); await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
-    await expect(page.getByText("Use your Jellyfin account.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Use your Jellyfin account: the same username and password your music apps use.", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Username", { exact: true })).toBeVisible(); await shot(page, "sign-in", width, theme);
   });
 }

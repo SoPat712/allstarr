@@ -43,10 +43,13 @@
       detail: matchStats?.automatic != null && matchStats.manualMatches != null && matchStats.attention != null ? `${matchStats.automatic.toLocaleString()} by Allstarr · ${matchStats.manualMatches.toLocaleString()} by you · ${matchStats.attention.toLocaleString()} unsure` : null,
       href: "#/library/matches", link: needsReview ? `Review the ${needsReview}` : "Open matches", gauge: matchStats?.automatic != null && matchStats.manualMatches != null ? [segment("By Allstarr", matchStats.automatic, "info"), segment("By you", matchStats.manualMatches, "accent"), segment("Unsure", matchStats.attention, "warn")] : [] },
     // The same counts as the Services page; only if its accounts or checks could not be read, the sources Allstarr checked.
-    sources ? { title: "Sources", pending: !loaded.sources, state: !sources.inUse.length ? "None in use" : sources.attention.length ? `${countLabel(sources.attention.length, "needs", "need")} attention` : "Working",
-      tone: sources.attention.length ? "warn" : sources.inUse.length ? "ok" : "neutral",
+    // Song details and lyrics services work without any account; only a streaming source plays music nobody here owns,
+    // so a household without one is told it plays its own library only, not that every source works.
+    sources ? { title: "Sources", pending: !loaded.sources, state: !sources.inUse.length ? "None in use" : sources.attention.length ? `${countLabel(sources.attention.length, "needs", "need")} attention` : sources.playing.length ? "Working" : "Library only",
+      tone: sources.attention.length ? "warn" : sources.inUse.length && sources.playing.length ? "ok" : "neutral",
       number: sources.working.toLocaleString(), label: `of ${sources.inUse.length.toLocaleString()} working`,
-      detail: `${sources.inUse.length.toLocaleString()} in use of ${sources.total.toLocaleString()}`,
+      detail: sources.playing.length ? `${sources.inUse.length.toLocaleString()} in use of ${sources.total.toLocaleString()}`
+        : "Song details and lyrics work. Add an account or extension to play music you don't own.",
       href: "#/sources/services", link: sources.attention.length ? "Review sources" : "Open sources", gauge: [] }
     : { title: "Sources", pending: !loaded.sources, state: health.checked.length ? health.failing.length ? "Checked" : "Working" : "Not checked", tone: health.checked.length && !health.failing.length ? "ok" : "neutral",
       number: snapshot.providers ? (health.checked.length - health.failing.length).toLocaleString() : null, label: snapshot.providers ? `of ${health.checked.length} checked working` : null,

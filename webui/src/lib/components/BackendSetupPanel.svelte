@@ -27,7 +27,11 @@
     backend = candidate.backend;
     url = candidate.url;
   }
-  const candidateName = (candidate: BackendCandidate) => candidate.serverName || candidate.product || candidate.backend;
+  // A server left with its default name inside a container reports the container's random id (12 or 64 hex digits);
+  // the product says more than that.
+  const generatedName = (name: string) => /^[0-9a-f]{12}([0-9a-f]{52})?$/i.test(name.trim());
+  const candidateName = (candidate: BackendCandidate) =>
+    (candidate.serverName && !generatedName(candidate.serverName) ? candidate.serverName : "") || candidate.product || candidate.backend;
   const candidateDetail = (candidate: BackendCandidate) =>
     [[candidate.product || candidate.backend, candidate.version].filter(Boolean).join(" "), candidate.url].join(" · ");
   async function finishRestart() {
@@ -40,6 +44,7 @@
       if (!saved) {
         await setupAccess.connect({ backend, url, username, password, useForLibraryScans: backend === "Jellyfin" && scans }, status?.csrfToken ?? "");
         saved = true;
+        try { sessionStorage.setItem("allstarr.setup.username", username); } catch { /* sign-in just asks for it again */ }
       }
       password = "";
       await finishRestart();
@@ -52,7 +57,8 @@
   <section class="panel w-full max-w-lg p-6 sm:p-8" aria-labelledby="connect-title">
     <div class="brand-mark login-brand mb-6" aria-hidden="true">A</div>
     <h1 id="connect-title" class="text-2xl font-semibold">Connect your media server</h1>
-    <p class="mt-3 text-ink-muted">Choose Jellyfin or Subsonic / OpenSubsonic. Allstarr verifies an administrator before saving this household's connection.</p>
+    <p class="mt-3 text-ink">Allstarr sits in front of your media server: your music apps keep using your library as before, and gain search, playlists and playback from the music services you connect.</p>
+    <p class="mt-2 text-ink-muted">Choose Jellyfin or Subsonic / OpenSubsonic. Allstarr verifies an administrator before saving this household's connection.</p>
     {#if saved}<p class="mt-4" role="status">Your connection is saved. Waiting for Allstarr to restart…</p>{/if}
     {#if status && !status.storageReady}<p class="notice-error mt-4">The data folder is not ready. Check its persistent mount and permissions, then restart Allstarr.</p>{/if}
     {#if loadError}<p role="alert" class="notice-error mt-4">{loadError}</p>{/if}

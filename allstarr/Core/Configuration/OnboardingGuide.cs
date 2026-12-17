@@ -10,7 +10,7 @@ public static class SetupGuide
     public static IReadOnlyList<SetupGuideStep> Steps { get; } = Array.AsReadOnly<SetupGuideStep>(
     [
         new(OnboardingStateService.BackendIdentityStep, "Your media server", "Your media-server account decides what you can see and play. Your apps keep working while you go through setup.", null, true),
-        new(OnboardingStateService.LegacyEnvironmentStep, "Review previous settings", "Bring your settings, accounts and playlists over from Allstarr 2. You see a preview first, and nothing is imported until you confirm. Your old files are not changed. Favourites and manual match fixes that version 2 kept only in its cache are not carried over.", "#/settings/setup", false),
+        new(OnboardingStateService.LegacyEnvironmentStep, "Review previous settings", "Your settings, accounts and playlists from Allstarr 2. Your old files are not changed. Favourites and manual match fixes that version 2 kept only in its cache are not carried over.", "#/settings/setup", false),
         new("original-media", "Keep your existing songs", "Songs that version 2 kept or downloaded stay where they are. Allstarr records them in place and never moves, retags or deletes them. Follow the import in Activity; a file that changed or went missing is listed for you to check.", "#/library/kept", false),
         new("sources", "Choose your sources", "SquidWTF is no longer available, and nothing is chosen in its place. To search and play music you do not own, connect a Deezer or Qobuz account, or add the SpotiFLAC extension catalog and install a service from it. Accounts brought over from version 2 are switched on only if their sign-in still works.", "#/sources/services", false),
         new("routing-quality", "Set source order and quality", "Choose which service Allstarr tries first for song details, playback, downloads and lyrics. Set the highest quality you want and whether a lower quality is acceptable when that is all a service has. Your own songs always play from your library.", "#/settings/quality", false),
@@ -18,7 +18,7 @@ public static class SetupGuide
         new("matching", "Review matches", "Allstarr plays your own file for a playlist song whenever you have it. Look through the matches it was not sure about and correct any that are wrong.", "#/library/matches", false),
         new("lyrics-kept", "Lyrics and kept songs", "Choose where lyrics come from. Songs you heart and playlists set to keep copies can be saved for everyone on this server. Songs brought over from version 2 stay as they are: Allstarr does not change them or add lyrics files next to them.", "#/settings/sources", false),
         new("scrobbling", "Listening history and scrobbling", "Connect Last.fm, ListenBrainz or another history service if you want your plays sent there. A play that may not have arrived is shown for you to check; it is not sent a second time on its own.", "#/sources/accounts", false),
-        new("listeners", "Listener choices", "People sign in with their media-server account, and its role decides what they may do. Choose whether they can connect their own service accounts and which shared settings they can change for themselves.", "#/settings", false),
+        new("listeners", "Listener choices", "People sign in with their media-server account, and its role decides what they may do. Choose whether they can connect their own service accounts and which shared settings they can change for themselves.", "#/settings/people", false),
         new("apple", "Optional Apple downloads", "Apple downloads are off unless you turn them on, and an Apple account works without them. To turn them on, check the add-on in Sources, run the command shown there on the server, then finish the connection checks.", "#/sources/services/apple-musickit", false),
         new("deployment", "Finish the upgrade", "Download a backup and keep your original folders. When everything works, you can remove the old Valkey and lyrics containers from your compose file. Keep the previous image and a matching backup in case you want to go back.", "#/settings/backups", false)
     ]);
@@ -27,20 +27,19 @@ public static class SetupGuide
     public static IReadOnlySet<string> UpgradeOnlySteps { get; } =
         new HashSet<string>(["original-media", "deployment"], StringComparer.Ordinal);
 
-    // A new installation keeps the import step, worded for anyone who still has an old .env file to bring over: the
-    // import card is shown only inside this step.
+    // A new installation never ran version 2, so its guide has no import step: anyone who still has an old .env file
+    // to bring over finds the same import under Settings, Backups and health. Steps keep version 2 out of their text.
     public static IReadOnlyList<SetupGuideStep> NewInstallSteps { get; } = Array.AsReadOnly(Steps
-        .Where(step => !UpgradeOnlySteps.Contains(step.Id))
+        .Where(step => !UpgradeOnlySteps.Contains(step.Id) && step.Id != OnboardingStateService.LegacyEnvironmentStep)
         .Select(step => step.Id switch
         {
-            OnboardingStateService.LegacyEnvironmentStep => step with
-            {
-                Title = "Coming from Allstarr 2?",
-                Explanation = "Bring your settings over. Choose the .env file from your Allstarr 2 folder to carry its settings, accounts and playlists across. You see a preview first, and nothing is imported until you confirm. On a new installation, skip this step."
-            },
             "sources" => step with
             {
                 Explanation = "Connect a streaming account or install an extension to search and play music you do not own. Your own library works without one."
+            },
+            "lyrics-kept" => step with
+            {
+                Explanation = "Choose where lyrics come from. Songs you heart and playlists set to keep copies can be saved for everyone on this server."
             },
             _ => step
         }).ToArray());

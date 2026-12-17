@@ -57,6 +57,21 @@ describe("source presentation", () => {
     expect(counts.attention.map(item => item.id)).toEqual(["kugou"]);
     expect(counts.working).toBe(2);
     expect(counts.total).toBe(6);
+    // Lyrics services work, but none of them plays music.
+    expect(counts.playing).toEqual([]);
+  });
+
+  it("counts only sources with a set-up streaming check as able to play music", () => {
+    const check = (provider: string, capability: string, configuration = "configured", enabled = true): ProviderHealth => ({
+      provider, providerAccountId: null, providerAccountName: null, capability, accountScope: "shared",
+      supported: true, enabled, configuration, health: "healthy", ready: true, canAttempt: true, canTest: true,
+    });
+    const counts = sourceCounts([
+      { id: "lrclib", name: "LRCLib", status: "available" },
+      { id: "deezer", name: "Deezer", status: "available" },
+      { id: "qobuz", name: "Qobuz", status: "available" },
+    ], [], [check("lrclib", "lyrics"), check("deezer", "streaming"), check("qobuz", "streaming", "configured", false), check("qobuz", "metadata")]);
+    expect(counts.playing.map(item => item.id)).toEqual(["deezer"]);
   });
 
   it("refreshes source changes without fetching the catalog for ordinary playback work", () => {

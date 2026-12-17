@@ -235,7 +235,8 @@
 {/snippet}
 
 <SettingsRestartNotice />
-<section class="settings-workspace settings-split settings-surface" class:list-only={listOnly} aria-busy={refreshing}>
+<!-- The setup guide is a page of its own: it takes the full width, with a way back to the settings list. -->
+<section class="settings-workspace settings-split settings-surface" class:list-only={listOnly} class:guide-open={active === "setup" && !listOnly} aria-busy={refreshing}>
   <nav class="settings-categories" aria-label="Settings categories" bind:this={categories} use:ownScroll>
     {@render findSetting()}
     {#each groups as navGroup (navGroup.label)}
@@ -245,12 +246,12 @@
         <a href={href(id)} aria-current={!listOnly && active === id ? "page" : active === id ? "true" : undefined}><Icon size={22} aria-hidden="true" /><span><strong>{item.label}</strong>{#if summaries[id]}<small>{summaries[id]}</small>{/if}</span></a>
       {/each}
     {/each}
-    <small class="settings-version">Allstarr · beta {__APP_VERSION__}</small>
+    <small class="settings-version">Allstarr {__APP_VERSION__}</small>
   </nav>
   {#key active}<div class="settings-content settings-page-enter">
     <a class="settings-back" href="#/settings"><ArrowLeft size={20} aria-hidden="true" />Settings</a>
     <header class="settings-page-head">
-      <div><h2>{activePage.label}</h2><span class="settings-scope" data-scope={activePage.scope}>{activePage.scope === "you" ? "Just you" : "Everyone"}</span></div>
+      <div><h2>{activePage.label}</h2>{#if active !== "setup"}<span class="settings-scope" data-scope={activePage.scope}>{activePage.scope === "you" ? "Just you" : "Everyone"}</span>{/if}</div>
       <p>{active === "setup" && !onboardingState?.completed && !onboardingState?.reopenedAt ? "Set up Allstarr one step at a time. Optional steps can be skipped and done later; progress is saved for your account." : activePage.description}</p>
     </header>
     {#if loading}<RowsSkeleton count={5} />
@@ -319,6 +320,8 @@
         {#await import("./BackupsView.svelte")}<RowsSkeleton />{:then { default: Backups }}<Backups {administrator} />{:catch}<ErrorState title="This settings page could not be opened" onretry={() => window.location.reload()} />{/await}
         {#await import("./HealthView.svelte")}<RowsSkeleton />{:then { default: Health }}<Health {initialPanel} />{:catch}<ErrorState title="This settings page could not be opened" onretry={() => window.location.reload()} />{/await}
         {#if administrator}{#await import("./SupportBundleCard.svelte")}<RowsSkeleton count={2} />{:then { default: SupportBundle }}<SupportBundle />{:catch}<ErrorState title="This settings page could not be opened" onretry={() => window.location.reload()} />{/await}{/if}
+        <!-- A new installation has no import step in its guide; whoever still has an Allstarr 2 .env file brings it over here. -->
+        {#if administrator && onboardingState && !onboardingState.steps?.some(step => step.id === "legacy-environment")}<AdvancedFold placement="standalone" label="Bring settings over from Allstarr 2">{#await import("./EnvMigrationCard.svelte") then { default: EnvMigration }}<EnvMigration />{/await}</AdvancedFold>{/if}
         <AdvancedFold placement="standalone" label="Advanced: media and playlist tests, request logging">{#if diagnosticsFields.length}<SettingsFields embedded section={group("diagnostics", "Request logging", diagnosticsFields)} {config} onChanged={refresh} />{/if}<section class="settings-card" aria-label="Diagnostics">
           <div class="settings-row"><div><strong>Media pipeline</strong> <small>Checks song details, artwork and playback.</small></div><Button variant="outline" disabled={Boolean(action)} onclick={() => run("media", settings.mediaProbe, "Media pipeline checked.")}>Test media pipeline</Button></div>
           <div class="settings-row"><div><strong>Playlist readiness</strong> <small>Checks source access and which songs listeners can play.</small></div><Button variant="outline" disabled={Boolean(action)} onclick={() => run("playlists", settings.playlistProbe, "Playlist pipeline checked.")}>Test playlist readiness</Button></div>
@@ -360,6 +363,9 @@
   .settings-scope { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--color-edge-strong); border-radius: var(--radius-sm); color: var(--color-ink-muted); font-size: var(--text-sm); font-weight: 500; }
   .settings-scope[data-scope="you"] { border-color: transparent; background: var(--color-panel-raised); }
   .settings-back { display: none; }
+  .guide-open { grid-template-columns: minmax(0, 1fr); }
+  .guide-open > .settings-categories { display: none; }
+  .guide-open .settings-back { display: inline-flex; align-items: center; gap: var(--space-2); justify-self: start; min-height: 44px; color: var(--color-ink-muted); text-decoration: none; }
   .settings-link-row { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
   .settings-link-row > span { display: inline-flex; justify-self: end; align-items: center; gap: var(--space-2); color: var(--color-ink); font-size: var(--text-sm); font-weight: 500; }
   .settings-link-row:hover { background: var(--row-hover); }
