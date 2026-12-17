@@ -34,7 +34,7 @@ Allstarr keeps its database, encryption key ring and the music it saves in one d
 ## Requirements
 
 - Docker with the Compose plugin, on a 64-bit x86 or ARM host, and Git.
-- A Jellyfin server, or a Subsonic or OpenSubsonic server such as Navidrome, with an administrator account.
+- A Jellyfin server, or a Subsonic or OpenSubsonic server such as Navidrome, with an administrator account. Allstarr targets Jellyfin 12; Jellyfin 10.11 still works for now, but its support will end soon ([supported versions](docs/operations/jellyfin-music-surface-v12.md#supported-jellyfin-versions)).
 - A private network, VPN or authenticated proxy. Allstarr holds access to your media server and service accounts, so don't expose it directly to the internet.
 
 ## Quick start

@@ -256,11 +256,11 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
     }
 
     private Task<JsonNode?> DetailAsync(HealthSmokeProbeContext context, string item, CancellationToken token) => IsJellyfin(context)
-        ? JsonAsync(context, HttpMethod.Get, $"/Users/{Uri.EscapeDataString(context.PrincipalId)}/Items/{Uri.EscapeDataString(item)}", null, null, token)
+        ? JsonAsync(context, HttpMethod.Get, $"/Items/{Uri.EscapeDataString(item)}", new() { ["userId"] = context.PrincipalId }, null, token)
         : JsonAsync(context, HttpMethod.Post, "getSong", new() { ["id"] = item }, null, token);
 
     private Task<JsonNode?> HeartAsync(HealthSmokeProbeContext context, string item, bool hearted, CancellationToken token) => IsJellyfin(context)
-        ? JsonAsync(context, hearted ? HttpMethod.Post : HttpMethod.Delete, $"/Users/{Uri.EscapeDataString(context.PrincipalId)}/FavoriteItems/{Uri.EscapeDataString(item)}", null, null, token)
+        ? JsonAsync(context, hearted ? HttpMethod.Post : HttpMethod.Delete, $"/UserFavoriteItems/{Uri.EscapeDataString(item)}", new() { ["userId"] = context.PrincipalId }, null, token)
         : JsonAsync(context, HttpMethod.Post, hearted ? "star" : "unstar", new() { ["id"] = item }, null, token);
 
     private async Task VerifyHeartAsync(HealthSmokeProbeContext context, string item, bool expected, CancellationToken token)

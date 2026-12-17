@@ -46,8 +46,10 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("library", items[0].GetProperty("AllstarrSource").GetString());
         Assert.Equal("jellyfin", items[0].GetProperty("AllstarrProvider").GetProperty("id").GetString());
         Assert.Equal("Newest full album [A]", items[2].GetProperty("Name").GetString());
-        var library = reads.Requests.Where(uri => BackendRoute(uri) is "/Users/listener/Items" or "/Artists/AlbumArtists").ToArray();
-        Assert.InRange(library.Length, 1, 2);
+        // Jellyfin 12 marks the Artists routes obsolete; the album listing's credits name the library's album artists.
+        Assert.DoesNotContain(reads.Requests, uri => uri.AbsolutePath.StartsWith("/Artists", StringComparison.OrdinalIgnoreCase));
+        var library = reads.Requests.Where(uri => BackendRoute(uri) is "/Users/listener/Items").ToArray();
+        Assert.Single(library);
         var bulk = Assert.Single(library, uri => QueryHelpers.ParseQuery(uri.Query).ContainsKey("includeItemTypes"));
         Assert.Equal("PlayCount,CommunityRating,ProductionYear", QueryHelpers.ParseQuery(bulk.Query)["sortBy"].ToString());
         Assert.Equal("Descending", QueryHelpers.ParseQuery(bulk.Query)["sortOrder"].ToString());
@@ -241,11 +243,13 @@ public sealed partial class ProtocolRouteFixtureTests
         _lyricsSearchOutput.WriteLine($"Synthetic no-album lookup loop (empty albums: {emptyAlbums}), 15 ms per backend call, concurrency 4: " + before.Header);
         _lyricsSearchOutput.WriteLine("Synthetic no-album optimized cold: " + Assert.Single(cold.Headers.GetValues("Server-Timing")));
         _lyricsSearchOutput.WriteLine("Synthetic no-album optimized warm: " + Assert.Single(warm.Headers.GetValues("Server-Timing")));
-        Assert.Equal(2, libraryCalls.Length);
+        // Only the album listing: its album credits are the library's album artists, and none of them is Cedar.
+        var listing = Assert.Single(libraryCalls);
+        Assert.Equal("MusicAlbum", QueryHelpers.ParseQuery(listing.Query)["includeItemTypes"].ToString());
         Assert.DoesNotContain(libraryCalls, uri => QueryHelpers.ParseQuery(uri.Query).ContainsKey("searchTerm"));
         Assert.DoesNotContain(libraryCalls, uri => QueryHelpers.ParseQuery(uri.Query).ContainsKey("albumArtistIds"));
         Assert.Equal(7, before.JellyfinCalls);
-        Assert.Equal(2, reads.Requests.Count(uri => BackendRoute(uri) != "/Users/Me"));
+        Assert.Equal(1, reads.Requests.Count(uri => BackendRoute(uri) != "/Users/Me"));
         Assert.Equal(calls, reads.Requests.Count);
         gateway.Verify(service => service.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "cedar", It.IsAny<int>()), Times.Once);
     }
@@ -278,7 +282,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(new[] { "quartz-best", "velvet-best", "ext-deezer-album-cedar-new" }, items.Select(item => item.GetProperty("Id").GetString()));
         Assert.Equal("native-overview", items[0].GetProperty("Overview").GetString());
         Assert.Equal("native-art", items[0].GetProperty("ImageTags").GetProperty("Primary").GetString());
-        Assert.Equal(8, coldLibraryCalls);
+        // The album listing, then a search and an album lookup for each of the three artists it could not settle.
+        Assert.Equal(7, coldLibraryCalls);
         Assert.True(warmCalls == 0 && warmProviderCalls == 0,
             $"Expected no warm upstream calls; backend calls {warmCalls}, provider calls {warmProviderCalls}. {timing}");
     }
@@ -325,15 +330,13 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
-    public async Task Jellyfin_SimilarFallsBackWithoutCachingUnavailableBulkReads(bool albumsUnavailable, bool artistsUnavailable, bool truncatedAlbums)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Jellyfin_SimilarFallsBackWithoutCachingUnavailableBulkReads(bool albumsUnavailable, bool truncatedAlbums)
     {
         var reads = new SimilarLibraryReads
         {
             AlbumsUnavailable = albumsUnavailable,
-            ArtistsUnavailable = artistsUnavailable,
             TruncatedAlbums = truncatedAlbums,
             ArtistWithoutAlbums = true
         };
@@ -477,7 +480,6 @@ public sealed partial class ProtocolRouteFixtureTests
         public bool Ambiguous;
         public bool Truncated;
         public bool AlbumsUnavailable;
-        public bool ArtistsUnavailable;
         public bool ArtistWithoutAlbums;
         public bool EmptyAlbums;
         public bool MissingCredits;
@@ -494,14 +496,17 @@ public sealed partial class ProtocolRouteFixtureTests
             Requests.Add(uri);
             if (BackendRoute(uri) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             var query = QueryHelpers.ParseQuery(uri.Query);
-            var bulk = BackendRoute(uri) == "/Users/listener/Items" && query.ContainsKey("includeItemTypes") && !query.ContainsKey("albumArtistIds");
+            // Allstarr searches artists through Items; the old lookup loop measured above used Artists/AlbumArtists.
+            var artistSearch = BackendRoute(uri) == "/Artists/AlbumArtists" ||
+                BackendRoute(uri) == "/Users/listener/Items" && query.GetValueOrDefault("includeItemTypes").ToString() == "MusicArtist";
+            var bulk = BackendRoute(uri) == "/Users/listener/Items" && query.ContainsKey("includeItemTypes") && !query.ContainsKey("albumArtistIds") && !artistSearch;
             if (bulk) BulkStarted?.TrySetResult();
             if (bulk && BulkMayFinish != null) await BulkMayFinish.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             if (Delay > 0) await Task.Delay(Delay, cancellationToken);
             if (bulk) BulkFinished = true;
-            if (bulk && AlbumsUnavailable || BackendRoute(uri) == "/Artists/AlbumArtists" && !query.ContainsKey("searchTerm") && ArtistsUnavailable)
+            if (bulk && AlbumsUnavailable)
                 return Json(503, "{}");
-            if (ArtistLookupUnavailable && BackendRoute(uri) == "/Artists/AlbumArtists" && query.GetValueOrDefault("searchTerm").ToString() == "Quartz" ||
+            if (ArtistLookupUnavailable && artistSearch && query.GetValueOrDefault("searchTerm").ToString() == "Quartz" ||
                 AlbumLookupUnavailable && BackendRoute(uri) == "/Users/listener/Items" && query.GetValueOrDefault("albumArtistIds").ToString() == "quartz-id")
                 return Json(503, "{}");
             const string rows = """{"Items":[{"Id":"velvet-best","Type":"MusicAlbum","Name":"Velvet favorite","AlbumArtist":"Velvet","AlbumArtists":[{"Id":"velvet-id","Name":"Velvet"}],"ProductionYear":1999},{"Id":"quartz-best","Type":"MusicAlbum","Name":"Quartz favorite","AlbumArtist":"Quartz","AlbumArtists":[{"Id":"quartz-id","Name":"Quartz"}],"ProductionYear":2010,"ChildCount":9,"Overview":"native-overview","Genres":["Rock"],"PrimaryImageAspectRatio":1.25,"ImageTags":{"Primary":"native-art"},"BackdropImageTags":["backdrop-art"],"UserData":{"PlayCount":19}},{"Id":"quartz-new","Type":"MusicAlbum","Name":"Quartz newest","AlbumArtist":"Quartz","AlbumArtists":[{"Id":"quartz-id","Name":"Quartz"}],"ProductionYear":2025},{"Id":"native-seed","Type":"MusicAlbum","Name":"Seed album","AlbumArtist":"Seed","AlbumArtists":[{"Id":"seed-id","Name":"Seed"}]}]}""";
@@ -520,7 +525,7 @@ public sealed partial class ProtocolRouteFixtureTests
             if (Ambiguous)
                 albums.Insert(0, JsonSerializer.SerializeToElement(new { Id = "quartz-namesake", Type = "MusicAlbum", Name = "Wrong namesake", AlbumArtist = "Quartz", AlbumArtists = new[] { new { Id = "quartz-other", Name = "Quartz" } } }));
             if (bulk) return Json(200, JsonSerializer.Serialize(new { Items = albums, TotalRecordCount = albums.Count + (TruncatedAlbums ? 1 : 0) }));
-            if (BackendRoute(uri) == "/Artists/AlbumArtists")
+            if (artistSearch)
             {
                 var artists = new List<object> { new { Id = "quartz-id", Name = "Quartz" }, new { Id = "velvet-id", Name = "Velvet" }, new { Id = "seed-id", Name = "Seed" } };
                 if (ArtistWithoutAlbums) artists.Add(new { Id = "cedar-id", Name = "Cedar" });

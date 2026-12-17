@@ -572,12 +572,58 @@ public class JellyfinProxyServiceTests
 
         Assert.NotNull(captured);
         var requestUri = captured!.RequestUri!;
-        Assert.Contains("/Users/user-abc/Items/abc-123", requestUri.ToString());
+        // The older user route is asked for in the shape Jellyfin 12 answers.
+        Assert.Equal("/Items/abc-123", requestUri.AbsolutePath);
 
         var query = System.Web.HttpUtility.ParseQueryString(requestUri.Query);
+        Assert.Equal("user-abc", query.Get("userId"));
         Assert.Equal("query-token", query.Get("ApiKey"));
         Assert.DoesNotContain("api_key=", requestUri.Query, StringComparison.Ordinal);
         Assert.Equal("DateCreated,PremiereDate,ProductionYear", query.Get("Fields"));
+    }
+
+    [Theory]
+    [InlineData("Users/u-1/Items?ParentId=p&userId=other", "Items?ParentId=p&userId=u-1")]
+    [InlineData("users/u-1/items/item-1?Fields=Genres", "Items/item-1?Fields=Genres&userId=u-1")]
+    [InlineData("Users/u-1/Items/Latest?Limit=5", "Items/Latest?Limit=5&userId=u-1")]
+    [InlineData("Users/u-1/Items/Root", "Items/Root?userId=u-1")]
+    [InlineData("Users/u-1/Items/Resume?MediaTypes=Audio", "UserItems/Resume?MediaTypes=Audio&userId=u-1")]
+    [InlineData("Users/u-1/Items/item-1/UserData", "UserItems/item-1/UserData?userId=u-1")]
+    [InlineData("Users/u-1/Items/item-1/Rating?Likes=true", "UserItems/item-1/Rating?Likes=true&userId=u-1")]
+    [InlineData("Users/u-1/Items/item-1/Intros", "Items/item-1/Intros?userId=u-1")]
+    [InlineData("Users/u-1/Views?IncludeHidden=true", "UserViews?IncludeHidden=true&userId=u-1")]
+    [InlineData("Users/u-1/GroupingOptions", "UserViews/GroupingOptions?userId=u-1")]
+    [InlineData("Users/u-1/Suggestions?Limit=1", "Items/Suggestions?Limit=1&userId=u-1")]
+    [InlineData("Users/u-1/Search/Hints?SearchTerm=a", "Search/Hints?SearchTerm=a&userId=u-1")]
+    [InlineData("Users/u-1/FavoriteItems/item-1", "UserFavoriteItems/item-1?userId=u-1")]
+    [InlineData("Users/u-1/PlayedItems/item-1?DatePlayed=20260101000000", "UserPlayedItems/item-1?DatePlayed=20260101000000&userId=u-1")]
+    [InlineData("Users/u-1/Images/Primary?tag=t", "UserImage?tag=t&userId=u-1")]
+    [InlineData("Users/u-1", "Users/u-1")]
+    [InlineData("Users/Me", "Users/Me")]
+    [InlineData("Users/AuthenticateByName", "Users/AuthenticateByName")]
+    [InlineData("Users/u-1/Policy", "Users/u-1/Policy")]
+    [InlineData("Items?userId=u-1", "Items?userId=u-1")]
+    public void ItemRoutes_RewriteOlderUserRoutesToTheJellyfin12Shape(string endpoint, string expected) =>
+        Assert.Equal(expected, JellyfinItemRoutes.Current(endpoint));
+
+    [Fact]
+    public async Task SendPassthroughResponseAsync_AsksJellyfinForTheCurrentShapeOfAnOlderUserRoute()
+    {
+        HttpRequestMessage? captured = null;
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Callback<HttpRequestMessage, CancellationToken>((request, _) => captured = request)
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.NoContent));
+        var http = new DefaultHttpContext();
+        http.Request.Method = "POST";
+        http.Request.Path = "/Users/user-abc/FavoriteItems/item-1";
+
+        using var response = await _service.SendPassthroughResponseAsync(http.Request, "Users/user-abc/FavoriteItems/item-1?api_key=query-token");
+
+        Assert.Equal("/UserFavoriteItems/item-1", captured!.RequestUri!.AbsolutePath);
+        var query = System.Web.HttpUtility.ParseQueryString(captured.RequestUri.Query);
+        Assert.Equal("user-abc", query.Get("userId"));
+        Assert.Equal("query-token", query.Get("ApiKey"));
     }
 
     [Fact]

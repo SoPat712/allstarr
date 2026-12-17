@@ -311,15 +311,11 @@ public partial class JellyfinController : ControllerBase
             return await GetExternalItem(provider!, type, externalId!, HttpContext.RequestAborted);
         }
 
-        // Proxy to Jellyfin using the same route shape and query string the client sent.
+        // Proxy to Jellyfin with the client's query string, in the route shape Jellyfin 12 answers whichever one the
+        // client used.
         var endpoint = !string.IsNullOrWhiteSpace(userId)
-            ? $"Users/{userId}/Items/{itemId}"
-            : $"Items/{itemId}";
-
-        if (Request.QueryString.HasValue)
-        {
-            endpoint = $"{endpoint}{Request.QueryString.Value}";
-        }
+            ? JellyfinItemRoutes.Item(userId, itemId, Request.QueryString.Value)
+            : $"Items/{Uri.EscapeDataString(itemId)}{Request.QueryString.Value}";
 
         var (result, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
         if (statusCode == 200 && result != null) await RememberNativeCatalogTypesAsync(result.RootElement);

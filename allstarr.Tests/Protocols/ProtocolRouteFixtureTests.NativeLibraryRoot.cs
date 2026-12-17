@@ -13,8 +13,8 @@ public sealed partial class ProtocolRouteFixtureTests
     [Theory]
     [InlineData("/Items", "/Items")]
     [InlineData("/Items?Recursive=false&Fields=Name%2CCollectionType", "/Items?Recursive=false&Fields=Name%2CCollectionType")]
-    [InlineData("/Users/user-1/Items", "/Users/user-1/Items")]
-    [InlineData("/Users/user-1/Items?Recursive=false&Fields=Name%2CCollectionType", "/Users/user-1/Items?Recursive=false&Fields=Name%2CCollectionType")]
+    [InlineData("/Users/user-1/Items", "/Items?userId=user-1")]
+    [InlineData("/Users/user-1/Items?Recursive=false&Fields=Name%2CCollectionType", "/Items?Recursive=false&Fields=Name%2CCollectionType&userId=user-1")]
     public async Task JellyfinUntypedItemsRootReturnsOnlyNativeMusicCollectionsAndPreservesQuery(
         string requestPath,
         string expectedUpstreamPath)

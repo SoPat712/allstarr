@@ -325,6 +325,10 @@ public sealed partial class ProtocolRouteFixtureTests
                 if (path == "/Users/Me") return Json(200,
                     QueryHelpers.ParseQuery(request.RequestUri.Query).GetValueOrDefault("ApiKey") == "other-key"
                         ? """{"Id":"user-2","Name":"Other"}""" : """{"Id":"user-1","Name":"Owner"}""");
+                // An app's /Users/{id}/Items playlist browse reaches Jellyfin as Items?userId=.
+                if (BackendRoute(request) is var listing && listing.StartsWith("/Users/", StringComparison.Ordinal) &&
+                    listing.EndsWith("/Items", StringComparison.Ordinal) && !QueryHelpers.ParseQuery(request.RequestUri.Query).ContainsKey("Ids"))
+                    return Json(200, $$"""{"Items":[{"Id":"{{NativeId}}","Name":"Weekly","Type":"Playlist","ChildCount":3}],"TotalRecordCount":1}""");
                 if (path == "/Items")
                 {
                     var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
@@ -333,8 +337,6 @@ public sealed partial class ProtocolRouteFixtureTests
                     var ids = query.GetValueOrDefault("Ids").ToString().Split(',');
                     return Json(200, JsonSerializer.Serialize(new { Items = ids.Where(id => id != "missing").Select(id => new { Id = id, Name = "Native", Type = "Audio" }), TotalRecordCount = ids.Length }));
                 }
-                if (path.StartsWith("/Users/", StringComparison.Ordinal) && path.EndsWith("/Items", StringComparison.Ordinal))
-                    return Json(200, $$"""{"Items":[{"Id":"{{NativeId}}","Name":"Weekly","Type":"Playlist","ChildCount":3}],"TotalRecordCount":1}""");
                 return Json(200, """{"Items":[],"TotalRecordCount":0}""");
             }, services =>
             {

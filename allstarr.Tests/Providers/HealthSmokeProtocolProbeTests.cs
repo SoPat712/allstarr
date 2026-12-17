@@ -284,7 +284,7 @@ public sealed class HealthSmokeProtocolProbeTests
             else if (path == "Sessions/Playing") step = "now-playing";
             else if (path == "Sessions/Playing/Stopped") step = "scrobble";
             else if (operation == "scrobble") step = fields.GetValueOrDefault("submission") == "false" ? "now-playing" : "scrobble";
-            else if (path.Contains("FavoriteItems", StringComparison.Ordinal) || operation is "star" or "unstar")
+            else if (path.StartsWith("UserFavoriteItems/", StringComparison.Ordinal) && fields.ContainsKey("userId") || operation is "star" or "unstar")
                 step = request.Method == HttpMethod.Delete || operation == "unstar" ? "unheart" : "heart";
             else if (path == "Playlists" || operation == "createPlaylist") step = "playlist-create";
             else if (path.StartsWith("Items/fixture-playlist", StringComparison.Ordinal) || operation == "deletePlaylist") step = "playlist-delete";
@@ -294,7 +294,8 @@ public sealed class HealthSmokeProtocolProbeTests
                     : Sub(new { playlist = new { id = "fixture-playlist", entry = _songInPlaylist ? new[] { new { id = Item } } : [] } });
             else if (path.StartsWith("Playlists/", StringComparison.Ordinal) || operation == "updatePlaylist")
                 step = request.Method == HttpMethod.Delete || fields.ContainsKey("songIndexToRemove") ? "playlist-remove" : "playlist-add";
-            else if (operation == "getSong" || path.Contains("/Items/", StringComparison.Ordinal))
+            // The check asks as a current Jellyfin app does: Items/{id}?userId=, not the older Users/{id}/Items/{id}.
+            else if (operation == "getSong" || path.StartsWith("Items/", StringComparison.Ordinal) && fields.ContainsKey("userId"))
                 return MissingHeartDetails ? protocol == "Jellyfin" ? Json(new { }) : Sub(new { }) : protocol == "Jellyfin" ? Json(new { UserData = new { IsFavorite = Hearted }, RunTimeTicks = TimeSpan.FromMinutes(4).Ticks })
                     : Sub(new { song = new Dictionary<string, object?> { ["id"] = Item, ["duration"] = 240, ["starred"] = Hearted ? "2026-01-01" : null } });
             else throw new InvalidOperationException("Unexpected fixture route: " + path);

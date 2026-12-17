@@ -145,6 +145,7 @@ public class JellyfinProxyService : IDisposable
 
     public async Task<(JsonDocument? Body, int StatusCode)> GetJsonAsync(string endpoint, Dictionary<string, string>? queryParams = null, IHeaderDictionary? clientHeaders = null, CancellationToken cancellationToken = default)
     {
+        endpoint = JellyfinItemRoutes.Current(endpoint);
         if (endpoint.Contains('?'))
         {
             var parts = endpoint.Split('?', 2);
@@ -981,17 +982,16 @@ public class JellyfinProxyService : IDisposable
     private string BuildUrl(string endpoint, Dictionary<string, string>? queryParams = null)
     {
         if (FoldsIntoAnotherPath(endpoint)) throw new ArgumentException("The media server path is not valid.", nameof(endpoint));
-        var baseUrl = _settings.Url?.TrimEnd('/') ?? "";
-        var url = $"{baseUrl}/{endpoint}";
-
         if (queryParams != null && queryParams.Count > 0)
         {
             var query = string.Join("&", queryParams.Select(kv =>
                 $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-            url = $"{url}?{query}";
+            endpoint = $"{endpoint}{(endpoint.Contains('?') ? '&' : '?')}{query}";
         }
 
-        return NormalizeQueryCredentials(url);
+        // Apps may still ask for the older user-scoped routes; Jellyfin is always asked in its current shape.
+        var baseUrl = _settings.Url?.TrimEnd('/') ?? "";
+        return NormalizeQueryCredentials($"{baseUrl}/{JellyfinItemRoutes.Current(endpoint)}");
     }
 
     /// <summary>

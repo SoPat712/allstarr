@@ -40,10 +40,13 @@ public sealed partial class ProtocolRouteFixtureTests
             var path = BackendRoute(request);
             var query = Uri.UnescapeDataString(request.RequestUri!.Query);
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
-            if (path == "/Artists/AlbumArtists" && query.Contains("searchTerm=Library Friend", StringComparison.Ordinal))
+            if (path == "/Users/listener/Items" && query.Contains("includeItemTypes=MusicArtist", StringComparison.Ordinal) && query.Contains("searchTerm=Library Friend", StringComparison.Ordinal))
                 return Json(200, """{"Items":[{"Id":"lib-artist","Name":"Library Friend"}]}""");
             if (path == "/Users/listener/Items" && query.Contains("albumArtistIds=lib-artist", StringComparison.Ordinal))
                 return Json(200, """{"Items":[{"Id":"lib-album","Type":"MusicAlbum","Name":"Owned album","AlbumArtist":"Library Friend","ProductionYear":2019,"ChildCount":9,"ImageTags":{"Primary":"owned-art"}}]}""");
+            // The album listing names no album artists here, so the artist is searched by name.
+            if (path == "/Users/listener/Items" && query.Contains("includeItemTypes=MusicAlbum", StringComparison.Ordinal))
+                return Json(200, """{"Items":[{"Id":"lib-album","Type":"MusicAlbum","Name":"Owned album","AlbumArtist":"Library Friend"}],"TotalRecordCount":1}""");
             return Json(200, """{"Items":[],"TotalRecordCount":0}""");
         }, services =>
         {
@@ -105,7 +108,7 @@ public sealed partial class ProtocolRouteFixtureTests
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == "/Users/listener/Items" && query.Contains("includeItemTypes=MusicAlbum", StringComparison.Ordinal))
                 return Json(200, """{"Items":[{"Id":"lib-album","Type":"MusicAlbum","Name":"Owned album","AlbumArtist":"Library Friend","AlbumArtists":[{"Id":"lib-artist","Name":"Library Friend"}],"ProductionYear":2019,"ChildCount":9,"ImageTags":{"Primary":"owned-art"}}]}""");
-            if (path == "/Artists/AlbumArtists" && query.Contains("searchTerm=Library Friend", StringComparison.Ordinal))
+            if (path == "/Users/listener/Items" && query.Contains("includeItemTypes=MusicArtist", StringComparison.Ordinal) && query.Contains("searchTerm=Library Friend", StringComparison.Ordinal))
                 return Json(200, """{"Items":[{"Id":"lib-artist","Name":"Library Friend"}]}""");
             if (path == "/Users/listener/Items" && (query.Contains("albumArtistIds=lib-artist", StringComparison.Ordinal) || query.Contains("Ids=lib-album", StringComparison.Ordinal)))
                 return Json(200, """{"Items":[{"Id":"lib-album","Type":"MusicAlbum","Name":"Owned album","AlbumArtist":"Library Friend","ProductionYear":2019,"ChildCount":9,"ImageTags":{"Primary":"owned-art"}}]}""");

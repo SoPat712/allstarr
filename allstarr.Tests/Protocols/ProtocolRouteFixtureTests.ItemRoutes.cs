@@ -9,7 +9,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApiV2_LibraryReadsUseTheItemRoutesJellyfin12Answers()
     {
         // Jellyfin 12 no longer answers /Users/{id}/Items or /Users/{id}/Items/{id}. Allstarr's own reads for a listener
-        // ask for Items?userId= and Items/{id}?userId= instead, which Jellyfin 10.9 and later answer the same way.
+        // ask for Items?userId= and Items/{id}?userId= instead, which Jellyfin 10.11 answers the same way.
         var asked = new System.Collections.Concurrent.ConcurrentQueue<(string Path, string User)>();
         using var factory = ClientDetailsFactory(request =>
         {
@@ -17,7 +17,7 @@ public sealed partial class ProtocolRouteFixtureTests
             if (path == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (path == "/UserViews") return Json(200, """{"Items":[{"Id":"mine","Name":"My music","CollectionType":"music"}]}""");
             asked.Enqueue((path, QueryHelpers.ParseQuery(request.RequestUri.Query).GetValueOrDefault("userId").ToString()));
-            return IsLegacyUserItemsRoute(path) ? Json(404, "{}") : Json(200, V2LibrarySong);
+            return IsLegacyUserRoute(path) ? Json(404, "{}") : Json(200, V2LibrarySong);
         });
         using var fixtures = new ProviderIconFiles();
         using var client = CreateClientApiClient(factory);
@@ -31,7 +31,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.True(response.StatusCode == HttpStatusCode.OK, $"{read}: {body}");
         }
 
-        Assert.DoesNotContain(asked, call => IsLegacyUserItemsRoute(call.Path));
+        Assert.DoesNotContain(asked, call => IsLegacyUserRoute(call.Path));
         Assert.Contains(asked, call => call == ("/Items", "listener"));
     }
 }

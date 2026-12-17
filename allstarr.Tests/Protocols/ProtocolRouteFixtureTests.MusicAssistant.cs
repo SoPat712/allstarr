@@ -61,7 +61,9 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
             if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1","Name":"Fixture User"}""");
+            // Single items are asked for as Items/{id}?userId=; the expected paths name the app's older route.
             observed.Add(request.RequestUri.AbsolutePath);
+            observed.Add(BackendRoute(request));
             // Allstarr checks library access for a single item through an id lookup before relaying it.
             if (request.RequestUri.AbsolutePath == "/Items" && request.RequestUri.Query.Contains("ids=", StringComparison.OrdinalIgnoreCase) &&
                 !backendBody.StartsWith("{\"Items\"", StringComparison.Ordinal))

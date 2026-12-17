@@ -120,7 +120,7 @@ public sealed class LibraryMovedTracksTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task JellyfinMarksAreReadPerListenerAndWrittenThroughTheOlderRouteWhenNeeded()
+    public async Task JellyfinMarksAreReadPerListenerAndWrittenThroughTheCurrentRouteOnly()
     {
         var requests = new List<(HttpMethod Method, string Path, string? Body)>();
         var handler = new Handler(async request =>
@@ -128,8 +128,8 @@ public sealed class LibraryMovedTracksTests : IAsyncLifetime
             var body = request.Content == null ? null : await request.Content.ReadAsStringAsync();
             requests.Add((request.Method, request.RequestUri!.PathAndQuery, body));
             var path = request.RequestUri!.PathAndQuery;
-            if (path.StartsWith("/UserItems/", StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.NotFound);
-            if (path.StartsWith("/Users/", StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.NoContent);
+            if (path.StartsWith("/UserItems/", StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.NoContent);
+            if (path.StartsWith("/Users/", StringComparison.Ordinal)) throw new InvalidOperationException("Older user route used: " + path);
             var json = path.Contains("Filters=IsFavorite", StringComparison.Ordinal)
                 ? """{"Items":[{"Id":"a1","UserData":{"IsFavorite":true,"PlayCount":0}}]}"""
                 : """{"Items":[{"Id":"a2","UserData":{"IsFavorite":false,"PlayCount":4,"LastPlayedDate":"2026-11-30T10:00:00Z"}}]}""";
@@ -145,9 +145,9 @@ public sealed class LibraryMovedTracksTests : IAsyncLifetime
         Assert.Equal(4, read!.Single(mark => mark.BackendItemId == "a2").PlayCount);
         Assert.All(requests.Where(item => item.Method == HttpMethod.Get), item => Assert.Contains("UserId=principal-ada", item.Path));
         Assert.True(written);
-        var legacy = requests.Last();
-        Assert.Equal("/Users/principal-ada/Items/a3/UserData", legacy.Path);
-        Assert.Equal("""{"IsFavorite":true,"PlayCount":4,"Played":true}""", legacy.Body);
+        var write = Assert.Single(requests, item => item.Method == HttpMethod.Post);
+        Assert.Equal("/UserItems/a3/UserData?userId=principal-ada", write.Path);
+        Assert.Equal("""{"IsFavorite":true,"PlayCount":4,"Played":true}""", write.Body);
     }
 
     private async Task AddTrackAsync(string item, string path, string title, string? isrc, long duration)

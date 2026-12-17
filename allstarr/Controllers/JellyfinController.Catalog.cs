@@ -24,10 +24,10 @@ public partial class JellyfinController
         if (albumSongs && (parent == _settings.LibraryId ||
             _virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(parent) ||
             await _cache.GetStringAsync(NativeCatalogTypeKey(parent)) != "MusicAlbum")) return null;
-        var endpoint = userId == null ? "Items" : $"Users/{Uri.EscapeDataString(userId)}/Items";
+        var endpoint = userId == null ? $"Items{Request.QueryString}" : JellyfinItemRoutes.Items(userId, Request.QueryString.Value);
         var unfiltered = IsUnfilteredNativeCatalogView(artistAlbums ? parent : null);
         var upstreamTask = _proxyService.SendPassthroughResponseAsync(
-            Request, $"{endpoint}{Request.QueryString}", HttpContext.RequestAborted);
+            Request, endpoint, HttpContext.RequestAborted);
         using var detailCancellation = albumSongs && unfiltered
             ? CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted) : null;
         var detailTask = albumSongs && unfiltered ? _proxyService.GetJsonAsync(

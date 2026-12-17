@@ -3,8 +3,27 @@
 Allstarr exposes a deliberately music-only Jellyfin boundary. The policy is
 checked against the Jellyfin 12.0.0 and 10.11.11 OpenAPI documents in
 `apis/specifications/jellyfin/`. An operation outside the allowlist is denied by
-default on the music-app port. Only Jellyfin 10.11.11 has been tested against a
-live server; see [qualification evidence](#qualification-evidence).
+default on the music-app port. See [qualification evidence](#qualification-evidence)
+for what has been tested.
+
+## Supported Jellyfin versions
+
+Jellyfin 12 is the version Allstarr is built for. Everything Allstarr sends
+Jellyfin, its own reads and the requests it relays for apps, uses the routes in
+the Jellyfin 12 API.
+
+Jellyfin 10.11 is still supported for now, and that support is temporary: it
+will be dropped in a coming release. It works without special handling because
+10.11 already answers every route Allstarr uses. Versions before 10.11 are not
+supported.
+
+Apps may keep calling Allstarr with the older user-scoped routes that Jellyfin 12
+no longer lists, such as `Users/{userId}/Items`, `Users/{userId}/Items/{itemId}`,
+`Users/{userId}/Views`, `Users/{userId}/FavoriteItems/{itemId}` or
+`Users/{userId}/Images/Primary`. Allstarr accepts them and asks Jellyfin for the
+current shape instead (`Items?userId=`, `Items/{itemId}?userId=`,
+`UserViews?userId=`, `UserFavoriteItems/{itemId}?userId=`, `UserImage?userId=`
+and so on), so such an app keeps working on Jellyfin 12.
 
 ## Request flow
 
@@ -67,9 +86,14 @@ is renamed `MediaBrowser`, a token sent alone in `X-Emby-Token` or
 `ApiKey`. Requests Allstarr makes of its own for library artists still use the
 `Artists` routes, which Jellyfin 12 marks obsolete but serves: asking `Items`
 for the `MusicArtist` type inside one library lists other artists and other song
-counts. The HLS playlist of a service song that is in the listener's library
+counts. Similar albums no longer ask `Artists/AlbumArtists`: the library's album
+artists are the ones credited on its albums, which the album listing already
+carries, and an ambiguous name is searched with `Items` for the `MusicArtist`
+type. The HLS playlist of a service song that is in the listener's library
 is built by Allstarr from the copy's plain stream, since Jellyfin 12 serves no
-audio playlists. A client's own requests keep the routes the client chose.
+audio playlists. A client's requests keep the route the client chose, except
+that an older user-scoped route is sent in its Jellyfin 12 shape (see
+[supported Jellyfin versions](#supported-jellyfin-versions)).
 
 ## Explicitly excluded
 
@@ -138,8 +162,11 @@ the client `Limit` once to the final native-plus-external result.
 
 The safe live comparison is `tools/tests/live_jellyfin_smoke.sh`; usage and
 output are described in [the test tools guide](../../tools/tests/README.md). The
-only live runtime tested so far is Jellyfin 10.11.11. Jellyfin 12 is covered by
-the pinned OpenAPI document and fixed contract tests only, not by a live server.
+smoke script has been run against Jellyfin 10.11.11. On Jellyfin 12 the full
+policy is covered by the pinned OpenAPI document and fixed contract tests; the
+user-scoped routes Allstarr sends (`Items?userId=`, `Items/{itemId}?userId=`,
+`UserViews`, `UserItems`, `UserImage`, `Search/Hints`) were also checked against
+a live Jellyfin 12.4 server.
 
 ## Apple Music cold playback
 

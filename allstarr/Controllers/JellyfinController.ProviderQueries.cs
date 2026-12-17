@@ -144,7 +144,7 @@ public partial class JellyfinController
             }
             query["StartIndex"] = "0";
             query["Limit"] = int.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var endpoint = userId == null ? "Items" : $"Users/{Uri.EscapeDataString(userId)}/Items";
+            var endpoint = userId == null ? "Items" : JellyfinItemRoutes.Items(userId);
             var (native, status) = await _proxyService.GetJsonAsync(endpoint, query, Request.Headers);
             using (native)
             {

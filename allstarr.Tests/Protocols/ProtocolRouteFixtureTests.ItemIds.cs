@@ -76,8 +76,10 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(body.RootElement.GetProperty("FutureEnvelope").GetBoolean());
         Assert.Equal(4, body.RootElement.GetProperty("TotalRecordCount").GetInt32());
         var request = new Uri("http://fixture" + Assert.Single(nativeRequests));
-        Assert.Equal($"{prefix}/Items", request.AbsolutePath);
+        // An app's older /Users/{id}/Items request reaches Jellyfin as Items?userId=, the shape Jellyfin 12 answers.
+        Assert.Equal("/Items", request.AbsolutePath);
         var query = QueryHelpers.ParseQuery(request.Query);
+        Assert.Equal(userScoped ? "user-1" : "", query.GetValueOrDefault("userId").ToString());
         Assert.Equal("native-one,native-two", query["Ids"].ToString());
         Assert.Equal("MediaSources", query["Fields"].ToString());
         gateway.VerifyAll();
@@ -132,7 +134,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(CanonicalJson(JsonDocument.Parse(native).RootElement), CanonicalJson(rows[1]));
         Assert.Equal(4, body.RootElement.GetProperty("TotalRecordCount").GetInt32());
         var request = new Uri("http://fixture" + Assert.Single(nativeRequests));
-        Assert.Equal($"{prefix}/Items", request.AbsolutePath);
+        Assert.Equal("/Items", request.AbsolutePath);
+        Assert.Equal(userScoped ? "user-1" : "", QueryHelpers.ParseQuery(request.Query).GetValueOrDefault("userId").ToString());
         Assert.Equal("native-one", QueryHelpers.ParseQuery(request.Query)["Ids"].ToString());
         gateway.VerifyAll();
         gateway.VerifyNoOtherCalls();
@@ -257,7 +260,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             if (request.RequestUri!.AbsolutePath == "/Users/Me")
                 return Json(200, """{"Id":"user-1"}""");
-            Assert.True(request.RequestUri.AbsolutePath is "/Items" or "/Users/user-1/Items");
+            Assert.Equal("/Items", request.RequestUri.AbsolutePath);
             nativeRequests.Add(request.RequestUri.PathAndQuery);
             return Json(200, native);
         }, services =>

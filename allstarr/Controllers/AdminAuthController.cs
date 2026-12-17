@@ -277,7 +277,7 @@ public sealed class AdminAuthController : ControllerBase
             async token =>
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get,
-                    $"{_jellyfinSettings.Url!.TrimEnd('/')}/Users/{Uri.EscapeDataString(userId)}/Images/Primary?width=96&quality=90");
+                    $"{_jellyfinSettings.Url!.TrimEnd('/')}/UserImage?userId={Uri.EscapeDataString(userId)}");
                 request.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(session.JellyfinAccessToken, "AllstarrAdmin", "WebUI", "allstarr-admin-webui", AppVersion.Version));
                 using var response = await _httpClient.SendAsync(request, token);
                 var contentType = response.Content.Headers.ContentType?.MediaType;

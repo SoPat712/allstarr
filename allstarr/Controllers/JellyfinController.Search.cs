@@ -155,7 +155,7 @@ public partial class JellyfinController
         {
             _logger.LogDebug("Library artist filter requested, proxying to Jellyfin");
             var endpoint = userId != null
-                ? $"Users/{userId}/Items{Request.QueryString}"
+                ? JellyfinItemRoutes.Items(userId, Request.QueryString.Value)
                 : $"Items{Request.QueryString}";
             var (result, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
             return HandleProxyResponse(result, statusCode);
@@ -164,8 +164,6 @@ public partial class JellyfinController
         if (string.IsNullOrWhiteSpace(searchTerm))
         {
             _logger.LogDebug("Browse request with no filters, proxying to Jellyfin with full query string");
-
-            var endpoint = userId != null ? $"Users/{userId}/Items" : "Items";
 
             // The answer is the media server's own: only the fields the client asked for. Adding MediaSources to song
             // lists nearly tripled a whole library's answer for nothing, since this route reads none of them.
@@ -184,10 +182,7 @@ public partial class JellyfinController
                 _logger.LogDebug("Constrained untyped browse request to music item types");
             }
 
-            if (!string.IsNullOrEmpty(queryString))
-            {
-                endpoint = $"{endpoint}{queryString}";
-            }
+            var endpoint = userId != null ? JellyfinItemRoutes.Items(userId, queryString) : $"Items{queryString}";
 
             var (browseResult, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
 
@@ -513,15 +508,14 @@ public partial class JellyfinController
         bool recursive,
         string? userId, CancellationToken cancellationToken = default)
     {
-        var endpoint = !string.IsNullOrWhiteSpace(userId)
-            ? $"Users/{userId}/Items"
-            : "Items";
+        const string endpoint = "Items";
 
         var queryParams = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kvp in Request.Query)
         {
             queryParams[kvp.Key] = kvp.Value.ToString();
         }
+        if (!string.IsNullOrWhiteSpace(userId)) queryParams["userId"] = userId;
 
         // Normalize recovered SearchTerm while preserving every other client parameter.
         queryParams["SearchTerm"] = cleanQuery;
@@ -1170,8 +1164,9 @@ public partial class JellyfinController
     private async Task<IActionResult> ReadPlaylistBrowseAsync(string? userId, int startIndex, int limit, CancellationToken token)
     {
         userId ??= Request.Query["UserId"].FirstOrDefault();
-        var endpoint = userId == null ? "Items" : $"Users/{Uri.EscapeDataString(userId)}/Items";
+        const string endpoint = "Items";
         var parameters = Request.Query.ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        if (userId != null) parameters["userId"] = userId;
         var parentId = parameters.GetValueOrDefault("ParentId");
         var context = HttpContext.RequireProtocolExecutionContext();
         var folderId = _virtualPlaylistProtocolAdapter.CachedPlaylistsFolderId(context);

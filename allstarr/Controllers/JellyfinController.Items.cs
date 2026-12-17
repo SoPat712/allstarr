@@ -81,9 +81,9 @@ public partial class JellyfinController
             query["Ids"] = string.Join(',', nativeIds);
             query["StartIndex"] = "0";
             query["Limit"] = nativeIds.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var endpoint = string.IsNullOrWhiteSpace(userId) ? "Items" : $"Users/{userId}/Items";
+            if (!string.IsNullOrWhiteSpace(userId)) query["userId"] = userId;
             var (result, statusCode) = await _proxyService.GetJsonAsync(
-                QueryHelpers.AddQueryString(endpoint, query), null, Request.Headers);
+                QueryHelpers.AddQueryString("Items", query), null, Request.Headers);
             if (statusCode != StatusCodes.Status200OK || result == null)
                 return HandleProxyResponse(result, statusCode);
 
@@ -111,9 +111,9 @@ public partial class JellyfinController
             query["Ids"] = string.Join(',', nativeIds.Where(id => !items.ContainsKey(id)));
             query["StartIndex"] = "0";
             query["Limit"] = nativeIds.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var endpoint = string.IsNullOrWhiteSpace(userId) ? "Items" : $"Users/{userId}/Items";
+            if (!string.IsNullOrWhiteSpace(userId)) query["userId"] = userId;
             var (result, statusCode) = await _proxyService.GetJsonAsync(
-                QueryHelpers.AddQueryString(endpoint, query), null, Request.Headers);
+                QueryHelpers.AddQueryString("Items", query), null, Request.Headers);
             using (result)
             {
                 if (statusCode != StatusCodes.Status200OK || result == null)

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Identity;
@@ -79,14 +78,9 @@ public sealed class JellyfinListenerMarks : ILibraryListenerMarksBackend
         if (change.LastPlayedAt is { } played) body["LastPlayedDate"] = played.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
         if (body.Count == 0) return true;
         var json = JsonSerializer.Serialize(body);
-        using var current = await SendAsync(HttpMethod.Post,
+        using var response = await SendAsync(HttpMethod.Post,
             $"UserItems/{Escape(backendItemId)}/UserData?userId={Escape(listener.BackendPrincipalId)}", json, token);
-        if (current.IsSuccessStatusCode) return true;
-        if (current.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)) return false;
-        // Servers before 10.9 have only the older route.
-        using var legacy = await SendAsync(HttpMethod.Post,
-            $"Users/{Escape(listener.BackendPrincipalId)}/Items/{Escape(backendItemId)}/UserData", json, token);
-        return legacy.IsSuccessStatusCode;
+        return response.IsSuccessStatusCode;
     }
 
     private bool Configured => !string.IsNullOrWhiteSpace(_settings.Url) && !string.IsNullOrWhiteSpace(_settings.ApiKey);

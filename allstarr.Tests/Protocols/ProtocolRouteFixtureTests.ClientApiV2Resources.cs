@@ -240,7 +240,6 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, """{"Id":"listener"}"""),
-            "/Artists/AlbumArtists" when library => Json(200, """{"Items":[{"Id":"library-artist","Name":"Other artist"}]}"""),
             "/Users/listener/Items" when library => Json(200, """{"Items":[{"Id":"library-album","Type":"MusicAlbum","Name":"Other album","AlbumArtist":"Other artist","AlbumArtists":[{"Id":"library-artist","Name":"Other artist"}],"ProductionYear":2020,"ChildCount":10,"ImageTags":{"Primary":"albumtag"}}]}"""),
             _ => Json(200, """{"Items":[]}""")
         }, services =>

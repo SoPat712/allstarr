@@ -83,17 +83,15 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         try
         {
             var libraryTask = LibraryAlbumsAsync(http, execution, fields);
-            var artistsTask = LibraryArtistsAsync(http, execution);
             seed = await SeedAsync(http, execution, itemId, libraryTask).WaitAsync(token);
             var relatedTask = RelatedArtistsAsync(execution, seed);
             var providerTask = libraryProvider.ResolveAsync(http, execution);
             (basedOn, related) = await relatedTask.WaitAsync(token);
             var rows = await libraryTask.WaitAsync(token);
             libraryAlbums = rows ?? [];
-            libraryArtists = await artistsTask.WaitAsync(token);
-            cacheable = rows != null && libraryArtists != null ? 1 : 0;
-            complete = cacheable != 0 &&
-                (libraryAlbums.Length == 0 || libraryArtists is { Length: > 0 } && libraryAlbums.All(album => AlbumArtists(album).Any()));
+            libraryArtists = LibraryArtists(rows);
+            cacheable = rows != null ? 1 : 0;
+            complete = cacheable != 0 && libraryAlbums.All(album => AlbumArtists(album).Any());
             library = await providerTask.WaitAsync(token);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !original.CancellationToken.IsCancellationRequested)
@@ -217,23 +215,11 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         catch (Exception exception) when (exception is HttpRequestException or JsonException) { return null; }
     }
 
-    private async Task<(string Id, string Name)[]?> LibraryArtistsAsync(HttpContext http, ProtocolExecutionContext execution)
-    {
-        try
-        {
-            var (body, status) = await jellyfin.GetJsonAsync("Artists/AlbumArtists", new()
-            {
-                ["userId"] = execution.VerifiedBackendPrincipalId,
-                ["enableImages"] = "false"
-            }, http.Request.Headers, execution.CancellationToken);
-            using (body)
-                return status == 200 && body?.RootElement.TryGetProperty("Items", out var items) == true && items.ValueKind == JsonValueKind.Array &&
-                    (!body.RootElement.TryGetProperty("TotalRecordCount", out var count) || !count.TryGetInt32(out var total) || total <= items.GetArrayLength())
-                    ? items.EnumerateArray().Where(item => item.TryGetProperty("Id", out _) && item.TryGetProperty("Name", out _))
-                        .Select(item => (item.GetProperty("Id").GetString() ?? "", item.GetProperty("Name").GetString() ?? "")).ToArray() : null;
-        }
-        catch (Exception exception) when (exception is HttpRequestException or JsonException) { return null; }
-    }
+    // The library's album artists are the artists credited on its albums, which the album listing already carries.
+    // Jellyfin 12 marks the Artists/AlbumArtists route obsolete, and the listing gives the same artists without it.
+    private static (string Id, string Name)[]? LibraryArtists(JsonElement[]? libraryAlbums) =>
+        libraryAlbums?.SelectMany(AlbumArtists).Where(item => item.Id.Length > 0)
+            .DistinctBy(item => item.Id, StringComparer.OrdinalIgnoreCase).ToArray();
 
     // The first source in the listener's order that relates other artists to this one.
     private async Task<(string? Source, IReadOnlyList<Artist> Artists)> RelatedArtistsAsync(ProtocolExecutionContext execution, Seed seed)
@@ -333,14 +319,16 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
             if (best.ValueKind == JsonValueKind.Object) return LibraryAlbum(best, artist, matches[0].Id);
             if (libraryComplete) return null;
         }
-        else if (matches.Length == 0 && libraryArtists is { Length: > 0 } && libraryAlbums.Count > 0 &&
-            libraryAlbums.All(album => AlbumArtists(album).Any()))
+        // A complete listing whose albums credit nobody of this name has no album by them.
+        else if (matches.Length == 0 && libraryComplete)
             return null;
 
-        // Ambiguous names keep the server's search limit and first exact match.
-        var (artists, status) = await jellyfin.GetJsonAsync("Artists/AlbumArtists", new()
+        // Ambiguous names keep the server's search limit and first exact match. The search covers every artist, so an
+        // artist credited on an album is preferred over a namesake who only appears on songs.
+        var (artists, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId), new()
         {
-            ["userId"] = execution.VerifiedBackendPrincipalId,
+            ["includeItemTypes"] = "MusicArtist",
+            ["recursive"] = "true",
             ["searchTerm"] = artist,
             ["limit"] = "5",
             ["enableImages"] = "false"
@@ -351,8 +339,11 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
             if (status != 200 || artists == null || !artists.RootElement.TryGetProperty("Items", out var items) ||
                 items.ValueKind != JsonValueKind.Array)
             { unavailable(); return null; }
-            artistId = items.EnumerateArray().FirstOrDefault(item => item.TryGetProperty("Name", out var name) &&
-                SameName(name.GetString(), artist)) is { ValueKind: JsonValueKind.Object } match ? match.GetProperty("Id").GetString() : null;
+            var named = items.EnumerateArray().Where(item => item.TryGetProperty("Name", out var name) && SameName(name.GetString(), artist) &&
+                    item.TryGetProperty("Id", out _))
+                .Select(item => item.GetProperty("Id").GetString()).OfType<string>().ToArray();
+            artistId = named.FirstOrDefault(id => credits.Any(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase))) ??
+                named.FirstOrDefault();
         }
         if (artistId == null) return null;
         var ranked = libraryAlbums.FirstOrDefault(album => AlbumArtists(album).Any(item => item.Id == artistId));

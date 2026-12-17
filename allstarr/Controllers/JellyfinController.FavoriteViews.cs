@@ -52,7 +52,7 @@ public partial class JellyfinController
                     !header.Key.Equals("If-Modified-Since", StringComparison.OrdinalIgnoreCase))
                 .ToDictionary(header => header.Key, header => header.Value, StringComparer.OrdinalIgnoreCase));
         }
-        var endpoint = nativeEndpoint ?? (userId == null ? "Items" : $"Users/{Uri.EscapeDataString(userId)}/Items");
+        var endpoint = nativeEndpoint ?? (userId == null ? "Items" : JellyfinItemRoutes.Items(userId));
         var restricted = JellyfinFavoriteScope.RestrictNativeQuery(query);
         async Task<(System.Text.Json.JsonDocument? Native, int Status)> ReadNativeAsync() => restricted
             ? (System.Text.Json.JsonSerializer.SerializeToDocument(new { Items = Array.Empty<object>(), TotalRecordCount = 0, StartIndex = start }), 200)
