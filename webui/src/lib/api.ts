@@ -51,7 +51,15 @@ export type OnboardingState = {
     firstRun: boolean;
     lastAppliedAt?: string | null;
     sourcePresent?: boolean;
+    /** An automatic import that no administrator has looked at yet. */
+    needsReview?: boolean;
+    lastResult?: { importId?: string | null; automatic?: boolean; acknowledgedAt?: string | null } | null;
+    /** Parts of version 2's settings that wait for an administrator (Subsonic can't say who that is). */
+    waitingForAdministrator?: Array<{ part: string; reason: string; count: number; items?: string[] }>;
   };
+  /** Subsonic only: whether the library index can run, and what lets it when it can't. */
+  libraryIndex?: { state: "ready" | "waiting_for_subsonic_access"; reason?: string | null; message?: string | null;
+    action?: { kind: string; href: string } | null } | null;
 };
 
 export type RuntimeStatus = {

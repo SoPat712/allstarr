@@ -89,14 +89,15 @@ const guideSteps = [
   { id: "apple", title: "Optional Apple downloads", explanation: "Apple downloads are off by default. Run the displayed host command only when you want downloads.", required: false, href: "#/integrations/services/apple-musickit" },
 ];
 async function guideFixture(page: import("@playwright/test").Page, finished = false, steps = guideSteps,
-  options: { migration?: Record<string, unknown>; migrationStatus?: Record<string, unknown>; completeCalls?: string[]; open?: boolean } = {}) {
+  options: { migration?: Record<string, unknown>; migrationStatus?: Record<string, unknown>; completeCalls?: string[]; open?: boolean;
+    libraryIndex?: Record<string, unknown>; acknowledged?: string[] } = {}) {
   const reviewed = new Set<string>(); const skipped = new Set<string>();
   if (finished) reviewed.add("backend-identity");
   // "finished" signs the administrator's media server in; "open" keeps setup itself unfinished.
   let revision = 0, complete = finished && !options.open;
   const state = () => ({ completed: complete, setupOpen: true, shouldRedirectToSetup: !reviewed.has("backend-identity"),
     completedSteps: [...reviewed], skippedSteps: [...skipped], revision, recoveryNotices: [],
-    migration: options.migration ?? { available: true, completed: false }, steps: steps.map((step) => ({ ...step, state: reviewed.has(step.id) ? "reviewed" : skipped.has(step.id) ? "skipped" : "pending" })),
+    migration: options.migration ?? { available: true, completed: false }, libraryIndex: options.libraryIndex ?? null, steps: steps.map((step) => ({ ...step, state: reviewed.has(step.id) ? "reviewed" : skipped.has(step.id) ? "skipped" : "pending" })),
   });
   await page.route("**/api/admin/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -108,6 +109,7 @@ async function guideFixture(page: import("@playwright/test").Page, finished = fa
       (body.action === "skip" ? skipped : reviewed).add(body.stepId); revision++;
       return route.fulfill({ json: state() });
     }
+    if (path.endsWith("/onboarding/legacy-import/acknowledge")) { options.acknowledged?.push(route.request().postDataJSON().importId); return route.fulfill({ json: state() }); }
     if (path.endsWith("/onboarding/complete")) { options.completeCalls?.push(path); complete = true; revision++; return route.fulfill({ json: state() }); }
     if (path.endsWith("/ui/home")) return route.fulfill({ json: { schema: { providers: [] }, status: {}, stats: {}, activity: { items: [] }, providerHealth: { providers: [] } } });
     if (path.endsWith("/ui/now-playing")) return route.fulfill({ json: { items: [] } });
@@ -406,4 +408,32 @@ test("After an automatic upgrade, Home shows the import until its result is look
   await expect(guide).toContainText("Playlist “Road trip”: paused");
   await expect(guide.getByRole("button", { name: "Look for anything missed" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("A Subsonic library waiting for access says so on Home and in the first step", async ({ page }) => {
+  await guideFixture(page, true, guideSteps, { open: true, libraryIndex: { state: "waiting_for_subsonic_access", reason: "subsonic_access_not_granted",
+    message: "Allstarr needs one listener to allow Subsonic access before it can read the library.", action: { kind: "grant_subsonic_access", href: "#/sources/accounts" } } });
+  await page.goto("#/");
+  const notice = page.getByRole("region", { name: "Library index" });
+  await expect(notice.getByRole("heading", { name: "Your Subsonic library isn't indexed yet" })).toBeVisible();
+  await expect(notice).toContainText("Allstarr needs one listener to allow Subsonic access before it can read the library.");
+  await expect(notice.getByRole("link", { name: "Allow Subsonic access" })).toHaveAttribute("href", "#/sources/accounts");
+  await page.goto("#/settings/setup?step=backend-identity");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  await expect(guide.getByRole("heading", { name: "Your media server", exact: true })).toBeVisible();
+  await expect(guide.getByRole("link", { name: "Allow Subsonic access" })).toBeVisible();
+});
+
+test("The import report link opens the import step, and reviewing it marks the automatic import as looked at", async ({ page }) => {
+  const acknowledged: string[] = [];
+  await guideFixture(page, true, guideSteps, {
+    open: true, acknowledged,
+    migration: { available: true, completed: true, sourcePresent: true, needsReview: true, lastResult: { importId: "import-1", automatic: true } },
+    migrationStatus: { available: true, sourcePresent: true, completed: true, lastResult: { appliedAt: "2026-12-17T10:00:00Z", settingsImported: 30 } },
+  });
+  await page.goto("#/settings/setup?step=legacy-environment");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
+  await guide.getByRole("button", { name: "Reviewed, continue" }).click();
+  await expect.poll(() => acknowledged).toEqual(["import-1"]);
 });

@@ -97,7 +97,7 @@
   <section bind:this={panel} id="playlist-consent" class="consent-row" aria-label={jellyfin ? "Playlist editing in Jellyfin" : "Playlist management"} aria-busy={pending}>
     <span class="consent-icon" aria-hidden="true"><KeyRound size={20} /></span>
     <div class="consent-copy"><h2>{jellyfin ? "Playlist editing in Jellyfin" : "Playlist management"}</h2>
-      <p>{status.needsSignIn ? "Jellyfin no longer accepts the saved sign-in. Sign in again to keep playlists in order." : status.granted ? `${dateLabel(status.updatedAt) ? `Allowed since ${dateLabel(status.updatedAt)} · ` : ""}Allstarr keeps a sign-in for you, never your password.` : jellyfin ? "Keep your synced playlists in the same order as their source." : "Library reads and sign-in work without this access."}</p>
+      <p>{status.needsSignIn ? "Jellyfin no longer accepts the saved sign-in. Sign in again to keep playlists in order." : status.granted ? `${dateLabel(status.updatedAt) ? `Allowed since ${dateLabel(status.updatedAt)} · ` : ""}Allstarr keeps a sign-in for you, never your password.` : jellyfin ? "Keep your synced playlists in the same order as their source." : "Lets Allstarr read your Subsonic library in the background and change your playlists. Signing in works without it."}</p>
     </div>
     <StatePill tone={status.granted && !status.needsSignIn ? "ok" : "neutral"} text={status.granted && !status.needsSignIn ? "Allowed" : status.needsSignIn ? "Sign in again" : "Not yet"} />
     {#if status.granted || status.needsSignIn}<Button variant="text" class="consent-remove" disabled={pending} onclick={() => removeOpen = true}>{jellyfin ? "Remove" : "Revoke access"}</Button>{/if}

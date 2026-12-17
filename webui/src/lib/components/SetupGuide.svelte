@@ -9,7 +9,9 @@
   import StorageVerificationCard from "$lib/components/StorageVerificationCard.svelte";
   import ExtensionCatalogOffer from "$lib/components/ExtensionCatalogOffer.svelte";
   let { state: guideState, onChanged, embedded = false }: { state: OnboardingState; onChanged: (value: OnboardingState) => void; embedded?: boolean } = $props();
-  let selected = $state(""), busy = $state(false), error = $state("");
+  // A link such as Activity's import report can open one step: #/settings/setup?step=legacy-environment.
+  const linkedStep = typeof window === "undefined" ? "" : new URLSearchParams(window.location.hash.split("?", 2)[1] ?? "").get("step") ?? "";
+  let selected = $state(linkedStep), busy = $state(false), error = $state("");
   let showAll = $state(false);
   // On a phone the list of steps folds away so the step itself comes first.
   let stepsOpen = $state(false);
@@ -56,7 +58,11 @@
     try {
       // The step list already shows each step as reviewed or skipped, and any step can be opened again, so routine
       // progress needs no notification.
-      const next = await onboarding.step(current.id, action, guideState.revision);
+      let next = await onboarding.step(current.id, action, guideState.revision);
+      // Reviewing the import step means its automatic result has been looked at.
+      const importId = guideState.migration?.lastResult?.importId;
+      if (current.id === "legacy-environment" && action === "review" && guideState.migration?.needsReview && importId)
+        next = await onboarding.acknowledgeImport(importId).catch(() => next);
       // The last step reviewed or skipped finishes setup: there is nothing left to press "Finish" for.
       if (action !== "reset" && !next.completed && !(next.steps ?? []).some((step) => step.state === "pending")) {
         onChanged(await onboarding.complete());
@@ -77,6 +83,10 @@
     finally { busy = false; }
   }
 </script>
+{#snippet subsonicAccess()}
+  <div class="index-waiting" role="status"><p><strong>Your Subsonic library isn't indexed yet.</strong> {guideState.libraryIndex?.message ?? "Allstarr needs one listener to allow Subsonic access before it can read the library in the background."}</p>
+    <Button variant="outline" href={guideState.libraryIndex?.action?.href ?? "#/sources/accounts"}>Allow Subsonic access</Button></div>
+{/snippet}
 <section class="setup-guide" aria-labelledby="setup-title" class:embedded>
   <h3 id="setup-title" class="sr-only">Set up Allstarr</h3>
   {#if embedded && !selected}
@@ -98,6 +108,7 @@
       <div class="setup-content settings-stack">
         {#if current}
           <header><p class="step-count">Step {steps.findIndex(step => step.id === current.id) + 1} of {steps.length}</p><h3 bind:this={heading} tabindex="-1">{current.title}</h3><p class="settings-muted">{current.id === "backend-identity" ? "Your apps reach your media server through Allstarr. Nothing in your library is moved." : current.explanation}</p>{#if nothingToReview}<p class="nothing-to-review">{nothingToReview}</p>{/if}</header>
+          {#if current.id === "backend-identity" && guideState.libraryIndex?.state === "waiting_for_subsonic_access"}{@render subsonicAccess()}{/if}
           {#if current.id === "legacy-environment"}<EnvMigrationCard />
           {:else if current.id === "backend-identity"}
             {#await import("./SetupMediaServerStep.svelte") then { default: MediaServer }}<MediaServer />{/await}
@@ -131,6 +142,8 @@
   .setup-content { min-width: 0; }
   .setup-content header { display: grid; gap: var(--space-2); }
   .setup-content p { margin: 0; font-size: var(--text-sm); line-height: 1.5; }
+  .index-waiting { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-panel-raised); }
+  .index-waiting p { margin: 0; }
   .nothing-to-review { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-panel-raised); color: var(--color-ink); }
   .step-count { color: var(--color-ink-muted); font-size: var(--text-xs) !important; }
   .step-actions, .setup-finish { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }

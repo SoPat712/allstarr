@@ -29,6 +29,10 @@ export const onboarding = {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stepId, action, expectedRevision }),
   }),
   reopen: () => json<OnboardingState>("/api/admin/onboarding/reopen", { method: "POST" }),
+  /** Marks an automatic import's result as looked at, so Home stops pointing to it. */
+  acknowledgeImport: (importId: string) => json<OnboardingState>("/api/admin/onboarding/legacy-import/acknowledge", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ importId }),
+  }),
 };
 
 /** A media server found at one of the usual Docker addresses during first-run setup. */

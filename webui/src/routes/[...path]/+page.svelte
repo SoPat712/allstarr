@@ -487,7 +487,7 @@
     }
   }
   // Home's setup banner: after an automatic upgrade, the import's result until it is looked at; otherwise how far setup got.
-  const setupImportPending = $derived(Boolean(onboardingState?.migration?.completed &&
+  const setupImportPending = $derived(Boolean(onboardingState?.migration?.needsReview || onboardingState?.migration?.completed &&
     (onboardingState.steps ?? []).some((step) => step.id === "legacy-environment" && step.state === "pending")));
   const setupStarted = $derived((onboardingState?.steps ?? []).some((step) => step.state !== "pending" && step.id !== "backend-identity"));
 </script>
@@ -677,6 +677,13 @@
         </div>
       {/if}
 
+      {#if route === "/" && administrator && onboardingState?.libraryIndex?.state === "waiting_for_subsonic_access"}
+        <!-- Background reads of a Subsonic library need one listener's stored sign-in; until then nothing is indexed. -->
+        <section class="panel p-5 m-4 space-y-2" aria-label="Library index">
+          <h2>Your Subsonic library isn't indexed yet</h2><p>{onboardingState.libraryIndex.message ?? "Allstarr needs one listener to allow Subsonic access before it can read the library in the background."}</p>
+          <Button href={onboardingState.libraryIndex.action?.href ?? "#/sources/accounts"}>Allow Subsonic access</Button>
+        </section>
+      {/if}
       {#if route === "/" && administrator && onboardingState && !onboardingState.completed}
         <section class="panel p-5 m-4 space-y-2" aria-label="Setup progress">
           {#if setupImportPending}
