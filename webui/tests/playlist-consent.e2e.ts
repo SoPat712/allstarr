@@ -76,7 +76,7 @@ test("Subsonic listener explicitly grants and revokes playlist management", asyn
   const fixture = await mockConsentApp(page);
 
   await page.goto("/#/integrations/accounts");
-  const consent = page.getByRole("checkbox", { name: "Let Allstarr manage my playlists" });
+  const consent = page.getByRole("checkbox", { name: "Allow Subsonic access" });
   await expect(consent).toBeVisible();
   await expect(consent).not.toBeChecked();
   await expect(page.getByRole("link", { name: "Continue with Home SSO" })).toHaveAttribute(
@@ -87,7 +87,7 @@ test("Subsonic listener explicitly grants and revokes playlist management", asyn
   await page.getByLabel("Username", { exact: true }).fill("listener");
   await page.getByLabel("Password", { exact: true }).fill("login-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Playlist management" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Subsonic access" })).toBeVisible();
   expect(fixture.loginBodies).toEqual([{
     username: "listener",
     password: "login-password",
@@ -96,18 +96,18 @@ test("Subsonic listener explicitly grants and revokes playlist management", asyn
   }]);
 
   await expect(page.getByText("Lets Allstarr read your Subsonic library in the background and change your playlists. Signing in works without it.")).toBeVisible();
-  await page.getByRole("button", { name: "Allow playlist management", exact: true }).click();
+  await page.getByRole("button", { name: "Allow Subsonic access", exact: true }).click();
   await page.getByLabel("Subsonic password").fill("reauth-password");
-  await page.getByRole("dialog").getByRole("button", { name: "Allow playlist management" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Allow Subsonic access" }).click();
   await expect(page.getByText("Allowed", { exact: true })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Playlist management allowed" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Subsonic access allowed" })).toBeVisible();
   expect(fixture.consentWrites[0]).toEqual({ method: "POST", body: { password: "reauth-password" } });
 
   await page.getByRole("button", { name: "Revoke access" }).click();
   expect(fixture.consentWrites).toHaveLength(1);
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove sign-in" }).click();
-  await expect(page.getByRole("button", { name: "Allow playlist management" })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Playlist management revoked." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Allow Subsonic access" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Subsonic access revoked." })).toBeVisible();
   expect(fixture.consentWrites[1]).toEqual({ method: "DELETE" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -121,14 +121,22 @@ test("Jellyfin login and unsupported account status do not show Subsonic consent
     return json(route, {});
   });
   await page.goto("/");
-  await expect(page.getByRole("checkbox", { name: "Let Allstarr manage my playlists" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Allow Subsonic access" })).toHaveCount(0);
 });
 
+
+test("Subsonic sign-in right after the Connect form allowed access does not ask again", async ({ page }) => {
+  await mockConsentApp(page);
+  await page.addInitScript(() => { sessionStorage.setItem("allstarr.setup.username", "listener"); sessionStorage.setItem("allstarr.setup.subsonicAccess", "1"); });
+  await page.goto("/#/integrations/accounts");
+  await expect(page.getByLabel("Username", { exact: true })).toHaveValue("listener");
+  await expect(page.getByRole("checkbox", { name: "Allow Subsonic access" })).toHaveCount(0);
+});
 
 test("Subsonic native sign-in saves explicitly checked consent", async ({ page }) => {
   const fixture = await mockConsentApp(page);
   await page.goto("/#/integrations/accounts");
-  await page.getByRole("checkbox", { name: "Let Allstarr manage my playlists" }).check();
+  await page.getByRole("checkbox", { name: "Allow Subsonic access" }).check();
   await page.getByLabel("Username", { exact: true }).fill("listener");
   await page.getByLabel("Password", { exact: true }).fill("login-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

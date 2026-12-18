@@ -69,8 +69,8 @@
       <header>
         <div>
           
-          <Dialog.Title>Connect Subsonic for background features</Dialog.Title>
-          <Dialog.Description>Allow Allstarr to index your library and create recommendation playlists when you are not signed in.</Dialog.Description>
+          <Dialog.Title>Allow Subsonic access?</Dialog.Title>
+          <Dialog.Description>Lets Allstarr read your Subsonic library in the background and keep your playlists in order.</Dialog.Description>
         </div>
         <Dialog.Close class="icon-button" aria-label="Close library access"><X size={18} aria-hidden="true" /></Dialog.Close>
       </header>

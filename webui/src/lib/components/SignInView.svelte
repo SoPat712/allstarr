@@ -8,11 +8,12 @@
   } = $props();
   // Right after setup saves the media-server connection, the administrator who just typed their account signs in with
   // it again; the name is carried over for this browser tab only (never the password).
-  let justConnected = $state(false);
+  let justConnected = $state(false), accessAllowed = $state(false);
   $effect.pre(() => {
     try {
       const name = sessionStorage.getItem("allstarr.setup.username");
       if (name) { justConnected = true; if (!username) username = name; sessionStorage.removeItem("allstarr.setup.username"); }
+      if (sessionStorage.getItem("allstarr.setup.subsonicAccess") === "1") { accessAllowed = true; sessionStorage.removeItem("allstarr.setup.subsonicAccess"); }
     } catch { /* storage can be unavailable; the form still works */ }
   });
 </script>
@@ -46,10 +47,10 @@
           <input bind:checked={rememberMe} type="checkbox" class="size-4 accent-signal" disabled={busy} />
           Keep me signed in
         </label>
-        {#if backend.toLowerCase() === "subsonic"}
+        {#if backend.toLowerCase() === "subsonic" && !accessAllowed}
           <label class="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
             <input bind:checked={managePlaylists} type="checkbox" class="size-4 accent-signal" disabled={busy} />
-            <span>Let Allstarr manage my playlists<small class="block text-xs">Keeps your sign-in, encrypted, so Allstarr can read your library and change your playlists on {backend} for you.</small></span>
+            <span>Allow Subsonic access<small class="block text-xs">Keeps your password encrypted so Allstarr can read your library in the background and keep your playlists on {backend} in order.</small></span>
           </label>
         {/if}
         {#if error}<p class="notice-error" role="alert">{error}</p>{/if}

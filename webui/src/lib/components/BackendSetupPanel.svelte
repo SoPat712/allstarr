@@ -44,7 +44,11 @@
       if (!saved) {
         await setupAccess.connect({ backend, url, username, password, useForLibraryScans: scans }, status?.csrfToken ?? "");
         saved = true;
-        try { sessionStorage.setItem("allstarr.setup.username", username); } catch { /* sign-in just asks for it again */ }
+        try {
+          sessionStorage.setItem("allstarr.setup.username", username);
+          // Subsonic access was just allowed with this account, so sign-in needn't offer it again.
+          if (backend === "Subsonic" && scans) sessionStorage.setItem("allstarr.setup.subsonicAccess", "1");
+        } catch { /* sign-in just asks for it again */ }
       }
       password = "";
       await finishRestart();
@@ -87,7 +91,7 @@
         {#if backend === "Jellyfin"}<label class="flex items-start gap-3"><Checkbox bind:checked={scans} disabled={busy} /><span class="grid gap-1"><span>Let Allstarr tell Jellyfin when it adds songs</span><small class="text-sm text-ink-muted">Jellyfin then looks for them straight away instead of at its next scan. Allstarr keeps only an encrypted access token from this sign-in; your password is not stored.</small></span></label>{/if}
         <!-- Subsonic has no sign-in tokens: reading the library in the background needs this account's password, kept
              encrypted, so it is asked for here, once, instead of in a separate step after setup. -->
-        {#if backend === "Subsonic"}<label class="flex items-start gap-3"><Checkbox bind:checked={scans} disabled={busy} /><span class="grid gap-1"><span>Let Allstarr read your library in the background</span><small class="text-sm text-ink-muted">Allstarr keeps this account's password encrypted on this server so it can index your library and update the playlists it syncs. You can revoke it under Sources › Accounts.</small></span></label>{/if}
+        {#if backend === "Subsonic"}<label class="flex items-start gap-3"><Checkbox bind:checked={scans} disabled={busy} /><span class="grid gap-1"><span>Allow Subsonic access</span><small class="text-sm text-ink-muted">Allstarr keeps this account's password encrypted on this server so it can read your library in the background and update the playlists it syncs. You can revoke it under Sources › Accounts.</small></span></label>{/if}
         <Button type="submit" disabled={busy || !status?.storageReady} class="w-full">{busy ? "Verifying…" : "Verify and save"}</Button>
       </form>
     {/if}

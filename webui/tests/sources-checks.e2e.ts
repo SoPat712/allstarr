@@ -168,7 +168,7 @@ for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"], [
     await expect(page.locator(".grouped-row")).toHaveCount(1);
     const hearts = page.getByRole("region", { name: "Shared provider hearts", exact: true });
     // Nobody to pair: the card says why instead of showing a form that can't be used.
-    await expect(hearts).toContainText("No eligible");
+    await expect(hearts).toContainText("Nobody has signed in both ways yet");
     await expect(hearts.getByRole("button", { name: "Review profiles", exact: true })).toHaveCount(0);
     await page.getByRole("searchbox", { name: "Search accounts" }).fill("ListenBrainz");
     await expect(page.getByRole("link", { name: "Open Apple Music account" })).toBeHidden();

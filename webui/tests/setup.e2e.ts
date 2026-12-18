@@ -36,7 +36,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(page.getByLabel("Media server type")).toHaveValue("Subsonic");
     await expect(page.getByLabel("Media server address")).toHaveValue("http://navidrome:4533");
     await expect(page.getByLabel("Let Allstarr tell Jellyfin when it adds songs")).toHaveCount(0);
-    await expect(page.getByLabel("Let Allstarr read your library in the background")).toBeChecked();
+    await expect(page.getByLabel("Allow Subsonic access")).toBeChecked();
     await page.getByLabel("Media server address").fill("http://fixture.invalid:4533");
     await expect(found.getByRole("radio", { checked: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Check/ })).toHaveCount(0);
@@ -400,6 +400,8 @@ test("After an automatic upgrade, Home shows the import until its result is look
   const banner = page.getByRole("region", { name: "Setup progress" });
   await expect(banner.getByRole("heading", { name: "Your Allstarr 2 settings were brought over" })).toBeVisible();
   await expect(banner).toContainText("Some accounts or playlists may be off until you sign in to them again.");
+  // The automatic import may already mark its step reviewed, so the link names the step rather than the next pending one.
+  await expect(banner.getByRole("link", { name: "See what was imported" })).toHaveAttribute("href", "#/settings/setup?step=legacy-environment");
   await banner.getByRole("link", { name: "See what was imported" }).click();
   const guide = page.getByRole("region", { name: "Set up Allstarr" });
   // The guide opens on the import's result, and nothing there says the import is still to come.
@@ -467,4 +469,57 @@ test("A Subsonic upgrade lists what waits for an administrator, and the last ste
   await expect(checklist.getByRole("link", { name: /4 items wait for you/ })).toHaveAttribute("href", "#/settings/setup?step=legacy-environment");
   await expect(checklist.getByRole("link", { name: /Download a backup/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("A step already reviewed offers continuing or undoing, and a finished guide no longer offers to finish", async ({ page }) => {
+  await guideFixture(page, true);
+  await page.goto("#/settings/setup");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  await guide.getByRole("button", { name: /Your media server/ }).first().click();
+  await expect(guide.getByRole("heading", { name: "Your media server", exact: true })).toBeVisible();
+  await expect(guide.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
+  await expect(guide.getByRole("button", { name: "Reviewed, continue" })).toHaveCount(0);
+  await expect(guide.getByRole("button", { name: "Skip for now" })).toHaveCount(0);
+  await expect(guide.getByRole("button", { name: "Finish setup", exact: true })).toHaveCount(0);
+  await expect(guide).toContainText("Setup is finished. Any step can be opened again.");
+});
+
+test("The Subsonic index notice shows above whichever step is open", async ({ page }) => {
+  await guideFixture(page, true, guideSteps, { open: true, libraryIndex: { state: "waiting_for_subsonic_access", message: "Allow Subsonic access so Allstarr can read the library.", action: { kind: "subsonic-access", href: "#/sources/accounts" } } });
+  await page.goto("#/settings/setup?step=sources");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
+  await expect(guide.getByRole("status").filter({ hasText: "Your Subsonic library isn't indexed yet." })).toBeVisible();
+  await expect(guide.getByRole("link", { name: "Allow Subsonic access" })).toHaveAttribute("href", "#/sources/accounts");
+});
+
+test("After an upgrade, steps name the playlists and accounts the import left off", async ({ page }) => {
+  await guideFixture(page, true, [...guideSteps, { id: "playlists", title: "Review playlists", explanation: "Check each playlist.", required: false, href: "#/library/playlists" }], {
+    open: true, migration: { available: true, completed: true, sourcePresent: true },
+    migrationStatus: { available: true, completed: true, lastResult: { accountChecks: [
+      { providerId: "deezer", enabled: false, reason: "Deezer refused the saved sign-in." },
+      { providerId: "lastfm", enabled: false, reason: "Last.fm refused the saved sign-in." },
+      { providerId: "spotify", enabled: true, reason: "Verified." }] } },
+  });
+  await page.route("**/api/admin/playlist-links", (route) => route.fulfill({ json: { playlistLinks: [
+    { id: "a", name: "Road trip", enabled: false }, { id: "b", name: "On repeat", enabled: true }, { id: "c", name: "Old mix", enabled: false }] } }));
+  await page.goto("#/settings/setup?step=sources");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  await expect(guide.getByRole("status").filter({ hasText: "Deezer was left off after the import." })).toBeVisible();
+  await expect(guide).not.toContainText("Last.fm was left off");
+  await guide.getByRole("button", { name: /Review playlists/ }).first().click();
+  await expect(guide.getByRole("status").filter({ hasText: "2 playlists are paused: Road trip and Old mix." })).toBeVisible();
+});
+
+test("Setup opens by itself once, from Home, and a reload stays on the page it was on", async ({ page }) => {
+  await guideFixture(page);
+  await page.goto("/#/settings/people");
+  await page.waitForLoadState("networkidle");
+  await expect(page).toHaveURL(/#\/settings\/people$/);
+  // Each visit is a fresh page load in the same tab, as a reload or a bookmark would be.
+  await page.goto("about:blank"); await page.goto("/#/");
+  await expect(page).toHaveURL(/#\/settings\/setup$/);
+  await page.goto("about:blank"); await page.goto("/#/");
+  await page.waitForLoadState("networkidle");
+  await expect(page).toHaveURL(/#\/$/);
 });

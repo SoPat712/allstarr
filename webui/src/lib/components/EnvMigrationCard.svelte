@@ -20,6 +20,8 @@
   let result = $state<EnvMigrationResult | null>(null);
 
   const groups = $derived(preview ? importGroups(preview.items, preview.playlistHandoffs ?? []) : null);
+  // The connection is something the import brings in only when it saves it or stores its key; already saved, it stays.
+  const connectionImported = $derived(Boolean(preview?.backend?.savesConnection || preview?.backend?.serviceAccessAction === "verify_then_encrypt"));
   const playlists = $derived(preview ? playlistGroups(preview.playlistHandoffs ?? []) : null);
   const accounts = $derived(preview ? importAccounts(preview) : []);
   const needsCount = $derived((groups?.needs.length ?? 0) + (playlists?.needs.length ?? 0));
@@ -139,7 +141,7 @@
     <section aria-labelledby="migration-import">
       <h4 id="migration-import">Will be imported</h4>
       <ul class="migration-items">
-        {#if preview.backend}<li><span>Your {humanize(preview.backend.backend)} connection</span><small>{preview.backend.savesConnection ? "Saved, so Allstarr keeps using the same media server." : "Already saved. It stays as it is."}{preview.backend.serviceAccessAction === "verify_then_encrypt" ? " The media-server key from your old settings is checked and then stored encrypted." : ""}</small></li>{/if}
+        {#if preview.backend && connectionImported}<li><span>Your {humanize(preview.backend.backend)} connection</span><small>{preview.backend.savesConnection ? "Saved, so Allstarr keeps using the same media server." : "Already saved. It stays as it is."}{preview.backend.serviceAccessAction === "verify_then_encrypt" ? " The media-server key from your old settings is checked and then stored encrypted." : ""}</small></li>{/if}
         {#each accounts as account}<li><span>{humanize(account)} account</span><small>The saved sign-in is tested. The account is switched on only if it still works.</small></li>{/each}
         {#if playlists.ready.length}<li><span>{countLabel(playlists.ready.length, "playlist")}</span><small>{playlists.ready.map(item => item.name).join(", ")}. Each one syncs into the playlist you already have. The first sync starts about 15 minutes after the import.</small></li>{/if}
         {#if groups.imported.length}<li><span>{countLabel(groups.imported.length, "setting")}</span><small>Quality, filters, cache times and similar choices.</small>
@@ -159,10 +161,11 @@
       </section>
     {/if}
 
-    {#if groups.kept.length || groups.unused.length || groups.empty || playlists?.linked.length}
+    {#if groups.kept.length || groups.unused.length || groups.empty || playlists?.linked.length || preview.backend && !connectionImported}
       <section aria-labelledby="migration-rest">
         <h4 id="migration-rest">Not imported</h4>
         <ul class="migration-items">
+          {#if preview.backend && !connectionImported}<li><span>Your {humanize(preview.backend.backend)} connection</span><small>Already saved. It stays as it is.</small></li>{/if}
           {#if groups.kept.length}<li><span>{countLabel(groups.kept.length, "setting stays where it is", "settings stay where they are")}</span><small>Network and folder settings stay in your compose file, and values already saved in Allstarr are kept.</small>
             <details class="migration-details"><summary>Show them</summary><ul class="migration-keys">{#each groups.kept as item}<li><code>{item.key}</code>{!item.sensitive && item.valuePreview ? ` · ${item.valuePreview}` : ""}</li>{/each}</ul></details></li>{/if}
           {#if groups.unused.length}<li><span>{countLabel(groups.unused.length, "setting is", "settings are")} no longer used</span><small>Version 3 does not need them. You can leave them in the old file.</small>
@@ -204,7 +207,7 @@
     {/if}
     {#if !result}<form onsubmit={(event) => { event.preventDefault(); void inspect(); }}>
       <div class="settings-row">
-        <div><strong>{status?.sourcePresent ? "Or use another file" : "Choose your old .env file"}</strong> <small>The <code>.env</code> file from your Allstarr 2 folder. It is read once and not stored.</small></div>
+        <div><strong>{status?.sourcePresent ? "Or use another file" : "Choose your old .env file"}</strong> <small>The .env file from your Allstarr 2 folder. It is read once and not stored.</small></div>
         <FilePicker label="Old .env file" onselect={(files) => { file = files[0] ?? null; }} />
       </div>
       {#if file}<footer><Button variant="secondary" type="submit" disabled={Boolean(action)}>{action === "preview" ? "Reading…" : "Show what will be imported"}</Button></footer>{/if}

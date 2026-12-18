@@ -224,7 +224,11 @@
     if (!current.user?.isAdministrator) return;
     try {
       onboardingState = await onboarding.status();
-      if (onboardingState.shouldRedirectToSetup) window.location.hash = "#/settings/setup";
+      // Setup opens by itself once per browser session, from Home: a reload or a bookmarked page stays where it is.
+      if (onboardingState.shouldRedirectToSetup && route === "/" && sessionStorage.getItem("allstarr.setup.opened") !== "1") {
+        sessionStorage.setItem("allstarr.setup.opened", "1");
+        window.location.hash = "#/settings/setup";
+      }
     } catch (cause) {
       onboardingError = cause instanceof Error ? cause.message : "Setup status is unavailable.";
     }
@@ -681,7 +685,7 @@
           {#if setupImportPending}
             <!-- An automatic upgrade imports version 2's settings before anyone signs in; this stays until the result is looked at. -->
             <h2>Your Allstarr 2 settings were brought over</h2><p>{onboardingState.migration.lastAppliedAt ? `Imported ${new Date(onboardingState.migration.lastAppliedAt).toLocaleDateString(undefined, { day: "numeric", month: "long" })}. ` : ""}Some accounts or playlists may be off until you sign in to them again. See what came over and what still needs you.</p>
-            <Button href="#/settings/setup">See what was imported</Button>
+            <Button href="#/settings/setup?step=legacy-environment">See what was imported</Button>
           {:else}
             <h2>{setupStarted ? "Continue setting up Allstarr" : "Set up Allstarr"}</h2><p>{setupStarted ? "Your progress is saved." : "A few optional steps:"} Review sources, playlists and household settings when you are ready.</p>
             <ul>{#each (onboardingState.steps ?? []).filter((step) => step.state === "pending").slice(0, 3) as step}<li>{step.title} · {step.required ? "Required" : "Optional"}</li>{/each}</ul>

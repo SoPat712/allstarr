@@ -421,7 +421,7 @@ test("Maintenance reports cache budgets and confirms category purge", async ({ p
     document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
-test("Administrators can reopen durable setup from Maintenance", async ({ page }) => {
+test("Administrators can walk through finished setup again from Maintenance", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await mockApi(page);
   await page.goto("#/settings/maintenance");
@@ -432,13 +432,11 @@ test("Administrators can reopen durable setup from Maintenance", async ({ page }
   await expect(setup.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
   await setup.getByRole("button", { name: "Back to all steps", exact: true }).click();
   await expect(setup.getByRole("list", { name: "Setup steps", exact: true })).toBeVisible();
-  await setup.getByRole("button", { name: "Finish setup" }).scrollIntoViewIfNeeded();
-  await expect(setup.getByRole("button", { name: "Finish setup" })).toBeInViewport();
+  // Setup was finished before, so walking through it again offers no second "Finish setup".
+  await expect(setup.getByRole("button", { name: "Finish setup" })).toHaveCount(0);
+  await expect(setup).toContainText("Setup is finished. Any step can be opened again.");
   await page.keyboard.press("Escape");
   await expect(setup).toBeVisible();
-  await setup.getByRole("button", { name: "Finish setup", exact: true }).click();
-  await expect(page).toHaveURL(/#\/$/);
-  await expect(setup).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

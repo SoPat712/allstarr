@@ -1,7 +1,8 @@
 <script lang="ts">
   import { countLabel } from "$lib/count-label";
   import { tick } from "svelte";
-  import { matchReview, onboarding, playlistLinks, type OnboardingState } from "$lib/api";
+  import { matchReview, onboarding, playlistLinks, settings, type OnboardingState } from "$lib/api";
+  import { humanize } from "$lib/sources";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import { ChevronDown } from "@lucide/svelte";
@@ -21,7 +22,13 @@
   // connection); after an automatic import, to see what came over until they mark it reviewed.
   const upgrade = $derived(guideState.migration?.sourcePresent || guideState.migration?.completed
     ? steps.find((step) => step.id === "legacy-environment" && step.state === "pending") : undefined);
-  const current = $derived(steps.find((step) => step.id === selected) ?? upgrade ?? steps.find((step) => step.state === "pending") ?? steps[0]);
+  const nextStep = $derived(upgrade ?? steps.find((step) => step.state === "pending"));
+  const current = $derived(steps.find((step) => step.id === selected) ?? nextStep ?? steps[0]);
+  // The import step needs the administrator while the automatic import holds things back or hasn't been looked at.
+  const importWaits = $derived(Boolean(guideState.migration?.needsReview || guideState.migration?.waitingForAdministrator?.length));
+  const stepNote = (step: NonNullable<OnboardingState["steps"]>[number]) => step.id === "legacy-environment" && importWaits ? "Needs you"
+    : step.state === "reviewed" ? "Reviewed" : step.state === "skipped" ? "Skipped" : step.required ? "Required" : "Optional";
+  const indexWaits = $derived(guideState.libraryIndex?.state === "waiting_for_subsonic_access");
   // Each step's button names the page it opens.
   const destinations: Record<string, string> = {
     "#/sources/services": "Sources", "#/sources/accounts": "Accounts", "#/sources/services/apple-musickit": "Apple downloads",
@@ -40,11 +47,17 @@
   };
   // The review steps say so when there is nothing to review yet; each count is read once, when its step opens.
   let playlistCount = $state<number | null>(null), matchCount = $state<number | null>(null);
+  // After an upgrade, the steps that hold what the import left off say so: paused playlists, accounts that are off.
+  let pausedPlaylists = $state<string[]>([]), accountsOff = $state<string[]>([]);
+  const scrobblers = new Set(["lastfm", "listenbrainz"]);
   const counted = new Set<string>();
   $effect(() => {
     const id = current?.id;
     if (!id || counted.has(id)) return;
-    if (id === "playlists") { counted.add(id); void playlistLinks.list().then((value) => { playlistCount = value.playlistLinks?.length ?? null; }).catch(() => {}); }
+    if (id === "playlists") { counted.add(id); void playlistLinks.list().then((value) => { playlistCount = value.playlistLinks?.length ?? null;
+      pausedPlaylists = (value.playlistLinks ?? []).filter((link) => !link.enabled).map((link) => link.name); }).catch(() => {}); }
+    if ((id === "sources" || id === "scrobbling") && guideState.migration?.completed && !counted.has("accounts")) { counted.add("accounts");
+      void settings.migrationStatus().then((value) => { accountsOff = (value.lastResult?.accountChecks ?? []).filter((check) => !check.enabled).map((check) => check.providerId.toLowerCase()); }).catch(() => {}); }
     if (id === "matching") { counted.add(id); void matchReview.list({ pageSize: 1 }).then((value) => { matchCount = value.stats?.total ?? null; }).catch(() => {}); }
   });
   const nothingToReview = $derived(current?.id === "playlists" && playlistCount === 0
@@ -52,6 +65,12 @@
     : current?.id === "matching" && matchCount === 0
       ? "There are no matches to review yet. Allstarr matches the songs of each playlist you add."
       : "");
+  const names = (items: string[]) => items.length < 3 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+  const offHere = $derived(accountsOff.filter((id) => current?.id === "scrobbling" ? scrobblers.has(id) : current?.id === "sources" && !scrobblers.has(id)));
+  const pendingHere = $derived(current?.id === "playlists" && pausedPlaylists.length
+    ? `${countLabel(pausedPlaylists.length, "playlist is", "playlists are")} paused: ${names(pausedPlaylists.slice(0, 4))}${pausedPlaylists.length > 4 ? " and more" : ""}. Resume them from Playlists once their account works again.`
+    : offHere.length ? `${names(offHere.map((id) => humanize(id)))} ${offHere.length === 1 ? "was" : "were"} left off after the import. Sign in again from Accounts to switch ${offHere.length === 1 ? "it" : "them"} on.`
+    : "");
   async function save(action: string) {
     if (!current || busy) return;
     busy = true; error = "";
@@ -89,11 +108,12 @@
 {/snippet}
 <section class="setup-guide" aria-labelledby="setup-title" class:embedded>
   <h3 id="setup-title" class="sr-only">Set up Allstarr</h3>
+  {#if indexWaits}{@render subsonicAccess()}{/if}
   {#if embedded && !selected}
     <ol class="setup-overview settings-card" aria-label="Setup steps">
       {#each (showAll ? steps : steps.slice(0, 7)) as step, index (step.id)}
-        <li class:current={current?.id === step.id}><span class="step-number">{step.state === "reviewed" ? "✓" : index + 1}</span><div><button type="button" class="step-title" onclick={() => selected = step.id}>{step.title}</button>{#if current?.id === step.id}<small>{step.explanation}</small>{/if}</div>
-          {#if current?.id === step.id}<Button size="sm" onclick={() => selected = step.id}>Open</Button>{:else if step.state !== "pending"}<Badge tone={step.state === "reviewed" ? "success" : "neutral"}>{step.state === "reviewed" ? "Reviewed" : "Skipped"}</Badge>{:else}<small>{step.required ? "Required" : "Optional"}</small>{/if}
+        <li class:current={nextStep?.id === step.id}><span class="step-number">{step.state === "reviewed" ? "✓" : index + 1}</span><div><button type="button" class="step-title" onclick={() => selected = step.id}>{step.title}</button>{#if nextStep?.id === step.id}<small>{step.explanation}</small>{/if}</div>
+          {#if nextStep?.id === step.id}<Button size="sm" onclick={() => selected = step.id}>Open</Button>{:else if step.state !== "pending"}<Badge tone={step.state === "reviewed" ? "success" : "neutral"}>{step.state === "reviewed" ? "Reviewed" : "Skipped"}</Badge>{:else}<small>{stepNote(step)}</small>{/if}
         </li>
       {/each}
       {#if steps.length > 7}<li class="more-steps"><Button variant="text" onclick={() => showAll = !showAll}>{showAll ? "Show fewer steps" : `Show ${countLabel(steps.length - 7, "more step")}`}</Button></li>{/if}
@@ -103,12 +123,11 @@
     <div class="setup-layout">
       <button type="button" class="steps-toggle settings-card" aria-expanded={stepsOpen} aria-controls="setup-step-list" onclick={() => stepsOpen = !stepsOpen}><span>Step {steps.findIndex(step => step.id === current?.id) + 1} of {steps.length}<small>{stepsOpen ? "Hide the steps" : "All steps"}</small></span><ChevronDown size={18} aria-hidden="true" class={stepsOpen ? "open" : ""} /></button>
       <nav id="setup-step-list" class="settings-card setup-steps" class:folded={!stepsOpen} aria-label="Setup steps">
-        {#each steps as step, index (step.id)}<button type="button" class:active={current?.id === step.id} aria-current={current?.id === step.id ? "step" : undefined} onclick={() => { selected = step.id; stepsOpen = false; }}><span class="step-number">{step.state === "reviewed" ? "✓" : index + 1}</span><span>{step.title}<small>{step.state === "reviewed" ? "Reviewed" : step.state === "skipped" ? "Skipped" : step.required ? "Required" : "Optional"}</small></span></button>{/each}
+        {#each steps as step, index (step.id)}<button type="button" class:active={current?.id === step.id} aria-current={current?.id === step.id ? "step" : undefined} onclick={() => { selected = step.id; stepsOpen = false; }}><span class="step-number">{step.state === "reviewed" ? "✓" : index + 1}</span><span>{step.title}<small>{stepNote(step)}</small></span></button>{/each}
       </nav>
       <div class="setup-content settings-stack">
         {#if current}
-          <header><p class="step-count">Step {steps.findIndex(step => step.id === current.id) + 1} of {steps.length}</p><h3 bind:this={heading} tabindex="-1">{current.title}</h3><p class="settings-muted">{current.id === "backend-identity" ? "Your apps reach your media server through Allstarr. Nothing in your library is moved." : current.explanation}</p>{#if nothingToReview}<p class="nothing-to-review">{nothingToReview}</p>{/if}</header>
-          {#if current.id === "backend-identity" && guideState.libraryIndex?.state === "waiting_for_subsonic_access"}{@render subsonicAccess()}{/if}
+          <header><p class="step-count">Step {steps.findIndex(step => step.id === current.id) + 1} of {steps.length}</p><h3 bind:this={heading} tabindex="-1">{current.title}</h3><p class="settings-muted">{current.id === "backend-identity" ? "Your apps reach your media server through Allstarr. Nothing in your library is moved." : current.explanation}</p>{#if nothingToReview}<p class="nothing-to-review">{nothingToReview}</p>{/if}{#if pendingHere}<p class="nothing-to-review" role="status">{pendingHere}</p>{/if}</header>
           {#if current.id === "legacy-environment"}<EnvMigrationCard />
           {:else if current.id === "backend-identity"}
             {#await import("./SetupMediaServerStep.svelte") then { default: MediaServer }}<MediaServer />{/await}
@@ -116,13 +135,15 @@
           {:else if current.id === "deployment"}{#await import("./UpgradeChecklist.svelte") then { default: UpgradeChecklist }}<UpgradeChecklist />{/await}
           {:else if current.id === "sources"}<ExtensionCatalogOffer /><Button variant="outline" href={current.href ?? "#/sources/services"}>{openLabel(current.href ?? "#/sources/services")}</Button>
           {:else if current.href}<Button variant="outline" href={current.href}>{openLabel(current.href)}</Button>{/if}
-          <div class="step-actions"><span class="settings-muted">Progress saves for your account.</span><div>{#if !current.required}<Button variant="text" disabled={busy} onclick={() => save("skip")}>Skip for now</Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Reviewed, continue</Button>{#if current.state !== "pending" && !current.required}<Button variant="text" disabled={busy} onclick={() => save("reset")}>Review again later</Button>{/if}</div></div>
+          <div class="step-actions"><span class="settings-muted">Progress saves for your account.</span><div>{#if current.state === "pending"}{#if !current.required}<Button variant="text" disabled={busy} onclick={() => save("skip")}>Skip for now</Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Reviewed, continue</Button>
+            {:else}{#if !current.required}<Button variant="text" disabled={busy} onclick={() => save("reset")}>Review again later</Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Continue</Button>{/if}</div></div>
         {/if}
       </div>
     </div>
   {/if}
   {#if error}{#await import("./patterns/ErrorState.svelte") then { default: ErrorState }}<ErrorState title="This step could not be saved" detail={error} onretry={async () => { try { onChanged(await onboarding.status()); error = ""; } catch { error = "Setup is unavailable. Try again."; } }} />{/await}{/if}
-  <footer class="setup-finish"><p>Finishing marks the optional steps as skipped. You can come back any time.</p><Button variant="outline" disabled={busy} onclick={finish}>Finish setup</Button>{#if !embedded}<Button variant="text" href="#/">Return to Home</Button>{/if}</footer>
+  {#if !guideState.completed}<footer class="setup-finish"><p>Finishing marks the optional steps as skipped. You can come back any time.</p><Button variant="outline" disabled={busy} onclick={finish}>Finish setup</Button>{#if !embedded}<Button variant="text" href="#/">Return to Home</Button>{/if}</footer>
+  {:else}<footer class="setup-finish"><p>Setup is finished. Any step can be opened again.</p>{#if !embedded}<Button variant="text" href="#/">Return to Home</Button>{/if}</footer>{/if}
 </section>
 <style>
   .setup-guide { display: grid; min-width: 0; gap: var(--space-4); }

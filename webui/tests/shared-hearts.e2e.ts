@@ -192,11 +192,11 @@ test("duplicate clicks queue only one confirmed request", async ({ page }) => {
   expect(state.writes).toHaveLength(1);
 });
 
-test("missing counterpart explains previously signed-in eligibility", async ({ page }) => {
+test("missing counterpart says nobody has signed in both ways", async ({ page }) => {
   const state = await mockHearts(page); state.members = [jf];
   await page.goto("/#/integrations/accounts");
   const card = page.getByRole("region", { name: "Shared provider hearts", exact: true });
-  await expect(card).toContainText("No eligible Subsonic profile is available");
+  await expect(card).toContainText("Nobody has signed in both ways yet");
   await expect(card.getByRole("form", { name: "Link listener profiles", exact: true })).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Share provider hearts", exact: true })).toHaveCount(0);
   expect(state.writes).toHaveLength(0);
@@ -245,7 +245,7 @@ test("synthetic and disabled profiles cannot be selected for a new link", async 
   state.members = [{ ...jf, participation: "synthetic" }, { ...sub, participation: "disabled" }];
   await page.goto("/#/integrations/accounts");
   const card = page.getByRole("region", { name: "Shared provider hearts", exact: true });
-  await expect(card).toContainText("No eligible");
+  await expect(card).toContainText("Nobody has signed in both ways yet");
   await expect(card.getByRole("form", { name: "Link listener profiles", exact: true })).toHaveCount(0);
   expect(state.writes).toHaveLength(0);
 });

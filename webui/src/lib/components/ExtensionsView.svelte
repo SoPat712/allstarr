@@ -662,7 +662,7 @@
                 <li class="extension-row">
                   <ProviderArtwork id={item.id} definition={definition(item)} />
                   <div class="extension-copy">
-                    <span class="extension-title"><strong>{item.displayName}</strong> <small>Version {item.version}{item.author ? ` · ${item.author}` : ""}</small>{#if noAccountRank(item.id) >= 0}<Badge state="healthy">No account needed</Badge>{/if}</span>
+                    <span class="extension-title"><strong>{item.displayName}</strong> <small>Version {item.version}{item.author ? ` · ${item.author}` : ""}</small>{#if noAccountRank(item.id) >= 0}<Badge state="healthy" class="normal-case">No account needed</Badge>{/if}</span>
                     <p>{item.description ? sourceDescription(item.description) : "No description from the publisher."}</p>
                   </div>
                   <span></span>
