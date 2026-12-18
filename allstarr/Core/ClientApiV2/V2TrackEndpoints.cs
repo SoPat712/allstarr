@@ -126,10 +126,17 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
         var (result, sources) = readTrack;
         if (result.Tracks.Count == 0) return new(cursor == null ? 404 : 400, null);
         var track = result.Tracks[0];
-        if (cursor != null && position.Seed != V2AutoplayReader.Identity(track)) return new(400, null);
+        // A service song first seen by its source id gains a recording once a page remembers it, which changes the id
+        // the track reads with; the cursor still names the same song when it carries the id it was asked by.
+        if (cursor != null && !SameSeed(position.Seed, id, track)) return new(400, null);
         var (page, _) = await autoplay.ReadAsync(http, V2AutoplayReader.Bounded(execution, deadline, execution.CancellationToken), track, sources[track.Id], position, limit, hints);
         return new(200, page);
     }
+
+    private static bool SameSeed(string seed, string requested, V2Track track) =>
+        seed == V2AutoplayReader.Identity(track) || seed == requested || track.Aliases.Contains(seed, StringComparer.Ordinal) ||
+        V2Ids.TryDecode(seed, V2IdKind.Track, out var decoded) && decoded.Source is { } source &&
+        (source == requested || track.Aliases.Contains(source, StringComparer.Ordinal));
 
     private async Task<(V2TrackCreditsView? Value, string Status)> CreditsAsync(ProtocolExecutionContext execution, V2Track track, string source)
     {

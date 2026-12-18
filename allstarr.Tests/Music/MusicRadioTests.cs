@@ -35,6 +35,42 @@ public sealed class MusicRadioTests
         else Assert.Empty(retained);
     }
 
+    // The seed's playability check resolves a stream at a download source and the other songs were checked one at a
+    // time after it, so a radio from such a song ran out of time with nothing.
+    [Fact]
+    public async Task SongRadio_ChecksTheSeedAndTheOtherSongsSideBySideAndTheSeedStillLeads()
+    {
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 50))
+            .ReturnsAsync([Song("one"), Song("two"), Song("three"), Song("four")]);
+        var checking = 0;
+        var mostAtOnce = 0;
+        gateway.Setup(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
+            .Returns(async (ProtocolExecutionContext _, Song song) =>
+            {
+                var now = Interlocked.Increment(ref checking);
+                InterlockedMax(ref mostAtOnce, now);
+                await Task.Delay(TimeSpan.FromMilliseconds(song.ExternalId == "seed" ? 600 : 400));
+                Interlocked.Decrement(ref checking);
+                return true;
+            });
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await Radio(new MusicMixService(gateway.Object), Context(), 50);
+
+        Assert.Equal(["ext-deezer-song-seed", "ext-deezer-song-one", "ext-deezer-song-two", "ext-deezer-song-three", "ext-deezer-song-four"],
+            result.Select(row => row.Song!.Id));
+        Assert.True(mostAtOnce > 2, "The seed and the other songs are checked side by side");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1.6), $"Radio took {watch.Elapsed}");
+        gateway.Verify(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.Is<Song>(song => song.ExternalId == "seed")), Times.Once);
+
+        static void InterlockedMax(ref int target, int value)
+        {
+            for (var seen = Volatile.Read(ref target); value > seen; seen = Volatile.Read(ref target))
+                if (Interlocked.CompareExchange(ref target, value, seen) == seen) return;
+        }
+    }
+
     [Fact]
     public async Task SongRadio_SeedFirstDropsUnplayableAndDuplicateRecordingsAcrossProviders()
     {
@@ -245,8 +281,9 @@ public sealed class MusicRadioTests
         var result = await request.WaitAsync(TimeSpan.FromSeconds(10));
         pending.SetResult(true);
 
+        // Songs are checked a few at a time, so the song after the slow one may have been checked, but it is not taken
+        // past the slow one once the budget runs out.
         Assert.Equal(["ext-deezer-song-seed", "ext-deezer-song-first"], result.Select(row => row.Song!.Id));
-        gateway.Verify(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.Is<Song>(song => song.ExternalId == "later")), Times.Never);
     }
 
     [Fact]

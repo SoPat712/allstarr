@@ -61,6 +61,8 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
     private const int RecentThreshold = 5;
     private const double RecentBlend = .8;
     private static readonly TimeSpan LoadedFor = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan RankingPatience = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan TagRefreshSpacing = TimeSpan.FromMinutes(1);
     private sealed record LoadedTaste(long Revision, int Plays, long Tags, DateTimeOffset At, TasteDocument Document);
     private readonly ConcurrentDictionary<Guid, LoadedTaste> loaded = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> loading = new();
@@ -122,6 +124,47 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             return document;
         }
         finally { gate?.Release(); }
+    }
+
+    /// <summary>
+    /// The taste a ranking reorders by. Ranking only reorders what radio, autoplay and mixes already found, inside their
+    /// time budgets, and a long history takes seconds to read again after every new play or tag. So the taste last
+    /// read for the listener is used while a newer one is read in the background, unless the listener changed it
+    /// themselves (a nudge, a pause or a reset) or a nudge has run out. With none read yet, the read starts in the
+    /// background and is waited for briefly; past that, the listener's saved choices and learning rank this answer.
+    /// </summary>
+    private async Task<TasteDocument> LoadForRankingAsync(Guid user, CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        await RequireUser(db, user, token);
+        var row = await db.TasteProfiles.AsNoTracking().SingleOrDefaultAsync(item => item.OwnerUserId == user, token);
+        var revision = row?.Revision ?? 0;
+        TasteDocument? Usable()
+        {
+            var now = clock.UtcNow;
+            return loaded.TryGetValue(user, out var known) && known.Revision == revision &&
+                !known.Document.Nudges.Any(item => item.ExpiresAt <= now) ? known.Document : null;
+        }
+        if (Usable() is { } known)
+        {
+            var plays = await db.ListeningEvents.AsNoTracking().CountAsync(item => item.OwnerUserId == user &&
+                (item.State == ListeningEventState.Completed || item.State == ListeningEventState.Skipped), token);
+            // Background tag work changes tags all the time, so new tags alone are read again at most once a minute; one
+            // read at a time.
+            if (loaded.TryGetValue(user, out var current) && !refreshingProfiles.ContainsKey(user) && (current.Plays != plays ||
+                current.Tags != tags.Changes && clock.UtcNow - current.At >= TagRefreshSpacing || clock.UtcNow - current.At >= LoadedFor))
+                _ = RefreshProfileAsync(user);
+            RequestTiming.Current?.NoteCache(true);
+            return known;
+        }
+        try { await RefreshProfileAsync(user).WaitAsync(RankingPatience, token); }
+        catch (TimeoutException) { }
+        if (Usable() is { } read) return read;
+        RequestTiming.Current?.NoteCache(false);
+        var saved = Read(row);
+        Prune(saved);
+        saved.Scales = Scales(saved);
+        return saved;
     }
 
     private TasteScales Scales(TasteDocument document)
@@ -454,7 +497,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
 
     public async Task<IReadOnlyList<Song>> RankAsync(Guid user, IReadOnlyList<Song> songs, string? seed = null, CancellationToken token = default)
     {
-        var document = await LoadAsync(user, token);
+        var document = await LoadForRankingAsync(user, token);
         var features = await FeaturesAsync(songs, token);
         return songs.Select(song => (Song: song, Taste: Score(document, features[song], seed, false)))
             .Where(item => !item.Taste.Blocked).OrderByDescending(item => item.Taste.Score)

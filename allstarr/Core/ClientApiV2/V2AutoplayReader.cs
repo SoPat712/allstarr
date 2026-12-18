@@ -206,6 +206,13 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
             }
         }
         execution.CancellationToken.ThrowIfCancellationRequested();
+        // A page that ran out of time without a single song moves past the source that held it, so a source that never
+        // answers in time cannot keep returning empty pages that each point back at it.
+        if (partial && result.Count == 0 && stage == cursor.Source && offset == cursor.Offset && stage < 4)
+        {
+            stage++;
+            offset = 0;
+        }
         var next = stage < 4 && offset < SourceLimit && seen.Count <= MaximumSeen - 4
             ? Encode(new(Identity(seed), stage, offset, seen.Order(StringComparer.Ordinal).ToArray())) : null;
         return (new(result, next), partial);
