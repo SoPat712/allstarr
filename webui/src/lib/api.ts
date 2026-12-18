@@ -2652,25 +2652,20 @@ export type OidcAccessDraft = Pick<OidcAccess, "enabled" | "authority" | "client
 export type BackendAccess = { credentialKind?: string; supported: boolean; connectionSaved: boolean; configured: boolean; needsReview: boolean; revision: string };
 export type FileVerification = { available: boolean; pending: boolean; needsReview: boolean; jobId?: string; jobState?: string; verifiedAt?: string; files: number };
 export type AlertChannelKind = "ntfy" | "discord" | "webhook" | "telegram" | "gotify";
-/** Quiet hours hold good news (never problem alerts) until they end; times are "HH:mm" in the given time zone. */
-export type AlertQuietHours = { enabled: boolean; start: string; end: string; timeZoneId: string };
 export type AlertChannel = { id: string; displayName: string; kind: AlertChannelKind; enabled: boolean; household: boolean; hasDestination: boolean; revision: number;
   /** Every event by name with whether this channel sends it (its own choice or the default). */
-  events: Record<string, boolean>; quietHours: AlertQuietHours | null };
+  events: Record<string, boolean> };
 /** `destination` is the address (for Telegram an optional Bot API server, for Gotify the server); `token` is Telegram's bot
  *  token or Gotify's application token; `chatId` is Telegram's chat. Leave all three out to keep the saved destination.
- *  `events` changes only the events named; `quietHours` left out keeps the current ones. */
+ *  `events` changes only the events named. */
 export type AlertChannelInput = { displayName: string; kind: AlertChannelKind; enabled: boolean; household: boolean; destination?: string;
-  token?: string; chatId?: string; events?: Record<string, boolean>; quietHours?: AlertQuietHours; expectedRevision: number };
+  token?: string; chatId?: string; events?: Record<string, boolean>; expectedRevision: number };
 export type AlertDelivery = { id: string; channelId: string; incidentId?: string | null; event?: string; kind?: string; severity?: string;
   status: string; attempt?: number; nextAttemptAt?: string | null; safeError?: string | null; createdAt: string;
   /** Pieces of good news batched into this delivery (0 for problem alerts and tests). */
   items?: number; canResend?: boolean };
-export type NotificationTemplate = { single: string; batch: string };
-export type NotificationEventInfo = { kind: string; group: "problem" | "good-news"; heading: string; defaults: { household: boolean; personal: boolean };
-  template: NotificationTemplate | null; defaultTemplate: NotificationTemplate | null; customized: boolean };
-export type NotificationSettings = { events: NotificationEventInfo[]; placeholders: string[]; batchMinutes: number; revision: number; canEdit: boolean };
-export type NotificationPreview = { heading: string; single: string; batch: string; link: string | null };
+export type NotificationEventInfo = { kind: string; group: "problem" | "good-news"; heading: string; defaults: { household: boolean; personal: boolean } };
+export type NotificationSettings = { events: NotificationEventInfo[] };
 export type AlertIncident = { id: string; kind: string; severity: string; state: string; openedAt?: string | null;
   resolvedAt?: string | null; lastObservedAt?: string; revision?: number; resource?: string; message: string; action: string };
 export type ProblemAlertThresholds = { warningBytes: number; warningPercent: number; criticalBytes: number; criticalPercent: number;
@@ -2687,12 +2682,6 @@ export const problemAlerts = {
     `/api/admin/alerts/channels/${encodeURIComponent(id)}/test${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`, { method: "POST" }),
   resend: (deliveryId: string) => json<AlertSettings>(`/api/admin/alerts/deliveries/${encodeURIComponent(deliveryId)}/resend`, { method: "POST" }),
   notifications: () => json<NotificationSettings>("/api/admin/alerts/notifications"),
-  /** A null template puts that event back to the built-in wording. */
-  saveNotifications: (templates: Record<string, NotificationTemplate | null>, batchMinutes: number, expectedRevision: number) =>
-    json<NotificationSettings>("/api/admin/alerts/notifications",
-      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templates, batchMinutes, expectedRevision }) }),
-  preview: (kind: string, template?: NotificationTemplate) => json<NotificationPreview>("/api/admin/alerts/notifications/preview",
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, template }) }),
   thresholds: (thresholds: ProblemAlertThresholds, expectedRevision: number) => json<AlertSettings>("/api/admin/alerts/thresholds",
     { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds, expectedRevision }) }),
   destinations: (permittedDestinations: string[], expectedRevision: number) => json<AlertSettings>("/api/admin/alerts/destinations",

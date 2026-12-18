@@ -13,9 +13,8 @@
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import AlertChannelMessages from "$lib/components/AlertChannelMessages.svelte";
   import AlertDeliveries from "$lib/components/AlertDeliveries.svelte";
-  import NotificationWording from "$lib/components/NotificationWording.svelte";
-  import { problemAlerts, type AlertSettings, type AlertChannel, type AlertChannelKind, type AlertDelivery, type AlertIncident, type AlertQuietHours, type NotificationSettings } from "$lib/api";
-  import { alertDate, alertDeliveryLabel, channelKindLabel, channelKinds, destinationHost, destinationInput, eventSummary, hasCredentials, parsePermittedHosts, quietSummary, thresholdDraft, thresholdsFromDraft, type AlertThresholdDraft } from "$lib/alerts";
+  import { problemAlerts, type AlertSettings, type AlertChannel, type AlertChannelKind, type AlertDelivery, type AlertIncident, type NotificationSettings } from "$lib/api";
+  import { alertDate, alertDeliveryLabel, channelKindLabel, channelKinds, destinationHost, destinationInput, eventSummary, hasCredentials, parsePermittedHosts, thresholdDraft, thresholdsFromDraft, type AlertThresholdDraft } from "$lib/alerts";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
   import { Button, buttonVariants } from "$lib/components/ui/button";
@@ -64,7 +63,7 @@
   const savedHost = (channel: AlertChannel) => hostHints[channel.id]?.revision === channel.revision ? hostHints[channel.id].host : "";
   const lastDelivery = (id: string) => data?.deliveries.filter(delivery => delivery.channelId === id)
     .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0];
-  const channelSummary = (channel: AlertChannel) => [channel.events ? eventSummary(channel.events, events) : "", quietSummary(channel.quietHours)].filter(Boolean).join(" · ");
+  const channelSummary = (channel: AlertChannel) => channel.events ? eventSummary(channel.events, events) : "";
   const base = (channel: AlertChannel) => ({ displayName: channel.displayName, kind: channel.kind, enabled: channel.enabled, household: channel.household, expectedRevision: channel.revision });
 
   function apply(next: AlertSettings, reset = "", ownWrite = false) {
@@ -83,11 +82,11 @@
     if (loading) return loading;
     loading = (async () => {
       try {
-        // The wording and event list are extras: without them the channels still work.
-        const [settings, current, wording] = await Promise.all([problemAlerts.read(), problemAlerts.incidents(), problemAlerts.notifications().catch(() => null)]);
+        // The event list is an extra: without it the channels still work.
+        const [settings, current, listed] = await Promise.all([problemAlerts.read(), problemAlerts.incidents(), problemAlerts.notifications().catch(() => null)]);
         if (disposed) return;
         apply(settings, reset ? "all" : ""); incidents = current; error = "";
-        if (wording?.events) notifications = wording;
+        if (listed?.events) notifications = listed;
       } catch (cause) { if (!disposed) error = message(cause, "Alerts could not be loaded. Refresh to retry."); }
       finally { loading = null; }
     })();
@@ -144,20 +143,18 @@
     }
     finally { action = ""; }
   }
-  // Event choices and quiet hours save as they change; Undo puts back exactly what changed.
-  async function saveMessages(channel: AlertChannel, changes: { events?: Record<string, boolean>; quietHours?: AlertQuietHours }, undo = true) {
+  // Event choices save as they change; Undo puts back exactly what changed.
+  async function saveMessages(channel: AlertChannel, changes: { events: Record<string, boolean> }, undo = true) {
     if (action) return;
     action = channel.id;
     try {
       await loading;
       const saved = await problemAlerts.saveChannel(channel.id, { ...base(channel), ...changes });
       replaceChannel(saved, channel);
-      const changedEvent = changes.events ? Object.keys(changes.events)[0] : "";
+      const changedEvent = Object.keys(changes.events)[0] ?? "";
       const heading = events.find(item => item.kind === changedEvent)?.heading ?? "";
-      const text = changes.events ? `${channel.displayName} ${changes.events[changedEvent] ? "now sends" : "no longer sends"} “${heading}”.`
-        : saved.quietHours?.enabled ? `Quiet hours ${saved.quietHours.start}–${saved.quietHours.end} saved.` : "Quiet hours turned off.";
-      const restore = changes.events ? { events: Object.fromEntries(Object.keys(changes.events).map(key => [key, Boolean(channel.events?.[key])])) }
-        : { quietHours: channel.quietHours ?? { ...changes.quietHours!, enabled: false } };
+      const text = `${channel.displayName} ${changes.events[changedEvent] ? "now sends" : "no longer sends"} “${heading}”.`;
+      const restore = { events: Object.fromEntries(Object.keys(changes.events).map(key => [key, Boolean(channel.events?.[key])])) };
       toast.success(text, undo ? { label: "Undo", run: async () => { const current = data?.channels.find(item => item.id === saved.id); if (current) await saveMessages(current, restore, false); } } : undefined);
     } catch (cause) { toast.error(message(cause, "The channel could not be changed. Refresh alerts and retry.")); }
     finally { action = ""; }
@@ -242,7 +239,6 @@
       {/each}
     </div>
     {#if data.deliveries.length}<AlertDeliveries deliveries={data.deliveries} channels={data.channels} {events} busy={Boolean(action)} onresend={resend} />{/if}
-    {#if notifications?.canEdit}<NotificationWording settings={notifications} onchange={next => notifications = next} onreload={() => load()} />{/if}
     {#if administrator && data.thresholds}
       {#if changed}<ErrorState title="Alert settings changed elsewhere" detail="Your edits are kept. Reload the saved values before changing them." onretry={() => load(true)} />{/if}
       <article class="settings-card" role="region" aria-label="Disk alert thresholds"><header><h3>Low disk space</h3></header>
@@ -284,7 +280,7 @@
       {#if editing?.hasDestination && !keepsSaved}<p class="settings-muted channel-note">{channelKindLabel(kind)} needs its own details, so enter them again to change the type.</p>{/if}
       {#if administrator}<label class="field"><span>Alerts for</span><SelectField label="Alerts for" value={household ? "household" : "personal"} options={[{ value: "personal", label: "Your source connections" }, { value: "household", label: "Household: disk space and health" }]} onchange={value => household = value === "household"} disabled={Boolean(action)} /></label>{/if}
       <label class="channel-actions"><Switch aria-label="Channel enabled" bind:checked={enabled} disabled={Boolean(action)} /><span>Channel enabled</span></label>
-      <div class="channel-preview"><strong>What you'll receive</strong><p>{household ? "Warnings about low disk space and health checks, followed by recovery messages, and household news such as additions that need a look." : "Warnings when your source connections need attention, followed by recovery messages, and news about your requests, playlists and new releases."}</p><small>Save the channel, then choose its events and quiet hours with Events, or use Send test from its menu.</small></div>
+      <div class="channel-preview"><strong>What you'll receive</strong><p>{household ? "Warnings about low disk space and health checks, followed by recovery messages, and household news such as additions that need a look." : "Warnings when your source connections need attention, followed by recovery messages, and news about your requests, playlists and new releases."}</p><small>Save the channel, then choose its events with Events, or use Send test from its menu.</small></div>
       {#if !administrator && data?.permittedDestinations?.length}<p class="settings-muted">Allowed hosts: {data.permittedDestinations.join(", ")}</p>{/if}
       {#if entered && destinationResult.problem}<p class="notice-error" role="alert">{destinationResult.problem}</p>{/if}
       {#if editorError}<p class="notice-error" role="alert">{editorError}</p>{/if}

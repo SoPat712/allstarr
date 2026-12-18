@@ -74,7 +74,7 @@ The public protocol controllers preserve client compatibility. Provider metadata
 | Application cache | `allstarr/Core/Caching` |
 | Artwork and provider icons | `allstarr/Core/Artwork` |
 | Server health checks and alerts | `allstarr/Core/Health` |
-| Good-news notifications: the `IListenerNotifications` hook, batching, quiet hours, templates and channel kinds; delivery stays in the alert job | `allstarr/Core/Notifications` |
+| Good-news notifications: the `IListenerNotifications` hook, batching, built-in wording and channel kinds; delivery stays in the alert job | `allstarr/Core/Notifications` |
 | Outbound request guard, problem reports, background task activity and audit retention | `allstarr/Core/Operations` |
 | Admin and protocol HTTP surfaces | `allstarr/Controllers` |
 | WebUI source and static assets | `webui/`, `allstarr/wwwroot` |

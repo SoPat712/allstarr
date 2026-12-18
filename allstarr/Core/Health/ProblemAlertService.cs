@@ -13,13 +13,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Health;
 
-// Token and ChatId are only for Telegram (bot token, chat id) and Gotify (application token). Events and QuietHours left
-// out keep what the channel has.
+// Token and ChatId are only for Telegram (bot token, chat id) and Gotify (application token). Events left out keep
+// what the channel has.
 public sealed record NotificationChannelRequest(string DisplayName, string Kind, bool Enabled, bool Household,
     string? Destination = null, long ExpectedRevision = 0, Dictionary<string, bool>? Events = null,
-    NotificationQuietHours? QuietHours = null, string? Token = null, string? ChatId = null);
+    string? Token = null, string? ChatId = null);
 public sealed record NotificationChannelView(Guid Id, string DisplayName, string Kind, bool Enabled, bool Household,
-    bool HasDestination, long Revision, IReadOnlyDictionary<string, bool> Events, NotificationQuietHours? QuietHours);
+    bool HasDestination, long Revision, IReadOnlyDictionary<string, bool> Events);
 /// <summary>A listener's channel with its latest delivery, for the client API.</summary>
 public sealed record NotificationChannelSummary(NotificationChannelView Channel, string? LastEvent, string? LastStatus,
     DateTimeOffset? LastAt, string? LastError);
@@ -161,7 +161,6 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         var destination = replacing ? NotificationDestination.Compose(request.Kind, request.Destination, request.Token, request.ChatId) : null;
         if (request.Events != null && (request.Events.Count > 64 || request.Events.Keys.Any(kind => NotificationEvents.Find(kind) == null)))
             throw new ArgumentException("Choose only listed notification events.");
-        var quiet = request.QuietHours?.Validated();
         await _gate.WaitAsync(token);
         try
         {
@@ -206,7 +205,6 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
                 foreach (var (kind, enabled) in request.Events) events[kind] = enabled;
                 channel.EventsJson = JsonSerializer.Serialize(events, Json);
             }
-            if (request.QuietHours != null) channel.QuietHoursJson = JsonSerializer.Serialize(quiet, Json);
             channel.Revision++;
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
@@ -518,8 +516,8 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
     public Task<Guid> TestListenerAsync(Guid listener, Guid channelId, string? kind, CancellationToken token) =>
         TestCoreAsync(db => RequireListenerAsync(db, listener, token), channelId, kind, token, personalOnly: true);
 
-    // A test without an event sends the plain test message; with a good-news event it sends that event's template
-    // filled with example values.
+    // A test without an event sends the plain test message; with a good-news event it sends that event's built-in
+    // wording filled with example values.
     private async Task<Guid> TestCoreAsync(Func<AllstarrDbContext, Task<UserRecord>> resolve, Guid channelId, string? kind, CancellationToken token,
         bool personalOnly = false)
     {
@@ -590,13 +588,11 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
 
     internal static NotificationChannelView View(NotificationChannelRecord channel) =>
         new(channel.Id, channel.DisplayName, channel.Kind, channel.Enabled, channel.Household, true, channel.Revision,
-            NotificationEvents.Effective(ReadEvents(channel), channel.Household), ReadQuietHours(channel));
+            NotificationEvents.Effective(ReadEvents(channel), channel.Household));
 
     internal static Dictionary<string, bool> ReadEvents(NotificationChannelRecord channel) =>
         JsonSerializer.Deserialize<Dictionary<string, bool>>(channel.EventsJson, Json) ?? new(StringComparer.Ordinal);
 
-    internal static NotificationQuietHours? ReadQuietHours(NotificationChannelRecord channel) =>
-        channel.QuietHoursJson == null ? null : JsonSerializer.Deserialize<NotificationQuietHours>(channel.QuietHoursJson, Json);
     internal static string Action(string kind) => kind switch
     {
         "provider-login" => "Reconnect the affected source in Sources.",

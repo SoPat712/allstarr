@@ -24,13 +24,15 @@ public enum ListenerNotificationKind
 public sealed record ListenerNotification(ListenerNotificationKind Kind, Guid? UserId, string? Title = null,
     string? Artist = null, int? Count = null, int? Removed = null, string? Key = null);
 
-/// <summary>Raises listener-facing notifications without knowing which channels, templates or quiet hours apply.</summary>
+/// <summary>Raises listener-facing notifications without knowing which channels want it.</summary>
 public interface IListenerNotifications
 {
     /// <summary>Queues the notification for every channel that wants it. Never throws for delivery problems.</summary>
     Task RaiseAsync(ListenerNotification notification, CancellationToken token = default);
 }
 
+/// <summary>An event's built-in wording for one piece of news and for a batch; {title}, {artist}, {count}, {removed}
+/// and {link} are filled in.</summary>
 public sealed record NotificationTemplate(string Single, string Batch);
 
 public sealed record NotificationEventInfo(string Kind, string Group, string Heading, bool Household, bool Personal,
@@ -40,7 +42,6 @@ public sealed record NotificationEventInfo(string Kind, string Group, string Hea
 public static class NotificationEvents
 {
     public const string ProblemGroup = "problem", GoodNewsGroup = "good-news";
-    public static readonly string[] Placeholders = ["title", "artist", "count", "removed", "link"];
 
     // Problems keep reaching every channel unless a channel turns one off; good news reaches a listener's own
     // channels for their own events, and the household channel only for what an administrator acts on.

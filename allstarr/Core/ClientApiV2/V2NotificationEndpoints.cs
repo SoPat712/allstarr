@@ -8,7 +8,7 @@ namespace allstarr.Core.ClientApiV2;
 
 /// <summary>One of the listener's own notification channels. Its destination and tokens are never returned.</summary>
 public sealed record V2NotificationChannel(Guid Id, string Name, string Kind, bool Enabled, bool HasDestination, long Revision,
-    IReadOnlyDictionary<string, bool> Events, NotificationQuietHours? QuietHours, V2NotificationDelivery? LastDelivery);
+    IReadOnlyDictionary<string, bool> Events, V2NotificationDelivery? LastDelivery);
 /// <summary>The channel's latest message: its event (or <c>test</c>), state and, when it failed, a safe sentence.</summary>
 public sealed record V2NotificationDelivery(string Event, string Status, DateTimeOffset CreatedAt, string? Error);
 public sealed record V2NotificationEvent(string Kind, string Group, string Heading, bool DefaultOn);
@@ -20,8 +20,7 @@ public sealed record V2NotificationPreferences(IReadOnlyList<V2NotificationChann
 /// Telegram chat. Leave all three out when changing a channel to keep its destination.
 /// </summary>
 public sealed record V2NotificationChannelInput(string? Name, string? Kind, bool Enabled = true, string? Destination = null,
-    string? Token = null, string? ChatId = null, Dictionary<string, bool>? Events = null, NotificationQuietHours? QuietHours = null,
-    long ExpectedRevision = 0);
+    string? Token = null, string? ChatId = null, Dictionary<string, bool>? Events = null, long ExpectedRevision = 0);
 public sealed record V2NotificationTest(Guid DeliveryId);
 
 /// <summary>A listener's own notification channels, managed from an app with the same rules as the dashboard.</summary>
@@ -36,7 +35,7 @@ public sealed class V2NotificationEndpoints(ProblemAlertService alerts, IClientE
     public Task<V2Result> SaveAsync(ProtocolExecutionContext execution, Guid? id, V2NotificationChannelInput input) => Run(execution, async user =>
     {
         var saved = await alerts.SaveListenerChannelAsync(user, id, new(input.Name ?? "", input.Kind ?? "", input.Enabled, false,
-            input.Destination, input.ExpectedRevision, input.Events, input.QuietHours, input.Token, input.ChatId), execution.CancellationToken);
+            input.Destination, input.ExpectedRevision, input.Events, input.Token, input.ChatId), execution.CancellationToken);
         events?.Publish(user, ClientEvent.Preferences("notifications"));
         var channel = Shape(await alerts.ListListenerChannelsAsync(user, execution.CancellationToken)).Channels.Single(item => item.Id == saved.Id);
         return new(id == null ? 201 : 200, channel);
@@ -56,7 +55,7 @@ public sealed class V2NotificationEndpoints(ProblemAlertService alerts, IClientE
 
     private static V2NotificationPreferences Shape(IReadOnlyList<NotificationChannelSummary> channels) => new(
         channels.Select(item => new V2NotificationChannel(item.Channel.Id, item.Channel.DisplayName, item.Channel.Kind, item.Channel.Enabled,
-            item.Channel.HasDestination, item.Channel.Revision, item.Channel.Events, item.Channel.QuietHours,
+            item.Channel.HasDestination, item.Channel.Revision, item.Channel.Events,
             item.LastStatus == null ? null : new V2NotificationDelivery(item.LastEvent ?? "test", item.LastStatus, item.LastAt!.Value, item.LastError))).ToArray(),
         NotificationDestination.Kinds,
         NotificationEvents.All.Select(item => new V2NotificationEvent(item.Kind, item.Group, item.Heading, item.Personal)).ToArray());

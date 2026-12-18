@@ -14,7 +14,6 @@ public sealed class NotificationChannelRecord
     public Guid? HealthScheduleId { get; set; }
     // Events this channel turned on or off, by name; events left out follow their defaults.
     public string EventsJson { get; set; } = "{}";
-    public string? QuietHoursJson { get; set; }
     public long Revision { get; set; }
 }
 
@@ -64,9 +63,6 @@ public sealed class ProblemAlertConfigurationRecord
     public int Id { get; set; }
     public string ThresholdsJson { get; set; } = "{}";
     public string AllowedAuthoritiesJson { get; set; } = "[]";
-    // Edited message templates by event name; events left out use the built-in wording.
-    public string TemplatesJson { get; set; } = "{}";
-    public int BatchMinutes { get; set; } = 5;
     public long Revision { get; set; }
 }
 

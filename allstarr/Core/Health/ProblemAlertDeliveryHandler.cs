@@ -29,7 +29,7 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
         var channel = await db.NotificationChannels.SingleOrDefaultAsync(item => item.Id == row.ChannelId &&
             item.OwnerUserId == context.Claim.OwnerUserId, token);
         var goodNews = row.Event == ListenerNotificationService.ListenerEvent || row.Event == "test" && NotificationEvents.IsGoodNews(row.Kind);
-        // Batched news outlives edits to its channel (events, quiet hours, a fixed address); problems are tied to the
+        // Batched news outlives edits to its channel (events, a fixed address); problems are tied to the
         // channel as it was when they opened.
         var authorized = channel != null && (goodNews || channel.Revision == row.ChannelRevision) && await alerts.ChannelAuthorizedAsync(db, channel, token);
         if (authorized && row.Event == ListenerNotificationService.ListenerEvent)
@@ -69,14 +69,6 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
             row.NextAttemptAt = null;
             await db.SaveChangesAsync(token);
             return DurableJobCompletion.Success();
-        }
-        // Quiet hours chosen after the news was queued still hold it; it stays open so later news can join it.
-        if (row.Event == ListenerNotificationService.ListenerEvent && ProblemAlertService.ReadQuietHours(channel!) is { } quiet &&
-            quiet.Release(clock.UtcNow) is var release && release > clock.UtcNow)
-        {
-            row.NextAttemptAt = release;
-            await db.SaveChangesAsync(token);
-            return DurableJobCompletion.Continue(release - clock.UtcNow);
         }
         var text = goodNews ? listener == null ? null : await listener.RenderAsync(db, row, token) : ProblemText(row);
         if (text == null)

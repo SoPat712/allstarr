@@ -9,7 +9,7 @@ public sealed class NotificationChannelsController(V2NotificationEndpoints notif
 {
     [HttpGet]
     [EndpointName("getNotificationPreferencesV2")]
-    [EndpointDescription("Reads this listener's own notification channels (ntfy, Discord, Telegram, Gotify or webhook) with the events each sends, its quiet hours and its latest delivery, plus the channel kinds and events there are (session feature notificationChannels). Destinations and tokens are never returned. Can be batched.")]
+    [EndpointDescription("Reads this listener's own notification channels (ntfy, Discord, Telegram, Gotify or webhook) with the events each sends and its latest delivery, plus the channel kinds and events there are (session feature notificationChannels). Destinations and tokens are never returned. Can be batched.")]
     [ProducesResponseType<V2NotificationPreferences>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Read() => Respond(await notifications.ReadAsync(Execution));
@@ -23,7 +23,7 @@ public sealed class NotificationChannelsController(V2NotificationEndpoints notif
 
     [HttpPatch("channels/{id:guid}")]
     [EndpointName("updateNotificationChannelV2")]
-    [EndpointDescription("Changes one of this listener's notification channels. Send expectedRevision from the last read (409 when it moved on). Leave destination, token and chatId out to keep the saved destination; events changes only the events named; quietHours left out stays as it is.")]
+    [EndpointDescription("Changes one of this listener's notification channels. Send expectedRevision from the last read (409 when it moved on). Leave destination, token and chatId out to keep the saved destination; events changes only the events named.")]
     [ProducesResponseType<V2NotificationChannel>(200)]
     [ProducesResponseType(409)]
     [RequestSizeLimit(8192)]
@@ -31,7 +31,7 @@ public sealed class NotificationChannelsController(V2NotificationEndpoints notif
 
     [HttpPost("channels/{id:guid}/test")]
     [EndpointName("testNotificationChannelV2")]
-    [EndpointDescription("Queues a test message on one of this listener's enabled channels, at most once a minute (409 sooner). With kind, sends that good-news event's wording filled with example values.")]
+    [EndpointDescription("Queues a test message on one of this listener's enabled channels, at most once a minute (409 sooner). With kind, sends that good-news event's built-in wording filled with example values.")]
     [ProducesResponseType<V2NotificationTest>(202)]
     [ProducesResponseType(409)]
     public async Task<IActionResult> Test(Guid id,

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { alertDate, alertDeliveryLabel, defaultQuietHours, deliveryStatus, deliverySubject, deliveryTone, destinationHost, destinationInput, eventSummary,
-  hasCredentials, insertPlaceholder, parsePermittedHosts, quietHoursProblem, quietSummary, templateProblem, thresholdDraft, thresholdsFromDraft } from "./alerts";
+import { alertDate, alertDeliveryLabel, deliveryStatus, deliverySubject, deliveryTone, destinationHost, destinationInput, eventSummary,
+  hasCredentials, parsePermittedHosts, thresholdDraft, thresholdsFromDraft } from "./alerts";
 import type { NotificationEventInfo } from "./api";
 
 const event = (kind: string, group: "problem" | "good-news", heading: string): NotificationEventInfo =>
-  ({ kind, group, heading, defaults: { household: true, personal: true }, template: null, defaultTemplate: null, customized: false });
+  ({ kind, group, heading, defaults: { household: true, personal: true } });
 const events = [event("disk-space", "problem", "Disk space is low"), event("health-check", "problem", "A health check is failing"),
   event("release-added", "good-news", "New release on its way"), event("playlist-changed", "good-news", "Playlist changed"), event("weekly-mixes-ready", "good-news", "Weekly mixes")];
 const telegramToken = "123456:abcdefghijklmnopqrstuvwxyz_-AB";
@@ -51,44 +51,11 @@ describe("channel destinations", () => {
   });
 });
 
-describe("notification events and wording", () => {
+describe("notification events", () => {
   it("summarizes a channel's choices per group", () => {
     expect(eventSummary({ "disk-space": true, "health-check": true, "release-added": true }, events)).toBe("Sends all 2 problems and 1 of 3 good news");
     expect(eventSummary({}, events)).toBe("Sends no problems and no good news");
     expect(eventSummary({}, [])).toBe("");
-  });
-  it("accepts only listed placeholders on one line within the limit", () => {
-    const placeholders = ["title", "artist", "count", "removed", "link"];
-    expect(templateProblem("{artist} released {title}. {link}", placeholders)).toBe("");
-    expect(templateProblem("  ", placeholders)).toBe("Enter the message wording.");
-    expect(templateProblem("x".repeat(401), placeholders)).toContain("400");
-    expect(templateProblem("one\ntwo", placeholders)).toContain("one line");
-    expect(templateProblem("{album} is out", placeholders)).toContain("{album} is not a placeholder");
-    expect(templateProblem("{} is out", placeholders)).toContain("{} is not a placeholder");
-  });
-  it("inserts a placeholder at the cursor and replaces a selection", () => {
-    expect(insertPlaceholder("New ", "title")).toEqual({ text: "New {title}", cursor: 11 });
-    expect(insertPlaceholder("By now", "artist", 3, 6)).toEqual({ text: "By {artist}", cursor: 11 });
-    expect(insertPlaceholder("abc", "count", 99, 2)).toEqual({ text: "abc{count}", cursor: 10 });
-  });
-});
-
-describe("quiet hours", () => {
-  it("starts off with an evening window in the browser's zone", () => {
-    expect(defaultQuietHours("Europe/Berlin")).toEqual({ enabled: false, start: "22:00", end: "07:00", timeZoneId: "Europe/Berlin" });
-    expect(quietHoursProblem(defaultQuietHours())).toBe("");
-  });
-  it("rejects equal or malformed times and unknown zones", () => {
-    const base = defaultQuietHours("America/New_York");
-    expect(quietHoursProblem({ ...base, end: "22:00" })).toContain("two different times");
-    expect(quietHoursProblem({ ...base, start: "24:00" })).toContain("two different times");
-    expect(quietHoursProblem({ ...base, timeZoneId: "Mars/Olympus" })).toContain("time zone");
-    expect(quietHoursProblem({ ...base, timeZoneId: " " })).toContain("time zone");
-  });
-  it("says the window only while it is on", () => {
-    expect(quietSummary({ ...defaultQuietHours("UTC"), enabled: true })).toBe("Quiet 22:00–07:00");
-    expect(quietSummary(defaultQuietHours("UTC"))).toBe("");
-    expect(quietSummary(null)).toBe("");
   });
 });
 

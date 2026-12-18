@@ -3271,9 +3271,6 @@ namespace allstarr.Core.Storage.Migrations
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("QuietHoursJson")
-                        .HasColumnType("TEXT");
-
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
@@ -3967,16 +3964,9 @@ namespace allstarr.Core.Storage.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("BatchMinutes")
-                        .HasColumnType("INTEGER");
-
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
-
-                    b.Property<string>("TemplatesJson")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
 
                     b.Property<string>("ThresholdsJson")
                         .IsRequired()

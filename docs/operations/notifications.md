@@ -50,37 +50,23 @@ on there. A household channel hears about everyone. A requested addition that fi
 list is told as `wanted-song-playable` when a service can play it; a wanted addition that finishes is told by the
 addition itself.
 
-## Batching and quiet hours
+## Batching
 
-Good news waits for the household's batching window (5 minutes by default, 0 to 60) before it goes out, and news of
-the same kind that arrives meanwhile joins the same message: twenty additions in a few minutes make one message
-saying twenty songs were added. Problems are never batched.
-
-A channel can set quiet hours (for example 22:00 to 07:00 in its own time zone). Good news that falls inside them
-waits until they end and then goes out as one message; problem alerts still arrive at once. Changing a channel's
-events, quiet hours or address does not drop news already waiting: it goes out under the channel's current settings,
-and an event turned off meanwhile is dropped.
+Good news waits 5 minutes before it goes out, and news of the same kind that arrives meanwhile joins the same
+message: twenty additions in a few minutes make one message saying twenty songs were added. Problems are never
+batched and go out at once. Changing a channel's events or address does not drop news already waiting: it goes out
+under the channel's current settings, and an event turned off meanwhile is dropped.
 
 ## Message wording
 
-Administrators can change the wording of each good-news event under **Settings → Alerts → Messages**: one line for a
-single piece of news and one for a batch. The placeholders are:
-
-| Placeholder | Value |
-| --- | --- |
-| `{title}` | The song, album, playlist or year (the first one in a batch) |
-| `{artist}` | Its artist |
-| `{count}` | How many: songs added, requests, playlists' added songs |
-| `{removed}` | Songs a synced playlist lost |
-| `{link}` | The dashboard page, when the dashboard address is set |
-
-Any other `{word}` is refused. The preview beside the wording shows both lines filled with example values, and **Send
-example** in a channel's **Events** panel sends any event's wording with example values. **Reset to default** puts back
-the built-in wording.
+Each event has fixed wording: one line for a single piece of news and one for a batch, filled with the song, album,
+playlist or year (the first one in a batch), its artist, how many there were and, for synced playlists, how many songs
+were removed. **Send example** in a channel's **Events** panel sends any good-news event's wording with example
+values.
 
 The dashboard link uses the **Public Allstarr address** in the **Single sign-on** card under **Settings → People and
 sign-in** (see [OIDC login](webui-access.md#oidc-login)). Without it, messages have no link. Discord, Telegram and Gotify messages add the link on its own line when the
-wording does not already include `{link}`.
+wording does not already include it.
 
 ## Webhook JSON
 
@@ -107,7 +93,7 @@ meaning.
 }
 ```
 
-`event` is one of the event names above, `message` is the wording as configured, `count` and `removed` are totals
+`event` is one of the event names above, `message` is the event's wording filled in, `count` and `removed` are totals
 for the whole batch and `items` lists up to 20 of its pieces. `link` is null without a dashboard address. `test` is
 true for **Send test** deliveries, which carry example values.
 

@@ -78,9 +78,9 @@ public sealed class ListenerNotificationTests : IAsyncLifetime
     };
 
     private Task<NotificationChannelView> Channel(Guid owner, bool household = false, string kind = "ntfy",
-        Dictionary<string, bool>? events = null, NotificationQuietHours? quiet = null) =>
+        Dictionary<string, bool>? events = null) =>
         _alerts.SaveChannelAsync(Session(owner), null, new("Push", kind, true, household,
-            "http://notification-fixture/topic-private", 0, events, quiet), default);
+            "http://notification-fixture/topic-private", 0, events), default);
 
     private ProblemAlertDeliveryHandler Handler(Transport transport)
     {
@@ -155,55 +155,21 @@ public sealed class ListenerNotificationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task QuietHoursHoldNewsUntilTheyEndAndProblemsStillGoOut()
+    public async Task NewsAtNightGoesOutAfterTheBatchWindowAlongsideProblems()
     {
         _now = new(2026, 3, 10, 23, 0, 0, TimeSpan.Zero);
-        await Channel(_owner, quiet: new(true, "22:00", "07:00", "UTC"));
+        await Channel(_owner);
         await _service.RaiseAsync(new(ListenerNotificationKind.WeeklyMixesReady, _owner));
         await _alerts.ObserveAsync(new("provider-login", "source-fixture", _owner, true, "warning", _now), default);
         await using var db = await _factory.CreateDbContextAsync();
-        var held = await db.NotificationDeliveries.SingleAsync(item => item.Event == ListenerNotificationService.ListenerEvent);
-        Assert.Equal(new DateTimeOffset(2026, 3, 11, 7, 0, 0, TimeSpan.Zero), held.NextAttemptAt);
         Assert.Equal(2, await db.NotificationDeliveries.CountAsync());
         var claim = await _jobs.ClaimNextAsync("delivery", [ProblemAlertService.DeliveryJobType]);
         Assert.Equal("provider-login", (await db.NotificationDeliveries.AsNoTracking().SingleAsync(item => item.JobId == claim!.JobId)).Kind);
-    }
-
-    [Fact]
-    public async Task QuietHoursChosenAfterNewsWasQueuedStillHoldItWithoutSending()
-    {
-        var channel = await Channel(_owner);
-        await _service.RaiseAsync(new(ListenerNotificationKind.WeeklyMixesReady, _owner));
-        await _alerts.SaveChannelAsync(Session(_owner), channel.Id, new("Push", "ntfy", true, false, null, channel.Revision,
-            QuietHours: new(true, "11:00", "13:30", "UTC")), default);
+        await _jobs.CompleteAsync(claim!, DurableJobCompletion.Success());
         _now = _now.AddMinutes(5);
         var transport = new Transport();
-        var result = await RunNextAsync(Handler(transport));
-        Assert.Equal(DurableJobCompletionKind.Deferred, result.Kind);
-        Assert.Equal(TimeSpan.FromMinutes(85), result.RetryDelay);
-        Assert.Empty(transport.Bodies);
-    }
-
-    [Theory]
-    [InlineData("22:00", "07:00", "2026-03-10T23:30:00Z", "2026-03-11T07:00:00Z")]
-    [InlineData("22:00", "07:00", "2026-03-10T03:00:00Z", "2026-03-10T07:00:00Z")]
-    [InlineData("22:00", "07:00", "2026-03-10T12:00:00Z", "2026-03-10T12:00:00Z")]
-    [InlineData("01:00", "05:00", "2026-03-10T05:00:00Z", "2026-03-10T05:00:00Z")]
-    public void QuietHoursReleaseAtTheirEnd(string start, string end, string at, string expected)
-    {
-        var quiet = new NotificationQuietHours(true, start, end, "UTC").Validated();
-        Assert.Equal(DateTimeOffset.Parse(expected), quiet.Release(DateTimeOffset.Parse(at)));
-        Assert.Equal(DateTimeOffset.Parse(at), (quiet with { Enabled = false }).Release(DateTimeOffset.Parse(at)));
-    }
-
-    [Fact]
-    public void QuietHoursFollowTheChannelsTimeZone()
-    {
-        var quiet = new NotificationQuietHours(true, "22:00", "07:00", "America/New_York").Validated();
-        // 03:00 UTC is 23:00 the evening before in New York (UTC-4 in summer), so news waits for 07:00 there.
-        Assert.Equal(DateTimeOffset.Parse("2026-07-10T11:00:00Z"), quiet.Release(DateTimeOffset.Parse("2026-07-10T03:00:00Z")));
-        Assert.Throws<ArgumentException>(() => new NotificationQuietHours(true, "22:00", "22:00", "UTC").Validated());
-        Assert.Throws<ArgumentException>(() => new NotificationQuietHours(true, "22:00", "07:00", "Nowhere/Example").Validated());
+        Assert.Equal(DurableJobCompletionKind.Succeeded, (await RunNextAsync(Handler(transport))).Kind);
+        Assert.Single(transport.Bodies);
     }
 
     [Fact]
@@ -224,30 +190,16 @@ public sealed class ListenerNotificationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TemplatesAreEditableCheckedAndPreviewed()
+    public async Task SettingsListTheEventsAChannelCanSend()
     {
         var settings = JsonSerializer.SerializeToElement(await _service.ReadSettingsAsync(Session(_owner), default), Web);
-        Assert.False(settings.GetProperty("canEdit").GetBoolean());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.SaveSettingsAsync(Session(_owner),
-            new(new() { ["release-added"] = new("{title} arrived.", "{count} arrived.") }, 5, 0), default));
-        await Assert.ThrowsAsync<ArgumentException>(() => _service.SaveSettingsAsync(Session(_admin),
-            new(new() { ["release-added"] = new("{path} arrived.", "{count} arrived.") }, 5, 0), default));
-        await Assert.ThrowsAsync<ArgumentException>(() => _service.SaveSettingsAsync(Session(_admin),
-            new(new() { ["disk-space"] = new("{title}", "{count}") }, 5, 0), default));
-        var saved = JsonSerializer.SerializeToElement(await _service.SaveSettingsAsync(Session(_admin),
-            new(new() { ["release-added"] = new("New: {artist} – {title}", "{count} new releases") }, 2, 1), default), Web);
-        Assert.Equal(2, saved.GetProperty("batchMinutes").GetInt32());
-        var preview = JsonSerializer.SerializeToElement(await _service.PreviewAsync(Session(_admin), "release-added", null, default), Web);
-        Assert.Equal("New: Example artist – Example album", preview.GetProperty("single").GetString());
-        Assert.Equal("6 new releases", preview.GetProperty("batch").GetString());
-        var draft = JsonSerializer.SerializeToElement(await _service.PreviewAsync(Session(_admin), "playlist-changed",
-            new("{title}: +{count} −{removed}", "+{count} −{removed}"), default), Web);
-        Assert.Equal("Example album: +3 −1", draft.GetProperty("single").GetString());
-        Assert.Equal("+6 −1", draft.GetProperty("batch").GetString());
-        await _service.SaveSettingsAsync(Session(_admin), new(new() { ["release-added"] = null }, 2, 2), default);
-        var reset = JsonSerializer.SerializeToElement(await _service.PreviewAsync(Session(_admin), "release-added", null, default), Web);
-        Assert.Equal("Example album by Example artist is on its way to the library.", reset.GetProperty("single").GetString());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.SaveSettingsAsync(Session(_admin), new([], 2, 2), default));
+        var events = settings.GetProperty("events").EnumerateArray().ToArray();
+        var release = Assert.Single(events, item => item.GetProperty("kind").GetString() == "release-added");
+        Assert.Equal("good-news", release.GetProperty("group").GetString());
+        Assert.True(release.TryGetProperty("defaults", out _));
+        Assert.False(release.TryGetProperty("template", out _));
+        Assert.False(settings.TryGetProperty("batchMinutes", out _));
+        Assert.Contains(events, item => item.GetProperty("kind").GetString() == "disk-space");
     }
 
     [Fact]
@@ -375,14 +327,12 @@ public sealed class ListenerNotificationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AlertSettingsApiServesTemplatesPreviewAndResend()
+    public async Task AlertSettingsApiServesEventsAndResend()
     {
         var controller = new ProblemAlertsController(_alerts, _service) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_admin);
         var settings = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(await controller.Notifications(default)).Value, Web);
         Assert.Contains(settings.GetProperty("events").EnumerateArray(), item => item.GetProperty("kind").GetString() == "weekly-mixes-ready");
-        var preview = await controller.Preview(new("release-added", new("{nope}", "{count}")), default);
-        Assert.IsType<BadRequestObjectResult>(preview);
         Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Resend(Guid.NewGuid(), default)).StatusCode);
     }
 

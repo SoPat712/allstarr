@@ -4422,7 +4422,7 @@
         "tags": [
           "NotificationChannels"
         ],
-        "description": "Reads this listener\u0027s own notification channels (ntfy, Discord, Telegram, Gotify or webhook) with the events each sends, its quiet hours and its latest delivery, plus the channel kinds and events there are (session feature notificationChannels). Destinations and tokens are never returned. Can be batched.",
+        "description": "Reads this listener\u0027s own notification channels (ntfy, Discord, Telegram, Gotify or webhook) with the events each sends and its latest delivery, plus the channel kinds and events there are (session feature notificationChannels). Destinations and tokens are never returned. Can be batched.",
         "operationId": "getNotificationPreferencesV2",
         "parameters": [
           {
@@ -4613,7 +4613,7 @@
         "tags": [
           "NotificationChannels"
         ],
-        "description": "Changes one of this listener\u0027s notification channels. Send expectedRevision from the last read (409 when it moved on). Leave destination, token and chatId out to keep the saved destination; events changes only the events named; quietHours left out stays as it is.",
+        "description": "Changes one of this listener\u0027s notification channels. Send expectedRevision from the last read (409 when it moved on). Leave destination, token and chatId out to keep the saved destination; events changes only the events named.",
         "operationId": "updateNotificationChannelV2",
         "parameters": [
           {
@@ -4725,7 +4725,7 @@
         "tags": [
           "NotificationChannels"
         ],
-        "description": "Queues a test message on one of this listener\u0027s enabled channels, at most once a minute (409 sooner). With kind, sends that good-news event\u0027s wording filled with example values.",
+        "description": "Queues a test message on one of this listener\u0027s enabled channels, at most once a minute (409 sooner). With kind, sends that good-news event\u0027s built-in wording filled with example values.",
         "operationId": "testNotificationChannelV2",
         "parameters": [
           {
@@ -10513,29 +10513,6 @@
           }
         }
       },
-      "NotificationQuietHours": {
-        "required": [
-          "enabled",
-          "start",
-          "end",
-          "timeZoneId"
-        ],
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "start": {
-            "type": "string"
-          },
-          "end": {
-            "type": "string"
-          },
-          "timeZoneId": {
-            "type": "string"
-          }
-        }
-      },
       "PlaylistFileMapping": {
         "type": "object",
         "properties": {
@@ -14112,7 +14089,6 @@
           "hasDestination",
           "revision",
           "events",
-          "quietHours",
           "lastDelivery"
         ],
         "type": "object",
@@ -14142,20 +14118,6 @@
             "additionalProperties": {
               "type": "boolean"
             }
-          },
-          "quietHours": {
-            "type": [
-              "null",
-              "object"
-            ],
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NotificationQuietHours"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "lastDelivery": {
             "type": [
@@ -14222,20 +14184,6 @@
             "additionalProperties": {
               "type": "boolean"
             }
-          },
-          "quietHours": {
-            "type": [
-              "null",
-              "object"
-            ],
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NotificationQuietHours"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "expectedRevision": {
             "type": "integer",

@@ -1,4 +1,4 @@
-import type { AlertChannelKind, AlertDelivery, AlertQuietHours, NotificationEventInfo, ProblemAlertThresholds } from "./api";
+import type { AlertChannelKind, AlertDelivery, NotificationEventInfo, ProblemAlertThresholds } from "./api";
 import { formatLocalDateTime } from "./dates";
 
 export function alertDeliveryLabel(delivery?: { status: string }) {
@@ -102,38 +102,6 @@ export function eventSummary(chosen: Record<string, boolean> | undefined, events
   return events.length ? `Sends ${part(problems, "problems")} and ${part(goodNews, "good news")}` : "";
 }
 
-const placeholderPattern = /\{([^{}]*)\}/g;
-/** Why the wording can't be saved, or "" when it can; the server applies the same limits. */
-export function templateProblem(text: string, placeholders: readonly string[]) {
-  if (!text.trim()) return "Enter the message wording.";
-  if (text.length > 400) return "Keep the wording to 400 characters.";
-  if (/[\u0000-\u001f\u007f]/.test(text)) return "Keep the wording on one line.";
-  const unknown = [...text.matchAll(placeholderPattern)].map(match => match[1]).filter(name => !placeholders.includes(name));
-  return unknown.length ? `{${unknown[0]}} is not a placeholder. Use ${placeholders.map(name => `{${name}}`).join(", ")}.` : "";
-}
-
-/** Inserts a placeholder where the cursor was, replacing any selection. */
-export function insertPlaceholder(text: string, name: string, start = text.length, end = start) {
-  const at = Math.max(0, Math.min(start, text.length)), until = Math.max(at, Math.min(end, text.length));
-  const token = `{${name}}`;
-  return { text: text.slice(0, at) + token + text.slice(until), cursor: at + token.length };
-}
-
-const timePattern = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
-export function validTimeZone(value: string) {
-  if (!value.trim() || value.length > 100) return false;
-  try { new Intl.DateTimeFormat("en", { timeZone: value.trim() }); return true; } catch { return false; }
-}
-export function quietHoursProblem(value: AlertQuietHours) {
-  if (!timePattern.test(value.start) || !timePattern.test(value.end) || value.start === value.end) return "Choose two different times, such as 22:00 and 07:00.";
-  return validTimeZone(value.timeZoneId) ? "" : "Enter a time zone such as Europe/Berlin or America/New_York.";
-}
-export function browserTimeZone() {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
-}
-export const defaultQuietHours = (timeZoneId = browserTimeZone()): AlertQuietHours => ({ enabled: false, start: "22:00", end: "07:00", timeZoneId });
-export const quietSummary = (value: AlertQuietHours | null | undefined) => value?.enabled ? `Quiet ${value.start}–${value.end}` : "";
-
 /** What a delivery was about: a test, a piece (or batch) of good news, or a problem opening or clearing. */
 export function deliverySubject(delivery: AlertDelivery, events: NotificationEventInfo[]) {
   const heading = events.find(item => item.kind === delivery.kind)?.heading;
@@ -143,7 +111,7 @@ export function deliverySubject(delivery: AlertDelivery, events: NotificationEve
   return delivery.event === "resolved" ? `${base} (cleared)` : delivery.event === "escalated" ? `${base} (worse)` : base;
 }
 
-/** The delivery's state in words; good news held for batching or quiet hours says when it goes out. */
+/** The delivery's state in words; good news held for batching says when it goes out. */
 export function deliveryStatus(delivery: AlertDelivery, now = Date.now()) {
   if (delivery.status === "pending" && delivery.nextAttemptAt && Date.parse(delivery.nextAttemptAt) > now) return `Waits until ${alertDate(delivery.nextAttemptAt)}`;
   if (delivery.status === "retrying" && delivery.nextAttemptAt) return `Retrying at ${alertDate(delivery.nextAttemptAt)}`;

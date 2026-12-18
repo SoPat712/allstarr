@@ -2,7 +2,6 @@ using System.Data;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using allstarr.Core.Health;
 using allstarr.Core.Operations;
@@ -13,8 +12,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Notifications;
 
-public sealed record NotificationTemplateSettings(Dictionary<string, NotificationTemplate?> Templates, int BatchMinutes, long ExpectedRevision);
-
 /// <summary>The stable JSON a webhook channel receives for good news (version 1).</summary>
 public sealed record ListenerNotificationMessage(int Version, string Type, Guid DeliveryId, string Event, bool Test,
     DateTimeOffset OccurredAt, string Heading, string Message, string? Link, int Count, int Removed,
@@ -23,21 +20,17 @@ public sealed record ListenerNotificationItem(string? Title, string? Artist, int
 
 /// <summary>
 /// Good news shares the alert channels, their encrypted destinations, the delivery table, the durable delivery job and
-/// its retry rules with problem alerts; this class adds only what problems don't need: per-event choices, batching
-/// into one delivery, quiet hours and editable wording.
+/// its retry rules with problem alerts; this class adds only what problems don't need: per-event choices and batching
+/// into one delivery. Messages use the built-in wording of each event.
 /// </summary>
 public sealed partial class ListenerNotificationService(IDbContextFactory<AllstarrDbContext> factory, ProblemAlertService alerts,
     IPlatformClock clock, IDurableRuntimeSettings? settings = null, ILogger<ListenerNotificationService>? logger = null) : IListenerNotifications
 {
     public const string ListenerEvent = "listener";
-    private const int MaximumBatchMinutes = 60, MaximumTemplateLength = 400, ListedItems = 20;
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly ListenerNotificationRecord[] Samples =
-    [
-        new() { Title = "Example album", Artist = "Example artist", Count = 3, Removed = 1 },
-        new() { Title = "Second example", Artist = "Another artist", Count = 2, Removed = 0 },
-        new() { Title = "Third example", Artist = "Example artist", Count = 1, Removed = 0 }
-    ];
+    private const int ListedItems = 20;
+    // News raised within this window of the first piece goes out as one message.
+    private static readonly TimeSpan BatchWindow = TimeSpan.FromMinutes(5);
+    private static readonly ListenerNotificationRecord Sample = new() { Title = "Example album", Artist = "Example artist", Count = 3, Removed = 1 };
 
     [GeneratedRegex(@"\{([^{}]*)\}")]
     private static partial Regex Placeholder();
@@ -62,8 +55,6 @@ public sealed partial class ListenerNotificationService(IDbContextFactory<Allsta
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         var channels = await db.NotificationChannels.Where(item => item.Enabled && item.HealthScheduleId == null &&
             (item.Household || notification.UserId == null || item.OwnerUserId == notification.UserId)).ToArrayAsync(token);
-        var config = await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token);
-        var window = TimeSpan.FromMinutes(Math.Clamp(config?.BatchMinutes ?? 5, 0, MaximumBatchMinutes));
         var now = clock.UtcNow;
         foreach (var channel in channels)
         {
@@ -74,11 +65,7 @@ public sealed partial class ListenerNotificationService(IDbContextFactory<Allsta
             // starts, so nothing joins a message that is already on its way.
             var delivery = await db.NotificationDeliveries.Where(item => item.ChannelId == channel.Id && item.Kind == kind &&
                 item.Event == ListenerEvent && item.Status == "pending").OrderByDescending(item => item.CreatedAt).FirstOrDefaultAsync(token);
-            if (delivery == null)
-            {
-                var sendAt = ProblemAlertService.ReadQuietHours(channel) is { } quiet ? quiet.Release(now + window) : now + window;
-                delivery = await alerts.EnqueueWithinAsync(db, channel, null, ListenerEvent, token, kind: kind, availableAt: sendAt);
-            }
+            delivery ??= await alerts.EnqueueWithinAsync(db, channel, null, ListenerEvent, token, kind: kind, availableAt: now + BatchWindow);
             db.ListenerNotifications.Add(new()
             {
                 Id = Guid.CreateVersion7(),
@@ -100,18 +87,17 @@ public sealed partial class ListenerNotificationService(IDbContextFactory<Allsta
 
     /// <summary>
     /// Builds the message for a good-news delivery, or null when nothing is left to say. A test delivery is filled
-    /// with example values so the wording can be checked without waiting for real news.
+    /// with example values so a channel can be checked without waiting for real news.
     /// </summary>
     internal async Task<NotificationText?> RenderAsync(AllstarrDbContext db, NotificationDeliveryRecord row, CancellationToken token)
     {
         if (NotificationEvents.Find(row.Kind) is not { Template: not null } info) return null;
         var test = row.Event == "test";
-        var items = test ? Samples.Take(1).ToArray() : await db.ListenerNotifications.AsNoTracking()
+        var items = test ? new[] { Sample } : await db.ListenerNotifications.AsNoTracking()
             .Where(item => item.DeliveryId == row.Id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToArrayAsync(token);
         if (items.Length == 0) return null;
-        var template = Templates(await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token)).GetValueOrDefault(row.Kind) ?? info.Template!;
         var link = await LinkAsync(info.Page, token);
-        var body = Render(items.Length == 1 ? template.Single : template.Batch, items, link);
+        var body = Render(items.Length == 1 ? info.Template.Single : info.Template.Batch, items, link);
         var count = items.Sum(item => item.Count);
         var removed = items.Sum(item => item.Removed);
         return new(info.Heading, body, link, new ListenerNotificationMessage(1, "allstarr.notification", row.Id, row.Kind, test,
@@ -150,80 +136,20 @@ public sealed partial class ListenerNotificationService(IDbContextFactory<Allsta
         return text.Length <= 120 ? text : text[..119] + "…";
     }
 
-    private static Dictionary<string, NotificationTemplate> Templates(ProblemAlertConfigurationRecord? row) => row == null ? [] :
-        JsonSerializer.Deserialize<Dictionary<string, NotificationTemplate>>(row.TemplatesJson, Json) ?? [];
-
-    private static NotificationTemplate Validate(NotificationTemplate template)
-    {
-        foreach (var text in new[] { template.Single, template.Batch })
-        {
-            if (string.IsNullOrWhiteSpace(text) || text.Length > MaximumTemplateLength || text.Any(char.IsControl))
-                throw new ArgumentException($"Enter message wording of up to {MaximumTemplateLength} characters on one line.");
-            if (Placeholder().Matches(text).Any(match => !NotificationEvents.Placeholders.Contains(match.Groups[1].Value)))
-                throw new ArgumentException("Use only the placeholders {title}, {artist}, {count}, {removed} and {link}.");
-        }
-        return new(template.Single.Trim(), template.Batch.Trim());
-    }
-
+    /// <summary>The events a channel can send, for the dashboard's channel settings.</summary>
     public async Task<object> ReadSettingsAsync(AdminAuthSession session, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
-        var user = await alerts.RequireSessionAsync(db, session, token);
-        var row = await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token);
-        return Describe(Templates(row), row?.BatchMinutes ?? 5, row?.Revision ?? 0, user.IsAdmin);
-    }
-
-    internal static object Describe(IReadOnlyDictionary<string, NotificationTemplate> templates, int batchMinutes, long revision, bool canEdit) => new
-    {
-        events = NotificationEvents.All.Select(item => new
-        {
-            kind = item.Kind,
-            group = item.Group,
-            heading = item.Heading,
-            defaults = new { household = item.Household, personal = item.Personal },
-            template = item.Template == null ? null : templates.GetValueOrDefault(item.Kind) ?? item.Template,
-            defaultTemplate = item.Template,
-            customized = templates.ContainsKey(item.Kind)
-        }),
-        placeholders = NotificationEvents.Placeholders,
-        batchMinutes,
-        revision,
-        canEdit
-    };
-
-    /// <summary>Saves edited wording (null puts an event back to the built-in wording) and the batching window.</summary>
-    public async Task<object> SaveSettingsAsync(AdminAuthSession session, NotificationTemplateSettings request, CancellationToken token)
-    {
-        if (request.BatchMinutes is < 0 or > MaximumBatchMinutes) throw new ArgumentException($"Enter a batching window from 0 to {MaximumBatchMinutes} minutes.");
-        if (request.Templates.Count > 32 || request.Templates.Keys.Any(kind => !NotificationEvents.IsGoodNews(kind)))
-            throw new ArgumentException("Choose only listed good-news events.");
-        var edited = request.Templates.ToDictionary(item => item.Key, item => item.Value == null ? null : Validate(item.Value), StringComparer.Ordinal);
-        using var lease = await alerts.LockDeliveryAsync(token);
-        await using var db = await factory.CreateDbContextAsync(token);
-        if (!(await alerts.RequireSessionAsync(db, session, token)).IsAdmin) throw new UnauthorizedAccessException();
-        var row = await db.ProblemAlertConfigurations.SingleOrDefaultAsync(token);
-        if ((row?.Revision ?? 0) != request.ExpectedRevision) throw new InvalidOperationException("Alert settings changed. Reload before saving.");
-        if (row == null) { row = new() { Id = 1 }; db.ProblemAlertConfigurations.Add(row); }
-        var templates = Templates(row);
-        foreach (var (kind, template) in edited)
-            if (template == null) templates.Remove(kind);
-            else templates[kind] = template;
-        row.TemplatesJson = JsonSerializer.Serialize(templates, Json);
-        row.BatchMinutes = request.BatchMinutes;
-        row.Revision++;
-        await db.SaveChangesAsync(token);
-        return Describe(templates, row.BatchMinutes, row.Revision, true);
-    }
-
-    /// <summary>Shows how wording reads for one piece of news and for a batch, using example values.</summary>
-    public async Task<object> PreviewAsync(AdminAuthSession session, string kind, NotificationTemplate? template, CancellationToken token)
-    {
-        if (NotificationEvents.Find(kind) is not { Template: not null } info) throw new ArgumentException("Choose a listed good-news event.");
-        await using var db = await factory.CreateDbContextAsync(token);
         await alerts.RequireSessionAsync(db, session, token);
-        var chosen = template == null ? Templates(await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token))
-            .GetValueOrDefault(kind) ?? info.Template! : Validate(template);
-        var link = await LinkAsync(info.Page, token);
-        return new { heading = info.Heading, single = Render(chosen.Single, Samples[..1], link), batch = Render(chosen.Batch, Samples, link), link };
+        return new
+        {
+            events = NotificationEvents.All.Select(item => new
+            {
+                kind = item.Kind,
+                group = item.Group,
+                heading = item.Heading,
+                defaults = new { household = item.Household, personal = item.Personal }
+            })
+        };
     }
 }

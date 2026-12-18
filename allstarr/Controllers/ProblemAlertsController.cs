@@ -9,7 +9,6 @@ namespace allstarr.Controllers;
 
 public sealed record ProblemAlertNetworkRequest(string[] PermittedDestinations, long ExpectedRevision);
 public sealed record ProblemAlertThresholdRequest(ProblemAlertThresholds Thresholds, long ExpectedRevision);
-public sealed record NotificationPreviewRequest(string Kind, NotificationTemplate? Template = null);
 
 [ApiController]
 [Route("api/admin/alerts")]
@@ -46,7 +45,7 @@ public sealed class ProblemAlertsController(ProblemAlertService alerts, Listener
         return Ok(await alerts.ReadAsync(session, token));
     });
 
-    // With ?kind= a good-news event's wording is sent, filled with example values.
+    // With ?kind= a good-news event's built-in wording is sent, filled with example values.
     [HttpPost("channels/{id:guid}/test")]
     public Task<IActionResult> Test(Guid id, [FromQuery] string? kind, CancellationToken token) => ExecuteAsync(async session =>
         Accepted(new
@@ -65,14 +64,6 @@ public sealed class ProblemAlertsController(ProblemAlertService alerts, Listener
     [HttpGet("notifications")]
     public Task<IActionResult> Notifications(CancellationToken token) =>
         ExecuteAsync(async session => Ok(await notifications.ReadSettingsAsync(session, token)));
-
-    [HttpPut("notifications")]
-    public Task<IActionResult> SaveNotifications(NotificationTemplateSettings request, CancellationToken token) =>
-        ExecuteAsync(async session => Ok(await notifications.SaveSettingsAsync(session, request, token)));
-
-    [HttpPost("notifications/preview")]
-    public Task<IActionResult> Preview(NotificationPreviewRequest request, CancellationToken token) =>
-        ExecuteAsync(async session => Ok(await notifications.PreviewAsync(session, request.Kind, request.Template, token)));
 
     private async Task<IActionResult> ExecuteAsync(Func<AdminAuthSession, Task<IActionResult>> action)
     {

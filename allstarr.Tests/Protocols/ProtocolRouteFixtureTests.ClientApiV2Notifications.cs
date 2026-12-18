@@ -36,8 +36,7 @@ public sealed partial class ProtocolRouteFixtureTests
             name = "Phone",
             kind = "ntfy",
             destination = "https://hooks.example.test/private-topic",
-            events = new Dictionary<string, bool> { ["playlist-changed"] = false },
-            quietHours = new { enabled = true, start = "22:00", end = "07:00", timeZoneId = "UTC" }
+            events = new Dictionary<string, bool> { ["playlist-changed"] = false }
         });
         var text = await added.Content.ReadAsStringAsync();
         Assert.True(added.StatusCode == HttpStatusCode.Created, text);
@@ -45,7 +44,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var channel = JsonNode.Parse(text)!;
         Assert.False(channel["events"]!["playlist-changed"]!.GetValue<bool>());
         Assert.True(channel["events"]!["weekly-mixes-ready"]!.GetValue<bool>());
-        Assert.Equal("22:00", channel["quietHours"]!["start"]!.GetValue<string>());
+        Assert.False(channel.AsObject().ContainsKey("quietHours"));
         var id = channel["id"]!.GetValue<string>();
 
         using var stale = await client.PatchAsJsonAsync($"{NotificationPath}/channels/{id}", new { name = "Phone", kind = "ntfy", enabled = false, expectedRevision = 0 });
