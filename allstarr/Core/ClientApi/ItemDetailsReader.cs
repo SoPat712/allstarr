@@ -509,7 +509,9 @@ public sealed class ItemDetailsReader(
     // How long a read waits for songs fetched from their services, how many it fetches at once, how long a fetch still
     // running then may go on to fill the cache for the next read, and how long a song its service doesn't know is not
     // asked for again.
-    private static readonly TimeSpan FetchBudget = TimeSpan.FromSeconds(8);
+    // An app is waiting on this read (a mix page, a facts batch), so it waits briefly; what is still running fills the
+    // cache for the next read rather than holding the screen.
+    private static readonly TimeSpan FetchBudget = TimeSpan.FromSeconds(3);
     private const int FetchConcurrency = 6;
     private static readonly TimeSpan FetchLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan UnknownSongKept = TimeSpan.FromMinutes(30);
