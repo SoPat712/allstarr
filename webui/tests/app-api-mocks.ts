@@ -90,14 +90,6 @@ const schema = {
         { key: "sessionCookie", label: "Spotify session cookie", type: "password", sensitive: true, required: true },
       ],
     },
-    {
-      id: "audiomuse-ai", name: "AudioMuse-AI", categories: ["intelligence"],
-      accountSettings: [
-        { key: "baseUrl", label: "AudioMuse-AI server URL", type: "url", required: true },
-        { key: "apiToken", label: "AudioMuse-AI access token", type: "password", sensitive: true, required: false },
-        { key: "server", label: "AudioMuse-AI music server", type: "text", required: false },
-      ],
-    },
     { id: "listenbrainz", name: "ListenBrainz", categories: ["scrobbling"] },
     {
       id: "apple-musickit", name: "Apple Music", categories: ["metadata", "playlists", "streaming", "download", "lyrics"],
@@ -158,7 +150,6 @@ const responses: Record<string, unknown> = {
   "/api/admin/auth/playlist-consent": { supported: true, granted: false, updatedAt: null, needsSignIn: false },
   "/api/admin/auth/me": {
     authenticated: true, backend: "Jellyfin",
-    features: { intelligence: true },
     user: {
       id: "user", allstarrUserId: "user", name: "Tester", isAdministrator: true,
       avatarUrl: "/api/admin/auth/me/avatar?user=user",
@@ -377,107 +368,6 @@ const responses: Record<string, unknown> = {
   "/api/admin/extensions/registries": [],
   "/api/admin/extensions/store": { items: [], errors: [] },
   "/api/admin/extensions/logs?limit=100": [],
-  "/api/admin/intelligence": {
-    state: "configured",
-    scope: { protocol: "jellyfin", backendInstanceId: "main" },
-    policy: { enabled: true, retentionDays: 30, revision: 1, targetCredentialReferenceId: "33333333-3333-3333-3333-333333333333", targetCredentialConfigured: true },
-    availableSignalTypes: [{ id: "play", label: "Play", enabled: true }],
-    providers: [{
-      id: "lumen-audio", label: "Lumen Audio", description: "Private similarity source.",
-      enabled: true, available: true, state: "ready",
-    }, {
-      id: "audiomuse-ai", label: "AudioMuse-AI", description: "Explore this library by sound.",
-      enabled: true, available: true, state: "ready",
-    }],
-    listeningServices: [
-      { id: "lastfm", label: "Last.fm", configured: true, latestState: "delivered", requiresReauthentication: false },
-      { id: "listenbrainz", label: "ListenBrainz", configured: false, latestState: null, requiresReauthentication: false },
-    ],
-    songDetails: { pending: 2, resolved: 8, unresolved: 0, failed: 0 },
-    actions: {
-      canRun: true, canGenerate: true, latestRunId: "run-1", latestRunState: "running",
-      latestJobId: "job-1", attemptCount: 1, failureCount: 0, maxAttempts: 5,
-      canCancel: true, progress: {
-        stage: "recommendation.provider", message: "Searching Lumen Audio.",
-        completed: 1, total: 2, provider: "lumen-audio", track: "Future Song",
-      },
-    },
-    candidates: [{
-      id: "candidate-1", trackKey: "track-1", title: "Future Song", artist: "Artist",
-      album: "Album", score: .91, source: "lumen-audio", providerId: "lumen-audio",
-      sourceRevision: "fixture:1", revision: 1, explanations: [{
-        code: "similar", weight: .9, explanation: "Similar to recent listening.",
-      }], exclusions: [], feedback: null,
-    }, {
-      id: "candidate-2", trackKey: "track-2", title: "Second Song", artist: "Another Artist",
-      album: "Second Album", score: .84, source: "audiomuse-ai", providerId: "audiomuse-ai",
-      sourceRevision: "fixture:1", revision: 1, explanations: [{
-        code: "similar", weight: .8, explanation: "A nearby sound in this library.",
-      }], exclusions: [], feedback: null,
-    }],
-    generatedSets: [{
-      id: "set-1", name: "Morning discovery", trackCount: 25, state: "succeeded", materialized: true,
-    }],
-    schedules: [{
-      id: "schedule-1", cronExpression: "0 8 * * 1", timeZoneId: "America/New_York",
-      overlapPolicy: "skip", misfirePolicy: "runOnce", enabled: true,
-      nextRunAt: "2026-01-05T13:00:00Z", revision: 1, name: "Monday discoveries", limit: 25,
-    }],
-    visualization: [{ key: "plays", label: "Plays", value: .7 }],
-  },
-  "/api/admin/intelligence/listening-apps": {
-    items: [{ id: "66666666-6666-6666-6666-666666666666", relayExternally: false, createdAt: "2026-01-01T00:00:00Z" }],
-  },
-  "/api/admin/intelligence/history/overview": {
-    period: { from: "2025-12-01T00:00:00Z", to: "2026-01-01T00:00:00Z", timeZoneId: "UTC" },
-    allTime: { completedListens: 42, distinctTracks: 20, distinctArtists: 8, listeningTimeMilliseconds: 7_200_000, firstListen: "2025-01-01T00:00:00Z" },
-    selected: { completedListens: 12, distinctTracks: 9, distinctArtists: 5, listeningTimeMilliseconds: 3_660_000, firstListen: "2025-12-01T00:00:00Z" },
-    breakdowns: {
-      sources: [{ dimension: "source", value: "playback", listenCount: 8, durationMilliseconds: 2_400_000 }, { dimension: "source", value: "import", listenCount: 4, durationMilliseconds: 1_260_000 }],
-      providers: [{ dimension: "provider", value: "jellyfin", listenCount: 7, durationMilliseconds: 2_100_000 }, { dimension: "provider", value: "deezer", listenCount: 5, durationMilliseconds: 1_560_000 }],
-      clients: [{ dimension: "client", value: "Jellyfin Web", listenCount: 7, durationMilliseconds: 2_100_000 }, { dimension: "client", value: "Koito", listenCount: 5, durationMilliseconds: 1_560_000 }],
-    },
-    currentStreakDays: 3, longestStreakDays: 9, nowPlaying: null, recent: [],
-  },
-  "/api/admin/intelligence/history/activity": {
-    period: { from: "2025-12-01T00:00:00Z", to: "2026-01-01T00:00:00Z", timeZoneId: "UTC" },
-    currentStreakDays: 3, longestStreakDays: 9,
-    buckets: Array.from({ length: 31 }, (_, index) => ({
-      date: `2025-12-${String(index + 1).padStart(2, "0")}`,
-      count: index + 1,
-      durationMilliseconds: (index + 1) * 180_000,
-    })),
-  },
-  "/api/admin/intelligence/history/top/artist": {
-    kind: "artist", period: {}, items: [{ artist: "The Comets", listenCount: 7, listeningTimeMilliseconds: 1_260_000, lastListenedAt: "2025-12-31T18:00:00Z" }],
-  },
-  "/api/admin/intelligence/history/top/album": {
-    kind: "album", period: {}, items: [{ album: "Night Drive", artist: "The Comets", listenCount: 5, listeningTimeMilliseconds: 900_000, lastListenedAt: "2025-12-31T18:00:00Z" }],
-  },
-  "/api/admin/intelligence/history/top/track": {
-    kind: "track", period: {}, items: [{ title: "Moon Song", artist: "The Comets", album: "Night Drive", listenCount: 4, listeningTimeMilliseconds: 720_000, lastListenedAt: "2025-12-31T18:00:00Z" }],
-  },
-  "/api/admin/intelligence/history": {
-    period: { from: "2025-12-01T00:00:00Z", to: "2026-01-01T00:00:00Z", timeZoneId: "UTC" },
-    items: [{
-      id: "44444444-4444-4444-4444-444444444444", title: "Moon Song", artist: "The Comets", album: "Night Drive",
-      listenedAt: "2025-12-31T18:00:00Z", durationMilliseconds: 180_000, client: "ios",
-      source: "import", provider: "spotify", state: "completed", enrichmentState: "notrequested",
-      artworkUrl: "/api/admin/downloads/artwork/ext-spotify-song-track-a", targetStatuses: [], revision: 2,
-    }],
-    nextCursor: null,
-  },
-  "/api/admin/intelligence/history/44444444-4444-4444-4444-444444444444": {
-    item: {
-      id: "44444444-4444-4444-4444-444444444444", title: "Moon Song", artist: "The Comets", album: "Night Drive",
-      listenedAt: "2025-12-31T18:00:00Z", durationMilliseconds: 180_000, client: "ios",
-      source: "import", provider: "spotify", state: "completed", enrichmentState: "notrequested",
-      artworkUrl: "/api/admin/downloads/artwork/ext-spotify-song-track-a", targetStatuses: [], revision: 2,
-    },
-    identity: { albumArtist: "The Comets", musicBrainzEnrichmentConfidence: null },
-    provenance: { source: "import", client: "ios", device: null, provider: "spotify", imported: true },
-  },
-  "/api/admin/intelligence/history/imports": { items: [] },
   "/api/admin/history/imports": [],
 };
 
@@ -491,9 +381,6 @@ async function mockApi(page: Page, options: {
   releasePath?: string;
   release?: Promise<void>;
   fail?: string[];
-  audioMuseUnavailable?: boolean;
-  audioMuseDisabledAccount?: boolean;
-  intelligenceEnabled?: boolean;
   trackArtworkUrl?: string | null;
 } = {}) {
   await page.route("**/fonts/**", (route) => route.fulfill({ status: 204 }));
@@ -549,38 +436,6 @@ async function mockApi(page: Page, options: {
       body = { ...fixture, hasMore: false };
     }
     if (url.pathname === "/api/admin/activity/tasks" && body === undefined) body = { items: [] };
-    if (url.pathname === "/api/admin/auth/me" && options.intelligenceEnabled === false) {
-      body = {
-        ...(structuredClone(body) as Record<string, unknown>),
-        features: { intelligence: false },
-      };
-    }
-    if (url.pathname === "/api/admin/provider-accounts" && route.request().method() === "GET" &&
-        options.audioMuseDisabledAccount) {
-      const accountResponse = structuredClone(body) as typeof responses["/api/admin/provider-accounts"];
-      body = {
-        ...(accountResponse as Record<string, unknown>),
-        accounts: [
-          ...((accountResponse as { accounts: Array<Record<string, unknown>> }).accounts ?? []),
-          {
-            id: "audio-account", providerId: "audiomuse-ai", displayName: "My AudioMuse-AI connection",
-            sourceDisplayName: "AudioMuse-AI", scope: "Personal", enabled: false, revision: 2,
-            ownerUserId: "user", ownerDisplayName: "Tester", createdByUserId: "user",
-            creatorDisplayName: "Tester", configuration: {}, configuredFields: [],
-            secret: { configured: false, revoked: false },
-            createdAt: "2026-01-01", updatedAt: "2026-01-01",
-          },
-        ],
-      };
-    }
-    if (url.pathname === "/api/admin/intelligence" && options.audioMuseUnavailable) {
-      const intelligence = structuredClone(body) as typeof responses["/api/admin/intelligence"];
-      body = {
-        ...(intelligence as Record<string, unknown>),
-        providers: ((intelligence as { providers: Array<Record<string, unknown>> }).providers ?? []).map((provider) =>
-          provider.id === "audiomuse-ai" ? { ...provider, available: false, state: "unconfigured" } : provider),
-      };
-    }
     if (url.pathname === "/api/admin/ui/activity" && url.searchParams.get("limit") !== "8")
       body = { items: [], hasMore: false };
     if (url.pathname === "/api/admin/downloads")
@@ -714,7 +569,7 @@ async function mockApi(page: Page, options: {
         ...route.request().postDataJSON(),
         revision: 2,
       };
-    if (url.pathname.endsWith("/schedules") && url.pathname !== "/api/admin/intelligence/schedules" && route.request().method() === "POST")
+    if (url.pathname.endsWith("/schedules") && route.request().method() === "POST")
       body = {
         id: "schedule", cronExpression: "0 3 * * *", timeZoneId: "America/New_York",
         overlapPolicy: "skip", misfirePolicy: "runOnce", enabled: true, revision: 1,
@@ -781,15 +636,6 @@ async function mockApi(page: Page, options: {
       const account = (responses["/api/admin/provider-accounts"] as { accounts: Record<string, unknown>[] }).accounts[0];
       body = { ...account, scope: input.scope, ownerUserId: input.ownerUserId, revision: 2 };
     }
-    if (url.pathname === "/api/admin/provider-accounts/audio-account/secret" &&
-        route.request().method() === "PUT")
-      body = { accountId: "audio-account", revision: 3 };
-    if (url.pathname === "/api/admin/provider-accounts/audio-account" &&
-        route.request().method() === "PATCH")
-      body = { enabled: true, revision: 4 };
-    if (url.pathname === "/api/admin/providers/test/audiomuse-ai" &&
-        route.request().method() === "POST")
-      body = { healthy: true };
     if (url.pathname === "/api/admin/config/migration/preview")
       body = {
         previewToken: "preview-token", revision: "revision", expiresAt: "2026-01-01",
@@ -812,77 +658,6 @@ async function mockApi(page: Page, options: {
       body = { deleted: 1 };
     if (url.pathname === "/api/admin/cache/maintenance" && route.request().method() === "POST")
       body = { deleted: 1 };
-    if (url.pathname === "/api/admin/intelligence/runs")
-      body = { runId: "run-2", jobId: "job-2" };
-    if (url.pathname === "/api/admin/intelligence/generated-sets")
-      body = { id: "set-2" };
-    if (url.pathname.includes("/api/admin/intelligence/candidates/") && url.pathname.endsWith("/feedback"))
-      body = { revision: 1 };
-    if (url.pathname === "/api/admin/intelligence/policy")
-      body = { revision: 2 };
-    if (url.pathname === "/api/admin/intelligence/data")
-      body = {};
-    if (url.pathname === "/api/admin/intelligence/listening-apps" && route.request().method() === "POST")
-      body = { id: "77777777-7777-7777-7777-777777777777", token: `als_${"7".repeat(32)}_${"8".repeat(64)}`, relayExternally: false, createdAt: "2026-01-02T00:00:00Z" };
-    if (url.pathname.startsWith("/api/admin/intelligence/listening-apps/") && route.request().method() === "DELETE")
-      body = {};
-    if (url.pathname === "/api/admin/intelligence/audiomuse/analysis")
-      body = { jobId: "sound-scan-1", state: "completed", completed: 200, total: 200 };
-    if (url.pathname === "/api/admin/intelligence/audiomuse/similar")
-      body = { tracks: [{ trackId: "track-3", title: "Nearby Song", artist: "Sound Artist", album: "Sound Album", score: .92, explanation: "AudioMuse found a song with a similar sound." }] };
-    if (url.pathname === "/api/admin/intelligence/audiomuse/path")
-      body = { tracks: [
-        { trackId: "track-1", title: "Future Song", artist: "Future Artist", score: 1 },
-        { trackId: "track-8", title: "Bridge Song", artist: "Sound Artist", score: .8 },
-        { trackId: "track-2", title: "Second Song", artist: "Future Artist", score: 1 },
-      ], totalDistance: .4 };
-    if (url.pathname === "/api/admin/intelligence/audiomuse/blend")
-      body = { tracks: [{ trackId: "track-9", title: "Blend Song", artist: "Sound Artist", score: .89 }] };
-    if (url.pathname === "/api/admin/intelligence/audiomuse/fingerprint")
-      body = { tracks: [{ trackId: "track-5", title: "Taste Song", artist: "Sound Artist", score: .9, explanation: "AudioMuse matched what you played most." }], periodDays: 90, completedListens: 42, seedCount: 8 };
-    if (url.pathname === "/api/admin/intelligence/audiomuse/generated-sets")
-      body = { id: "sound-playlist-1", state: "creating" };
-    if (url.pathname === "/api/admin/intelligence/audiomuse/search") {
-      const mode = route.request().postDataJSON().mode;
-      body = { mode, tracks: [{ trackId: "track-4", title: mode === "lyrics" ? "Rain Words" : "Quiet Light", artist: "Sound Artist", score: .88, explanation: "AudioMuse matched this song to your description." }] };
-    }
-    if (url.pathname === "/api/admin/intelligence/audiomuse/clusters")
-      body = url.searchParams.get("cursor")
-        ? { clusters: [{ id: "bright", name: "Bright and quick", tracks: [{ trackId: "track-6", title: "Day Song", artist: "Sound Artist", score: .86 }] }], nextCursor: null }
-        : { clusters: [{ id: "soft", name: "Soft and warm", tracks: [{ trackId: "track-4", title: "Quiet Light", artist: "Sound Artist", score: .88 }] }], nextCursor: "1" };
-    if (url.pathname === "/api/admin/intelligence/audiomuse/map")
-      body = url.searchParams.get("cursor")
-        ? { items: [{ trackId: "track-7", title: "Far Song", artist: "Sound Artist", score: .8, x: -.4, y: .1 }], projection: "fixture", nextCursor: null, isPartial: false, snapshotVersion: "map-1" }
-        : { items: [{ trackId: "track-4", title: "Quiet Light", artist: "Sound Artist", score: .88, x: .2, y: .6, clusterId: "soft" }], projection: "fixture", nextCursor: "next", isPartial: false, snapshotVersion: "map-1" };
-    if (url.pathname === "/api/admin/intelligence/history/44444444-4444-4444-4444-444444444444" && route.request().method() === "PUT")
-      body = { id: "44444444-4444-4444-4444-444444444444", revision: 3 };
-    if (url.pathname === "/api/admin/intelligence/history/44444444-4444-4444-4444-444444444444" && route.request().method() === "DELETE")
-      body = {};
-    if (url.pathname === "/api/admin/intelligence/history/imports/preview") {
-      const secondFile = route.request().postData()?.includes("ListenBrainz.jsonl") ?? false;
-      body = {
-        importId: secondFile ? "66666666-6666-6666-6666-666666666666" : "55555555-5555-5555-5555-555555555555", revision: "preview-revision",
-        displayFileName: secondFile ? "ListenBrainz.jsonl" : "Streaming_History.json", sizeBytes: 1024, expiresAt: "2026-01-02T00:00:00Z",
-        state: "previewed", outboundReplay: false,
-        preview: {
-          format: "spotify-extended-history", fileRows: 15, musicRows: 14, completed: 12, partial: 1,
-          skipped: 1, episodes: 1, nonTrack: 0, malformed: 0, duplicateInFile: 1, duplicateExisting: 2,
-          newRows: 9, resolvedNewRows: 7, unresolvedNewRows: 2, rowsWithoutProviderIdentity: 0,
-          sourceUserCount: 1, estimatedMusicBrainzLookups: 2, earliest: "2025-01-01T00:00:00Z",
-          latest: "2025-12-31T00:00:00Z", reasonCounts: {},
-        },
-      };
-    }
-    if (url.pathname === "/api/admin/intelligence/history/imports/55555555-5555-5555-5555-555555555555")
-      body = { importId: "55555555-5555-5555-5555-555555555555", revision: "done-revision", state: "completed", importedRows: 9, duplicateRows: 3, resolvedRows: 7, unresolvedRows: 2, outboundReplay: false };
-    if (url.pathname.match(/^\/api\/admin\/intelligence\/history\/imports\/[^/]+\/(apply|resume|cancel)$/))
-      body = { importId: "55555555-5555-5555-5555-555555555555", revision: "done-revision", state: "completed", importedRows: 9, duplicateRows: 3, resolvedRows: 7, unresolvedRows: 2, outboundReplay: false };
-    if (url.pathname === "/api/admin/intelligence/schedules" && route.request().method() === "POST")
-      body = { id: "schedule-2", ...route.request().postDataJSON(), revision: 1, nextRunAt: "2026-01-02T13:00:00Z" };
-    if (url.pathname.startsWith("/api/admin/intelligence/schedules/") && route.request().method() === "PUT")
-      body = { id: url.pathname.split("/").at(-1), ...route.request().postDataJSON(), revision: 2, nextRunAt: "2026-01-02T13:00:00Z" };
-    if (url.pathname.startsWith("/api/admin/intelligence/schedules/") && route.request().method() === "DELETE")
-      body = {};
     await route.fulfill({
       status: body === undefined ? 404 : 200,
       contentType: "application/json",

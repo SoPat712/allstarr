@@ -31,7 +31,6 @@ public sealed class AdminAuthController : ControllerBase
     private readonly BackendIdentityResolver? _identityResolver;
     private readonly ProviderAccountOptions _providerAccountOptions;
     private readonly IMediaAssetResolver _mediaAssets;
-    private readonly ReleaseComposition _releaseComposition;
     private readonly AdminOidcOptions? _oidcOptions;
     private readonly AdminOidcLinks? _oidcLinks;
     private readonly IAntiforgery? _antiforgery;
@@ -49,7 +48,6 @@ public sealed class AdminAuthController : ControllerBase
         IMediaAssetResolver mediaAssets,
         BackendIdentityResolver? identityResolver = null,
         ProviderAccountOptions? providerAccountManagementOptions = null,
-        ReleaseComposition? releaseComposition = null,
         AdminOidcOptions? oidcOptions = null,
         AdminOidcLinks? oidcLinks = null,
         IAntiforgery? antiforgery = null,
@@ -71,7 +69,6 @@ public sealed class AdminAuthController : ControllerBase
         _mediaAssets = mediaAssets;
         _identityResolver = identityResolver;
         _providerAccountOptions = providerAccountManagementOptions ?? new();
-        _releaseComposition = releaseComposition ?? ReleaseComposition.Core;
         _oidcOptions = oidcOptions;
         _oidcLinks = oidcLinks;
         _antiforgery = antiforgery;
@@ -216,8 +213,7 @@ public sealed class AdminAuthController : ControllerBase
                 backendConfigured = _configuration["Setup:BackendConfigured"] != "false",
                 restartPending = _configuration["Setup:RestartPending"] == "true",
                 backend = _backendType.ToString(),
-                listenersCanConnectOwnAccounts = _providerAccountOptions.ListenersCanConnectOwnAccounts,
-                features = ReleaseFeatures()
+                listenersCanConnectOwnAccounts = _providerAccountOptions.ListenersCanConnectOwnAccounts
             });
         }
 
@@ -652,13 +648,7 @@ public sealed class AdminAuthController : ControllerBase
         rememberMe = session.IsPersistent,
         backend = session.BackendType,
         listenersCanConnectOwnAccounts = _providerAccountOptions.ListenersCanConnectOwnAccounts,
-        features = ReleaseFeatures(),
         expiresAtUtc = session.ExpiresAtUtc
-    };
-
-    private object ReleaseFeatures() => new
-    {
-        intelligence = _releaseComposition.IntelligenceEnabled
     };
 
     public sealed class LoginRequest

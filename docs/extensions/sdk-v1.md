@@ -117,8 +117,8 @@ A manual-only source still appears in listener searches, and a song a listener p
 
 ### Intelligence
 
-Extensions may expose the intelligence capability. The features that call it are
-included only in the development release profile. AudioMuse has its own built-in
+Extensions may expose the intelligence capability, but no Allstarr feature calls it
+yet. AudioMuse has its own built-in
 connection in Settings → Mixes and discovery; see [AudioMuse](../operations/audiomuse.md).
 External models, workers and indexes remain outside Allstarr.
 External intelligence service implementations remain outside the Allstarr package.

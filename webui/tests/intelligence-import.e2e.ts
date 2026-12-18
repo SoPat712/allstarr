@@ -34,8 +34,7 @@ async function mockImport(page: Page, options: { lastfmAccount?: boolean; public
     if (path.startsWith("/images/") || path.startsWith("/fonts/")) return route.abort();
     if (!path.startsWith("/api/admin/")) return route.continue();
     const reply = (body: unknown) => route.fulfill({ json: body });
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin",
-      features: { intelligence: true }, user: { id: "backend-listener", allstarrUserId: listenerId,
+    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "backend-listener", allstarrUserId: listenerId,
         name: "Alex", isAdministrator: false } });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
     if (path === "/api/admin/onboarding/status") return reply({ completed: true, setupOpen: false,

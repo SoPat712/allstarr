@@ -40,8 +40,7 @@ async function mockViews(page: Page) {
     if (!["127.0.0.1", "localhost"].includes(url.hostname)) return route.abort();
     if (!path.startsWith("/api/admin/")) return route.continue();
     const reply = (json: unknown) => route.fulfill({ json });
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin",
-      features: { intelligence: false }, user: { id: "listener", allstarrUserId: userId, name: "Alex", isAdministrator: true } });
+    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "listener", allstarrUserId: userId, name: "Alex", isAdministrator: true } });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
     if (path === "/api/admin/onboarding/status") return reply({ completed: true, setupOpen: false,
       shouldRedirectToSetup: false, schemaVersion: "onboarding-v1", completedSteps: ["backend-identity"],

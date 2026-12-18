@@ -32,7 +32,7 @@ public partial class SubsonicController
     private async Task<IActionResult> ReadPlayQueueAsync(bool byIndex)
     {
         var parameters = await ExtractAllParameters();
-        var format = SonicFormat(parameters);
+        var format = RequestedFormat(parameters);
         var context = CurrentProtocolContext;
         var saved = _playQueues == null ? null : await _playQueues.ReadAsync(context, HttpContext.RequestAborted);
         if (saved != null)
@@ -48,7 +48,7 @@ public partial class SubsonicController
     private async Task<IActionResult> SavePlayQueueAsync(bool byIndex)
     {
         var parameters = await ExtractAllParameters();
-        var format = SonicFormat(parameters);
+        var format = RequestedFormat(parameters);
         SubsonicQueueSave request;
         try
         {
@@ -104,7 +104,7 @@ public partial class SubsonicController
 
     private async Task<string?> ReadQueueNativeSongAsync(SubsonicRequestParameters parameters, string id, string format)
     {
-        var selected = parameters.Select(SonicRelayParameters).SetValue("id", id).SetValue("f", format);
+        var selected = parameters.Select(RelayAuthParameters).SetValue("id", id).SetValue("f", format);
         var response = await _proxyService.RelayRawAsync("rest/getSong.view", selected, HttpContext.RequestAborted);
         return SubsonicPlayQueueProtocolAdapter.NativeSong(response, format);
     }

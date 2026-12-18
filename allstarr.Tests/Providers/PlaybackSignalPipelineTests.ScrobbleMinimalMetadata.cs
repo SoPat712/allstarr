@@ -50,7 +50,7 @@ public sealed partial class PlaybackSignalPipelineTests
                     Isrc: identifiers ? "USAAA2600001" : null) : null
             });
         var claim = (await jobs.ClaimNextAsync("delivery", [PlaybackSignalPipeline.JobType]))!;
-        var handler = new PlaybackSignalJobHandler(new Writer(), new ScopedPlaybackScrobbleDelivery(factory,
+        var handler = new PlaybackSignalJobHandler(new ScopedPlaybackScrobbleDelivery(factory,
             targets, new EfPlaybackDeliveryCheckpointStore(factory), resolver), new Lyrics(), factory, resolver);
         var completion = await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default);
         Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
@@ -153,8 +153,7 @@ public sealed partial class PlaybackSignalPipelineTests
             await db.SaveChangesAsync();
         }
         var claim = (await jobs.ClaimNextAsync("delivery", [PlaybackSignalPipeline.JobType]))!;
-        var handler = new PlaybackSignalJobHandler(new Writer(),
-            new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
+        var handler = new PlaybackSignalJobHandler(new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
             new Lyrics(), factory, playbackTracks);
         Assert.Equal(DurableJobCompletionKind.Retry, (await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default)).Kind);
         await using var verify = await factory.CreateDbContextAsync();
@@ -183,8 +182,7 @@ public sealed partial class PlaybackSignalPipelineTests
             : new ListenBrainzScopedPlaybackScrobbleTarget(new(http), accounts);
         await new PlaybackSignalPipeline(jobs, scrobbleAcceptance: new(factory, jobs, [target]))
             .RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(100).Ticks));
-        var handler = new PlaybackSignalJobHandler(new Writer(),
-            new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
+        var handler = new PlaybackSignalJobHandler(new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
             new Lyrics(), factory, playbackTracks);
         var claim = (await jobs.ClaimNextAsync("delivery", [PlaybackSignalPipeline.JobType]))!;
         await jobs.CompleteAsync(claim, await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default));
@@ -228,8 +226,7 @@ public sealed partial class PlaybackSignalPipelineTests
             : new ListenBrainzScopedPlaybackScrobbleTarget(new(http), accounts);
         await new PlaybackSignalPipeline(jobs, scrobbleAcceptance: new(factory, jobs, [target]))
             .RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(100).Ticks));
-        var handler = new PlaybackSignalJobHandler(new Writer(),
-            new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
+        var handler = new PlaybackSignalJobHandler(new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
             new Lyrics(), factory, playbackTracks);
         foreach (var seconds in new[] { 30, 60, 120 })
         {

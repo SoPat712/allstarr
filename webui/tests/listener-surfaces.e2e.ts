@@ -60,7 +60,6 @@ async function mockApp(page: Page, administrator: boolean) {
     if (url.pathname === "/api/admin/auth/me") return json(route, {
       authenticated: true,
       backend: "Jellyfin",
-      features: { intelligence: false },
       user: {
         id: administrator ? "administrator" : "listener",
         name: administrator ? "Administrator" : "Listener",

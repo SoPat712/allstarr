@@ -24,7 +24,6 @@ public static class RuntimeEnvConfiguration
             ["BACKEND_TYPE"] = ["Backend:Type"],
             ["PUBLIC_LISTENER_URL"] = ["Gateway:PublicListenerUrl"],
             ["BACKEND_MUSIC_LIBRARY_IDS"] = ["Backend:MusicLibraryIds"],
-            ["ALLSTARR_RELEASE_PROFILE"] = ["Release:Profile"],
             ["ADMIN_BIND_ANY_IP"] = ["Admin:BindAnyIp"],
             ["ADMIN_BASE_PATH"] = ["Admin:BasePath"],
             ["ADMIN_OIDC_ENABLED"] = ["Admin:Oidc:Enabled"],

@@ -121,69 +121,6 @@ public sealed partial class FavoriteActionPipelineTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FavoriteLifecycle_WritesScopedRecommendationSignalsThatCancelOnUnfavorite()
-    {
-        await using (var database = await _factory.CreateDbContextAsync())
-        {
-            database.LibraryTracks.Add(new LibraryTrackRecord
-            {
-                Id = Guid.CreateVersion7(),
-                OwnerUserId = _userId,
-                BackendLibraryId = "music",
-                Protocol = "jellyfin",
-                BackendInstanceId = "jellyfin-main",
-                BackendItemId = "local-track",
-                FilePath = "/read-only/library/track.flac",
-                Title = "Fixture",
-                Artist = "Artist",
-                DurationMilliseconds = 180_000,
-                ProviderIdsJson = "{\"fixture\":\"track-1\"}",
-                IndexedAt = _clock.UtcNow,
-                SourceModifiedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow
-            });
-            database.IntelligencePolicies.Add(new IntelligencePolicyRecord
-            {
-                Id = Guid.CreateVersion7(),
-                OwnerUserId = _userId,
-                Protocol = "jellyfin",
-                BackendInstanceId = "jellyfin-main",
-                Enabled = true,
-                AllowedSignalTypesJson = "[\"favorite\"]",
-                EnabledProvidersJson = "[]",
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow,
-                Revision = 1
-            });
-            await database.SaveChangesAsync();
-        }
-        var signals = new RecommendationSignalWriter(_factory, _clock, new TestBackendLibraryAccess(_factory, "music"));
-        var handler = new FavoriteActionJobHandler(_factory, [], _clock, signals);
-
-        await _pipeline.RecordAsync(Request(FavoriteOperation.Favorite, "signal-v1"));
-        var favorite = await _jobs.ClaimNextAsync("favorite-signal", [FavoriteActionPipeline.JobType]);
-        Assert.NotNull(favorite);
-        await _jobs.CompleteAsync(favorite!,
-            await handler.ExecuteAsync(new DurableJobExecutionContext(favorite!, EmptyServices.Instance), default));
-
-        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
-        await _pipeline.RecordAsync(Request(FavoriteOperation.Unfavorite, "signal-v1"));
-        var unfavorite = await _jobs.ClaimNextAsync("unfavorite-signal", [FavoriteActionPipeline.JobType]);
-        Assert.NotNull(unfavorite);
-        await _jobs.CompleteAsync(unfavorite!,
-            await handler.ExecuteAsync(new DurableJobExecutionContext(unfavorite!, EmptyServices.Instance), default));
-
-        await using var verified = await _factory.CreateDbContextAsync();
-        var values = await verified.ListeningSignals.OrderBy(item => item.ObservedAt)
-            .Select(item => item.Value).ToListAsync();
-        Assert.Equal([1d, -1d], values);
-        var profile = await new ListeningProfileService(_factory, _clock).BuildAsync(
-            new IntelligenceScope(_userId, "jellyfin", "jellyfin-main"));
-        Assert.Equal(0, profile.FavoriteCount);
-        Assert.Empty(profile.TopTrackKeys);
-    }
-
-    [Fact]
     public async Task SameBackendNotificationForDifferentUser_CreatesDistinctScopedWork()
     {
         var first = await _pipeline.RecordAsync(Request(FavoriteOperation.Favorite, "shared-revision"));

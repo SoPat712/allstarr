@@ -58,8 +58,6 @@ public partial class SubsonicController : ControllerBase
     private readonly ProviderStreamOpener _streamOpener;
     private readonly MusicMixService _musicMix;
     private readonly MusicCatalogMerge _catalogMerge;
-    private readonly IAudioMuseRecommendationClient? _audioMuse;
-    private readonly IIntelligencePolicyService? _intelligencePolicies;
     private readonly ILibraryIndexService? _libraryIndex;
     private readonly FavoriteViewReader? _favoriteViews;
     private readonly MixCoverImageService _mixCoverImages;
@@ -87,8 +85,6 @@ public partial class SubsonicController : ControllerBase
         MusicCatalogMerge catalogMerge,
         IFavoriteActionPipeline? favoriteActions = null,
         IPlaybackSignalPipeline? playbackSignals = null,
-        IAudioMuseRecommendationClient? audioMuse = null,
-        IIntelligencePolicyService? intelligencePolicies = null,
         ILibraryIndexService? libraryIndex = null,
         FavoriteViewReader? favoriteViews = null,
         SubsonicPlayQueueStore? playQueues = null,
@@ -124,8 +120,6 @@ public partial class SubsonicController : ControllerBase
         _streamOpener = streamOpener;
         _musicMix = musicMix;
         _catalogMerge = catalogMerge;
-        _audioMuse = audioMuse;
-        _intelligencePolicies = intelligencePolicies;
 
         if (string.IsNullOrWhiteSpace(_subsonicSettings.Url))
         {

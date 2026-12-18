@@ -86,7 +86,6 @@
     mode = "services",
     administrator,
     backend = "",
-    developmentIntelligence = false,
     currentUserId = "",
     initialSource = "",
     initialSection = "data",
@@ -98,7 +97,6 @@
     mode?: "services" | "accounts";
     administrator: boolean;
     backend?: string;
-    developmentIntelligence?: boolean;
     currentUserId?: string;
     initialSource?: string;
     initialSection?: string;
@@ -826,7 +824,7 @@
     <p class="service-description">{sourcePurpose(source)}</p>
     <div class="panel-secondary-actions">
       {#if administrator && streams && !sourceNeedsAccount(source)}<Button variant="outline" size="sm" disabled={Boolean(action)} onclick={() => void measureSource(source)}>Measure start time</Button>{/if}
-      {#if canConnectAccounts && usesAccounts && source.id !== "audiomuse-ai"}<Button variant="outline" size="sm" onclick={() => { connectProviderId = source.id; connectOpen = true; }}>Connect account</Button>{/if}
+      {#if canConnectAccounts && usesAccounts}<Button variant="outline" size="sm" onclick={() => { connectProviderId = source.id; connectOpen = true; }}>Connect account</Button>{/if}
     </div>
     {#if source.id === "spicylyrics"}
       <section class="settings-card" aria-label="SpicyLyrics setup">
@@ -837,142 +835,133 @@
       </section>
     {/if}
 
-    {#if source.id === "audiomuse-ai"}
-      <section class="settings-card">
-        <div class="settings-row">
-          <div><strong>Sound analysis (AudioMuse)</strong> <small>Manage the connection and household mix publishing in Settings.</small></div>
-          {#if administrator}<Button href="#/settings/discovery">Configure</Button>{/if}
-        </div>
-      </section>
-    {:else}
-      {#if usesAccounts}
-        <section class="settings-card service-accounts" aria-labelledby="service-accounts-title">
-          <header><div><h3 id="service-accounts-title">Accounts</h3><small>{sourceNeedsAccount(source) ? "This service needs an account to work." : "Optional accounts unlock more of this service."}</small></div></header>
-          {#each sourceAccounts as account (account.id)}
-            {@const capabilities = health.filter((item) => item.providerAccountId === account.id)}
-            {@const accountCts = measurements.find((item) => item.providerAccountId === account.id)}
-            {@const ready = capabilities.filter((item) => item.ready).length}
-            {@const signInNeeded = accountSignIn(account, capabilities)}
-            <article class="service-account" id={`connection-${account.id}`} class:focused={account.id === focusAccount}>
-              <header>
-                <span class="service-account-title">
-                  <strong>{providerDisplayName(providers, account.providerId)}</strong>
-                  <small>{accountOwnershipLabel(account)}</small>
-                </span>
-                <Badge state={!account.enabled ? "disabled" : readinessClass(capabilities.length > 0 && capabilities.every((item) => item.ready), capabilities.some((item) => item.health === "degraded") ? "degraded" : null)}>
-                  {!account.enabled ? "Turned off" : capabilities.length && ready === capabilities.length ? "Working" : `${ready} of ${capabilities.length} ready`}
-                </Badge>
-              </header>
-              {#if signInNeeded && account.enabled}
-                <div class="account-sign-in" role="status">
-                  <LockKeyhole size={20} aria-hidden="true" />
-                  <div><strong>{signInNeeded.title}</strong> <small>{signInNeeded.detail}</small></div>
-                  {#if account.canManage}<Button size="sm" onclick={() => signIn(account)}>Sign in</Button>{/if}
-                </div>
-              {/if}
-              {#if capabilities.length}
-                <ul class="service-checks" aria-label={`Checks for ${account.displayName}`}>
-                  {#each capabilities as capability}
-                    {@render checkRow(checkName(capability.capability), capability, testResults[`${account.id}:${capability.capability}`], () => void test(account, capability.capability), administrator && capability.canTest && account.canManage && account.enabled, `${account.id}:${capability.capability}`, administrator && account.canManage && account.enabled && tryable.has(capability.capability.toLowerCase()) ? () => openTry(source, account, capability.capability) : undefined, Boolean(signInNeeded))}
-                  {/each}
-                </ul>
-              {/if}
-              {#if capabilities.some((item) => item.reasonCode === "apple-web-token-unavailable")}
-                <p class="service-note" role="status">Apple's web-player token couldn't be fetched. Run this account's test again later.</p>
-              {/if}
-              {#if fields.length || accountCts}
-                <dl class="service-settings">
-                  {#each fields as field}
-                    <div><dt>{field.label}</dt><dd>{accountSettingValue(account, field)}</dd></div>
-                  {/each}
-                  {#if accountCts}<div><dt>Click to stream</dt><dd>{ctsMeasurementLabel(accountCts)} · {relativeTime(accountCts.testedAt)}</dd></div>{/if}
-                </dl>
-              {/if}
-              {#if account.providerId === "spotify" && account.scope === "Personal" && account.enabled && account.ownerUserId === currentUserId}
-                <Button variant="secondary" href={`#/library/import?account=${encodeURIComponent(account.id)}`}>Move your Spotify collection</Button>
-              {/if}
-              <div class="service-account-actions">
-                  {#if administrator && account.canManage}<Button variant="secondary" size="sm" disabled={!account.enabled || Boolean(action)} onclick={() => void test(account)}>{action === `${account.id}:all` ? "Testing…" : "Test connection"}</Button>{/if}
-                  {#if administrator && account.canManage && streams}<Button variant="secondary" size="sm" disabled={!account.enabled || Boolean(action)} onclick={() => void measure(account)}>{action === `${account.id}:cts` ? "Measuring…" : "Measure start time"}</Button>{/if}
-                  {#if account.canManage}<Button variant="text" size="sm" onclick={() => configure(account)}>Edit configuration</Button>{/if}
-                  {#if account.canManage || account.canChangeAudience}
-                    <DropdownMenu.Root>
-                      <DropdownMenu.Trigger class="icon-button" disabled={Boolean(action)} aria-label={`Actions for ${account.displayName}`}><MoreHorizontal size={18} aria-hidden="true" /></DropdownMenu.Trigger>
-                      <DropdownMenu.Portal>
-                        <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-                          {#if account.canChangeAudience}<DropdownMenu.Item class="bits-menu-item" onSelect={() => manageAccess(account)}>Edit access</DropdownMenu.Item>{/if}
-                          {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => void toggle(account)}>{account.enabled ? "Disable" : "Enable"}</DropdownMenu.Item>{/if}
-                          <DropdownMenu.Separator />
-                          {#if account.canManage}<DropdownMenu.Item class="bits-menu-item danger-item" disabled={Boolean(action)} onSelect={() => { removal = account; removeOpen = true; }}>Remove</DropdownMenu.Item>{/if}
-                        </DropdownMenu.Content>
-                      </DropdownMenu.Portal>
-                    </DropdownMenu.Root>
-                  {/if}
+    {#if usesAccounts}
+      <section class="settings-card service-accounts" aria-labelledby="service-accounts-title">
+        <header><div><h3 id="service-accounts-title">Accounts</h3><small>{sourceNeedsAccount(source) ? "This service needs an account to work." : "Optional accounts unlock more of this service."}</small></div></header>
+        {#each sourceAccounts as account (account.id)}
+          {@const capabilities = health.filter((item) => item.providerAccountId === account.id)}
+          {@const accountCts = measurements.find((item) => item.providerAccountId === account.id)}
+          {@const ready = capabilities.filter((item) => item.ready).length}
+          {@const signInNeeded = accountSignIn(account, capabilities)}
+          <article class="service-account" id={`connection-${account.id}`} class:focused={account.id === focusAccount}>
+            <header>
+              <span class="service-account-title">
+                <strong>{providerDisplayName(providers, account.providerId)}</strong>
+                <small>{accountOwnershipLabel(account)}</small>
+              </span>
+              <Badge state={!account.enabled ? "disabled" : readinessClass(capabilities.length > 0 && capabilities.every((item) => item.ready), capabilities.some((item) => item.health === "degraded") ? "degraded" : null)}>
+                {!account.enabled ? "Turned off" : capabilities.length && ready === capabilities.length ? "Working" : `${ready} of ${capabilities.length} ready`}
+              </Badge>
+            </header>
+            {#if signInNeeded && account.enabled}
+              <div class="account-sign-in" role="status">
+                <LockKeyhole size={20} aria-hidden="true" />
+                <div><strong>{signInNeeded.title}</strong> <small>{signInNeeded.detail}</small></div>
+                {#if account.canManage}<Button size="sm" onclick={() => signIn(account)}>Sign in</Button>{/if}
               </div>
-            </article>
-          {:else}
-            <p class="service-empty">No accounts connected yet.{#if fields.length}{" "}These settings are saved with an account.{/if}</p>
-          {/each}
-        </section>
-      {/if}
-
-      {#if !panelAccount && ["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(source.id)}
-        {#key source.id}{#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups {accounts} targetId={source.id} onConfigure={configure} />{/await}{/key}
-      {/if}
-
-      {#if (source.runtimeCapabilities ?? []).length && !sourceAccounts.length}
-        <section class="settings-card" aria-labelledby="service-checks-title">
-          <header><div><h3 id="service-checks-title">Checks</h3><small>What this service can do right now.</small></div></header>
-          <ul class="service-checks">
-            {#each groupSourceChecks(source.runtimeCapabilities ?? []) as group}
-              {@const check = group.checks[0]}
-              {@const single = group.checks.length === 1}
-              {@render checkRow(group.label, check, testResults[`${source.id}:${check.id}`], () => void testWithoutAccount(source, check.id), administrator && single && Boolean(check.canTest), `${source.id}:${check.id}`, administrator && single && tryable.has(check.id.toLowerCase()) ? () => openTry(source, null, check.id) : undefined)}
-            {/each}
-          </ul>
-          {#if (source.runtimeCapabilities ?? []).some((item) => item.reasonCode === "apple-download-gateway-update-required")}
-            <p class="service-note" role="status">The Apple download gateway runs an older version than Allstarr supports. Update the gateway, then refresh this page. Catalog and playlists keep working meanwhile.</p>
-          {/if}
-        </section>
-      {/if}
-
-      {#if source.id === "apple-musickit"}
-        <section class="settings-card apple-checklist" aria-label="Apple Music setup">
-          <header><div><h3>Apple Music setup</h3><small>Use the same Apple account for steps 1 and 2.</small></div></header>
-          <ol>
-            <li><div><strong>1. Apple Music account</strong><p>Media User Token and storefront enable catalog, search and playlists.</p><Badge state={!appleAccount ? "suggested" : !appleAccount.secret.configured || appleAccount.secret.revoked ? "degraded" : "healthy"}>{!appleAccount ? "Not connected" : !appleAccount.secret.configured || appleAccount.secret.revoked ? "Needs attention" : `Connected (${String(appleAccount.configuration?.storefront || "us")})`}</Badge></div></li>
-            <li id="apple-playback-sign-in"><div><strong>2. Apple Music sign-in for playback</strong><p>The Apple ID session enables streaming, downloads and synced lyrics.</p><Badge state={appleStatus?.logged_in ? "healthy" : "suggested"}>{appleSessionLabel}</Badge>
-              {#if appleStatus?.account?.maskedIdentifier}<p>Signed-in account: {appleStatus.account.maskedIdentifier}</p>{/if}
-              {#if appleLoginState.includes("mismatch")}<p class="notice-error">Use the same Apple account for steps 1 and 2, then test again.</p>{/if}
-              {#if appleStatusError}<p class="service-note">{appleStatusError}</p>{/if}
-            </div>{#if administrator}<Button variant="secondary" onclick={() => appleDownloadOpen = true}>{appleStatus?.logged_in ? "Manage Apple Music sign-in" : "Sign in to Apple Music"}</Button>{/if}</li>
-            <li><div><strong>3. Test playback</strong><p>Check the saved account and measure how quickly its audio starts.</p>{#if applePlaybackResult}<p role="status">{applePlaybackResult}</p>{/if}</div>
-              {#if administrator}<Button variant="outline" disabled={!appleAccount?.canManage || Boolean(action)} onclick={() => void testApplePlayback()}>Test playback</Button>{/if}
-            </li>
-          </ol>
-        </section>
-      {/if}
-
-      {#if (source.connectionKind === "operator_managed" || source.id === "apple-musickit") && source.configSchema?.length}
-        {#if administrator}
-          <form class="settings-card source-configuration-form" aria-label={`${source.name} settings`} onsubmit={event => { event.preventDefault(); if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur(); }}>
-            <header><div><h3>Server settings</h3><small>Shared by everyone. Changes save as you make them.</small></div></header>
-            {#if source.id === "apple-musickit"}
-              <AdvancedFold label="Advanced server settings">{@render serverFields(source, source.configSchema ?? [])}</AdvancedFold>
-            {:else}
-              {@const fields = sourceServerFields(source)}
-              {@render serverFields(source, fields.standard)}
-              {#if fields.advanced.length}<AdvancedFold>{@render serverFields(source, fields.advanced)}</AdvancedFold>{/if}
             {/if}
-
-          </form>
+            {#if capabilities.length}
+              <ul class="service-checks" aria-label={`Checks for ${account.displayName}`}>
+                {#each capabilities as capability}
+                  {@render checkRow(checkName(capability.capability), capability, testResults[`${account.id}:${capability.capability}`], () => void test(account, capability.capability), administrator && capability.canTest && account.canManage && account.enabled, `${account.id}:${capability.capability}`, administrator && account.canManage && account.enabled && tryable.has(capability.capability.toLowerCase()) ? () => openTry(source, account, capability.capability) : undefined, Boolean(signInNeeded))}
+                {/each}
+              </ul>
+            {/if}
+            {#if capabilities.some((item) => item.reasonCode === "apple-web-token-unavailable")}
+              <p class="service-note" role="status">Apple's web-player token couldn't be fetched. Run this account's test again later.</p>
+            {/if}
+            {#if fields.length || accountCts}
+              <dl class="service-settings">
+                {#each fields as field}
+                  <div><dt>{field.label}</dt><dd>{accountSettingValue(account, field)}</dd></div>
+                {/each}
+                {#if accountCts}<div><dt>Click to stream</dt><dd>{ctsMeasurementLabel(accountCts)} · {relativeTime(accountCts.testedAt)}</dd></div>{/if}
+              </dl>
+            {/if}
+            {#if account.providerId === "spotify" && account.scope === "Personal" && account.enabled && account.ownerUserId === currentUserId}
+              <Button variant="secondary" href={`#/library/import?account=${encodeURIComponent(account.id)}`}>Move your Spotify collection</Button>
+            {/if}
+            <div class="service-account-actions">
+                {#if administrator && account.canManage}<Button variant="secondary" size="sm" disabled={!account.enabled || Boolean(action)} onclick={() => void test(account)}>{action === `${account.id}:all` ? "Testing…" : "Test connection"}</Button>{/if}
+                {#if administrator && account.canManage && streams}<Button variant="secondary" size="sm" disabled={!account.enabled || Boolean(action)} onclick={() => void measure(account)}>{action === `${account.id}:cts` ? "Measuring…" : "Measure start time"}</Button>{/if}
+                {#if account.canManage}<Button variant="text" size="sm" onclick={() => configure(account)}>Edit configuration</Button>{/if}
+                {#if account.canManage || account.canChangeAudience}
+                  <DropdownMenu.Root>
+                    <DropdownMenu.Trigger class="icon-button" disabled={Boolean(action)} aria-label={`Actions for ${account.displayName}`}><MoreHorizontal size={18} aria-hidden="true" /></DropdownMenu.Trigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
+                        {#if account.canChangeAudience}<DropdownMenu.Item class="bits-menu-item" onSelect={() => manageAccess(account)}>Edit access</DropdownMenu.Item>{/if}
+                        {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => void toggle(account)}>{account.enabled ? "Disable" : "Enable"}</DropdownMenu.Item>{/if}
+                        <DropdownMenu.Separator />
+                        {#if account.canManage}<DropdownMenu.Item class="bits-menu-item danger-item" disabled={Boolean(action)} onSelect={() => { removal = account; removeOpen = true; }}>Remove</DropdownMenu.Item>{/if}
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
+                {/if}
+            </div>
+          </article>
         {:else}
-          <p class="service-empty">Only an administrator can change this service's server settings.</p>
-        {/if}
-      {/if}
-
-      {#if administrator}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView view="package" extensionId={source.id} onchanged={refreshAndFollow} />{/await}{/if}
+          <p class="service-empty">No accounts connected yet.{#if fields.length}{" "}These settings are saved with an account.{/if}</p>
+        {/each}
+      </section>
     {/if}
+
+    {#if !panelAccount && ["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(source.id)}
+      {#key source.id}{#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups {accounts} targetId={source.id} onConfigure={configure} />{/await}{/key}
+    {/if}
+
+    {#if (source.runtimeCapabilities ?? []).length && !sourceAccounts.length}
+      <section class="settings-card" aria-labelledby="service-checks-title">
+        <header><div><h3 id="service-checks-title">Checks</h3><small>What this service can do right now.</small></div></header>
+        <ul class="service-checks">
+          {#each groupSourceChecks(source.runtimeCapabilities ?? []) as group}
+            {@const check = group.checks[0]}
+            {@const single = group.checks.length === 1}
+            {@render checkRow(group.label, check, testResults[`${source.id}:${check.id}`], () => void testWithoutAccount(source, check.id), administrator && single && Boolean(check.canTest), `${source.id}:${check.id}`, administrator && single && tryable.has(check.id.toLowerCase()) ? () => openTry(source, null, check.id) : undefined)}
+          {/each}
+        </ul>
+        {#if (source.runtimeCapabilities ?? []).some((item) => item.reasonCode === "apple-download-gateway-update-required")}
+          <p class="service-note" role="status">The Apple download gateway runs an older version than Allstarr supports. Update the gateway, then refresh this page. Catalog and playlists keep working meanwhile.</p>
+        {/if}
+      </section>
+    {/if}
+
+    {#if source.id === "apple-musickit"}
+      <section class="settings-card apple-checklist" aria-label="Apple Music setup">
+        <header><div><h3>Apple Music setup</h3><small>Use the same Apple account for steps 1 and 2.</small></div></header>
+        <ol>
+          <li><div><strong>1. Apple Music account</strong><p>Media User Token and storefront enable catalog, search and playlists.</p><Badge state={!appleAccount ? "suggested" : !appleAccount.secret.configured || appleAccount.secret.revoked ? "degraded" : "healthy"}>{!appleAccount ? "Not connected" : !appleAccount.secret.configured || appleAccount.secret.revoked ? "Needs attention" : `Connected (${String(appleAccount.configuration?.storefront || "us")})`}</Badge></div></li>
+          <li id="apple-playback-sign-in"><div><strong>2. Apple Music sign-in for playback</strong><p>The Apple ID session enables streaming, downloads and synced lyrics.</p><Badge state={appleStatus?.logged_in ? "healthy" : "suggested"}>{appleSessionLabel}</Badge>
+            {#if appleStatus?.account?.maskedIdentifier}<p>Signed-in account: {appleStatus.account.maskedIdentifier}</p>{/if}
+            {#if appleLoginState.includes("mismatch")}<p class="notice-error">Use the same Apple account for steps 1 and 2, then test again.</p>{/if}
+            {#if appleStatusError}<p class="service-note">{appleStatusError}</p>{/if}
+          </div>{#if administrator}<Button variant="secondary" onclick={() => appleDownloadOpen = true}>{appleStatus?.logged_in ? "Manage Apple Music sign-in" : "Sign in to Apple Music"}</Button>{/if}</li>
+          <li><div><strong>3. Test playback</strong><p>Check the saved account and measure how quickly its audio starts.</p>{#if applePlaybackResult}<p role="status">{applePlaybackResult}</p>{/if}</div>
+            {#if administrator}<Button variant="outline" disabled={!appleAccount?.canManage || Boolean(action)} onclick={() => void testApplePlayback()}>Test playback</Button>{/if}
+          </li>
+        </ol>
+      </section>
+    {/if}
+
+    {#if (source.connectionKind === "operator_managed" || source.id === "apple-musickit") && source.configSchema?.length}
+      {#if administrator}
+        <form class="settings-card source-configuration-form" aria-label={`${source.name} settings`} onsubmit={event => { event.preventDefault(); if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur(); }}>
+          <header><div><h3>Server settings</h3><small>Shared by everyone. Changes save as you make them.</small></div></header>
+          {#if source.id === "apple-musickit"}
+            <AdvancedFold label="Advanced server settings">{@render serverFields(source, source.configSchema ?? [])}</AdvancedFold>
+          {:else}
+            {@const fields = sourceServerFields(source)}
+            {@render serverFields(source, fields.standard)}
+            {#if fields.advanced.length}<AdvancedFold>{@render serverFields(source, fields.advanced)}</AdvancedFold>{/if}
+          {/if}
+
+        </form>
+      {:else}
+        <p class="service-empty">Only an administrator can change this service's server settings.</p>
+      {/if}
+    {/if}
+
+    {#if administrator}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView view="package" extensionId={source.id} onchanged={refreshAndFollow} />{/await}{/if}
   </section>
 {/snippet}
 

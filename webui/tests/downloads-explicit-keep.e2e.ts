@@ -72,7 +72,6 @@ async function mockDownloadsApp(page: Page, queued = true, keptActions = false):
       return json(route, {
         authenticated: true,
         backend: "Jellyfin",
-        features: { intelligence: false },
         user: { id: "administrator", name: "Administrator", isAdministrator: true },
       });
     }

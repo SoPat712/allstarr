@@ -9,7 +9,6 @@ Allstarr keeps its settings in its database and you change them in the dashboard
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ALLSTARR_IMAGE` | the release named in `.env.example` | Application image. Set a tag or digest to choose a release. |
-| `ALLSTARR_RELEASE_PROFILE` | `core` | `core` or `development`. Any other value stops startup. See [release profiles](#release-profiles). |
 | `ALLSTARR_DATA_PATH` | `./data` | Host folder or named volume mounted at `/app/data`. |
 | `PROXY_BIND_ADDRESS`, `PROXY_PORT` | `0.0.0.0`, `5274` | Host address and port for music apps. |
 | `ADMIN_BIND_ADDRESS`, `ADMIN_PORT` | `127.0.0.1`, `5275` | Host address and port for the dashboard. |
@@ -141,12 +140,6 @@ Spotify's private web API changes from time to time. **Sources → Services → 
 - **Clean only** needs proof that a song is clean, including songs from your own library. Missing or unknown ratings are hidden. In playlists, a verified clean version replaces an explicit entry when title, artist, album, version and duration agree; otherwise the entry is skipped. Lyrics come only from your media server or kept copies.
 
 Listeners can choose **Clean only** for themselves in Settings → Listening when the household shows everything, but they can't loosen a household **Clean only**. The same page has **Mark external songs** ([A]) and **Mark explicit songs** ([E]), both on by default.
-
-## Release profiles
-
-`core` is the normal release. It includes For you, mixes, new releases, taste, Recap, listening-history imports and the [AudioMuse](audiomuse.md) features listed on its page.
-
-`development` adds the older Intelligence workspace and its recommendation jobs, plus AudioMuse's sonic Instant Mix and the OpenSubsonic `getSonicSimilarTracks` and `findSonicPath` methods.
 
 ## Optional services
 

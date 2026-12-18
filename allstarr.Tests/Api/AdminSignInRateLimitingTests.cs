@@ -248,8 +248,7 @@ public sealed class AdminSignInRateLimitingTests
                                 .OfType<Microsoft.AspNetCore.Mvc.Controllers.ControllerFeatureProvider>().Single();
                             manager.FeatureProviders.Remove(standard);
                             manager.FeatureProviders.Add(new BackendControllerFeatureProvider(
-                                allstarr.Models.Settings.BackendType.Jellyfin,
-                                allstarr.Core.Configuration.ReleaseComposition.Core));
+                                allstarr.Models.Settings.BackendType.Jellyfin));
                         });
                     services.AddAdminSignInRateLimiting(TimeSpan.FromMinutes(1), 1, 20);
                 })

@@ -19,7 +19,7 @@ export async function mockIntelligence(page: Page, options: Fixtures = {}) {
     const body = request.postData() ? request.postDataJSON() : null;
     calls.push({ method: request.method(), path, query: url.search, body });
     const reply = (data: unknown, status = 200) => route.fulfill({ status, json: data });
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", features: { intelligence: false }, user: { id: "listener", name: "Listener", isAdministrator: false } });
+    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "listener", name: "Listener", isAdministrator: false } });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
     if (path === "/api/admin/ui/schema") return reply({ providers: [{ id: "listenbrainz", name: "ListenBrainz" }, { id: "lastfm", name: "Last.fm" }], configSections: [] });
     if (path === "/api/admin/updates/stream") return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });

@@ -36,8 +36,7 @@ for (const scenario of [
     const path = new URL(route.request().url()).pathname;
     let body: unknown = {};
     if (path === "/api/admin/auth/me") body = {
-      authenticated: true, backend: "Jellyfin", backendConfigured: true,
-      features: { intelligence: false }, user: { id: "operator", name: "Operator", isAdministrator: true },
+      authenticated: true, backend: "Jellyfin", backendConfigured: true, user: { id: "operator", name: "Operator", isAdministrator: true },
     };
     else if (path === "/api/admin/onboarding/status") body = {
       completed: true, setupOpen: false, shouldRedirectToSetup: false, schemaVersion: "setup-v1",

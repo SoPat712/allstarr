@@ -214,8 +214,6 @@ public sealed class AuditEventRetentionService(
             !database.BackupArtifacts.Any(item => item.JobId == job.Id) &&
             !database.Set<PromotionRunRecord>().Any(item => item.JobId == job.Id) &&
             !database.ListeningHistoryImports.Any(item => item.JobId == job.Id) &&
-            !database.ListeningSignals.Any(item => item.SourceJobId == job.Id) &&
-            !database.RecommendationRuns.Any(item => item.JobId == job.Id) &&
             !database.NotificationDeliveries.Any(item => item.JobId == job.Id) &&
             !database.AuditEvents.Any(item => item.SubjectType == "job" &&
                 (item.SubjectId == job.Id.ToString().ToLower() || item.SubjectId == job.Id.ToString().ToUpper())));

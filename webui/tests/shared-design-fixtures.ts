@@ -56,7 +56,7 @@ export async function panelFixture(page: Page) {
     if (!path.startsWith("/api/")) return route.continue();
     const reply = (json: unknown) => route.fulfill({ json });
     if (path.includes("/artwork/")) return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="184" height="184"><rect width="184" height="184" fill="#476875"/></svg>' });
-    if (path.endsWith("/auth/me")) return reply({ authenticated: true, backend: "Jellyfin", backendConfigured: true, features: { intelligence: false }, user: { id: "listener", allstarrUserId: listenerId, name: "Listener", isAdministrator: true } });
+    if (path.endsWith("/auth/me")) return reply({ authenticated: true, backend: "Jellyfin", backendConfigured: true, user: { id: "listener", allstarrUserId: listenerId, name: "Listener", isAdministrator: true } });
     if (path.endsWith("/auth/oidc/status")) return reply({ enabled: false });
     if (path.endsWith("/onboarding/status")) return reply({ completed: true, shouldRedirectToSetup: false, setupOpen: false, completedSteps: ["backend-identity"], revision: 1, recoveryNotices: [], migration: {} });
     if (path.endsWith("/ui/schema")) return reply({ activeBackend: "Jellyfin", providers, settings: [], priorityGroups: [], configSections: [] });

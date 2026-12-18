@@ -16,18 +16,16 @@ public sealed partial class PlaybackSignalPipelineTests
     [InlineData(PlaybackTransition.Stop, true, true, 1, ListeningEventState.Abandoned)]
     [InlineData(PlaybackTransition.InferredStop, false, true, 10, ListeningEventState.Abandoned)]
     [InlineData(PlaybackTransition.InferredStop, false, false, 10, ListeningEventState.Abandoned)]
-    public async Task InterruptedPlaybackDoesNotWriteSkipSignals(PlaybackTransition transition, bool failed,
+    public async Task InterruptedPlaybackIsNotRecordedAsASkip(PlaybackTransition transition, bool failed,
         bool started, int seconds, ListeningEventState expected)
     {
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var writer = new Writer();
-        var handler = new PlaybackSignalJobHandler(writer, new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         if (started) await Process(Signal(PlaybackTransition.Start, "track-1", 0));
         await Process(Signal(transition, "track-1", TimeSpan.FromSeconds(seconds).Ticks) with
         { ObservedAt = clock.UtcNow.AddSeconds(1), Failed = failed });
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(expected, (await db.ListeningEvents.SingleAsync()).State);
-        Assert.Equal(expected == ListeningEventState.Skipped, writer.LastType == "skip");
 
         async Task Process(PlaybackSignalRequest request)
         {
@@ -45,7 +43,7 @@ public sealed partial class PlaybackSignalPipelineTests
     public async Task FailureBeforeStopRemainsAbandoned(bool failedStart)
     {
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         var start = Signal(PlaybackTransition.Start, "track-1", 0);
         var requests = failedStart
             ? new[] { start with { Failed = true }, start with { Transition = PlaybackTransition.Stop, ObservedAt = clock.UtcNow.AddSeconds(1) } }
@@ -67,7 +65,7 @@ public sealed partial class PlaybackSignalPipelineTests
     public async Task SeekRestartDoesNotBecomeASkip()
     {
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         foreach (var transition in new[] { PlaybackTransition.Start, PlaybackTransition.Stop })
         {
             await pipeline.RecordAsync(Signal(transition, "track-1", TimeSpan.FromSeconds(15).Ticks));
@@ -84,7 +82,7 @@ public sealed partial class PlaybackSignalPipelineTests
     public async Task ASongThatStartsAMomentInIsStillPlayedFromItsStart()
     {
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         // Handed over from the song before it, the song reports its start a tenth of a second in; it is skipped later.
         var start = Signal(PlaybackTransition.Start, "track-1", TimeSpan.FromMilliseconds(100).Ticks);
         var states = new List<ListeningEventState>();
@@ -105,7 +103,7 @@ public sealed partial class PlaybackSignalPipelineTests
     public async Task ASecondStartOfAPlayUnderWayIsProgress()
     {
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         var start = Signal(PlaybackTransition.Start, "track-1", 0);
         // The song is reloaded ten seconds in and skipped five seconds later.
         var requests = new[]
@@ -134,7 +132,7 @@ public sealed partial class PlaybackSignalPipelineTests
     public async Task SeekProgressCannotTurnALaterStopIntoASkip(int seekSeconds)
     {
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         var start = Signal(PlaybackTransition.Start, "track-1", 0);
         var requests = new[]
         {
@@ -161,7 +159,7 @@ public sealed partial class PlaybackSignalPipelineTests
     public async Task ExpiredOrRestartedPlaybackCannotBecomeASkip(bool restart)
     {
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
         var start = await jobs.ClaimNextAsync("expiry", [PlaybackSignalPipeline.JobType]);
         await jobs.CompleteAsync(start!, await handler.ExecuteAsync(new(start!, EmptyServices.Instance), default));
@@ -198,7 +196,7 @@ public sealed partial class PlaybackSignalPipelineTests
     {
         var track = new PlaybackTrackSnapshot(null, null, "external", "Track", "Artist", null, 120000);
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Progress, "ext-deezer-song-42", TimeSpan.FromSeconds(60).Ticks) with
         { Failed = true, SubmittedTrack = track });
         var claim = await jobs.ClaimNextAsync("external-failure", [PlaybackSignalPipeline.JobType]);
@@ -212,8 +210,7 @@ public sealed partial class PlaybackSignalPipelineTests
     public async Task QueuedPlaybackFromBeforeRestartDoesNotTeachASkip()
     {
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var writer = new Writer();
-        var handler = new PlaybackSignalJobHandler(writer, new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
         await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", 0));
         await handler.RecoverAsync(default);
@@ -225,7 +222,6 @@ public sealed partial class PlaybackSignalPipelineTests
         }
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(ListeningEventState.Abandoned, (await db.ListeningEvents.SingleAsync()).State);
-        Assert.NotEqual("skip", writer.LastType);
     }
 
     [Fact]

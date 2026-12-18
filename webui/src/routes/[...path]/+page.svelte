@@ -90,8 +90,7 @@
   $effect(() => { if (!session?.authenticated) toast.clear(); });
 
   const administrator = $derived(session?.user?.isAdministrator === true);
-  const developmentIntelligence = $derived(session?.features?.intelligence === true);
-  const navigationDestinations = $derived(destinations.filter(item => item.href !== "#/for-you" || !developmentIntelligence));
+  const navigationDestinations = destinations;
   const mobileDestinations = $derived(navigationDestinations.filter((item) => item.mobile));
   const moreDestinations = $derived([preferencesDestination, ...["#/sources/services", ...(administrator ? ["#/settings"] : []), "#/report"]
     .map(href => navigationDestinations.find(item => item.href === href)!).filter(Boolean)]);
@@ -105,7 +104,7 @@
     // What a music app needs to sign in sits with the rest of a person's settings.
     if (path === "/connect" || path === "/getting-started") return administrator ? "/settings/apps" : "/settings/listening";
     if (path.startsWith("/sources/")) return currentRoute("/integrations/" + path.slice("/sources/".length));
-    if (path === "/intelligence" && !developmentIntelligence) return "/for-you";
+    if (path === "/intelligence") return "/for-you";
     if (path === "/home") return "/";
     if (["/library", "/library/link", "/library/injected", "/library/external"].includes(path)) {
       return "/library/playlists";
@@ -125,11 +124,10 @@
     (route.startsWith("/settings") && !["/settings", "/settings/listening", "/settings/appearance", "/settings/adding", "/settings/playback", "/settings/preferences", "/settings/alerts", "/settings/adding-to-library"].includes(route)) ||
     route === "/library/cached" ||
     route === "/library/kept" ||
-    route === "/library/duplicates" ||
-    (route === "/intelligence" && developmentIntelligence)
+    route === "/library/duplicates"
   ));
   $effect(() => {
-    if (session?.authenticated && page.params.path === "intelligence" && !developmentIntelligence) {
+    if (session?.authenticated && page.params.path === "intelligence") {
       const query = new URLSearchParams(page.url.hash.split("?", 2)[1] ?? "");
       const old = query.get("section");
       if (old === "stats") query.set("section", "recap");
@@ -180,9 +178,9 @@
               ? { initialRun: routeQuery.get("run") ?? "", initialRequest: routeQuery.get("request") ?? "", initialRecording: routeQuery.get("recording") ?? "", administrator }
             : route === "/library/wanted"
               ? { administrator, currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "" }
-              : route === "/intelligence" || route === "/for-you"
+              : route === "/for-you"
                 ? {
-                    initialSection: routeQuery.get("section") ?? (developmentIntelligence ? "overview" : "for-you"),
+                    initialSection: routeQuery.get("section") ?? "for-you",
                     administrator,
                     initialMix: routeQuery.get("mix") ?? "",
                     initialImport: routeQuery.get("import") === "1",
@@ -194,7 +192,6 @@
                   ? {
                       section: route.split("/")[2] || "services",
                       backend: session?.backend ?? "",
-                      developmentIntelligence,
                       currentUserId: session?.user?.allstarrUserId ?? "",
                       administrator,
                       initialSource: routeQuery.get("source") ?? "",
@@ -256,7 +253,7 @@
   const viewLoads = new Map<string, NonNullable<ReturnType<typeof importView>>>();
   function viewLoader(path: string) {
     if (forbiddenRoute) return;
-    const key = `${viewKey(path)}:${developmentIntelligence}`;
+    const key = viewKey(path);
     const cached = viewLoads.get(key);
     if (cached) return cached;
     const pending = importView(path);
@@ -282,11 +279,6 @@
     if (path === "/preferences") return import("$lib/components/ListeningPreferencesView.svelte");
     if (path === "/report") return import("$lib/components/ProblemReportView.svelte");
     if (path === "/for-you") return import("$lib/components/IntelligenceView.svelte");
-    if (path === "/intelligence") {
-      return developmentIntelligence
-        ? import("$lib/shelved/IntelligenceView.svelte")
-        : import("$lib/components/IntelligenceView.svelte");
-    }
     if (path.startsWith("/integrations")) return import("$lib/components/IntegrationsView.svelte");
     if (path.startsWith("/settings")) return import("$lib/components/SettingsView.svelte");
   }
@@ -302,7 +294,6 @@
   $effect(() => {
     const path = route;
     administrator;
-    developmentIntelligence;
     if (forbiddenRoute) {
       viewRequest++;
       ActiveView = undefined;

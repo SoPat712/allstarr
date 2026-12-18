@@ -158,7 +158,6 @@ public sealed partial class ListeningHistoryImportIntegrationTests : IAsyncLifet
                 Assert.Equal(ListeningEventState.Completed, item.State);
                 Assert.NotNull(item.ListenedAt);
             });
-        Assert.Empty(await db.Jobs.Where(item => item.Type == MusicBrainzListeningEnrichmentQueue.JobType).ToListAsync());
         Assert.Empty(await db.PlaybackDeliveryCheckpoints.ToListAsync());
         var audits = await db.AuditEvents.AsNoTracking()
             .Where(item => item.Category == "listening-history-import")

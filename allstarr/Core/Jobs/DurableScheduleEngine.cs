@@ -22,16 +22,6 @@ public sealed record PlaylistSyncScheduledPayload(
     string RetryPolicyReference,
     string CancellationPolicyReference);
 
-public sealed record RecommendationScheduleTemplate(
-    int Version,
-    Guid IntelligencePolicyId,
-    int Limit,
-    string GeneratedSetName);
-
-internal sealed record RecommendationScheduleOccurrence(
-    RecommendationScheduleTemplate Template,
-    IntelligencePolicyRecord Policy);
-
 public sealed record DurableScheduleTickResult(int Claimed, int Enqueued, int SkippedOverlap, int SkippedMisfire,
     int Failed = 0, int SkippedUnavailable = 0);
 
@@ -50,11 +40,9 @@ public static class ScheduleFailureCodes
 public sealed class DurableScheduleEngine
 {
     public const string PlaylistSyncJobType = "playlist.materialize";
-    public const string RecommendationJobType = "recommendation.generate";
     private readonly IDbContextFactory<AllstarrDbContext> _contextFactory;
     private readonly DurableJobQueue _queue;
     private readonly IPlatformClock _clock;
-    private readonly ReleaseComposition _releaseComposition;
     private readonly DurableBackupService? _backups;
     private readonly allstarr.Core.Music.PersonalMixService? _mixes;
     private readonly allstarr.Core.Playlists.PlaylistOrchestrationService? _playlists;
@@ -68,7 +56,6 @@ public sealed class DurableScheduleEngine
         IDbContextFactory<AllstarrDbContext> contextFactory,
         DurableJobQueue queue,
         IPlatformClock clock,
-        ReleaseComposition releaseComposition,
         DurableBackupService? backups = null,
         allstarr.Core.Music.PersonalMixService? mixes = null,
         allstarr.Core.Playlists.PlaylistOrchestrationService? playlists = null,
@@ -80,20 +67,11 @@ public sealed class DurableScheduleEngine
         _contextFactory = contextFactory;
         _queue = queue;
         _clock = clock;
-        _releaseComposition = releaseComposition;
         _backups = backups;
         _mixes = mixes;
         _playlists = playlists;
         _lyrics = lyrics;
         _upkeep = upkeep;
-    }
-
-    public DurableScheduleEngine(
-        IDbContextFactory<AllstarrDbContext> contextFactory,
-        DurableJobQueue queue,
-        IPlatformClock clock)
-        : this(contextFactory, queue, clock, ReleaseComposition.Development)
-    {
     }
 
     public static DateTimeOffset? GetNextOccurrence(string expression, string timeZoneId, DateTimeOffset after)
@@ -121,10 +99,6 @@ public sealed class DurableScheduleEngine
         var dueSchedules = scan.JobSchedules.AsNoTracking()
             .Where(item => item.Enabled && item.NextRunAt != null && item.NextRunAt <= now)
             .AsQueryable();
-        if (!_releaseComposition.IncludesScheduledJob(RecommendationJobType))
-        {
-            dueSchedules = dueSchedules.Where(item => item.JobType != RecommendationJobType);
-        }
         var dueIds = await dueSchedules.OrderBy(item => item.NextRunAt).ThenBy(item => item.Id)
             .Select(item => item.Id).ToListAsync(cancellationToken);
 
@@ -289,7 +263,6 @@ public sealed class DurableScheduleEngine
             }
 
             PlaylistLinkRecord? link = null;
-            RecommendationScheduleOccurrence? recommendation = null;
             string? skipped = null;
             if (jobType == PlaylistSyncJobType)
             {
@@ -300,8 +273,6 @@ public sealed class DurableScheduleEngine
                     throw new InvalidOperationException("Enabled playlist schedules must reference exactly one scoped playlist link.");
                 skipped = await PlaylistSkipReasonAsync(context, schedule, link, cancellationToken);
             }
-            else if (jobType == RecommendationJobType)
-                recommendation = await ReadRecommendationTemplateAsync(context, schedule, cancellationToken);
             else if (jobType == DurableBackupService.JobType)
             {
                 if (_backups == null || schedule.OwnerUserId != null || schedule.Id != DurableBackupService.ScheduleId)
@@ -342,9 +313,7 @@ public sealed class DurableScheduleEngine
                     : jobType == HealthSmokeService.JobType ? await HealthSmokeService.HasActiveRunAsync(context, cancellationToken)
                     : await context.Jobs.AnyAsync(item =>
                     item.OwnerUserId == schedule.OwnerUserId &&
-                    (item.Type == jobType && item.IdempotencyKey.StartsWith(idempotencyPrefix) ||
-                     jobType == RecommendationJobType && item.Type == "smart-playlist.materialize" &&
-                     item.IdempotencyKey.StartsWith($"schedule:{schedule.Id:N}:materialize:")) &&
+                    item.Type == jobType && item.IdempotencyKey.StartsWith(idempotencyPrefix) &&
                     (item.State == DurableJobState.Pending || item.State == DurableJobState.RetryScheduled || item.State == DurableJobState.Running),
                     cancellationToken);
                 shouldEnqueue = !skippedOverlap;
@@ -397,9 +366,6 @@ public sealed class DurableScheduleEngine
                         new DurableJobEnqueueRequest<HealthSmokeJobPayload>(HealthSmokeService.JobType,
                             $"{idempotencyPrefix}{dueAt.UtcTicks}", new(schedule.Id, health.Revision), schedule.OwnerUserId,
                             MaxAttempts: 1), cancellationToken);
-                else
-                    await EnqueueRecommendationAsync(context, schedule, dueAt, recommendation!, idempotencyPrefix,
-                        cancellationToken);
             }
 
             var newSkip = skipped != null && schedule.LastFailureCode != skipped;
@@ -423,71 +389,6 @@ public sealed class DurableScheduleEngine
             }
         }
         return default;
-    }
-
-    private async Task EnqueueRecommendationAsync(AllstarrDbContext context, JobScheduleRecord schedule,
-        DateTimeOffset dueAt, RecommendationScheduleOccurrence occurrence, string idempotencyPrefix,
-        CancellationToken cancellationToken)
-    {
-        var template = occurrence.Template;
-        var policy = occurrence.Policy;
-        if (policy?.Enabled != true)
-            throw new InvalidOperationException("Scheduled recommendations require an enabled exact-scope intelligence policy.");
-        var providers = JsonSerializer.Deserialize<string[]>(policy.EnabledProvidersJson) ?? [];
-        if (providers.Length == 0)
-            throw new InvalidOperationException("Scheduled recommendations require at least one enabled source.");
-
-        var runId = Guid.CreateVersion7();
-        var idempotencyKey = $"{idempotencyPrefix}{dueAt.UtcTicks}";
-        var job = await _queue.EnqueueInExistingTransactionAsync(context,
-            new DurableJobEnqueueRequest<RecommendationRunPayload>(RecommendationJobType, idempotencyKey,
-                new(runId), schedule.OwnerUserId,
-                CorrelationId: $"schedule-{schedule.Id:N}-{dueAt.UtcTicks}"), cancellationToken);
-        context.RecommendationRuns.Add(new()
-        {
-            Id = runId,
-            OwnerUserId = schedule.OwnerUserId!.Value,
-            Protocol = policy.Protocol,
-            BackendInstanceId = policy.BackendInstanceId,
-            JobId = job.JobId,
-            IdempotencyKey = idempotencyKey,
-            PolicySnapshotJson = JsonSerializer.Serialize(new RecommendationPolicySnapshot(
-                policy.Revision, providers, policy.RetentionDays, policy.TargetCredentialReferenceId,
-                new(schedule.Id, dueAt, template.GeneratedSetName))),
-            SeedTrackKeysJson = "[]",
-            Limit = template.Limit,
-            TargetCredentialReferenceId = policy.TargetCredentialReferenceId,
-            ScheduleId = schedule.Id,
-            ScheduledFor = dueAt,
-            State = RecommendationRunState.Pending,
-            CreatedAt = _clock.UtcNow,
-            UpdatedAt = _clock.UtcNow
-        });
-    }
-
-    private static async Task<RecommendationScheduleOccurrence> ReadRecommendationTemplateAsync(
-        AllstarrDbContext context, JobScheduleRecord schedule, CancellationToken cancellationToken)
-    {
-        RecommendationScheduleTemplate? template;
-        try { template = JsonSerializer.Deserialize<RecommendationScheduleTemplate>(schedule.PayloadTemplateJson); }
-        catch (JsonException exception) { throw new InvalidOperationException("The recommendation schedule template is invalid.", exception); }
-        if (template == null || template.Version != 1 || template.IntelligencePolicyId == Guid.Empty ||
-            template.Limit is < 1 or > 500 || string.IsNullOrWhiteSpace(template.GeneratedSetName) ||
-            template.GeneratedSetName.Length > 200)
-            throw new InvalidOperationException("The recommendation schedule template is invalid.");
-        var policy = await context.IntelligencePolicies.AsNoTracking().SingleOrDefaultAsync(item =>
-            item.Id == template.IntelligencePolicyId &&
-            item.OwnerUserId == schedule.OwnerUserId,
-            cancellationToken);
-        if (policy == null || !await context.Users.AsNoTracking().AnyAsync(item =>
-                item.Enabled && item.Id == schedule.OwnerUserId &&
-                item.BackendType == policy.Protocol && item.BackendInstanceId == policy.BackendInstanceId,
-                cancellationToken))
-            throw new InvalidOperationException("The recommendation schedule backend identity is unavailable.");
-        return new(template with
-        {
-            GeneratedSetName = template.GeneratedSetName.Trim()
-        }, policy);
     }
 
     private static CronExpression ParseCron(string expression)

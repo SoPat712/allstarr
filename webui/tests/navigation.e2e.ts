@@ -184,7 +184,7 @@ for (const theme of ["light", "dark"] as const) {
 for (const [administrator, backend] of [[true, "Jellyfin"], [false, "Navidrome"]] as const) {
   test(`Desktop drawer groups destinations and identifies the ${administrator ? "administrator" : "listener"}`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await mockApi(page, { intelligenceEnabled: false });
+    await mockApi(page);
     await page.route("**/api/admin/auth/me", route => route.fulfill({ json: { authenticated: true, backend, user: { id: "user", name: "Taylor", isAdministrator: administrator } } }));
     await page.goto("#/settings");
     const nav = page.locator(".desktop-navigation");
@@ -279,41 +279,6 @@ test("Compact count-bearing route tabs stay separated and scroll the active tab 
   })).toBe(true);
 });
 
-test("Narrow workspace controls and contextual tabs stay separated", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 844 });
-  await mockApi(page);
-  await page.goto("#/intelligence");
-
-  const [heading, actions, liveState] = await Promise.all([
-    page.locator(".workspace-header h1").boundingBox(),
-    page.locator(".workspace-header > .flex").boundingBox(),
-    page.locator(".workspace-header .live-state").boundingBox(),
-  ]);
-  expect(heading && actions && liveState).toBeTruthy();
-  expect(heading!.x + heading!.width).toBeLessThanOrEqual(actions!.x - 7);
-  expect(liveState!.width).toBeLessThanOrEqual(44);
-  await expect(page.locator(".workspace-header .live-state")).toHaveAttribute("aria-label", /Live updates/);
-
-  const periods = page.locator(".period-tabs");
-  const before = await periods.evaluate((element) => ({
-    clientWidth: element.clientWidth,
-    scrollWidth: element.scrollWidth,
-    overflowX: getComputedStyle(element).overflowX,
-  }));
-  expect(before.scrollWidth).toBeGreaterThan(before.clientWidth);
-  expect(before.overflowX).toBe("auto");
-  const custom = periods.getByRole("tab", { name: "Custom" });
-  await custom.click();
-  await expect(custom).toHaveAttribute("aria-selected", "true");
-  await expect.poll(() => periods.evaluate((element) => {
-    const active = element.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!active) return false;
-    const container = element.getBoundingClientRect();
-    const item = active.getBoundingClientRect();
-    return item.left >= container.left - 1 && item.right <= container.right + 1;
-  })).toBe(true);
-});
-
 test("Mobile primary navigation stays contained and moves secondary tasks into More", async ({ page }) => {
   const screenshotTheme = process.env.ALLSTARR_SCREENSHOT_THEME;
   if (screenshotTheme === "light" || screenshotTheme === "dark")
@@ -331,7 +296,7 @@ test("Mobile primary navigation stays contained and moves secondary tasks into M
     const navigation = page.locator(".mobile-navigation");
     await expect(navigation).toBeVisible();
     await expect(page.locator(".desktop-navigation")).toBeHidden();
-    await expect(navigation.locator(":scope > :is(a, button)")).toHaveCount(4);
+    await expect(navigation.locator(":scope > :is(a, button)")).toHaveCount(5);
     await expect(navigation.getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
     await expect(navigation.getByRole("link", { name: "Insights" })).toHaveCount(0);
 
@@ -387,7 +352,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });
       const primary = page.getByRole("navigation", { name: "Primary", exact: true });
       await expect(primary).toHaveCount(1);
-      for (const name of ["Home", "Library", "Activity"])
+      for (const name of ["Home", "Library", "For you", "Activity"])
         await expect(primary.getByRole("link", { name, exact: true })).toHaveCount(1);
       await expect(primary.getByRole("link", { name: "Library", exact: true }))
         .toHaveAttribute("aria-current", "page");
@@ -401,7 +366,7 @@ for (const theme of ["light", "dark"] as const) {
         await expect(page.getByRole("button", { name: "More destinations" })).toHaveCount(0);
       } else {
         await expect(page.locator(".desktop-navigation")).toBeHidden();
-        await expect(primary.getByRole("link")).toHaveCount(3);
+        await expect(primary.getByRole("link")).toHaveCount(4);
         await expect(primary.getByRole("button", { name: "More destinations" })).toBeVisible();
       }
       if (process.env.ALLSTARR_SCREENSHOT_DIR && [1606, 900, 390].includes(width))
@@ -513,8 +478,8 @@ test("Responsive boundaries preserve navigation and download identity", async ({
   for (const width of [760, 761, 900, 901]) {
     await page.setViewportSize({ width, height: 844 });
     const navigation = page.locator(width <= 760 ? ".mobile-navigation" : ".desktop-navigation");
-    await expect(navigation.getByRole("link")).toHaveCount(width <= 760 ? 3 : 7);
-    await expect(navigation.locator(width <= 760 ? ":scope > :is(a, button)" : ".navigation-group > a")).toHaveCount(width <= 760 ? 4 : 7);
+    await expect(navigation.getByRole("link")).toHaveCount(width <= 760 ? 4 : 7);
+    await expect(navigation.locator(width <= 760 ? ":scope > :is(a, button)" : ".navigation-group > a")).toHaveCount(width <= 760 ? 5 : 7);
     await expect(page.locator(".sidebar")).toHaveCSS("position", "fixed");
     if (width === 900)
       await expect.poll(async () => (await page.locator(".sidebar").boundingBox())?.width ?? 0).toBe(80);
@@ -580,8 +545,8 @@ test("Sidebar uses an integrated expander and deterministic slim breakpoint", as
   await expect.poll(async () => (await page.locator(".sidebar").boundingBox())?.width ?? 0).toBe(80);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator(".mobile-navigation").getByRole("link")).toHaveCount(3);
-  await expect(page.locator(".mobile-navigation > :is(a, button)")).toHaveCount(4);
+  await expect(page.locator(".mobile-navigation").getByRole("link")).toHaveCount(4);
+  await expect(page.locator(".mobile-navigation > :is(a, button)")).toHaveCount(5);
   await expect.poll(() => page.evaluate(() =>
     document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });

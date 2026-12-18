@@ -14,7 +14,7 @@ public sealed partial class PlaybackSignalPipelineTests
         await pipeline.RecordAsync(Signal(PlaybackTransition.Progress, "track-1", TimeSpan.FromSeconds(60).Ticks));
         var claim = await jobs.ClaimNextAsync("native-history", [PlaybackSignalPipeline.JobType]);
         Assert.NotNull(claim);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         Assert.Equal(DurableJobCompletionKind.Succeeded,
             (await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default)).Kind);
         await using var db = factory.CreateDbContext();
@@ -26,7 +26,7 @@ public sealed partial class PlaybackSignalPipelineTests
     {
         const string itemId = "ext-deezer-song-history";
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory,
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory,
             new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music"),
                 [new BackendMetadataResolver(new("History", "Artist", "Album", null, 180))]));
         var original = Signal(PlaybackTransition.Start, itemId, 0);

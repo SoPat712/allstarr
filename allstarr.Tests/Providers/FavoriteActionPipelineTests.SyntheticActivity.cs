@@ -41,20 +41,15 @@ public sealed partial class FavoriteActionPipelineTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SyntheticActivity_FavoritesRemainFunctionalWithoutRecommendationSignals(bool synthetic)
+    public async Task SyntheticActivity_FavoritesRemainFunctionalWithoutDownloads(bool synthetic)
     {
         await using (var db = _factory.CreateDbContext())
         {
             (await db.Users.SingleAsync(item => item.Id == _userId)).IsSynthetic = synthetic;
             await db.SaveChangesAsync();
         }
-        var writes = 0;
-        var signals = new Mock<IRecommendationSignalWriter>();
-        signals.Setup(item => item.WriteAsync(It.IsAny<IntelligenceScope>(), "favorite", It.IsAny<string>(),
-                It.IsAny<double>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .Callback(() => writes++).ReturnsAsync(true);
         var downloads = new List<string>();
-        var handler = new FavoriteActionJobHandler(_factory, [new RecordingExecutor("download", downloads)], _clock, signals.Object);
+        var handler = new FavoriteActionJobHandler(_factory, [new RecordingExecutor("download", downloads)], _clock);
         foreach (var operation in new[] { FavoriteOperation.Favorite, FavoriteOperation.Unfavorite })
         {
             var accepted = await _pipeline.RecordAsync(Request(operation, operation.ToString()) with
@@ -70,7 +65,6 @@ public sealed partial class FavoriteActionPipelineTests
             await using var db = _factory.CreateDbContext();
             Assert.Equal(operation == FavoriteOperation.Favorite, (await db.Set<FavoriteStateRecord>().SingleAsync()).IsFavorite);
         }
-        Assert.Equal(synthetic ? 0 : 2, writes);
         Assert.Equal(synthetic ? 0 : 1, downloads.Count);
     }
 }

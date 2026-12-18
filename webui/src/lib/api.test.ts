@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, activityWork, auth, intelligence, normalizeResponse, playlistLinks, playTraces, settings, sources } from "./api";
+import { ApiError, activityWork, auth, normalizeResponse, playlistLinks, playTraces, settings, sources } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -67,26 +67,6 @@ describe("API response normalization", () => {
     const error = await sources.deepStream("deezer", "account").catch((cause) => cause);
 
     expect(error.message).toBe("resolve: Unavailable");
-  });
-
-  it("creates a listening-app key for the selected backend", async () => {
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      Id: "token-id", Token: "private-key", RelayExternally: false, CreatedAt: "2026-01-01T00:00:00Z",
-    }), { status: 201 }));
-    vi.stubGlobal("fetch", fetch);
-
-    const created = await intelligence.createListeningApp({
-      protocol: "jellyfin", backendInstanceId: "main",
-    }, false);
-
-    expect(created).toMatchObject({ id: "token-id", token: "private-key", relayExternally: false });
-    expect(fetch).toHaveBeenCalledWith("/api/admin/intelligence/listening-apps", expect.objectContaining({
-      method: "POST",
-      body: JSON.stringify({
-        protocol: "jellyfin", backendInstanceId: "main",
-        sendToConnectedServices: false,
-      }),
-    }));
   });
 
   it("creates a Personal or Shared provider account without a library scope", async () => {

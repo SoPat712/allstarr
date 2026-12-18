@@ -122,7 +122,6 @@ Most settings live in the dashboard. A few values are needed before Allstarr sta
 | --- | --- | --- |
 | `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-beta.15` | Image to run. |
 | `ALLSTARR_DATA_PATH` | `./data` | Host folder or named volume for the data folder. |
-| `ALLSTARR_RELEASE_PROFILE` | `core` | Feature set. Leave it at `core`. |
 | `PROXY_BIND_ADDRESS`, `PROXY_PORT` | `0.0.0.0`, `5274` | Where music apps connect. |
 | `ADMIN_BIND_ADDRESS`, `ADMIN_PORT` | `127.0.0.1`, `5275` | Where the dashboard listens on the host. |
 | `ADMIN_BIND_ANY_IP`, `ADMIN_TRUSTED_SUBNETS` | `false`, empty | Allow the dashboard from other machines on the networks you list. |

@@ -45,7 +45,6 @@ Read [README.md](README.md) for supported behavior, the [documentation map](docs
 | `allstarr/Core/ListeningHistory/` | Listening-history imports and retention |
 | `allstarr/Core/AudioMuse/` | AudioMuse connection and mixes built from how songs sound |
 | `allstarr/Core/Migrations/` | Library Import: moving a Spotify or Apple Music collection into Allstarr |
-| `allstarr/Shelved/Intelligence/` | Development-only recommendation workspace |
 | `allstarr/Core/ClientApi/`, `allstarr/Core/ClientApiV2/` | Client contracts and resource readers |
 | `allstarr/Core/Jobs/` | Durable jobs, schedules, restart recovery, and retries |
 | `allstarr/Core/Storage/` | SQLite model, migrations, and backups |

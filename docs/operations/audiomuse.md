@@ -32,17 +32,9 @@ Allstarr starts and plays normally when AudioMuse is missing or down; the featur
 
 ## What it powers
 
-In the normal `core` release:
-
 - **Mood mixes** in For you (chill, focus, workout, party and sleep) use AudioMuse's measurements for analysed songs. Without them, mood mixes rely on tags.
 - **Mixes started from a song in your library** add songs that sound similar, marked **Similar sound**.
 - **Your sound** in **For you → Your taste** compares how the songs a listener finishes sound with the rest of their library. It appears once enough of those songs are analysed.
 
 The same page has **Let listeners add mixes to their apps**. With it on, each listener chooses which mixes appear as playlists in their music apps.
 
-## Development release only
-
-These need `ALLSTARR_RELEASE_PROFILE=development` (see [release profiles](configuration.md#release-profiles)) and work only for listeners whose Intelligence settings include AudioMuse:
-
-- Sonic Instant Mix in Jellyfin apps. Otherwise Instant Mix works as usual.
-- The OpenSubsonic `getSonicSimilarTracks` and `findSonicPath` methods.

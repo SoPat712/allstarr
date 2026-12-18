@@ -19,7 +19,7 @@ public sealed partial class DurableBackupServiceTests
         var (service, queue, clock) = ScheduledService();
         await service.ReconcileScheduleAsync();
         clock.UtcNow = new(2026, 12, 31, 3, 0, 0, TimeSpan.Zero);
-        var engine = new DurableScheduleEngine(_factory, queue, clock, ReleaseComposition.Development, service);
+        var engine = new DurableScheduleEngine(_factory, queue, clock, service);
         Assert.Equal(1, (await engine.TickAsync()).Enqueued);
         Assert.Equal(0, (await engine.TickAsync()).Enqueued);
         var claim = (await queue.ClaimNextAsync("backup-fixture", [DurableBackupService.JobType]))!;
@@ -82,7 +82,7 @@ public sealed partial class DurableBackupServiceTests
         await EnableAdministratorAsync();
         await service.ReconcileScheduleAsync();
         clock.UtcNow = new(2026, 12, 31, 3, 0, 0, TimeSpan.Zero);
-        var engine = new DurableScheduleEngine(_factory, queue, clock, ReleaseComposition.Development, service);
+        var engine = new DurableScheduleEngine(_factory, queue, clock, service);
         var manual = service.EnqueueAsync(BackupActor());
         var scheduled = engine.TickAsync();
         try { await manual; } catch (BackupRunningException) { }
@@ -182,7 +182,7 @@ public sealed partial class DurableBackupServiceTests
         await service.ReconcileScheduleAsync();
         var due = new DateTimeOffset(2026, 12, 31, 3, 0, 0, TimeSpan.Zero);
         clock.UtcNow = due;
-        var engine = new DurableScheduleEngine(_factory, queue, clock, ReleaseComposition.Development, service);
+        var engine = new DurableScheduleEngine(_factory, queue, clock, service);
         Assert.Equal(1, (await engine.TickAsync()).Enqueued);
         var claim = (await queue.ClaimNextAsync("backup-fixture", [DurableBackupService.JobType]))!;
         clock.UtcNow = new(2027, 1, 10, 3, 0, 0, TimeSpan.Zero);

@@ -57,7 +57,7 @@ public sealed class LyricsRefreshScheduleTests : IAsyncLifetime
     [Fact]
     public async Task DailyTickEnqueuesTheRegisteredLyricsTask()
     {
-        var engine = new DurableScheduleEngine(_factory, Queue(), _clock, ReleaseComposition.Development, lyrics: Helper());
+        var engine = new DurableScheduleEngine(_factory, Queue(), _clock, lyrics: Helper());
         Assert.Equal(0, (await engine.TickAsync()).Enqueued);
         _clock.UtcNow = _clock.UtcNow.AddHours(8);
         Assert.Equal(1, (await engine.TickAsync()).Enqueued);

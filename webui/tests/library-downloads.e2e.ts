@@ -23,7 +23,7 @@ async function mockLibrary(page: Page, options: { cacheOff?: boolean; error?: bo
   await page.route("**/api/admin/**", async route => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.pathname.endsWith("/auth/me")) return json(route, { authenticated: true, backend: "Jellyfin", features: { intelligence: false }, user: { id: "admin", name: "Administrator", isAdministrator: true } });
+    if (url.pathname.endsWith("/auth/me")) return json(route, { authenticated: true, backend: "Jellyfin", user: { id: "admin", name: "Administrator", isAdministrator: true } });
     if (url.pathname.endsWith("/auth/oidc/status")) return json(route, { enabled: false });
     if (url.pathname.endsWith("/onboarding/status")) return json(route, { completed: true, setupOpen: false, shouldRedirectToSetup: false, schemaVersion: "fixture-v1", completedSteps: ["backend-identity"], completionSource: "fixture", revision: 1, recoveryNotices: [], migration: { available: false, completed: false, firstRun: false } });
     if (url.pathname.endsWith("/updates/stream")) return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });

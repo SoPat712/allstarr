@@ -274,16 +274,6 @@ public sealed partial class LibraryIndexService
             if (!RewriteJson(item.ContextJson, oldId, newId, out var rewritten)) return false;
             else item.ContextJson = rewritten;
 
-        var recommendations = await db.RecommendationCandidates.Where(item => item.IdentityJson.ToLower().Contains(oldText)).ToListAsync(cancellationToken);
-        foreach (var item in recommendations)
-            if (!RewriteJson(item.IdentityJson, oldId, newId, out var rewritten)) return false;
-            else item.IdentityJson = rewritten;
-
-        var generated = await db.GeneratedSetEntries.Where(item => item.IdentityJson.ToLower().Contains(oldText)).ToListAsync(cancellationToken);
-        foreach (var item in generated)
-            if (!RewriteJson(item.IdentityJson, oldId, newId, out var rewritten)) return false;
-            else item.IdentityJson = rewritten;
-
         var playlistResults = await db.PlaylistSyncEntryResults.Where(item => item.DetailsJson.ToLower().Contains(oldText)).ToListAsync(cancellationToken);
         foreach (var item in playlistResults)
             if (!RewriteJson(item.DetailsJson, oldId, newId, out var rewritten)) return false;

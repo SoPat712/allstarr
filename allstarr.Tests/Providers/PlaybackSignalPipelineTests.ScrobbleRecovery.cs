@@ -64,7 +64,7 @@ public sealed partial class PlaybackSignalPipelineTests
             .RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(100).Ticks));
         var claim = (await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]))!;
         var delivery = new ScopedPlaybackScrobbleDelivery(factory, [rejected, healthy], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks);
-        var handler = new PlaybackSignalJobHandler(new Writer(), delivery, new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
+        var handler = new PlaybackSignalJobHandler(delivery, new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         var completion = await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default);
         Assert.Equal(throws ? DurableJobCompletionKind.Retry : DurableJobCompletionKind.Failed, completion.Kind);
         Assert.Equal(1, healthy.Sends);
@@ -101,7 +101,7 @@ public sealed partial class PlaybackSignalPipelineTests
             "exhausted" => DurableJobCompletion.Retry("temporary", "Try later"),
             _ => DurableJobCompletion.Failure("rejected", "Rejected")
         });
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         await ((IDurableJobRecoveryHandler)handler).RecoverCompletedAsync(claim, default);
         await ((IDurableJobRecoveryHandler)handler).RecoverCompletedAsync(claim, default);
         await AssertRecoveredDestinationAsync(target);
@@ -127,7 +127,7 @@ public sealed partial class PlaybackSignalPipelineTests
             else await jobs.RequestCancellationAsync(job.Id, user);
         }
         if (restart) await jobs.RecoverInterruptedAsync();
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         await handler.RecoverAsync(default);
         await handler.RecoverAsync(default);
         await AssertRecoveredDestinationAsync(target);
@@ -142,7 +142,7 @@ public sealed partial class PlaybackSignalPipelineTests
         var target = new RecoveryTarget(await AddScrobbleAccountAsync());
         await new PlaybackSignalPipeline(jobs, scrobbleAcceptance: new(factory, jobs, [target]))
             .RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(100).Ticks));
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         await handler.RecoverAsync(default);
         await using var db = await factory.CreateDbContextAsync();
         Assert.Single(await db.Jobs.ToArrayAsync());
@@ -176,7 +176,7 @@ public sealed partial class PlaybackSignalPipelineTests
         var options = new DurableJobOptions { MaxConsecutiveInterruptions = exhausted ? 1 : 3 };
         var restartedJobs = new DurableJobQueue(factory, options, new JobPayloadPolicy(options), clock);
         await restartedJobs.RecoverInterruptedAsync();
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: restartedJobs);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: restartedJobs);
         await handler.RecoverAsync(default);
         await handler.RecoverAsync(default);
         await using (var db = await factory.CreateDbContextAsync())
@@ -196,7 +196,7 @@ public sealed partial class PlaybackSignalPipelineTests
             (await db.PlaybackDeliveryCheckpoints.SingleAsync()).UpdatedAt = clock.UtcNow.AddHours(-2);
             await db.SaveChangesAsync();
         }
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         await handler.RecoverAsync(default);
         await handler.RecoverAsync(default);
         await using (var db = await factory.CreateDbContextAsync())
@@ -214,7 +214,7 @@ public sealed partial class PlaybackSignalPipelineTests
         await pipeline.RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
         clock.UtcNow = clock.UtcNow.AddSeconds(100);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(100).Ticks));
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         while (await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]) is { } claim)
             await jobs.CompleteAsync(claim, await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default));
         await using (var db = await factory.CreateDbContextAsync())
@@ -245,7 +245,7 @@ public sealed partial class PlaybackSignalPipelineTests
                 (await before.PlaybackDeliveryCheckpoints.SingleAsync(x => x.Kind == PlaybackScrobbleDeliveryKind.Completed)).State);
         var claim = (await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]))!;
         await jobs.CompleteAsync(claim, DurableJobCompletion.Success());
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         await handler.RecoverAsync(default);
         await using var db = await factory.CreateDbContextAsync();
         var row = await db.PlaybackDeliveryCheckpoints.SingleAsync(x => x.Kind == PlaybackScrobbleDeliveryKind.Completed);
@@ -318,7 +318,7 @@ public sealed partial class PlaybackSignalPipelineTests
                 });
             await db.SaveChangesAsync();
         }
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         await handler.RecoverAsync(default);
         await handler.RecoverAsync(default);
         await AssertNoScrobbleAttentionAsync();
@@ -378,7 +378,7 @@ public sealed partial class PlaybackSignalPipelineTests
         var queryFactory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(capture).Options);
         var repair = new PlaybackScrobbleRepair(queryFactory, jobs, playbackTracks);
         if (startup)
-            await new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), queryFactory, playbackTracks, recoveryJobs: jobs).RecoverAsync(default);
+            await new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), queryFactory, playbackTracks, recoveryJobs: jobs).RecoverAsync(default);
         else await repair.RecoverPendingAsync(default);
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -423,8 +423,7 @@ public sealed partial class PlaybackSignalPipelineTests
 
     private async Task DrainScrobbleSignalsAsync(RecoveryTarget target)
     {
-        var handler = new PlaybackSignalJobHandler(new Writer(),
-            new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
+        var handler = new PlaybackSignalJobHandler(new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
             new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         var count = 0;
         while (await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]) is { } claim)
@@ -568,8 +567,7 @@ public sealed partial class PlaybackSignalPipelineTests
     {
         var target = new RecoveryTarget(await AddScrobbleAccountAsync());
         var pipeline = new PlaybackSignalPipeline(jobs, scrobbleAcceptance: new(factory, jobs, [target]));
-        var handler = new PlaybackSignalJobHandler(new Writer(),
-            new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
+        var handler = new PlaybackSignalJobHandler(new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
             new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
         await DrainAsync();

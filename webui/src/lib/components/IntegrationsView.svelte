@@ -8,7 +8,6 @@
     section = "services",
     administrator,
     backend = "",
-    developmentIntelligence = false,
     currentUserId = "",
     initialSource = "",
     initialSection = "data",
@@ -20,7 +19,6 @@
     section?: string;
     administrator: boolean;
     backend?: string;
-    developmentIntelligence?: boolean;
     currentUserId?: string;
     initialSource?: string;
     initialSection?: string;
@@ -46,7 +44,6 @@
     mode={section === "accounts" ? "accounts" : "services"}
     {administrator}
     {backend}
-    {developmentIntelligence}
     {currentUserId}
     {initialSource}
     {initialSection}

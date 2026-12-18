@@ -114,10 +114,10 @@ public sealed class PlaybackSignalPipeline(
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }
 
-public sealed class PlaybackSignalJobHandler(IRecommendationSignalWriter signals,
+public sealed class PlaybackSignalJobHandler(
     IScopedPlaybackScrobbleDelivery scrobbles, IPlaybackLyricsPrefetch lyrics,
     IDbContextFactory<AllstarrDbContext> factory, IPlaybackTrackResolver? tracks = null,
-    MusicBrainzListeningEnrichmentQueue? musicBrainz = null, DurableJobQueue? recoveryJobs = null, allstarr.Core.Music.TasteService? taste = null) : IDurableJobHandler, IDurableJobRecoveryHandler
+    DurableJobQueue? recoveryJobs = null, allstarr.Core.Music.TasteService? taste = null) : IDurableJobHandler, IDurableJobRecoveryHandler
 {
     private DateTimeOffset? recoveredAt;
     public string JobType => PlaybackSignalPipeline.JobType;
@@ -188,20 +188,7 @@ public sealed class PlaybackSignalJobHandler(IRecommendationSignalWriter signals
                 track = track with { DurationMilliseconds = payload.DurationMilliseconds };
             if (taste != null) await taste.ObservePlaybackAsync(payload, track, cancellationToken);
             if (retainHistory)
-            {
-                var state = await RecordOccurrenceAsync(
-                    payload, track, musicBrainz != null && await musicBrainz.IsEnabledForAsync(
-                        payload.Scope, cancellationToken), cancellationToken);
-                var signalType = SignalType(payload.Transition, state);
-                if (signalType != null)
-                    await WriteSignalAsync(payload, execution.Claim.JobId, signalType, cancellationToken);
-                if (musicBrainz != null)
-                    await musicBrainz.EnqueueAsync(
-                        payload.Scope,
-                        payload.OccurrenceKey ?? payload.SignalKey,
-                        execution.Claim.CorrelationId,
-                        cancellationToken);
-            }
+                await RecordOccurrenceAsync(payload, track, cancellationToken);
             if (payload.Transition is PlaybackTransition.Start or PlaybackTransition.InferredStart) await lyrics.PrefetchAsync(payload, cancellationToken);
             if (payload.RelayExternally)
                 await scrobbles.DeliverAsync(payload with { SubmittedTrack = track }, cancellationToken);
@@ -239,32 +226,16 @@ public sealed class PlaybackSignalJobHandler(IRecommendationSignalWriter signals
         catch { return DurableJobCompletion.Retry("playback_signal_temporary_failure", "Playback side effects will retry."); }
     }
 
-    private Task<bool> WriteSignalAsync(PlaybackSignalPayload payload, Guid jobId, string type, CancellationToken token) =>
-        signals is IIdempotentRecommendationSignalWriter idempotent
-            ? idempotent.WriteIdempotentAsync(payload.Scope, type, payload.ItemId, 1, payload.ObservedAt,
-                PlaybackSignalPipeline.Hash($"{payload.OccurrenceKey ?? payload.SignalKey}|{type}"), jobId, token)
-            : signals.WriteAsync(payload.Scope, type, payload.ItemId, 1, payload.ObservedAt, token);
-
     private async Task<bool> RetainsHistoryAsync(IntelligenceScope scope, CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        // Core history works without recommendations; preserve an explicit history opt-out.
+        // A listener who turned history off keeps it off.
         return !await IntelligencePolicyService.Query(db, scope).AsNoTracking()
             .AnyAsync(item => !item.Enabled, cancellationToken);
     }
 
-    private static string? SignalType(PlaybackTransition transition, ListeningEventState state) => transition switch
-    {
-        PlaybackTransition.Start or PlaybackTransition.InferredStart => "play",
-        PlaybackTransition.Submission => "complete",
-        PlaybackTransition.Progress when state == ListeningEventState.Completed => "complete",
-        PlaybackTransition.Stop or PlaybackTransition.InferredStop when state == ListeningEventState.Completed => "complete",
-        PlaybackTransition.Stop or PlaybackTransition.InferredStop when state == ListeningEventState.Skipped => "skip",
-        _ => null
-    };
-
     private async Task<ListeningEventState> RecordOccurrenceAsync(PlaybackSignalPayload payload,
-        PlaybackTrackSnapshot? track, bool enrichWithMusicBrainz, CancellationToken cancellationToken)
+        PlaybackTrackSnapshot? track, CancellationToken cancellationToken)
     {
         var occurrenceKey = payload.OccurrenceKey ?? payload.SignalKey;
         for (var attempt = 0; ; attempt++)
@@ -284,7 +255,7 @@ public sealed class PlaybackSignalJobHandler(IRecommendationSignalWriter signals
                 SourceKind = payload.SourceKind,
                 TrackReference = payload.ItemId
             };
-            Apply(record, payload, track, added, enrichWithMusicBrainz);
+            Apply(record, payload, track, added);
             if (added) db.ListeningEvents.Add(record);
             try
             {
@@ -299,7 +270,7 @@ public sealed class PlaybackSignalJobHandler(IRecommendationSignalWriter signals
     }
 
     private static void Apply(ListeningEventRecord record, PlaybackSignalPayload payload,
-        PlaybackTrackSnapshot? track, bool added, bool enrichWithMusicBrainz)
+        PlaybackTrackSnapshot? track, bool added)
     {
         // An app that reloads a song mid-play, at another quality say, may report its start again. For a play already
         // under way that is progress: taken as a start it would read as a play begun mid-song and given up.
@@ -339,8 +310,6 @@ public sealed class PlaybackSignalJobHandler(IRecommendationSignalWriter signals
         record.AlbumArtist ??= Trim(track?.AlbumArtist, 500);
         record.RecordingMusicBrainzId ??= ValidMusicBrainzId(track?.RecordingMusicBrainzId);
         record.Isrc ??= MusicBrainzService.NormalizeIsrc(track?.Isrc);
-        if (enrichWithMusicBrainz && record.MusicBrainzEnrichmentState == MusicBrainzEnrichmentState.NotRequested)
-            record.MusicBrainzEnrichmentState = MusicBrainzEnrichmentState.Pending;
         record.TrackNumber ??= track?.TrackNumber is > 0 ? track.TrackNumber : null;
         record.LibraryTrackId ??= track?.LibraryTrackId;
         record.CanonicalRecordingId ??= track?.CanonicalRecordingId;

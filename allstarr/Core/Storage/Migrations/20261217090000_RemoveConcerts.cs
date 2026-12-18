@@ -8,7 +8,7 @@ namespace allstarr.Core.Storage.Migrations;
 // nothing can read stays at rest. Only references made for the Ticketmaster key are touched.
 [DbContext(typeof(AllstarrDbContext))]
 [Migration("20261217090000_RemoveConcerts")]
-public class RemoveConcerts : LibraryBetterCopies
+public class RemoveConcerts : DropShelvedIntelligence
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {

@@ -55,7 +55,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             failed.State = DurableJobState.Failed;
             await previous.SaveChangesAsync();
         }
-        var scheduler = new DurableScheduleEngine(_factory, queue, new Clock(_now), ReleaseComposition.Development,
+        var scheduler = new DurableScheduleEngine(_factory, queue, new Clock(_now),
             playlists: _service);
         await scheduler.TickAsync();
         await scheduler.TickAsync();

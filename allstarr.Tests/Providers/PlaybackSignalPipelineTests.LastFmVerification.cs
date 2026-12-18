@@ -110,7 +110,7 @@ public sealed partial class PlaybackSignalPipelineTests
         await AddScrobbleAccountAsync();
         var http = new VerificationHttp { Mode = "failure" };
         await Assert.ThrowsAsync<ScopedPlaybackScrobbleDeliveryException>(() => VerificationDelivery(http).DeliverAsync(AcceptedScrobblePayload(), default));
-        var handler = new PlaybackSignalJobHandler(new Writer(), VerificationDelivery(http), new Lyrics(), factory,
+        var handler = new PlaybackSignalJobHandler(VerificationDelivery(http), new Lyrics(), factory,
             playbackTracks, recoveryJobs: jobs);
         await handler.RecoverAsync(default);
         await handler.RecoverAsync(default);

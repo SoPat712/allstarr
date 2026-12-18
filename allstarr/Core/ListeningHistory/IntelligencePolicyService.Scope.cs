@@ -4,10 +4,10 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Intelligence;
 
 /// <summary>
-/// The scope checks every build uses: listening-history imports, intake tokens, retention and playback signals call
-/// them. The policy service itself is registered only in the development profile.
+/// Scope checks for a listener's history: imports, intake tokens, retention and playback signals call them. A
+/// listener's history settings (kept or not, and for how long) live in the policy row.
 /// </summary>
-public sealed partial class IntelligencePolicyService
+public static class IntelligencePolicyService
 {
     internal static void ValidateScope(IntelligenceScope s)
     {

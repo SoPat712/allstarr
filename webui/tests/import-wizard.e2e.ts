@@ -80,7 +80,7 @@ async function mockImport(page: Page, accounts = [account], withCollections = fa
     if (!path.startsWith("/api/admin/")) return route.continue();
     if (request.method() === "GET") fixture.reads.push(`${path}${url.search}`);
     else fixture.writes.push({ path, body: request.postData() ? request.postDataJSON() : {} });
-    if (path === "/api/admin/auth/me") return reply(route, { authenticated: true, backend: "Jellyfin", features: { intelligence: false }, user: { id: "backend-alex", allstarrUserId: userId, name: "Alex", isAdministrator: false } });
+    if (path === "/api/admin/auth/me") return reply(route, { authenticated: true, backend: "Jellyfin", user: { id: "backend-alex", allstarrUserId: userId, name: "Alex", isAdministrator: false } });
     if (path === "/api/admin/auth/oidc/status") return reply(route, { enabled: false });
     if (path === "/api/admin/onboarding/status") return reply(route, { completed: true, setupOpen: false, shouldRedirectToSetup: false, schemaVersion: "onboarding-v1", completedSteps: ["backend-identity"], completionSource: "setup-guide", revision: 1, recoveryNotices: [], migration: { available: false, completed: false, firstRun: false } });
     if (path === "/api/admin/ui/schema") return reply(route, { activeBackend: "Jellyfin", settings: [], configSections: [], priorityGroups: [], providers: [{ id: "spotify", name: "Spotify", categories: ["playlist"], requiresAccount: true, description: "Connect Spotify to use your playlists.", useMode: "automatic", settings: [] }] });

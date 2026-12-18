@@ -7,9 +7,7 @@ namespace allstarr.Core.Playback;
 
 public static class PlaybackRegistration
 {
-    public static IServiceCollection AddDurablePlaybackSignals(
-        this IServiceCollection services,
-        bool includeIntelligenceEnrichment)
+    public static IServiceCollection AddDurablePlaybackSignals(this IServiceCollection services)
     {
         services.AddSingleton<IUpcomingTrackPreparation, UpcomingTrackPreparation>();
         services.AddSingleton<UpcomingSongPreparation>();
@@ -29,15 +27,6 @@ public static class PlaybackRegistration
         services.AddSingleton<IPlaybackLyricsPrefetch, PlaybackLyricsPrefetch>();
         services.AddSingleton<IScopedPlaybackScrobbleDelivery, ScopedPlaybackScrobbleDelivery>();
         services.AddSingleton<IPlaybackDeliveryCheckpointStore, EfPlaybackDeliveryCheckpointStore>();
-        if (includeIntelligenceEnrichment)
-        {
-            services.AddSingleton<MusicBrainzListeningEnrichmentQueue>();
-            services.AddSingleton<IDurableJobHandler, MusicBrainzListeningEnrichmentJobHandler>();
-        }
-        else
-        {
-            services.AddSingleton<IRecommendationSignalWriter, DisabledRecommendationSignalWriter>();
-        }
         services.AddHttpClient<IExactScopePlaybackScrobbleTarget, LastFmScopedPlaybackScrobbleTarget>(client => client.Timeout = TimeSpan.FromSeconds(10))
             .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -49,16 +38,5 @@ public static class PlaybackRegistration
             .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(ListenBrainzServiceEndpoint.CreateHttpHandler);
         services.AddSingleton<IDurableJobHandler, PlaybackSignalJobHandler>();
         return services;
-    }
-
-    private sealed class DisabledRecommendationSignalWriter : IRecommendationSignalWriter
-    {
-        public Task<bool> WriteAsync(
-            IntelligenceScope scope,
-            string signalType,
-            string trackReference,
-            double value,
-            DateTimeOffset observedAt,
-            CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 }

@@ -57,7 +57,7 @@ test("measure access and consistency", async ({ browser }, testInfo) => {
       if (config.fixture === "home") await homeFixture(page, config.admin);
       // The shared mock has no listener option; override only its session as other specs do.
       await page.route("**/api/admin/auth/me", route => route.fulfill({ json: {
-        ...(responses["/api/admin/auth/me"] as object), features: { intelligence: true },
+        ...(responses["/api/admin/auth/me"] as object),
         user: { id: "listener", allstarrUserId: "listener", name: "Listener", isAdministrator: config.admin },
       } }));
       let currentPage = "#/", currentControl = "request", writes = 0;

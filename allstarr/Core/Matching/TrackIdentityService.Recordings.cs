@@ -234,12 +234,6 @@ public sealed partial class TrackIdentityService
             record.CanonicalRecordingId = winner.Id;
             record.Revision++;
         }
-        await context.RecommendationCandidates.Where(item => item.CanonicalRecordingId == loser.Id).LoadAsync(cancellationToken);
-        foreach (var record in context.RecommendationCandidates.Local.Where(item => item.CanonicalRecordingId == loser.Id))
-        {
-            record.CanonicalRecordingId = winner.Id;
-            record.Revision++;
-        }
         AddAudit(context, actor, correlationId, "canonical-recording.merge", "merged",
             new { recordingId = winner.Id, mergedRecordingId = loser.Id });
         return winner;

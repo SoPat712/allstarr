@@ -34,7 +34,6 @@ using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Core.Providers.LastFm;
 using allstarr.Core.Providers.AppleDownload;
-using allstarr.Core.Providers.AudioMuse;
 using allstarr.Core.Providers;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Protocols;
@@ -96,8 +95,6 @@ builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseClient>();
 builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseDiscovery>();
 builder.Services.AddSingleton<allstarr.Core.Music.SoundProfileService>();
 builder.Services.AddPlatformIdentity(builder.Configuration);
-var releaseComposition = ReleaseComposition.Resolve(builder.Configuration);
-builder.Services.AddSingleton(releaseComposition);
 builder.Services.AddSingleton<TrackMatchPolicy>();
 builder.Services.AddProtocolExecution(builder.Configuration);
 builder.Services.AddScoped<ProtocolExecutionContextFilter>();
@@ -154,15 +151,8 @@ builder.Services.AddSingleton<allstarr.Core.Releases.IReleaseNotifications, alls
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Releases.ReleaseAdditionJob>();
 builder.Services.AddSingleton<IScopedRecommendationAccountAccessor, ScopedRecommendationAccountAccessor>();
 builder.Services.AddListeningHistoryImport(builder.Configuration);
-if (releaseComposition.IntelligenceEnabled)
-{
-    builder.Services.AddIntelligenceCore();
-    builder.Services.AddGeneratedSetMaterializers();
-    builder.Services.AddBuiltInRecommendationSources();
-    builder.Services.AddAudioMuseIntelligenceCapability();
-}
 builder.Services.AddSingleton<allstarr.Core.Music.ProviderUserDataStore>();
-builder.Services.AddDurablePlaybackSignals(releaseComposition.IntelligenceEnabled);
+builder.Services.AddDurablePlaybackSignals();
 builder.Services.AddPlaylistOrchestration();
 builder.Services.AddSingleton<allstarr.Core.Migrations.CollectionMigrationService>();
 builder.Services.AddSingleton<allstarr.Core.Jobs.IDurableJobHandler>(provider => provider.GetRequiredService<allstarr.Core.Migrations.CollectionMigrationService>());
@@ -327,7 +317,7 @@ builder.Services.AddControllers()
         {
             manager.FeatureProviders.Remove(defaultProvider);
         }
-        manager.FeatureProviders.Add(new BackendControllerFeatureProvider(backendType, releaseComposition));
+        manager.FeatureProviders.Add(new BackendControllerFeatureProvider(backendType));
     });
 builder.Services.AddAdminSignInRateLimiting();
 
@@ -975,12 +965,10 @@ public partial class Program
 class BackendControllerFeatureProvider : Microsoft.AspNetCore.Mvc.Controllers.ControllerFeatureProvider
 {
     private readonly BackendType _backendType;
-    private readonly ReleaseComposition _releaseComposition;
 
-    public BackendControllerFeatureProvider(BackendType backendType, ReleaseComposition releaseComposition)
+    public BackendControllerFeatureProvider(BackendType backendType)
     {
         _backendType = backendType;
-        _releaseComposition = releaseComposition;
     }
 
     protected override bool IsController(System.Reflection.TypeInfo typeInfo)
@@ -988,11 +976,6 @@ class BackendControllerFeatureProvider : Microsoft.AspNetCore.Mvc.Controllers.Co
         var isController = base.IsController(typeInfo);
         if (!isController) return false;
 
-        var releaseFeature = typeInfo.GetCustomAttribute<ReleaseFeatureAttribute>();
-        if (releaseFeature != null && !_releaseComposition.Includes(releaseFeature.Feature))
-        {
-            return false;
-        }
         // The client API signs listeners in with their Jellyfin token, so it exists only on a Jellyfin backend.
         if (typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(typeInfo))
             return _backendType == BackendType.Jellyfin;

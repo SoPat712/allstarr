@@ -188,8 +188,7 @@ public sealed partial class PlaybackSignalPipelineTests
 
     private async Task RunPlaybackJobsAsync(Lyrics lyrics, Target target)
     {
-        var handler = new PlaybackSignalJobHandler(new Writer(),
-            new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
+        var handler = new PlaybackSignalJobHandler(new ScopedPlaybackScrobbleDelivery(factory, [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks),
             lyrics, factory, playbackTracks);
         while (await jobs.ClaimNextAsync("dated", [PlaybackSignalPipeline.JobType]) is { } claim)
         {

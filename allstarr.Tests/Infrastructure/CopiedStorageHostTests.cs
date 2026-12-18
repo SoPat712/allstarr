@@ -94,7 +94,6 @@ public sealed class CopiedStorageHostTests
         {
             builder.UseEnvironment("Testing");
             builder.UseSetting("Storage:DataDirectory", data);
-            builder.UseSetting("Release:Profile", "core");
             builder.UseSetting("Jobs:PollIntervalMilliseconds", "50");
             builder.ConfigureServices(services =>
             {

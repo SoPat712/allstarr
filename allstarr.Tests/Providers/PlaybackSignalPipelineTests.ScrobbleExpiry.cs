@@ -136,7 +136,7 @@ public sealed partial class PlaybackSignalPipelineTests
             notice.ReplaySafe = false;
             await db.SaveChangesAsync();
         }
-        await new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs).RecoverAsync(default);
+        await new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks, recoveryJobs: jobs).RecoverAsync(default);
         await using var verify = await factory.CreateDbContextAsync();
         Assert.Equal(ScopedPlaybackScrobbleOutcome.Retrying,
             (await verify.PlaybackDeliveryCheckpoints.SingleAsync(x => x.Kind == PlaybackScrobbleDeliveryKind.NowPlaying)).State);

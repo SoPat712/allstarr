@@ -195,10 +195,8 @@ public sealed partial class PlaybackSignalPipelineTests
         Assert.Single(await verify.AuditEvents.Where(x => x.Action == "delivery-repaired").ToListAsync());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ScrobbleDedupe_SurvivesListeningHistoryPurge(bool sweep)
+    [Fact]
+    public async Task ScrobbleDedupe_SurvivesListeningHistoryPurge()
     {
         await AddScrobbleAccountAsync();
         var payload = AcceptedScrobblePayload() with { OccurrenceKey = new string('c', 64) };
@@ -221,8 +219,7 @@ public sealed partial class PlaybackSignalPipelineTests
             });
             await db.SaveChangesAsync();
         }
-        if (sweep) await new ListeningHistoryRetentionSweeper(factory, clock).SweepAsync();
-        else await new IntelligencePolicyService(factory, clock).DisableAndPurgeAsync(payload.Scope);
+        await new ListeningHistoryRetentionSweeper(factory, clock).SweepAsync();
         await delivery.DeliverAsync(payload, default);
         Assert.Equal(1, http.Calls);
     }
@@ -292,7 +289,7 @@ public sealed partial class PlaybackSignalPipelineTests
             await db.SaveChangesAsync();
         }
         var claim = await jobs.ClaimNextAsync("scrobble-exhaust", [PlaybackSignalPipeline.JobType]);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new ScopedPlaybackScrobbleDelivery(factory,
+        var handler = new PlaybackSignalJobHandler(new ScopedPlaybackScrobbleDelivery(factory,
             [target], new EfPlaybackDeliveryCheckpointStore(factory), playbackTracks), new Lyrics(), factory, playbackTracks);
         var completion = await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default);
         await jobs.CompleteAsync(claim!, completion);

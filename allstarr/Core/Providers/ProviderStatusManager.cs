@@ -18,7 +18,6 @@ using Microsoft.Extensions.Options;
 using allstarr.Core.Health;
 using allstarr.Core.Operations;
 using allstarr.Services.AppleMusic;
-using allstarr.Core.AudioMuse;
 
 namespace allstarr.Core.Providers;
 
@@ -88,8 +87,7 @@ public class ProviderStatusManager
         ("listenbrainz", ProviderCapabilities.Scrobbling, ProviderAccountRequirement.Required),
         ("listenbrainz", ProviderCapabilities.Playlist, ProviderAccountRequirement.Optional),
         ("multi-scrobbler", ProviderCapabilities.Scrobbling, ProviderAccountRequirement.Required),
-        ("koito", ProviderCapabilities.Scrobbling, ProviderAccountRequirement.Required),
-        ("audiomuse-ai", ProviderCapabilities.Intelligence, ProviderAccountRequirement.Required)
+        ("koito", ProviderCapabilities.Scrobbling, ProviderAccountRequirement.Required)
     ];
 
     private readonly IConfiguration _configuration;
@@ -873,8 +871,6 @@ public class ProviderStatusManager
                 IsConfiguredValue(SecretValue(secrets, "token")) && HasListeningEndpoint(baseline.Provider, secrets),
             ("listenbrainz" or "multi-scrobbler" or "koito", ProviderCapabilities.Scrobbling) =>
                 IsConfiguredValue(SecretValue(secrets, "token", "usertoken")) && HasListeningEndpoint(baseline.Provider, secrets),
-            ("audiomuse-ai", ProviderCapabilities.Intelligence) =>
-                AudioMuseCredential.TryBaseUri(SecretValue(secrets, "baseurl"), out _),
             _ => null
         };
 
@@ -969,7 +965,6 @@ public class ProviderStatusManager
             ("lastfm", ProviderCapabilities.Scrobbling) => true,
             ("listenbrainz", ProviderCapabilities.Playlist) => true,
             ("listenbrainz" or "multi-scrobbler" or "koito", ProviderCapabilities.Scrobbling) => true,
-            ("audiomuse-ai", ProviderCapabilities.Intelligence) => true,
             _ => false
         };
     }
@@ -1004,7 +999,6 @@ public class ProviderStatusManager
             ("spicylyrics", ProviderCapabilities.Lyrics) => true,
             ("lastfm", ProviderCapabilities.Scrobbling) => true,
             ("listenbrainz" or "multi-scrobbler" or "koito", ProviderCapabilities.Scrobbling) => true,
-            ("audiomuse-ai", ProviderCapabilities.Intelligence) => true,
             _ => false
         };
     }
@@ -1054,7 +1048,6 @@ public class ProviderStatusManager
             ("lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => await TestMetadataLyricsAsync(provider, accountSecrets, cancellationToken),
             ("lastfm", ProviderCapabilities.Scrobbling) => await TestLastFmAsync(accountSecrets, cancellationToken),
             ("listenbrainz" or "multi-scrobbler" or "koito", ProviderCapabilities.Scrobbling) => await TestListenBrainzAsync(provider, accountSecrets, cancellationToken),
-            ("audiomuse-ai", ProviderCapabilities.Intelligence) => await TestAudioMuseAsync(accountSecrets, cancellationToken),
             _ => new ProbeOutcome(false, "probe_not_available")
         };
     }
@@ -1086,35 +1079,6 @@ public class ProviderStatusManager
         var outcome = await operations.ProbeAsync(prepared.Context, ProviderRegistry!.GetRequired(provider), kind);
         cancellationToken.ThrowIfCancellationRequested();
         return linked.IsCancellationRequested ? new(false, "timeout") : new(outcome.Succeeded, outcome.ReasonCode);
-    }
-
-    private async Task<ProbeOutcome> TestAudioMuseAsync(
-        IReadOnlyDictionary<string, string>? accountSecrets,
-        CancellationToken cancellationToken)
-    {
-        if (!AudioMuseCredential.TryBaseUri(SecretValue(accountSecrets, "baseurl"), out var baseUri))
-            return new(false, "missing_audiomuse_url");
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri!, "api/health"));
-        var token = SecretValue(accountSecrets, "apitoken", "token");
-        if (!string.IsNullOrWhiteSpace(token))
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-        try
-        {
-            using var response = await _httpClientFactory
-                .CreateClient(AudioMuseCredential.HttpClientName)
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            return response.StatusCode switch
-            {
-                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new(false, "audiomuse_auth_rejected"),
-                >= HttpStatusCode.InternalServerError => new(false, "audiomuse_unavailable"),
-                _ => new(response.IsSuccessStatusCode,
-                    response.IsSuccessStatusCode ? null : "audiomuse_probe_failed")
-            };
-        }
-        catch (HttpRequestException)
-        {
-            return new(false, "audiomuse_unreachable");
-        }
     }
 
     private static async Task<ProbeOutcome> AsOutcome(Task<bool> probe) => new(await probe);

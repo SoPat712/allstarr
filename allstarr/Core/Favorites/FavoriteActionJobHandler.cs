@@ -14,8 +14,6 @@ public sealed class FavoriteActionJobHandler(
     IDbContextFactory<AllstarrDbContext> contextFactory,
     IEnumerable<IFavoriteActionExecutor> actionExecutors,
     IPlatformClock clock,
-    IRecommendationSignalWriter? recommendationSignals = null,
-    ILogger<FavoriteActionJobHandler>? logger = null,
     IProtocolProviderGateway? providerGateway = null, allstarr.Core.Music.TasteService? taste = null,
     IPlaybackTrackResolver? tasteTracks = null,
     allstarr.Core.ClientEvents.IClientEventChanges? events = null) : IDurableJobHandler
@@ -243,7 +241,6 @@ public sealed class FavoriteActionJobHandler(
                         new() { Id = favoriteEvent.ItemId, CanonicalRecordingId = track.CanonicalRecordingId, Artist = track.Artist },
                         favoriteEvent.CreatedAt, cancellationToken);
             }
-            await RecordRecommendationSignalAsync(favoriteEvent, cancellationToken);
             if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
                 return DurableJobCompletion.Cancelled();
 
@@ -357,55 +354,6 @@ public sealed class FavoriteActionJobHandler(
             .Select(item => (Guid?)item.Id)
             .FirstOrDefaultAsync(cancellationToken);
         return latestEventId == favoriteEvent.Id && await FavoriteLinkScope.ProveAsync(database, favoriteEvent, false, true, cancellationToken);
-    }
-
-    private async Task RecordRecommendationSignalAsync(
-        FavoriteEventRecord favoriteEvent,
-        CancellationToken cancellationToken)
-    {
-        if (recommendationSignals == null) return;
-        var scope = new IntelligenceScope(
-            favoriteEvent.OwnerUserId,
-            favoriteEvent.Protocol,
-            favoriteEvent.BackendInstanceId);
-        var value = favoriteEvent.Operation == FavoriteOperation.Favorite ? 1d : -1d;
-        try
-        {
-            await using var database = await contextFactory.CreateDbContextAsync(cancellationToken);
-            if (await SyntheticActivityPolicy.IsExcludedAsync(database, scope, favoriteEvent.ItemId, cancellationToken)) return;
-            if (recommendationSignals is IIdempotentRecommendationSignalWriter idempotent)
-            {
-                await idempotent.WriteIdempotentAsync(
-                    scope,
-                    "favorite",
-                    favoriteEvent.ItemId,
-                    value,
-                    clock.UtcNow,
-                    favoriteEvent.EventKey,
-                    favoriteEvent.JobId,
-                    cancellationToken);
-            }
-            else
-            {
-                await recommendationSignals.WriteAsync(
-                    scope,
-                    "favorite",
-                    favoriteEvent.ItemId,
-                    value,
-                    clock.UtcNow,
-                    cancellationToken);
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            logger?.LogWarning(
-                exception,
-                "Favorite state was saved, but its optional recommendation signal could not be recorded");
-        }
     }
 
     private async Task<FavoriteActionExecutionResult> ApplyVirtualLikedStateAsync(

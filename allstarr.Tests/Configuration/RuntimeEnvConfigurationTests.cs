@@ -51,16 +51,6 @@ public sealed class RuntimeEnvConfigurationTests : IDisposable
         Assert.Equal("false", mapping.Value);
     }
 
-    [Fact]
-    public void MapEnvVarToConfiguration_MapsReleaseProfile()
-    {
-        var mapping = Assert.Single(RuntimeEnvConfiguration
-            .MapEnvVarToConfiguration("ALLSTARR_RELEASE_PROFILE", "development"));
-
-        Assert.Equal("Release:Profile", mapping.Key);
-        Assert.Equal("development", mapping.Value);
-    }
-
     [Theory]
     [InlineData("BACKEND_MUSIC_LIBRARY_IDS", "Backend:MusicLibraryIds")]
     [InlineData("ADMIN_BASE_PATH", "Admin:BasePath")]

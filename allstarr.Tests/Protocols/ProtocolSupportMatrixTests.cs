@@ -496,11 +496,6 @@ public sealed class ProtocolSupportMatrixTests
         Assert.DoesNotContain("new Random()", mix, StringComparison.Ordinal);
         Assert.Contains("_musicMix.InstantMixAsync(", controller, StringComparison.Ordinal);
         Assert.Contains("OrderBy(song => StableOrder(", mix, StringComparison.Ordinal);
-        Assert.Equal(
-            ["IntelligenceController.AudioMuse.cs"],
-            ControllerFiles(root)
-                .Where(file => File.ReadAllText(file).Contains("_audioMuse.StartAnalysisAsync(", StringComparison.Ordinal))
-                .Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -511,9 +506,7 @@ public sealed class ProtocolSupportMatrixTests
     }
 
     private static IEnumerable<string> ControllerFiles(string root) =>
-        Directory.EnumerateFiles(Path.Combine(root, "allstarr", "Controllers"), "*.cs")
-            .Concat(Directory.EnumerateFiles(
-                Path.Combine(root, "allstarr", "Shelved", "Intelligence", "Controllers"), "*.cs"));
+        Directory.EnumerateFiles(Path.Combine(root, "allstarr", "Controllers"), "*.cs");
 
     private static void AssertRequired(JsonElement row, string property)
     {

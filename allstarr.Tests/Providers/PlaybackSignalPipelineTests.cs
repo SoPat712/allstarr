@@ -88,26 +88,6 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UnlimitedHistoryGivesRecommendationSignalsNoExpiry()
-    {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var policy = await db.IntelligencePolicies.SingleAsync();
-            policy.RetentionDays = 0;
-            policy.AllowedSignalTypesJson = "[\"play\"]";
-            await db.SaveChangesAsync();
-        }
-        var scope = new IntelligenceScope(user, "jellyfin", "backend");
-
-        Assert.True(await new RecommendationSignalWriter(
-                factory, clock, new TestBackendLibraryAccess(factory, "music"))
-            .WriteAsync(scope, "play", "track-1", 1, clock.UtcNow));
-
-        await using var verify = await factory.CreateDbContextAsync();
-        Assert.Equal(DateTimeOffset.MaxValue, (await verify.ListeningSignals.SingleAsync()).ExpiresAt);
-    }
-
-    [Fact]
     public async Task AuthorizedSyntheticProtocolSmoke_RecordsLocalExternalSignalsAndTargetCheckpoints()
     {
         await using (var db = await factory.CreateDbContextAsync())
@@ -170,8 +150,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         [
             new BackendMetadataResolver(new("Synthetic external", "Allstarr qualification", "Smoke", null, 120))
         ]);
-        var handler = new PlaybackSignalJobHandler(new RecommendationSignalWriter(
-                factory, clock, new TestBackendLibraryAccess(factory, "music")),
+        var handler = new PlaybackSignalJobHandler(
             new ScopedPlaybackScrobbleDelivery(factory, [lastFm, listenBrainz],
                 new EfPlaybackDeliveryCheckpointStore(factory), trackResolver),
             new Lyrics(), factory, trackResolver);
@@ -191,8 +170,6 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
                                              item.State == ListeningEventState.Completed);
         Assert.Contains(occurrences, item => item.Protocol == "jellyfin" && item.TrackReference == "ext-deezer-song-synthetic" &&
                                              item.State == ListeningEventState.Completed);
-        Assert.Contains(await verify.ListeningSignals.AsNoTracking().ToListAsync(), item =>
-            item.Protocol == "jellyfin" && item.SignalType == "complete");
         var checkpoints = await verify.PlaybackDeliveryCheckpoints.AsNoTracking().ToListAsync();
         Assert.Equal(["lastfm", "listenbrainz"], checkpoints.Select(item => item.TargetId).Distinct().Order());
         Assert.All(["lastfm", "listenbrainz"], target =>
@@ -346,7 +323,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         Assert.Equal(0, lyrics.Calls);
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
         Assert.NotNull(claim);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), lyrics, factory);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), lyrics, factory);
         var background = handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default);
         await lyrics.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
@@ -375,8 +352,8 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
     [Fact]
     public async Task HandlerRejectsCrossOwnerClaimBeforeAnySideEffect()
     {
-        var writer = new Writer(); var scrobbles = new Scrobbles(); var lyrics = new Lyrics();
-        var handler = new PlaybackSignalJobHandler(writer, scrobbles, lyrics, factory);
+        var scrobbles = new Scrobbles(); var lyrics = new Lyrics();
+        var handler = new PlaybackSignalJobHandler(scrobbles, lyrics, factory);
         var payload = Signal(PlaybackTransition.Start, "track-1", 0);
         await new PlaybackSignalPipeline(jobs).RecordAsync(payload);
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]); Assert.NotNull(claim);
@@ -385,13 +362,13 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
             "track-1", "device", "session", 0, clock.UtcNow, new string('a', 64));
         var badClaim = claim! with { Payload = System.Text.Json.JsonSerializer.SerializeToElement(badPayload) };
         var result = await handler.ExecuteAsync(new(badClaim, EmptyServices.Instance), default);
-        Assert.Equal(DurableJobCompletionKind.Failed, result.Kind); Assert.Equal(0, writer.Calls + scrobbles.Calls + lyrics.Calls);
+        Assert.Equal(DurableJobCompletionKind.Failed, result.Kind); Assert.Equal(0, scrobbles.Calls + lyrics.Calls);
     }
 
     [Fact]
     public async Task HandlerRejectsDisabledOwnerBeforeAnySideEffect()
     {
-        var writer = new Writer(); var scrobbles = new Scrobbles(); var lyrics = new Lyrics();
+        var scrobbles = new Scrobbles(); var lyrics = new Lyrics();
         await new PlaybackSignalPipeline(jobs).RecordAsync(
             Signal(PlaybackTransition.Start, "track-1", 0));
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
@@ -402,23 +379,22 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
 
-        var result = await new PlaybackSignalJobHandler(writer, scrobbles, lyrics, factory)
+        var result = await new PlaybackSignalJobHandler(scrobbles, lyrics, factory)
             .ExecuteAsync(new(claim!, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Failed, result.Kind);
-        Assert.Equal(0, writer.Calls + scrobbles.Calls + lyrics.Calls);
+        Assert.Equal(0, scrobbles.Calls + lyrics.Calls);
     }
 
     [Fact]
-    public async Task RetryAfterSignalWriteDoesNotDuplicateHabitWeightOrSuccessfulScrobble()
+    public async Task RetryDoesNotDuplicateHistoryOrSuccessfulScrobble()
     {
         await new PlaybackSignalPipeline(jobs).RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]); Assert.NotNull(claim);
-        var writer = new Writer(); var scrobbles = new Scrobbles { FailFirst = true }; var lyrics = new Lyrics();
-        var handler = new PlaybackSignalJobHandler(writer, scrobbles, lyrics, factory);
+        var scrobbles = new Scrobbles { FailFirst = true }; var lyrics = new Lyrics();
+        var handler = new PlaybackSignalJobHandler(scrobbles, lyrics, factory);
         Assert.Equal(DurableJobCompletionKind.Retry, (await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default)).Kind);
         Assert.Equal(DurableJobCompletionKind.Succeeded, (await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default)).Kind);
-        Assert.Equal(1, writer.Calls);
         Assert.Equal(1, scrobbles.Successes);
         await using var db = await factory.CreateDbContextAsync();
         Assert.Single(await db.ListeningEvents.ToListAsync());
@@ -434,40 +410,16 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         }
         await new PlaybackSignalPipeline(jobs).RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
-        var writer = new Writer(); var scrobbles = new Scrobbles(); var lyrics = new Lyrics();
+        var scrobbles = new Scrobbles(); var lyrics = new Lyrics();
 
-        var result = await new PlaybackSignalJobHandler(writer, scrobbles, lyrics, factory)
+        var result = await new PlaybackSignalJobHandler(scrobbles, lyrics, factory)
             .ExecuteAsync(new(claim!, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Succeeded, result.Kind);
-        Assert.Equal(0, writer.Calls);
         Assert.Equal(1, scrobbles.Successes);
         Assert.Equal(1, lyrics.Calls);
         await using var verify = await factory.CreateDbContextAsync();
         Assert.Empty(await verify.ListeningEvents.ToListAsync());
-    }
-
-    [Fact]
-    public async Task AcceptedOccurrence_QueuesMusicBrainzWithoutCallingThePublicService()
-    {
-        await new PlaybackSignalPipeline(jobs).RecordAsync(
-            Signal(PlaybackTransition.Start, "track-1", 0));
-        var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
-        var enrichment = new MusicBrainzListeningEnrichmentQueue(
-            jobs, Options.Create(new MusicBrainzSettings { Enabled = true }));
-        var handler = new PlaybackSignalJobHandler(
-            new Writer(), new Scrobbles(), new Lyrics(), factory,
-            new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")), enrichment);
-
-        Assert.Equal(DurableJobCompletionKind.Succeeded,
-            (await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default)).Kind);
-
-        await using var db = await factory.CreateDbContextAsync();
-        Assert.Equal(MusicBrainzEnrichmentState.Pending,
-            Assert.Single(await db.ListeningEvents.AsNoTracking().ToListAsync())
-                .MusicBrainzEnrichmentState);
-        Assert.Single(await db.Jobs.Where(job =>
-            job.Type == MusicBrainzListeningEnrichmentQueue.JobType).ToListAsync());
     }
 
     [Theory]
@@ -728,18 +680,18 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Submission_WritesCompletedHabitSignal()
+    public async Task Submission_RecordsACompletedListen()
     {
         await new PlaybackSignalPipeline(jobs).RecordAsync(
             Signal(PlaybackTransition.Submission, "track-1", 0));
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
-        var writer = new Writer();
-        var handler = new PlaybackSignalJobHandler(writer, new Scrobbles(), new Lyrics(), factory);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory);
 
         var result = await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Succeeded, result.Kind);
-        Assert.Equal(1, writer.Calls);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(ListeningEventState.Completed, Assert.Single(await db.ListeningEvents.AsNoTracking().ToListAsync()).State);
     }
 
     [Theory]
@@ -750,15 +702,12 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         var pipeline = new PlaybackSignalPipeline(jobs);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
         var startClaim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
-        var startHandler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var startHandler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         await jobs.CompleteAsync(startClaim!, await startHandler.ExecuteAsync(new(startClaim!, EmptyServices.Instance), default));
         clock.UtcNow += TimeSpan.FromSeconds(playedSeconds);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(playedSeconds).Ticks));
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
-        var writer = new Writer();
-        var handler = new PlaybackSignalJobHandler(
-            writer,
-            new Scrobbles(),
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(),
             new Lyrics(),
             factory,
             new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
@@ -766,7 +715,9 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         var result = await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Succeeded, result.Kind);
-        Assert.Equal(expectedType, writer.LastType);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(expectedType == "skip" ? ListeningEventState.Skipped : ListeningEventState.Completed,
+            Assert.Single(await db.ListeningEvents.AsNoTracking().ToListAsync()).State);
     }
 
     [Fact]
@@ -778,8 +729,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         clock.UtcNow = startedAt.AddMilliseconds(300);
         Assert.True(await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(120).Ticks)));
 
-        var handler = new PlaybackSignalJobHandler(
-            new Writer(), new Scrobbles(), new Lyrics(), factory, new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
         while (await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]) is { } claim)
             Assert.Equal(DurableJobCompletionKind.Succeeded, (await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default)).Kind);
 
@@ -799,8 +749,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         clock.UtcNow = startedAt.AddMilliseconds(600);
         Assert.True(await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(120).Ticks)));
 
-        var handler = new PlaybackSignalJobHandler(
-            new Writer(), new Scrobbles(), new Lyrics(), factory, new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
         while (await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]) is { } claim)
             Assert.Equal(DurableJobCompletionKind.Succeeded, (await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default)).Kind);
 
@@ -819,8 +768,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         clock.UtcNow = reachedAt.AddSeconds(15);
         Assert.True(await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(115).Ticks)));
 
-        var handler = new PlaybackSignalJobHandler(
-            new Writer(), new Scrobbles(), new Lyrics(), factory, new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
         while (await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]) is { } claim)
             Assert.Equal(DurableJobCompletionKind.Succeeded, (await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default)).Kind);
 
@@ -841,8 +789,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         clock.UtcNow = startedAt.AddSeconds(61);
         Assert.True(await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(61).Ticks)));
 
-        var handler = new PlaybackSignalJobHandler(
-            new Writer(), new Scrobbles(), new Lyrics(), factory, new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music")));
         for (var index = 0; index < 3; index++)
         {
             var claim = await jobs.ClaimNextAsync($"worker-{index}", [PlaybackSignalPipeline.JobType]);
@@ -872,10 +819,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
         var resolver = new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music"),
             [new BackendMetadataResolver(new("External title", "External artist", "External album", null, 180))]);
-        var handler = new PlaybackSignalJobHandler(
-            new RecommendationSignalWriter(
-                factory, clock, new TestBackendLibraryAccess(factory, "music")),
-            new Scrobbles(), new Lyrics(), factory, resolver);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, resolver);
 
         Assert.Equal(DurableJobCompletionKind.Succeeded,
             (await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default)).Kind);
@@ -887,7 +831,6 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         Assert.Equal("External title", occurrence.Title);
         Assert.Equal("deezer", occurrence.ProviderId);
         Assert.Equal("deezer:provider-track", occurrence.ProviderTrackReference);
-        Assert.Empty(await db.ListeningSignals.ToListAsync());
     }
 
     [Theory]
@@ -950,10 +893,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         Assert.True(await new PlaybackSignalPipeline(jobs).RecordAsync(request));
         var claim = await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]);
         var scrobbles = new Scrobbles();
-        var handler = new PlaybackSignalJobHandler(
-            new RecommendationSignalWriter(
-                factory, clock, new TestBackendLibraryAccess(factory, "music")),
-            scrobbles, new Lyrics(), factory, new RejectResolver());
+        var handler = new PlaybackSignalJobHandler(scrobbles, new Lyrics(), factory, new RejectResolver());
 
         Assert.Equal(DurableJobCompletionKind.Succeeded,
             (await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default)).Kind);
@@ -1052,7 +992,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         const string itemId = "ext-deezer-song-source";
         using var activity = new PlaybackDeliveryActivityStore();
         var pipeline = new PlaybackSignalPipeline(jobs, playbackActivity: activity);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory,
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory,
             new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music"),
                 [new BackendMetadataResolver(new("Track", "Artist", "Album", null, 180))]));
         var start = Signal(PlaybackTransition.Start, itemId, 0);
@@ -1112,7 +1052,6 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
         };
     private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext> { public AllstarrDbContext CreateDbContext() => new(options); public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken token = default) => Task.FromResult(new AllstarrDbContext(options)); }
     private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } }
-    private sealed class Writer : IIdempotentRecommendationSignalWriter { private readonly HashSet<string> keys = []; public int Calls; public string? LastType; public Task<bool> WriteAsync(IntelligenceScope s, string t, string k, double v, DateTimeOffset o, CancellationToken c = default) { Calls++; LastType = t; return Task.FromResult(true); } public Task<bool> WriteIdempotentAsync(IntelligenceScope s, string t, string k, double v, DateTimeOffset o, string key, Guid job, CancellationToken c = default) { if (keys.Add(key)) { Calls++; LastType = t; } return Task.FromResult(true); } }
     private sealed class Scrobbles : IScopedPlaybackScrobbleDelivery { public int Calls; public int Successes; public bool FailFirst; public Task DeliverAsync(PlaybackSignalPayload p, CancellationToken c) { Calls++; if (FailFirst) { FailFirst = false; throw new IOException(); } Successes++; return Task.CompletedTask; } }
     private sealed class Lyrics : IPlaybackLyricsPrefetch { public int Calls; public Task PrefetchAsync(PlaybackSignalPayload p, CancellationToken c) { Calls++; return Task.CompletedTask; } }
     private sealed class RejectResolver : IPlaybackTrackResolver

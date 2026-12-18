@@ -209,7 +209,7 @@ public sealed class HealthSmokeServiceTests : IAsyncLifetime
         await Service().EnqueueAsync(default);
         await Assert.ThrowsAsync<HealthSmokeConfigurationException>(() => Service().EnqueueAsync(default));
         _now = _now.AddMinutes(47);
-        var engine = new DurableScheduleEngine(_factory, _jobs, _clock.Object, ReleaseComposition.Core);
+        var engine = new DurableScheduleEngine(_factory, _jobs, _clock.Object);
         Assert.Equal(1, (await engine.TickAsync()).SkippedOverlap);
         await using var db = await _factory.CreateDbContextAsync();
         Assert.Single(await db.Jobs.ToArrayAsync());
@@ -230,8 +230,7 @@ public sealed class HealthSmokeServiceTests : IAsyncLifetime
             .AddInterceptors(scheduler).Options);
         var manual = Task.Run(() => Service(manualFactory).EnqueueAsync(default));
         await admission.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var tick = Task.Run(() => new DurableScheduleEngine(scheduleFactory, _jobs, _clock.Object,
-            ReleaseComposition.Core).TickAsync());
+        var tick = Task.Run(() => new DurableScheduleEngine(scheduleFactory, _jobs, _clock.Object).TickAsync());
         try
         {
             await scheduler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -265,7 +264,7 @@ public sealed class HealthSmokeServiceTests : IAsyncLifetime
         _now = _now.AddMinutes(30);
         try
         {
-            var result = await new DurableScheduleEngine(_factory, _jobs, _clock.Object, ReleaseComposition.Core).TickAsync();
+            var result = await new DurableScheduleEngine(_factory, _jobs, _clock.Object).TickAsync();
             Assert.Equal(1, result.Enqueued);
         }
         finally { release.TrySetResult(true); }

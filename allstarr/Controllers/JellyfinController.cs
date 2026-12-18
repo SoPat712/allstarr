@@ -73,9 +73,7 @@ public partial class JellyfinController : ControllerBase
     private readonly MusicPlaybackObservations _playbackObservations;
     private readonly UpcomingSongPreparation? _upcomingSongs;
     private readonly IProtocolProviderGateway _providerGateway;
-    private readonly IAudioMuseRecommendationClient? _audioMuse;
     private readonly IBackendLibraryAccessResolver? _libraryAccess;
-    private readonly IIntelligencePolicyService? _intelligencePolicies;
     private readonly ILibraryIndexService? _libraryIndex;
     private readonly MixCoverImageService _mixCoverImages;
     private readonly ApplicationCacheRequestCoalescer _imageRequests;
@@ -107,8 +105,6 @@ public partial class JellyfinController : ControllerBase
         ScrobblingHelper? scrobblingHelper = null,
         IFavoriteActionPipeline? favoriteActions = null,
         IPlaybackSignalPipeline? playbackSignals = null,
-        IAudioMuseRecommendationClient? audioMuse = null,
-        IIntelligencePolicyService? intelligencePolicies = null,
         IBackendLibraryAccessResolver? libraryAccess = null,
         ILibraryIndexService? libraryIndex = null,
         FavoriteViewReader? favoriteViews = null,
@@ -147,8 +143,6 @@ public partial class JellyfinController : ControllerBase
         _favorites = new MusicFavorites(favoriteActions, logger);
         _playbackObservations = new MusicPlaybackObservations(playbackSignals, logger);
         _providerGateway = providerGateway;
-        _audioMuse = audioMuse;
-        _intelligencePolicies = intelligencePolicies;
 
         if (string.IsNullOrWhiteSpace(_settings.Url))
         {
@@ -1333,9 +1327,6 @@ public partial class JellyfinController : ControllerBase
                 Request.Path.Value!.TrimStart('/'),
                 itemId);
         }
-
-        var sonicMix = await TryGetSonicInstantMixAsync(itemId, limit, fields);
-        if (sonicMix != null) return sonicMix;
 
         var (isExternal, provider, resourceType, externalId) =
             _localLibraryService.ParseExternalId(itemId);

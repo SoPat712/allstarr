@@ -15,7 +15,7 @@ public sealed class ComposeContractTests
 
         Assert.DoesNotContain("postgres", compose, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Storage__DataDirectory: \"/app/data\"", compose, StringComparison.Ordinal);
-        Assert.Contains("Release__Profile: \"${ALLSTARR_RELEASE_PROFILE:-core}\"", compose, StringComparison.Ordinal);
+        Assert.DoesNotContain("Release__Profile", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("Storage__PasswordFile", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("Secrets__KeyRingPath", compose, StringComparison.Ordinal);
         Assert.Contains("${ADMIN_PORT:-5275}:5275", compose, StringComparison.Ordinal);
@@ -73,7 +73,6 @@ public sealed class ComposeContractTests
             "ADMIN_TRUSTED_SUBNETS",
             "ALLSTARR_DATA_PATH",
             "ALLSTARR_IMAGE",
-            "ALLSTARR_RELEASE_PROFILE",
             "BACKEND_TYPE",
             "JELLYFIN_URL",
             "PROXY_BIND_ADDRESS",

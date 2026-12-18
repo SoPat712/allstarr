@@ -69,7 +69,6 @@ public sealed class StorageInvariantReportTests(ITestOutputHelper output)
             builder.UseEnvironment("Testing");
             builder.UseSetting("Storage:DataDirectory", _database.StorageOptions.DataDirectory);
             builder.UseSetting("Backend:Type", "Jellyfin");
-            builder.UseSetting("Release:Profile", "core");
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<IStartupFilter, TestRateLimiterCleanup>();

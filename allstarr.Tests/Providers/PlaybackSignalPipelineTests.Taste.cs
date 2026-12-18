@@ -28,7 +28,7 @@ public sealed partial class PlaybackSignalPipelineTests
         var track = new PlaybackTrackSnapshot(null, recording, "track-1", "Track", "Singer", null, 200000);
         using var activity = new PlaybackDeliveryActivityStore();
         var pipeline = new PlaybackSignalPipeline(jobs, activity);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, taste: taste);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, taste: taste);
         var start = Signal(PlaybackTransition.Start, "track-1", 0) with { SubmittedTrack = track };
         await Process(start);
         var execution = start.ExecutionContext;
@@ -92,7 +92,7 @@ public sealed partial class PlaybackSignalPipelineTests
         await tags.SaveAsync(SharedTagStore.RecordingKey(recording), [new("provider", [new("rock")], clock.UtcNow)], [], false, default);
         var taste = new TasteService(factory, tags, clock);
         var track = new PlaybackTrackSnapshot(null, recording, "track-1", "Track", "Singer", null, 120000);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, taste: taste);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, taste: taste);
         await handler.RecoverAsync(default);
         await new PlaybackSignalPipeline(jobs).RecordAsync(Signal(PlaybackTransition.Submission, "track-1", 0) with { SubmittedTrack = track });
         var claim = await jobs.ClaimNextAsync("submission", [PlaybackSignalPipeline.JobType]);
@@ -117,7 +117,7 @@ public sealed partial class PlaybackSignalPipelineTests
         await tags.SaveAsync(SharedTagStore.RecordingKey(recording), [new("provider", [new("rock")], clock.UtcNow)], [], false, default);
         var taste = new TasteService(factory, tags, clock);
         var track = new PlaybackTrackSnapshot(null, recording, "track-1", "Track", "Singer", null, 120000);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, taste: taste);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, taste: taste);
         var pipeline = new PlaybackSignalPipeline(jobs);
         foreach (var transition in new[] { PlaybackTransition.Start, PlaybackTransition.Stop })
         {

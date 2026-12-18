@@ -177,9 +177,7 @@ public sealed partial class ProtocolRouteFixtureTests
         scrobbles.Setup(item => item.DeliverAsync(It.IsAny<allstarr.Core.Playback.PlaybackSignalPayload>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         var lyrics = new Mock<allstarr.Core.Playback.IPlaybackLyricsPrefetch>();
         lyrics.Setup(item => item.PrefetchAsync(It.IsAny<allstarr.Core.Playback.PlaybackSignalPayload>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
-        var writer = new Mock<IRecommendationSignalWriter>();
-        writer.Setup(item => item.WriteAsync(It.IsAny<IntelligenceScope>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<double>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var handler = new allstarr.Core.Playback.PlaybackSignalJobHandler(writer.Object, scrobbles.Object, lyrics.Object, storage);
+        var handler = new allstarr.Core.Playback.PlaybackSignalJobHandler(scrobbles.Object, lyrics.Object, storage);
         var execution = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "primary", "user-1",
             new AllstarrPrincipal(FavoriteViewer, "jellyfin", "primary", "user-1", "Viewer", false), "resume", now.AddHours(1), default);
         using var factory = HeartFactory("Jellyfin", storage, HeartGateway().Object);

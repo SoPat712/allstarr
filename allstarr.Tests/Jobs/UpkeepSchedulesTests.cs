@@ -162,7 +162,7 @@ public sealed class UpkeepSchedulesTests : IAsyncLifetime
     }
 
     private DurableScheduleEngine Engine(DurableJobQueue queue, params IUpkeepTask[] tasks) =>
-        new(_factory, queue, _clock, ReleaseComposition.Development, upkeep: new UpkeepSchedules(tasks, _factory, _clock));
+        new(_factory, queue, _clock, upkeep: new UpkeepSchedules(tasks, _factory, _clock));
 
     private static UpkeepJobHandler Handler(IUpkeepTask task) => new(task, NullLogger<UpkeepJobHandler>.Instance);
 

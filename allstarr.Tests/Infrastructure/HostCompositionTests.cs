@@ -119,7 +119,7 @@ public sealed class HostCompositionTests
     [Theory]
     [InlineData("Jellyfin", typeof(JellyfinController), typeof(SubsonicController))]
     [InlineData("Subsonic", typeof(SubsonicController), typeof(JellyfinController))]
-    public void CoreRelease_RegistersOneProtocolSurfaceAndOmitsDeferredControllers(
+    public void Host_RegistersOneProtocolSurface(
         string backend,
         Type expectedProtocolController,
         Type excludedProtocolController)
@@ -137,7 +137,6 @@ public sealed class HostCompositionTests
 
         Assert.Contains(expectedProtocolController, controllerTypes);
         Assert.DoesNotContain(excludedProtocolController, controllerTypes);
-        Assert.DoesNotContain(typeof(IntelligenceController), controllerTypes);
         Assert.Contains(typeof(ListenBrainzIntakeController), controllerTypes);
 
         var routes = descriptors.Select(item => item.AttributeRouteInfo?.Template).OfType<string>().ToArray();
@@ -157,8 +156,7 @@ public sealed class HostCompositionTests
             .Where(type => !type.IsAbstract && typeof(ControllerBase).IsAssignableFrom(type))
             .Where(type => type.AsType() != typeof(JellyfinController) &&
                            type.AsType() != typeof(SubsonicController) &&
-                           !typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(type) &&
-                           type.GetCustomAttribute<ReleaseFeatureAttribute>() == null)
+                           !typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(type))
             .Select(type => type.AsType())
             .ToArray();
         Assert.All(backendNeutralControllers, controllerType =>
@@ -176,12 +174,8 @@ public sealed class HostCompositionTests
         });
 
         var handlers = factory.Services.GetServices<IDurableJobHandler>().Select(item => item.GetType()).ToArray();
-        Assert.DoesNotContain(typeof(RecommendationRunJobHandler), handlers);
-        Assert.DoesNotContain(typeof(GeneratedSetMaterializationJobHandler), handlers);
         Assert.Contains(typeof(ListeningHistoryImportJobHandler), handlers);
-        Assert.DoesNotContain(typeof(MusicBrainzListeningEnrichmentJobHandler), handlers);
         Assert.Contains(typeof(PlaybackSignalJobHandler), handlers);
-        Assert.Empty(factory.Services.GetServices<IRecommendationProvider>());
 
         var startupValidators = factory.Services.GetServices<IStartupValidator>().ToList();
         Assert.Single(startupValidators);
@@ -194,27 +188,6 @@ public sealed class HostCompositionTests
                 ActivatorUtilities.CreateInstance(scope.ServiceProvider, controllerType));
             Assert.True(exception == null, $"{backend} could not activate {controllerType.Name}: {exception}");
         }
-    }
-
-    [Fact]
-    public void DevelopmentRelease_ComposesDeferredIntelligenceSurface()
-    {
-        using var factory = new AllstarrFactory("Jellyfin", releaseProfile: "development");
-        var controllerTypes = factory.Services
-            .GetRequiredService<IActionDescriptorCollectionProvider>()
-            .ActionDescriptors.Items
-            .OfType<ControllerActionDescriptor>()
-            .Select(item => item.ControllerTypeInfo.AsType())
-            .Distinct()
-            .ToArray();
-
-        Assert.Contains(typeof(IntelligenceController), controllerTypes);
-        Assert.Contains(typeof(ListenBrainzIntakeController), controllerTypes);
-        Assert.NotEmpty(factory.Services.GetServices<IRecommendationProvider>());
-        Assert.Contains(factory.Services.GetServices<IDurableJobHandler>(),
-            handler => handler is RecommendationRunJobHandler);
-        Assert.Contains(factory.Services.GetServices<IDurableJobHandler>(),
-            handler => handler is MusicBrainzListeningEnrichmentJobHandler);
     }
 
     [Theory]
@@ -696,7 +669,6 @@ public sealed class HostCompositionTests
     {
         private readonly string _backend;
         private readonly bool _allowConnections;
-        private readonly string _releaseProfile;
         private readonly EffectiveProviderPolicySnapshot? _effectivePolicy;
         private readonly SqliteTestDatabase _database;
         private readonly string _extensionDirectory;
@@ -704,7 +676,6 @@ public sealed class HostCompositionTests
         public AllstarrFactory(
             string backend,
             bool allowConnections = true,
-            string releaseProfile = "core",
             EffectiveProviderPolicySnapshot? effectivePolicy = null,
             bool pendingBackend = false)
         {
@@ -713,7 +684,6 @@ public sealed class HostCompositionTests
             _extensionDirectory = Path.Combine(_database.StorageOptions.DataDirectory, "extensions");
             _backend = backend;
             _allowConnections = allowConnections;
-            _releaseProfile = releaseProfile;
             _effectivePolicy = effectivePolicy;
         }
 
@@ -722,7 +692,6 @@ public sealed class HostCompositionTests
             builder.UseEnvironment("Testing");
             builder.UseSetting("Storage:DataDirectory", Directory.GetParent(_extensionDirectory)!.FullName);
             builder.UseSetting("Backend:Type", _backend);
-            builder.UseSetting("Release:Profile", _releaseProfile);
             builder.UseSetting(
                 "ProviderAccounts:ListenersCanConnectOwnAccounts",
                 _allowConnections.ToString());
@@ -731,7 +700,6 @@ public sealed class HostCompositionTests
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["Backend:Type"] = _backend,
-                    ["Release:Profile"] = _releaseProfile,
                     ["ProviderAccounts:ListenersCanConnectOwnAccounts"] = _allowConnections.ToString(),
                     ["SpotifyApi:Enabled"] = "false",
                     ["SpotifyImport:Enabled"] = "false",

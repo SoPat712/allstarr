@@ -14,7 +14,7 @@ public sealed partial class PlaybackSignalPipelineTests
             await db.SaveChangesAsync();
         }
         var pipeline = new PlaybackSignalPipeline(jobs);
-        var handler = new PlaybackSignalJobHandler(new Writer(), new Scrobbles(), new Lyrics(), factory, playbackTracks);
+        var handler = new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), factory, playbackTracks);
         var start = Signal(PlaybackTransition.Start, "track-1", 0);
         var stop = start with { Transition = PlaybackTransition.Stop, PositionTicks = TimeSpan.FromSeconds(60).Ticks, ObservedAt = start.ObservedAt.AddSeconds(60) };
         var signals = new[]

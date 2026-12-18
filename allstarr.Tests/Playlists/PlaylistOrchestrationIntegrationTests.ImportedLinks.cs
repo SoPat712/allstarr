@@ -27,7 +27,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
         var options = new DurableJobOptions();
         var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new Clock(_now));
-        await new DurableScheduleEngine(_factory, queue, new Clock(_now), ReleaseComposition.Development,
+        await new DurableScheduleEngine(_factory, queue, new Clock(_now),
             playlists: _service).TickAsync();
         var repair = await _service.RepairSpotifyArtworkAsync(Context(), _link);
 

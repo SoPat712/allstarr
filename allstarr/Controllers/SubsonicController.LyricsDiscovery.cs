@@ -11,7 +11,7 @@ public partial class SubsonicController
     public async Task<IActionResult> Ping()
     {
         var parameters = await ExtractAllParameters();
-        var format = SonicFormat(parameters);
+        var format = RequestedFormat(parameters);
         try
         {
             var upstream = await _proxyService.RelayRawAsync(Request.Path.Value!, parameters,

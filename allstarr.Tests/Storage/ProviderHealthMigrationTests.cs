@@ -442,7 +442,9 @@ public sealed class ProviderHealthMigrationTests
               AND tbl_name NOT IN ('provider_circuits','provider_health_rollups','provider_health_samples',
                 'canonical_artists','canonical_catalog_aliases','canonical_recording_artists',
                 'canonical_release_group_artists','canonical_release_groups','canonical_releases',
-                'canonical_release_tracks','catalog_facts','recording_identifiers','canonical_recordings','recording_lyrics_choices')
+                'canonical_release_tracks','catalog_facts','recording_identifiers','canonical_recordings','recording_lyrics_choices',
+                'generated_set_entries','generated_sets','listening_profiles','listening_signals','recommendation_candidates',
+                'recommendation_feedback','recommendation_runs')
             ORDER BY type,name
             """;
         var connection = db.Database.GetDbConnection();
@@ -474,7 +476,9 @@ public sealed class ProviderHealthMigrationTests
               AND name NOT LIKE '__EFMigrations%' AND name NOT IN ('provider_circuits','provider_health_rollups','provider_health_samples',
                 'canonical_artists','canonical_catalog_aliases','canonical_recording_artists',
                 'canonical_release_group_artists','canonical_release_groups','canonical_releases',
-                'canonical_release_tracks','catalog_facts','recording_identifiers','canonical_recordings','recording_lyrics_choices')
+                'canonical_release_tracks','catalog_facts','recording_identifiers','canonical_recordings','recording_lyrics_choices',
+                'generated_set_entries','generated_sets','listening_profiles','listening_signals','recommendation_candidates',
+                'recommendation_feedback','recommendation_runs')
             ORDER BY name
             """).ToArrayAsync();
         var connection = db.Database.GetDbConnection();

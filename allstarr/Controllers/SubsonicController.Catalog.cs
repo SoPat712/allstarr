@@ -16,7 +16,7 @@ public partial class SubsonicController
         deadline.CancelAfter(TimeSpan.FromSeconds(4));
         try
         {
-            var request = SubsonicRequestParameters.FromDictionary(parameters.Select(SonicRelayParameters))
+            var request = SubsonicRequestParameters.FromDictionary(parameters.Select(RelayAuthParameters))
                 .SetValue("f", format);
             var search = await _proxyService.RelayRawAsync("rest/search3.view", request
                 .SetValue("query", artistName).SetValue("artistCount", "20")

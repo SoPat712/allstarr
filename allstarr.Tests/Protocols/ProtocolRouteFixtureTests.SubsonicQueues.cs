@@ -29,8 +29,6 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task SubsonicQueue_NativePlaybackReportsPrepareTheClientNextSongAndCancelOnSkip()
     {
-        var audioMuse = new Mock<IAudioMuseRecommendationClient>(MockBehavior.Strict);
-        audioMuse.SetupGet(service => service.IsAvailable).Returns(false);
         var prepared = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var preparation = new Mock<IUpcomingTrackPreparation>(MockBehavior.Strict);
         preparation.Setup(service => service.PrepareAsync(It.IsAny<ProtocolExecutionContext>(), QueueSongB))
@@ -39,7 +37,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var upcoming = new UpcomingSongPreparation(preparation.Object);
         using var factory = QueueFactory(QueueGateway(), services =>
         {
-            SonicServices(audioMuse.Object)(services);
+            AddFixtureListener(services);
             services.RemoveAll<UpcomingSongPreparation>();
             services.AddSingleton(upcoming);
         });
@@ -65,8 +63,6 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SubsonicQueue_LocalSaveRemembersUpcomingOccurrenceWithoutStartingPreparation(string format, bool byIndex)
     {
         var gateway = QueueGateway();
-        var audioMuse = new Mock<IAudioMuseRecommendationClient>(MockBehavior.Strict);
-        audioMuse.SetupGet(service => service.IsAvailable).Returns(false);
         var prepared = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var preparation = new Mock<IUpcomingTrackPreparation>(MockBehavior.Strict);
         preparation.Setup(service => service.PrepareAsync(It.IsAny<ProtocolExecutionContext>(), QueueSongB))
@@ -75,7 +71,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var upcoming = new UpcomingSongPreparation(preparation.Object);
         using var factory = QueueFactory(gateway, services =>
         {
-            SonicServices(audioMuse.Object)(services);
+            AddFixtureListener(services);
             services.RemoveAll<UpcomingSongPreparation>();
             services.AddSingleton(upcoming);
         });
@@ -321,22 +317,20 @@ public sealed partial class ProtocolRouteFixtureTests
     [Theory]
     [InlineData("json")]
     [InlineData("xml")]
-    public async Task SubsonicQueue_ExtensionsKeepSonicSupportWhenBackendReturnsProtocolFailure(string format)
+    public async Task SubsonicQueue_ExtensionsKeepQueueSupportWhenBackendReturnsProtocolFailure(string format)
     {
-        var audioMuse = new Mock<IAudioMuseRecommendationClient>(MockBehavior.Strict);
-        audioMuse.SetupGet(service => service.IsAvailable).Returns(true);
         using var factory = new ProtocolFactory("Subsonic", _ => format == "json"
             ? Json(200, """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Unknown method"}}}""")
             : new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("<subsonic-response xmlns='http://subsonic.org/restapi' status='failed'><error code='70' message='Unknown method' /></subsonic-response>", Encoding.UTF8, "application/xml")
-            }, SonicServices(audioMuse.Object));
+            });
         using var client = factory.CreateClient();
         var body = await client.GetStringAsync($"/rest/getOpenSubsonicExtensions.view?f={format}");
         AssertQueueOk(body, format);
         Assert.Contains("indexBasedQueue", body, StringComparison.Ordinal);
         Assert.Contains("songLyrics", body, StringComparison.Ordinal);
-        Assert.Contains("sonicSimilarity", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("sonicSimilarity", body, StringComparison.Ordinal);
         Assert.DoesNotContain("Unknown method", body, StringComparison.Ordinal);
     }
 

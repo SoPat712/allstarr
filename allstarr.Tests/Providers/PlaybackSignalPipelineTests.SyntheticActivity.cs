@@ -68,29 +68,21 @@ public sealed partial class PlaybackSignalPipelineTests
             SubmittedTrack = new(null, null, SyntheticProviderItem, "Track", "Artist", "Album", 120000)
         });
         if (synthetic) await SetSyntheticActivityAsync();
-        var writer = new Writer();
         var scrobbles = new Scrobbles();
         var lyrics = new Lyrics();
-        var enrichment = new MusicBrainzListeningEnrichmentQueue(jobs,
-            Options.Create(new MusicBrainzSettings { Enabled = true }));
-        var handler = new PlaybackSignalJobHandler(writer, scrobbles, lyrics, factory, new RejectResolver(), enrichment);
+        var handler = new PlaybackSignalJobHandler(scrobbles, lyrics, factory, new RejectResolver());
         var claim = await jobs.ClaimNextAsync("exclusion", [PlaybackSignalPipeline.JobType]);
         Assert.NotNull(claim);
 
         var result = await handler.ExecuteAsync(new(claim!, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Succeeded, result.Kind);
-        Assert.Equal(synthetic ? 0 : 1, writer.Calls);
         Assert.Equal(synthetic ? 0 : 1, scrobbles.Calls);
         Assert.Equal(!synthetic && transition == PlaybackTransition.Start ? 1 : 0, lyrics.Calls);
         await using var db = factory.CreateDbContext();
         Assert.Equal(synthetic ? 0 : 1, await db.ListeningEvents.CountAsync());
-        Assert.Equal(synthetic ? 0 : 1, await db.Jobs.CountAsync(item => item.Type == MusicBrainzListeningEnrichmentQueue.JobType));
         if (synthetic)
-        {
-            Assert.Empty(await db.ListeningSignals.ToListAsync());
             Assert.Empty(await db.PlaybackDeliveryCheckpoints.ToListAsync());
-        }
     }
 
     [Fact]

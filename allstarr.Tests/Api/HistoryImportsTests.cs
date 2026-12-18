@@ -109,7 +109,6 @@ public sealed partial class ListeningHistoryImportIntegrationTests
         Assert.Contains(stats.TopSongs, item => item.Title == "Observed");
         Assert.Equal(2, stats.TopSongs.Count);
         Assert.Empty(await db.PlaybackDeliveryCheckpoints.ToListAsync());
-        Assert.Empty(await db.ListeningSignals.ToListAsync());
         Assert.Empty(await db.FavoriteActions.ToListAsync());
         Assert.Empty(await db.ProviderDownloadWorkspaces.ToListAsync());
         Assert.All(await db.Jobs.ToListAsync(), job => Assert.Contains(job.Type,
