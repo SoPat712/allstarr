@@ -25,6 +25,10 @@ The database row is authoritative whenever a filesystem payload has lifecycle me
 
 ## Process layout
 
+![Music apps reach Allstarr's protocol surface on port 5274 and a browser reaches the dashboard on port 5275. Inside Allstarr, the shared music core works through the provider registry, with durable jobs, SQLite and the data folder holding state. Allstarr only reads the media server's library and reaches streaming services, music data services and optional sidecars through the registry.](../images/architecture.svg)
+
+A request from a music app takes this path through the code:
+
 ```text
 music client
     |
