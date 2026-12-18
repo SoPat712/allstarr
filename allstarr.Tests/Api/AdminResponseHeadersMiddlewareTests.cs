@@ -124,8 +124,35 @@ public sealed class AdminResponseHeadersMiddlewareTests
         Assert.True(response.Headers.TryGetValues("X-Frame-Options", out var frames));
         Assert.Equal("DENY", Assert.Single(frames));
         Assert.True(response.Headers.TryGetValues("Content-Security-Policy", out var policies));
-        Assert.Contains("frame-ancestors 'none'", policies);
+        Assert.Contains(policies, policy => policy.Contains("frame-ancestors 'none'") && policy.Contains("script-src 'self'") &&
+            policy.Contains("object-src 'none'") && !policy.Contains("unsafe-inline"));
+        Assert.True(response.Headers.TryGetValues("Referrer-Policy", out var referrer));
+        Assert.Equal("same-origin", Assert.Single(referrer));
         Assert.False(response.Headers.Contains("Strict-Transport-Security"));
+    }
+
+    // Scripts may come only from the dashboard itself; the page's own inline bootstrap is allowed by its hash, the same
+    // one the page's meta policy names, and nothing else inline is.
+    [Theory]
+    [InlineData("")]
+    [InlineData("/console")]
+    public async Task TheDashboardPageAllowsOnlyItsOwnScripts(string prefix)
+    {
+        using var fixture = new Fixture();
+        using var host = await fixture.StartAsync(true, prefix: prefix);
+        using var page = await SendAsync(host, "GET", prefix + "/");
+        using var api = await SendAsync(host, "GET", prefix + "/api/admin/denied");
+        var body = await page.Content.ReadAsStringAsync();
+        var bootstrap = body[(body.IndexOf("<script>", StringComparison.Ordinal) + 8)..body.IndexOf("</script>", StringComparison.Ordinal)];
+        var hash = "'sha256-" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(bootstrap))) + "'";
+
+        var pagePolicy = Assert.Single(page.Headers.GetValues("Content-Security-Policy"));
+        Assert.StartsWith($"script-src 'self' {hash};", pagePolicy);
+        Assert.Contains(hash, body);
+        var apiPolicy = Assert.Single(api.Headers.GetValues("Content-Security-Policy"));
+        Assert.StartsWith("script-src 'self';", apiPolicy);
+        AssertProtection(page);
+        AssertProtection(api);
     }
 
     private sealed class Fixture : IDisposable

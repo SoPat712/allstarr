@@ -78,20 +78,21 @@ public class AdminStaticFilesMiddleware
                 {
                     SetRevalidationHeaders(context.Response);
                     context.Response.ContentType = "text/html";
+                    var html = await ReadBoundedTextAsync(indexPath, context.RequestAborted);
+                    if (html is null)
+                    {
+                        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                        return;
+                    }
                     if (_adminBasePath.Length == 0)
                     {
+                        AllowPageScripts(context, html);
                         await context.Response.SendFileAsync(indexPath);
                     }
                     else
                     {
-                        var html = await ReadBoundedTextAsync(indexPath, context.RequestAborted);
-                        if (html is null)
-                        {
-                            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-                            return;
-                        }
-
                         var transformed = TransformIndexHtml(html, _adminBasePath);
+                        AllowPageScripts(context, transformed);
                         context.Response.ContentLength = Encoding.UTF8.GetByteCount(transformed);
                         if (HttpMethods.IsGet(context.Request.Method))
                             await context.Response.WriteAsync(transformed, Encoding.UTF8, context.RequestAborted);
@@ -137,6 +138,21 @@ public class AdminStaticFilesMiddleware
         // Not admin port or file not found - continue pipeline
         await _next(context);
     }
+
+    // The response header's script policy names the same inline scripts the page's own policy allows.
+    private static void AllowPageScripts(HttpContext context, string html) =>
+        context.Items[AdminResponseHeadersMiddleware.ScriptSourcesItemKey] = PageScriptSources(html);
+
+    /// <summary>
+    /// 'self' and the hash of each inline script the page itself carries. The page's meta policy cannot cover the
+    /// theme script placed before it, so the header names every one of the page's own scripts and nothing else inline.
+    /// </summary>
+    internal static string PageScriptSources(string html) =>
+        string.Join(' ', InlineScript.Matches(html).Cast<Match>()
+            .Where(match => !HasScriptSource(match.Groups["attributes"].Value))
+            .Select(match => $"'sha256-{Sha256Base64(match.Groups["body"].Value)}'")
+            .Distinct()
+            .Prepend("'self'"));
 
     internal static string TransformIndexHtml(string html, string adminBasePath)
     {
