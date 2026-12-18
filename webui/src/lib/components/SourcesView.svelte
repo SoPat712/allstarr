@@ -198,7 +198,8 @@
     if (!administrator || importReasonsRead || !accounts.some(account => !account.enabled)) return;
     importReasonsRead = true;
     void settings.migrationStatus().then(status => {
-      const checks = status.lastResult?.accountChecks ?? [];
+      // The latest check of each account across every import, so a later import doesn't hide an earlier one's reasons.
+      const checks = status.accountChecks ?? status.lastResult?.accountChecks ?? [];
       // The reasons were written for the import report; here, on Accounts itself, "in Sources → Accounts" points nowhere.
       importReasons = Object.fromEntries(checks.filter(check => !check.enabled && check.reason).map(check => [check.providerId.toLowerCase(),
         check.reason.replace(/\s+(?:in|under) Sources\s*[›→>]\s*Accounts/gi, "").replace(/\s+\./g, ".")]));

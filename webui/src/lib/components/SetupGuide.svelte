@@ -57,7 +57,7 @@
     if (id === "playlists") { counted.add(id); void playlistLinks.list().then((value) => { playlistCount = value.playlistLinks?.length ?? null;
       pausedPlaylists = (value.playlistLinks ?? []).filter((link) => !link.enabled).map((link) => link.name); }).catch(() => {}); }
     if ((id === "sources" || id === "scrobbling") && guideState.migration?.completed && !counted.has("accounts")) { counted.add("accounts");
-      void settings.migrationStatus().then((value) => { accountsOff = (value.lastResult?.accountChecks ?? []).filter((check) => !check.enabled).map((check) => check.providerId.toLowerCase()); }).catch(() => {}); }
+      void settings.migrationStatus().then((value) => { accountsOff = (value.accountChecks ?? value.lastResult?.accountChecks ?? []).filter((check) => !check.enabled).map((check) => check.providerId.toLowerCase()); }).catch(() => {}); }
     if (id === "matching") { counted.add(id); void matchReview.list({ pageSize: 1 }).then((value) => { matchCount = value.stats?.total ?? null; }).catch(() => {}); }
   });
   const nothingToReview = $derived(current?.id === "playlists" && playlistCount === 0

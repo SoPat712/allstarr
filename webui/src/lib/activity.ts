@@ -393,7 +393,9 @@ function baseHeadline(item: ActivityItem) {
 export function activitySummary(item: ActivityItem) {
   if (settingsImport(item)) {
     const count = (key: string) => Number(item.technicalDetails?.[key] ?? 0) || 0;
-    return [[count("settingsImported"), "setting"], [count("playlistLinksCreated"), "playlist"]]
+    // An administrator's later import may bring only accounts, so those count too.
+    const accounts = count("accountsSwitchedOn") + count("accountsLeftOff");
+    return [[count("settingsImported"), "setting"], [count("playlistLinksCreated"), "playlist"], [accounts, "account"]]
       .filter(([value]) => value).map(([value, unit]) => countLabel(value as number, unit as string)).join(", ");
   }
   const text = activityText(item.detail).trim();

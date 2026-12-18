@@ -451,6 +451,8 @@ it("names the version 2 import in plain words", () => {
   expect(activityHeadline(entry)).toBe("Allstarr 2 settings imported");
   expect(activitySummary(entry)).toBe("37 settings, 1 playlist");
   expect(activitySummary({ ...entry, technicalDetails: null })).toBe("");
+  // An administrator's later import may bring only accounts.
+  expect(activitySummary({ ...entry, technicalDetails: { settingsImported: "0", accountsSwitchedOn: "0", accountsLeftOff: "2" } })).toBe("2 accounts");
 });
 
 it("names library upkeep in plain words and keeps it out of the list of what happened", () => {
