@@ -245,6 +245,49 @@ public partial class JellyfinSessionManagerTests
         Assert.Equal(2, requests);
     }
 
+    [Fact]
+    public async Task RunKeepAlivePassAsync_EndsASignedOutSessionWithoutWarnings()
+    {
+        var signedOut = false;
+        var failing = false;
+        var handler = new DelegateHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(
+            signedOut ? HttpStatusCode.Unauthorized : failing ? HttpStatusCode.BadGateway : HttpStatusCode.NoContent)));
+        var settings = CreateSettings();
+        var logger = new LevelLogger();
+        using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings), Options.Create(settings), logger);
+        Assert.True(await manager.EnsureSessionAsync(Key("dev-123"), "Feishin", "Desktop", "1.0", CreateHeaders()));
+
+        // The app signed out: Jellyfin refuses the token, and the session ends with one information line.
+        signedOut = true;
+        logger.Levels.Clear();
+        await manager.RunKeepAlivePassAsync();
+        Assert.False(manager.HasSession(Key("dev-123")));
+        Assert.DoesNotContain(logger.Levels, level => level >= Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Single(logger.Levels, level => level == Microsoft.Extensions.Logging.LogLevel.Information);
+
+        // A real failure still warns and keeps the session.
+        signedOut = false;
+        Assert.True(await manager.EnsureSessionAsync(Key("dev-123"), "Feishin", "Desktop", "1.0", CreateHeaders()));
+        failing = true;
+        logger.Levels.Clear();
+        await manager.RunKeepAlivePassAsync();
+        Assert.True(manager.HasSession(Key("dev-123")));
+        Assert.Contains(Microsoft.Extensions.Logging.LogLevel.Warning, logger.Levels);
+    }
+
+    private sealed class LevelLogger : Microsoft.Extensions.Logging.ILogger<JellyfinSessionManager>
+    {
+        public ConcurrentQueue<Microsoft.Extensions.Logging.LogLevel> Levels { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+            TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            // The synthetic websocket to the unreachable fixture server logs on its own schedule.
+            if (!formatter(state, exception).Contains("WEBSOCKET", StringComparison.Ordinal)) Levels.Enqueue(logLevel);
+        }
+    }
+
     private static JellyfinSettings CreateSettings() => new()
     {
         Url = "http://127.0.0.1:1",

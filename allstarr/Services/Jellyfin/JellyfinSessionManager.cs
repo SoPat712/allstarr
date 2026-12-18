@@ -90,7 +90,7 @@ public partial class JellyfinSessionManager : IDisposable
                     var refreshResult = await PostCapabilitiesAsync(headers);
                     if (refreshResult == CapabilitiesPostResult.Unauthorized)
                     {
-                        _logger.LogWarning("Token expired for device {DeviceId} - removing session", key);
+                        LogSignedOut(key);
                         await RemoveSessionAsync(key);
                         return false;
                     }
@@ -225,7 +225,8 @@ public partial class JellyfinSessionManager : IDisposable
         }
         else if (statusCode == 401)
         {
-            _logger.LogWarning("Capabilities returned 401 (token expired) - client should re-authenticate");
+            // The caller removes the session and says so once.
+            _logger.LogDebug("Capabilities returned 401; Jellyfin no longer accepts the client's token");
             return CapabilitiesPostResult.Unauthorized;
         }
         else
@@ -712,7 +713,6 @@ public partial class JellyfinSessionManager : IDisposable
                     var result = await PostCapabilitiesAsync(session.Headers);
                     if (result == CapabilitiesPostResult.Unauthorized)
                     {
-                        _logger.LogWarning("Token expired for device {DeviceId} during keep-alive - marking for removal", session.DeviceId);
                         expiredSessions.Add(session.Key);
                     }
                     else if (result == CapabilitiesPostResult.Failed)
@@ -728,7 +728,7 @@ public partial class JellyfinSessionManager : IDisposable
 
             foreach (var key in expiredSessions)
             {
-                _logger.LogWarning("Removing session with expired token: {DeviceId}", key);
+                LogSignedOut(key);
                 await RemoveSessionAsync(key);
             }
 
@@ -750,6 +750,12 @@ public partial class JellyfinSessionManager : IDisposable
             Volatile.Write(ref _keepAliveRunning, 0);
         }
     }
+
+    // Jellyfin refuses a token once the app signs out (Sessions/Logout), the token is revoked or it expires. Ending the
+    // session then is ordinary, so it is one information line rather than warnings; the app signs in again if it
+    // still wants to play.
+    private void LogSignedOut(JellyfinSessionKey key) =>
+        _logger.LogInformation("Jellyfin no longer accepts the token for device {DeviceId} (signed out or expired); its session ends", key);
 
     private static IHeaderDictionary CloneHeaders(IHeaderDictionary headers)
     {
