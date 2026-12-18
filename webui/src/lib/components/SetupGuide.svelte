@@ -113,6 +113,7 @@
           {:else if current.id === "backend-identity"}
             {#await import("./SetupMediaServerStep.svelte") then { default: MediaServer }}<MediaServer />{/await}
           {:else if current.id === "original-media"}<StorageVerificationCard />
+          {:else if current.id === "deployment"}{#await import("./UpgradeChecklist.svelte") then { default: UpgradeChecklist }}<UpgradeChecklist />{/await}
           {:else if current.id === "sources"}<ExtensionCatalogOffer /><Button variant="outline" href={current.href ?? "#/sources/services"}>{openLabel(current.href ?? "#/sources/services")}</Button>
           {:else if current.href}<Button variant="outline" href={current.href}>{openLabel(current.href)}</Button>{/if}
           <div class="step-actions"><span class="settings-muted">Progress saves for your account.</span><div>{#if !current.required}<Button variant="text" disabled={busy} onclick={() => save("skip")}>Skip for now</Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Reviewed, continue</Button>{#if current.state !== "pending" && !current.required}<Button variant="text" disabled={busy} onclick={() => save("reset")}>Review again later</Button>{/if}</div></div>

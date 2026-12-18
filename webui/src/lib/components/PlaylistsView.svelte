@@ -765,7 +765,7 @@
         {:else}
           {#snippet clearFilters()}<Button variant="text" onclick={() => { query = ""; sourceFilter = ""; stateFilter = "all"; }}>Clear filters</Button>{/snippet}
           <!-- Clear filters is offered only while a search or filter is set. -->
-          <EmptyState title={playlistCount ? "No playlists match these filters" : "No playlists yet"} description={playlistCount ? "Try another filter or search." : "Import a playlist. Songs from your library play alongside songs from connected services."} action={query || sourceFilter || stateFilter !== "all" ? clearFilters : undefined}>{#snippet icon()}<Server size={24} />{/snippet}</EmptyState>{/each}
+          <EmptyState title={playlistCount ? "No playlists match these filters" : "No imported playlists yet"} description={playlistCount ? "Try another filter or search." : "Import a playlist from a service or a file. Songs from your library play alongside songs from connected services. Playlists you made in your media server stay in your apps as they are."} action={query || sourceFilter || stateFilter !== "all" ? clearFilters : undefined}>{#snippet icon()}<Server size={24} />{/snippet}</EmptyState>{/each}
       </div>
     </article>
     <SidePanel bind:open={detailOpen} title={selected?.name ?? "Playlist details"} description={`${providerName(selected?.sourceProviderId)} playlist · in your apps`}

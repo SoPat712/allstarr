@@ -30,6 +30,14 @@
   const syncing = $derived(shown?.playlistResults ? shown.playlistResults.filter(item => item.enabled && item.outcome === "linked").length : shown?.playlistLinksCreated ?? 0);
   const importedOn = $derived(earlier ? new Date(earlier.appliedAt).toLocaleDateString(undefined, { day: "numeric", month: "long" }) : "");
 
+  // What an automatic Subsonic upgrade held back for an administrator, in words.
+  function waitingLabel(part: { part: string; count: number }) {
+    if (part.part === "personal_accounts") return countLabel(part.count, "personal account");
+    if (part.part === "playlists") return countLabel(part.count, "playlist");
+    if (part.part === "kept_files") return countLabel(part.count, "kept or downloaded song");
+    return countLabel(part.count, "item");
+  }
+
   async function loadStatus() {
     try {
       status = await settings.migrationStatus();
@@ -111,6 +119,16 @@
     </Badge>
   </header>
 
+  {#if !preview && status?.waitingForAdministrator?.length}
+    <!-- A Subsonic server can't say who its administrator is, so an automatic upgrade brings over only what is shared;
+         what belongs to one person waits here for whoever signs in as administrator. -->
+    <section class="migration-notes waiting-for-you" aria-labelledby="migration-waiting">
+      <h4 id="migration-waiting">Waiting for you</h4>
+      <p>These were left for an administrator, because a Subsonic server can't tell Allstarr who that is. Importing them makes them yours.</p>
+      <ul class="migration-items">{#each status.waitingForAdministrator as part (part.part)}<li><span>{waitingLabel(part)}</span>{#if part.items?.length}<small>{part.items.map(humanize).join(", ")}</small>{/if}</li>{/each}</ul>
+      <footer><Button disabled={Boolean(action)} onclick={() => void inspect(true)}>{action === "preview-mounted" ? "Reading…" : "Import them now"}</Button></footer>
+    </section>
+  {/if}
   {#if preview && groups && playlists}
     <div class="migration-notes">
     <p class="migration-lead" role="status">{preview.nothingMissing ? "These settings were already imported, and nothing is missing." : needsCount ? `Ready to import. ${countLabel(needsCount, "thing needs", "things need")} you afterwards.` : "Ready to import. Nothing here needs you."} Nothing has been changed yet.</p>

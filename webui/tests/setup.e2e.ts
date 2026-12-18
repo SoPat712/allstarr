@@ -14,7 +14,8 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
       if (route.request().method() === "GET") return route.fulfill({ json: { storageReady: true, configured: false, csrfToken: "fixture-csrf" } });
       const body = route.request().postDataJSON();
       expect(body.backend).toBe("Subsonic");
-      expect(body.useForLibraryScans).toBe(false);
+      // Subsonic is asked, ticked by default, to let Allstarr read the library in the background.
+      expect(body.useForLibraryScans).toBe(true);
       expect(route.request().headers()["x-allstarr-csrf"]).toBe("fixture-csrf");
       saved = true;
       return route.fulfill({ json: { requiresRestart: true } });
@@ -35,6 +36,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(page.getByLabel("Media server type")).toHaveValue("Subsonic");
     await expect(page.getByLabel("Media server address")).toHaveValue("http://navidrome:4533");
     await expect(page.getByLabel("Let Allstarr tell Jellyfin when it adds songs")).toHaveCount(0);
+    await expect(page.getByLabel("Let Allstarr read your library in the background")).toBeChecked();
     await page.getByLabel("Media server address").fill("http://fixture.invalid:4533");
     await expect(found.getByRole("radio", { checked: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Check/ })).toHaveCount(0);
@@ -436,4 +438,33 @@ test("The import report link opens the import step, and reviewing it marks the a
   await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
   await guide.getByRole("button", { name: "Reviewed, continue" }).click();
   await expect.poll(() => acknowledged).toEqual(["import-1"]);
+});
+
+test("A Subsonic upgrade lists what waits for an administrator, and the last step lists what's left", async ({ page }) => {
+  await guideFixture(page, true, [...guideSteps,
+    { id: "deployment", title: "Finish the upgrade", explanation: "Download a backup and keep your original folders.", required: false, href: "#/settings/backups" }], {
+    open: true,
+    migration: { available: true, completed: true, sourcePresent: true },
+    migrationStatus: { available: true, sourcePresent: true, completed: true,
+      waitingForAdministrator: [{ part: "personal_accounts", reason: "administrator_unknown", count: 2, items: ["lastfm", "listenbrainz"] },
+        { part: "kept_files", reason: "administrator_unknown", count: 2 }],
+      lastResult: { appliedAt: "2026-12-17T10:00:00Z", settingsImported: 30,
+        accountChecks: [{ providerId: "deezer", enabled: false, reason: "Deezer refused the saved sign-in." }, { providerId: "spotify", enabled: true, reason: "Working." }],
+        playlistResults: [{ name: "Road trip", enabled: false, outcome: "linked_paused", reason: "Spotify failed its check." }] } },
+  });
+  await page.goto("#/settings/setup?step=legacy-environment");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  const waiting = guide.getByRole("region", { name: "Waiting for you" });
+  await expect(waiting).toContainText("2 personal accounts");
+  await expect(waiting).toContainText("Last.fm, ListenBrainz");
+  await expect(waiting).toContainText("2 kept or downloaded songs");
+  await expect(waiting.getByRole("button", { name: "Import them now" })).toBeVisible();
+  await page.goto("about:blank");
+  await page.goto("/#/settings/setup?step=deployment");
+  const checklist = page.getByRole("region", { name: "What's left of the upgrade" });
+  await expect(checklist.getByRole("link", { name: /1 imported account is off/ })).toHaveAttribute("href", "#/sources/accounts");
+  await expect(checklist.getByRole("link", { name: /1 playlist is paused/ })).toHaveAttribute("href", "#/library/playlists");
+  await expect(checklist.getByRole("link", { name: /4 items wait for you/ })).toHaveAttribute("href", "#/settings/setup?step=legacy-environment");
+  await expect(checklist.getByRole("link", { name: /Download a backup/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

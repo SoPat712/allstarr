@@ -199,7 +199,9 @@
     importReasonsRead = true;
     void settings.migrationStatus().then(status => {
       const checks = status.lastResult?.accountChecks ?? [];
-      importReasons = Object.fromEntries(checks.filter(check => !check.enabled && check.reason).map(check => [check.providerId.toLowerCase(), check.reason]));
+      // The reasons were written for the import report; here, on Accounts itself, "in Sources → Accounts" points nowhere.
+      importReasons = Object.fromEntries(checks.filter(check => !check.enabled && check.reason).map(check => [check.providerId.toLowerCase(),
+        check.reason.replace(/\s+(?:in|under) Sources\s*[›→>]\s*Accounts/gi, "").replace(/\s+\./g, ".")]));
     }).catch(() => {});
   });
   function diagnosticError(cause: unknown, capability?: string) {
@@ -975,7 +977,9 @@
       <h2 class="sr-only">{accountsPage ? "Accounts" : "Services"}</h2>
       <PageStatus separated={accountsPage} label={accountsPage ? "Accounts status" : "Services status"} items={accountsPage
         ? [{ label: countLabel(accounts.length, "account") }, ...(deliverySummary.waiting ? [{ label: `${countLabel(deliverySummary.waiting, "listen")} waiting`, tone: "warn" as const }] : []), ...(deliverySummary.unsendable ? [{ label: `${countLabel(deliverySummary.unsendable, "listen")} can't be sent`, tone: "stop" as const, href: "#/sources/accounts?section=scrobble-problems" }] : [])]
-        : [{ label: `${mySources.length - needsSetup.length} working` }, { label: `${countLabel(needsSetup.length, "needs", "need")} attention`, tone: needsSetup.length ? "stop" : "neutral" }, { label: `${mySources.length} in use of ${providers.length}` }]} />
+        : [{ label: `${mySources.length - needsSetup.length} working` }, { label: `${countLabel(needsSetup.length, "needs", "need")} attention`, tone: needsSetup.length ? "stop" : "neutral" }, { label: `${mySources.length} in use of ${providers.length}` },
+          // Song details and lyrics services work without any account; say so when none of the sources plays music.
+          ...(mySources.length && !counts.playing.length ? [{ label: "None plays music you don't own yet", tone: "info" as const }] : [])]} />
       <div class="sources-heading-actions"><RefreshButton onrefresh={async () => { await refresh(); if (accountsPage) deliveryRefresh++; }} />
         {#if accountsPage}{#if canConnectAccounts}<Button onclick={() => { connectProviderId = ""; connectOpen = true; }}><Plus size={16} aria-hidden="true" />Connect account</Button>{/if}
         {:else if administrator}<Button onclick={() => addSourceOpen = true}><PackagePlus size={16} aria-hidden="true" />Add extension</Button>{/if}

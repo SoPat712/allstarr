@@ -1766,6 +1766,10 @@ export const settings = {
     firstRun: boolean;
     lastAppliedAt?: string | null;
     lastResult?: EnvMigrationLastResult | null;
+    /** An automatic import that no administrator has looked at yet. */
+    needsReview?: boolean;
+    /** Parts held for an administrator: on Subsonic, personal accounts, playlists and kept files. */
+    waitingForAdministrator?: Array<{ part: "personal_accounts" | "playlists" | "kept_files" | string; reason: string; count: number; items?: string[] }>;
   }>("/api/admin/config/migration/status"),
   previewServiceAccess: () => json<EnvMigrationPreview>("/api/admin/config/migration/preview-service-access", { method: "POST" }),
   previewMountedMigration: () => json<EnvMigrationPreview>("/api/admin/config/migration/preview-mounted", { method: "POST" }),
