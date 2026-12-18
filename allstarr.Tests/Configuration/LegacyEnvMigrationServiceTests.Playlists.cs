@@ -87,7 +87,8 @@ public sealed partial class LegacyEnvMigrationServiceTests
         Assert.False(again.NothingMissing);
         Assert.Equal(1, again.PlaylistLinkCount);
         Assert.Equal("import_playlist_link", Assert.Single(again.PlaylistHandoffs).Action);
-        Assert.Equal("conflict_existing", Assert.Single(again.Items, item => item.Key == "CACHE_LYRICS_DAYS").Action);
+        Assert.Equal("kept_existing", Assert.Single(again.Items, item => item.Key == "CACHE_LYRICS_DAYS").Action);
+        Assert.Empty(again.Conflicts);
         Assert.Contains(again.Notices, notice => notice.Contains("adds only what is still missing", StringComparison.Ordinal));
         Assert.Contains(again.Notices, notice => notice.Contains("Spotify Import", StringComparison.Ordinal));
         var againResult = await service.ApplyAsync(again.PreviewToken, again.Revision, true, Actor());
@@ -174,7 +175,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         Assert.True(again.NothingMissing);
         Assert.Equal(0, again.PlaylistLinkCount);
         var account = Assert.Single(again.ProviderAccounts);
-        Assert.Equal("conflict_existing", account.Action);
+        Assert.Equal("kept_existing", account.Action);
         Assert.Equal("Your saved Spotify account is kept as it is, so the Spotify values in this file are not used.", account.Reason);
         var result = await restarted.ApplyAsync(again.PreviewToken, again.Revision, true, Actor());
 

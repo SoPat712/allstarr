@@ -657,7 +657,7 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
             """), Actor());
 
         Assert.True(preview.CanApply);
-        Assert.Equal("conflict_existing", Assert.Single(preview.ProviderAccounts).Action);
+        Assert.Equal("kept_existing", Assert.Single(preview.ProviderAccounts).Action);
         Assert.Equal(1, preview.ImportedSettingCount);
 
         var result = await service.ApplyAsync(
@@ -712,8 +712,13 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
             """), Actor());
 
         Assert.NotEqual(first.Revision, changed.Revision);
-        Assert.Equal("conflict_existing", Assert.Single(changed.Items, item => item.Key == "CACHE_LYRICS_DAYS").Action);
-        Assert.Equal("conflict_existing", Assert.Single(changed.ProviderAccounts).Action);
+        var kept = Assert.Single(changed.Items, item => item.Key == "CACHE_LYRICS_DAYS");
+        Assert.Equal("kept_existing", kept.Action);
+        Assert.Equal("Already saved in Allstarr. The saved value is kept, so this one is not used.", kept.Reason);
+        Assert.Equal("kept_existing", Assert.Single(changed.ProviderAccounts).Action);
+        // A value kept as it is needs nobody, so it is neither a conflict nor something the person must look at.
+        Assert.Empty(changed.Conflicts);
+        Assert.True(changed.CanApply);
         var result = await service.ApplyAsync(changed.PreviewToken, changed.Revision, true, Actor());
         Assert.Equal(0, result.SettingsImported);
         Assert.Equal(0, result.ProviderAccountsCreated);

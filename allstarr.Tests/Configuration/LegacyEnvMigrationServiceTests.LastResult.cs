@@ -80,7 +80,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var firstResult = await service.ApplyAsync(first.PreviewToken, first.Revision, true, Actor());
 
         var unchanged = await service.PreviewAsync(Source("CACHE_LYRICS_DAYS=31"), Actor(), sourceKind: LegacyEnvMigrationService.UploadSource);
-        Assert.Equal("conflict_existing", Assert.Single(unchanged.Items).Action);
+        Assert.Equal("kept_existing", Assert.Single(unchanged.Items).Action);
         var unchangedResult = await service.ApplyAsync(unchanged.PreviewToken, unchanged.Revision, true, Actor());
         Assert.False(unchangedResult.AlreadyApplied);
         Assert.Equal(0, unchangedResult.SettingsImported);

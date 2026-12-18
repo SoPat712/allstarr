@@ -391,9 +391,10 @@ public sealed partial class LegacyEnvMigrationService
                 else if (existingSettings.TryGetValue(entry.DurableKey!, out var current) &&
                          current.Origin == RuntimeSettingOrigin.Durable)
                 {
-                    action = "conflict_existing";
+                    // Already saved in Allstarr, and that value is kept: nothing for anyone to do.
+                    action = KeptExistingAction;
+                    reason = SavedSettingKept;
                     existingRevision = current.Revision;
-                    conflicts.Add($"{entry.Key} already has a saved value, which is kept.");
                 }
             }
             else if (entry.Disposition == LegacyEnvDisposition.PerUserManual &&
@@ -419,7 +420,7 @@ public sealed partial class LegacyEnvMigrationService
                 }
                 else if (existingUserProviders.Contains(personalProviderId))
                 {
-                    action = "conflict_existing";
+                    action = KeptExistingAction;
                     reason = SavedAccountKept(personalProviderId);
                 }
                 else
@@ -990,8 +991,8 @@ public sealed partial class LegacyEnvMigrationService
                     false,
                     importedSettings.Length,
                     createdProviders.Count,
-                    state.Items.Count(item => item.Action is "conflict_existing" or "ignore_empty"),
-                    state.ProviderAccounts.Count(item => item.Action == "conflict_existing"),
+                    state.Items.Count(item => item.Action is KeptExistingAction or "ignore_empty"),
+                    state.ProviderAccounts.Count(item => item.Action == KeptExistingAction),
                     state.Items.Count(item => item.Action is "retain_in_deployment" or "per_user_manual" or
                         "manual_review" or "deprecated_manual_review" or "requires_target_selection" or "choose_source" or "setup_apple" or
                         HouseholdWaitAction),
@@ -1262,11 +1263,11 @@ public sealed partial class LegacyEnvMigrationService
                 : incomplete
                 ? "conflict_incomplete"
                 : existingProviders.Contains(group.Key)
-                    ? "conflict_existing"
+                    ? KeptExistingAction
                     : "create_disabled_if_missing";
             var reason = action switch
             {
-                "conflict_existing" => SavedAccountKept(group.Key),
+                KeptExistingAction => SavedAccountKept(group.Key),
                 "conflict_invalid_value" => populated.First(item => item.Action == "conflict_invalid_value").Reason,
                 "conflict_incomplete" => populated[0].Reason,
                 _ => "Import encrypted credentials, test the connection and enable the account only when verification succeeds."
@@ -1510,6 +1511,11 @@ public sealed partial class LegacyEnvMigrationService
             }
         }
     }
+
+    // A setting or account already saved in Allstarr keeps its saved value; the file's value is not used. Not a conflict:
+    // nobody has to do anything about it.
+    internal const string KeptExistingAction = "kept_existing";
+    private const string SavedSettingKept = "Already saved in Allstarr. The saved value is kept, so this one is not used.";
 
     // Marks what an import made for the household leaves for an administrator.
     internal const string HouseholdWaitAction = "requires_administrator";
