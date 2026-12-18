@@ -91,6 +91,45 @@ public sealed class HostCompositionTests
         Assert.Equal(1024 * 1024, client.MaxResponseContentBufferSize);
     }
 
+    // A transport chosen for one client must survive the host-wide defaults, whichever was registered first: these
+    // send to addresses a listener, an extension or a webhook can name, and a redirect would bypass their checks.
+    [Theory]
+    [InlineData("problem-alerts")]
+    [InlineData("health-webhook")]
+    [InlineData("Odesli")]
+    [InlineData("ExtensionSdkV1")]
+    [InlineData(allstarr.Core.Extensions.ExtensionSessionVerificationClient.HttpClientName)]
+    [InlineData("IExactScopePlaybackScrobbleTarget")]
+    [InlineData("AudioMuse")]
+    public void ClientsWithTheirOwnTransport_DoNotFollowRedirects(string name)
+    {
+        using var factory = new AllstarrFactory("Jellyfin");
+        var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(name);
+        while (handler is DelegatingHandler outer) handler = outer.InnerHandler!;
+        switch (handler)
+        {
+            case SocketsHttpHandler sockets: Assert.False(sockets.AllowAutoRedirect); break;
+            case HttpClientHandler client: Assert.False(client.AllowAutoRedirect); break;
+            default: Assert.Fail($"Unexpected transport {handler.GetType().Name}"); break;
+        }
+        if (name == "IExactScopePlaybackScrobbleTarget")
+            Assert.NotNull(Assert.IsType<SocketsHttpHandler>(handler).ConnectCallback);
+    }
+
+    [Fact]
+    public void ClientsWithoutTheirOwnTransport_KeepFollowingRedirects()
+    {
+        using var factory = new AllstarrFactory("Jellyfin");
+        foreach (var name in new[] { "Lrclib", allstarr.Services.Common.ExtensionManager.PackageHttpClientName })
+        {
+            var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(name);
+            while (handler is DelegatingHandler outer) handler = outer.InnerHandler!;
+            var transport = Assert.IsType<HttpClientHandler>(handler);
+            Assert.True(transport.AllowAutoRedirect);
+            Assert.Equal(5, transport.MaxAutomaticRedirections);
+        }
+    }
+
     [Fact]
     public void RetiredSquidWtfProviderIsNotComposed()
     {

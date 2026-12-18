@@ -29,6 +29,8 @@ namespace allstarr.Services.Common;
 
 public class ExtensionManager : IDisposable
 {
+    /// <summary>Registry and package downloads an administrator chose; these may follow redirects.</summary>
+    public const string PackageHttpClientName = "ExtensionPackages";
     private const int MaximumExtensionIdLength = 128;
     private const int MaximumRegistryBytes = 4 * 1024 * 1024;
     private static readonly Regex ExtensionIdPattern = new(
@@ -103,7 +105,7 @@ public class ExtensionManager : IDisposable
             : (await _controlPlane.ListPackagesAsync(cancellationToken: cancellationToken)).ToArray();
         catalog.Repositories.AddRange(registries.Select(item => item.RegistryUrl));
 
-        using var client = _httpClientFactory.CreateClient("ExtensionSdkV1");
+        using var client = _httpClientFactory.CreateClient(PackageHttpClientName);
         client.Timeout = TimeSpan.FromSeconds(15);
 
         foreach (var registry in registries)
@@ -182,7 +184,7 @@ public class ExtensionManager : IDisposable
                 "That raw GitHub URL points to a project folder, and folders return 404. Use the complete registry.json URL, including the branch name—for this store: https://raw.githubusercontent.com/spotiflacapp/SpotiFLAC-Extension/main/registry.json");
         }
 
-        using var client = _httpClientFactory.CreateClient("ExtensionSdkV1");
+        using var client = _httpClientFactory.CreateClient(PackageHttpClientName);
         client.Timeout = TimeSpan.FromSeconds(5);
         using var response = await client.GetAsync(
             registryUri,
@@ -324,7 +326,7 @@ public class ExtensionManager : IDisposable
         var registry = (await _controlPlane.ListRegistriesAsync(cancellationToken))
             .SingleOrDefault(item => item.Id == package.RegistryId && item.Enabled)
             ?? throw new InvalidOperationException("Enable this package's registry before retrying.");
-        using var client = _httpClientFactory.CreateClient("ExtensionSdkV1");
+        using var client = _httpClientFactory.CreateClient(PackageHttpClientName);
         client.Timeout = TimeSpan.FromSeconds(15);
         using var response = await client.GetAsync(registry.RegistryUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -350,7 +352,7 @@ public class ExtensionManager : IDisposable
         string? stagingDirectory = null;
         try
         {
-            using var client = _httpClientFactory.CreateClient("ExtensionSdkV1");
+            using var client = _httpClientFactory.CreateClient(PackageHttpClientName);
             client.Timeout = TimeSpan.FromSeconds(15);
             var stagingName = $".install-{Guid.NewGuid():N}";
             stagingDirectory = ResolveContainedPath(stagingName);
@@ -1836,13 +1838,23 @@ public partial class ExtensionHostBridge
 
         using var client = _httpClientFactory.CreateClient("ExtensionSdkV1");
         client.Timeout = TimeSpan.FromSeconds(15);
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        using var response = await client.SendAsync(
-            request,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-        if (response.RequestMessage?.RequestUri is not { } finalUri || !IsNetworkAllowed(finalUri))
-            throw new UnauthorizedAccessException("Extension artwork redirect left its approved origin.");
+        // Each hop is checked before it is requested: an approved origin must not lead the request anywhere else.
+        var current = uri;
+        HttpResponseMessage? redirected = null;
+        for (var hop = 0; ; hop++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            redirected = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if ((int)redirected.StatusCode is not (301 or 302 or 303 or 307 or 308) || redirected.Headers.Location is not { } location)
+                break;
+            redirected.Dispose();
+            var next = new Uri(current, location);
+            if (hop >= 5 || next.Scheme != Uri.UriSchemeHttps || !IsNetworkAllowed(next) ||
+                !OutboundRequestGuard.TryCreateSafeHttpUri(next.AbsoluteUri, out _, out _))
+                throw new UnauthorizedAccessException("Extension artwork redirect left its approved origin.");
+            current = next;
+        }
+        using var response = redirected;
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException("Extension artwork request failed.", null, response.StatusCode);
         if (response.Content.Headers.ContentLength > maximumBytes)

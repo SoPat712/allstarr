@@ -145,6 +145,52 @@ public class ExtensionManagerSecurityTests
         Assert.Equal("safe-extension", item.Id);
     }
 
+    // Artwork from an approved origin may redirect within approved origins; a redirect anywhere else is refused before
+    // that address is ever asked.
+    [Fact]
+    public async Task RuntimeBridge_ArtworkRedirectsAreCheckedBeforeTheyAreFollowed()
+    {
+        var testRoot = CreateTestRoot();
+        try
+        {
+            var asked = new List<string>();
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(item => item.CreateClient("ExtensionSdkV1")).Returns(() => new HttpClient(new RedirectingArtworkHandler(asked)));
+            var permissions = new ExtensionRuntimePermissionSet(
+                new HashSet<string>(["https://art.example.test/", "https://cdn.example.test/"], StringComparer.Ordinal),
+                new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal), _ => null);
+            var bridge = new ExtensionHostBridge(Path.Combine(testRoot, "runtime"), factory.Object,
+                Mock.Of<ILogger<ExtensionManager>>(), permissions);
+
+            var followed = await bridge.FetchBytesAsync(new Uri("https://art.example.test/to-cdn"), 1024, default);
+            Assert.Equal("image"u8.ToArray(), followed.Bytes);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                bridge.FetchBytesAsync(new Uri("https://art.example.test/to-inside"), 1024, default));
+
+            Assert.Equal(new[] { "art.example.test/to-cdn", "cdn.example.test/cover", "art.example.test/to-inside" }, asked);
+        }
+        finally
+        {
+            DeleteTestRoot(testRoot);
+        }
+    }
+
+    private sealed class RedirectingArtworkHandler(List<string> asked) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            asked.Add(request.RequestUri!.Host + request.RequestUri.AbsolutePath);
+            var response = request.RequestUri.AbsolutePath switch
+            {
+                "/to-cdn" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri("https://cdn.example.test/cover") } },
+                "/to-inside" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri("https://internal.example.test/admin") } },
+                _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("image"u8.ToArray()) }
+            };
+            response.RequestMessage = request;
+            return Task.FromResult(response);
+        }
+    }
+
     [Fact]
     public void RuntimeBridge_EnforcesNetworkCacheAndSecretPermissions()
     {

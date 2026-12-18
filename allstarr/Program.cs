@@ -362,23 +362,24 @@ builder.Services.AddHttpClient("AppleDownloadDiscovery", client =>
         MaxConnectionsPerServer = 4,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2)
     });
-builder.Services.ConfigureAll<HttpClientFactoryOptions>(options =>
+// The default transport for clients that choose none. Defaults run before each client's own configuration, so a client
+// that refuses redirects or checks the addresses it connects to (webhooks, extensions, scrobble services) keeps that
+// transport; a host-wide override here once replaced them all for clients registered above it.
+builder.Services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {
-    options.HttpMessageHandlerBuilderActions.Add(builder =>
+    AllowAutoRedirect = true,
+    MaxAutomaticRedirections = 5
+}));
+builder.Services.ConfigureAll<HttpClientFactoryOptions>(options => options.SuppressHandlerScope = true);
+// Registries and package archives an administrator adds are often served through redirects (release downloads). An
+// extension's own requests use ExtensionSdkV1, which follows no redirect by itself.
+builder.Services.AddHttpClient(allstarr.Services.Common.ExtensionManager.PackageHttpClientName)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
     {
-        if (builder.Name is "AppleDownloadDiscovery" or "AppleDownloadCapability" or "AppleMusic")
-        {
-            return;
-        }
-        builder.PrimaryHandler = new HttpClientHandler
-        {
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 5
-        };
+        AllowAutoRedirect = true,
+        MaxAutomaticRedirections = 5,
+        UseCookies = false
     });
-
-    options.SuppressHandlerScope = true;
-});
 
 builder.Services.AddHttpClient("AudioMuse", client => client.Timeout = TimeSpan.FromSeconds(3)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });

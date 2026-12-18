@@ -41,7 +41,7 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
         }).Build();
         _service = new ExtensionControlPlaneService(factory, new Clock(), configuration);
         var clientFactory = new Mock<IHttpClientFactory>();
-        clientFactory.Setup(item => item.CreateClient("ExtensionSdkV1"))
+        clientFactory.Setup(item => item.CreateClient(It.IsAny<string>()))
             .Returns(() => new HttpClient(new RegistryResponseHandler()));
         _manager = new ExtensionManager(
             clientFactory.Object,
@@ -172,7 +172,7 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
         await _service.AddRegistryAsync(new("Fixture", "https://extensions.example.test/index.json"));
         var handler = new RegistryResponseHandler { Status = HttpStatusCode.BadGateway };
         var clientFactory = new Mock<IHttpClientFactory>();
-        clientFactory.Setup(item => item.CreateClient("ExtensionSdkV1")).Returns(() => new HttpClient(handler));
+        clientFactory.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler));
         var logger = new RecordingLogger();
         var manager = new ExtensionManager(clientFactory.Object, logger,
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
