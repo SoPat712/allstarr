@@ -655,7 +655,7 @@ public class JellyfinProxyService : IDisposable
             count = itemsEl.GetArrayLength();
         }
 
-        _logger.LogInformation(
+        _logger.LogDebug(
             "SEARCH TRACE: JellyfinProxy.SearchAsync query='{Query}', includeItemTypes='{ItemTypes}', limit={Limit}, status={StatusCode}, returnedItems={ItemCount}",
             searchTerm,
             includeItemTypes == null ? "" : string.Join(",", includeItemTypes),

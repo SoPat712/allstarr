@@ -83,7 +83,7 @@ public partial class JellyfinSessionManager : IDisposable
                 existingSession.UserId ??= principal?.UserId;
                 existingSession.BackendUserId ??= principal?.BackendPrincipalId ?? AuthHeaderHelper.ExtractUserId(headers);
                 existingSession.UserName ??= principal?.DisplayName;
-                _logger.LogInformation("Session already exists for device {DeviceId}", key);
+                _logger.LogDebug("Session already exists for device {DeviceId}", key);
 
                 if (!hasProxiedWebSocket)
                 {

@@ -86,7 +86,7 @@ public partial class JellyfinController
 
         _logger.LogDebug("=== SEARCHITEMS V2 CALLED === searchTerm={SearchTerm}, includeItemTypes={ItemTypes}, parentId={ParentId}, artistIds={ArtistIds}, albumArtistIds={AlbumArtistIds}, contributingArtistIds={ContributingArtistIds}, albumIds={AlbumIds}, userId={UserId}",
             searchTerm, includeItemTypes, parentId, artistIds, albumArtistIds, contributingArtistIds, albumIds, userId);
-        _logger.LogInformation(
+        _logger.LogDebug(
             "SEARCH TRACE: rawQuery='{RawQuery}', boundSearchTerm='{BoundSearchTerm}', effectiveSearchTerm='{EffectiveSearchTerm}', includeItemTypes='{IncludeItemTypes}'",
             Request.QueryString.Value ?? string.Empty,
             boundSearchTerm ?? string.Empty,
@@ -245,7 +245,7 @@ public partial class JellyfinController
         var artistSearch = itemTypes?.Length == 1 && itemTypes[0].Equals("MusicArtist", StringComparison.OrdinalIgnoreCase);
         var integratedFetchLimit = artistSearch ? 200 : GetIntegratedSearchFetchLimit(startIndex, limit);
         var externalSearchLimits = GetExternalSearchLimits(itemTypes, integratedFetchLimit, includePlaylistsAsAlbums: true);
-        _logger.LogInformation(
+        _logger.LogDebug(
             "SEARCH TRACE: external limits for query '{Query}' => songs={SongLimit}, albums={AlbumLimit}, artists={ArtistLimit}",
             cleanQuery,
             externalSearchLimits.SongLimit,
@@ -524,7 +524,7 @@ public partial class JellyfinController
         queryParams["StartIndex"] = "0";
         queryParams["Limit"] = fetchLimit.ToString(CultureInfo.InvariantCulture);
 
-        _logger.LogInformation(
+        _logger.LogDebug(
             "SEARCH TRACE: local proxy request endpoint='{Endpoint}' query='{SafeQuery}'",
             endpoint,
             ToSafeQueryStringForLogs(queryParams));
@@ -556,7 +556,7 @@ public partial class JellyfinController
         var requestedTypes = ParseItemTypes(includeItemTypes);
         var externalSearchLimits = GetExternalSearchLimits(requestedTypes, limit, includePlaylistsAsAlbums: false);
 
-        _logger.LogInformation(
+        _logger.LogDebug(
             "SEARCH TRACE: hint limits for query '{Query}' => songs={SongLimit}, albums={AlbumLimit}, artists={ArtistLimit}",
             cleanQuery,
             externalSearchLimits.SongLimit,
@@ -715,7 +715,7 @@ public partial class JellyfinController
         queryParams["SearchTerm"] = cleanQuery;
         if (!string.IsNullOrWhiteSpace(userId)) queryParams["UserId"] = userId;
 
-        _logger.LogInformation(
+        _logger.LogDebug(
             "SEARCH TRACE: local hints proxy request endpoint='{Endpoint}' query='{SafeQuery}'",
             endpoint,
             ToSafeQueryStringForLogs(queryParams));

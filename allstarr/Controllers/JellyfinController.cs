@@ -427,7 +427,7 @@ public partial class JellyfinController : ControllerBase
         queryParams["StartIndex"] = "0";
         queryParams["Limit"] = int.MaxValue.ToString(CultureInfo.InvariantCulture);
 
-        _logger.LogInformation(
+        _logger.LogDebug(
             "SEARCH TRACE: local artists proxy request endpoint='{Endpoint}' query='{SafeQuery}'",
             endpoint,
             ToSafeQueryStringForLogs(queryParams));
