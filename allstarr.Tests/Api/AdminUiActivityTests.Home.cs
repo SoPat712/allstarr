@@ -177,6 +177,56 @@ public sealed partial class AdminUiActivityTests
     }
 
     [Fact]
+    public async Task Activity_MatchingUpkeepAndPlaybackTestsReadInPlainWords_AndALaterImportShowsItsCounts()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        AuditEventRecord Audit(Guid? actor, string category, string action, string outcome, object details, int minutes) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            ActorUserId = actor,
+            Category = category,
+            Action = action,
+            Outcome = outcome,
+            DetailsJson = JsonSerializer.Serialize(details),
+            CreatedAt = now.AddMinutes(-minutes)
+        };
+        var merged = new { recordingId = Guid.NewGuid() };
+        var playbackTest = new { ProviderId = "monochrome", Succeeded = false, Stage = "resolve", ReasonCode = "probe_failed" };
+        // An administrator's import after the household one: one listener's two accounts, no settings.
+        var laterImport = new { settingsImported = 0, accountsSwitchedOn = 0, accountsLeftOff = 2, playlistLinksCreated = 0, automatic = false };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, IsAdmin = true, BackendType = "subsonic", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.AuditEvents.Add(Audit(owner, "track-identity", "canonical-recording.merge", "merged", merged, 1));
+            db.AuditEvents.Add(Audit(null, CatalogIdentityMaintenance.Category, CatalogIdentityMaintenance.CompletionAction, "completed", new { }, 2));
+            db.AuditEvents.Add(Audit(null, "provider-cts", "scheduled.measure", "recorded", playbackTest, 3));
+            db.AuditEvents.Add(Audit(owner, "configuration-migration", "legacy-env.apply", "succeeded", laterImport, 4));
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+
+        var page = Assert.IsType<AdminUiActivityPage>(Assert.IsType<OkObjectResult>(
+            await Controller(factory, matches, owner).GetDashboardActivity(limit: 20, scope: "everyone")).Value);
+
+        var merge = Assert.Single(page.Items, item => item.Action == "canonical-recording.merge");
+        Assert.Equal(("Recordings joined", "Matching"), (merge.Label, merge.Source));
+        Assert.True(merge.IsRoutine);
+        var equivalence = Assert.Single(page.Items, item => item.Action == CatalogIdentityMaintenance.CompletionAction);
+        Assert.Equal(("Duplicate recordings checked", "Matching"), (equivalence.Label, equivalence.Source));
+        var test = Assert.Single(page.Items, item => item.Action == "scheduled.measure");
+        Assert.Equal("Scheduled playback test", test.Label);
+        Assert.Equal("The test song did not start (probe_failed).", test.Detail);
+        var import = Assert.Single(page.Items, item => item.Action == "legacy-env.apply");
+        Assert.Equal("2 service accounts (0 switched on, 2 left off).", import.Detail);
+        Assert.DoesNotContain(page.Items, item => item.Label.Contains("Canonical", StringComparison.Ordinal) ||
+            item.Label.Contains("Measure", StringComparison.Ordinal) || item.Label.Contains("Equivalence", StringComparison.Ordinal) ||
+            item.Detail.Contains("Provider Cts", StringComparison.Ordinal) || item.Detail.Contains("Catalog Identity", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Activity_SetupEventsReadAsWhatHappenedInsteadOfTheirInternalNames()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

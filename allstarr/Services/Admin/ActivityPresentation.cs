@@ -17,6 +17,9 @@ internal static class ActivityPresentation
             action is "track-match.rematch" or "automatic.review" or "recording.odesli.enrich" ||
             // Upkeep of the library index: each indexed song and each pass that links library songs to recordings.
             action is "recording.library-link" or "library-recording-link.complete" or "track.create" or "track.update" ||
+            // Recording bookkeeping keeps its plain title ("Recording added") and stays routine by its action.
+            action?.StartsWith("canonical-recording.", StringComparison.Ordinal) == true ||
+            action?.StartsWith("track-identity.", StringComparison.Ordinal) == true ||
             System.Text.RegularExpressions.Regex.IsMatch(label,
                 @"background.?task|runtime settings source use|record[\s_-]+(?:a[\s_-]+)?listen|playback\.signal|track.?identity|canonical.?recording|history.?resolution",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);

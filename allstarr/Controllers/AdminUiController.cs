@@ -693,6 +693,11 @@ public class AdminUiController : ControllerBase
             : auditSource.Where(item => everyone || (item.ActorUserId ?? Guid.Empty) == userId);
         var audits = await auditSource
             .Where(item => item.Category != allstarr.Core.Playback.PlaybackStartTimingStore.Category)
+            // Per-song upkeep that earlier versions recorded one event at a time (a first index wrote two per song); the
+            // scan's own summary stands for it, and the rows would otherwise fill every page before older events.
+            .Where(item => !(item.Category == "library-index" && (item.Action == "track.create" || item.Action == "track.update")) &&
+                !(item.Category == "track-identity" &&
+                  (item.Action == "canonical-recording.create" || item.Action == "canonical-recording.enrich")))
             .Where(item => !before.HasValue || item.CreatedAt < before.Value ||
                 (item.CreatedAt == before.Value && beforeId.HasValue && item.Id.CompareTo(beforeId.Value) < 0))
             .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
@@ -1259,11 +1264,15 @@ public class AdminUiController : ControllerBase
         };
         var providerId = ActivityPresentation.SafeText(AuditDetail(item.DetailsJson, "providerId") ?? AuditDetail(item.DetailsJson, "selectedProviderId"), 200);
         var source = providerId ?? (category == "health-check" ? "Health" : category == "background-task" ? "Maintenance" :
-            category == "lyrics" ? "Lyrics" : category == "matching-rollout" ? "Matching" : category == "onboarding" ? "Setup" : item.Category);
+            category == "lyrics" ? "Lyrics" : category == "matching-rollout" || MatchingUpkeepCategories.Contains(category) ? "Matching" :
+            category == "onboarding" ? "Setup" : item.Category);
         (string Label, string Detail) setup = category == "onboarding" ? SetupActivity(item.Action, item.DetailsJson) : ("", "");
+        var upkeep = MatchingUpkeepActivity(category, item.Action, item.DetailsJson);
         var detail = category switch
         {
             "onboarding" => setup.Detail,
+            _ when upkeep.HasValue => upkeep.Value.Detail,
+            "provider-cts" => PlaybackTestDetail(item.DetailsJson),
             "background-task" => item.Outcome is "success" or "succeeded" ? "Completed as scheduled."
                 : "The task failed. A detailed reason was not retained; the next automatic check will try again.",
             "health-check" when item.Action == "configured" => "Health monitoring settings were saved.",
@@ -1278,6 +1287,8 @@ public class AdminUiController : ControllerBase
         var label = category switch
         {
             "onboarding" => setup.Label,
+            _ when upkeep.HasValue => upkeep.Value.Label,
+            "provider-cts" => item.Action == "scheduled.measure" ? "Scheduled playback test" : "Playback test",
             "matching-rollout" when item.Action == "checking-matches" => "Checking matches",
             "lyrics" when item.Action == "automatic.upgraded" => LyricsUpgradeLabel(item.DetailsJson),
             "background-task" => ActivityPresentation.SafeText(AuditDetail(item.DetailsJson, "name"), 200) ?? "Background maintenance",
@@ -1349,19 +1360,68 @@ public class AdminUiController : ControllerBase
     {
         int Count(string key) => int.TryParse(AuditDetail(json, key), out var value) && value > 0 ? value : 0;
         string Counted(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
-        var parts = new List<string> { Counted(Count("settingsImported"), "setting", "settings") };
+        var parts = new List<string>();
+        var settings = Count("settingsImported");
+        if (settings > 0) parts.Add(Counted(settings, "setting", "settings"));
         var on = Count("accountsSwitchedOn");
         var off = Count("accountsLeftOff");
         if (on + off > 0) parts.Add($"{Counted(on + off, "service account", "service accounts")} ({on} switched on, {off} left off)");
         var linked = Count("playlistLinksCreated");
         var paused = Count("playlistLinksPaused");
         if (linked > 0) parts.Add(paused > 0 ? $"{Counted(linked, "playlist", "playlists")} linked ({paused} paused)" : $"{Counted(linked, "playlist", "playlists")} linked");
-        var text = string.Join(", ", parts) + ".";
+        // An administrator's later import on Subsonic brings over only one listener's accounts and playlists: it is
+        // counted by what it brought, not as "0 settings".
+        var text = parts.Count == 0 ? "Nothing new was imported." : string.Join(", ", parts) + ".";
         if (string.Equals(AuditDetail(json, "automatic"), "true", StringComparison.OrdinalIgnoreCase))
             text = "Imported by itself on the first start of version 3: " + text;
         if (Count("waitingForAdministrator") > 0)
             text += " Some of the old settings belong to one listener and wait for an administrator to import them.";
         return text;
+    }
+
+    // Matching's bookkeeping, named for what it did instead of its internal names ("Canonical Recording Create").
+    private static readonly HashSet<string> MatchingUpkeepCategories = new(StringComparer.Ordinal)
+    {
+        "track-identity", allstarr.Core.Matching.CatalogIdentityMaintenance.Category, allstarr.Core.Matching.IsrcRecordingMergeQueue.Category,
+        "library-recording-link"
+    };
+
+    private static (string Label, string Detail)? MatchingUpkeepActivity(string category, string action, string json)
+    {
+        if (!MatchingUpkeepCategories.Contains(category)) return null;
+        string? Count(string key) => long.TryParse(AuditDetail(json, key), out var value) && value >= 0 ? value.ToString() : null;
+        return action switch
+        {
+            "canonical-recording.create" => ("Recording added", "A song was recorded under its own recording."),
+            "canonical-recording.enrich" => ("Recording details added", "A recording got another identifier, such as an ISRC."),
+            "canonical-recording.merge" => ("Recordings joined", "Two entries for the same recording became one."),
+            "canonical-recording.library-link" => ("Library song linked", "A library song was linked to its recording."),
+            "track-identity.link" => ("Song linked to a recording", "A service's song was linked to its recording."),
+            allstarr.Core.Matching.CatalogIdentityMaintenance.CompletionAction or allstarr.Core.Matching.CatalogIdentityMaintenance.LegacyCompletionAction =>
+                ("Duplicate recordings checked", "Recordings that are the same song were joined."),
+            allstarr.Core.Matching.IsrcRecordingMergeQueue.CompletionAction => ("Recordings with the same ISRC joined",
+                Count("recordingsMerged") is { } merged ? $"{merged} recordings joined." : "Recordings that share an ISRC were joined."),
+            allstarr.Core.Matching.LibraryRecordingLinkQueue.CompletionAction => ("Library songs linked to their recordings",
+                Count("linked") is { } linked && Count("scanned") is { } scanned ? $"{linked} of {scanned} songs linked." :
+                    "Library songs were linked to their recordings."),
+            _ => ("Matching updated", HumanizeAuditCategory(action))
+        };
+    }
+
+    // A playback test plays a few seconds of a song from the service to see whether and how fast it starts.
+    private static string PlaybackTestDetail(string json)
+    {
+        if (!bool.TryParse(AuditDetail(json, "succeeded"), out var succeeded))
+            return "A test song was played from this service.";
+        if (!succeeded)
+        {
+            var reason = AuditDetail(json, "reasonCode") ?? AuditDetail(json, "stage");
+            return reason == null ? "The test song did not start." : $"The test song did not start ({reason}).";
+        }
+        return double.TryParse(AuditDetail(json, "clickToStreamMilliseconds"), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var milliseconds) && milliseconds > 0
+            ? $"The test song started in {milliseconds / 1000:0.0} s."
+            : "The test song started.";
     }
 
     /// <summary>Setup's own events read as what happened, not as their internal names ("Onboarding Step").</summary>
