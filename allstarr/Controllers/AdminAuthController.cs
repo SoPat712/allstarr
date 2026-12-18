@@ -448,7 +448,8 @@ public sealed class AdminAuthController : ControllerBase
     // rather than at the next quarter-hour refresh.
     private async Task IndexSubsonicLibraryAsync(AllstarrPrincipal principal, BackendCredentialGrant grant, CancellationToken cancellationToken)
     {
-        if (HttpContext.RequestServices.GetService<allstarr.Core.Jobs.DurableJobQueue>() is not { } jobs) return;
+        // Without a job queue (a host that runs no background work) the quarter-hourly refresh does it later.
+        if (HttpContext?.RequestServices?.GetService<allstarr.Core.Jobs.DurableJobQueue>() is not { } jobs) return;
         try
         {
             await jobs.EnqueueLibraryIndexAsync(new allstarr.Core.Jobs.DurableJobEnqueueRequest<allstarr.Core.Matching.LibraryIndexJobPayload>(
