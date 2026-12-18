@@ -69,7 +69,7 @@ Your music apps show your own library as usual. Songs from connected services ap
 
 A few built-in sources need no account:
 
-- **Monochrome** is an account-free streaming source. It is separate from the **Tidal** source, which needs your own Tidal account.
+- **Monochrome** is an account-free streaming source.
 - **ArtistGrid** lists individual versions from artist trackers, such as leaks and alternate takes. It is **Manual only** by default. Search for the artist's name and an optional song title, then pick the exact version in a match.
 
 How playback picks a source, and what `[A]` titles mean in each app, is in [client compatibility](operations/client-compatibility.md).
@@ -320,7 +320,6 @@ Some services have their own setup:
 
 - **Apple Music** has a three-step checklist: connect the Apple Music account, sign in for playback with the same Apple account, then **Test playback**. See [Apple setup](operations/apple-download-provider.md).
 - **SpicyLyrics** needs a free key: choose **Get a free API key**, then **Connect account**.
-- **Tidal** uses each listener's own subscription. In **Connect account**, choose **Sign in with Tidal** and sign in to Tidal in the tab it opens. Tidal then opens an address starting with `https://tidal.com/login/auth?code=`; if that page moves on, copy it from the browser's history. Paste it into **Tidal sign-in** within ten minutes and save. A Tidal refresh token from another tool works too; fill **Client ID** only if that token was issued to a different Tidal client. Playback uses the best quality the subscription allows: CD-quality FLAC seeks like any file, while hi-res FLAC starts at once and seeks once it is cached.
 - Extensions that need a verified sign-in show a **Sign in** step on their account. See the [extension SDK](extensions/sdk-v1.md).
 
 **Shared provider hearts** links a Jellyfin profile and a Subsonic profile that belong to the same person, so hearts on service songs apply to both. Both must have signed in before. Review the names and profile codes before you confirm; matching names alone don't prove it's the same person. The first link combines existing hearts and can't be undone here. Everything else stays separate.

@@ -7,6 +7,14 @@ namespace allstarr.Core.Providers.Tidal;
 
 public static class TidalProviderRegistration
 {
+    /// <summary>
+    /// The built-in Tidal source is frozen for 3.0: the code stays, but it isn't registered, so Sources and Connect don't
+    /// offer it, routing never picks it and its sign-in route answers 404. Tidal accounts already stored stay stored and
+    /// come back into use when this is set to true. Community extensions that reach Tidal are separate sources and are
+    /// unaffected.
+    /// </summary>
+    public static readonly bool Offered = false;
+
     public static IServiceCollection AddTidalProvider(this IServiceCollection services)
     {
         services.TryAddSingleton<IProviderAccountSecretAccessor, EncryptedProviderAccountSecretAccessor>();

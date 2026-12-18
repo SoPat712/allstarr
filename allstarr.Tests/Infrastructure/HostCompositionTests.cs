@@ -101,6 +101,17 @@ public sealed class HostCompositionTests
     }
 
     [Fact]
+    public void FrozenBuiltInTidalSourceIsNotComposed()
+    {
+        Assert.False(allstarr.Core.Providers.Tidal.TidalProviderRegistration.Offered);
+        using var factory = new AllstarrFactory("Jellyfin");
+
+        Assert.DoesNotContain(factory.Services.GetRequiredService<IProviderRegistry>().Providers,
+            provider => provider.Id == "tidal");
+        Assert.Null(factory.Services.GetService<allstarr.Core.Providers.Tidal.TidalSignIn>());
+    }
+
+    [Fact]
     public void ExtensionLifecycleUsesOnlyDurablePackageRoutes()
     {
         var routes = typeof(ExtensionController).GetMethods()

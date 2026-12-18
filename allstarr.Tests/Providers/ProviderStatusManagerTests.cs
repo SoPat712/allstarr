@@ -20,6 +20,17 @@ namespace allstarr.Tests;
 public sealed partial class ProviderStatusManagerTests
 {
     [Fact]
+    public void TheFrozenBuiltInTidalSourceIsNotAKnownProviderUntilItIsRegistered()
+    {
+        Assert.False(allstarr.Core.Providers.Tidal.TidalProviderRegistration.Offered);
+        var manager = CreateManager(new Dictionary<string, string?>());
+
+        Assert.False(manager.IsKnownProvider("tidal"));
+        Assert.Empty(manager.GetAccountRequirements("tidal"));
+        Assert.True(manager.IsKnownProvider("qobuz"));
+    }
+
+    [Fact]
     public void ListenBrainzPlaylistStatusAllowsPublicReadsAndUsesExistingTokenConfiguration()
     {
         var manager = CreateManager(new Dictionary<string, string?>());

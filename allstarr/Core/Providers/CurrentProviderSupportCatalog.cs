@@ -21,7 +21,12 @@ public static class CurrentProviderSupportCatalog
         "recommendation"
     ];
 
-    public static IReadOnlyList<AdminUiProviderSupport> All { get; } =
+    // The built-in Tidal source is frozen for 3.0 (TidalProviderRegistration.Offered); it isn't listed while frozen.
+    public static IReadOnlyList<AdminUiProviderSupport> All { get; } = Everything()
+        .Where(item => item.Id != Tidal.TidalProvider.StableProviderId || Tidal.TidalProviderRegistration.Offered).ToArray();
+
+    // Every source this build has code for, frozen ones included.
+    internal static IReadOnlyList<AdminUiProviderSupport> Everything() =>
     [
         Provider(
             ProviderIds.AppleMusicKit, ProviderIds.AppleMusicKit, "Apple Music", "user",

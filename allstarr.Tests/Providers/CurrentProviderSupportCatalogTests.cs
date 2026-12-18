@@ -38,9 +38,6 @@ public sealed class CurrentProviderSupportCatalogTests
         AssertState("qobuz", "metadata", CurrentProviderSupportCatalog.Supported);
         AssertState("qobuz", "streaming", CurrentProviderSupportCatalog.Supported);
         AssertState("qobuz", "download", CurrentProviderSupportCatalog.Supported);
-        AssertState("tidal", "metadata", CurrentProviderSupportCatalog.Supported);
-        AssertState("tidal", "streaming", CurrentProviderSupportCatalog.Supported);
-        AssertState("tidal", "download", CurrentProviderSupportCatalog.Unavailable);
         AssertState("monochrome", "streaming", CurrentProviderSupportCatalog.Supported);
         AssertState("monochrome", "health", CurrentProviderSupportCatalog.Supported);
         AssertState("monochrome", "metadata", CurrentProviderSupportCatalog.Unavailable);
@@ -82,9 +79,21 @@ public sealed class CurrentProviderSupportCatalogTests
         Assert.DoesNotContain("Developer", apple.Configuration);
     }
 
-    private static void AssertState(string providerId, string capabilityId, string expected)
+    [Fact]
+    public void Matrix_LeavesOutTheFrozenBuiltInTidalSourceButKeepsItsEntryForWhenItReturns()
     {
-        var provider = Assert.Single(CurrentProviderSupportCatalog.All, item => item.Id == providerId);
+        Assert.False(allstarr.Core.Providers.Tidal.TidalProviderRegistration.Offered);
+        Assert.DoesNotContain(CurrentProviderSupportCatalog.All, item => item.Id == "tidal");
+        Assert.Equal(CurrentProviderSupportCatalog.Everything().Count - 1, CurrentProviderSupportCatalog.All.Count);
+        AssertState("tidal", "metadata", CurrentProviderSupportCatalog.Supported, CurrentProviderSupportCatalog.Everything());
+        AssertState("tidal", "streaming", CurrentProviderSupportCatalog.Supported, CurrentProviderSupportCatalog.Everything());
+        AssertState("tidal", "download", CurrentProviderSupportCatalog.Unavailable, CurrentProviderSupportCatalog.Everything());
+    }
+
+    private static void AssertState(string providerId, string capabilityId, string expected,
+        IReadOnlyList<allstarr.Models.Admin.AdminUiProviderSupport>? catalog = null)
+    {
+        var provider = Assert.Single(catalog ?? CurrentProviderSupportCatalog.All, item => item.Id == providerId);
         var capability = Assert.Single(provider.Capabilities, item => item.Id == capabilityId);
         Assert.Equal(expected, capability.State);
     }

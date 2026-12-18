@@ -51,7 +51,11 @@ public class ProviderStatusManager
         string? ReasonCode = null,
         bool MeasuresLatency = true, bool IsNeutral = false);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+    // The built-in Tidal source is frozen for 3.0 (TidalProviderRegistration.Offered): while it is, it isn't a known provider.
     private static readonly (string Provider, string Capability, ProviderAccountRequirement AccountRequirement)[] KnownCapabilities =
+        AllKnownCapabilities().Where(item => item.Provider != "tidal" || Tidal.TidalProviderRegistration.Offered).ToArray();
+
+    private static (string Provider, string Capability, ProviderAccountRequirement AccountRequirement)[] AllKnownCapabilities() =>
     [
         ("spotify", ProviderCapabilities.Playlist, ProviderAccountRequirement.Required),
         ("spotify", ProviderCapabilities.Lyrics, ProviderAccountRequirement.Required),

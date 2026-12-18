@@ -660,7 +660,8 @@ builder.Services.AddDeezerProvider();
 builder.Services.AddQobuzProvider();
 builder.Services.AddArtistGridProvider();
 builder.Services.AddMonochromeProvider();
-builder.Services.AddTidalProvider();
+// Frozen for 3.0; see TidalProviderRegistration.Offered.
+if (TidalProviderRegistration.Offered) builder.Services.AddTidalProvider();
 builder.Services.AddSpotifyPlaylistCapability();
 allstarr.Core.Providers.ListenBrainz.ListenBrainzPlaylistCapabilityRegistration.AddListenBrainzPlaylistCapability(builder.Services);
 builder.Services.AddAppleMusicProvider();
