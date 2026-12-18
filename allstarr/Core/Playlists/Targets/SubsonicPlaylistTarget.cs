@@ -397,7 +397,9 @@ public sealed class SubsonicPlaylistTarget : IBackendPlaylistTarget
         {
             throw;
         }
-        catch (HttpRequestException)
+        // A backend that does not answer before the HTTP client gives up failed like one that dropped the
+        // connection; only the caller's own cancellation is a cancellation.
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
         {
             return new(HttpStatusCode.ServiceUnavailable, null, "transport-failure");
         }

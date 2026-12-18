@@ -180,6 +180,30 @@ public sealed partial class BackendPlaylistTargetTests
         }
     }
 
+    // A media server that does not answer before the HTTP client gives up is a recoverable backend failure. It must
+    // not escape as a cancellation, which would end a playlist sync as if someone had cancelled it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackendTimeout_IsARecoverableTransportFailureNotACancellation(bool subsonic)
+    {
+        using var http = new HttpClient(new TimingOutBackend());
+        IBackendPlaylistTarget target = subsonic
+            ? new SubsonicPlaylistTarget(http, new Uri("https://backend.test/"), new FakeAuthenticationResolver())
+            : new JellyfinPlaylistTarget(http, new Uri("https://backend.test/"), new FakeAuthenticationResolver());
+
+        var result = await target.ListAsync(Context(), null, 20, CancellationToken.None);
+
+        Assert.Equal(BackendPlaylistTargetStatus.BackendFailure, result.Status);
+        Assert.Equal("transport-failure", result.ErrorCode);
+    }
+
+    private sealed class TimingOutBackend : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

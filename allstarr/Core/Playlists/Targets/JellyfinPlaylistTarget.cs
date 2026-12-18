@@ -468,7 +468,7 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
         {
             return new(BackendPlaylistTargetStatus.BackendFailure, ErrorCode: "invalid-playlist-response", RecoveryPlaylistId: id);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new(BackendPlaylistTargetStatus.Cancelled, ErrorCode: "cancelled", RecoveryPlaylistId: id);
         }
@@ -537,7 +537,9 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
         {
             throw;
         }
-        catch (HttpRequestException)
+        // A backend that does not answer before the HTTP client gives up failed like one that dropped the
+        // connection; only the caller's own cancellation is a cancellation.
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
         {
             return new(HttpStatusCode.ServiceUnavailable, null, "transport-failure");
         }
