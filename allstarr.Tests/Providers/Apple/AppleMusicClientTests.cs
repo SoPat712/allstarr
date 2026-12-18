@@ -109,6 +109,20 @@ public sealed class AppleMusicClientTests
         Assert.Single(secrets.Reads);
     }
 
+    [Fact]
+    public async Task Http_client_timeout_is_a_transient_failure_not_a_cancellation()
+    {
+        using var http = new HttpClient(new AppleProviderTestFactory.Handler(_ =>
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException())));
+        var client = AppleProviderTestFactory.Client(http, new SelectedSecrets());
+        var playlist = new AppleMusicKitPlaylistCapabilityAdapter(client, http);
+
+        var result = await playlist.GetPlaylistTracksAsync(Public(), new(new("apple-musickit", ProviderResourceKind.Playlist, "pl.public"), new()));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ProviderErrorKind.TransientFailure, result.Error!.Kind);
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"DeveloperToken\":\"obsolete\"}")]

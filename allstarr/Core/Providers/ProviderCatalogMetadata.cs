@@ -52,7 +52,7 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderArtworkReference>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderArtworkReference>.Failure(Interrupted(context));
         }
         catch (HttpRequestException exception)
         {
@@ -200,7 +200,7 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderPage<TTarget>>.Failure(Interrupted(context));
         }
         catch (HttpRequestException exception)
         {
@@ -244,7 +244,7 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<TTarget>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<TTarget>.Failure(Interrupted(context));
         }
         catch (HttpRequestException exception)
         {
@@ -297,7 +297,7 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderPage<TTarget>>.Failure(Interrupted(context));
         }
         catch (HttpRequestException exception)
         {
@@ -338,6 +338,11 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
         >= System.Net.HttpStatusCode.InternalServerError or null => new(ProviderErrorKind.TransientFailure),
         _ => new(ProviderErrorKind.PermanentFailure)
     };
+
+    // Only the caller's own cancellation is a cancellation. A service call that gave up on its own (an HTTP client
+    // timeout throws a cancellation too) is a failed source: it counts against the source and the next one is tried.
+    internal static ProviderError Interrupted(ProviderExecutionContext context) =>
+        new(context.CancellationToken.IsCancellationRequested ? ProviderErrorKind.Canceled : ProviderErrorKind.TransientFailure);
 
     internal ProviderError? ValidateContext(ProviderExecutionContext context)
     {

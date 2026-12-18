@@ -47,7 +47,7 @@ public class CatalogPlaylistCapability(
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Failure(ProviderCatalogMetadata.Interrupted(context));
         }
         catch (HttpRequestException exception)
         {
@@ -111,7 +111,7 @@ public class CatalogPlaylistCapability(
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(ProviderCatalogMetadata.Interrupted(context));
         }
         catch (HttpRequestException exception)
         {

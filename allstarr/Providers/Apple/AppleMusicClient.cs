@@ -103,7 +103,11 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
                     : await operation(credential, credential.Storefront, deadline.Token);
             }, deadline.Token);
         }
-        catch (OperationCanceledException) { return ProviderOutcome<T>.Failure(new(ProviderErrorKind.Canceled)); }
+        // Only the caller's cancellation is a cancellation; Apple not answering within the deadline or the HTTP
+        // client's own timeout is Apple failing, which counts against it and lets the next source be tried.
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+        { return ProviderOutcome<T>.Failure(new(ProviderErrorKind.Canceled)); }
+        catch (OperationCanceledException) { return ProviderOutcome<T>.Failure(new(ProviderErrorKind.TransientFailure)); }
         catch (KeyNotFoundException) { return ProviderOutcome<T>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration)); }
         catch (UnauthorizedAccessException) { return ProviderOutcome<T>.Failure(new(ProviderErrorKind.Forbidden)); }
         catch (AppleWebTokenUnavailableException) { return ProviderOutcome<T>.Failure(ProviderError.AppleWebTokenUnavailable()); }

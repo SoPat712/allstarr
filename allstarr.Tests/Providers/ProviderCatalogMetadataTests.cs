@@ -190,6 +190,34 @@ public sealed class ProviderCatalogMetadataTests
         Assert.Equal(ProviderErrorKind.Canceled, outcome.Error!.Kind);
     }
 
+    // An HTTP client that gives up on a slow service throws a cancellation of its own while the caller is still
+    // waiting. That is the service failing, so the router may try the next source and the source's health counts it.
+    [Fact]
+    public async Task ServiceTimeoutWhileTheCallerWaitsIsATransientFailureNotACancellation()
+    {
+        static Exception Timeout() => new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.",
+            new TimeoutException());
+        var legacy = new Mock<ProviderCatalogMetadata>(MockBehavior.Strict, "fixture");
+        legacy.Setup(item => item.SearchSongsAsync("slow", 1, It.IsAny<CancellationToken>())).ThrowsAsync(Timeout());
+        legacy.Setup(item => item.GetSongAsync("deezer", "slow", It.IsAny<CancellationToken>())).ThrowsAsync(Timeout());
+        legacy.Setup(item => item.GetPlaylistAsync("deezer", "slow", It.IsAny<CancellationToken>())).ThrowsAsync(Timeout());
+        legacy.Setup(item => item.GetPlaylistTracksAsync("deezer", "slow", It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        legacy.Setup(item => item.SearchPlaylistsAsync("slow", 5, It.IsAny<CancellationToken>())).ThrowsAsync(Timeout());
+        var (metadata, playlists) = PublicPlaylistAdapter("deezer", legacy.Object);
+        var context = PlaylistContext("deezer");
+
+        var search = await metadata.SearchTracksAsync(Context(), new ProviderMetadataSearchRequest("slow", new ProviderPageRequest(1)));
+        var lookup = await metadata.GetTrackAsync(Context(), new ProviderTrackLookupRequest(new("deezer", ProviderResourceKind.Track, "slow")));
+        var playlistSearch = await playlists.SearchPlaylistsAsync(context, new("slow", new ProviderPageRequest(5)));
+        var tracks = await playlists.GetPlaylistTracksAsync(context,
+            new(new("deezer", ProviderResourceKind.Playlist, "slow"), new ProviderPageRequest(1), null));
+
+        Assert.Equal(ProviderErrorKind.TransientFailure, search.Error!.Kind);
+        Assert.Equal(ProviderErrorKind.TransientFailure, lookup.Error!.Kind);
+        Assert.Equal(ProviderErrorKind.TransientFailure, playlistSearch.Error!.Kind);
+        Assert.Equal(ProviderErrorKind.TransientFailure, tracks.Error!.Kind);
+    }
+
     [Fact]
     public void BuiltInRegistration_IsAtomicAndResolvesTypedImplementation()
     {

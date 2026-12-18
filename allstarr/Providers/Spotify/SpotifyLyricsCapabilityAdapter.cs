@@ -97,9 +97,14 @@ public sealed class SpotifyLyricsCapabilityAdapter : IProviderLyricsCapability, 
 
             return ParseLyrics(body.GetBuffer().AsMemory(0, checked((int)body.Length)), request);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return Failure(ProviderErrorKind.Canceled);
+        }
+        catch (OperationCanceledException)
+        {
+            // The HTTP client gave up on Spotify while the caller still waited: Spotify failed, nobody cancelled.
+            return Failure(ProviderErrorKind.TransientFailure);
         }
         catch (HttpRequestException)
         {

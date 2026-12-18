@@ -239,6 +239,23 @@ public sealed partial class SpotifyPlaylistCapabilityAdapterTests
     }
 
     [Fact]
+    public async Task NativeLyrics_HttpClientTimeoutIsATransientFailureNotACancellation()
+    {
+        using var http = new HttpClient(new TimingOutHandler());
+
+        var outcome = await SpotifyLyricsCapabilityAdapter.ReadLyricsFromTokenAsync(http, "fixture-token", LyricsRequest(), CancellationToken.None);
+
+        Assert.False(outcome.IsSuccess);
+        Assert.Equal(ProviderErrorKind.TransientFailure, outcome.Error!.Kind);
+    }
+
+    private sealed class TimingOutHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+    }
+
+    [Fact]
     public async Task NativeLyrics_OversizedBodyFailsAsCompatibilityChangeWithoutBodyLeak()
     {
         var handler = new LyricsHandler { LyricsPayload = new string('x', 2_000_001) };
