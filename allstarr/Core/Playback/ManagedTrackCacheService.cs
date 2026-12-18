@@ -22,6 +22,9 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
     private readonly IOptions<SubsonicSettings> settings;
     private readonly ILocalLibraryService localLibrary;
     private readonly ILogger<ManagedTrackCacheService> logger;
+    // Opens the file a transfer writes its cache copy into. Tests stand in a disk that fills up mid-song.
+    internal Func<string, FileStream> OpenCacheOutput { get; set; } = static path => new(path, FileMode.CreateNew, FileAccess.Write,
+        FileShare.ReadWrite | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
     private readonly TimeProvider clock;
     private readonly IProviderAudioVerifier mediaVerifier;
     private readonly PromotionReplayGain? loudness;
@@ -325,8 +328,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
-            output = new(partial, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete,
-                81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            output = OpenCacheOutput(partial);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -770,15 +772,15 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                         throw new IOException("The media source exceeded its declared length.");
                     await owner.GrowAudioAsync(allocation, checked(available + read), cancel.Token);
                     contentHash?.AppendData(buffer, 0, read);
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancel.Token);
-                    await output.FlushAsync(cancel.Token);
+                    await WriteLocalAsync(() => output.WriteAsync(buffer.AsMemory(0, read), cancel.Token).AsTask());
+                    await WriteLocalAsync(() => output.FlushAsync(cancel.Token));
                     lock (gate) available = checked(available + read);
                     Advance();
                 }
                 if (available == 0 || total is { } length && available != length)
                     throw new IOException("The media source ended before its declared length.");
                 allocation.ContentHash = contentHash == null ? null : Convert.ToHexStringLower(contentHash.GetHashAndReset());
-                await output.DisposeAsync();
+                await WriteLocalAsync(() => output.DisposeAsync().AsTask());
                 lock (gate) { downloaded = true; total ??= available; }
                 Advance();
                 owner.AudioPathChanged(allocation, path);
@@ -831,6 +833,9 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             {
                 sourceReady.TrySetResult(error);
                 failure = error is LocalCapacityException ? error : null;
+                if (error is LocalCapacityException { Resource: LocalCapacityException.CacheDisk } && !cancel.IsCancellationRequested)
+                    owner.logger.LogWarning("The audio cache copy for {ProviderId} could not be written; the disk holding the cache may be full",
+                        provider);
                 if (!cancel.IsCancellationRequested && error is not LocalCapacityException) FileFacts.SourceFailed?.Invoke();
                 Advance(end: true, failure: !verified);
                 if (!cancel.IsCancellationRequested && !preparation && error is not LocalCapacityException)
@@ -855,6 +860,14 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 lifetimeTimer?.Dispose();
                 cancel.Dispose();
             }
+        }
+
+        // Writing the cache copy is this server's own disk: a write that fails (a full disk, say) is local capacity, never
+        // the service's fault, so the service is not paused or marked failing for it.
+        private static async Task WriteLocalAsync(Func<Task> write)
+        {
+            try { await write(); }
+            catch (IOException) { throw new LocalCapacityException(LocalCapacityException.CacheDisk); }
         }
 
         private async Task OpenCompleteResponseAsync()

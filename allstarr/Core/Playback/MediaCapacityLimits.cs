@@ -28,6 +28,8 @@ public sealed class MediaCapacityLimits(IConfiguration configuration)
 public sealed class LocalCapacityException(string resource = "media-conversion") : InvalidOperationException(Code + ": " + MessageFor(resource))
 {
     public const string Code = "local-capacity-unavailable";
+    public const string CacheDisk = "audio-cache-disk";
+    public string Resource => resource;
     public string SafeMessage => MessageFor(resource);
     public int RetryAfterSeconds => 5;
     public static void MarkResponse(HttpResponse response)
@@ -38,6 +40,7 @@ public sealed class LocalCapacityException(string resource = "media-conversion")
     public static bool IsLocal(Exception error) => error is LocalCapacityException || error.Message.Contains(Code, StringComparison.Ordinal) || error.InnerException != null && IsLocal(error.InnerException);
     private static string MessageFor(string resource) => resource == "audio-cache-root"
         ? "The temporary audio cache directory is unavailable. Check its ownership and permissions."
+        : resource == CacheDisk ? "The disk that holds the audio cache is full or cannot be written. Free space on it."
         : resource == "audio-cache" ? "The audio cache is full. Increase Maximum audio cache (GiB); protected and active files were preserved."
         : "Allstarr is at capacity. Try again shortly.";
 }
