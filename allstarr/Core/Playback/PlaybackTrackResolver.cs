@@ -67,9 +67,9 @@ public sealed class PlaybackTrackResolver(
             canonicalId ??= identity?.CanonicalRecordingId;
         }
         var access = await libraryAccess.ResolveUserAsync(payload.Scope.OwnerUserId, cancellationToken);
-        var tracks = await LibraryTrackAccess.Query(db, access).Where(track =>
+        var tracks = await Candidates(LibraryTrackAccess.Query(db, access).Where(track =>
             track.Protocol == payload.Scope.Protocol &&
-            track.BackendInstanceId == payload.Scope.BackendInstanceId).ToListAsync(cancellationToken);
+            track.BackendInstanceId == payload.Scope.BackendInstanceId), itemId, canonicalId).ToListAsync(cancellationToken);
         var track = tracks.Where(candidate => Matches(candidate, itemId) || canonicalId != null && candidate.CanonicalRecordingId == canonicalId)
             .OrderBy(candidate => candidate.BackendLibraryId, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.BackendItemId, StringComparer.Ordinal)
@@ -142,6 +142,45 @@ public sealed class PlaybackTrackResolver(
 
         return partial;
     }
+
+    // Every play report, progress and stop resolves its song, so reading the whole library for each one cost about
+    // 90 ms of processor time per report on a 1,500-song library and grows with the library. The database narrows the
+    // rows to those Matches could accept: the same item id, row id or recording, or provider ids whose stored JSON
+    // holds the item id or one of its trailing parts (every provider form Matches accepts ends in the provider's own
+    // value after a ':' or '-'). LIKE ignores ASCII case as the provider forms do. Ids with characters JSON may escape
+    // keep the full read.
+    internal static IQueryable<LibraryTrackRecord> Candidates(IQueryable<LibraryTrackRecord> tracks, string itemId, Guid? canonicalId)
+    {
+        if (itemId.Length == 0 || itemId.Length > 300 || !itemId.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or ':' or '_' or '.'))
+            return tracks;
+        var rowId = Guid.TryParseExact(itemId, "D", out var parsed) ? parsed : (Guid?)null;
+        var parts = itemId.Select((character, index) => (character, index)).Where(pair => pair.character is ':' or '-')
+            .Select(pair => itemId[(pair.index + 1)..]).Where(part => part.Length > 0).Prepend(itemId).Distinct(StringComparer.Ordinal)
+            .Select(part => "%\"" + part.Replace("_", "\\_", StringComparison.Ordinal) + "\"%").ToArray();
+        var predicate = parts.Aggregate((System.Linq.Expressions.Expression<Func<LibraryTrackRecord, bool>>)(track =>
+                track.BackendItemId == itemId || rowId != null && (track.Id == rowId || track.CanonicalRecordingId == rowId) ||
+                canonicalId != null && track.CanonicalRecordingId == canonicalId),
+            (current, part) => Or(current, track => EF.Functions.Like(track.ProviderIdsJson, part, "\\")));
+        return tracks.Where(predicate);
+    }
+
+    private static System.Linq.Expressions.Expression<Func<LibraryTrackRecord, bool>> Or(
+        System.Linq.Expressions.Expression<Func<LibraryTrackRecord, bool>> left,
+        System.Linq.Expressions.Expression<Func<LibraryTrackRecord, bool>> right)
+    {
+        var parameter = left.Parameters[0];
+        var body = new ReplaceParameter(right.Parameters[0], parameter).Visit(right.Body);
+        return System.Linq.Expressions.Expression.Lambda<Func<LibraryTrackRecord, bool>>(
+            System.Linq.Expressions.Expression.OrElse(left.Body, body), parameter);
+    }
+
+    private sealed class ReplaceParameter(System.Linq.Expressions.ParameterExpression from, System.Linq.Expressions.ParameterExpression to)
+        : System.Linq.Expressions.ExpressionVisitor
+    {
+        protected override System.Linq.Expressions.Expression VisitParameter(System.Linq.Expressions.ParameterExpression node) =>
+            node == from ? to : base.VisitParameter(node);
+    }
+
     internal static bool Matches(LibraryTrackRecord track, string itemId)
     {
         if (track.BackendItemId.Equals(itemId, StringComparison.Ordinal) ||
