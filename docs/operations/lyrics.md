@@ -56,7 +56,7 @@ A Personal account's downloads are readable only by that account's owner. Files 
 
 ### LyricsPlus
 
-LyricsPlus needs no account. It looks a song up by title, artists, album and duration. Without a server URL, Allstarr tries `lyricsplus.binimum.org`, `lyricsplus-seven.vercel.app`, `lyricsplus.prjktla.workers.dev` and `lyrics-plus-backend.vercel.app` in that order. Public instances come and go.
+LyricsPlus needs no account. It looks a song up by title, artists, album and duration. Without a server URL, Allstarr tries `lyricsplus.binimum.org` and then `lyricsplus.prjktla.my.id`. Public instances come and go.
 
 To use your own instance, save **Optional self-hosted URL** in **Sources → Services → LyricsPlus**. HTTP is fine for a private service. The URL must not contain credentials, a query or a fragment; a path prefix is kept. A saved instance is used on its own, with no fallback to public instances. Clear the field to go back to public instances. A version 2 `LYRICSPLUS_URL` comes over through the [legacy import](legacy-env-import.md).
 
