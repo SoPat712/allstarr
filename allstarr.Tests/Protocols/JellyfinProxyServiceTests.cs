@@ -531,6 +531,43 @@ public class JellyfinProxyServiceTests
         Assert.Contains("Token=\"caller-token\"", captured.Headers.GetValues("Authorization").Single());
     }
 
+    // A player that signs only the address (?api_key=) must not have an item read with Allstarr's own key, which sees
+    // libraries the player's user cannot open; the lyrics route reads the item this way.
+    [Fact]
+    public async Task GetItemAsync_ForAQuerySignedCaller_AsksAsThatCaller()
+    {
+        var captured = new List<HttpRequestMessage>();
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Callback<HttpRequestMessage, CancellationToken>((request, _) => captured.Add(request))
+            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"Items\":[{\"Id\":\"abc-123\",\"Type\":\"Audio\"}],\"TotalRecordCount\":1}")
+            });
+        var http = new DefaultHttpContext();
+        http.Request.QueryString = new QueryString("?api_key=caller-token");
+
+        await _service.GetItemAsync("abc-123", JellyfinAuthFilter.CallerHeaders(http.Request));
+
+        var asCaller = Assert.Single(captured);
+        Assert.Contains("Token=\"caller-token\"", asCaller.Headers.GetValues("Authorization").Single());
+        Assert.DoesNotContain("test-api-key-12345", asCaller.Headers.GetValues("Authorization").Single());
+        Assert.DoesNotContain("userId=", asCaller.RequestUri!.Query);
+    }
+
+    [Fact]
+    public void CallerHeaders_KeepsAHeaderCredentialAndAddsNothing()
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Headers["X-Emby-Token"] = "header-token";
+        http.Request.QueryString = new QueryString("?api_key=other-token");
+
+        var headers = JellyfinAuthFilter.CallerHeaders(http.Request);
+
+        Assert.Equal("header-token", headers["X-Emby-Token"].ToString());
+        Assert.False(headers.ContainsKey("Authorization"));
+    }
+
     [Fact]
     public async Task GetArtistAsync_WithClientTokenDoesNotInjectConfiguredUser()
     {

@@ -257,6 +257,20 @@ public class JellyfinAuthFilter : IAsyncActionFilter
             ? values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
             : null).FirstOrDefault(value => value != null);
 
+    /// <summary>
+    /// The caller's headers with a query credential carried over as a token header. A backend read handed only the
+    /// raw headers of a query-signed request sees no caller and falls back to Allstarr's own key, which reaches
+    /// libraries the caller may not open.
+    /// </summary>
+    internal static IHeaderDictionary CallerHeaders(HttpRequest request)
+    {
+        var headers = new HeaderDictionary(request.Headers.ToDictionary(pair => pair.Key, pair => pair.Value,
+            StringComparer.OrdinalIgnoreCase));
+        if (!AuthHeaderHelper.HasAuthentication(headers) && QueryCredential(request) is { } token)
+            headers["X-Emby-Token"] = token;
+        return headers;
+    }
+
     private static bool HasHeaderValue(HttpRequest request, string name)
     {
         return request.Headers.TryGetValue(name, out var values) &&

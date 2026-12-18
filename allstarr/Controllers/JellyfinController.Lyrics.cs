@@ -44,7 +44,9 @@ public partial class JellyfinController
         }
         else
         {
-            var (item, _) = await _proxyService.GetItemAsync(itemId, Request.Headers, protocol.CancellationToken);
+            // A player that signs only the address must still be the one asking, not Allstarr's own key.
+            var headers = allstarr.Filters.JellyfinAuthFilter.CallerHeaders(Request);
+            var (item, _) = await _proxyService.GetItemAsync(itemId, headers, protocol.CancellationToken);
             using var nativeItem = item;
             if (item == null || item.RootElement.ValueKind != JsonValueKind.Object ||
                 !item.RootElement.TryGetProperty("Id", out var nativeId) || nativeId.ValueKind != JsonValueKind.String ||
@@ -78,7 +80,6 @@ public partial class JellyfinController
 
             song.SpotifyId = spotifyTrackId;
             string? backendLyrics = null;
-            var headers = new HeaderDictionary(Request.Headers.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase));
             lyrics = await _protocolLyricsResolver.FindAsync(protocol, MusicLyrics.ForLookup(song), itemId,
                 new ProtocolLyricsSources(Backend: async token =>
                 {
