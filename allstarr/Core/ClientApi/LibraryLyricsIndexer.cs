@@ -1,4 +1,5 @@
 using allstarr.Core.Caching;
+using allstarr.Core.Operations;
 using System.Text.Json;
 using System.Text;
 using System.Security.Cryptography;
@@ -136,7 +137,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception)
             {
-                logger.LogWarning("Library lyrics indexing was deferred ({ErrorType})", exception.GetType().Name);
+                logger.LogWarning("Library lyrics indexing was deferred ({ErrorType})", ExceptionOrigin.Describe(exception));
                 await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
             }
         }
@@ -157,7 +158,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         try { await action(); return true; }
         catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
         {
-            logger.LogWarning("Library lyrics entry was deferred ({ErrorType})", exception.GetType().Name);
+            logger.LogWarning("Library lyrics entry was deferred ({ErrorType})", ExceptionOrigin.Describe(exception));
             return false;
         }
     }
@@ -314,7 +315,13 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         }
         song ??= (await identities.GetStoredSongsAsync(context.RequireActor(), itemId, token))
             .FirstOrDefault(candidate => LyricsSearchIndex.ItemKey(candidate) == itemId);
-        if (song == null) throw new KeyNotFoundException("Stored song metadata is unavailable.");
+        // A song nothing is stored about yet has nothing to index. Retrying it every minute only repeated the same miss;
+        // once its details are stored with a recording, the regular sweep indexes it.
+        if (song == null)
+        {
+            logger.LogDebug("Lyrics search skipped a song with no stored details");
+            return;
+        }
         await ReadStoredAsync(context, song, recording ?? song.CanonicalRecordingId, token);
     }
 

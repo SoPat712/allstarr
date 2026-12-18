@@ -74,6 +74,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
     TrackMatchPlayableSearch? feedSearch = null, allstarr.Core.Notifications.IListenerNotifications? notifications = null)
 {
     public const string PublishKey = "Mixes:PublishToApps", JobType = "mixes.refresh";
+    // Marks the refusal of a refresh naming a mix the listener's mixes do not have (any more).
+    internal const string MixMissing = "allstarr.mix-missing";
     // Saved songs carry dozens of empty fields; leaving them out keeps a listener's mixes well under the 1 MB a stored
     // document may hold. A long history had pushed it over, and refreshes after new tags failed.
     private static readonly JsonSerializerOptions DocumentJson = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
@@ -415,7 +417,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         {
             var (user, captured, _) = await SnapshotAsync(owner, token);
             if (timeZoneId != null) DurableScheduleEngine.Validate("0 4 * * *", timeZoneId);
-            var requested = mixId == null ? null : captured.Mixes.Values.SingleOrDefault(item => item.Id == mixId) ?? throw new KeyNotFoundException();
+            var requested = mixId == null ? null : captured.Mixes.Values.SingleOrDefault(item => item.Id == mixId) ??
+                throw new KeyNotFoundException("The mix is not one of this listener's mixes.") { Data = { [MixMissing] = true } };
             if (requested?.Kind == "custom") throw new ArgumentException("Saved mixes do not refresh.");
             if (!scheduled && allowProviderReads && requested?.UpdatedAt > clock.UtcNow.AddMinutes(-PersonalMixRules.RefreshMinutes))
                 throw new InvalidOperationException("Wait 15 minutes before updating this mix again.");
@@ -877,6 +880,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
     public async Task EnsureSchedulesAsync(CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
+        var current = new HashSet<Guid>();
         foreach (var user in await db.Users.AsNoTracking().Where(item => item.Enabled && !item.IsSynthetic).ToArrayAsync(token))
         {
             var state = await RowAsync(db, user, token);
@@ -884,8 +888,9 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             foreach (var kind in PersonalMixRules.Kinds.Where(kind => !kind.StartsWith("daily-", StringComparison.Ordinal) || kind == "daily-1"))
             {
                 var id = Id(user, "schedule:" + kind);
+                current.Add(id);
                 var row = await db.JobSchedules.SingleOrDefaultAsync(item => item.Id == id, token);
-                if (row != null && row.TimeZoneId == document.TimeZoneId && row.CronExpression == PersonalMixRules.Cron(kind)) continue;
+                if (row is { Enabled: true } && row.TimeZoneId == document.TimeZoneId && row.CronExpression == PersonalMixRules.Cron(kind)) continue;
                 if (row == null) db.JobSchedules.Add(row = new() { Id = id, OwnerUserId = user.Id, CreatedAt = clock.UtcNow });
                 row.JobType = JobType;
                 row.Enabled = true;
@@ -898,6 +903,16 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 row.UpdatedAt = clock.UtcNow;
                 row.Revision++;
             }
+        }
+        // A listener's schedules and mixes are keyed by who they are on the media server. Once that changes (a new
+        // server id, or the listener signed in as someone else), the old schedules name mixes the listener no longer
+        // has, so every run failed; they are stopped, as are those of listeners no longer enabled.
+        foreach (var stale in await db.JobSchedules.Where(item => item.JobType == JobType && item.Enabled).ToArrayAsync(token))
+        {
+            if (current.Contains(stale.Id)) continue;
+            stale.Enabled = false;
+            stale.UpdatedAt = clock.UtcNow;
+            stale.Revision++;
         }
         await db.SaveChangesAsync(token);
     }
@@ -921,6 +936,11 @@ public sealed class PersonalMixJobHandler(PersonalMixService mixes) : IDurableJo
         catch (PlaylistSourceUnavailableException error)
         {
             return DurableJobCompletion.Retry("mix-source-read-" + error.Code, error.Message, error.Error?.RetryAfter);
+        }
+        // Retrying cannot bring back a mix the listener does not have.
+        catch (KeyNotFoundException error) when (error.Data.Contains(PersonalMixService.MixMissing))
+        {
+            return DurableJobCompletion.Failure("mix-not-found", error.Message);
         }
     }
 }

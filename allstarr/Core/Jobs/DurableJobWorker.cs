@@ -240,13 +240,15 @@ public sealed class DurableJobWorker : BackgroundService
         }
         catch (Exception exception)
         {
-            var failureDetail = SafeOperationalText.Sanitize(exception.Message, 300) ??
-                "No failure detail was provided.";
+            var origin = ExceptionOrigin.Describe(exception);
+            var failureDetail = SafeOperationalText.Sanitize(
+                $"{SafeOperationalText.Sanitize(exception.Message, 200) ?? "No failure detail was provided."} ({origin})", 300)!;
             _logger.LogWarning(
                 "Durable job {JobId} handler failed ({FailureKind}): {FailureDetail}",
                 claim.JobId,
                 exception.GetType().Name,
                 failureDetail);
+            _logger.LogDebug(exception, "Durable job {JobId} handler failure stack", claim.JobId);
             completion = DurableJobCompletion.Retry("handler_exception", failureDetail);
         }
         finally
@@ -383,7 +385,7 @@ public sealed class DurableJobWorker : BackgroundService
             _logger.LogError(
                 "Durable job {JobId} execution failed ({ExceptionType})",
                 execution.Claim.JobId,
-                exception.GetType().Name);
+                ExceptionOrigin.Describe(exception));
         }
         finally
         {
