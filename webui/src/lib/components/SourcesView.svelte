@@ -355,13 +355,17 @@
     const fact = item.useMode === "off" || state === "disabled" ? "Not used" : problem
       ? `${problem}${metrics.total ? ` · ${metrics.passing} of ${countLabel(metrics.total, "check")} passed` : ""}`
       : state === "needs_verification" ? "Sign in again" : state === "needs_config"
-        ? accounts.some(account => account.providerId.toLowerCase() === item.id.toLowerCase() && !account.enabled) ? "Account is off · sign in again to switch it on" : "Connect an account to use this source"
+        ? accountOff(item) ? "Sign in again to switch the account on" : "Connect an account to use this source"
       : [qualityOf(item.id), timing === "Not applicable" ? "" : timing].filter(Boolean).join(" · ") || (sourceNeedsAccount(item) ? "Account connected" : "No account needed");
     return `${sourceOriginLabel(item)} · ${fact}`;
   }
+  // An account that is connected but switched off (an imported one whose sign-in failed) is not missing setup.
+  const accountOff = (item: ProviderDefinition) =>
+    accounts.some(account => account.providerId.toLowerCase() === item.id.toLowerCase() && !account.enabled);
   function sourceLabel(item: ProviderDefinition) {
     const state = sourceStatus(item, accounts, health);
     if (item.useMode === "off" || state === "disabled") return "Off";
+    if (state === "needs_config" && accountOff(item)) return "Account off";
     if (item.useMode === "manualOnly") return "Manual only";
     if (state === "degraded") return "Failing";
     if (state === "healthy") return "Working";

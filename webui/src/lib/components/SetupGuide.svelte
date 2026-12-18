@@ -24,8 +24,8 @@
     ? steps.find((step) => step.id === "legacy-environment" && step.state === "pending") : undefined);
   const nextStep = $derived(upgrade ?? steps.find((step) => step.state === "pending"));
   const current = $derived(steps.find((step) => step.id === selected) ?? nextStep ?? steps[0]);
-  // The import step needs the administrator while the automatic import holds things back or hasn't been looked at.
-  const importWaits = $derived(Boolean(guideState.migration?.needsReview || guideState.migration?.waitingForAdministrator?.length));
+  // The import step needs the administrator while the automatic import holds things back for them.
+  const importWaits = $derived(Boolean(guideState.migration?.waitingForAdministrator?.length));
   const stepNote = (step: NonNullable<OnboardingState["steps"]>[number]) => step.id === "legacy-environment" && importWaits ? "Needs you"
     : step.state === "reviewed" ? "Reviewed" : step.state === "skipped" ? "Skipped" : step.required ? "Required" : "Optional";
   const indexWaits = $derived(guideState.libraryIndex?.state === "waiting_for_subsonic_access");
@@ -41,7 +41,10 @@
     "lyrics-kept": "Music sources", scrobbling: "Accounts", listeners: "People and sign-in", apple: "Apple downloads",
     "original-media": "Kept songs", deployment: "Backups and health",
   };
+  // A step about one thing on a wider page names that thing.
+  const stepActions: Record<string, string> = { "lyrics-kept": "Choose lyrics sources" };
   const openLabel = (href: string) => {
+    if (current && stepActions[current.id]) return stepActions[current.id];
     const page = destinations[href] ?? (current ? stepDestinations[current.id] : undefined);
     return page ? `Open ${page}` : "Open this page";
   };
