@@ -126,3 +126,8 @@ apis/specifications/jellyfin/*
 /webui/playwright-report/
 /webui/test-results/
 /test-results/
+
+# Website screenshot tools: the WebUI's packages are linked in while they run, and Playwright leaves results
+/website/tools/node_modules
+/website/tools/test-results/
+/website/tools/playwright-report/

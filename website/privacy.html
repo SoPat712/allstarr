@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy · Allstarr</title>
+  <meta name="description" content="Allstarr is self-hosted and the project collects nothing. What stays on your server and what each connected service receives.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f8fafd" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="canonical" href="https://sopat712.github.io/allstarr/privacy.html">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/roboto-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./" aria-label="Allstarr home">
+        <img src="assets/logo.svg" alt="" width="32" height="32">
+        <span>Allstarr</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li class="optional"><a href="./#features">Features</a></li>
+          <li class="optional"><a href="./#how-it-fits">How it fits</a></li>
+          <li><a href="./#install">Install</a></li>
+          <li class="optional"><a href="./#faq">FAQ</a></li>
+          <li class="secondary"><a href="https://github.com/SoPat712/allstarr/tree/main/docs">Docs</a></li>
+          <li><a href="https://github.com/SoPat712/allstarr">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <article class="wrap prose">
+      <h1>Privacy policy</h1>
+      <p class="lead">Allstarr is software you run on your own server. This page explains what that means for your data: what the Allstarr project collects (nothing), what Allstarr keeps on your server, and what it sends to the services it works with. It covers Allstarr version 3 and the project website.</p>
+      <div class="summary">
+        <p><strong>In short:</strong> Allstarr runs on your own server and the project collects nothing: no telemetry, no analytics, no accounts. Your data stays on your server. The services you connect receive what they need to search, play, show lyrics or record your listens. This website sets no cookies.</p>
+      </div>
+<h2 id="the-allstarr-project-collects-nothing">The Allstarr project collects nothing</h2>
+<p>Allstarr is not a hosted service and has no accounts with the project. It has no telemetry, analytics, crash reporting or update check, and it never sends anything to the project or its maintainers. Nobody working on Allstarr can see your server, your music, your accounts or what you listen to.</p>
+<p>The person who runs your Allstarr server (the administrator) is responsible for it and for the data on it. If you listen through someone else's Allstarr, ask them how they look after it.</p>
+<h2 id="what-stays-on-your-server">What stays on your server</h2>
+<p>Allstarr keeps its data on the machine it runs on, almost all of it in its data folder:</p>
+<ul>
+  <li><strong>A SQLite database</strong> with the household's people (their media-server user ids and names), settings, listening history and imported history, favorites, playlists and their sync settings, song matches, mixes, problem reports, and an activity log that keeps about 30 days.</li>
+  <li><strong>Service credentials</strong> (account tokens, cookies, passwords and API keys you connect), encrypted with AES-GCM. The encryption keys are kept in the same data folder, in <code>keyring.json</code>.</li>
+  <li><strong>Dashboard sign-ins</strong>, protected with keys in the data folder's <code>data-protection</code> folder.</li>
+  <li><strong>Caches</strong> of songs, artwork and song details, and any music Allstarr saves for you (kept songs, downloads and songs added to your library).</li>
+  <li><strong>Backups</strong>, made every day by default. A backup holds the database and the encryption keys, so anyone with a backup can read the saved credentials: keep backups as private as the server itself.</li>
+</ul>
+<p>Allstarr writes its logs to the container's output only, not to log files. Tokens, passwords, cookies, API keys and similar values are replaced with <code>&lt;redacted&gt;</code> before a line is written, and support bundles are redacted the same way.</p>
+<p>Your media server's own files are only read, never changed.</p>
+<h2 id="what-allstarr-sends-to-other-services">What Allstarr sends to other services</h2>
+<p>Allstarr works by talking to other services on your household's behalf. Each one sees your server's internet address and what Allstarr asks it, and handles that under its own privacy policy. Requests identify themselves as Allstarr; MusicBrainz and ListenBrainz requests also carry the project's contact address, never yours.</p>
+<p><strong>Your media server</strong> (Jellyfin, or a Subsonic or OpenSubsonic server such as Navidrome) receives what your music apps send through Allstarr, and Allstarr reads your library from it.</p>
+<p><strong>On by default, with no account:</strong></p>
+<ul>
+  <li><strong>Music catalogs that need no account</strong> (Apple Music's public catalog, Deezer's public API, Monochrome) receive search text, and the title and artist of songs Allstarr looks up or plays.</li>
+  <li><strong>Lyrics sources</strong> (for example LRCLIB, Musixmatch, NetEase, QQ Music and the others listed in <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/lyrics.md">lyrics sources</a>) receive the title, artist, album, length and, for some, the ISRC of the song a music app asks lyrics for. Administrators choose and order these in <strong>Settings → Music sources → Lyrics</strong>.</li>
+  <li><strong>MusicBrainz</strong> receives recording codes (ISRCs) and MusicBrainz ids, to identify songs and find their genres.</li>
+  <li><strong>ListenBrainz and Deezer</strong> receive song or artist ids and genres when Allstarr looks for similar songs for mixes and radio.</li>
+  <li><strong>Source checks:</strong> every few hours Allstarr checks that the sources it can use still answer, with a few sample songs. Some samples are songs the household played recently, so a source receives their title and artist.</li>
+</ul>
+<p><strong>Only when you connect or turn them on:</strong></p>
+<ul>
+  <li><strong>Streaming services you connect</strong> (such as Spotify, Deezer, Qobuz or Apple Music) receive your account's credentials for that service, search text, the songs you play or save, and requests for your playlists.</li>
+  <li><strong>Extensions</strong> an administrator installs receive search text and the details of songs they are asked to find, play or download. An extension can only reach the internet addresses it declares, which the administrator approves when installing it. Extension catalogs are fetched only from addresses the administrator adds; the setup guide offers one, and adds it only if you say yes.</li>
+  <li><strong>Scrobbling</strong> to Last.fm, ListenBrainz or another scrobbler you connect sends the title, artist, album, length and time of each song you play, and the name of the music app you used.</li>
+  <li><strong>Song links</strong> (song.link and similar link services) are off by default. When turned on, they receive the song link you paste, or a song's ISRC, title and artist.</li>
+  <li><strong>Public charts</strong> you follow are read from Apple Music and Deezer.</li>
+  <li><strong>The sign-in helper</strong> (the <code>session-verifier</code> service, started with Allstarr) runs only when an extension that needs a browser sign-in check asks for one. It then opens that extension's sign-in page in a private browser, which contacts that extension's service and Cloudflare's challenge page.</li>
+  <li><strong>The Apple download gateway</strong> (an optional service, off by default) connects to Apple Music with the account you sign in to it with.</li>
+  <li><strong>Lyrics translation</strong>, used only by apps built for Allstarr's own client API, sends the lyric lines to Google Translate or MyMemory, or to a LibreTranslate server you set.</li>
+  <li><strong>Alerts</strong> go only to the destinations an administrator saves (ntfy, Discord, Telegram, Gotify or a webhook), and contain the alert's text.</li>
+  <li><strong>AudioMuse</strong> and <strong>single sign-on</strong> connect only to the servers an administrator sets.</li>
+</ul>
+<p>To use fewer services, set a source to <strong>Off</strong> on its page in <strong>Sources</strong> so it isn't used for search, playback or lyrics, and connect only the accounts and extensions you want. The <code>MULTI_PROVIDER_DISABLED_PROVIDERS</code> deployment setting turns a built-in source off completely.</p>
+<h2 id="cookies">Cookies</h2>
+<p>The dashboard sets only the cookies it needs to sign you in and protect its forms: a session cookie, a form protection (CSRF) cookie, a short-lived cookie during single sign-on, and an optional cookie that remembers an approved browser for dashboard access. None of them track you. The dashboard's fonts and icons are served by Allstarr itself.</p>
+<h2 id="this-website">This website</h2>
+<p>The project website is a static site hosted on GitHub Pages. It sets no cookies, has no analytics or tracking, and loads nothing from other sites. GitHub, as the host, may log visits as described in the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</p>
+<h2 id="changes-and-contact">Changes and contact</h2>
+<p>Changes to this policy are made in the open, in this file's history in the <a href="https://github.com/SoPat712/allstarr">Allstarr repository</a>. Questions about privacy go to <a href="mailto:allstarr@joshpatra.me">allstarr@joshpatra.me</a>. To report a security problem, follow the <a href="https://github.com/SoPat712/allstarr/blob/main/SECURITY.md">security policy</a>.</p>
+
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <ul>
+        <li><a href="https://github.com/SoPat712/allstarr/tree/main/docs">Docs</a></li>
+        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="https://github.com/SoPat712/allstarr/blob/main/SECURITY.md">Security</a></li>
+        <li><a href="https://github.com/SoPat712/allstarr/blob/main/LICENSE">License (GPL-3.0)</a></li>
+        <li><a href="https://github.com/SoPat712/allstarr">GitHub</a></li>
+        <li><a href="mailto:allstarr@joshpatra.me">Contact</a></li>
+      </ul>
+      <p>Allstarr is free software under the GPL-3.0 license. Service names belong to their owners; Allstarr isn't affiliated with them. This site sets no cookies and has no tracking.</p>
+    </div>
+  </footer>
+</body>
+</html>

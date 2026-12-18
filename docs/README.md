@@ -21,6 +21,8 @@ Start with the guide for your task. These pages describe the current implementat
 - [Apple download gateway](../sidecars/apple-gateway/README.md): the optional gateway service behind Apple downloads.
 - [Extension session verifier](../sidecars/session-verifier/README.md): automatic renewal of extension sign-ins, on by default.
 - [AudioMuse](operations/audiomuse.md): optional AudioMuse connection for mixes built from how songs sound.
+- [Privacy policy](../PRIVACY.md): what stays on your server and what each connected service receives.
+- [Security policy](../SECURITY.md): reporting a vulnerability privately.
 
 ## Build on Allstarr
 
@@ -32,6 +34,7 @@ Start with the guide for your task. These pages describe the current implementat
 ## Contributors and maintainers
 
 - [Contributing](../CONTRIBUTING.md): building from source, tests and the code layout.
+- [Project website](../website/tools/README.md): the GitHub Pages site in `website/` and how its pictures are made.
 - [WebUI design system](../DESIGN.md)
 - [Architecture overview](architecture/overview.md): runtime boundaries and code ownership.
 - [Music ecosystem reference ledger](architecture/reference-projects.md): upstream projects, reuse and license notices, and rejected ideas.

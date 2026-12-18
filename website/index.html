@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Allstarr: your music server, with every service in your usual app</title>
+  <meta name="description" content="Allstarr is a self-hosted music gateway for Jellyfin and Subsonic servers. Keep your music app and add search across streaming services, synced playlists, lyrics, scrobbling, listening history and mixes, all on your own server.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f8fafd" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta property="og:title" content="Allstarr">
+  <meta property="og:description" content="A self-hosted music gateway for Jellyfin and Subsonic servers. Keep your music app; add your services, playlists, lyrics, scrobbling and mixes.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://sopat712.github.io/allstarr/">
+  <meta property="og:image" content="https://sopat712.github.io/allstarr/assets/screens/home-light.webp">
+  <link rel="canonical" href="https://sopat712.github.io/allstarr/">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/roboto-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./" aria-label="Allstarr home">
+        <img src="assets/logo.svg" alt="" width="32" height="32">
+        <span>Allstarr</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li class="optional"><a href="#features">Features</a></li>
+          <li class="optional"><a href="#how-it-fits">How it fits</a></li>
+          <li><a href="#install">Install</a></li>
+          <li class="optional"><a href="#faq">FAQ</a></li>
+          <li class="secondary"><a href="https://github.com/SoPat712/allstarr/tree/main/docs">Docs</a></li>
+          <li><a href="https://github.com/SoPat712/allstarr">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-copy">
+          <ul class="badges" aria-label="At a glance">
+            <li class="accent">Self-hosted</li>
+            <li>Jellyfin and Subsonic</li>
+            <li>Free and open source</li>
+          </ul>
+          <h1 id="hero-title">Every song you love, in the music app you already use.</h1>
+          <p class="lead">Allstarr sits in front of your Jellyfin or Subsonic server. Your library keeps working as before, and Allstarr adds search across streaming services, synced playlists, lyrics, scrobbling, listening history and mixes made from your own listening. It all runs on your server.</p>
+          <div class="actions">
+            <a class="button filled" href="#install">Get started</a>
+            <a class="button outlined" href="https://github.com/SoPat712/allstarr">View on GitHub</a>
+          </div>
+        </div>
+        <figure class="hero-shot frame">
+          <picture>
+            <source srcset="assets/screens/home-dark.webp" media="(prefers-color-scheme: dark)">
+            <img src="assets/screens/home-light.webp" width="1360" height="850" fetchpriority="high" alt="The Allstarr dashboard's Home page: two listeners playing songs, one from their own library and one from a streaming service, above cards for the library, matches, sources, storage, background work and backups.">
+          </picture>
+        </figure>
+      </div>
+    </section>
+
+    <section id="features" class="tonal" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">What it does</span>
+          <h2 id="features-title">One library, filled in from everywhere you listen.</h2>
+          <p class="lead">Your music apps connect to Allstarr instead of your media server. Songs you own play from your own files; anything else comes from the services and extensions you connect.</p>
+        </div>
+
+        <div class="feature-rows">
+          <article class="feature-row">
+            <div class="feature-copy">
+              <h3>Playlists from anywhere, kept in sync</h3>
+              <p>Bring in a playlist from an account you connect, a public Spotify or ListenBrainz link, Last.fm, a Deezer or Apple Music chart, or a file. Import it once or keep it in sync on a schedule.</p>
+              <ul>
+                <li>Songs you own play from your library; the rest play from your services.</li>
+                <li>The copy in your media server keeps your own songs, so it still works without Allstarr.</li>
+                <li>Songs you add yourself stay when a sync runs.</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <picture>
+                <source srcset="assets/screens/playlists-dark.webp" media="(prefers-color-scheme: dark)">
+                <img src="assets/screens/playlists-light.webp" width="1360" height="850" loading="lazy" alt="Library, Playlists: imported playlists from Spotify, Deezer, Apple Music and Qobuz, each showing how many songs it has and how many come from your own library.">
+              </picture>
+            </figure>
+          </article>
+
+          <article class="feature-row flip">
+            <div class="feature-copy">
+              <h3>Your own copy first, with the evidence</h3>
+              <p>Every song is matched to your library and to the services that have it. Allstarr accepts a match on its own only when it is confident it's the same recording; a live take, a cover or a karaoke version waits for you.</p>
+              <ul>
+                <li>Compare the source and the match side by side.</li>
+                <li>Pick another version for yourself or the whole household.</li>
+                <li>Your choices survive playlist refreshes and restarts.</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <picture>
+                <source srcset="assets/screens/matches-dark.webp" media="(prefers-color-scheme: dark)">
+                <img src="assets/screens/matches-light.webp" width="1360" height="850" loading="lazy" alt="Library, Matches: a song that needs a look, with its details compared to a live version and a copy in the library.">
+              </picture>
+            </figure>
+          </article>
+
+          <article class="feature-row">
+            <div class="feature-copy">
+              <h3>Mixes made from your listening</h3>
+              <p>For you builds mixes from what you actually play: blends of your favourite styles, mood mixes, songs for this time of day, Long Lost favourites and new music from artists you follow. Add any mix to your apps as a playlist.</p>
+              <ul>
+                <li>New releases from artists and labels you follow.</li>
+                <li>Recap of your plays, top songs and artists.</li>
+                <li>Import your history from Spotify, Apple, YouTube Music, Last.fm and more.</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <picture>
+                <source srcset="assets/screens/for-you-dark.webp" media="(prefers-color-scheme: dark)">
+                <img src="assets/screens/for-you-light.webp" width="1360" height="850" loading="lazy" alt="For you: shelves of mixes made for the listener, such as Dream Pop Blend, Your Afternoons and Long Lost, and mood mixes, each with an Add to apps button.">
+              </picture>
+            </figure>
+          </article>
+
+          <article class="feature-row flip">
+            <div class="feature-copy">
+              <h3>Choose your own mix of services</h3>
+              <p>Connect the services you use with your own accounts, or install extensions. Each listener picks their own; an account is shared with the household or kept personal. Every service is optional.</p>
+              <ul>
+                <li>See at a glance which sources work and which need attention.</li>
+                <li>Set each source to on, manual only or off.</li>
+                <li>Extensions are checked and their permissions reviewed before they install.</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <picture>
+                <source srcset="assets/screens/sources-dark.webp" media="(prefers-color-scheme: dark)">
+                <img src="assets/screens/sources-light.webp" width="1360" height="850" loading="lazy" alt="Sources, Services: Jellyfin, lyrics and metadata sources, streaming services and extensions, each with its status.">
+              </picture>
+            </figure>
+          </article>
+        </div>
+
+        <ul class="cards" aria-label="More features">
+          <li class="card"><h3>One search</h3><p>Search in any app finds your library and your services together. Paste a song, album or artist link from a service to find exactly that.</p></li>
+          <li class="card"><h3>Lyrics</h3><p>Synced and word-timed lyrics from many sources, tried in the order you set, alongside your media server's own.</p></li>
+          <li class="card"><h3>Scrobbling and history</h3><p>Plays go to Last.fm and ListenBrainz and stay in your own history, where you can correct or remove them.</p></li>
+          <li class="card"><h3>Smart playlists</h3><p>Playlists that pick their own songs from rules you write, shown in your apps as playlists you can play.</p></li>
+          <li class="card"><h3>Kept songs</h3><p>Heart a service song and Allstarr keeps a copy, so it keeps playing even if that account is disconnected.</p></li>
+          <li class="card"><h3>Built for a household</h3><p>Everyone signs in with their media-server account. Imports, matching and downloads run as jobs you can follow in Activity.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="how-it-fits" aria-labelledby="fits-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">How it fits</span>
+          <h2 id="fits-title">Between your music app and your media server.</h2>
+          <p class="lead">Allstarr speaks the same language as your media server, so your app doesn't need to know it's there. Local items pass through unchanged.</p>
+        </div>
+        <ol class="flow" aria-label="How requests flow">
+          <li class="node">
+            <h3>Your music app</h3>
+            <p>The Jellyfin or Subsonic app you already use, signed in with your usual account.</p>
+            <ul class="tags" aria-label="Examples">
+              <li>Finamp</li><li>Feishin</li><li>Symfonium</li><li>Tempo</li><li>Jellyfin Web</li>
+            </ul>
+          </li>
+          <li class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></li>
+          <li class="node center">
+            <h3>Allstarr</h3>
+            <p>On your server, in Docker. Music apps use port 5274; the dashboard runs on port 5275.</p>
+            <ul class="tags" aria-label="What it adds">
+              <li>Search</li><li>Matching</li><li>Playlists</li><li>Lyrics</li><li>Scrobbling</li><li>History</li><li>Mixes</li>
+            </ul>
+          </li>
+          <li class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></li>
+          <li class="stack">
+            <div class="node">
+              <h3>Your media server</h3>
+              <p>Jellyfin, or a Subsonic or OpenSubsonic server such as Navidrome. Your files are read, never changed.</p>
+            </div>
+            <div class="node">
+              <h3>Services you choose</h3>
+              <p>Streaming services and extensions, lyrics sources, MusicBrainz, Last.fm and ListenBrainz.</p>
+            </div>
+          </li>
+        </ol>
+        <div class="flow-notes">
+          <p><strong>One household per server.</strong> Each installation fronts one Jellyfin or Subsonic server, and its people sign in with their media-server accounts.</p>
+          <p><strong>Not a media server.</strong> Allstarr doesn't replace Jellyfin or Navidrome. With no services connected, your apps behave as they do today.</p>
+          <p><strong>Private by design.</strong> Your data stays on your server, credentials are encrypted, and the project collects nothing. <a href="privacy.html">Privacy policy</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="tonal" aria-labelledby="install-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Install</span>
+          <h2 id="install-title">Up and running in three steps.</h2>
+          <p class="lead">You need Docker with the Compose plugin on a 64-bit x86 or ARM host, Git, and a Jellyfin or Subsonic server with an administrator account.</p>
+        </div>
+        <ol class="steps">
+          <li>
+            <h3>Start Allstarr</h3>
+            <pre tabindex="0" aria-label="Commands to start Allstarr"><code>git clone --branch beta \
+  https://github.com/SoPat712/allstarr.git
+cd allstarr
+docker compose up -d</code></pre>
+            <p>No setup script or <code>.env</code> file is needed. Allstarr keeps its data in <code>./data</code>.</p>
+          </li>
+          <li>
+            <h3>Connect your media server</h3>
+            <p>Open the dashboard at <code>http://localhost:5275</code> (on a headless server, through an SSH tunnel). Choose Jellyfin or Subsonic, enter its address and sign in with an administrator account.</p>
+            <p>The setup guide then walks through sources and household settings.</p>
+          </li>
+          <li>
+            <h3>Point your app at Allstarr</h3>
+            <p>In your music app, use Allstarr's address, <code>http://&lt;your-server&gt;:5274</code>, instead of your media server's, and sign in with your usual username and password.</p>
+          </li>
+        </ol>
+        <div class="note">
+          <p>Version 3 is installed from the <code>beta</code> branch. The <a href="https://github.com/SoPat712/allstarr#quick-start">quick start</a> has every detail, <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/deployment-profiles.md">deployment profiles</a> cover updates and optional services, and <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/troubleshooting.md">troubleshooting</a> covers the usual first-run problems. Keep Allstarr on a private network, a VPN or behind an authenticated proxy; don't expose it directly to the internet.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots" aria-labelledby="screens-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Screenshots</span>
+          <h2 id="screens-title">A dashboard for the whole household.</h2>
+          <p class="lead">Light and dark follow your system, and the dashboard works on a phone too. The pictures here use made-up listeners and playlists.</p>
+        </div>
+        <div class="gallery">
+          <figure>
+            <div class="frame">
+              <picture>
+                <source srcset="assets/screens/activity-dark.webp" media="(prefers-color-scheme: dark)">
+                <img src="assets/screens/activity-light.webp" width="1360" height="850" loading="lazy" alt="Activity, History: today's events, such as a playlist update, a song kept, a listen sent to Last.fm and a playlist import, all succeeded.">
+              </picture>
+            </div>
+            <figcaption>Activity shows what Allstarr did for each listener, with the imports, matching and downloads it is working on.</figcaption>
+          </figure>
+          <figure>
+            <div class="frame">
+              <picture>
+                <source srcset="assets/screens/settings-dark.webp" media="(prefers-color-scheme: dark)">
+                <img src="assets/screens/settings-light.webp" width="1360" height="850" loading="lazy" alt="Settings, Sound quality: a quality scale from data saver to best available, set to CD lossless.">
+              </picture>
+            </div>
+            <figcaption>Settings saves as you go. Listeners choose for themselves; administrators set the household's defaults.</figcaption>
+          </figure>
+          <figure>
+            <div class="phones">
+              <div class="frame phone-frame">
+                <picture>
+                  <source srcset="assets/screens/phone-home-dark.webp" media="(prefers-color-scheme: dark)">
+                  <img src="assets/screens/phone-home-light.webp" width="390" height="844" loading="lazy" alt="The Home page on a phone, with what's playing and the bottom navigation.">
+                </picture>
+              </div>
+              <div class="frame phone-frame">
+                <picture>
+                  <source srcset="assets/screens/phone-for-you-dark.webp" media="(prefers-color-scheme: dark)">
+                  <img src="assets/screens/phone-for-you-light.webp" width="390" height="844" loading="lazy" alt="For you on a phone, with mixes made for the listener.">
+                </picture>
+              </div>
+            </div>
+            <figcaption>On a phone, Home, Library, For you and Activity sit at the bottom.</figcaption>
+          </figure>
+          <figure>
+            <div class="frame">
+              <picture>
+                <source srcset="assets/screens/home-dark.webp" media="(prefers-color-scheme: light)">
+                <img src="assets/screens/home-light.webp" width="1360" height="850" loading="lazy" alt="The Home page in the other colour scheme.">
+              </picture>
+            </div>
+            <figcaption>Home in the other theme: what's playing, and whether everything is healthy.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="tonal" aria-labelledby="faq-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">FAQ</span>
+          <h2 id="faq-title">Questions people ask.</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>Which music apps work with Allstarr?</summary>
+            <div class="answer">
+              <p>Apps that talk to Jellyfin or Subsonic, depending on which server your Allstarr fronts. For Jellyfin: Finer Player, Musiver, Feishin, Finamp, Jellyfin Web and Symfonium. For Subsonic and OpenSubsonic: Feishin, Tempo and Symfonium. <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/client-compatibility.md">Client compatibility</a> lists known limits.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Is Allstarr a streaming service?</summary>
+            <div class="answer">
+              <p>No. Allstarr is software you run yourself, for your own household. There is no public Allstarr service and no account with the project. You bring your own media server, and your own accounts for any services you connect.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Do I need accounts with streaming services?</summary>
+            <div class="answer">
+              <p>No. Every service is optional, and each listener chooses which ones they use. With none connected, your apps behave as they do against your media server.</p>
+            </div>
+          </details>
+          <details>
+            <summary>What does Allstarr store, and where?</summary>
+            <div class="answer">
+              <p>Everything stays on your server, in Allstarr's data folder: a SQLite database with settings, playlists, matches and listening history; service credentials, encrypted; caches; and the music it saves for you. The project collects nothing. The <a href="privacy.html">privacy policy</a> explains what each connected service receives.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Will it change my music files?</summary>
+            <div class="answer">
+              <p>No. Allstarr treats your media server's files as read-only. It writes only to its own folders and to a folder you choose for songs added to your library.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Which media server versions are supported?</summary>
+            <div class="answer">
+              <p>Allstarr targets Jellyfin 12; Jellyfin 10.11 still works for now. Any Subsonic or OpenSubsonic server, such as Navidrome, works too. See <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/jellyfin-music-surface-v12.md#supported-jellyfin-versions">supported Jellyfin versions</a>.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Can I reach it from outside my home?</summary>
+            <div class="answer">
+              <p>Yes, through a VPN or an authenticated HTTPS proxy. Allstarr holds access to your media server and your service accounts, so don't expose it directly to the internet. See <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/webui-access.md">HTTPS, private dashboard access and SSO</a>.</p>
+            </div>
+          </details>
+          <details>
+            <summary>What does it cost?</summary>
+            <div class="answer">
+              <p>Nothing. Allstarr is free software under the GPL-3.0 license.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="links" aria-labelledby="links-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="links-title">Learn more</h2>
+        </div>
+        <ul class="link-grid">
+          <li><a href="https://github.com/SoPat712/allstarr/blob/main/docs/user-guide.md"><strong>User guide</strong><span>Every page of the dashboard and common tasks.</span></a></li>
+          <li><a href="https://github.com/SoPat712/allstarr/blob/main/docs/README.md"><strong>Documentation</strong><span>Setup, operations, the client API and extensions.</span></a></li>
+          <li><a href="privacy.html"><strong>Privacy</strong><span>What stays on your server and what services receive.</span></a></li>
+          <li><a href="https://github.com/SoPat712/allstarr/blob/main/SECURITY.md"><strong>Security</strong><span>How to report a vulnerability privately.</span></a></li>
+          <li><a href="https://github.com/SoPat712/allstarr/releases"><strong>Releases</strong><span>What's new in each version.</span></a></li>
+          <li><a href="https://github.com/SoPat712/allstarr"><strong>GitHub</strong><span>Source code, issues and contributing.</span></a></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <ul>
+        <li><a href="https://github.com/SoPat712/allstarr/tree/main/docs">Docs</a></li>
+        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="https://github.com/SoPat712/allstarr/blob/main/SECURITY.md">Security</a></li>
+        <li><a href="https://github.com/SoPat712/allstarr/blob/main/LICENSE">License (GPL-3.0)</a></li>
+        <li><a href="https://github.com/SoPat712/allstarr">GitHub</a></li>
+        <li><a href="mailto:allstarr@joshpatra.me">Contact</a></li>
+      </ul>
+      <p>Allstarr is free software under the GPL-3.0 license. Service names belong to their owners; Allstarr isn't affiliated with them. This site sets no cookies and has no tracking.</p>
+    </div>
+  </footer>
+</body>
+</html>

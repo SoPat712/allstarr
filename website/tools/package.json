@@ -1,0 +1,6 @@
+{
+  "name": "allstarr-website-tools",
+  "private": true,
+  "type": "module",
+  "description": "Screenshot capture for the project website. Uses the WebUI's installed Playwright; run capture-screenshots.sh."
+}
