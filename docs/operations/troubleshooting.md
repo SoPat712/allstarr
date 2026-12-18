@@ -49,14 +49,14 @@ The dashboard listens only on the host's loopback address unless you change it.
   ```
 
   To open the dashboard to your network instead, follow [keep administration private](webui-access.md#keep-administration-private).
-- **A page says the dashboard is not open to this computer.** It names the address your request came from and the two lines to set in `.env`: `ADMIN_BIND_ANY_IP=true` and that address's network in `ADMIN_TRUSTED_SUBNETS`. Set them, then run `docker compose up -d`. A request from Docker's own network is the usual case on the computer that runs Docker, and for every computer on Docker Desktop, Synology and rootless Docker; allowing that network allows everyone who can reach port 5275, so limit the port in your firewall.
+- **A page says the dashboard is not open to this computer.** It names the address your request came from and the two lines to set in `.env`: `ADMIN_BIND_ANY_IP=true` and that address's network in `ADMIN_TRUSTED_SUBNETS`. Set them, then run `docker compose up -d`. On an installation upgraded from version 2, the page also offers a one-time access code for that browser alone; see [the dashboard doesn't open](deployment-profiles.md#if-something-goes-wrong). A request from Docker's own network is the usual case on the computer that runs Docker, and for every computer on Docker Desktop, Synology and rootless Docker; allowing that network allows everyone who can reach port 5275, so limit the port in your firewall.
 - **Behind a reverse proxy at a path,** set `ADMIN_BASE_PATH`. See [reverse-proxy path](webui-access.md#reverse-proxy-path).
 
 ## Music apps can't connect or sign in
 
 - Apps connect to port 5274, not the dashboard's 5275. Choose the server type this Allstarr fronts in the app: Jellyfin for a Jellyfin server, Subsonic or OpenSubsonic for a Subsonic server.
 - Check the port from the app's network: `curl http://<allstarr-host>:5274/health` gets an answer when it is reachable. If not, check the host firewall and `PROXY_BIND_ADDRESS`.
-- Sign in with your usual media-server username and password. Music apps work once setup has saved the media-server connection.
+- Sign in with your usual media-server username and password. Music apps work once setup has saved the media-server connection and Allstarr has restarted. Before that, port 5274 answers every app request with "Allstarr isn't set up yet. Finish setup in its dashboard." (a Jellyfin app gets HTTP 503, a Subsonic app a failed answer with error 0), or, during the restart, with a message to try again in a minute.
 - After many failed sign-ins in a minute, Allstarr answers `429` for a short while. Wait a minute and try again.
 - The address listeners copy comes from **Settings → Apps → Music-client address**. For apps outside your home, see [music clients over HTTPS](webui-access.md#music-clients-over-https).
 
@@ -66,10 +66,10 @@ The dashboard listens only on the host's loopback address unless you change it.
 
 Music apps browse your library straight from the media server, so browsing works at once. Matching playlist songs to your own files, mixes and adding to the library use Allstarr's index of your library.
 
-- The index starts a few minutes after Allstarr starts and refreshes every 15 minutes. It covers each person from their first sign-in.
+- While the index is empty, as on a new installation, it starts at once; otherwise it waits about three minutes after a start. It refreshes every 15 minutes, and a sign-in asks for a refresh straight away. It covers each person from their first sign-in. A large library takes a while to read the first time.
 - Administrators see how many songs are indexed on Home's **Library** card. **Activity → Jobs** shows **Refresh library index** runs and any failure.
 - On Jellyfin, the index needs saved media-server access. Leave **Let Allstarr tell Jellyfin when it adds songs** on during setup (the default), or turn on **Allow playlist sync and library scans** in the **Media server** card of **Settings → People and sign-in**.
-- On Subsonic, each listener allows it for themselves: **Allow Subsonic access** at sign-in, or the same button in **Sources → My accounts**.
+- On Subsonic, the index needs one listener to allow it: **Allow Subsonic access** in the setup form or at sign-in, or the same button in **Sources → My accounts**. Until then Home and the setup guide say the library isn't indexed yet.
 
 ## Still stuck
 

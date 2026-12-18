@@ -53,7 +53,7 @@ Use **Find a setting** at the top of Settings to search by name.
 | Scrobbling songs from your own library, activity history retention | Settings → History and scrobbling |
 | Listeners, explicit songs for everyone, media-server access, single sign-on, dashboard network | Settings → People and sign-in |
 | Alert and notification channels and events ([details](notifications.md)) | Settings → Alerts |
-| Song cache, streams per listener, conversions, search wait | Settings → Storage and speed |
+| Song cache, streams per listener, conversions, how long searches and apps' searches wait for services | Settings → Storage and speed |
 | Backups, health checks, request logging, setup guide | Settings → Backups and health |
 | Song links, extension installs, challenge solver | Settings → Advanced |
 | Each service's own settings, extensions | Sources → Services |
@@ -75,7 +75,7 @@ The address shows under **Connect a music app** in each listener's settings. It 
 
 ## Media server
 
-First-run setup asks for the server type and address, then verifies a media-server administrator. The connection is saved in the database and the password is discarded. Allstarr restarts to load it. Use an address the container can reach: `localhost` inside the container is Allstarr itself, so use `http://host.docker.internal:8096` for a server on the Docker host.
+First-run setup asks for the server type and address, then verifies a media-server administrator. The connection is saved in the database and the password is discarded; on Subsonic with **Allow Subsonic access** ticked, it is kept encrypted so Allstarr can index the library. Allstarr restarts to load it. Until then, music apps are told that Allstarr isn't set up yet. Use an address the container can reach: `localhost` inside the container is Allstarr itself, so use `http://host.docker.internal:8096` for a server on the Docker host.
 
 Each user is created at their first verified sign-in. Their administrator role comes from the media server.
 
@@ -83,7 +83,7 @@ Each user is created at their first verified sign-in. Their administrator role c
 
 For Jellyfin, playlist sync and library scans need saved access. Turn on **Allow playlist sync and library scans** in the **Media server** card in Settings → People and sign-in. It verifies a Jellyfin administrator sign-in, stores the access token encrypted for that server, and restarts Allstarr. Each listener's own library permissions still apply. Music apps keep working without it.
 
-If an old `JELLYFIN_API_KEY` is still in the mounted `.env` or the container environment, the card and the setup guide offer **Verify and restore access**. With Subsonic, each listener grants playlist access themselves.
+If an old `JELLYFIN_API_KEY` is still in the mounted `.env` or the container environment, the card and the setup guide offer **Verify and restore access**. With Subsonic, each listener chooses **Allow Subsonic access** themselves, at sign-in or in **Sources → My accounts**.
 
 ### Libraries to use
 

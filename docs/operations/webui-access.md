@@ -29,6 +29,7 @@ location /allstarr/ {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_buffering off;
+    client_max_body_size 1g;
 }
 ```
 
@@ -36,7 +37,9 @@ This location does not add authentication. Protect the entire path with your acc
 
 A path is not a browser security boundary. Other applications on `media.example.org` share its origin and can make same-origin requests to Allstarr. Use a dedicated hostname when possible; otherwise, only share the hostname with applications you trust. Cookie paths and an access-proxy login do not remove this risk.
 
-Admin responses include `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`. Open the dashboard in its own browser tab or window. These protections cover pages, assets, redirects, and API responses on the admin listener. The generated script policy remains in place when a URL prefix is used. Configure HTTPS at the reverse proxy for remote access.
+Admin responses include a `Content-Security-Policy` that runs scripts only from the dashboard itself (plus the page's own inline scripts, by hash), allows no plugins, sends forms only to the dashboard and forbids framing, together with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. Open the dashboard in its own browser tab or window. A proxy that injects its own scripts into pages, such as a portal's toolbar or analytics, is blocked by this policy. These protections cover pages, assets, redirects, and API responses on the admin listener, and stay in place when a URL prefix is used. Configure HTTPS at the reverse proxy for remote access.
+
+Allstarr limits request bodies itself: 30 MB unless a route sets its own limit. Uploads set larger ones: a backup to restore up to 1 GiB, an Apple Music package up to 512 MiB and listening-history files up to 500 MiB. nginx refuses bodies over 1 MB by default, so the dashboard location above sets `client_max_body_size 1g;`; without it those uploads fail at the proxy.
 
 ## Music clients over HTTPS
 

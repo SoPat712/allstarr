@@ -93,7 +93,7 @@ their artist and album IDs; an audio-only search does not fetch album or artist
 search results to fill missing relationships. Hooks remain serialized within a
 package, while waiting host calls allow other providers to make progress.
 
-- Metadata returns normalized song, album, artist, identifiers, and artwork facts.
+- Metadata returns normalized song, album, artist, identifiers, and artwork facts. Artwork addresses must be public: Allstarr fetches them only from public internet addresses, checked again on every redirect, and never through an outbound proxy, so a cover on a local or private network address does not load.
 - Streaming returns an expiring playable response for the requested external track.
 - Download writes through the managed download lifecycle and reports media facts.
 - Playlist lists user-visible playlists and ordered tracks for the selected account. The existing `getUserPlaylists` hook receives `limit` and `cursor`, plus optional `sourceUserId` when a caller explicitly requests a source user. Requests without that field keep their original shape.
