@@ -110,9 +110,7 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 // /labels searches and follows record labels, whose new releases arrive in /releases.
                 ["labelFollows"] = true,
                 // /me/preferences/together reads and changes this listener's agreements to shared household mixes.
-                ["togetherMixes"] = true,
-                // /concerts and /artists/{id}/concerts list upcoming concerts once an administrator saved a Ticketmaster key.
-                ["concerts"] = (await settings.GetAsync(allstarr.Core.Concerts.ConcertSettings.ReferenceKey, execution.CancellationToken)).NormalizedValue.Length > 0
+                ["togetherMixes"] = true
             }, string.IsNullOrEmpty(address) ? null : new(address), new(mark.Id, mark.Name, mark.IconUrl, mark.GlyphUrl),
             new(adding.CanAddDirectly, adding.RequiresApproval, adding.DefaultUnit) { SetupNeeded = adding.SetupNeeded }));
     }

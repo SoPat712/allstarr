@@ -335,7 +335,6 @@
         {:catch}<ErrorState title="This settings page could not be opened" onretry={() => window.location.reload()} />{/await}
       {:else if active === "advanced"}
         {#await import("./SourceHelpers.svelte") then { default: SourceHelpers }}<SourceHelpers {schema} {config} {refresh} />{/await}
-        {#if administrator}{#await import("./ConcertSettings.svelte") then { default: ConcertSettings }}<ConcertSettings />{/await}{/if}
         {#if mediaServer.fields.length}<SettingsFields section={mediaServer} {config} onChanged={refresh} />{/if}
         {#if unplaced.fields.length}<SettingsFields section={unplaced} {config} onChanged={refresh} />{/if}
       {/if}

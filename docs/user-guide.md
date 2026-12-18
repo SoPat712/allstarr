@@ -327,12 +327,6 @@ Some services have their own setup:
 
 **Shared provider hearts** links a Jellyfin profile and a Subsonic profile that belong to the same person, so hearts on service songs apply to both. Both must have signed in before. Review the names and profile codes before you confirm; matching names alone don't prove it's the same person. The first link combines existing hearts and can't be undone here. Everything else stays separate.
 
-### Concerts
-
-**For you → New releases** ends with **Concerts near you**: the upcoming shows of artists you follow, from Ticketmaster. Each show lists its date and time at the venue, the venue and city, whether tickets are on sale, and **Tickets**, which opens Ticketmaster's own page. Artists with shows only elsewhere are under **Playing elsewhere**. Allstarr looks concerts up only while this section is open, ten artists at a time, and keeps the answers for 12 hours, so the first visit can show **Checking … more artists** for a moment.
-
-Concerts are off until an administrator adds a free Ticketmaster key (the Consumer Key from developer.ticketmaster.com) in **Settings › Advanced › Concerts**, with the household's country and, optionally, a city and distance. **Change place** on New releases sets your own place instead; **Use the household's place** goes back to it.
-
 ### Settings
 
 Settings saves as you change it. Settings marked **Restarts Allstarr** restart it when saved. **Find a setting** at the top searches every setting. Each page says whether it affects **Just you** or **Everyone**.

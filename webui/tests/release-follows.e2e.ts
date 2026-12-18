@@ -2,7 +2,6 @@ import { expect, test, type Page } from "@playwright/test";
 import type { FollowedReleaseArtist, FollowedReleaseLabel, FollowedReleaseLabelStatus, ReleaseFollowRule, ReleaseInbox, ReleaseInboxEntry, ReleaseRulePreview, UpcomingRelease } from "../src/lib/api";
 import { appearance, capture } from "./intelligence-fixtures";
 import { mockForYou } from "./for-you-fixtures";
-import type { ConcertList, ConcertPlaces } from "../src/lib/concerts";
 
 const household: ReleaseFollowRule = { action: "notify", types: ["album", "ep", "single"], includeLive: false, includeRemixes: false, includeCompilations: false };
 const artists: FollowedReleaseArtist[] = [
@@ -36,29 +35,8 @@ async function mockFollows(page: Page) {
     labels: [{ label: { musicBrainzLabelId: "aaaaaaaa-0000-4000-8000-000000000001", name: "Harbor Records", country: "GB" }, status: "known", checkedAt: "2026-10-28T10:00:00Z", releases: 2 }] as FollowedReleaseLabelStatus[],
     calendar: { path: "/allstarr/v1/calendar/first-token.ics", url: "https://music.example.com/allstarr/v1/calendar/first-token.ics" as string | null },
     calls: [] as Array<{ method: string; path: string; body: any }>,
-    concerts: { status: "notSetUp", resumesAt: null, source: "ticketmaster", place: null, placeIsPersonal: false, artists: [], followed: 2, pending: 0, notFound: 0 } as ConcertList,
-    places: { household: null, personal: null } as ConcertPlaces,
-    concertReads: 0,
   };
   await mockForYou(page);
-  await page.route("**/api/admin/concerts**", async route => {
-    const request = route.request(), path = new URL(request.url()).pathname, method = request.method();
-    const body = request.postData() ? request.postDataJSON() : null;
-    if (path === "/api/admin/concerts" && method === "GET") {
-      state.concertReads++;
-      // The first read still has an artist to look up; the next one has them all.
-      const pending = state.concertReads === 1 ? state.concerts.pending : 0;
-      return route.fulfill({ json: { ...state.concerts, pending } });
-    }
-    if (path === "/api/admin/concerts/place" && method === "GET") return route.fulfill({ json: state.places });
-    if (path === "/api/admin/concerts/place" && method === "PUT") {
-      state.calls.push({ method, path, body });
-      state.places = { ...state.places, personal: { countryCode: body.countryCode, city: body.city, latitude: null, longitude: null, radiusKm: body.radiusKm } };
-      state.concerts = { ...state.concerts, place: state.places.personal, placeIsPersonal: true };
-      return route.fulfill({ json: state.places });
-    }
-    return route.fallback();
-  });
   await page.route("**/api/admin/releases**", async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname, method = request.method();
     if (!["127.0.0.1", "localhost"].includes(url.hostname)) return route.abort();
@@ -258,59 +236,4 @@ test("Without a music address the calendar shows its path and says where the add
   await page.getByText("Subscribe in your calendar app", { exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Calendar address" })).toHaveValue("/allstarr/v1/calendar/first-token.ics");
   await expect(page.getByText(/Put your server's music address in front of this path/)).toBeVisible();
-});
-
-const concertList: ConcertList = {
-  status: "ready", resumesAt: null, source: "ticketmaster", placeIsPersonal: false, followed: 2, pending: 1, notFound: 0,
-  place: { countryCode: "US", city: "Brooklyn", latitude: null, longitude: null, radiusKm: 100 },
-  artists: [
-    { artist: { id: "art_north", name: "North", imageUrl: null }, url: "https://www.ticketmaster.com/north-tickets/artist/1", otherCount: 14, checkedAt: "2026-10-28T11:00:00Z",
-      nearby: [
-        { id: "ev1", name: "North: Open Skies Tour", url: "https://www.ticketmaster.com/event/ev1", date: "2027-03-14", time: "20:00", startsAt: "2027-03-15T00:00:00Z", timeZone: "America/New_York", status: "onSale", onSaleAt: null,
-          venue: { name: "Kings Theatre", city: "Brooklyn", region: "NY", countryCode: "US" }, distanceKm: 4.2 },
-        { id: "ev2", name: "North", url: "https://www.ticketmaster.com/event/ev2", date: "2027-04-02", time: null, startsAt: null, timeZone: null, status: "notYetOnSale", onSaleAt: "2027-01-10T15:00:00Z",
-          venue: { name: "Prudential Center", city: "Newark", region: "NJ", countryCode: "US" }, distanceKm: 18.9 }] },
-    { artist: { id: "art_harbor", name: "Harbor Lights", imageUrl: null }, url: "https://www.ticketmaster.com/harbor-tickets/artist/2", otherCount: 3, checkedAt: "2026-10-28T11:00:00Z", nearby: [] },
-  ],
-};
-
-for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`Concerts near you list followed artists' shows at ${width}px ${theme}`, async ({ page }) => {
-    await appearance(page, width, theme);
-    const state = await mockFollows(page);
-    state.concerts = structuredClone(concertList);
-    await openReleases(page);
-    const section = page.getByRole("region", { name: "Concerts near you" });
-    await expect(section.getByRole("list", { name: "Artists playing near you" })).toContainText("Kings Theatre, Brooklyn, US · 4 km away");
-    await expect(section.getByRole("link", { name: /Tickets for North on .*2027.*Ticketmaster/ }).first()).toHaveAttribute("href", "https://www.ticketmaster.com/event/ev1");
-    await expect(section).toContainText("Not on sale yet");
-    // The first answer still had an artist to look up; the section asks again by itself.
-    await expect.poll(() => state.concertReads).toBeGreaterThanOrEqual(2);
-    await expect(section.getByText(/Checking .* more artist/)).toHaveCount(0);
-    await expect(section).toContainText("Playing elsewhere: 1 artist");
-    await capture(page, "concerts", width, theme);
-  });
-}
-
-test("A listener sets their own concert place", async ({ page }) => {
-  const state = await mockFollows(page);
-  state.concerts = { ...structuredClone(concertList), pending: 0 };
-  await openReleases(page);
-  const section = page.getByRole("region", { name: "Concerts near you" });
-  await section.getByRole("button", { name: "Change place", exact: true }).click();
-  const form = section.getByRole("form", { name: "Your concert place" });
-  await form.getByLabel("Country").fill("gb");
-  await form.getByLabel("City").fill("Leeds");
-  await form.getByLabel("Within (km)").fill("50");
-  await form.getByRole("button", { name: "Save my place", exact: true }).click();
-  await expect(section).toContainText("Leeds, GB within 50 km (your place)");
-  expect(state.calls.find(call => call.path === "/api/admin/concerts/place")?.body).toEqual({ countryCode: "GB", city: "Leeds", radiusKm: 50 });
-});
-
-test("Without a Ticketmaster key a listener is told who can turn concerts on", async ({ page }) => {
-  await mockFollows(page);
-  await openReleases(page);
-  const section = page.getByRole("region", { name: "Concerts near you" });
-  await expect(section).toContainText("Ask your administrator to add a Ticketmaster key.");
-  await expect(section.getByRole("button", { name: "Change place" })).toHaveCount(0);
 });

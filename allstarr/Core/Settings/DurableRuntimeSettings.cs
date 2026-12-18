@@ -158,13 +158,6 @@ public static class RuntimeSettingCatalog
         foreach (var field in new[] { "BaseUrl", "KeyReference" })
             items.Add(new("AudioMuse:" + field, RuntimeSettingValueType.String, "AudioMuse:" + field,
                 AllowEmpty: true, MaximumLength: field == "BaseUrl" ? 2048 : 36, DefaultValue: ""));
-        // Concerts: the encrypted Ticketmaster key and where "near" is. All are empty until an administrator sets them.
-        foreach (var (key, length) in new[] { (allstarr.Core.Concerts.ConcertSettings.ReferenceKey, 36), (allstarr.Core.Concerts.ConcertSettings.CountryKey, 2),
-                     (allstarr.Core.Concerts.ConcertSettings.CityKey, 100), (allstarr.Core.Concerts.ConcertSettings.LatitudeKey, 12),
-                     (allstarr.Core.Concerts.ConcertSettings.LongitudeKey, 12) })
-            items.Add(new(key, RuntimeSettingValueType.String, key, AllowEmpty: true, MaximumLength: length, DefaultValue: ""));
-        items.Add(new(allstarr.Core.Concerts.ConcertSettings.RadiusKey, RuntimeSettingValueType.Integer, allstarr.Core.Concerts.ConcertSettings.RadiusKey,
-            1, allstarr.Core.Concerts.ConcertPlace.MaximumRadiusKm, DefaultValue: "100"));
         foreach (var reference in new[] { "Odesli:ApiKeyReference", "MusicLink:ApiKeyReference", "SongPort:ApiKeyReference" })
             items.Add(new(reference, RuntimeSettingValueType.String, reference,
                 AllowEmpty: true, MaximumLength: 36, DefaultValue: "", RequiresRestart: true));

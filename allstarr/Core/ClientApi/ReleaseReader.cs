@@ -54,7 +54,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
     }
 
     /// <summary>A followed artist as apps see it: the library artist when there is one, else the service artist.</summary>
-    internal static ClientReleaseArtist FollowedArtist(FollowedReleaseArtist artist)
+    private static ClientReleaseArtist FollowedArtist(FollowedReleaseArtist artist)
     {
         var id = artist.LibraryArtistId ?? ClientCatalogIds.Resource(artist.ProviderId, ProviderResourceKind.Artist, artist.ArtistId);
         return new(id, artist.DisplayName, ArtistImage(id, artist.LibraryImageTag));
