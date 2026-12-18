@@ -1,0 +1,232 @@
+{
+  "_comment": "Components the package managers can't list: fonts, container images, system packages, embedded code, adapted source and services. generate-notices.sh merges these with the generated package lists. Keep versions in step with the Dockerfiles, compose file and font files when they change.",
+  "fonts": [
+    {
+      "name": "Roboto",
+      "version": "3.015 (Latin subset)",
+      "license": "OFL-1.1",
+      "url": "https://github.com/googlefonts/roboto-classic",
+      "where": "Dashboard and website text; `webui/src/lib/fonts/roboto-latin.woff2`, `website/assets/fonts/roboto-latin.woff2`, license beside each file"
+    },
+    {
+      "name": "Roboto Flex",
+      "version": "3.200 (Latin subset)",
+      "license": "OFL-1.1",
+      "url": "https://github.com/googlefonts/roboto-flex",
+      "where": "Dashboard headings; `webui/src/lib/fonts/roboto-flex-latin.woff2`, license beside the file"
+    },
+    {
+      "name": "Inter",
+      "version": "4.001",
+      "license": "OFL-1.1",
+      "url": "https://github.com/rsms/inter",
+      "where": "Letters drawn on the fallback cover of a source that has no artwork; `allstarr/wwwroot/fonts/inter-cover.ttf`, license in `allstarr/wwwroot/licenses/fonts/`"
+    }
+  ],
+  "icons": [
+    {
+      "name": "Lucide icons",
+      "version": "from `@lucide/svelte` (Dashboard packages)",
+      "license": "ISC",
+      "url": "https://lucide.dev",
+      "where": "Every icon in the dashboard, bundled from `@lucide/svelte`"
+    },
+    {
+      "name": "Service and source marks",
+      "version": "-",
+      "license": "Trademarks of their owners; some marks CC BY-SA 4.0, MIT, Apache-2.0 or AGPL-3.0",
+      "url": "allstarr/wwwroot/images/providers/brands/NOTICE.md",
+      "where": "Logos that show which service a song comes from. Each mark's source and terms are in its notice; trademarks are used only to name the service",
+      "relative": true
+    }
+  ],
+  "embedded": [
+    {
+      "name": ".NET and ASP.NET Core runtime",
+      "version": "10.0.9",
+      "license": "MIT",
+      "url": "https://github.com/dotnet/dotnet",
+      "where": "From the `mcr.microsoft.com/dotnet/aspnet` base image"
+    },
+    {
+      "name": "SQLite",
+      "version": "bundled by `SQLitePCLRaw.lib.e_sqlite3`",
+      "license": "LicenseRef-Public-Domain",
+      "url": "https://sqlite.org/copyright.html",
+      "where": "The database engine, compiled into the `e_sqlite3` native library"
+    },
+    {
+      "name": "Skia",
+      "version": "bundled by `SkiaSharp` native assets",
+      "license": "BSD-3-Clause",
+      "url": "https://skia.org",
+      "where": "Image drawing for covers; SkiaSharp's own third-party notices list Skia's dependencies"
+    },
+    {
+      "name": "Swagger UI",
+      "version": "bundled by `Swashbuckle.AspNetCore.SwaggerUI`",
+      "license": "Apache-2.0",
+      "url": "https://github.com/swagger-api/swagger-ui",
+      "where": "The API explorer page on the dashboard port"
+    }
+  ],
+  "images": [
+    {
+      "name": "mcr.microsoft.com/dotnet/aspnet",
+      "version": "10.0.9 (Ubuntu 24.04)",
+      "license": "MIT (image); Ubuntu packages under their own licenses",
+      "url": "https://github.com/dotnet/dotnet-docker",
+      "where": "Base of the `allstarr` image"
+    },
+    {
+      "name": "python",
+      "version": "3.12.11-slim-bookworm (Debian 12)",
+      "license": "PSF-2.0 (Python); Debian packages under their own licenses",
+      "url": "https://github.com/docker-library/python",
+      "where": "Base of the `session-verifier` and `apple-gateway` images"
+    },
+    {
+      "name": "node",
+      "version": "22.23.1-alpine3.23",
+      "license": "MIT",
+      "url": "https://github.com/nodejs/docker-node",
+      "where": "Build stage only: builds the dashboard; nothing from it is in the final image"
+    },
+    {
+      "name": "mcr.microsoft.com/dotnet/sdk",
+      "version": "10.0.301",
+      "license": "MIT",
+      "url": "https://github.com/dotnet/dotnet-docker",
+      "where": "Build stage only: compiles Allstarr; nothing from it is in the final image"
+    }
+  ],
+  "system": [
+    {
+      "name": "FFmpeg",
+      "version": "Ubuntu 24.04 package",
+      "license": "GPL-2.0-or-later",
+      "url": "https://ffmpeg.org/legal.html",
+      "where": "`allstarr` image: audio checks and conversion. Distribution builds enable FFmpeg's GPL parts, so the package as a whole is GPL-2.0-or-later"
+    },
+    {
+      "name": "curl",
+      "version": "Ubuntu 24.04 package",
+      "license": "curl",
+      "url": "https://curl.se/docs/copyright.html",
+      "where": "`allstarr` image: the container health check"
+    },
+    {
+      "name": "ca-certificates",
+      "version": "Ubuntu 24.04 and Debian 12 packages",
+      "license": "MPL-2.0 AND GPL-2.0-or-later",
+      "url": "https://salsa.debian.org/debian/ca-certificates",
+      "where": "All images: trusted certificate authorities (the Mozilla list is MPL-2.0, the package scripts GPL-2.0-or-later)"
+    },
+    {
+      "name": "FFmpeg",
+      "version": "Debian 12 package",
+      "license": "GPL-2.0-or-later",
+      "url": "https://ffmpeg.org/legal.html",
+      "where": "`apple-gateway` image: remuxing downloaded songs"
+    },
+    {
+      "name": "FLAC",
+      "version": "Debian 12 package",
+      "license": "BSD-3-Clause AND GPL-2.0-or-later",
+      "url": "https://xiph.org/flac/license.html",
+      "where": "`apple-gateway` image: the library is BSD-3-Clause, the command-line tools GPL-2.0-or-later"
+    },
+    {
+      "name": "Chromium",
+      "version": "Debian 12 package",
+      "license": "BSD-3-Clause AND others",
+      "url": "https://www.chromium.org/",
+      "where": "`session-verifier` image: the private browser that completes sign-in checks; Debian's package lists its many bundled licenses"
+    },
+    {
+      "name": "Xvfb",
+      "version": "Debian 12 package",
+      "license": "MIT",
+      "url": "https://gitlab.freedesktop.org/xorg/xserver",
+      "where": "`session-verifier` image: a virtual display for the browser"
+    },
+    {
+      "name": "tini",
+      "version": "Debian 12 package",
+      "license": "MIT",
+      "url": "https://github.com/krallin/tini",
+      "where": "`session-verifier` image: the container's init process"
+    }
+  ],
+  "builtByUser": [
+    {
+      "name": "wrapper-v2",
+      "version": "0.0.2 (`tools/apple-provider/source-lock.json`)",
+      "license": "Not distributed by Allstarr; see the project",
+      "url": "https://github.com/glomatico/wrapper-v2",
+      "where": "Optional Apple download service. `./allstarr.sh enable apple` builds it on your machine, with the Apple Music package you supply, from the revision pinned in the lock file; Allstarr ships neither"
+    }
+  ],
+  "adapted": [
+    {
+      "name": "Octo-Fiesta",
+      "license": "GPL-3.0",
+      "url": "https://github.com/V1ck3s/octo-fiesta",
+      "where": "Deezer media handling, the built-in Tidal source and track-label normalization. Allstarr grew out of this project by way of the octo-fiestarr fork"
+    },
+    {
+      "name": "hifi and hifi-api",
+      "license": "MIT",
+      "url": "https://github.com/binimum/hifi-api",
+      "where": "Tidal catalog endpoints"
+    },
+    {
+      "name": "SpotiFLAC-Mobile",
+      "license": "MIT",
+      "url": "https://github.com/zarzet/SpotiFLAC-Mobile",
+      "where": "Extension compatibility runtime, signed sessions and the platform link resolver"
+    },
+    {
+      "name": "QQMusicDecoder",
+      "license": "MIT",
+      "url": "https://github.com/WXRIW/QQMusicDecoder",
+      "where": "The QRC lyrics cipher"
+    }
+  ],
+  "services": [
+    {
+      "name": "MusicBrainz",
+      "license": "CC0-1.0 (core data); CC BY-NC-SA 3.0 (supplementary data)",
+      "url": "https://musicbrainz.org/doc/About/Data_License",
+      "where": "Recording, release and label identification, MusicBrainz tags on added songs, genres and label releases. Data from MusicBrainz, provided by the MetaBrainz Foundation"
+    },
+    {
+      "name": "ListenBrainz",
+      "license": "Its own terms; data published by the MetaBrainz Foundation",
+      "url": "https://listenbrainz.org",
+      "where": "Scrobbling, playlists and similar-song suggestions. Data from ListenBrainz, provided by the MetaBrainz Foundation"
+    },
+    {
+      "name": "Last.fm",
+      "license": "Last.fm API terms of service",
+      "url": "https://www.last.fm/api/tos",
+      "where": "Scrobbling, loved and top tracks, similar songs and tag charts. Data provided by Last.fm"
+    },
+    {
+      "name": "LRCLIB",
+      "license": "No license stated for its data; lyrics belong to their rights holders",
+      "url": "https://lrclib.net",
+      "where": "Synced lyrics. Allstarr identifies itself to LRCLIB as its documentation asks"
+    },
+    {
+      "name": "Other lyrics, catalog and link services",
+      "license": "Their own terms",
+      "url": "docs/operations/lyrics.md",
+      "where": "Lyrics sources, the public Apple Music and Deezer catalogs and charts, and song.link when turned on. Allstarr calls them from your server; it doesn't store or republish their catalogs",
+      "relative": true
+    }
+  ],
+  "flagNotes": {
+    "pyplayready": "It comes in as a dependency of gamdl, which the optional Apple gateway uses. The Allstarr project doesn't publish that image: `./allstarr.sh enable apple` builds it on your machine, so the package is downloaded from its own project at build time and never distributed by Allstarr. Its non-commercial, no-derivatives terms still apply to the copy on your machine"
+  }
+}

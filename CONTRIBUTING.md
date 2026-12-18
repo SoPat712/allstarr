@@ -163,6 +163,16 @@ Do not commit local design-tool state, generated test reports, private deploymen
 
 Check local Markdown links after renaming or removing files. Never paste real secrets, signed URLs, account names, or private library paths into examples.
 
+### Third-party notices
+
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists every component Allstarr ships, with its license. When you add, remove or upgrade a NuGet or npm package, change a sidecar's `uv.lock`, a Dockerfile's base image or system packages, or a font, regenerate it and commit the result with your change:
+
+```bash
+tools/licenses/generate-notices.sh
+```
+
+It needs the .NET SDK, Node 22 or later and [uv](https://docs.astral.sh/uv/). Fonts, images, system packages, adapted code and services are listed by hand in `tools/licenses/curated.json`. A new dependency must have a license that can be distributed with GPL-3.0; the file's compatibility section shows any that can't.
+
 ## Pull Requests
 
 1. Fork the repository and create a focused branch from `dev`. Open the pull request against `dev`; `main` only takes version 2 fixes.
