@@ -22,7 +22,6 @@ public static class SubsonicMusicEndpointPolicy
         "getAvatar",
         "getBookmarks",
         "getLicense",
-        "getLyrics",
         "getMusicFolders",
         "getScanStatus",
         "getSonicSimilarTracks",
