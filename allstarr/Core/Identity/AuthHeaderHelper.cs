@@ -48,11 +48,18 @@ public static class AuthHeaderHelper
 
     /// <summary>
     /// Jellyfin 12 turns legacy authorization off by default, which refuses the old "Emby" scheme; the parameters
-    /// are the same, so only the scheme name changes.
+    /// are the same, so only the scheme name changes. The media server reads no Bearer token either, which apps of the
+    /// client API send to every route, so that token is sent in the media server's own form.
     /// </summary>
     public static string NormalizeScheme(string authorization)
     {
         var trimmed = authorization.TrimStart();
+        if (trimmed.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            var token = trimmed["Bearer ".Length..].Trim();
+            return token.Length is > 0 and <= 512 && token.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.')
+                ? $"MediaBrowser Token=\"{token}\"" : authorization;
+        }
         return trimmed.StartsWith("Emby ", StringComparison.OrdinalIgnoreCase)
             ? "MediaBrowser " + trimmed["Emby ".Length..].TrimStart()
             : authorization;
@@ -66,9 +73,10 @@ public static class AuthHeaderHelper
         MediaBrowserAuthorization(headers) is { } value ? ExtractDeviceIdFromAuthString(value) : null;
 
     /// <summary>
-    /// Players that fetch audio by URL (Feishin's player, mpv) send only a query credential, so a device ID falls
-    /// back to the query's deviceId and then to a hash of the access token, keeping the opening and later range
-    /// requests of one playback on the same identity without exposing the token.
+    /// Players that fetch audio by URL (Feishin's player, mpv) send only a query credential, and apps of the client API
+    /// only a Bearer token, so a device ID falls back to the query's deviceId and then to a hash of the access token,
+    /// keeping the opening and later range requests of one playback, and the app's later reads of it, on the same
+    /// identity without exposing the token.
     /// </summary>
     public static string? ExtractDeviceId(HttpRequest request)
     {
@@ -78,10 +86,12 @@ public static class AuthHeaderHelper
                 return device;
         foreach (var name in new[] { "api_key", "access_token", "ApiKey" })
             if (request.Query.TryGetValue(name, out var values) && values.FirstOrDefault() is { Length: > 0 } token)
-                return "token-" + Convert.ToHexStringLower(
-                    System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)))[..24];
-        return null;
+                return TokenDevice(token);
+        return ExtractToken(request.Headers) is { Length: > 0 } headerToken ? TokenDevice(headerToken) : null;
     }
+
+    private static string TokenDevice(string token) => "token-" + Convert.ToHexStringLower(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)))[..24];
 
     public static string? ExtractUserId(IHeaderDictionary headers)
     {

@@ -20,7 +20,8 @@ public class AuthHeaderHelperTests
 
         Assert.True(forwarded);
         Assert.True(request.Headers.TryGetValues("Authorization", out var values));
-        Assert.Contains("Bearer xyz", values);
+        // The Authorization header's token wins, sent in the form the media server reads.
+        Assert.Equal("MediaBrowser Token=\"xyz\"", Assert.Single(values));
         Assert.False(request.Headers.Contains("X-Emby-Authorization"));
     }
 
@@ -176,7 +177,42 @@ public class AuthHeaderHelperTests
         var forwarded = AuthHeaderHelper.ForwardAuthHeaders(headers, request);
 
         Assert.True(forwarded);
-        Assert.True(request.Headers.Contains("Authorization"));
+        // The media server reads no Bearer token, so it gets the same token in its own form.
+        Assert.Equal("MediaBrowser Token=\"xyz\"", Assert.Single(request.Headers.GetValues("Authorization")));
+    }
+
+    [Theory]
+    [InlineData("Bearer abc.DEF-123_x", "MediaBrowser Token=\"abc.DEF-123_x\"")]
+    [InlineData("bearer abc", "MediaBrowser Token=\"abc\"")]
+    [InlineData("Bearer a\"b", "Bearer a\"b")]
+    [InlineData("Bearer ", "Bearer ")]
+    public void Forwarded_authorization_sends_a_Bearer_token_in_the_media_server_form(string header, string expected)
+    {
+        Assert.Equal(expected, AuthHeaderHelper.BuildForwardedAuthorization(new HeaderDictionary { ["Authorization"] = header }));
+    }
+
+    [Fact]
+    public void Token_only_requests_have_one_device_per_token()
+    {
+        // An app that signs every request with only its token, as client API apps do with Bearer, is one device: its
+        // stream and its later read of that stream's status agree, whichever token header it used.
+        static string? Device(string name, string value)
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Headers[name] = value;
+            return AuthHeaderHelper.ExtractDeviceId(context.Request);
+        }
+        var bearer = Device("Authorization", "Bearer abc");
+        Assert.StartsWith("token-", bearer);
+        Assert.DoesNotContain("abc", bearer);
+        Assert.Equal(bearer, Device("Authorization", "MediaBrowser Token=\"abc\""));
+        Assert.Equal(bearer, Device("X-Emby-Token", "abc"));
+        var query = new DefaultHttpContext();
+        query.Request.QueryString = new("?api_key=abc");
+        Assert.Equal(bearer, AuthHeaderHelper.ExtractDeviceId(query.Request));
+        Assert.NotEqual(bearer, Device("Authorization", "Bearer other"));
+        // A device the app names itself still wins.
+        Assert.Equal("phone", Device("Authorization", "MediaBrowser DeviceId=\"phone\", Token=\"abc\""));
     }
 
     [Fact]
