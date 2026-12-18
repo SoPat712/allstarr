@@ -277,7 +277,7 @@
         {#if folderError}<p role="status" class="muted">{folderError}</p>{/if}
         {#if administrator}<a href="https://github.com/SoPat712/allstarr/blob/dev/docs/user-guide.md#adding-to-your-library" target="_blank" rel="noreferrer">Library setup guide</a>{/if}
       </div>{/if}
-      <div class="settings-row"><div><strong>Default unit</strong> <small>What “Add to library” adds from a song</small></div><ThreeDetentSwitch label="Default unit" value={profile.defaultUnit} options={[{ value: "album", label: "Whole album" }, { value: "song", label: "Just the song" }]} onchange={value => update({ defaultUnit: value })} /></div>
+      <div class="settings-row" data-control="wide"><div><strong>Default unit</strong> <small>What “Add to library” adds from a song</small></div><ThreeDetentSwitch label="Default unit" value={profile.defaultUnit} options={[{ value: "album", label: "Whole album" }, { value: "song", label: "Just the song" }]} onchange={value => update({ defaultUnit: value })} /></div>
       {@render toggle("removeKeptCopy", "Remove kept copy", "Release the kept copy after Jellyfin confirms the library song")}
       {#if administrator && scope === "household"}<div class="settings-row"><div><strong>Who adds without approval</strong> <small>Everyone else sends a request to an admin</small></div><SelectField label="Who adds without approval" value={household.addWithoutApproval} options={[{ value: "admins-and-trusted-listeners", label: "Admins and trusted listeners" }, { value: "admins", label: "Admins" }]} onchange={value => { if (!household || household.addWithoutApproval === value) return; household = { ...household, addWithoutApproval: value as ApprovalRoles }; dirty.add(scope); scheduleSave(); }} /></div>{/if}
     </section>
@@ -366,7 +366,6 @@
   .profile-choice { min-width: 0; max-width: 100%; }
   .save-status { min-height: 1.2em; }
   .promotion-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: var(--space-4); }
-  .promotion-columns :global(.settings-row) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
   .naming-content { display: grid; gap: var(--space-3); padding: var(--space-1) var(--space-4) var(--space-4); }
   header p { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--color-ink-muted); }
   header:has(p) { display: block; }
@@ -387,7 +386,6 @@
   .save-error { color: var(--danger); font-size: var(--text-sm); }
   .allowance-error { margin: 0; color: var(--danger); }
   @media (max-width: 650px) {
-    .promotion-columns :global(.settings-row) { grid-template-columns: minmax(0, 1fr) !important; }
     .naming-example { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
     .profile-toolbar { display: grid; }
     .folder-row { grid-template-columns: minmax(0, 1fr) auto; }

@@ -227,7 +227,7 @@
       {#if !selectedFilter}<p class="unknown-value" role="status">Saved explicit filter: <strong>{snapshot.values.explicitFilter}</strong>. Choose a supported option to replace it.</p>{/if}
       <div class="settings-row"><div><strong>Mark external songs</strong> <small>Show an A next to songs from outside your library.</small></div><span class="settings-toggle"><Switch checked={showExternalLabel} disabled={controlsDisabled || !selectedFilter} onchange={event => void changePreference("showExternalLabel", event.currentTarget.checked)} aria-label="Show [A] for external tracks" /></span></div>
       <div class="settings-row"><div><strong>Mark explicit songs</strong> <small>Show an E next to explicit songs in Allstarr.</small></div><span class="settings-toggle"><Switch checked={showExplicitLabel} disabled={controlsDisabled || !selectedFilter} onchange={event => void changePreference("showExplicitLabel", event.currentTarget.checked)} aria-label="Show [E] for explicit tracks" /></span></div>
-      <div class="settings-row playback-row"><div><strong>Playback start</strong> <small>Balanced favors quality when starts stay under 3 seconds.</small></div><ThreeDetentSwitch label="Playback start" value={playbackStart} options={playbackStartOptions} disabled={controlsDisabled || !selectedFilter} onchange={value => void changePreference("playbackStart", value)} /></div>
+      <div class="settings-row" data-control="wide"><div><strong>Playback start</strong> <small>Balanced favors quality when starts stay under 3 seconds.</small></div><ThreeDetentSwitch label="Playback start" value={playbackStart} options={playbackStartOptions} disabled={controlsDisabled || !selectedFilter} onchange={value => void changePreference("playbackStart", value)} /></div>
       <div class="settings-row"><div><strong>Quality limit</strong> <small>You can choose less than the household’s limit, not more.</small></div><SelectField value={qualityLimit} label="Quality limit" options={qualityChoices} disabled={controlsDisabled || !selectedFilter} onchange={value => void changePreference("qualityLimit", value)} /></div>
     </section>
 
@@ -288,6 +288,5 @@
   .unknown-value { padding: var(--space-3) var(--space-4); font-size: var(--text-sm); }
   .preference-link-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
   .preference-link-row p { margin: var(--space-1) 0 0; color: var(--color-ink-muted); font-size: var(--text-sm); }
-  @media (max-width: 900px) { .playback-row { grid-template-columns: minmax(0, 1fr) !important; } }
   @media (max-width: 599px) { .preferences-actions, .preference-link-row { flex-wrap: wrap; } }
 </style>

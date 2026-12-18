@@ -4967,6 +4967,8 @@
   .settings-card,
   .settings-content > .maintenance-card {
     display: block;
+    /* Rows lay out by the card's own width, so a card in a side panel or a narrow column behaves like one on a phone. */
+    container-type: inline-size;
     min-width: 0;
     overflow: hidden;
     border-radius: var(--radius-lg);
@@ -5158,8 +5160,44 @@
   }
 }
 
-/* A settings card in a narrow container, such as a side panel, stacks each row like a phone does. */
-@container (max-width: 560px) {
+/*
+ * Settings rows: one rule for every settings page. A row is the label and its help on the left and one control on the
+ * right. The row says how wide its control is with data-control, and the card's own width decides the layout:
+ *   compact (default)  switch, select, short field, button: beside the label from 36rem, below it in a narrower card
+ *                      (a switch stays beside its label at any width).
+ *   wide               segmented choices and other controls wider than 17rem: beside the label only from 52rem, where
+ *                      the label keeps at least half the row; below it otherwise.
+ *   block              lists, quality ladders, checklists: always below the label, full width.
+ * Below the label, a control starts at the label's edge; nothing is squeezed to fit beside it.
+ */
+.settings-card .settings-row[data-control="wide"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-card .settings-row[data-control="block"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-card .settings-row:is([data-control="wide"], [data-control="block"]) > :not(:first-child) {
+  justify-self: start;
+  max-width: 100%;
+}
+
+.settings-card .settings-row[data-control="block"] > :not(:first-child) {
+  justify-self: stretch;
+}
+
+@container (min-width: 52rem) {
+  .settings-card .settings-row[data-control="wide"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 25rem);
+  }
+
+  .settings-card .settings-row[data-control="wide"] > :not(:first-child) {
+    justify-self: end;
+  }
+}
+
+@container (max-width: 36rem) {
   .settings-card .settings-row,
   .settings-card .setting-field.settings-row {
     grid-template-columns: minmax(0, 1fr);
@@ -5168,6 +5206,10 @@
 
   .settings-card .settings-row:has(> .settings-toggle) {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .settings-card .settings-row:has(> .settings-toggle) > .settings-toggle {
+    justify-self: end;
   }
 }
 

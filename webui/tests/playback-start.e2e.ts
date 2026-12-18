@@ -198,7 +198,7 @@ for (const width of [320, 390]) {
   });
 }
 
-for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const) {
+for (const width of [390, 800, 1280]) for (const theme of ["light", "dark"] as const) {
   test(`Household Playback start uses the shared control and saves configuration at ${width}px ${theme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -225,6 +225,13 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
     const form = page.getByRole("form", { name: "Starting songs settings", exact: true });
     const group = form.getByRole("radiogroup", { name: "Playback start for everyone", exact: true });
     await expect(group.getByRole("radio", { name: "Balanced", exact: true })).toBeChecked();
+    // The shared settings-row rule: a wide control sits beside its label only when the label keeps half the row;
+    // otherwise it goes below, so the label is never squeezed into a narrow column.
+    const row = form.locator('[data-setting="PLAYBACK_START_PREFERENCE"]');
+    await expect(row).toHaveAttribute("data-control", "wide");
+    const rowBox = (await row.boundingBox())!, labelBox = (await row.locator("> div").first().boundingBox())!, controlBox = (await group.boundingBox())!;
+    expect(controlBox.y >= labelBox.y + labelBox.height - 1 || labelBox.width >= rowBox.width * 0.45).toBe(true);
+    expect(controlBox.x + controlBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
     await expect(form.getByRole("button", { name: "Save changes to Starting songs", exact: true })).toHaveCount(0);
     await group.getByRole("radio", { name: "Balanced", exact: true }).focus();
     await page.keyboard.press("ArrowRight");

@@ -54,6 +54,10 @@
   const label = (field: ConfigField) => names[field.key] ?? field.label;
   const locked = (field: ConfigField) => field.readOnly || field.ownership === "deployment";
   const toggle = (field: ConfigField) => ["toggle", "boolean"].includes(field.type);
+  // How wide the row's control is; the shared settings-row rule in app.css lays the row out from it.
+  const controlSize = (field: ConfigField): "compact" | "wide" | "block" =>
+    field.type === "audio-quality" || (field.key === "BACKEND_MUSIC_LIBRARY_IDS" && libraries !== null) ? "block"
+      : field.key === "PLAYBACK_START_PREFERENCE" || field.key === "DOWNLOAD_MODE" ? "wide" : "compact";
   const original = (field: ConfigField) => settingValue(config, field);
   const value = (field: ConfigField) => drafts[field.key] ?? original(field);
   const help = settingHelp;
@@ -150,7 +154,7 @@
   <div class="settings-fields">
     {#each section.fields as field (field.key)}
       {@const hint = help[field.key] || (field.helpText && !field.helpText.startsWith("Saved in the data folder") ? field.helpText : "")}
-      <div class="setting-field settings-row" data-setting={field.key} class:wide-control={field.type === "audio-quality" || field.key === "PLAYBACK_START_PREFERENCE"} class:quality-row={field.type === "audio-quality"}>
+      <div class="setting-field settings-row" data-setting={field.key} data-control={controlSize(field)}>
         <div class:sr-only={field.type === "audio-quality"}>
           <label for={`${id}-${field.key}`}><strong>{label(field)}</strong></label>
           {#if !locked(field) && (hint || field.requiresRestart)}<small>{hint}{#if field.requiresRestart}<span class="restart-note">{settingRestartNote(hint)}</span>{/if}</small>{/if}
@@ -213,7 +217,6 @@
 
 <style>
   header p { margin: var(--space-1) 0 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: 1.5; }
-  .wide-control.quality-row { grid-template-columns: minmax(0, 1fr) !important; }
   .requested-qualities { margin: 0; padding: var(--space-3) var(--space-6); color: var(--color-ink-muted); font-size: var(--text-sm); }
 
   .restart-note { color: var(--warning); }
@@ -226,6 +229,5 @@
   .setting-input input { min-width: 0; flex: 1; }
   .locked-setting { display: grid; justify-items: end; gap: var(--space-1); text-align: right; }
   .locked-setting small { display: flex; align-items: center; gap: var(--space-1); color: var(--color-ink-muted); font-size: var(--text-xs); }
-  .wide-control { grid-template-columns: minmax(0, 1fr) minmax(0, 25rem) !important; }
-  @media (max-width: 650px) { .wide-control { grid-template-columns: minmax(0, 1fr) !important; } .locked-setting { justify-items: start; text-align: left; } }
+  @container (max-width: 36rem) { .locked-setting { justify-items: start; text-align: left; } }
 </style>
