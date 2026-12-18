@@ -222,6 +222,55 @@ public sealed class RankedSearchSnapshotsTests
         Assert.True(waitEnded);
     }
 
+    [Fact]
+    public async Task RankedSnapshotsGiveTheSameRowsWhicheverServiceAnswersFirst()
+    {
+        static Song Copy(string id, string album) =>
+            new() { Id = id, Title = "Get Lucky", Artist = "Daft Punk", Album = album, Duration = 369, Isrc = "USQX91300108" };
+        RankedSearchRow[] Answer(string source) =>
+        [
+            ServiceRow(source + "-lucky", source, Copy(source + "-lucky", "Random Access Memories")),
+            ServiceRow(source + "-edit", source, new Song { Id = source + "-edit", Title = "Get Lucky", Artist = "Daft Punk",
+                Album = source + " single", Duration = 248 })
+        ];
+        var finals = new List<JsonNode>();
+        foreach (var order in new[] { new[] { "deezer", "tidal", "ytmusic" }, ["ytmusic", "deezer", "tidal"], ["tidal", "ytmusic", "deezer"] })
+        {
+            var clock = new ManualTimeProvider();
+            var emitted = Channel.CreateUnbounded<JsonNode>();
+            var snapshots = new RankedSearchSnapshots("get lucky", 10, ["songs"], "tidal", clock,
+                (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; },
+                sourceOrder: ["tidal", "deezer", "ytmusic"]);
+            var running = snapshots.RunAsync(CancellationToken.None);
+            foreach (var source in order) await snapshots.AddAsync(source, Answer(source), CancellationToken.None);
+            snapshots.Complete([]);
+            await running.WaitAsync(TimeSpan.FromSeconds(5));
+            JsonNode? last = null;
+            while (emitted.Reader.TryRead(out var snapshot)) last = snapshot;
+            finals.Add(last!);
+        }
+
+        string[] Rows(JsonNode snapshot) => snapshot["sections"]!["songs"]!.AsArray().Select(row => row!["Id"]!.GetValue<string>()).ToArray();
+        string[] AlsoOn(JsonNode snapshot) => snapshot["sections"]!["songs"]!.AsArray()
+            .Single(row => row!["Id"]!.GetValue<string>() == "tidal-lucky")!["alsoOn"]!.AsArray()
+            .Select(entry => entry!["source"]!.GetValue<string>()).ToArray();
+        // The recording all three services have is one row led by the listener's first service, its copies in order.
+        Assert.Equal(["deezer-edit", "tidal-edit", "tidal-lucky", "ytmusic-edit"], Rows(finals[0]).Order(StringComparer.Ordinal));
+        Assert.Equal(["tidal", "deezer", "ytmusic"], AlsoOn(finals[0]));
+        foreach (var final in finals.Skip(1))
+        {
+            Assert.Equal(Rows(finals[0]), Rows(final));
+            Assert.Equal(AlsoOn(finals[0]), AlsoOn(final));
+        }
+    }
+
+    private static RankedSearchRow ServiceRow(string id, string source, Song song)
+    {
+        var item = new JsonObject { ["Id"] = id, ["Name"] = song.Title, ["source"] = source, ["sourceName"] = source };
+        item["score"] = SearchRelevanceRanker.ScoreSong("get lucky", song);
+        return new(item, "songs", Song: song);
+    }
+
     private static RankedSearchRow Row(string id, string section, double score, string? artistName = null,
         Song? song = null, Album? album = null, ExternalPlaylist? playlist = null) => new(
         new JsonObject { ["Id"] = id, ["Name"] = artistName ?? id, ["score"] = score }, section,

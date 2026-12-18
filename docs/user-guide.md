@@ -380,8 +380,8 @@ Settings saves as you change it. Settings marked **Restarts Allstarr** restart i
 **Storage and speed**
 
 - **Song cache**: **Cache played songs** (on by default), **Maximum audio cache (GiB)** (2 GiB by default) and **Keep cached songs for (hours)** (72 by default).
-- **Speed**: **Provider streams per listener** (6 by default), **Concurrent media conversions** (2 by default) and **Search wait for music services (ms)**.
-- **Advanced: cache times, file checks and cleanup** holds cache times, **Saved-file verification** and cache cleanup.
+- **Speed**: **Provider streams per listener** (6 by default), **Concurrent media conversions** (2 by default) and **Search wait for music services (ms)**, used by artist pages, mixes and matching.
+- **Advanced: cache times, file checks and cleanup** holds cache times, **Saved-file verification**, cache cleanup and **App search wait after the library (ms)**: how long a Jellyfin or Subsonic app's search waits for music services once your library has answered (300 by default). When your library doesn't fill the page and no service has answered yet, as on the first search for something new, the search waits up to three and a half seconds for the first service with results. Services that answer later show up when the same search is made again.
 
 These limits apply to new work without a restart. When a limit is reached, new service requests get a busy answer instead of waiting forever; music from your library is not affected. See [audio capacity and cleanup](operations/storage.md).
 

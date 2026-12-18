@@ -97,7 +97,8 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             .Where(item => item.Kind == MusicItemKind.Artist).Select(item => item.Name).ToArray(), token), token);
         var capability = requested.SetEquals(["Playlist"]) ? ProviderCapabilityKind.Playlist : ProviderCapabilityKind.Metadata;
         var available = providers.GetProviderOrder(capability) ?? [];
-        var preferred = (execution.Policy?.ApplyProviderAvailability(capability, available) ?? available).FirstOrDefault();
+        var sourceOrder = execution.Policy?.ApplyProviderAvailability(capability, available) ?? available;
+        var preferred = sourceOrder.FirstOrDefault();
         var sections = new[] { ("Audio", "songs"), ("MusicAlbum", "albums"), ("MusicArtist", "artists"), ("Playlist", "playlists") }
             .Where(kind => requested.Contains(kind.Item1)).Select(kind => kind.Item2).ToArray();
         var snapshots = new RankedSearchSnapshots(query, limit, sections, preferred, clock, publish, async (rows, cancellation) =>
@@ -108,7 +109,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             await ArtistArtworkCache.PrepareSearchAsync(cache, execution, [], artists, albums, songs).WaitAsync(cancellation);
             foreach (var row in rows.Where(row => row.Artist != null))
                 row.Item["ImageTags"] = JsonSerializer.SerializeToNode(builder.ConvertArtistToJellyfinItem(row.Artist!).GetValueOrDefault("ImageTags"));
-        }, prepare);
+        }, prepare, sourceOrder);
         var libraryTask = Task.Run(async () =>
         {
             try
@@ -138,7 +139,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         var answers = new List<(string Provider, double AtMs, double CheckMs, double TookMs)>();
         // Each answer is checked against the library as soon as it arrives, beside the others, so one service's slow
         // check doesn't keep the next from starting. Rows are added one answer at a time, in the order the answers came,
-        // so the first service to answer still leads a row the others join.
+        // and the snapshots let the copy from the service first in the listener's order lead a row the others join.
         var handling = new List<Task>();
         var lastAdded = Task.CompletedTask;
         Task[] Handling() { lock (handling) return handling.ToArray(); }

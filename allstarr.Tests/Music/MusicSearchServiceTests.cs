@@ -93,6 +93,90 @@ public sealed class MusicSearchServiceTests
     }
 
     [Fact]
+    public async Task AppSearchAnswersShortlyAfterALibraryThatFillsThePageWithoutWaitingForSlowServicesOrPlaylists()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var services = new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var playlists = new TaskCompletionSource<List<ExternalPlaylist>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(_context, "Track", 20, 0, 0, null)).Returns(services.Task);
+        gateway.Setup(item => item.SearchPlaylistsAsync(_context, "Track", 20)).Returns(playlists.Task);
+        var settings = new allstarr.Models.Settings.CacheSettings { SearchAppWaitMilliseconds = 300 };
+        var service = new MusicSearchService(gateway.Object, timeProvider: clock,
+            cacheSettings: Microsoft.Extensions.Options.Options.Create(settings));
+        // A page of one song, which the library fills.
+        var request = Request("Track") with
+        {
+            Songs = new(20, Take: 1),
+            Albums = MusicSearchWindow.None,
+            Artists = MusicSearchWindow.None,
+            Playlists = new(20),
+            ForApp = true
+        };
+        try
+        {
+            var pending = service.SearchAsync(_context, request,
+                new FakeNative([new(MusicItemKind.Song, "native", "Track", "Artist", "library row")]));
+            await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(300));
+            clock.Advance(TimeSpan.FromMilliseconds(299));
+            await Task.Delay(50);
+            Assert.False(pending.IsCompleted);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            await clock.WaitForTimersAsync(MusicSearchService.AppMergeGrace);
+            clock.Advance(MusicSearchService.AppMergeGrace);
+            var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("native", Assert.Single(result.Songs).Native!.Id);
+            Assert.Empty(result.Albums);
+        }
+        finally
+        {
+            services.TrySetResult(new SearchResult());
+            playlists.TrySetResult([]);
+        }
+    }
+
+    [Fact]
+    public async Task AppSearchTheLibraryCannotFillWaitsForServicesUpToTheColdLimit()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var services = new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(_context, "Track", 20, 20, 20, null)).Returns(services.Task);
+        var settings = new allstarr.Models.Settings.CacheSettings { SearchAppWaitMilliseconds = 300 };
+        var service = new MusicSearchService(gateway.Object, timeProvider: clock,
+            cacheSettings: Microsoft.Extensions.Options.Options.Create(settings));
+        try
+        {
+            var pending = service.SearchAsync(_context, Request("Track") with { ForApp = true },
+                new FakeNative([new(MusicItemKind.Song, "native", "Track", "Artist", "library row")]));
+            await clock.WaitForTimersAsync(allstarr.Models.Settings.CacheSettings.SearchAppColdWait, TimeSpan.FromMilliseconds(300));
+            clock.Advance(TimeSpan.FromMilliseconds(300));
+            await Task.Delay(50);
+            Assert.False(pending.IsCompleted);
+            clock.Advance(allstarr.Models.Settings.CacheSettings.SearchAppColdWait - TimeSpan.FromMilliseconds(301));
+            await Task.Delay(50);
+            Assert.False(pending.IsCompleted);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            await clock.WaitForTimersAsync(MusicSearchService.AppMergeGrace);
+            clock.Advance(MusicSearchService.AppMergeGrace);
+            var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("native", Assert.Single(result.Songs).Native!.Id);
+        }
+        finally { services.TrySetResult(new SearchResult()); }
+    }
+
+    [Fact]
+    public async Task AppSearchKeepsServicesThatAnsweredWithinTheWait()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var gateway = Gateway(new SearchResult { Songs = [new Song { Id = "service", Title = "Track", Artist = "Artist" }] });
+        var service = new MusicSearchService(gateway.Object, timeProvider: clock);
+        var result = await service.SearchAsync(_context, Request("Track") with { ForApp = true }, new FakeNative([]))
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("service", Assert.Single(result.Songs).Song!.Id);
+    }
+
+    [Fact]
     public async Task SearchBoundsSynchronousOwnershipWorkWithoutBlockingTheRequest()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);

@@ -80,10 +80,15 @@ internal sealed record RankedSearchBatch(int Revision, IReadOnlyList<string> Pro
 /// Told, whenever answers arrive, which songs now rank within the limit, so the caller can start on them before the next
 /// snapshot is due. It must return at once; a snapshot may still list songs it was not told about.
 /// </param>
+/// <param name="sourceOrder">
+/// The listener's order of services. It decides which service's copy leads a row several services list, and breaks ties,
+/// so the same answers give the same snapshot whichever service answered first.
+/// </param>
 internal sealed partial class RankedSearchSnapshots(string query, int limit, IReadOnlyList<string> requested,
     string? preferred, TimeProvider clock, Func<RankedSearchBatch, CancellationToken, Task> publish,
     Func<IReadOnlyList<RankedSearchRow>, CancellationToken, Task>? refresh = null,
-    Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null)
+    Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null,
+    IReadOnlyList<string>? sourceOrder = null)
 {
     private sealed record Update(string? Provider, IReadOnlyList<RankedSearchRow> Rows,
         IReadOnlyList<string>? Late, TaskCompletionSource? Accepted = null, IReadOnlySet<string>? Linked = null,
@@ -167,7 +172,13 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                         if (row.Native != null)
                             // A library copy wins: it takes the place of every service row proven to be it.
                             while (Twin(row, token) is { } listed) Replace(listed, row);
-                        else if (Twin(row, token) is { } listed) { Join(listed, row); continue; }
+                        else if (Twin(row, token) is { } listed)
+                        {
+                            // The copy from the service listed first in the listener's order leads, whichever came first.
+                            if (Leads(row, listed)) TakeOver(listed, row);
+                            else Join(listed, row);
+                            continue;
+                        }
                         rows.Add(row);
                         fresh.Add(row);
                     }
@@ -284,16 +295,57 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         ExplicitContentLyrics = native.ExplicitContentLyrics
     };
 
-    // The listed row keeps its place and names every copy in alsoOn, its own first and one entry per service.
-    // A copy from a source already listed adds nothing, so a row joined only by its own service's copies has no alsoOn.
-    private static void Join(RankedSearchRow listed, RankedSearchRow copy)
+    // The listed row keeps its place and names every copy in alsoOn, its own first and then the others in the listener's
+    // order of services (services it doesn't name in the order they answered), one entry per service. A copy from a source already listed adds nothing, so a row joined only by
+    // its own service's copies has no alsoOn.
+    private void Join(RankedSearchRow listed, RankedSearchRow copy)
     {
         var listedAlso = listed.Item["alsoOn"] as JsonArray;
         var also = listedAlso ?? [Entry(listed)];
         foreach (var entry in copy.Item["alsoOn"] is JsonArray copies ? copies.OfType<JsonObject>().Select(part => part.DeepClone().AsObject()) : [Entry(copy)])
             if (!also.OfType<JsonObject>().Any(known => known["source"]?.GetValue<string>() == entry["source"]?.GetValue<string>()))
                 also.Add(entry);
+        if (also.Count > 2)
+        {
+            var others = also.Skip(1).OfType<JsonObject>().OrderBy(entry => SourceRank(entry["source"]?.GetValue<string>())).ToArray();
+            for (var index = also.Count - 1; index > 0; index--) also.RemoveAt(index);
+            foreach (var entry in others) also.Add(entry);
+        }
         if (listedAlso == null && also.Count > 1) listed.Item["alsoOn"] = also;
+    }
+
+    private int SourceRank(string? source)
+    {
+        if (sourceOrder == null || source == null) return int.MaxValue;
+        for (var index = 0; index < sourceOrder.Count; index++)
+            if (string.Equals(sourceOrder[index], source, StringComparison.OrdinalIgnoreCase)) return index;
+        return int.MaxValue;
+    }
+
+    private int RowRank(RankedSearchRow row) => row.Native != null ? -1 : SourceRank(row.Item["source"]?.GetValue<string>());
+
+    private bool Leads(RankedSearchRow copy, RankedSearchRow listed) => listed.Native == null && copy.Native == null &&
+        RowRank(copy) < RowRank(listed);
+
+    // The new copy takes the listed row's place, and the row it replaces becomes one of its copies.
+    private void TakeOver(RankedSearchRow listed, RankedSearchRow copy)
+    {
+        static IEnumerable<JsonObject> Parts(RankedSearchRow row) => row.Item["alsoOn"] is JsonArray parts
+            ? parts.OfType<JsonObject>().Select(part => part.DeepClone().AsObject()) : [Entry(row)];
+        var own = copy.Item["source"]?.GetValue<string>();
+        var also = new JsonArray(Entry(copy));
+        foreach (var part in Parts(copy).Skip(1).Concat(Parts(listed))
+                     .Where(part => part["source"]?.GetValue<string>() != own)
+                     .DistinctBy(part => part["source"]?.GetValue<string>())
+                     .OrderBy(part => SourceRank(part["source"]?.GetValue<string>())).ToArray())
+            also.Add(part);
+        if (also.Count > 1) copy.Item["alsoOn"] = also;
+        foreach (var list in new[] { sections[listed.Section], mixed, fresh })
+            if (list.FindIndex(row => ReferenceEquals(row, listed)) is var at and >= 0) list[at] = copy;
+        if (ReferenceEquals(top, listed)) top = copy;
+        if (ReferenceEquals(pinned, listed)) pinned = copy;
+        if (sectionOrder.GetValueOrDefault(listed.Section) is { } order) Swap(order, listed, copy);
+        if (mixedOrder != null) Swap(mixedOrder, listed, copy);
     }
 
     private static JsonObject Entry(RankedSearchRow row) => new()
@@ -368,7 +420,9 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         {
             sectionOrder.TryGetValue(section, out var order);
             if (revision == 0 || resetOrder) order = null;
-            foreach (var row in revision == 0 || resetOrder ? rows : fresh.Where(row => row.Section == section))
+            // Ties go by the listener's order of services, not by which service answered first.
+            foreach (var row in (revision == 0 || resetOrder ? rows : fresh.Where(row => row.Section == section))
+                         .OrderBy(RowRank).ToArray())
             {
                 token.ThrowIfCancellationRequested();
                 order = InsertScore(order, row, revision == 0);
@@ -382,7 +436,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             .OrderByDescending(row => row.Song != null || row.Native?.Kind == MusicItemKind.Song
                 ? DurationScore(row, row.ScoreFor(query, token)) : row.ScoreFor(query, token))
             .ThenBy(row => row.Native == null)
-            .ThenBy(row => row.Section switch { "artists" => 0, "albums" => 1, "playlists" => 2, _ => 3 }).ToArray();
+            .ThenBy(row => row.Section switch { "artists" => 0, "albums" => 1, "playlists" => 2, _ => 3 })
+            .ThenBy(RowRank).ToArray();
         if (revision == 0 || resetOrder) mixedOrder = null;
         foreach (var row in revision == 0 || resetOrder ? mixed.Concat(newcomers) : newcomers)
         {

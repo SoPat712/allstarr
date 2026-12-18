@@ -83,7 +83,9 @@ public sealed partial class ProtocolRouteFixtureTests
                     services.RemoveAll<IProtocolProviderGateway>();
                     services.AddSingleton<IProtocolProviderGateway>(gateway);
                     services.RemoveAll<MusicSearchService>();
-                    services.AddSingleton(new MusicSearchService(gateway));
+                    // The fixture checks what the sources return, so the app's search waits for all of them.
+                    services.AddSingleton(new MusicSearchService(gateway, cacheSettings: Microsoft.Extensions.Options.Options.Create(
+                        new allstarr.Models.Settings.CacheSettings { SearchAppWaitMilliseconds = 30_000 })));
                 }, new Dictionary<string, string?> { [$"{backend}:EnableExternalPlaylists"] = "false" });
             using var client = host.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(10);

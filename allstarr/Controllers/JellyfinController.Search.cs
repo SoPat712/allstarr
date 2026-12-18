@@ -282,7 +282,8 @@ public partial class JellyfinController
                 new MusicSearchWindow(externalSearchLimits.ArtistLimit),
                 _settings.EnableExternalPlaylists && externalSearchLimits.AlbumLimit > 0 && !artistSearch ? new MusicSearchWindow(integratedFetchLimit) : MusicSearchWindow.None,
                 IncludeProviders: !favoritesOnlyRequest,
-                HideLinkedProviderArtists: true),
+                HideLinkedProviderArtists: true)
+            { ForApp = true },
             await SearchedCopiesAsync(nativeSearch, HttpContext.RequestAborted),
             HttpContext.RequestAborted);
 
@@ -577,7 +578,8 @@ public partial class JellyfinController
                 new MusicSearchWindow(externalSearchLimits.AlbumLimit, Take: externalSearchLimits.AlbumLimit),
                 new MusicSearchWindow(externalSearchLimits.ArtistLimit, Take: externalSearchLimits.ArtistLimit),
                 MusicSearchWindow.None,
-                HideLinkedProviderArtists: true),
+                HideLinkedProviderArtists: true)
+            { ForApp = true },
             await SearchedCopiesAsync(native, HttpContext.RequestAborted),
             HttpContext.RequestAborted);
 

@@ -4,7 +4,7 @@ internal sealed partial class RankedSearchSnapshots
 {
     private sealed class ScoreNode(RankedSearchRow row, uint priority)
     {
-        internal readonly RankedSearchRow Row = row;
+        internal RankedSearchRow Row = row;
         internal readonly uint Priority = priority;
         internal ScoreNode? Left, Right;
         internal int Count = 1;
@@ -45,7 +45,22 @@ internal sealed partial class RankedSearchSnapshots
         priority ^= priority << 13;
         priority ^= priority >> 17;
         priority ^= priority << 5;
-        return Insert(root, Position(root, row, initial), new(row, priority));
+        var position = Position(root, row, initial);
+        // A newcomer that ties a listed row exactly goes by the listener's order of services, as the first snapshot does;
+        // anything it doesn't tie keeps its place.
+        while (!initial && position > 0 && At(root!, position - 1) is var before && before.Score == row.Score &&
+               (before.Native == null) == (row.Native == null) && Precedes(row, before))
+            position--;
+        return Insert(root, position, new(row, priority));
+    }
+
+    // Within one service its own order stands, as it does for services the listener's order doesn't name.
+    private bool Precedes(RankedSearchRow row, RankedSearchRow other) => RowRank(row) < RowRank(other);
+
+    private static RankedSearchRow At(ScoreNode node, int index)
+    {
+        var left = Count(node.Left);
+        return index < left ? At(node.Left!, index) : index == left ? node.Row : At(node.Right!, index - left - 1);
     }
 
     private static ScoreNode Insert(ScoreNode? root, int position, ScoreNode node)
@@ -74,6 +89,15 @@ internal sealed partial class RankedSearchSnapshots
             Split(root.Right, position - Count(root.Left) - 1, out root.Right, out right);
             left = RefreshNode(root);
         }
+    }
+
+    // A copy that takes over a listed row takes its node too, so the row keeps its place.
+    private static void Swap(ScoreNode? node, RankedSearchRow listed, RankedSearchRow copy)
+    {
+        if (node == null) return;
+        if (ReferenceEquals(node.Row, listed)) node.Row = copy;
+        Swap(node.Left, listed, copy);
+        Swap(node.Right, listed, copy);
     }
 
     private static IEnumerable<RankedSearchRow> Ordered(ScoreNode? node)

@@ -175,6 +175,8 @@ public static class RuntimeSettingCatalog
         Int("Cache:SearchResultsMinutes", 1, 1440); Int("Cache:PlaylistImagesHours", 1, 8760);
         items.Add(new("Cache:SearchBudgetMilliseconds", RuntimeSettingValueType.Integer, "Cache:SearchBudgetMilliseconds",
             Minimum: 100, Maximum: 30000, DefaultValue: "3500"));
+        items.Add(new("Cache:SearchAppWaitMilliseconds", RuntimeSettingValueType.Integer, "Cache:SearchAppWaitMilliseconds",
+            Minimum: 0, Maximum: 30000, DefaultValue: "300"));
         items.Add(new("Cache:SearchFirstAnswerMilliseconds", RuntimeSettingValueType.Integer, "Cache:SearchFirstAnswerMilliseconds",
             Minimum: 100, Maximum: 30000, DefaultValue: "1200"));
         items.Add(new("Cache:SearchBackgroundSeconds", RuntimeSettingValueType.Integer, "Cache:SearchBackgroundSeconds",
@@ -1091,6 +1093,7 @@ public sealed class RuntimeSettingsLiveOptions
             case ProviderAccountOptions.ListenerConnectionsKey: _providerAccounts.ListenersCanConnectOwnAccounts = (bool)value; break;
             case "Cache:SearchResultsMinutes": _cache.SearchResultsMinutes = (int)value; break;
             case "Cache:SearchBudgetMilliseconds": _cache.SearchBudgetMilliseconds = (int)value; break;
+            case "Cache:SearchAppWaitMilliseconds": _cache.SearchAppWaitMilliseconds = (int)value; break;
             case "Cache:SearchFirstAnswerMilliseconds": _cache.SearchFirstAnswerMilliseconds = (int)value; break;
             case "Cache:SearchBackgroundSeconds": _cache.SearchBackgroundSeconds = (int)value; break;
             case "Cache:SearchFailureCooldownSeconds": _cache.SearchFailureCooldownSeconds = (int)value; break;

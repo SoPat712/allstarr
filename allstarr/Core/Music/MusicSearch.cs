@@ -83,6 +83,14 @@ public sealed record MusicSearchRequest(
     bool HideLinkedProviderArtists = false)
 {
     public bool LimitProviderWait { get; init; }
+
+    /// <summary>
+    /// An app's search box, waiting on one whole answer: music services get a short wait once the library has answered
+    /// (<see cref="Models.Settings.CacheSettings.SearchAppWait"/>) and the answer goes out with those that replied, or,
+    /// when neither the library nor a service has given results by then, with the first service that does
+    /// (<see cref="AppSearchAnswer"/>).
+    /// </summary>
+    public bool ForApp { get; init; }
 }
 
 public sealed record MusicSearchResult<TPayload>(
@@ -130,8 +138,12 @@ public sealed partial class MusicSearchService(
     ILogger<MusicSearchService>? logger = null,
     TimeProvider? timeProvider = null, IRuntimeSettingsChangeSignal? settings = null,
     IDbContextFactory<AllstarrDbContext>? factory = null, ILibraryArtistLinks? artistLinks = null,
-    EmptyServiceArtists? emptyArtists = null, SearchLinkResolver? searchLinks = null)
+    EmptyServiceArtists? emptyArtists = null, SearchLinkResolver? searchLinks = null,
+    Microsoft.Extensions.Options.IOptions<Models.Settings.CacheSettings>? cacheSettings = null)
 {
+    // Once the services' wait is over, putting their rows together (identities, album evidence) gets this much more.
+    internal static readonly TimeSpan AppMergeGrace = TimeSpan.FromMilliseconds(400);
+
     private const int LinkedArtistLookups = 50;
     // Library songs found by the search's words join the media server's own results; they are read as one batch.
     private const int LibraryWordMatches = 20;
@@ -292,19 +304,39 @@ public sealed partial class MusicSearchService(
         var nativeTask = Timed(request.Songs.Fetch > 0
             ? WithLibraryWordsAsync(context, request.Query, request.Songs.Fetch, native, nativeSearch, cancellationToken)
             : nativeSearch, phases, 0, "library");
+        var clock = timeProvider ?? TimeProvider.System;
+        // An app's search answers a short while after the library does, with the services that have replied by then; a
+        // cold first search the library can't fill waits for the first service with results instead (AppSearchAnswer).
+        var app = request.ForApp && request.IncludeProviders
+            ? AppSearchAnswer.Start(LibraryFillsPageAsync(), (cacheSettings?.Value ?? new()).SearchAppWait, clock, cancellationToken)
+            : null;
+        var answerBy = app?.Ready;
+        async Task<bool> LibraryFillsPageAsync()
+        {
+            var rows = await nativeTask;
+            bool Fills(MusicSearchWindow window, MusicItemKind kind) =>
+                window.Fetch <= 0 || rows.Count(item => item.Kind == kind) >= (window.Take ?? window.Fetch);
+            return Fills(request.Songs, MusicItemKind.Song) && Fills(request.Albums, MusicItemKind.Album) &&
+                Fills(request.Artists, MusicItemKind.Artist);
+        }
         var providerTask = request.IncludeProviders
-            ? Task.Run(() => providers.SearchAsync(
-                context,
-                request.Query,
-                request.Songs.Fetch,
-                request.Albums.Fetch,
-                request.Artists.Fetch))
+            ? Task.Run(() =>
+            {
+                using (app == null ? null : ProtocolProviderGateway.AnswerAppBy(app))
+                    return providers.SearchAsync(context, request.Query, request.Songs.Fetch, request.Albums.Fetch, request.Artists.Fetch);
+            })
             : Task.FromResult(new SearchResult());
         providerTask = Timed(providerTask, phases, 1, "sources");
+        _ = providerTask.ContinueWith(_ => app?.ServicesDone(), CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         var playlistTask = request.IncludeProviders && request.Playlists.Fetch > 0
-            ? Task.Run(() => providers.SearchPlaylistsAsync(context, request.Query, request.Playlists.Fetch))
+            ? Task.Run(() =>
+            {
+                using (app == null ? null : ProtocolProviderGateway.AnswerAppBy(app))
+                    return providers.SearchPlaylistsAsync(context, request.Query, request.Playlists.Fetch);
+            })
             : Task.FromResult(new List<ExternalPlaylist>());
-        playlistTask = Timed(playlistTask, phases, 2, "sources");
+        playlistTask = Timed(playlistTask, phases, 2, "playlists");
         var nativeRows = await nativeTask;
         using var providerWindow = request.LimitProviderWait
             ? new CancellationTokenSource(TimeSpan.FromSeconds(3), timeProvider ?? TimeProvider.System) : null;
@@ -327,7 +359,20 @@ public sealed partial class MusicSearchService(
 
         async Task<MusicSearchResult<TPayload>> ComposeAsync()
         {
-            await Task.WhenAll(providerTask, playlistTask).WaitAsync(workToken);
+            if (answerBy == null) await Task.WhenAll(providerTask, playlistTask).WaitAsync(workToken);
+            else
+            {
+                // Rows that aren't put together shortly after the wait go out without the services; they are cached by then.
+                var gathering = Task.WhenAll(providerTask, playlistTask);
+                await Task.WhenAny(gathering, answerBy).WaitAsync(workToken);
+                if (!gathering.IsCompleted)
+                    await Task.WhenAny(gathering, Task.Delay(AppMergeGrace, clock, workToken));
+                workToken.ThrowIfCancellationRequested();
+                if (!providerTask.IsCompleted || !playlistTask.IsCompleted)
+                    logger?.LogInformation("Search answered without {Parts} still being put together after the app wait",
+                        !providerTask.IsCompleted && !playlistTask.IsCompleted ? "service results and playlists"
+                        : !providerTask.IsCompleted ? "service results" : "playlists");
+            }
             var gathered = Elapsed();
             long savedAt = gathered;
 
@@ -336,17 +381,19 @@ public sealed partial class MusicSearchService(
             var nativeAlbums = nativeRows.Where(item => item.Kind == MusicItemKind.Album &&
                 (context.Policy?.Preferences.ExplicitFilter != "CleanOnly" || context.Policy.Includes(item.ExplicitContentLyrics))).ToList();
             var nativeArtists = nativeRows.Where(item => item.Kind == MusicItemKind.Artist).ToList();
-            var provided = await providerTask;
+            var provided = answerBy == null ? await providerTask
+                : providerTask.IsCompletedSuccessfully ? providerTask.Result : new SearchResult();
             var songs = request.Songs.Apply(provided.Songs).ToList();
             var albums = provided.Albums.ToList();
             var artists = request.Artists.Apply(provided.Artists).ToList();
-            var playlists = request.Playlists.Apply(await playlistTask).ToList();
+            var playlists = request.Playlists.Apply(answerBy == null ? await playlistTask
+                : playlistTask.IsCompletedSuccessfully ? playlistTask.Result : []).ToList();
 
             var originalSongs = songs;
             var originalAlbums = albums;
             songs = songs.Select(song => song.Copy()).ToList();
             albums = albums.Select(album => album.Copy()).ToList();
-            using var enrichmentWindow = request.LimitProviderWait
+            using var enrichmentWindow = request.LimitProviderWait || answerBy != null
                 ? new CancellationTokenSource(EnrichmentBudget(Elapsed()), timeProvider ?? TimeProvider.System) : null;
             using var enrichmentStop = CancellationTokenSource.CreateLinkedTokenSource(workToken, enrichmentWindow?.Token ?? default);
             var enrichmentToken = enrichmentStop.Token;

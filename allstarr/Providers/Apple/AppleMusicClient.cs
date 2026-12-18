@@ -62,6 +62,10 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
     private readonly TimeProvider clock = time ?? TimeProvider.System;
     private readonly Lock rateLimitLock = new();
     private DateTimeOffset rateLimitedUntil;
+    // Apple refuses catalog search for a while at a time ("Too Many Requests", no Retry-After), and asking again every 30
+    // seconds only keeps it refusing. Each refusal in a row without a Retry-After doubles the pause, up to this.
+    private static readonly TimeSpan RepeatedRateLimitMaximum = TimeSpan.FromMinutes(15);
+    private int rateLimitsInARow;
 
     public static string NormalizeProviderId(string providerId) => ProviderIds.Canonical(providerId);
 
@@ -146,9 +150,11 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
             if (!response.IsSuccessStatusCode)
             {
                 var error = Error(response, credential != null, clock.GetUtcNow());
-                if (error.Kind == ProviderErrorKind.RateLimited) HoldOff(error.RetryAfter!.Value);
+                if (error.Kind == ProviderErrorKind.RateLimited)
+                    error = new(ProviderErrorKind.RateLimited, HoldOff(error.RetryAfter!.Value, HasRetryAfter(response)));
                 return new(null, etag, error);
             }
+            lock (rateLimitLock) rateLimitsInARow = 0;
             await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, cancellationToken);
             return new(await response.Content.ReadAsByteArrayAsync(cancellationToken), etag, null);
         }
@@ -218,14 +224,27 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
         }
     }
 
-    private void HoldOff(TimeSpan wait)
+    private TimeSpan HoldOff(TimeSpan wait, bool told)
     {
         lock (rateLimitLock)
         {
-            var until = clock.GetUtcNow() + wait;
-            if (until > rateLimitedUntil) rateLimitedUntil = until;
+            var now = clock.GetUtcNow();
+            // Requests already on their way when the pause began come back refused too; they don't count again.
+            if (rateLimitedUntil > now) return rateLimitedUntil - now;
+            rateLimitsInARow = told ? 0 : rateLimitsInARow + 1;
+            if (!told && rateLimitsInARow > 1)
+            {
+                var doubled = TimeSpan.FromTicks(wait.Ticks << Math.Min(rateLimitsInARow - 1, 10));
+                wait = doubled > RepeatedRateLimitMaximum ? RepeatedRateLimitMaximum : doubled;
+            }
+            rateLimitedUntil = now + wait;
+            return wait;
         }
     }
+
+    private static bool HasRetryAfter(HttpResponseMessage response) =>
+        response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero ||
+        response.Headers.RetryAfter?.Date is not null;
 
     private static ProviderError Error(HttpResponseMessage response, bool personal, DateTimeOffset now) => response.StatusCode switch
     {

@@ -8,7 +8,7 @@ namespace allstarr.Core.Protocols;
 public sealed partial class ProtocolProviderGateway
 {
     private async Task<List<Album>> EnrichAlbumReleasesAsync(ProtocolExecutionContext protocol, List<Album> albums,
-        IReadOnlyList<ProviderRouteCandidate<IProviderMetadataCapability>> candidates)
+        IReadOnlyList<ProviderRouteCandidate<IProviderMetadataCapability>> candidates, Task? answerBy = null)
     {
         albums = MusicAlbumReleases.Collapse(albums);
         var incomplete = albums.GroupBy(MusicAlbumReleases.FamilyKey).Where(group => group.Count() > 1)
@@ -53,7 +53,8 @@ public sealed partial class ProtocolProviderGateway
             }
         })));
         _ = work.ContinueWith(_ => timeout.Dispose(), TaskScheduler.Default);
-        await Task.WhenAny(work, Task.Delay(TimeSpan.FromMilliseconds(500), clock, protocol.CancellationToken));
+        // An app's search gives cached evidence a moment, not a service round trip; a fetch it starts is cached for next time.
+        await Task.WhenAny(work, Task.Delay(TimeSpan.FromMilliseconds(answerBy == null ? 500 : 50), clock, protocol.CancellationToken));
         protocol.CancellationToken.ThrowIfCancellationRequested();
         if (!work.IsCompletedSuccessfully) return albums;
         var enriched = work.Result;

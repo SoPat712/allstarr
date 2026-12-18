@@ -284,6 +284,35 @@ public sealed class AppleMusicClientTests
     }
 
     [Fact]
+    public async Task Repeated_refusals_without_a_retry_after_double_the_pause_until_a_request_succeeds()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var limited = true;
+        var calls = 0;
+        using var http = new HttpClient(new AppleProviderTestFactory.Handler(_ =>
+        {
+            calls++;
+            return limited ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) : Json("""{"results":{"songs":{"data":[]}}}""");
+        }));
+        var metadata = new AppleMusicKitMetadataCapabilityAdapter(AppleProviderTestFactory.Client(http, time: clock));
+
+        // Apple's refusals come without a Retry-After; asking again every 30 seconds only keeps them coming.
+        foreach (var expected in new[] { 30, 60, 120, 240 })
+        {
+            var refused = await metadata.SearchTracksAsync(Public(), new("Song", new(5)));
+            Assert.Equal(TimeSpan.FromSeconds(expected), refused.Error!.RetryAfter);
+            clock.Advance(TimeSpan.FromSeconds(expected));
+        }
+        Assert.Equal(4, calls);
+
+        limited = false;
+        Assert.True((await metadata.SearchTracksAsync(Public(), new("Song", new(5)))).IsSuccess);
+        limited = true;
+        var afterSuccess = await metadata.SearchTracksAsync(Public(), new("Song", new(5)));
+        Assert.Equal(TimeSpan.FromSeconds(30), afterSuccess.Error!.RetryAfter);
+    }
+
+    [Fact]
     public void Account_settings_projection_keeps_only_non_secret_values()
     {
         var descriptor = AppleMusicKitPlaylistCapabilityAdapter.Descriptor([AppleMusicKitPlaylistCapabilityAdapter.MetadataDescriptor]);

@@ -279,6 +279,7 @@ public sealed partial class ProtocolProviderGateway(
     private readonly IProviderAudioVerifier streamVerifier = audioVerifier ?? new ProviderAudioVerifier();
     private ITrackMediaFactsStore? MediaFacts => identities as ITrackMediaFactsStore;
     private const int ProviderSearchConcurrency = 4;
+    private static readonly TimeSpan ManualSourceMoment = TimeSpan.FromMilliseconds(100);
     private const int RelationshipSearchLimit = 10;
     private static readonly TimeSpan ExactRouteMissTtl = TimeSpan.FromMinutes(2);
 
@@ -429,14 +430,25 @@ public sealed partial class ProtocolProviderGateway(
                 : await effectivePolicies.ResolveAsync(protocol.CancellationToken);
     }
 
-    public async Task<SearchResult> SearchAsync(
+    public Task<SearchResult> SearchAsync(
         ProtocolExecutionContext protocol,
         string query,
         int songLimit,
         int albumLimit,
         int artistLimit,
-        string? providerId = null)
+        string? providerId = null) => SearchCoreAsync(protocol, query, songLimit, albumLimit, artistLimit, providerId,
+            AppAnswerScope.Value);
+
+    private async Task<SearchResult> SearchCoreAsync(
+        ProtocolExecutionContext protocol,
+        string query,
+        int songLimit,
+        int albumLimit,
+        int artistLimit,
+        string? providerId,
+        AppSearchAnswer? app)
     {
+        var answerBy = app?.Ready;
         ArgumentNullException.ThrowIfNull(protocol);
         var requestedProviderId = string.IsNullOrWhiteSpace(providerId)
             ? null
@@ -476,6 +488,11 @@ public sealed partial class ProtocolProviderGateway(
                 candidate, query, fetchLimit, songLimit > 0, albumLimit > 0, artistLimit > 0, settings);
             return (Snapshot: snapshot, CompletedAfter: clock.GetElapsedTime(searchStarted));
         }).ToArray();
+        // A manual-only source (ArtistGrid's trackers, say) joins when it has answered in time but is never waited for:
+        // the search answers on the sources used automatically, unless there are none.
+        var awaited = Enumerable.Range(0, searchTasks.Length)
+            .Where(index => IsAutomaticProvider(NormalizeProvider(plan.Candidates[index].Provider.Id), effectivePolicy)).ToArray();
+        if (awaited.Length == 0) awaited = Enumerable.Range(0, searchTasks.Length).ToArray();
         bool Useful(int index)
         {
             if (!searchTasks[index].IsCompletedSuccessfully || searchTasks[index].Result.Snapshot is not { } answer) return false;
@@ -483,16 +500,31 @@ public sealed partial class ProtocolProviderGateway(
                 answer.Result.Albums.Count > 0 || answer.Result.Artists.Count > 0;
         }
         // The preferred source and two others are plenty, so a search answered from cache doesn't sit out the window.
-        await WaitForFirstAnswersAsync(searchTasks, () => Enumerable.Range(0, searchTasks.Length).Any(Useful), settings, protocol.CancellationToken,
-            () => searchTasks[0].IsCompleted && Enumerable.Range(0, searchTasks.Length).Count(Useful) >= 3);
+        await WaitForFirstAnswersAsync(awaited.Select(index => (Task)searchTasks[index]).ToArray(), () => awaited.Any(Useful), settings,
+            protocol.CancellationToken, () => awaited.Length > 0 && searchTasks[awaited[0]].IsCompleted && awaited.Count(Useful) >= 3, answerBy,
+            app == null ? null : app.ServiceAnswered);
+        // Once every automatic source has answered, one still at work (a manual-only source answering from its cache, say)
+        // gets a moment more, never longer.
+        var unawaited = searchTasks.Where((task, index) => !task.IsCompleted && !awaited.Contains(index)).ToArray();
+        if (unawaited.Length > 0 && awaited.All(index => searchTasks[index].IsCompleted) && answerBy?.IsCompleted != true)
+        {
+            var moment = Task.Delay(ManualSourceMoment, clock, protocol.CancellationToken);
+            var waits = new List<Task> { Task.WhenAll(unawaited), moment };
+            if (answerBy != null) waits.Add(answerBy);
+            await Task.WhenAny(waits);
+            protocol.CancellationToken.ThrowIfCancellationRequested();
+        }
+        // What has answered now is the answer; anything finishing while it is put together waits for the next search, so
+        // the same sources always give the same rows.
+        var answered = searchTasks.Select(task => task.IsCompletedSuccessfully).ToArray();
         logger?.LogInformation("Search answered after {Milliseconds} ms with {Answered} of {Sources} sources; still working: {Pending}",
-            (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, searchTasks.Count(task => task.IsCompleted), searchTasks.Length,
-            string.Join(", ", plan.Candidates.Where((_, index) => !searchTasks[index].IsCompleted).Select(candidate => candidate.Provider.Id)));
+            (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, answered.Count(done => done), searchTasks.Length,
+            string.Join(", ", plan.Candidates.Where((_, index) => !answered[index]).Select(candidate => candidate.Provider.Id)));
 
         var searchSongs = new List<Song>();
         for (var index = 0; index < searchTasks.Length; index++)
         {
-            if (!searchTasks[index].IsCompletedSuccessfully) continue;
+            if (!answered[index]) continue;
             var outcome = searchTasks[index].Result;
             if (outcome.CompletedAfter > searchBudget) continue;
             var snapshot = outcome.Snapshot;
@@ -518,7 +550,7 @@ public sealed partial class ProtocolProviderGateway(
             routed.Albums, searchSongs);
 
         if (albumLimit > 0 && routed.Albums.Count > 1 && effectivePolicy?.Preferences.ExplicitFilter != "CleanOnly")
-            routed.Albums = await EnrichAlbumReleasesAsync(protocol, routed.Albums, plan.Candidates);
+            routed.Albums = await EnrichAlbumReleasesAsync(protocol, routed.Albums, plan.Candidates, answerBy);
         var albumsChecked = (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds;
         var songs = await CollapseVerifiedSearchTracksAsync(
             routed.Songs.Where(song => effectivePolicy?.Includes(song) != false).ToArray(),
@@ -543,19 +575,23 @@ public sealed partial class ProtocolProviderGateway(
 
     // Apps wait for one whole answer, so it can't be held back for the slowest of many sources. Once the first window has
     // passed, any useful answer goes out; whatever arrives later still fills the cache for the next search.
+    // An app's search (answerBy given) answers when answerBy ends, whatever has arrived by then; usefulAnswerArrived tells
+    // it when the first useful answer is in, which a cold first search waits for.
     private async Task WaitForFirstAnswersAsync(IReadOnlyList<Task> work, Func<bool> hasUsefulAnswer, CacheSettings settings, CancellationToken cancellationToken,
-        Func<bool>? hasEnough = null)
+        Func<bool>? hasEnough = null, Task? answerBy = null, Action? usefulAnswerArrived = null)
     {
         var clock = timeProvider ?? TimeProvider.System;
         var latest = Task.Delay(settings.SearchBudget, clock, cancellationToken);
         var soon = settings.SearchFirstAnswer < settings.SearchBudget ? Task.Delay(settings.SearchFirstAnswer, clock, cancellationToken) : latest;
-        while (!latest.IsCompleted)
+        while (!latest.IsCompleted && answerBy?.IsCompleted != true)
         {
             // Listed before the checks below, so a source finishing in between still wakes this loop.
             var pending = work.Where(task => !task.IsCompleted).Append(latest).ToArray();
+            if (usefulAnswerArrived != null && hasUsefulAnswer()) usefulAnswerArrived();
             if (pending.Length == 1) break;
             if (soon.IsCompleted && hasUsefulAnswer() || hasEnough?.Invoke() == true) break;
-            await Task.WhenAny(soon.IsCompleted ? pending : pending.Append(soon));
+            var wake = soon.IsCompleted ? pending : pending.Append(soon);
+            await Task.WhenAny(answerBy == null ? wake : wake.Append(answerBy));
         }
         cancellationToken.ThrowIfCancellationRequested();
     }
@@ -1122,10 +1158,16 @@ public sealed partial class ProtocolProviderGateway(
         return [];
     }
 
-    public async Task<List<ExternalPlaylist>> SearchPlaylistsAsync(
+    public Task<List<ExternalPlaylist>> SearchPlaylistsAsync(
         ProtocolExecutionContext protocol,
         string query,
-        int limit)
+        int limit) => SearchPlaylistsCoreAsync(protocol, query, limit, AppAnswerScope.Value?.Ready);
+
+    private async Task<List<ExternalPlaylist>> SearchPlaylistsCoreAsync(
+        ProtocolExecutionContext protocol,
+        string query,
+        int limit,
+        Task? answerBy)
     {
         ArgumentNullException.ThrowIfNull(protocol);
         limit = Math.Clamp(limit, 1, 200);
@@ -1145,7 +1187,7 @@ public sealed partial class ProtocolProviderGateway(
         var gate = new SemaphoreSlim(ProviderSearchConcurrency);
         var searches = plan.Candidates.Select(candidate => Task.Run(() => SearchProviderAsync(candidate))).ToArray();
         await WaitForFirstAnswersAsync(searches, () => searches.Any(task => task.IsCompletedSuccessfully && task.Result.Count > 0),
-            settings, protocol.CancellationToken);
+            settings, protocol.CancellationToken, answerBy: answerBy);
         return searches.Where(task => task.IsCompletedSuccessfully).SelectMany(task => task.Result).Take(limit).ToList();
 
         async Task<List<ExternalPlaylist>> SearchProviderAsync(ProviderRouteCandidate<IProviderPlaylistCapability> candidate)

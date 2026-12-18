@@ -444,6 +444,24 @@ public sealed partial class ProtocolProviderGateway
     internal static readonly TimeSpan BackgroundPacingMemory = TimeSpan.FromHours(1);
 
     private static readonly AsyncLocal<bool> BackgroundSearchScope = new();
+    private static readonly AsyncLocal<AppSearchAnswer?> AppAnswerScope = new();
+
+    /// <summary>
+    /// Marks the searches started in the calling flow, until disposed, as an app's search box waiting on one whole
+    /// answer: once <paramref name="answer"/> is ready they answer with the sources that have replied. The others keep
+    /// going and fill the cache, so the same search lists them next time.
+    /// </summary>
+    internal static IDisposable AnswerAppBy(AppSearchAnswer answer)
+    {
+        var previous = AppAnswerScope.Value;
+        AppAnswerScope.Value = answer;
+        return new AppAnswerMark(previous);
+    }
+
+    private sealed class AppAnswerMark(AppSearchAnswer? previous) : IDisposable
+    {
+        public void Dispose() => AppAnswerScope.Value = previous;
+    }
 
     /// <summary>
     /// Marks the searches started in the calling flow, until disposed, as background work: they wait behind listeners'
