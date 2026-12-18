@@ -10,6 +10,7 @@
   import { adminOidc, type OidcStatus } from "$lib/admin-oidc";
   import { liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
+  import { BETTER_COPIES_OFFERED } from "$lib/library-better-copies";
   import { slideIndicator } from "$lib/slide-indicator";
   import RouteError from "$lib/components/RouteError.svelte";
   import UiIcon from "$lib/components/UiIcon.svelte";
@@ -44,7 +45,7 @@
     { id: "better-copies", label: "Better copies", href: "#/library/better-copies" },
     { id: "wanted", label: "Wanted", href: "#/library/wanted" },
     { id: "import", label: "Import", href: "#/library/import" },
-  ];
+  ].filter((item) => BETTER_COPIES_OFFERED || item.id !== "better-copies");
   const bootMessages = [
     "Checking your session",
     "Loading account access",
@@ -270,7 +271,7 @@
     if (path === "/library/to-library") return import("$lib/components/LibraryPromotionsView.svelte");
     if (path === "/library/wanted") return import("$lib/components/WantedView.svelte");
     if (path === "/library/duplicates") return import("$lib/components/LibraryDuplicatesView.svelte");
-    if (path === "/library/better-copies") return import("$lib/components/LibraryBetterCopiesView.svelte");
+    if (path === "/library/better-copies" && BETTER_COPIES_OFFERED) return import("$lib/components/LibraryBetterCopiesView.svelte");
     if (path === "/library/smart") return import("$lib/components/SmartPlaylistsView.svelte");
     if (path === "/library/cached") {
       return import("$lib/components/DownloadsView.svelte");

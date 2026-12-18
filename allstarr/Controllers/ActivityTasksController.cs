@@ -91,7 +91,8 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 .Where(item => item.JobType == HealthSmokeService.JobType && (everyone || item.OwnerUserId == session.AllstarrUserId) ||
                     everyone && item.JobType == DurableBackupService.JobType && item.Id == DurableBackupService.ScheduleId && item.OwnerUserId == null ||
                     everyone && item.JobType == LyricsRefreshService.Type && item.Id == LyricsRefreshSchedule.ScheduleId && item.OwnerUserId == null ||
-                    everyone && UpkeepSchedules.JobTypes.Contains(item.JobType) && item.OwnerUserId == null)
+                    // A paused housekeeping schedule belongs to a task this deployment doesn't run (a frozen feature).
+                    everyone && UpkeepSchedules.JobTypes.Contains(item.JobType) && item.OwnerUserId == null && item.Enabled)
                 .OrderBy(item => item.NextRunAt).ThenBy(item => item.Id).Take(10 + UpkeepSchedules.JobTypes.Length).ToArrayAsync(cancellationToken);
             var serviceTypes = serviceSchedules.Select(item => item.JobType).Distinct().ToArray();
             var serviceOwners = serviceSchedules.Select(item => item.OwnerUserId).Distinct().ToArray();

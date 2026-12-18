@@ -184,6 +184,8 @@ Only copies Allstarr placed can be acted on. `POST …/duplicates/{key}/quaranti
 
 ### Better copies
 
+Better copies are not part of version 3.0: the weekly scan does not run, the dashboard has no Library → Better copies tab and every `/api/admin/library/better-copies` route answers 404. Proposals and held originals a beta stored stay where they are. The rest of this section describes the feature as it works when it is switched back on.
+
 Allstarr looks for better copies of library songs once a week, and when an administrator asks (`POST /api/admin/library/better-copies/scan`). A better copy is lossless where the library file is lossy, or, where both are lossless, has more bits per sample or a higher sample rate and nothing less. It must be the same recording (a verified service identity of the song's recording, the matching the rest of Allstarr uses), the same version (never a live take, remix or edit unless the library song is one), and within three seconds of the song's length. Only services the song's listener can download from count; for the media server's own songs, those of the administrator the scan runs for. Copies whose quality a service does not report are not proposed.
 
 A scan only reads files and records proposals; it never changes the library, and there is no automatic mode. `GET /api/admin/library/better-copies` lists them: listeners see their own songs', administrators the household's. A song changes only when the person it belongs to approves it: the listener who added it, or an administrator for the media server's own songs. **Dismiss** keeps a song off the list until a service offers a better quality than the one dismissed.

@@ -2,7 +2,11 @@ import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { mockApi } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
+import { BETTER_COPIES_OFFERED } from "../src/lib/library-better-copies";
 
+// Better copies are frozen for 3.0; library-better-copies-frozen.e2e.ts checks the tab is gone. These run again when
+// the feature is switched back on.
+test.skip(!BETTER_COPIES_OFFERED, "Better copies are frozen for 3.0");
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 
 const quality = {

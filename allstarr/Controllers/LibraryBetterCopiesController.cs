@@ -4,6 +4,7 @@ using allstarr.Filters;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Controllers;
@@ -11,15 +12,23 @@ namespace allstarr.Controllers;
 /// <summary>
 /// Better copies of library songs. Every proposal is only a proposal: a song changes only when the listener who added it
 /// (an administrator for the media server's own songs) approves it here. Listeners see their own songs' proposals;
-/// administrators see the household's.
+/// administrators see the household's. While the feature is frozen (<see cref="LibraryBetterCopies.Offered"/>) every route
+/// answers 404.
 /// </summary>
 [ApiController]
 [Route("api/admin/library/better-copies")]
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class LibraryBetterCopiesController(LibraryBetterCopies copies, IDbContextFactory<AllstarrDbContext> factory,
-    IAntiforgery antiforgery) : ControllerBase
+    IAntiforgery antiforgery) : ControllerBase, IActionFilter
 {
     private const int MaxBatch = 200;
+
+    void IActionFilter.OnActionExecuting(ActionExecutingContext context)
+    {
+        if (!LibraryBetterCopies.Offered) context.Result = NotFound();
+    }
+
+    void IActionFilter.OnActionExecuted(ActionExecutedContext context) { }
 
     public sealed record BatchRequest(Guid[]? Ids);
 

@@ -52,6 +52,14 @@ public sealed record LibraryBetterCopyScanResult(int Checked, int Proposed, int 
 /// </summary>
 public sealed partial class LibraryBetterCopies
 {
+    /// <summary>
+    /// Better copies are frozen for 3.0: the code stays, but the weekly scan is not scheduled, the admin routes answer
+    /// 404 and the dashboard has no Library → Better copies tab. Proposals and held originals already stored stay as
+    /// they are. To bring the feature back, set this to true together with <c>BETTER_COPIES_OFFERED</c> in
+    /// <c>webui/src/lib/library-better-copies.ts</c>.
+    /// </summary>
+    public static readonly bool Offered = false;
+
     public const string ScanJobType = "library.better-copies.scan";
     public const string ReplaceJobType = "library.better-copies.replace";
     internal const string Category = "library-better-copies";

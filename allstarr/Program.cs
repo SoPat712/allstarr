@@ -123,7 +123,10 @@ builder.Services.AddSingleton<allstarr.Core.Matching.ILibraryBetterCopyDownloads
 builder.Services.AddSingleton<allstarr.Core.Matching.LibraryBetterCopies>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Matching.LibraryBetterCopyScanJobHandler>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Matching.LibraryBetterCopyReplaceJobHandler>();
-builder.Services.AddUpkeepTask<allstarr.Core.Matching.LibraryBetterCopyScanUpkeep>();
+// Frozen for 3.0 (see LibraryBetterCopies.Offered): the weekly scan isn't scheduled. The job handlers stay so a scan or
+// swap queued before the freeze still finishes.
+if (allstarr.Core.Matching.LibraryBetterCopies.Offered)
+    builder.Services.AddUpkeepTask<allstarr.Core.Matching.LibraryBetterCopyScanUpkeep>();
 builder.Services.AddSingleton<allstarr.Core.Music.LibraryFileLyrics>();
 builder.Services.AddSingleton<allstarr.Core.Music.JellyfinItemLyrics>();
 builder.Services.AddSingleton<allstarr.Core.Music.AddedSongLyrics>();

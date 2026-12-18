@@ -92,6 +92,21 @@ public sealed class LibraryBetterCopiesTests : IAsyncLifetime
     }
 
     [Fact]
+    public void WhileFrozenEveryBetterCopiesRouteAnswersNotFound()
+    {
+        Assert.False(LibraryBetterCopies.Offered);
+        var controller = new allstarr.Controllers.LibraryBetterCopiesController(null!, null!, null!);
+        var context = new Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext(
+            new Microsoft.AspNetCore.Mvc.ActionContext(new Microsoft.AspNetCore.Http.DefaultHttpContext(),
+                new Microsoft.AspNetCore.Routing.RouteData(), new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor()),
+            [], new Dictionary<string, object?>(), controller);
+
+        ((Microsoft.AspNetCore.Mvc.Filters.IActionFilter)controller).OnActionExecuting(context);
+
+        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(context.Result);
+    }
+
+    [Fact]
     public async Task AScanOnlyProposesAndChangesNothing()
     {
         var track = await TrackAsync("item-1", "Artist/Album/01 Song.mp3", 200_000);

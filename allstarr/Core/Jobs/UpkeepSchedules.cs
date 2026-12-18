@@ -58,12 +58,23 @@ public sealed class UpkeepSchedules(
 
     public async Task EnsureAsync(CancellationToken cancellationToken = default)
     {
-        if (_registered.Length == 0) return;
-        var ids = _registered.Select(item => item.ScheduleId).ToArray();
+        var ids = All.Select(item => item.ScheduleId).ToArray();
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
         var rows = await db.JobSchedules.Where(item => ids.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
         var now = clock.UtcNow;
         var changed = false;
+        // A built-in schedule whose task this deployment no longer runs (a frozen feature) is paused rather than left to
+        // fail every time it comes due; it comes back on when the task is registered again.
+        foreach (var retired in All.Except(_registered))
+        {
+            if (!rows.TryGetValue(retired.ScheduleId, out var row) || !row.Enabled ||
+                row.JobType != retired.JobType || row.OwnerUserId != null)
+                continue;
+            row.Enabled = false;
+            row.UpdatedAt = now;
+            row.Revision++;
+            changed = true;
+        }
         foreach (var definition in _registered)
         {
             if (!rows.TryGetValue(definition.ScheduleId, out var row))
