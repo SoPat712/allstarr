@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
+using allstarr.Core.Identity;
 using allstarr.Core.Operations;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
+using allstarr.Services.Admin;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Configuration;
@@ -65,6 +67,8 @@ public sealed partial class BackendSetupService(IDbContextFactory<AllstarrDbCont
             }
             finally { CryptographicOperations.ZeroMemory(bytes); }
         }
+        if (request.UseForLibraryScans && backend == BackendType.Subsonic)
+            await StoreSubsonicLibraryGrantAsync(db, verified, request.Password, token);
         await settings.StageBatchAsync(db, writes, "guided-setup", cancellationToken: token);
         db.AuditEvents.Add(new AuditEventRecord
         {
@@ -80,5 +84,38 @@ public sealed partial class BackendSetupService(IDbContextFactory<AllstarrDbCont
         await transaction.CommitAsync(token);
         configuration["Setup:BackendConfigured"] = "true";
         configuration["Setup:BackendRestartRequired"] = "true";
+    }
+
+    // A Subsonic server answers only to a listener's own password, so the library index needs the administrator's
+    // permission to keep theirs. Given on the Connect form, it is the same encrypted grant "Let Allstarr manage my
+    // playlists" stores later, kept for the Allstarr user that signing in with this account resolves to.
+    private async Task StoreSubsonicLibraryGrantAsync(AllstarrDbContext db, AdminOidcBackendUser verified, string password,
+        CancellationToken token)
+    {
+        const string backendType = "subsonic", instance = "primary";
+        var user = await db.Users.SingleOrDefaultAsync(item => item.BackendType == backendType &&
+            item.BackendInstanceId == instance && item.BackendPrincipalId == verified.UserId, token);
+        if (user is { Enabled: false }) return;
+        if (user == null)
+        {
+            var now = clock.UtcNow;
+            user = new UserRecord
+            {
+                Id = Guid.CreateVersion7(),
+                BackendType = backendType,
+                BackendInstanceId = instance,
+                BackendPrincipalId = verified.UserId,
+                DisplayName = string.IsNullOrWhiteSpace(verified.Name) ? verified.UserId : verified.Name.Trim(),
+                IsAdmin = true,
+                CreatedAt = now,
+                UpdatedAt = now,
+                LastSeenAt = now
+            };
+            db.Users.Add(user);
+            await db.SaveChangesAsync(token);
+        }
+        var bytes = EncryptedSecretStore.SubsonicPlaylistGrantPayload(verified.UserId, password);
+        try { await secrets.StoreWithinTransactionAsync(db, user.Id, BackendCredentialScope.SubsonicPurpose, bytes, cancellationToken: token); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 }

@@ -265,7 +265,7 @@ public sealed partial class EncryptedSecretStore
             principal.BackendInstanceId, principal.BackendPrincipalId, cancellationToken);
         var existing = await PlaylistGrants(db, user).OrderByDescending(item => item.UpdatedAt)
             .Select(item => (Guid?)item.Id).FirstOrDefaultAsync(cancellationToken);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { username = user.BackendPrincipalId, password });
+        var bytes = SubsonicPlaylistGrantPayload(user.BackendPrincipalId, password);
         try
         {
             var info = await StoreWithinTransactionAsync(db, user.Id,
@@ -276,6 +276,10 @@ public sealed partial class EncryptedSecretStore
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
+
+    /// <summary>What a Subsonic listener's grant holds: their own sign-in, read back by the library index and playlist sync.</summary>
+    internal static byte[] SubsonicPlaylistGrantPayload(string username, string password) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { username, password });
 
     public async Task RevokeSubsonicPlaylistGrantAsync(
         AllstarrPrincipal principal, CancellationToken cancellationToken = default)
