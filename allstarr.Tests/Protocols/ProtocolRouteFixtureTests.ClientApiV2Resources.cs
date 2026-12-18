@@ -68,7 +68,7 @@ public sealed partial class ProtocolRouteFixtureTests
             "lyricsTranslation", "tracks", "tracksFacts", "batch", "myLibraries", "artists", "lyricsSearchServices", "lyricsSearchServicesResolve",
             "playbackRequestStatus", "sound", "trackMatch", "providerIcons", "mixRows", "artistFollow", "albumAppearances", "historyRows",
             "trackLyrics", "artistCandidates", "artistIdentity", "albumIdentity", "search", "resumableDownloads", "librarySize", "datedPlays",
-            "autoplaySeeds", "artistPages", "searchLinks"
+            "autoplaySeeds", "artistPages", "searchLinks", "playbackAttempts"
         })
             Assert.NotNull(session["features"]![name]);
         await AssertV2ResourceRead(client, "/allstarr/v1/session", session);
