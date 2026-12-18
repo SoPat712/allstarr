@@ -248,6 +248,7 @@ public sealed class ItemDetailsReader(
             .OfType<ExternalMetadataSnapshotRecord>().Select(item => item.Id).Distinct().ToArray();
         var payloads = chosen.Length == 0 ? new Dictionary<Guid, string>() : await db.ExternalMetadataSnapshots.AsNoTracking()
             .Where(item => chosen.Contains(item.Id)).ToDictionaryAsync(item => item.Id, item => item.PayloadJson, token);
+        var readSongs = new List<(Source Source, CanonicalRecordingIdentity? Recording, ExternalMetadataSnapshotRecord? Snapshot, Song? Song)>();
         foreach (var source in external)
         {
             if (native.ContainsKey(source.Id)) continue;
@@ -268,10 +269,28 @@ public sealed class ItemDetailsReader(
                     if (song != null) break;
                 }
             song ??= observedSongs?.GetValueOrDefault(source.Id);
+            readSongs.Add((source, recording, snapshot, song));
+        }
+        Step("stored songs");
+        // A song nothing is stored or cached for here, such as a mix row found by a background job or a song played long
+        // ago, is still the song the media-server item route opens: it is read from its service the same way, a few at a
+        // time and within a time limit, instead of being reported missing. A recording is read from the services its
+        // verified links name.
+        // A recording id that names no recording is unknown, and stays so.
+        var unread = readSongs.Where(item => item.Song == null && (item.Source.Provider != "allstarr" || item.Recording != null))
+            .Select(item => new SongFetch(item.Source, item.Source.Provider != "allstarr" ? [] : links
+                .Where(link => link.CanonicalRecordingId == item.Recording!.Id && policy.IsEnabled(link.ProviderId))
+                .Select(link => (link.ProviderId, link.ExternalId)).Distinct().Take(2).ToArray()))
+            .ToArray();
+        var fetched = unread.Length == 0 || gateway == null ? new Dictionary<string, Song>(StringComparer.Ordinal)
+            : await FetchSongsAsync(execution, unread, policy);
+        foreach (var (source, recording, snapshot, stored) in readSongs)
+        {
+            var song = stored ?? fetched.GetValueOrDefault(source.Id);
             if (song == null || source.Provider != "allstarr" && !policy.IsEnabled(song.ExternalProvider!) || !policy.Includes(song)) continue;
             song.Id = source.Id;
-            song.CanonicalRecordingId = recording?.Id ?? decisions.Where(item => item.ExternalSnapshotId == snapshot?.Id)
-                .MaxBy(item => item.DecisionVersion)?.CanonicalRecordingId;
+            song.CanonicalRecordingId = recording?.Id ?? (stored == null ? song.CanonicalRecordingId : null) ??
+                decisions.Where(item => item.ExternalSnapshotId == snapshot?.Id).MaxBy(item => item.DecisionVersion)?.CanonicalRecordingId;
             song.Isrc = recording?.Isrc ?? song.Isrc;
             // Catalog metadata may advertise a format; only measured facts populate audio.
             song.Codec = null;
@@ -481,10 +500,87 @@ public sealed class ItemDetailsReader(
             .Select(pair => (JsonElement?)pair.Value).FirstOrDefault() : null;
 
     private sealed record Source(string Id, string Provider, string ExternalId);
+    private sealed record SongFetch(Source Source, IReadOnlyList<(string Provider, string ExternalId)> Linked);
     private sealed record NativeDetails(bool Saved, int? Rating, bool IsSong);
 
     private static bool SameNativeId(string first, string second) => first == second ||
         Guid.TryParse(first, out var firstId) && Guid.TryParse(second, out var secondId) && firstId == secondId;
+
+    // How long a read waits for songs fetched from their services, how many it fetches at once, how long a fetch still
+    // running then may go on to fill the cache for the next read, and how long a song its service doesn't know is not
+    // asked for again.
+    private static readonly TimeSpan FetchBudget = TimeSpan.FromSeconds(8);
+    private const int FetchConcurrency = 6;
+    private static readonly TimeSpan FetchLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan UnknownSongKept = TimeSpan.FromMinutes(30);
+
+    private async Task<Dictionary<string, Song>> FetchSongsAsync(ProtocolExecutionContext execution, IReadOnlyList<SongFetch> wanted,
+        EffectiveProviderPolicySnapshot policy)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var owner = execution.RequireActor().EffectiveUserId!.Value;
+        var sources = wanted.Select(item => item.Source).ToArray();
+        string UnknownKey(Source source) => $"item-details:unknown-song:{owner:N}:{source.Provider}:{source.ExternalId}";
+        // The fetches run on their own time limit, not the request's: one still running when the read stops waiting
+        // finishes into the metadata cache, where the next read finds it.
+        var limit = new CancellationTokenSource(FetchLimit);
+        var detached = ClientApiV2.V2AutoplayReader.Bounded(execution, DateTimeOffset.UtcNow + FetchLimit, limit.Token);
+        var gate = new SemaphoreSlim(FetchConcurrency);
+        Task<(Song? Song, string Outcome)>[] fetches;
+        // Nothing of the request travels with a fetch that may outlast it.
+        using (ExecutionContext.SuppressFlow())
+            fetches = wanted.Select(item => Task.Run<(Song? Song, string Outcome)>(async () =>
+            {
+                var source = item.Source;
+                // A source the listener turned off is never asked; one that said it lacks the song isn't asked again soon.
+                if (source.Provider != "allstarr" && !policy.IsEnabled(source.Provider)) return (null, "off");
+                try
+                {
+                    if (cache.IsEnabled && await cache.ExistsAsync(UnknownKey(source))) return (null, "unknown");
+                    await gate.WaitAsync(limit.Token);
+                    Song? song = null;
+                    // A recording is read from its linked services, else as stored: finding it a source anew means
+                    // searching every service, which playback does when it is played, not a read of its details.
+                    try
+                    {
+                        if (source.Provider != "allstarr") song = await gateway!.GetSongAsync(detached, source.Provider, source.ExternalId);
+                        else
+                        {
+                            foreach (var (provider, externalId) in item.Linked)
+                            {
+                                try { song = await gateway!.GetSongAsync(detached, provider, externalId); }
+                                catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException) { }
+                                if (song != null) break;
+                            }
+                            song ??= await gateway!.GetStoredSongAsync(detached, source.Provider, source.ExternalId);
+                        }
+                    }
+                    finally { gate.Release(); }
+                    if (song == null && cache.IsEnabled) await cache.SetStringAsync(UnknownKey(source), "1", UnknownSongKept);
+                    return (song, song == null ? "unknown" : "found");
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    return (null, error is OperationCanceledException ? "unfinished" : "failed");
+                }
+            })).ToArray();
+        var all = Task.WhenAll(fetches);
+        _ = all.ContinueWith(_ => { limit.Dispose(); gate.Dispose(); }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        try { await all.WaitAsync(FetchBudget, execution.CancellationToken); }
+        catch (TimeoutException) { }
+        var results = sources.Select((source, index) => (Source: source, Fetched: fetches[index].IsCompletedSuccessfully
+            ? fetches[index].Result : (Song: (Song?)null, Outcome: "unfinished"))).ToArray();
+        var songs = results.Where(item => item.Fetched.Song != null)
+            .ToDictionary(item => item.Source.Id, item => item.Fetched.Song!, StringComparer.Ordinal);
+        logger?.LogInformation("Item details fetched {Fetched} of {Wanted} songs from their services in {ElapsedMs} ms ({Outcomes}; by source {Sources})",
+            songs.Count, sources.Length, (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            string.Join(", ", results.GroupBy(item => item.Fetched.Outcome).OrderBy(group => group.Key, StringComparer.Ordinal)
+                .Select(group => $"{group.Key} {group.Count()}")),
+            string.Join(", ", results.GroupBy(item => item.Source.Provider).OrderBy(group => group.Key, StringComparer.Ordinal)
+                .Select(group => $"{group.Key} {group.Count(item => item.Fetched.Song != null)}/{group.Count()}")));
+        return songs;
+    }
 
     private async Task<Song?> ReadCachedSongAsync(ProviderActorContext actor, string provider, string externalId,
         IReadOnlyList<ProviderAccountRecord> accounts, CancellationToken token)

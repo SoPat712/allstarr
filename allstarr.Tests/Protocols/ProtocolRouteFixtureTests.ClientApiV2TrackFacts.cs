@@ -183,6 +183,80 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Verify(item => item.GetStreamingProviderAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
+    [Fact]
+    public async Task ClientApiV2_ServiceSongWithNothingStoredReadsLikeItsMediaServerItem()
+    {
+        // A mix or history row can name a service song this listener has no stored copy of yet; the media-server item
+        // route fetches it from the service, so the client API reads it the same way instead of calling it missing.
+        var gateway = V2BatchGateway();
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "gone"))
+            .ReturnsAsync((Song?)null);
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
+            ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""), services =>
+            {
+                services.RemoveAll<IProtocolProviderGateway>();
+                services.AddSingleton(gateway.Object);
+            });
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        var facts = await ReadClientLyricsJsonAsync(client, TrackFactsPath("ext-deezer-song-unstored", "ext-deezer-song-gone"));
+        var fact = Assert.Single(facts["tracks"]!.AsArray())!;
+        Assert.Equal("deezer", fact["provider"]!["id"]!.GetValue<string>());
+        Assert.Equal("unstored", fact["externalIds"]!["deezer"]!.GetValue<string>());
+        Assert.Equal("ext-deezer-song-gone", Assert.Single(facts["missing"]!.AsArray())!.GetValue<string>());
+        var list = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks?ids=ext-deezer-song-unstored");
+        Assert.Empty(list["missing"]!.AsArray());
+        Assert.Equal("Stored song", Assert.Single(list["tracks"]!.AsArray())!["title"]!.GetValue<string>());
+        var single = (await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-unstored"))["track"]!;
+        Assert.Equal("Stored artist", single["artists"]![0]!["name"]!.GetValue<string>());
+        using var gone = await client.GetAsync("/allstarr/v1/tracks/ext-deezer-song-gone");
+        await AssertClientApiError(gone, 404, "not_found");
+    }
+
+    [Fact]
+    public async Task ClientApiV2_RecordingWithNothingStoredReadsFromItsLinkedService()
+    {
+        // A mix row named by its recording, whose stored copy belongs to a connection that is now off, still reads: the
+        // service its verified link names is asked, never a search of every service.
+        var gateway = V2BatchGateway();
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
+            ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""), services =>
+            {
+                services.RemoveAll<IProtocolProviderGateway>();
+                services.AddSingleton(gateway.Object);
+            });
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        var owner = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
+        var recording = Guid.NewGuid();
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        {
+            db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = owner, PublicId = CanonicalRecordingRecord.DefaultPublicId(recording), Title = "Stored song", Revision = 1 });
+            db.ProviderTrackIdentities.Add(new()
+            {
+                Id = Guid.NewGuid(),
+                CanonicalRecordingId = recording,
+                ProviderId = "deezer",
+                ExternalId = "linked",
+                ExternalIdHash = CanonicalCatalogKeys.Hash("linked"),
+                ResourceKind = ProviderResourceKind.Track,
+                Scope = ProviderIdentityScope.Catalog,
+                Verification = ProviderIdentityVerification.Verified,
+                VerificationMethod = "isrc",
+                DecisionVersion = 1,
+                Revision = 1
+            });
+            await db.SaveChangesAsync();
+        }
+        var facts = await ReadClientLyricsJsonAsync(client, TrackFactsPath(V2Ids.Track(recording)));
+        Assert.Empty(facts["missing"]!.AsArray());
+        var fact = Assert.Single(facts["tracks"]!.AsArray())!;
+        Assert.Equal(recording.ToString("D"), fact["canonicalRecordingId"]!.GetValue<string>());
+        Assert.Equal("deezer", fact["provider"]!["id"]!.GetValue<string>());
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "linked"), Times.Once);
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "allstarr", It.IsAny<string>()), Times.Never);
+    }
+
     private static Task<Guid> SeedV2DetailsAsync(ProtocolFactory factory, string backendUser, string externalId, bool personal, Song? song = null) =>
         SeedClientDetailsAsync(factory, backendUser, externalId, personal, song ?? V2BatchSong(externalId));
 }
