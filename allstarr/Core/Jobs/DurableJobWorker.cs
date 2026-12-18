@@ -227,9 +227,16 @@ public sealed class DurableJobWorker : BackgroundService
         {
             return;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (executionCancellation.IsCancellationRequested)
         {
             completion = DurableJobCompletion.Cancelled();
+        }
+        catch (OperationCanceledException exception)
+        {
+            // Nobody stopped this execution: a client inside the handler gave up on a slow source (an HTTP timeout
+            // throws a cancellation too). That is a source failure, so the job retries instead of ending as cancelled.
+            _logger.LogWarning("Durable job {JobId} handler timed out ({FailureKind})", claim.JobId, exception.GetType().Name);
+            completion = DurableJobCompletion.Retry("handler_timeout", "A source took too long to answer.");
         }
         catch (Exception exception)
         {
