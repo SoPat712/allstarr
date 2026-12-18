@@ -40,6 +40,22 @@ public class AdminAuthenticationMiddleware
             return;
         }
 
+        // The session cookie is SameSite, but a page on another port of the same host or a sibling subdomain is the same
+        // site, so its forms and simple requests would still carry the cookie. Browsers mark where a request came from.
+        if (IsCrossOriginBrowserChange(context.Request))
+        {
+            _logger.LogWarning("AdminAuthenticationMiddleware refused a {Method} to {Path} sent from another site's page",
+                context.Request.Method, context.Request.Path);
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                error = "Cross-origin request refused",
+                message = "Dashboard changes must come from the dashboard itself."
+            }));
+            return;
+        }
+
         if (path.Equals("/api/admin/auth", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/api/admin/auth/", StringComparison.OrdinalIgnoreCase))
         {
@@ -74,6 +90,17 @@ public class AdminAuthenticationMiddleware
         }
 
         await _next(context);
+    }
+
+    // Only a browser sends Sec-Fetch-Site; apps and scripts without it are unaffected. Reads stay allowed because a
+    // cross-origin page cannot see their answers.
+    internal static bool IsCrossOriginBrowserChange(HttpRequest request)
+    {
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method))
+            return false;
+        var site = request.Headers["Sec-Fetch-Site"].ToString();
+        return site.Length > 0 && !site.Equals("same-origin", StringComparison.OrdinalIgnoreCase) &&
+            !site.Equals("none", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsAdminEndpoint(RouteEndpoint endpoint) =>

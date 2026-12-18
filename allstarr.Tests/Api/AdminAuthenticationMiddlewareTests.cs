@@ -37,6 +37,42 @@ public class AdminAuthenticationMiddlewareTests
         Assert.Contains("Authentication required", body);
     }
 
+    // A page on another port of the same host is the same site, so a SameSite cookie still rides along with its forms.
+    [Theory]
+    [InlineData("/api/admin/storage/restore", "POST", "same-site", StatusCodes.Status403Forbidden)]
+    [InlineData("/api/admin/jobs/019f48f2-5f28-7b11-b42d-0d9b76b73b40/cancel", "POST", "cross-site", StatusCodes.Status403Forbidden)]
+    [InlineData("/api/admin/auth/logout", "POST", "same-site", StatusCodes.Status403Forbidden)]
+    [InlineData("/api/admin/config", "DELETE", "same-site", StatusCodes.Status403Forbidden)]
+    [InlineData("/api/admin/storage/restore", "POST", "same-origin", StatusCodes.Status204NoContent)]
+    [InlineData("/api/admin/storage/restore", "POST", "none", StatusCodes.Status204NoContent)]
+    [InlineData("/api/admin/storage/restore", "POST", null, StatusCodes.Status204NoContent)]
+    [InlineData("/api/admin/config", "GET", "same-site", StatusCodes.Status204NoContent)]
+    public async Task InvokeAsync_ChangeFromAnotherSitesPage_IsRefusedEvenWithAValidSession(
+        string path, string method, string? fetchSite, int expected)
+    {
+        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
+        var session = await auth.CreateSessionAsync(
+            userId: "user-1",
+            userName: "avery",
+            isAdministrator: true,
+            jellyfinAccessToken: "token",
+            jellyfinServerId: "server");
+        var nextInvoked = false;
+        var middleware = new AdminAuthenticationMiddleware(context =>
+        {
+            nextInvoked = true;
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return Task.CompletedTask;
+        }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
+        var context = CreateContext(path: path, method: method, localPort: 5275, sessionIdCookie: session.SessionId);
+        if (fetchSite != null) context.Request.Headers["Sec-Fetch-Site"] = fetchSite;
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(expected, context.Response.StatusCode);
+        Assert.Equal(expected == StatusCodes.Status204NoContent, nextInvoked);
+    }
+
     [Fact]
     public async Task InvokeAsync_AdminUser_UnknownAdminAddress_Returns404()
     {
