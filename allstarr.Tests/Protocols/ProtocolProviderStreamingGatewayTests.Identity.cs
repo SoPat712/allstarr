@@ -104,4 +104,46 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         identities.VerifyAll();
         if (headOnly) Assert.Empty(identities.Invocations);
     }
+
+    [Fact]
+    public async Task Playback_OverlappingStreamsOfOneNewSongRememberItOneAfterTheOther()
+    {
+        // Two streams of one song not seen before (an app's read-ahead beside its playback) each remember it. Stored at
+        // the same moment, both took the same next snapshot version and one save failed on the unique index.
+        var context = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", "principal",
+            new AllstarrPrincipal(Guid.CreateVersion7(), "jellyfin", "backend", "principal", "User", false),
+            "identity-overlap", DateTimeOffset.UtcNow.AddMinutes(1), default,
+            new ProtocolClientDescriptor("client", "device"))
+        { RequestedItemId = "ext-qobuz-song-new-track" };
+        var lease = new ProviderStreamLease("lease", new Uri("https://media.example.test/track"),
+            DateTimeOffset.UtcNow.AddMinutes(1), true, true, new("audio/flac", "flac", "flac"),
+            ProviderStreamRetryBehavior.DoNotRetry, (_, _) => Task.FromResult(AudioResponse(HttpStatusCode.OK)));
+        var capability = Capability("qobuz", ProviderOutcome<ProviderStreamLease>.Success(lease));
+        var registry = Registry(capability.Object);
+        var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => Plan(request, registry, capability.Object));
+        var identities = new Mock<ITrackIdentityService>(MockBehavior.Strict);
+        int active = 0, most = 0, calls = 0;
+        identities.Setup(item => item.RememberSourceAsync(It.IsAny<ProviderExecutionContext>(),
+                It.Is<ProviderExternalResourceId>(id => id.ProviderId == "qobuz" && id.Value == "new-track"),
+                context.RequestedItemId, ProviderIdentityScope.Catalog, null, It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                Interlocked.Increment(ref calls);
+                var now = Interlocked.Increment(ref active);
+                lock (identities) most = Math.Max(most, now);
+                await Task.Delay(100);
+                Interlocked.Decrement(ref active);
+                return Guid.CreateVersion7();
+            });
+        var gateway = new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), identities: identities.Object, audioVerifier: FixtureAudioVerifier.Instance);
+        var streams = await Task.WhenAll(
+            gateway.OpenStreamAsync(context, "qobuz", "new-track", ProviderAudioQuality.Any, null),
+            gateway.OpenStreamAsync(context, "qobuz", "new-track", ProviderAudioQuality.Any, null));
+        foreach (var stream in streams) stream!.Response.Dispose();
+        await gateway.WhenPlayedTracksRememberedAsync();
+        Assert.Equal(2, calls);
+        Assert.Equal(1, most);
+    }
 }

@@ -229,26 +229,40 @@ public sealed partial class ProtocolProviderGateway
     /// <summary>Completes once every started song has been remembered.</summary>
     internal Task WhenPlayedTracksRememberedAsync() => Task.WhenAll(_remembering.Keys);
 
+    // Two streams of one song, such as an app's read-ahead beside its playback, remember it one after the other: the
+    // second then finds what the first stored instead of storing the same new version of it at the same moment.
+    private readonly Dictionary<string, Task> _rememberingTracks = new(StringComparer.Ordinal);
+
     private void RememberPlayedTrackBesideTheAudio(ProviderExecutionContext execution, ProviderExternalResourceId track,
         string requestedItemId)
     {
         if (identities == null) return;
-        // Its own deadline: the listener's request can end, or be skipped, long before this is done.
         var clock = timeProvider ?? TimeProvider.System;
-        var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30), clock);
-        var detached = new ProviderExecutionContext(execution.Actor, execution.ProviderId, execution.Account, execution.Policy,
-            execution.OperationId, execution.CorrelationId, clock.GetUtcNow().AddSeconds(30), timeout.Token, execution.IdempotencyKey);
+        var key = $"{execution.Actor.EffectiveUserId:N}:{execution.Account?.AccountId:N}:{track.ProviderId}:{track.Value}";
         Task running;
-        // Nothing of the request travels with it: its timings and caller have moved on by the time it ends.
-        using (ExecutionContext.SuppressFlow())
-            running = Task.Run(async () =>
-            {
-                try { await RememberPlayedTrackAsync(detached, track, requestedItemId); }
-                finally { timeout.Dispose(); }
-            });
+        lock (_rememberingTracks)
+        {
+            var previous = _rememberingTracks.GetValueOrDefault(key) ?? Task.CompletedTask;
+            // Nothing of the request travels with it: its timings and caller have moved on by the time it ends.
+            using (ExecutionContext.SuppressFlow())
+                running = Task.Run(async () =>
+                {
+                    await previous.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    // Its own deadline: the listener's request can end, or be skipped, long before this is done.
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30), clock);
+                    var detached = new ProviderExecutionContext(execution.Actor, execution.ProviderId, execution.Account, execution.Policy,
+                        execution.OperationId, execution.CorrelationId, clock.GetUtcNow().AddSeconds(30), timeout.Token, execution.IdempotencyKey);
+                    await RememberPlayedTrackAsync(detached, track, requestedItemId);
+                });
+            _rememberingTracks[key] = running;
+        }
         _remembering.TryAdd(running, 0);
-        _ = running.ContinueWith(done => _remembering.TryRemove(done, out _), CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        _ = running.ContinueWith(done =>
+        {
+            _remembering.TryRemove(done, out _);
+            lock (_rememberingTracks)
+                if (_rememberingTracks.TryGetValue(key, out var latest) && latest == done) _rememberingTracks.Remove(key);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     private async Task RememberPlayedTrackAsync(ProviderExecutionContext context,
