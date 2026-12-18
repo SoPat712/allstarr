@@ -1,10 +1,35 @@
-# Allstarr
+<p align="center">
+  <img src="website/assets/logo.svg" alt="" width="96" height="96">
+</p>
 
-[![Build Status](https://github.com/SoPat712/allstarr/actions/workflows/ci.yml/badge.svg)](https://github.com/SoPat712/allstarr/actions/workflows/ci.yml)
-[![Docker Image](https://img.shields.io/badge/docker-ghcr.io%2Fsopat712%2Fallstarr-blue)](https://github.com/SoPat712/allstarr/pkgs/container/allstarr)
-[![License](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
+<h1 align="center">Allstarr</h1>
 
-Allstarr is a self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server. Your music apps connect to Allstarr instead of the media server. Your own library keeps working as before, and Allstarr adds the music services you connect, their playlists, mixes, lyrics, scrobbling and listening history. You keep the apps you already use.
+<p align="center"><strong>Every song you love, in the music app you already use.</strong><br>
+A self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server.</p>
+
+<p align="center">
+  <a href="https://github.com/SoPat712/allstarr/actions/workflows/ci.yml"><img src="https://github.com/SoPat712/allstarr/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/SoPat712/allstarr/releases"><img src="https://img.shields.io/github/v/release/SoPat712/allstarr?include_prereleases&amp;sort=semver&amp;label=release" alt="Latest release"></a>
+  <a href="https://github.com/SoPat712/allstarr/pkgs/container/allstarr"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fsopat712%2Fallstarr-blue" alt="Docker image"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License: GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="https://sopat712.github.io/allstarr/">Website</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source srcset="website/assets/screens/home-dark.webp" media="(prefers-color-scheme: dark)">
+    <img src="website/assets/screens/home-light.webp" alt="The Allstarr dashboard's Home page: two listeners playing songs, one from their own library and one from a streaming service, above cards for the library, matches, sources, storage, background work and backups." width="900">
+  </picture>
+</p>
+
+Allstarr is a self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server. Your music apps connect to Allstarr instead of the media server. Your own library keeps working as before, and Allstarr adds the music services you connect, their playlists, mixes, lyrics, scrobbling and listening history. You keep the apps you already use, and everything stays on your own server.
 
 > **Beta:** version 3 is in public beta. `3.0.0-beta.15` is for testing: back up before you upgrade, and never run two Allstarr versions against the same data or media folders. The default branch, `main`, still holds version 2; the version 3 beta is on the `beta` branch. Already running version 2? Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start.
 
@@ -16,6 +41,19 @@ Allstarr is a self-hosted music gateway for your Jellyfin or Subsonic/OpenSubson
 - **Mixes and new releases.** Mixes made for you from your own listening, mood mixes, new music from artists you follow, and a Recap of your plays.
 - **Lyrics, scrobbling and history.** Lyrics from many sources, including word-timed lyrics. Plays go to Last.fm and ListenBrainz and stay in your own history.
 - **A dashboard for the household.** Everyone signs in with their media-server account. Each listener chooses which services they use. Imports, matching and downloads run as jobs you can follow in **Activity**.
+
+<table>
+  <tr>
+    <td width="50%"><picture><source srcset="website/assets/screens/playlists-dark.webp" media="(prefers-color-scheme: dark)"><img src="website/assets/screens/playlists-light.webp" alt="Library, Playlists: imported playlists from several services, each showing how many of its songs come from your own library."></picture><br><sub><b>Playlists</b> from your services, kept in sync.</sub></td>
+    <td width="50%"><picture><source srcset="website/assets/screens/for-you-dark.webp" media="(prefers-color-scheme: dark)"><img src="website/assets/screens/for-you-light.webp" alt="For you: shelves of mixes made from the listener's own listening, and mood mixes."></picture><br><sub><b>For you</b>: mixes made from your own listening.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><picture><source srcset="website/assets/screens/matches-dark.webp" media="(prefers-color-scheme: dark)"><img src="website/assets/screens/matches-light.webp" alt="Library, Matches: a song compared with a live version and a copy in the library."></picture><br><sub><b>Matches</b>: review how each song plays.</sub></td>
+    <td width="50%"><picture><source srcset="website/assets/screens/sources-dark.webp" media="(prefers-color-scheme: dark)"><img src="website/assets/screens/sources-light.webp" alt="Sources: services and extensions, each with its status."></picture><br><sub><b>Sources</b>: the services you choose, and their health.</sub></td>
+  </tr>
+</table>
+
+The pictures use made-up listeners and playlists. More are on the [website](https://sopat712.github.io/allstarr/#screenshots).
 
 ## How it fits
 
@@ -154,6 +192,10 @@ The complete index is in [docs/README.md](docs/README.md).
 You don't have to change your Compose file. Keep it, your `.env` and your folders as they are, back up, and start the new image. Version 3 imports your old settings by itself on its first start, before it opens its ports, and restarts once, so music apps keep working without anyone opening the dashboard. On a Subsonic server, what belongs to one listener (personal Last.fm and ListenBrainz accounts, Spotify playlists and kept songs) waits for an administrator; when that is the case, or when the container log says the import was left for you, sign in to the dashboard as a media-server administrator and import from the setup guide's **Review previous settings** step. Version 3 doesn't change any version 2 file, so going back means starting the old image again.
 
 The steps, what comes across, what happens to your playlists, and how to go back are in [upgrade from version 2](docs/operations/deployment-profiles.md#upgrade-from-version-2). The import itself is explained in [legacy `.env` import](docs/operations/legacy-env-import.md).
+
+## Privacy and security
+
+Allstarr runs on your own server and the project collects nothing: no telemetry, analytics or update checks. The [privacy policy](PRIVACY.md) explains what stays on your server and what each connected service receives. Report security problems privately, as the [security policy](SECURITY.md) describes.
 
 ## Contributing
 
