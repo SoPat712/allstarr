@@ -37,7 +37,7 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
         var token = execution.CancellationToken;
         var stored = await mixes.ListAsync(execution, timeZoneId);
         var publish = (bool)(await settings.GetAsync(PersonalMixService.PublishKey, token)).Value;
-        stored = stored.Where(mix => mix.Kind != "external" || mix.Added).ToArray();
+        stored = stored.Where(Listed).ToArray();
         var allowed = await AllowedLocalIdsAsync(execution, stored);
         var artworkSongs = stored.Where(mix => mix.Kind != "external" || mix.ArtworkUrl == null)
             .Select(mix => Playable(mix, allowed).Select(item => item.Song).ToArray()).ToArray();
@@ -90,11 +90,7 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
     private async Task<ClientMixItems> ItemsCoreAsync(HttpContext http, ProtocolExecutionContext execution, Guid mixId)
     {
         var mix = await mixes.GetAsync(execution.RequireActor().EffectiveUserId!.Value, mixId, execution.CancellationToken);
-        if (mix.Kind == "external")
-        {
-            var publish = (bool)(await settings.GetAsync(PersonalMixService.PublishKey, execution.CancellationToken)).Value;
-            if (!IsInApps(mix, publish)) throw new KeyNotFoundException();
-        }
+        if (!Listed(mix)) throw new KeyNotFoundException();
         var songs = Playable(mix, await AllowedLocalIdsAsync(execution, [mix]));
         var native = await ReadNativeAsync(http, execution, songs.Where(item => item.Song.IsLocal).Select(item => item.Song.Id).Distinct().ToArray());
         var providerIds = songs.Where(item => !item.Song.IsLocal).Select(item => item.Song.ExternalProvider)
@@ -220,11 +216,7 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
             using var building = RequestTiming.Current?.Stage("build");
             var owner = execution.RequireActor().EffectiveUserId!.Value;
             var mix = await mixes.GetCoverAsync(owner, mixId, execution.CancellationToken);
-            if (mix.Kind == "external")
-            {
-                var publish = (bool)(await settings.GetAsync(PersonalMixService.PublishKey, execution.CancellationToken)).Value;
-                if (!IsInApps(mix, publish)) throw new KeyNotFoundException();
-            }
+            if (!Listed(mix)) throw new KeyNotFoundException();
             var input = (await CoverInputsAsync(execution, [mix]))[mix.Id];
             if (mix.Kind == "external" && input.Source.Length == 0) throw new KeyNotFoundException("The synced mix's playlist is unavailable.");
             return input;
@@ -319,6 +311,10 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
         var itemId = ClientCatalogIds.Normalize(song.Id)!;
         return JellyfinItemArtwork.PrimaryImageUrl(itemId, JellyfinItemArtwork.PrimaryImageTag(itemId, false));
     }
+
+    // The list shows a service feed once the listener added it to apps, also while it can't be published there (its
+    // connection is off, say, with the reason given); whatever the list shows opens, its songs and its cover alike.
+    private static bool Listed(PersonalMix mix) => mix.Kind != "external" || mix.Added;
 
     internal static bool IsInApps(PersonalMix mix, bool publish) =>
         mix.Added && mix.AppsUnavailableReason == null && (mix.Kind == "external" || mix.Generation > 0) &&

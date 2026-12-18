@@ -133,8 +133,21 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(card.GetProperty("inApps").GetBoolean());
         Assert.Equal(JsonValueKind.Null, card.GetProperty("playlistId").ValueKind);
         Assert.Contains("service", card.GetProperty("appsUnavailableReason").GetString(), StringComparison.OrdinalIgnoreCase);
+        // What the list shows opens: its rows, tracks and cover, the same as before the connection was turned off.
+        foreach (var part in new[] { "rows", "tracks" })
+        {
+            using var read = await client.GetAsync($"/allstarr/v1/mixes/{V2Ids.Mix(link.Id)}/{part}");
+            Assert.True(read.StatusCode == HttpStatusCode.OK, part + ": " + await read.Content.ReadAsStringAsync());
+        }
+        using (var cover = await client.GetAsync(card.GetProperty("coverUrl").GetString()))
+            Assert.True(cover.StatusCode == HttpStatusCode.OK, "cover: " + await cover.Content.ReadAsStringAsync());
         await factory.Services.GetRequiredService<PersonalMixService>().SetInAppsAsync(link.OwnerUserId, link.Id, false, default);
         await AssertServiceFeedListedAsync(client, link.Id, false);
+        // Taken out of apps, it is neither listed nor opened.
+        using (var body = JsonDocument.Parse(await client.GetStringAsync("/allstarr/v1/mixes")))
+            Assert.DoesNotContain(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("id").GetString() == V2Ids.Mix(link.Id));
+        using var hidden = await client.GetAsync($"/allstarr/v1/mixes/{V2Ids.Mix(link.Id)}/rows");
+        await AssertClientApiError(hidden, 404, "not_found");
     }
 
     [Fact]

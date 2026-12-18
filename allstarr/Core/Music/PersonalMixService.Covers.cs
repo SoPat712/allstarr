@@ -58,13 +58,10 @@ public sealed partial class PersonalMixService
             (bool)(await settings.GetAsync(PublishKey, token)).Value &&
             await db.PlaylistSourceSnapshots.AsNoTracking().AnyAsync(snapshot => snapshot.PlaylistLinkId == id &&
                 snapshot.OwnerUserId == owner && snapshot.ProviderAccountId == link.ProviderAccountId && snapshot.PublishedAt.HasValue, token)) return;
+        // Apps list a service feed once it is added to them, also while it can't be published (its connection is off),
+        // so its cover opens on the same terms.
         var mix = (await ServiceMixesAsync(user, token, id, coverOnly: true)).SingleOrDefault();
-        if (mix != null && mix.Kind == "external")
-        {
-            var publish = (bool)(await settings.GetAsync(PublishKey, token)).Value;
-            if (mix.Added && (mix.Source is ProviderIds.Spotify or ProviderIds.AppleMusicKit || publish && mix.Generation > 0))
-                return;
-        }
+        if (mix is { Kind: "external", Added: true }) return;
         throw new KeyNotFoundException();
     }
 
