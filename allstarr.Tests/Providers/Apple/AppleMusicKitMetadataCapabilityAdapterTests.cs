@@ -194,6 +194,28 @@ public sealed class AppleMusicKitMetadataCapabilityAdapterTests
     }
 
     [Fact]
+    public async Task A_search_type_Apple_leaves_out_is_an_empty_answer_not_a_failure()
+    {
+        // A failed search counts toward pausing the source, so treating "no artists matched" as a failure paused Apple
+        // search for every listener after three ordinary song-title searches.
+        var handler = new AppleMetadataHandler { EmptyCatalog = true };
+        var adapter = AppleProviderTestFactory.Metadata(new HttpClient(handler), new SecretAccessor(new("music-user-token", "us")));
+        var search = new ProviderMetadataSearchRequest("hold each other", new(5));
+
+        var tracks = await adapter.SearchTracksAsync(Context(), search);
+        var albums = await adapter.SearchAlbumsAsync(Context(), search);
+        var artists = await adapter.SearchArtistsAsync(Context(), search);
+
+        Assert.True(tracks.IsSuccess, tracks.Error?.ToString());
+        Assert.True(albums.IsSuccess, albums.Error?.ToString());
+        Assert.True(artists.IsSuccess, artists.Error?.ToString());
+        Assert.Empty(tracks.RequireValue().Items);
+        Assert.Empty(albums.RequireValue().Items);
+        Assert.Empty(artists.RequireValue().Items);
+        Assert.Null(artists.RequireValue().NextCursor);
+    }
+
+    [Fact]
     public async Task Public_catalog_search_and_personal_lookups_map_all_entity_types_and_page_deterministically()
     {
         var handler = new AppleMetadataHandler();
@@ -387,7 +409,7 @@ public sealed class AppleMusicKitMetadataCapabilityAdapterTests
             if (Failure is { } failure)
                 response = Json(failure, new { errors = new[] { new { detail = "private-provider-body" } } });
             else if (Malformed)
-                response = Json(HttpStatusCode.OK, new { results = new { library_songs = new { data = new[] { new { id = "broken" } } } } });
+                response = Json(HttpStatusCode.OK, new { results = new { songs = "broken", library_songs = new { data = new[] { new { id = "broken" } } } } });
             else if (request.RequestUri.AbsolutePath.EndsWith("/songs", StringComparison.Ordinal))
                 response = Json(HttpStatusCode.OK, new
                 {
@@ -398,9 +420,10 @@ public sealed class AppleMusicKitMetadataCapabilityAdapterTests
             else if (request.RequestUri.AbsolutePath.EndsWith("/search", StringComparison.Ordinal))
             {
                 var type = QueryValue(request.RequestUri.Query, "types");
+                // Apple leaves a type out of "results" when nothing of that type matched.
                 response = Json(HttpStatusCode.OK, new
                 {
-                    results = new Dictionary<string, object>
+                    results = EmptyCatalog ? [] : new Dictionary<string, object>
                     {
                         [type] = new { data = new[] { Entity(type, "1"), Entity(type, "2") }, next = "/next" }
                     }

@@ -205,7 +205,9 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
             try
             {
                 using var document = JsonDocument.Parse(result.Body!);
-                var match = Data(SearchContainer(document.RootElement, "artists")).FirstOrDefault(item =>
+                if (SearchContainer(document.RootElement, "artists") is not { } artists)
+                    return ProviderOutcome<ProviderExternalResourceId>.Failure(new(ProviderErrorKind.NotFound));
+                var match = Data(artists).FirstOrDefault(item =>
                     item.TryGetProperty("attributes", out var attributes) &&
                     string.Equals(String(attributes, "name")?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
                 if (match.ValueKind != JsonValueKind.Object || String(match, "id") is not { } id)
@@ -242,7 +244,8 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
             try
             {
                 using var document = JsonDocument.Parse(result.Body!);
-                var container = SearchContainer(document.RootElement, resourceType);
+                if (SearchContainer(document.RootElement, resourceType) is not { } container)
+                    return ProviderOutcome<ProviderPage<T>>.Success(new(ProviderId, [], null, false, result.ETag));
                 var items = Data(container).Select(item => map(item, result.ETag)).ToArray();
                 if (HasNext(container) && items.Length == 0)
                     return ProviderOutcome<ProviderPage<T>>.Failure(ProviderError.CompatibilityContractChanged());
@@ -452,12 +455,15 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
         ? (offset = 0) == 0
         : int.TryParse(cursor, System.Globalization.NumberStyles.None,
             System.Globalization.CultureInfo.InvariantCulture, out offset) && offset >= 0;
-    private static JsonElement SearchContainer(JsonElement root, string resourceType)
+    // Apple leaves a type out of "results" when nothing of that type matched ("hold each other" finds songs but no
+    // artists), so a missing type is an empty answer, not a broken one. A reply without "results" is still broken.
+    private static JsonElement? SearchContainer(JsonElement root, string resourceType)
     {
         var results = RequiredObject(root, "results");
-        if (!results.TryGetProperty(resourceType, out var container) || container.ValueKind != JsonValueKind.Object)
-            throw new JsonException($"Apple Music response omitted {resourceType}.");
-        return container;
+        if (!results.TryGetProperty(resourceType, out var container)) return null;
+        return container.ValueKind == JsonValueKind.Object
+            ? container
+            : throw new JsonException($"Apple Music response has an unexpected {resourceType}.");
     }
     private static IEnumerable<JsonElement> Data(JsonElement root) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
