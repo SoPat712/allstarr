@@ -44,6 +44,8 @@ docker run --rm --ipc=host -v "$PWD":/repo -w /repo mcr.microsoft.com/playwright
   website/tools/capture-screenshots.sh
 ```
 
+The same tools make the light-theme pictures in the [user guide](../../docs/user-guide.md):
+`ALLSTARR_SHOT_SET=guide` writes them to `docs/images/`, and `ALLSTARR_SHOT_SET=all` makes both sets.
 `ALLSTARR_SHOT_ONLY=home,for-you` limits a run to some pictures, `ALLSTARR_SHOT_SCALE` sets the pixel density
 (default 2) and `ALLSTARR_SHOT_PNG=1` also keeps a PNG of each picture for review. Look at every picture before
 committing it: no overlapping or cut-off text, and nothing that looks like a real person's data.

@@ -8,6 +8,7 @@
 #   docker run --rm --ipc=host -v "$PWD":/repo -w /repo mcr.microsoft.com/playwright:v1.62.0-noble \
 #     website/tools/capture-screenshots.sh
 #
+# ALLSTARR_SHOT_SET=guide makes the user guide's pictures in docs/images/ instead, and =all makes both sets.
 # ALLSTARR_SHOT_ONLY=home,for-you limits the run to some pictures; ALLSTARR_SHOT_SCALE sets the pixel density
 # (default 2); ALLSTARR_SHOT_PNG=1 also keeps a PNG of each picture for review.
 set -euo pipefail

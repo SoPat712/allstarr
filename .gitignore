@@ -116,6 +116,7 @@ apis/specifications/jellyfin/*
 !/docs/architecture/
 !/docs/contributing/
 !/docs/extensions/
+!/docs/images/
 !/docs/operations/
 
 # Development-only WebUI tooling

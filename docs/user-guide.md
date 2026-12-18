@@ -19,6 +19,10 @@ Open the dashboard and sign in with your media-server username and password.
 
 The sidebar shows **Home**, **Library**, **For you**, **Sources**, **Activity**, **Settings** and **Report a problem**. Your name in the sidebar opens your **Listening settings**. On a phone, Home, Library, For you and Activity sit at the bottom, and **More** holds Listening settings, Sources, Report a problem and, for administrators, Settings.
 
+![Home on a desktop: two songs playing now, one from the library and one from Qobuz, above cards for Library, Matches, Sources, Storage, Background work and Backups](images/guide-home.webp)
+
+<img src="images/guide-phone-home.webp" width="260" alt="Home on a phone: the songs playing now, this week's listening and recent activity, with Home, Library, For you, Activity and More along the bottom">
+
 Listeners and administrators see different parts:
 
 | Page | Listeners | Administrators also get |
@@ -88,6 +92,10 @@ Choose **Import playlist** to bring a playlist into your apps. Nothing changes o
    - **New playlist** creates a playlist in your apps with the source name. **Existing playlist** keeps the playable songs in a playlist you already manage. Allstarr never takes over a playlist just because its name matches.
    - **Keep downloaded copies** saves permanent copies of the external songs Allstarr can download. It is off by default. Songs in your library are already permanent.
 
+![Library → Playlists: imported playlists with their source and how many songs come from your library, then the mixes shown in your apps](images/guide-playlists.webp)
+
+![The Import playlist dialog at Options and review: Keep in sync is chosen, daily at 3:00 AM, into a new playlist](images/guide-import-playlist.webp)
+
 **Import playlist → From a file** brings in a playlist saved as a file, up to 2 MB: a CSV, TSV or text file (such as Exportify's Spotify CSV, any table with a header row, or one `Artist - Title` per line), an M3U or M3U8 playlist, or JSON (including Allstarr's own export). Allstarr reads the file and shows the songs it found before anything is imported. For a table, check which column holds the title, artist, album, length, ISRC and link under **Columns**, and change any it guessed wrong. Lines that name no song are left out. Name the playlist and choose **Import playlist**: it is imported once as a new playlist, and its songs are matched like any other import's.
 
 After the import, unsure songs wait in [Matches](#matches), and songs with no match show as not playable in the playlist's details. Through Allstarr, your apps play the playlist with its service songs. The copy stored in your media server holds only songs from your library, so it still works when opened without Allstarr.
@@ -129,6 +137,8 @@ Songs come from your libraries, and from service songs you hearted or played. A 
 
 Open a song to compare it with what plays, then:
 
+![Matches with Needs a look selected and one song open: your playlist's version beside the Deezer version that plays, what differs, and a 99% library copy under Other choices](images/guide-matches.webp)
+
 - Pick another candidate under **Other choices**, or use **Search for another version…** to search your library and services, including **Manual only** sources. Then choose **Use** *service* **version**. Administrators can save it **For me** or **For the household**. A personal choice wins over a household choice, which wins over automatic matching.
 - **Nothing fits** rejects the current candidates.
 - In the **More** menu: **Rematch**, **Wrong lyrics?** and **Report a problem**.
@@ -164,6 +174,8 @@ Allstarr tries each song again by itself: at once, after 4 hours, a day, a week,
 ## For you
 
 **For you** is private to your account. It has five tabs.
+
+![For you: the Made for you and Moods shelves, each mix with Add to apps or Remove from apps](images/guide-for-you.webp)
 
 ### Mixes
 
@@ -240,6 +252,8 @@ Delivery and repair are in [scrobble delivery and recovery](operations/scrobblin
 
 **Activity** shows what Allstarr has been doing for you.
 
+![Activity → History: today's finished work, such as a playlist update, a kept song, a scrobble, a match and a mix refresh, each with its time](images/guide-activity.webp)
+
 - **History** lists finished work by song or playlist, with its source and result. Routine upkeep shows only when it fails. Open an entry for its details and next step.
 - **Plays** lists what you played, where it played from and how long it took to start. Filter by **Played**, **Stopped**, **Problems** or **Slow starts**. Open a play for **Wrong song?**, **Look for it again**, **Report a problem** or **Copy diagnostics**.
 
@@ -282,6 +296,10 @@ A report started from a song includes its details, such as the saved match and w
 5. Set the address listeners use in **Settings → Apps → Music-client address**, so each listener's settings can show it.
 6. Test ordinary library playback in a music app before adding playlists or services.
 
+![First start: Connect your media server, with a found Jellyfin server selected, its address filled in, and empty administrator sign-in fields](images/guide-setup-connect.webp)
+
+![The setup guide at step 2, Choose your sources, with the list of nine steps and the offer to add the SpotiFLAC extension catalog](images/guide-setup-guide.webp)
+
 Upgrading from version 2: keep your Compose file and `.env`, and start the new image. Version 3 imports your old settings by itself on its first start, before it opens its ports, and restarts once, so your music apps keep working. After you sign in, Home says your Allstarr 2 settings were brought over until you look at them; **See what was imported** opens the setup guide's **Review previous settings** step, which shows what was imported and which accounts need you. The guide's last step, **Finish the upgrade**, lists what is still left. A Subsonic server cannot name its administrator, so there the personal Last.fm and ListenBrainz accounts, Spotify playlists and kept songs wait until an administrator runs the import from that step. On Subsonic, the library index also needs one listener's permission to keep their password, encrypted: tick **Allow Subsonic access** when you connect the server during setup or when you sign in, or allow it later in **Sources → Accounts**; the setup guide says so above every step until one listener has. See [upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2) and [legacy `.env` import](operations/legacy-env-import.md).
 
 ### Sources
@@ -294,6 +312,8 @@ Upgrading from version 2: keep your Compose file and `.env`, and start the new i
 - **Accounts** lists every saved account. Listens that couldn't be scrobbled show at the top, and **Shared provider hearts** sits below the list.
 
 A service is something Allstarr can talk to. An account is a saved sign-in for a service, with who may use it. Extensions add services.
+
+![Sources → Services: ten services in use, built-in and extensions, each marked Working or Available](images/guide-sources.webp)
 
 Open a service to see:
 
@@ -309,6 +329,10 @@ To connect a service:
 2. Choose **Connect account**, or fill its **Server settings** if it has some.
 3. Pick the smallest audience that needs it: **Personal** for one listener, or **Shared** for everyone.
 4. Save, then test it.
+
+**Sources → Accounts → Connect account** starts the same way from the other side: pick the service first, then the account details.
+
+![The Connect an account dialog at step 1, Service, offering Last.fm, ListenBrainz and Spotify](images/guide-connect-service.webp)
 
 Saved passwords and keys are never shown again. Leaving a secret field blank while editing keeps the saved one.
 
@@ -329,6 +353,8 @@ Some services have their own setup:
 Settings saves as you change it. Settings marked **Restarts Allstarr** restart it when saved. **Find a setting** at the top searches every setting. Each page says whether it affects **Just you** or **Everyone**.
 
 **Sound quality**
+
+![Settings → Sound quality: the household quality slider set to CD lossless, What each source sends, and Prefer your own music when unsure](images/guide-settings-sound-quality.webp)
 
 - **Audio quality** is the household ceiling for what services send. Songs in your own library play and download as they are; a music app's own quality setting is always followed. **What each source sends** shows what each service is asked for and what it actually delivered.
 - **Playback start for everyone** is the default listeners start from.

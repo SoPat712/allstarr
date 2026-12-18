@@ -190,7 +190,7 @@ const match = (id: string, source: Song, target: Partial<Song> & { providerId: s
     durationMilliseconds: (target.seconds ?? source.seconds) * 1000, isrc: null, artworkUrl: `/api/admin/downloads/artwork/${source.id}` },
   candidates: [
     { isCurrent: true, isLocal: false, title: target.title ?? source.title, artist: source.artist, album: target.album ?? source.album, durationMilliseconds: (target.seconds ?? source.seconds) * 1000, providerTrackIds: { [target.providerId]: `t-${id}` }, confidence },
-    { isLocal: local, title: source.title, artist: source.artist, album: source.album, durationMilliseconds: source.seconds * 1000, providerTrackIds: local ? {} : { qobuz: `q-${id}` }, confidence: .99,
+    { isLocal: local, libraryTrackId: local ? `lib-${id}` : undefined, title: source.title, artist: source.artist, album: source.album, durationMilliseconds: source.seconds * 1000, providerTrackIds: local ? {} : { qobuz: `q-${id}` }, confidence: .99,
       components: { title: 1, artist: 1, album: 1, duration: 1 }, reasons: ["title_exact", "artist_exact", "duration_close"] },
   ],
 });
@@ -203,7 +203,32 @@ const matches = [
 ];
 const matchStats = { total: 1_212, playlistCount: 7, matched: 1_209, accepted: 1_193, automatic: 1_193, manualMatches: 16, manualRejections: 0, suggested: 0, ambiguous: 3, review: 3, unresolved: 0, rejected: 0, attention: 3 };
 
-export type ShowcaseOptions = { admin?: boolean; settings?: boolean };
+// The setup guide of a new installation, as the server lists it (Core/Configuration/OnboardingGuide.cs), with the
+// first step done and "Choose your sources" open.
+const guideStep = (id: string, title: string, explanation: string, href: string | null, state = "pending") => ({ id, title, explanation, href, required: id === "backend-identity", state });
+const onboardingStatus = {
+  completed: false, setupOpen: true, shouldRedirectToSetup: false, schemaVersion: "onboarding-v1", completedSteps: ["backend-identity"], skippedSteps: [],
+  completionSource: "", revision: 2, recoveryNotices: [], migration: { available: false, completed: false, firstRun: true },
+  steps: [
+    guideStep("backend-identity", "Your media server", "Your media-server account decides what you can see and play. Your apps keep working while you go through setup.", null, "reviewed"),
+    guideStep("sources", "Choose your sources", "Connect a streaming account or install an extension to search and play music you do not own. Your own library works without one.", "#/sources/services"),
+    guideStep("routing-quality", "Set source order and quality", "Choose which service Allstarr tries first for song details, playback, downloads and lyrics. Set the highest quality you want and whether a lower quality is acceptable when that is all a service has. Your own songs always play from your library.", "#/settings/quality"),
+    guideStep("playlists", "Review playlists", "Check the playlists you follow. A playlist can be copied once or kept in sync, into a new playlist or one you already have. Songs keep the order they have on the service, and a sync only removes songs that Allstarr added itself.", "#/library/playlists"),
+    guideStep("matching", "Review matches", "Allstarr plays your own file for a playlist song whenever you have it. Look through the matches it was not sure about and correct any that are wrong.", "#/library/matches"),
+    guideStep("lyrics-kept", "Lyrics and kept songs", "Choose where lyrics come from. Songs you heart and playlists set to keep copies can be saved for everyone on this server.", "#/settings/sources"),
+    guideStep("scrobbling", "Listening history and scrobbling", "Connect Last.fm, ListenBrainz or another history service if you want your plays sent there. A play that may not have arrived is shown for you to check; it is not sent a second time on its own.", "#/sources/accounts"),
+    guideStep("listeners", "Listener choices", "People sign in with their media-server account, and its role decides what they may do. Choose whether they can connect their own service accounts and which shared settings they can change for themselves.", "#/settings/people"),
+    guideStep("apple", "Optional Apple downloads", "Apple downloads are off unless you turn them on, and an Apple account works without them. To turn them on, check the add-on in Sources, run the command shown there on the server, then finish the connection checks.", "#/sources/services/apple-musickit"),
+  ],
+};
+
+// Media servers the first-run form finds on the Docker network. Container names only; no real address.
+const discovered = [
+  { backend: "Jellyfin", url: "http://jellyfin:8096", product: "Jellyfin Server", version: "12.0.0", serverName: "Home music", openSubsonic: false },
+  { backend: "Subsonic", url: "http://navidrome:4533", product: "Navidrome", version: "0.58.0", serverName: null, openSubsonic: true },
+];
+
+export type ShowcaseOptions = { admin?: boolean; settings?: boolean; firstRun?: boolean; setupGuide?: boolean };
 
 // Registers the showcase answers. The shared test fixtures answer the rest of the dashboard's reads with neutral values.
 export async function mockShowcase(page: Page, options: ShowcaseOptions = {}) {
@@ -230,6 +255,13 @@ export async function mockShowcase(page: Page, options: ShowcaseOptions = {}) {
     const reply = (json: unknown) => route.fulfill({ json });
     if (path.includes("/artwork")) return route.fulfill({ contentType: "image/svg+xml", body: cover(decodeURIComponent(path.split("/").filter(Boolean).at(-1) === "cover" ? path : path.split("/").at(-1)!)) });
     if (path.endsWith("/avatar")) return route.fulfill({ status: 404 });
+    if (options.firstRun) {
+      if (path === "/api/admin/auth/me") return reply({ authenticated: false, backend: "Jellyfin", backendConfigured: false });
+      if (path === "/api/admin/auth/setup") return reply({ storageReady: true, configured: false, csrfToken: "showcase" });
+      if (path === "/api/admin/auth/setup/discover") return reply({ candidates: discovered });
+      if (path.startsWith("/api/admin/auth/oidc")) return reply({ enabled: false });
+    }
+    if (options.setupGuide && path === "/api/admin/onboarding/status") return reply(onboardingStatus);
     if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", backendConfigured: true, user: { id: people.maya.id, allstarrUserId: people.maya.id, name: people.maya.name, isAdministrator: admin } });
     if (path === "/api/admin/ui/schema" && !options.settings) return reply({ activeBackend: "Jellyfin", providers, settings: [], priorityGroups: [], configSections: [] });
     if (path === "/api/admin/ui/home") return reply(home);
@@ -259,6 +291,14 @@ export async function mockShowcase(page: Page, options: ShowcaseOptions = {}) {
       { id: "acct-lastfm", providerId: "lastfm", displayName: "Maya's Last.fm", scope: "personal" },
       { id: "acct-listenbrainz", providerId: "listenbrainz", displayName: "Maya's ListenBrainz", scope: "personal" },
     ], blockedAccounts: [], providers: [] });
+    if (path.startsWith("/api/admin/playlist-sources/acct-") && path.endsWith("/playlists")) {
+      const account = path.split("/")[4];
+      const lists = account === "acct-spotify"
+        ? [["liked", "Liked Songs", 342], ["sp-rainy", "Rainy Day Records", 41], ["sp-gym", "Gym Mornings", 58], ["sp-dinner", "Dinner Party", 33]]
+        : [["lb-jams", "Weekly Jams", 50], ["lb-top", "Top Discoveries of 2026", 50]];
+      return reply({ items: lists.map(([id, name, trackCount]) => ({ id, providerId: account.slice(5), name, owner: "Maya", description: null, trackCount, sourceRevision: "1",
+        artworkUrl: `/api/admin/playlist-sources/artwork/${id}` })), nextCursor: null, isPartial: false });
+    }
     if (path === "/api/admin/downloads") return reply({ storage: url.searchParams.get("storage") ?? "cache", files: [], count: 214, managedCount: 214, diagnosticCount: 0, totalSize: 6_400_000_000, totalSizeFormatted: "6.4 GB" });
     if (path === "/api/admin/storage") return reply({ storage: { provider: "Sqlite", readiness: "Ready" }, backups: [{ id: "backup", fileName: "backup.zip", status: "verified", createdAt: ago(840), bytes: 42_000_000, origin: "scheduled" }],
       backupPolicy: { enabled: true, timeUtc: "08:00" }, backupStatus: { state: "idle", nextRunAt: ahead(600), lastSuccessAt: ago(840) } });
