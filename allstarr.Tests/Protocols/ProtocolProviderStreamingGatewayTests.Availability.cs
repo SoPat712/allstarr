@@ -32,16 +32,29 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     [InlineData(true)]
     public async Task PlaybackSourceInspection_UsesKnownDownloadMediaWithoutPreparingAnArtifact(bool known)
     {
+        // A service that learns a song's format only by fetching it still has the song: inspection answers with an
+        // unknown format, judged when the song opens, rather than with no source at all.
         var fixture = new AvailabilityFixture("pandora") { Linked = true, ProbeMediaKnown = known };
         var opened = await fixture.Open(headOnly: true);
-        Assert.Equal(known, opened != null);
-        if (opened != null)
+        Assert.NotNull(opened);
+        using (opened.Response)
         {
-            using var response = opened.Response;
-            Assert.Equal("flac", opened.Lease.Media.Codec);
+            Assert.Equal("pandora", opened.ServingProviderId);
+            Assert.Equal(known ? "flac" : "unknown", opened.Lease.Media.Codec);
+            Assert.Equal(known ? "flac" : "unknown", opened.Lease.Media.Container);
         }
         fixture.VerifyInspection();
         Assert.Empty(fixture.Links);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlaybackSourceInspection_DownloadSourceWithoutTheSongHasNoSource(bool failed)
+    {
+        var fixture = new AvailabilityFixture("pandora") { Linked = true, ProbeAvailable = false, ProbeError = failed ? ProviderErrorKind.NotFound : null };
+        Assert.Null(await fixture.Open(headOnly: true));
+        fixture.VerifyInspection();
     }
 
     [Theory]
@@ -474,6 +487,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         public List<TrackIdentityLinkRequest> Links { get; } = [];
         public bool Linked { get; set; }
         public bool ProbeMediaKnown { get; set; } = true;
+        public bool ProbeAvailable { get; set; } = true;
+        public ProviderErrorKind? ProbeError { get; set; }
         public long AccountRevision { get; set; } = 3;
         public int MonochromeLookups { get; private set; }
         public Func<ProviderExecutionContext, Task<ProviderOutcome<ProviderRecordingAvailability>>> MonochromeResolve { get; set; } =
@@ -505,8 +520,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             download.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
                 .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Success(lease));
             download.Setup(item => item.ProbeStreamAsync(It.Is<ProviderExecutionContext>(context => context.IsReadOnly), It.IsAny<ProviderStreamLeaseRequest>()))
-                .ReturnsAsync(() => ProviderOutcome<ProviderStreamProbeResult>.Success(new(true, DateTimeOffset.UtcNow,
-                    ProbeMediaKnown ? new("audio/flac", "flac", "flac") : null)));
+                .ReturnsAsync(() => ProbeError is { } probeError ? ProviderOutcome<ProviderStreamProbeResult>.Failure(new(probeError)) :
+                    ProviderOutcome<ProviderStreamProbeResult>.Success(new(ProbeAvailable, DateTimeOffset.UtcNow,
+                        ProbeMediaKnown ? new("audio/flac", "flac", "flac") : null)));
             var first = Capability("qobuz", firstError is { } error
                 ? ProviderOutcome<ProviderStreamLease>.Failure(new(error)) : ProviderOutcome<ProviderStreamLease>.Success(lease));
             if (firstStart != null)

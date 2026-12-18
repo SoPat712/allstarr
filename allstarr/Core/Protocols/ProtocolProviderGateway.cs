@@ -1325,6 +1325,7 @@ public sealed partial class ProtocolProviderGateway(
     }
 
     private static readonly TimeSpan QuickAvailabilityWait = TimeSpan.FromMilliseconds(200);
+    private static readonly ProviderMediaFormat UnknownMedia = new("application/octet-stream", "unknown", "unknown");
 
     public async Task<ProtocolProviderStream?> OpenStreamAsync(
         ProtocolExecutionContext protocol,
@@ -1802,9 +1803,11 @@ public sealed partial class ProtocolProviderGateway(
 
             if (protocol.IsReadOnly && candidate.Implementation is IProviderDownloadStreamingCapability)
             {
-                // Inspect known media without preparing a download workspace.
+                // Inspect known media without preparing a download workspace. A service that learns a song's format
+                // only by fetching it still has the song: it answers with an unknown format, judged when the song opens.
                 var probe = await candidate.Implementation.ProbeStreamAsync(candidateExecution, leaseRequest);
-                if (!probe.IsSuccess || !probe.RequireValue().Available || probe.RequireValue().Media is not { } media) continue;
+                if (!probe.IsSuccess || !probe.RequireValue().Available) continue;
+                var media = probe.RequireValue().Media ?? UnknownMedia;
                 var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
                 response.Content.Headers.ContentType = new MediaTypeHeaderValue(media.MimeType);
                 return new ProtocolProviderStream(response, new ProviderStreamLease("inspection",

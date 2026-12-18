@@ -46,8 +46,7 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
             : step == "High" && request.Tier is "lossless" or "original" ? "high" : request.Tier;
         var quality = tier is "lossless" or "original" ? ProviderAudioQuality.Any : ProviderAudioQuality.Lossy;
         quality = AudioQualityPolicy.Limit(quality, step);
-        var routed = parsed.isExternal
-            ? await streams.InspectSourceAsync(execution, parsed.provider!, parsed.externalId!, quality) : null;
+        var routed = parsed.isExternal ? await InspectAsync(held: false) : null;
         // Some services only know a song's format once they have fetched it. A download is promised a format and byte
         // ranges, so its song is fetched first and the copy the server then holds is asked what it is; anything else
         // starts at once and is judged when it opens.
@@ -55,12 +54,18 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         {
             routed.Response.Dispose();
             await preparation.PrepareAsync(execution with { PreparationQuality = quality }, item);
-            routed = await streams.InspectSourceAsync(execution, parsed.provider!, parsed.externalId!, quality, held: true);
+            routed = await InspectAsync(held: true);
         }
         using var inspected = parsed.isExternal
             ? routed?.Response
             : await jellyfin.OpenAudioSourceAsync(item, true, null, execution.CancellationToken);
-        if (inspected == null || !inspected.IsSuccessStatusCode) throw new HttpRequestException("No playback source is available.");
+        if (inspected == null || !inspected.IsSuccessStatusCode)
+        {
+            // The app only hears that playback is unavailable; the log says which source and why.
+            logger?.LogWarning("Playback resolve found no source for {ProviderId}: {Reason}",
+                routed?.ServingProviderId ?? parsed.provider ?? "jellyfin", inspected == null ? "no source answered" : $"status {(int)inspected.StatusCode}");
+            throw new HttpRequestException("No playback source is available.");
+        }
         var source = routed?.FileFacts.Media ?? routed?.Lease.Media ?? Media(track.Format);
         if (tier == "original" && (step == "CdLossless" && (source.SampleRate > 44100 || source.BitDepth > 16) ||
             step == "HiResLossless" && source.SampleRate > 96000)) tier = "lossless";
@@ -106,6 +111,17 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
             copy != null || !converted && (routed?.IsCached == true || routed?.Lease.SupportsByteRanges == true || inspected.Headers.AcceptRanges.Contains("bytes")) ? "bytes" : "none",
             track.TrackGainDb, track.AlbumGainDb, new(provider, (registry.TryGet(provider, out var descriptor) ? descriptor!.DisplayName : null) ?? track.Provider?.Name ?? provider), reason, lowered)
         { Serving = await ServingAsync(http, execution, track, item) };
+
+        async Task<ProtocolProviderStream?> InspectAsync(bool held)
+        {
+            try { return await streams.InspectSourceAsync(execution, parsed.provider!, parsed.externalId!, quality, held); }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                logger?.LogWarning("Playback resolve could not inspect {ProviderId}: {ErrorType} ({Reason})", parsed.provider,
+                    error.GetType().Name, allstarr.Middleware.RequestFailure.Reason(error));
+                throw;
+            }
+        }
     }
 
     private async Task<V2ServingFacts?> ServingAsync(HttpContext http, ProtocolExecutionContext execution, V2Track track, string source)
