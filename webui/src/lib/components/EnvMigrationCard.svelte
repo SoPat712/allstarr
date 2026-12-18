@@ -30,7 +30,24 @@
   const earlier = $derived(!result && !preview && status?.completed ? status.lastResult ?? null : null);
   const shown = $derived(result ?? earlier);
   const syncing = $derived(shown?.playlistResults ? shown.playlistResults.filter(item => item.enabled && item.outcome === "linked").length : shown?.playlistLinksCreated ?? 0);
-  const importedOn = $derived(earlier ? new Date(earlier.appliedAt).toLocaleDateString(undefined, { day: "numeric", month: "long" }) : "");
+  const importedOn = $derived(earlier ? dayLabel(earlier.appliedAt) : "");
+  // A later import (an administrator's, on Subsonic) shows in full; each account keeps its latest result from any import,
+  // and the imports before it stay listed in counts, so what the first start brought over is not lost from view.
+  const shownChecks = $derived(earlier ? status?.accountChecks ?? earlier.accountChecks ?? [] : shown?.accountChecks ?? []);
+  const earlierImports = $derived(earlier ? status?.earlierImports ?? [] : []);
+
+  function dayLabel(value: string) {
+    return new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  }
+
+  function earlierImportLabel(item: { settingsImported: number; providerAccountsCreated: number; playlistLinksCreated: number }) {
+    const parts = [
+      item.settingsImported ? countLabel(item.settingsImported, "setting") : "",
+      item.providerAccountsCreated ? countLabel(item.providerAccountsCreated, "account") : "",
+      item.playlistLinksCreated ? countLabel(item.playlistLinksCreated, "playlist") : "",
+    ].filter(Boolean);
+    return parts.length ? parts.join(", ") : "Nothing new";
+  }
 
   // What an automatic Subsonic upgrade held back for an administrator, in words.
   function waitingLabel(part: { part: string; count: number }) {
@@ -191,10 +208,11 @@
       <h4 id="migration-result">What was imported{importedOn ? ` on ${importedOn}` : ""}</h4>
       <ul class="migration-items">
         {#if earlier && earlier.settingsImported}<li><span>{countLabel(earlier.settingsImported, "setting")}</span><small>Change them in Settings from now on.</small></li>{/if}
-        {#each shown.accountChecks ?? [] as check}<li><span>{humanize(check.providerId)}: {check.enabled ? "switched on" : "left off"}</span><small>{check.reason}</small></li>{/each}
+        {#each shownChecks as check}<li><span>{humanize(check.providerId)}: {check.enabled ? "switched on" : "left off"}</span><small>{check.reason}</small></li>{/each}
         {#if syncing}<li><span>{countLabel(syncing, "playlist")}</span><small>{earlier ? "Linked, each with its schedule. See them in Library → Playlists." : "The first sync starts in about 15 minutes. Until then each playlist shows only the songs already in it."}</small></li>{/if}
         {#each (shown.playlistResults ?? []).filter(item => !item.enabled && item.reason && item.outcome !== "conflict_existing") as item}<li><span>Playlist “{item.name}”: {item.outcome === "linked_paused" ? "paused" : "not imported"}</span><small>{item.reason}</small></li>{/each}
         {#if result && (result.mediaFilesQueued || result.mediaMoreThanOnePass || result.mediaResumed)}<li><span>{result.mediaFilesQueued && !result.mediaMoreThanOnePass ? countLabel(result.mediaFilesQueued, "kept or downloaded song") : "Your kept and downloaded songs"}</span><small>Being recorded now. <a href="#/activity">Follow it in Activity</a>.</small></li>{/if}
+        {#each earlierImports as item}<li><span>Earlier, on {dayLabel(item.appliedAt)}: {earlierImportLabel(item)}</span><small>{item.automatic ? "Imported by itself when version 3 first started." : "Imported from the dashboard."}</small></li>{/each}
         {#if earlier && (earlier.mediaFilesQueued || earlier.mediaMoreThanOnePass)}<li><span>{earlier.mediaFilesQueued && !earlier.mediaMoreThanOnePass ? countLabel(earlier.mediaFilesQueued, "kept or downloaded song") : "Your kept and downloaded songs"}</span><small>Recorded where {earlier.mediaFilesQueued === 1 && !earlier.mediaMoreThanOnePass ? "it is" : "they are"}. {(earlier.mediaNotices ?? []).join(" ")}</small></li>{/if}
       </ul>
     </section>

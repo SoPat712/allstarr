@@ -414,6 +414,27 @@ test("After an automatic upgrade, Home shows the import until its result is look
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("A later import keeps the first start's import and every account's result in view", async ({ page }) => {
+  // On Subsonic the first start imports the household's settings and accounts; an administrator's import later adds
+  // their own accounts. The step shows the later one in full, the earlier one in counts, and every account's latest check.
+  await guideFixture(page, true, guideSteps, {
+    open: true,
+    migration: { available: true, completed: true, sourcePresent: true, lastAppliedAt: "2026-12-18T09:00:00Z" },
+    migrationStatus: { available: true, sourcePresent: true, completed: true,
+      lastResult: { appliedAt: "2026-12-18T09:00:00Z", settingsImported: 0, providerAccountsCreated: 2,
+        accountChecks: [{ providerId: "lastfm", enabled: true, reason: "Signed in." }, { providerId: "listenbrainz", enabled: true, reason: "Signed in." }] },
+      accountChecks: [{ providerId: "lastfm", enabled: true, reason: "Signed in." }, { providerId: "listenbrainz", enabled: true, reason: "Signed in." },
+        { providerId: "deezer", enabled: false, reason: "Deezer refused the saved sign-in. Sign in again under Sources › Accounts." }],
+      earlierImports: [{ appliedAt: "2026-12-17T10:00:00Z", automatic: true, settingsImported: 30, providerAccountsCreated: 2, playlistLinksCreated: 0 }] },
+  });
+  await page.goto("#/settings/setup?step=legacy-environment");
+  const guide = page.getByRole("region", { name: "Set up Allstarr" });
+  await expect(guide).toContainText(": switched on");
+  await expect(guide).toContainText("Deezer: left off");
+  await expect(guide).toContainText(/Earlier, on (December 17|17 December): 30 settings, 2 accounts/);
+  await expect(guide).toContainText("Imported by itself when version 3 first started.");
+});
+
 test("A Subsonic library waiting for access says so on Home and in the first step", async ({ page }) => {
   await guideFixture(page, true, guideSteps, { open: true, libraryIndex: { state: "waiting_for_subsonic_access", reason: "subsonic_access_not_granted",
     message: "Allstarr needs one listener to allow Subsonic access before it can read the library.", action: { kind: "grant_subsonic_access", href: "#/sources/accounts" } } });

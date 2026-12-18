@@ -140,6 +140,11 @@ public sealed partial class LegacyEnvMigrationServiceTests
             Assert.False(check.Enabled);
             Assert.False(string.IsNullOrWhiteSpace(check.Reason));
         }
+        // The first start's import stays listed, in counts, under the administrator's.
+        var earlier = Assert.Single(status.EarlierImports);
+        Assert.True(earlier.Automatic);
+        Assert.True(earlier.AppliedAt <= status.LastResult.AppliedAt);
+        Assert.True(earlier.SettingsImported + earlier.ProviderAccountsCreated + earlier.PlaylistLinksCreated > 0);
     }
 
     [Fact]

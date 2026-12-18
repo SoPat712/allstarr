@@ -1770,6 +1770,8 @@ export const settings = {
     lastResult?: EnvMigrationLastResult | null;
     /** Each imported account's latest check across every import, so an account left off by an earlier import keeps its reason. */
     accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean; code?: string | null }>;
+    /** Earlier imports that changed something, newest first, in counts only. */
+    earlierImports?: Array<{ appliedAt: string; automatic: boolean; settingsImported: number; providerAccountsCreated: number; playlistLinksCreated: number }>;
     /** An automatic import that no administrator has looked at yet. */
     needsReview?: boolean;
     /** Parts held for an administrator: on Subsonic, personal accounts, playlists and kept files. */

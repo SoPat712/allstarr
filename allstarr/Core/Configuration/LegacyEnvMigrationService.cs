@@ -135,6 +135,8 @@ public sealed record LegacyEnvMigrationStatus(
     // Each imported service account's latest check across every import, newest first: why an account is still off when
     // a later import (an administrator's on Subsonic) checked other accounts only.
     public IReadOnlyList<LegacyAccountCheck> AccountChecks { get; init; } = [];
+    // Earlier imports that changed something, newest first, in counts only (at most five).
+    public IReadOnlyList<LegacyEarlierImport> EarlierImports { get; init; } = [];
     // An import ran by itself and no administrator has marked its result as read yet: the dashboard should show it.
     public bool NeedsReview => LastResult is { Automatic: true, AcknowledgedAt: null };
     // Parts of the old settings still waiting for an administrator's import in the dashboard.
@@ -214,7 +216,8 @@ public sealed partial class LegacyEnvMigrationService
             completedAt)
         {
             LastResult = results.Last,
-            AccountChecks = results.AccountChecks ?? []
+            AccountChecks = results.AccountChecks ?? [],
+            EarlierImports = results.Earlier ?? []
         };
     }
 

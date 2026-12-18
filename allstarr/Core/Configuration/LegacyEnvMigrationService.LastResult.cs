@@ -38,6 +38,17 @@ public sealed record LegacyEnvMigrationLastResult(
     public DateTimeOffset? AcknowledgedAt { get; init; }
 }
 
+/// <summary>
+/// An import before the one the dashboard shows in full, in counts only: on Subsonic an administrator's later import of
+/// personal accounts would otherwise hide what the first start brought over.
+/// </summary>
+public sealed record LegacyEarlierImport(
+    DateTimeOffset AppliedAt,
+    bool Automatic,
+    int SettingsImported,
+    int ProviderAccountsCreated,
+    int PlaylistLinksCreated);
+
 public sealed partial class LegacyEnvMigrationService
 {
     public const string UploadSource = "upload";
@@ -98,13 +109,17 @@ public sealed partial class LegacyEnvMigrationService
     // Account checks are gathered from every import, newest first, one per service: on Subsonic the household's accounts
     // (Deezer, Spotify) are checked by the import on the first start and one listener's (Last.fm, ListenBrainz) by an
     // administrator's later import, whose result alone would leave the household accounts without their reason.
-    private static async Task<(LegacyEnvMigrationLastResult? Last, IReadOnlyList<LegacyAccountCheck> AccountChecks)> ReadResultsAsync(
+    private const int MaximumEarlierImports = 5;
+
+    private static async Task<(LegacyEnvMigrationLastResult? Last, IReadOnlyList<LegacyAccountCheck> AccountChecks,
+        IReadOnlyList<LegacyEarlierImport> Earlier)> ReadResultsAsync(
         AllstarrDbContext db,
         CancellationToken cancellationToken)
     {
         LegacyEnvMigrationLastResult? newest = null;
         LegacyEnvMigrationLastResult? last = null;
         var checks = new List<LegacyAccountCheck>();
+        var changed = new List<LegacyEnvMigrationLastResult>();
         var receipts = db.LegacyEnvImports.AsNoTracking()
             .Where(item => item.ResultJson.Contains(SummaryMarker))
             .OrderByDescending(item => item.AppliedAt)
@@ -117,10 +132,19 @@ public sealed partial class LegacyEnvMigrationService
             checks.AddRange(stored.AccountChecks.Where(check =>
                 !checks.Any(item => item.ProviderId.Equals(check.ProviderId, StringComparison.OrdinalIgnoreCase))));
             var result = stored with { ImportId = receipt.Id, AcknowledgedAt = summary.AcknowledgedAt };
-            if (summary.Changed) last ??= result;
+            if (summary.Changed)
+            {
+                last ??= result;
+                changed.Add(result);
+            }
             newest ??= result;
         }
-        return (last ?? newest, checks);
+        var shown = last ?? newest;
+        var earlier = changed.Where(item => item.ImportId != shown?.ImportId).Take(MaximumEarlierImports)
+            .Select(item => new LegacyEarlierImport(item.AppliedAt, item.Automatic, item.SettingsImported,
+                item.ProviderAccountsCreated, item.PlaylistLinksCreated))
+            .ToArray();
+        return (shown, checks, earlier);
     }
 
     /// <summary>
