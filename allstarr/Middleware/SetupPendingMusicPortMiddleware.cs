@@ -41,6 +41,8 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
             logger.LogInformation("A {Protocol} app asked for {Path} before setup was finished; it was told to finish setup in the dashboard",
                 subsonic ? "Subsonic" : "Jellyfin", SafeOperationalText.Sanitize(context.Request.Path.Value, 200));
         context.Response.Headers.CacheControl = "no-store";
+        // The line above says so once a minute; the request log does not warn about each 503.
+        context.Items[RequestLoggingMiddleware.ExpectedRefusalItem] = true;
         if (subsonic)
         {
             await WriteSubsonicAsync(context, message);

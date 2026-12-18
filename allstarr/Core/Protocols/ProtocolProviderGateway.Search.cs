@@ -16,6 +16,8 @@ public sealed partial class ProtocolProviderGateway
 {
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> searchWork = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SearchFailureState> searchFailures = new(StringComparer.Ordinal);
+    // Sources whose rate limit on listeners' searches has been logged at Information already.
+    private readonly ConcurrentDictionary<string, byte> searchRateLimitsNoted = new(StringComparer.Ordinal);
 
     private CacheSettings SearchSettings => searchSettings?.Value ??
         configuration?.GetSection("Cache").Get<CacheSettings>() ?? new();
@@ -332,7 +334,10 @@ public sealed partial class ProtocolProviderGateway
                         logger?.LogInformation("Background search for {ProviderId} rate limited; background searches resume at {RetryAfter}",
                             candidate.Provider.Id, failures.Background.RateLimitedUntil);
                     else
-                        logger?.LogWarning("Search for {ProviderId} rate limited; resuming at {RetryAfter}",
+                        // A service asking for a pause is expected (Apple's catalog does so often without an Apple
+                        // account) and honoured here, so it is said once at Information and afterwards at Debug.
+                        logger?.Log(searchRateLimitsNoted.TryAdd(failureKey, 0) ? LogLevel.Information : LogLevel.Debug,
+                            "Search for {ProviderId} rate limited; resuming at {RetryAfter}",
                             candidate.Provider.Id, failures.Interactive.RateLimitedUntil);
                 }
             }

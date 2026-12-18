@@ -220,6 +220,38 @@ public sealed class RequestLoggingMiddlewareTests
     }
 
     [Fact]
+    public async Task AMusicAppAskingBeforeSetupIsNotAWarning_WhileOtherServerErrorsStayWarnings()
+    {
+        var logger = new StructuredLogger();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Setup:BackendConfigured"] = "false"
+        }).Build();
+        var setupPending = new SetupPendingMusicPortMiddleware(_ => Task.CompletedTask, configuration,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SetupPendingMusicPortMiddleware>.Instance);
+        async Task Run(string path, RequestDelegate next)
+        {
+            var context = new DefaultHttpContext();
+            context.Connection.LocalPort = 8080;
+            context.Request.Method = "GET";
+            context.Request.Path = path;
+            context.Response.Body = new MemoryStream();
+            await new RequestLoggingMiddleware(next, logger, configuration).InvokeAsync(context);
+        }
+
+        await Run("/System/Info/Public", setupPending.InvokeAsync);
+        await Run("/Items", http =>
+        {
+            http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return Task.CompletedTask;
+        });
+
+        var answered = logger.Entries.Where(entry => entry.Message.StartsWith("Request GET", StringComparison.Ordinal))
+            .Select(entry => (entry.Level, Path: entry.Values["Path"]?.ToString(), Status: entry.Values["StatusCode"])).ToArray();
+        Assert.Equal([(LogLevel.Debug, "/System/Info/Public", (object?)503), (LogLevel.Warning, "/Items", (object?)503)], answered);
+    }
+
+    [Fact]
     public async Task ADashboardPageLeftBeforeItsReadsFinishIsNotAWarning()
     {
         var logger = new StructuredLogger();

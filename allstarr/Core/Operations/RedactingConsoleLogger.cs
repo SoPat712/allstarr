@@ -130,14 +130,27 @@ internal sealed partial class RedactingConsoleLogger(
 
     internal const string DataProtectionKeyManager = "Microsoft.AspNetCore.DataProtection.KeyManagement.XmlKeyManager";
 
-    // Framework warnings about a choice this deployment makes on purpose, explained once at start instead: the
-    // dashboard's cookie keys are kept unencrypted inside the data folder (see Program).
+    internal const string Antiforgery = "Microsoft.AspNetCore.Antiforgery.DefaultAntiforgery";
+
+    // Framework messages about something expected, not a fault:
+    // - a warning about a choice this deployment makes on purpose, explained once at start instead: the dashboard's
+    //   cookie keys are kept unencrypted inside the data folder (see Program);
+    // - antiforgery's error for a browser's form cookie it cannot read, left from before the cookie keys changed (a
+    //   reinstall, or another Allstarr earlier at the same address). It issues a new cookie on the same answer, and a
+    //   form sent with the old one is refused as usual, so it is information, not an error.
     internal static LogLevel ExpectedLevel<TState>(string category, LogLevel level, TState state) =>
         level == LogLevel.Warning && category == DataProtectionKeyManager &&
-        state is IEnumerable<KeyValuePair<string, object?>> values &&
-        values.Any(item => item.Key == "{OriginalFormat}" && item.Value is string format &&
-            format.StartsWith("No XML encryptor configured", StringComparison.Ordinal))
-            ? LogLevel.Debug : level;
+        Format(state)?.StartsWith("No XML encryptor configured", StringComparison.Ordinal) == true
+            ? LogLevel.Debug
+            : level == LogLevel.Error && category == Antiforgery &&
+              Format(state)?.StartsWith("An exception was thrown while deserializing the token", StringComparison.Ordinal) == true
+                ? LogLevel.Information
+                : level;
+
+    private static string? Format<TState>(TState state) =>
+        state is IEnumerable<KeyValuePair<string, object?>> values
+            ? values.FirstOrDefault(item => item.Key == "{OriginalFormat}").Value as string
+            : null;
 
     private static object? SafeValue(object? value)
     {

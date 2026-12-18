@@ -186,6 +186,12 @@ public class RequestLoggingMiddleware
 
     private static readonly TimeSpan SlowAnswer = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// Set by an answer that refuses on purpose with a 5xx status, such as the music port's "finish setup first" while
+    /// setup is unfinished: whoever answers that way logs it once itself, so here it is a debug line, not a warning.
+    /// </summary>
+    internal const string ExpectedRefusalItem = "allstarr.request-logging.expected-refusal";
+
     // Requests that answer slowly, fail, or that the client gives up on before any answer are always noted (path only,
     // never query values), so a client's connection trouble can be checked against what the server saw. Time counts to
     // the first byte, so a song streaming for minutes is not slow.
@@ -200,7 +206,8 @@ public class RequestLoggingMiddleware
                 "Client gave up on {Method} {Path} after {WaitedMs} ms", context.Request.Method,
                 SafeOperationalText.Sanitize(context.Request.Path.Value), waited);
         else if (context.Response.StatusCode >= 500 || waited >= SlowAnswer.TotalMilliseconds)
-            _logger.LogWarning("Request {Method} {Path} answered {StatusCode} after {WaitedMs} ms", context.Request.Method,
+            _logger.Log(context.Items.ContainsKey(ExpectedRefusalItem) && waited < SlowAnswer.TotalMilliseconds ? LogLevel.Debug : LogLevel.Warning,
+                "Request {Method} {Path} answered {StatusCode} after {WaitedMs} ms", context.Request.Method,
                 SafeOperationalText.Sanitize(context.Request.Path.Value), context.Response.StatusCode, waited);
         // A change an app asked for and did not get is the one request a person asks about afterwards.
         else if (context.Response.StatusCode >= 400 && !HttpMethods.IsGet(context.Request.Method) &&

@@ -169,6 +169,33 @@ public sealed class OperationalObservabilityTests
     }
 
     [Fact]
+    public void RuntimeLogger_AStaleFormCookieIsInformation_WhileOtherAntiforgeryErrorsStayErrors()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        using var provider = new RedactingConsoleLoggerProvider(
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Logging:LogLevel:Default"] = "Information"
+            }).Build(), output, error);
+        var antiforgery = provider.CreateLogger("Microsoft.AspNetCore.Antiforgery.DefaultAntiforgery");
+
+        // The framework's own message when a browser sends a form cookie from before the cookie keys changed.
+        antiforgery.LogError(new EventId(7, "TokenDeserializeException"),
+            new InvalidOperationException("The key was not found in the key ring."),
+            "An exception was thrown while deserializing the token.");
+        Assert.Equal("", error.ToString());
+        using (var line = System.Text.Json.JsonDocument.Parse(output.ToString()))
+        {
+            Assert.Equal("information", line.RootElement.GetProperty("level").GetString());
+            Assert.Equal(7, line.RootElement.GetProperty("eventId").GetInt32());
+        }
+
+        antiforgery.LogError("Some other antiforgery failure.");
+        Assert.Single(error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Fact]
     public void RuntimeLogger_IncludesSafeCorrelationScopeAndRedactsScopedSecrets()
     {
         var output = new StringWriter();

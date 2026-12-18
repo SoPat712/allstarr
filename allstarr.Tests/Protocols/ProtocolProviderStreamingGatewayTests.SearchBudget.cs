@@ -508,6 +508,32 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     [Fact]
+    public async Task MetadataSearch_ASourceAskingToWaitIsSaidOnceAtInformation_NeverAsAWarning()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var provider = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
+        provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(20))));
+        var log = new Mock<ILogger<ProtocolProviderGateway>>();
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), null, log.Object, provider.Object);
+        var context = Context();
+
+        for (var index = 0; index < 3; index++)
+        {
+            Assert.Empty((await gateway.SearchAsync(context, $"Track {index}", 10, 0, 0)).Songs);
+            clock.Advance(TimeSpan.FromSeconds(21));
+        }
+
+        VerifySearchCount(provider, "songs", 3);
+        void Logged(LogLevel level, Times times) => log.Verify(item => item.Log(level, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("rate limited", StringComparison.Ordinal)),
+            null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), times);
+        Logged(LogLevel.Information, Times.Once());
+        Logged(LogLevel.Debug, Times.Exactly(2));
+        Logged(LogLevel.Warning, Times.Never());
+    }
+
+    [Fact]
     public async Task MatchingRateLimitHoldsBackgroundWorkOffWithoutPausingListenerSearch()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);

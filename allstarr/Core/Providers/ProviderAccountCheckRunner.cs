@@ -52,6 +52,8 @@ public sealed class ProviderAccountCheckRunner(
     ProviderCtsDiagnosticRunner? media = null) : IProviderCheckRunner
 {
     private readonly SemaphoreSlim gate = new(1, 1);
+    // Checks a source asked to wait (rate-limited) since its last pass: said once at Information, then at Debug.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ProviderRuntimeStatusKey, byte> askedToWait = new();
     private readonly TimeSpan pause = TimeSpan.FromMilliseconds(Math.Clamp(configuration.GetValue("ProviderChecks:PauseMilliseconds", 500), 0, 10000));
     private readonly TimeSpan timeout = TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("ProviderChecks:TimeoutSeconds", 45), 5, 300));
 
@@ -164,9 +166,17 @@ public sealed class ProviderAccountCheckRunner(
                 if (result.Status.Health == ProviderHealthState.Degraded)
                 {
                     success = false;
-                    logger.LogWarning("Provider check failed for {Provider}/{Capability}, account {ProviderAccountId}, health {Health}",
-                        key.Provider, key.Capability, key.ProviderAccountId, result.Status.Health);
+                    // A source that asks Allstarr to wait (Apple's catalog does so often without an Apple account) is
+                    // not failing: the check shows it on the source and runs again later.
+                    if (result.Status.ReasonCode == "rate-limited")
+                        logger.Log(askedToWait.TryAdd(key, 0) ? LogLevel.Information : LogLevel.Debug,
+                            "Provider check for {Provider}/{Capability}, account {ProviderAccountId}, was asked to wait by the source; it is checked again later",
+                            key.Provider, key.Capability, key.ProviderAccountId);
+                    else
+                        logger.LogWarning("Provider check failed for {Provider}/{Capability}, account {ProviderAccountId}, health {Health} ({ReasonCode})",
+                            key.Provider, key.Capability, key.ProviderAccountId, result.Status.Health, result.Status.ReasonCode);
                 }
+                else askedToWait.TryRemove(key, out _);
             }
             return success;
         }

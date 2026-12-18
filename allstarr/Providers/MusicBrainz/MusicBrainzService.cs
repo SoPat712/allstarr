@@ -429,9 +429,21 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         cancellationToken = linked.Token;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, BuildUri(relativeUrl));
-            using var response = await _httpClient.SendAsync(
+            var uri = BuildUri(relativeUrl);
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            var response = await _httpClient.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            // MusicBrainz answers a lookup of a merged entity's old id with 301 to the id it was merged into. The
+            // client follows no redirect by itself, so one hop is followed here, and only to the same source.
+            if (IsRedirect(response.StatusCode) && SameSourceRedirect(uri, response.Headers.Location) is { } moved)
+            {
+                response.Dispose();
+                await RateLimitAsync(cancellationToken);
+                using var redirected = new HttpRequestMessage(HttpMethod.Get, moved);
+                response = await _httpClient.SendAsync(
+                    redirected, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            }
+            using var answer = response;
             if (response.StatusCode == HttpStatusCode.NotFound) return null;
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw Lookup("catalog_source_access_denied", $"{SourceName} refused Allstarr's requests.", false);
@@ -582,6 +594,25 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         {
             _rateLimitSemaphore.Release();
         }
+    }
+
+    private static bool IsRedirect(HttpStatusCode status) => status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found
+        or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    // The redirect's path and query, sent to the configured source itself: never another host, and never outside the
+    // configured web service path.
+    private Uri? SameSourceRedirect(Uri requested, Uri? location)
+    {
+        if (location == null) return null;
+        var target = location.IsAbsoluteUri ? location : new Uri(requested, location);
+        var baseUri = BuildUri(string.Empty);
+        if (target.Scheme != Uri.UriSchemeHttps && target.Scheme != Uri.UriSchemeHttp ||
+            !string.IsNullOrEmpty(target.UserInfo) ||
+            !string.Equals(target.Host, baseUri.Host, StringComparison.OrdinalIgnoreCase) ||
+            !target.AbsolutePath.StartsWith(baseUri.AbsolutePath, StringComparison.Ordinal) ||
+            target.AbsolutePath.Length == baseUri.AbsolutePath.Length)
+            return null;
+        return new UriBuilder(baseUri) { Path = target.AbsolutePath, Query = target.Query.TrimStart('?') }.Uri;
     }
 
     private Uri BuildUri(string relativeUrl)

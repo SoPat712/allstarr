@@ -515,6 +515,35 @@ public sealed class MusicBrainzServiceTests
         Assert.Equal("?fmt=json&inc=recording-rels", handler.RequestUris.Single().Query);
     }
 
+    [Fact]
+    public async Task MergedIdLookup_FollowsTheSourcesRedirectToTheIdItWasMergedInto_AndNoOtherRedirect()
+    {
+        const string old = "2f1c1f2e-62e4-4b3f-9a3e-6b2a3c8f0d11";
+        const string merged = "8a9e3b44-0c3f-4d5e-a2b1-9f6e7d8c5b22";
+        HttpResponseMessage Moved(string location) => new(HttpStatusCode.MovedPermanently) { Headers = { Location = new Uri(location) } };
+        var handler = new QueueHandler(
+            _ => Moved($"https://musicbrainz.test/ws/2/recording/{merged}?fmt=json&inc=artists+releases+release-groups+isrcs+genres+tags"),
+            _ => Json($$"""{"id":"{{merged}}","title":"Merged Song"}"""));
+        var service = Create(new RecordingFactory(handler));
+
+        var recording = await service.LookupByMbidAsync(old);
+
+        Assert.Equal(merged, recording?.Id);
+        Assert.Equal([$"/ws/2/recording/{old}", $"/ws/2/recording/{merged}"], handler.RequestUris.Select(uri => uri.AbsolutePath));
+        Assert.Equal("musicbrainz.test", handler.RequestUris[1].Host);
+
+        // A redirect to another host or outside the web service is not followed.
+        const string other = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+        const string elsewhere = "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f70";
+        var refused = new QueueHandler(
+            _ => Moved($"https://other.example.com/ws/2/recording/{merged}?fmt=json"),
+            _ => Moved("https://musicbrainz.test/private/file"));
+        var guarded = Create(new RecordingFactory(refused));
+        Assert.Null(await guarded.LookupByMbidAsync(other));
+        Assert.Null(await guarded.LookupByMbidAsync(elsewhere));
+        Assert.Equal(2, refused.Calls);
+    }
+
     private static MusicBrainzService Create(
         RecordingFactory factory,
         MusicBrainzSettings? settings = null,

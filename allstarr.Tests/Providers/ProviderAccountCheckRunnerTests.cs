@@ -605,6 +605,50 @@ public sealed class ProviderAccountCheckRunnerTests
         lyrics.Verify(item => item.FetchLyricsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderLyricsRequest>()), Times.Exactly(3));
     }
 
+    [Fact]
+    public async Task ASourceAskingToWaitIsSaidOnceAtInformation_AndStillShowsOnTheSource()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new ProviderCheckServiceTests.Factory(database.Options);
+        var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
+        metadata.SetupGet(item => item.ProviderId).Returns("fixture-metadata");
+        metadata.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
+        metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(30))));
+        var registry = new ProviderRegistry([
+            new(new ProviderDescriptor("fixture-metadata", "Metadata", "Metadata source", ProviderOrigin.Extension, "1", "1",
+                [new(ProviderCapabilityKind.Metadata, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.None,
+                    "1", ["searchTracks"])], new(), entryPoint: "index.js"), [metadata.Object])]);
+        var config = Config("");
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var manager = Manager(config, new Handler(), time, registry, services => services
+            .AddSingleton(new ProviderDiagnosticExecutionFactory(registry, Mock.Of<IProviderRouteAccountResolver>()))
+            .AddSingleton(new ProviderTryOperations(registry)));
+        var history = new ProviderCheckHistory(factory, time);
+        var logger = new LevelLogger();
+        var runner = new ProviderAccountCheckRunner(factory, manager, history, config, time, logger);
+
+        for (var sweep = 0; sweep < 3; sweep++)
+        {
+            Assert.False(await runner.SweepAsync(default));
+            time.Advance(TimeSpan.FromHours(1));
+        }
+
+        Assert.Equal("rate-limited", Assert.Single(await history.ReadLatestAsync(default)).Status.ReasonCode);
+        var waits = logger.Entries.Where(entry => entry.Message.Contains("asked to wait", StringComparison.Ordinal)).ToArray();
+        Assert.Equal([LogLevel.Information, LogLevel.Debug, LogLevel.Debug], waits.Select(entry => entry.Level));
+        Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Warning);
+    }
+
+    private sealed class LevelLogger : ILogger<ProviderAccountCheckRunner>
+    {
+        public List<(LogLevel Level, string Message)> Entries = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        { lock (Entries) Entries.Add((level, formatter(state, exception))); }
+    }
+
     private static ProviderAccountRecord Account(string provider, bool enabled) => new()
     { Id = Guid.NewGuid(), ProviderId = provider, Enabled = enabled, DisplayName = "Fixture", Revision = 1 };
     private static IConfiguration Config(string enabled)
