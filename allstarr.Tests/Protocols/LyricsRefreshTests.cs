@@ -399,6 +399,61 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TwoReadsObservingASongAtOnceRecordItOnceWithoutAFailedSave()
+    {
+        // A song's lyrics and its versions are read together; both find no row before either writes one.
+        var race = new FirstReadsMeet("recording_lyrics_refreshes", 2);
+        var failures = new FailedSaves();
+        var options = new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(race, failures).Options;
+        var racing = new LyricsRefreshStore(new Factory(options), clock);
+
+        await Task.WhenAll(
+            Task.Run(() => racing.ObserveAsync(Context, Song, Lyrics("line"), 120_000)),
+            Task.Run(() => racing.ObserveAsync(Context, Song, Lyrics("line"), 120_000))).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.True(race.Met);
+        Assert.Equal(0, failures.Count);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(1, (await db.RecordingLyricsRefreshes.SingleAsync()).Revision);
+    }
+
+    private sealed class FirstReadsMeet(string table, int readers) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource met = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int arrived;
+        public bool Met => met.Task.IsCompletedSuccessfully;
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains(table, StringComparison.Ordinal) &&
+                command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) &&
+                Interlocked.Increment(ref arrived) <= readers)
+            {
+                if (Volatile.Read(ref arrived) >= readers) met.TrySetResult();
+                // Without the other reader the test still ends; Met then reports that the race was not staged.
+                try { await met.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken); } catch (TimeoutException) { }
+            }
+            return result;
+        }
+    }
+
+    private sealed class FailedSaves : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        private int count;
+        public int Count => Volatile.Read(ref count);
+        public override void SaveChangesFailed(Microsoft.EntityFrameworkCore.Diagnostics.DbContextErrorEventData eventData) =>
+            Interlocked.Increment(ref count);
+        public override Task SaveChangesFailedAsync(Microsoft.EntityFrameworkCore.Diagnostics.DbContextErrorEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref count);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public void IndexedDisplayEndTimesCannotCreateDurationFitForABaseline()
     {
         var rich = new RichLyrics(new("backend", "Library"), "line", [new(1000, 120_000, "Short excerpt", "lead", [])]);

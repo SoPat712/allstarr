@@ -47,7 +47,7 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
         if (context.Actor?.EffectiveUserId is not { } owner || song.CanonicalRecordingId is not { } recording ||
             context.IsReadOnly || context.IsPreparation) return;
         await using var db = await factory.CreateDbContextAsync(context.CancellationToken);
-        var existing = await db.RecordingLyricsRefreshes.SingleOrDefaultAsync(item => item.OwnerUserId == owner &&
+        var existing = await db.RecordingLyricsRefreshes.AsNoTracking().SingleOrDefaultAsync(item => item.OwnerUserId == owner &&
             item.CanonicalRecordingId == recording, context.CancellationToken);
         if (existing != null)
         {
@@ -79,19 +79,34 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
         if (await PinnedAsync(db, recording, owner, context.CancellationToken) ||
             !await db.CanonicalRecordings.AnyAsync(item => item.Id == recording && item.MergedIntoId == null, context.CancellationToken)) return;
         var score = LyricsQuality.Evaluate(lyrics, song, durationMs);
-        var row = existing ?? new RecordingLyricsRefreshRecord { OwnerUserId = owner, CanonicalRecordingId = recording };
-        if (existing == null) db.RecordingLyricsRefreshes.Add(row);
-        else { row.PreviousJson = row.PayloadJson; row.Reason = "Source availability changed"; }
-        row.SourceId = lyrics?.Source ?? "";
-        row.PayloadJson = Serialize(song, lyrics, durationMs);
-        row.Score = score?.Score ?? -1;
-        row.TargetDurationMilliseconds = LyricsQuality.Duration(song, durationMs);
-        row.WordSynced = score?.Reasons.Contains("synced_words") == true;
-        row.NextCheckAt = clock.UtcNow;
-        row.Misses = 0;
-        row.Revision++;
-        try { await db.SaveChangesAsync(context.CancellationToken); }
-        catch (DbUpdateException error) when (DbErrors.IsUniqueViolation(error) || error is DbUpdateConcurrencyException) { }
+        // A song's lyrics and its versions are often read at once, and both observe the same first answer. The write
+        // happens under the database's write lock, after reading the row again, so the second reader finds the first
+        // one's row and leaves it instead of failing to insert a duplicate.
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, context.CancellationToken);
+            var row = await db.RecordingLyricsRefreshes.SingleOrDefaultAsync(item => item.OwnerUserId == owner &&
+                item.CanonicalRecordingId == recording, context.CancellationToken);
+            if (row?.Revision != existing?.Revision) return;
+            if (row == null)
+            {
+                row = new RecordingLyricsRefreshRecord { OwnerUserId = owner, CanonicalRecordingId = recording };
+                db.RecordingLyricsRefreshes.Add(row);
+            }
+            else { row.PreviousJson = row.PayloadJson; row.Reason = "Source availability changed"; }
+            row.SourceId = lyrics?.Source ?? "";
+            row.PayloadJson = Serialize(song, lyrics, durationMs);
+            row.Score = score?.Score ?? -1;
+            row.TargetDurationMilliseconds = LyricsQuality.Duration(song, durationMs);
+            row.WordSynced = score?.Reasons.Contains("synced_words") == true;
+            row.NextCheckAt = clock.UtcNow;
+            row.Misses = 0;
+            row.Revision++;
+            await db.SaveChangesAsync(context.CancellationToken);
+            await transaction.CommitAsync(context.CancellationToken);
+        }
+        // Observing is bookkeeping for a read: a busy database or a change made meanwhile leaves it to the next read.
+        catch (Exception error) when (DbErrors.IsTransientConflict(error) || DbErrors.IsUniqueViolation(error)) { }
     }
 
     public async Task<LyricsRefreshSnapshot?> CurrentAsync(Guid owner, Guid recording, CancellationToken token)
