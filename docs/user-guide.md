@@ -13,7 +13,7 @@ Open the dashboard and sign in with your media-server username and password.
 
 - **Keep me signed in** keeps you signed in on that browser for longer. See [dashboard access](operations/webui-access.md) for the session lengths.
 - If your administrator set up single sign-on, choose **Continue with** and your provider's name. See [OIDC login](operations/webui-access.md).
-- On a Subsonic server, **Let Allstarr manage my playlists** lets Allstarr create and update playlists for you. It starts unchecked. You can turn it on later; see [Allow playlist editing](#allow-playlist-editing).
+- On a Subsonic server, **Allow Subsonic access** lets Allstarr keep your password, encrypted, so it can read your library in the background and update your playlists. It starts unchecked, and isn't offered when you allowed it a moment ago in the setup's Connect form. You can turn it on later; see [Allow playlist editing](#allow-playlist-editing).
 
 ## Find your way around
 
@@ -110,7 +110,7 @@ Who can see an imported playlist follows your media server's playlist permission
 To reorder or remove songs in your media-server playlists, Allstarr needs your permission.
 
 - **Jellyfin:** in **Sources → My accounts**, **Playlist editing in Jellyfin** shows whether you allowed it. Choose **Allow editing** and enter your Jellyfin password once. Allstarr keeps a sign-in token, never your password. **Remove** takes it away. Without it, Allstarr uses the household fallback an administrator set up, if any.
-- **Subsonic:** in **Sources → My accounts**, **Playlist management** works the same way. Choose **Allow playlist management** and enter your Subsonic password, or **Revoke access** to stop future writes. Reading playlists keeps working either way.
+- **Subsonic:** in **Sources → My accounts**, **Subsonic access** works the same way. Choose **Allow Subsonic access** and enter your Subsonic password, or **Revoke access** to stop future writes. Reading playlists keeps working either way.
 
 ### Smart playlists
 
@@ -282,7 +282,7 @@ A report started from a song includes its details, such as the saved match and w
 5. Set the address listeners use in **Settings → Apps → Music-client address**, so each listener's settings can show it.
 6. Test ordinary library playback in a music app before adding playlists or services.
 
-Upgrading from version 2: keep your Compose file and `.env`, and start the new image. Version 3 imports your old settings by itself on its first start and restarts once, so your music apps keep working. After you sign in, Home says your Allstarr 2 settings were brought over until you look at them; **See what was imported** opens the setup guide's **Review previous settings** step, which shows what was imported and which accounts need you. The guide's last step, **Finish the upgrade**, lists what is still left. A Subsonic server cannot name its administrator, so there the personal Last.fm and ListenBrainz accounts wait until an administrator runs the import from that step. On Subsonic, the library index also needs one listener's permission to keep their password, encrypted: tick **Let Allstarr read your library in the background** when you connect the server during setup, **Let Allstarr manage my playlists** when you sign in, or allow it later in **Sources → Accounts**; Home says so until one listener has. See [upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2) and [legacy `.env` import](operations/legacy-env-import.md).
+Upgrading from version 2: keep your Compose file and `.env`, and start the new image. Version 3 imports your old settings by itself on its first start, before it opens its ports, and restarts once, so your music apps keep working. After you sign in, Home says your Allstarr 2 settings were brought over until you look at them; **See what was imported** opens the setup guide's **Review previous settings** step, which shows what was imported and which accounts need you. The guide's last step, **Finish the upgrade**, lists what is still left. A Subsonic server cannot name its administrator, so there the personal Last.fm and ListenBrainz accounts wait until an administrator runs the import from that step. On Subsonic, the library index also needs one listener's permission to keep their password, encrypted: tick **Allow Subsonic access** when you connect the server during setup or when you sign in, or allow it later in **Sources → Accounts**; the setup guide says so above every step until one listener has. See [upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2) and [legacy `.env` import](operations/legacy-env-import.md).
 
 ### Sources
 

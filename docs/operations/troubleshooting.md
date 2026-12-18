@@ -69,7 +69,7 @@ Music apps browse your library straight from the media server, so browsing works
 - The index starts a few minutes after Allstarr starts and refreshes every 15 minutes. It covers each person from their first sign-in.
 - Administrators see how many songs are indexed on Home's **Library** card. **Activity → Jobs** shows **Refresh library index** runs and any failure.
 - On Jellyfin, the index needs saved media-server access. Leave **Let Allstarr tell Jellyfin when it adds songs** on during setup (the default), or turn on **Allow playlist sync and library scans** in the **Media server** card of **Settings → People and sign-in**.
-- On Subsonic, each listener allows it for themselves: **Let Allstarr manage my playlists** at sign-in, or **Allow playlist management** in **Sources → My accounts**.
+- On Subsonic, each listener allows it for themselves: **Allow Subsonic access** at sign-in, or the same button in **Sources → My accounts**.
 
 ## Still stuck
 
