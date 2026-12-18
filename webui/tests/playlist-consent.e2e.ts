@@ -95,7 +95,7 @@ test("Subsonic listener explicitly grants and revokes playlist management", asyn
     managePlaylists: false,
   }]);
 
-  await expect(page.getByText("Library reads and sign-in work without this access.")).toBeVisible();
+  await expect(page.getByText("Lets Allstarr read your Subsonic library in the background and change your playlists. Signing in works without it.")).toBeVisible();
   await page.getByRole("button", { name: "Allow playlist management", exact: true }).click();
   await page.getByLabel("Subsonic password").fill("reauth-password");
   await page.getByRole("dialog").getByRole("button", { name: "Allow playlist management" }).click();
