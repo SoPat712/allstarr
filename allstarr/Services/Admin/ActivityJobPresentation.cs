@@ -24,7 +24,9 @@ internal static class ActivityJobPresentation
         "recording.tags.refresh", "recording.musicbrainz.enrich", "recording.odesli.enrich",
         "listening.musicbrainz.enrich", "favorite.display-backfill", "health.cleanup", "recording.kept-cleanup",
         Core.Music.PersonalMixService.JobType, Core.Music.LyricsRefreshService.Type, Core.Playlists.Smart.SmartPlaylistService.JobType,
-        Core.Jobs.UpkeepSchedules.RecordingDiscoveryJobType, Core.Jobs.UpkeepSchedules.WantedSongsJobType
+        Core.Jobs.UpkeepSchedules.RecordingDiscoveryJobType, Core.Jobs.UpkeepSchedules.WantedSongsJobType,
+        // Each successful scan writes its own "Library scanned" event with the counts; its job row would repeat it.
+        "library.index"
     ];
     private static readonly string[] FailureOutcomes = ["failed", "failure", "error", "retry_scheduled", "interrupted"];
     private static readonly HashSet<string> KnownHealthSteps = HealthSmokeServerProbe.StepNames.Concat(HealthSmokeProtocolProbe.StepNames).ToHashSet(StringComparer.Ordinal);

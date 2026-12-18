@@ -301,3 +301,24 @@ for (const width of [390, 1280]) {
     });
   }
 }
+
+for (const run of [1, 3]) {
+  test(`Home says a source's single hiccup quietly and an outage loudly — ${run} failure${run === 1 ? "" : "s"} in a row`, async ({ page }) => {
+    await mockApi(page);
+    const definitions = [{ id: "lumen", name: "Lumen Audio" }];
+    await page.route("**/api/admin/ui/home", (route) => route.fulfill({ json: {
+      ...(responses["/api/admin/ui/home"] as Record<string, unknown>), schema: { ...schema, providers: definitions },
+      providerHealth: { providers: [{ providerId: "lumen", enabledAccountCount: 0, capabilityTotal: 1, healthyCapabilityCount: 0,
+        failedCapabilityCount: 1, lastFailureCode: "transient-failure", consecutiveFailures: run }] },
+    } }));
+    await page.goto("#/");
+    const banner = page.getByRole("region", { name: "Needs your attention" });
+    if (run === 1) {
+      await expect(banner.locator("strong")).toHaveText("Lumen Audio didn't pass its last check");
+      await expect(banner).toHaveClass(/quiet/);
+    } else {
+      await expect(banner.locator("strong")).toHaveText("1 source is failing checks");
+      await expect(banner).not.toHaveClass(/quiet/);
+    }
+  });
+}

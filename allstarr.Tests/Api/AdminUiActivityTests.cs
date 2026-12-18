@@ -310,7 +310,9 @@ public sealed partial class AdminUiActivityTests
         {
             var scans = scanJson.RootElement.GetProperty("items").EnumerateArray()
                 .Where(item => item.GetProperty("Action").GetString() == "library.index" || item.GetProperty("Label").GetString() == "Scan Completed").ToArray();
-            Assert.Equal(2, scans.Length);
+            // A successful index job is told by its scan event alone; the job row would repeat it.
+            var scanned = Assert.Single(scans);
+            Assert.NotEqual("library.index", scanned.GetProperty("Action").GetString());
             Assert.All(scans, item => Assert.Equal("Jellyfin library", item.GetProperty("Source").GetString()));
             Assert.All(scans, item => Assert.Equal("library", item.GetProperty("ProviderId").GetString()));
         }
@@ -404,7 +406,8 @@ public sealed partial class AdminUiActivityTests
                 Job(healthJobId, owner, "health.smoke", healthPayload, DurableJobState.Failed),
                 Job(collidingHealthJobId, owner, "health.smoke", healthPayload, DurableJobState.Failed),
                 Job(backupJobId, owner, "storage.backup", backupPayload),
-                Job(libraryJobId, owner, "library.index", libraryPayload),
+                // A failed index job shows in Activity; a successful one is told by its scan event instead.
+                Job(libraryJobId, owner, "library.index", libraryPayload, DurableJobState.Failed),
                 Job(favoriteJobId, owner, "favorite.process", ownFavoritePayload),
                 Job(latestFavoriteJobId, owner, "favorite.process", JsonSerializer.Serialize(new { eventId = latestFavoriteEventId })),
                 Job(wrongItemFavoriteJobId, owner, "favorite.process", JsonSerializer.Serialize(new { eventId = wrongItemFavoriteEventId })),

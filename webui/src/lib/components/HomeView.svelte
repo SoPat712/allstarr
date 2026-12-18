@@ -111,6 +111,8 @@
   const lyricsOnly = (providerId: string) => snapshot?.providerCatalog?.find(provider => provider.id === providerId)?.categories?.every(category => category === "lyrics") === true;
   const failingConsequence = $derived(sourceHealth.failing.every(source => lyricsOnly(source.providerId)) ? "Lyrics come from the other sources meanwhile."
     : sourceHealth.failing.some(source => lyricsOnly(source.providerId)) ? "Playback and lyrics fall back to the other sources." : "Playback falls back to the others.");
+  const transientOnly = $derived(sourceHealth.failing.length > 0 && sourceHealth.failing.every(source =>
+    /transient/i.test(source.lastFailureCode ?? "") && source.consecutiveFailures === 1));
   const phoneSourceNames = $derived(failingNames.slice(0, 3).join(", ") + (failingNames.length > 3 ? ` and ${failingNames.length - 3} more` : ""));
   const completelyUnavailable = $derived(
     snapshot !== null &&
@@ -229,7 +231,7 @@
 
   const attention = $derived.by(() => {
     if (!snapshot || !summary) return [];
-    const items: Array<{ key: string; title: string; detail: string; consequence?: string; href: string; action: string }> = [];
+    const items: Array<{ key: string; title: string; detail: string; consequence?: string; href: string; action: string; quiet?: boolean }> = [];
     // An expired sign-in comes first, and listeners see their own: they're the ones who can reconnect it.
     const expired = snapshot.signInExpired ?? [];
     const sourceName = (id: string) => providerDisplayName(snapshot?.providerCatalog ?? [], id);
@@ -265,7 +267,18 @@
         href: "#/settings/backups",
         action: "Open backups",
       });
-    if (failingNames.length)
+    // A single passing hiccup (a brand-new install's first check, say) is said quietly; Sources still shows it failing.
+    if (failingNames.length && transientOnly)
+      items.push({
+        key: "health:sources",
+        title: failingNames.length === 1 ? `${failingNames[0]} didn't pass its last check` : `${failingNames.length} sources didn't pass their last check`,
+        detail: failingNames.length === 1 ? "Allstarr checks it again soon." : failingNames.join(", ") + ". Allstarr checks them again soon.",
+        consequence: failingConsequence,
+        href: "#/sources/services",
+        action: "Review sources",
+        quiet: true,
+      });
+    else if (failingNames.length)
       items.push({
         key: "health:sources",
         title: countLabel(failingNames.length, "source is failing checks", "sources are failing checks"),
@@ -381,7 +394,7 @@
 
   {#if attention.length}
     {@const item = attention[0]}
-    <section class="attention-banner" aria-label="Needs your attention">
+    <section class="attention-banner" class:quiet={item.quiet} aria-label="Needs your attention">
       <div title={`${item.title} · ${item.detail}${item.consequence ? " " + item.consequence : ""}`}><strong>{item.title}</strong><span class="desktop-attention">{" · "}{item.detail}</span>{#if item.consequence}<span class="attention-consequence">{item.consequence}</span>{/if}<span class="phone-attention">{item.key === "health:sources" ? phoneSourceNames : item.detail}</span></div>
       <Button variant="outline" size="sm" href={item.href}>{item.action}</Button>
     </section>
@@ -448,6 +461,8 @@
   .attention-banner > div { display: flex; align-items: baseline; gap: 3px; min-width: 0; flex: 1; font-size: var(--text-xs); white-space: nowrap; overflow: hidden; }
   .attention-banner strong { flex: none; }
   .attention-banner strong { color: var(--warning); }
+  .attention-banner.quiet { background: var(--color-surface-raised); }
+  .attention-banner.quiet strong { color: var(--color-ink); }
   .attention-consequence { flex: none; }
   .desktop-attention { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .attention-banner > :global(a) { flex: none; }

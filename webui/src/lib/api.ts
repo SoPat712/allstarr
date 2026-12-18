@@ -225,6 +225,8 @@ export type ProviderSummary = {
   successRate?: number | null;
   p95LatencyMilliseconds?: number | null;
   lastFailureCode?: string | null;
+  /** The longest run of failed checks in a row; 1 is a single hiccup. */
+  consecutiveFailures?: number | null;
 };
 
 export type NowPlayingItem = {

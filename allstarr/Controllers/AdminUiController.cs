@@ -263,16 +263,41 @@ public class AdminUiController : ControllerBase
             .Concat(_providerStatusManager.GetAppleDownloadEndpointStatuses()).ToList();
         var providerIds = accounts.Select(item => item.ProviderId).Concat(publicStatuses.Select(item => item.Provider))
             .Distinct(StringComparer.OrdinalIgnoreCase);
+        // Each source's checked capabilities, with the key and revision their stored check history is kept under.
+        List<(ProviderRuntimeStatus Status, ProviderCheckHistoryTarget Target)> Checked(string providerId)
+        {
+            var group = accounts.Where(item => item.ProviderId.Equals(providerId, StringComparison.OrdinalIgnoreCase)).ToList();
+            var enabled = group.Where(item => item.Enabled).ToList();
+            var statuses = enabled.Count > 0
+                ? enabled.SelectMany(account => _providerStatusManager.GetAllManagedStatuses(
+                        account.ProviderId, account.Id, new Dictionary<string, string>(), account.Revision)
+                    .Select(status => (status, new ProviderCheckHistoryTarget(
+                        ProviderRuntimeStatusKey.CreateManaged(status.Provider, status.Capability, account.Id), account.Revision, "", "")))).ToList()
+                : group.Count > 0 ? [] : publicStatuses.Where(item => item.Provider == providerId)
+                    .Select(status => (status, new ProviderCheckHistoryTarget(
+                        ProviderRuntimeStatusKey.CreateAccountFree(status.Provider, status.Capability), (long?)null, "", ""))).ToList();
+            return statuses.Where(item => item.status.HasCheckResult &&
+                _providerStatusManager.CanTestCapability(item.status.Provider, item.status.Capability)).ToList();
+        }
+        var checkedByProvider = providerIds.ToDictionary(id => id, Checked, StringComparer.OrdinalIgnoreCase);
+        // How many of a failing source's newest stored checks failed in a row, so Home can tell one hiccup from an outage.
+        var failureRuns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var history = HttpContext.RequestServices.GetService<ProviderCheckHistory>();
+        foreach (var (providerId, items) in checkedByProvider)
+        {
+            var failing = items.Where(item => item.Status.Health == allstarr.Core.Providers.ProviderHealthState.Degraded).ToList();
+            if (failing.Count == 0 || history == null) continue;
+            var recent = await history.ReadRecentAsync(failing.Select(item => item.Target).ToArray(), 12, cancellationToken);
+            failureRuns[providerId] = recent.GroupBy(item => item.Result.Key)
+                .Select(group => group.TakeWhile(item => item.Result.Status.Health != allstarr.Core.Providers.ProviderHealthState.Healthy)
+                    .Count(item => item.Result.Status.Health == allstarr.Core.Providers.ProviderHealthState.Degraded))
+                .DefaultIfEmpty(0).Max();
+        }
         var summaries = providerIds.Select(providerId =>
             {
                 var group = accounts.Where(item => item.ProviderId.Equals(providerId, StringComparison.OrdinalIgnoreCase)).ToList();
                 var enabled = group.Where(item => item.Enabled).ToList();
-                var statuses = enabled.Count > 0
-                    ? enabled.SelectMany(account => _providerStatusManager.GetAllManagedStatuses(
-                        account.ProviderId, account.Id, new Dictionary<string, string>(), account.Revision)).ToList()
-                    : group.Count > 0 ? [] : publicStatuses.Where(item => item.Provider == providerId).ToList();
-                var samples = statuses.Where(item => item.HasCheckResult &&
-                    _providerStatusManager.CanTestCapability(item.Provider, item.Capability)).ToList();
+                var samples = checkedByProvider[providerId].Select(item => item.Status).ToList();
                 // Home shows no account count for a source that works fully without one. The status
                 // table also covers scrobbling, which provider descriptors don't declare.
                 var requirements = (_providerRegistry?.TryGet(providerId, out var descriptor) == true
@@ -302,7 +327,8 @@ public class AdminUiController : ControllerBase
                     successRate = (double?)null,
                     p95LatencyMilliseconds = (long?)null,
                     lastFailureCode = samples.Where(item => item.Health == allstarr.Core.Providers.ProviderHealthState.Degraded)
-                        .OrderByDescending(item => item.TestedAt).Select(item => item.ReasonCode).FirstOrDefault()
+                        .OrderByDescending(item => item.TestedAt).Select(item => item.ReasonCode).FirstOrDefault(),
+                    consecutiveFailures = failureRuns.GetValueOrDefault(providerId)
                 };
             })
             .OrderBy(item => item.providerId)
@@ -1012,6 +1038,11 @@ public class AdminUiController : ControllerBase
                     (!(item.Action == "health.smoke" || item.Label.Equals("Health check", StringComparison.OrdinalIgnoreCase)) ||
                      healthResults.Add(JsonSerializer.Serialize(new[] { item.ActorUserId, item.ProviderId, item.Source, item.Label, item.State, item.Detail }))))
                 .ToList();
+            // Once a scan has completed, an earlier "waiting for Subsonic access" row is past: Home is for what is current.
+            var lastScan = activity.Where(item => item.Action == "scan.completed").Select(item => (DateTimeOffset?)item.OccurredAt).Max();
+            if (lastScan is { } scanned)
+                activity.RemoveAll(item => item.Action == allstarr.Core.Matching.LibraryIndexDiagnostics.WaitingForSubsonicAccessAction &&
+                    item.OccurredAt < scanned);
         }
         var ordered = activity.OrderByDescending(item => item.OccurredAt).ThenByDescending(item => item.Id).Take(limit + 1).ToArray();
         var actorIds = ordered.Select(item => Guid.TryParse(item.ActorUserId, out var id) ? id : (Guid?)null)

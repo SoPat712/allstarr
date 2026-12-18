@@ -174,6 +174,30 @@ public sealed partial class AdminUiActivityTests
         Assert.Equal(LibraryIndexDiagnostics.SubsonicAccessMessage, waiting.Detail);
         Assert.Equal("#/sources/accounts", waiting.ActionHref);
         Assert.Equal("Allow Subsonic access", waiting.ActionLabel);
+
+        // Home keeps the waiting row while it is current, and drops it once a scan has completed after it.
+        var controller = Controller(factory, matches, owner);
+        Assert.Contains((await controller.ReadHomeActivityAsync())!.Items, item => item.Action == LibraryIndexDiagnostics.WaitingForSubsonicAccessAction);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.AuditEvents.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                ActorUserId = owner,
+                Category = "library-index",
+                Action = "scan.completed",
+                Outcome = "succeeded",
+                CreatedAt = now.AddSeconds(30),
+                DetailsJson = JsonSerializer.Serialize(new { indexed = 1481, seen = 1481 })
+            });
+            await db.SaveChangesAsync();
+        }
+        var home = (await controller.ReadHomeActivityAsync())!;
+        Assert.DoesNotContain(home.Items, item => item.Action == LibraryIndexDiagnostics.WaitingForSubsonicAccessAction);
+        Assert.Contains(home.Items, item => item.Action == "scan.completed" && item.Detail == "1,481 indexed, 1,481 seen.");
+        // The full history keeps it.
+        page = Assert.IsType<AdminUiActivityPage>(Assert.IsType<OkObjectResult>(await controller.GetDashboardActivity(20)).Value);
+        Assert.Contains(page.Items, item => item.Action == LibraryIndexDiagnostics.WaitingForSubsonicAccessAction);
     }
 
     [Fact]

@@ -61,6 +61,44 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         Assert.Equal("healthy", row.GetProperty("health").GetString());
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task ProviderSummariesCountAFailingSourcesFailedChecksInARow(int failures)
+    {
+        var status = new ProviderStatusManager(new ConfigurationBuilder().Build(), Mock.Of<IHttpClientFactory>(),
+            NullLogger<ProviderStatusManager>.Instance, Options.Create(new SpotifyApiSettings()),
+            Options.Create(new AppleDownloadSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
+        var key = ProviderRuntimeStatusKey.CreateAccountFree("musixmatch", "lyrics");
+        var baseline = status.GetAccountFreeStatus("musixmatch", "lyrics");
+        var history = new ProviderCheckHistory(_factory, TimeProvider.System);
+        var start = DateTimeOffset.UtcNow.AddHours(-failures - 2);
+        // An older passing check, then the failures; only the failures since the last pass count.
+        var checks = new[] { (ProviderHealthState.Degraded, "transient-failure"), (ProviderHealthState.Healthy, (string?)null) }
+            .Concat(Enumerable.Repeat((ProviderHealthState.Degraded, (string?)"transient-failure"), failures)).ToArray();
+        for (var index = 0; index < checks.Length; index++)
+            await history.RecordAsync(new ProviderCheckResult(key, null, baseline with
+            { Health = checks[index].Item1, ReasonCode = checks[index].Item2, TestedAt = start.AddHours(index) }), "check", default);
+        status.RestoreCheckResult(key, null, baseline with
+        { Health = ProviderHealthState.Degraded, ReasonCode = "transient-failure", TestedAt = start.AddHours(checks.Length - 1) });
+        await using var services = new ServiceCollection()
+            .AddSingleton<IDbContextFactory<AllstarrDbContext>>(_factory).AddSingleton(history)
+            .AddSingleton(status).AddSingleton(new ProviderRuntimeHealth()).BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services };
+        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, administrator: true);
+        var controller = new AdminUiController(new ConfigurationBuilder().Build(),
+            Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
+            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
+            new ProviderAccountOptions(), null!)
+        { ControllerContext = new ControllerContext { HttpContext = http } };
+        using var summaries = JsonDocument.Parse(JsonSerializer.Serialize(
+            Assert.IsType<OkObjectResult>(await controller.GetProviderSummaries()).Value));
+        var summary = Assert.Single(summaries.RootElement.GetProperty("providers").EnumerateArray(),
+            item => item.GetProperty("providerId").GetString() == "musixmatch");
+        Assert.Equal(1, summary.GetProperty("failedCapabilityCount").GetInt32());
+        Assert.Equal(failures, summary.GetProperty("consecutiveFailures").GetInt32());
+    }
+
     [Fact]
     public async Task ProviderSummariesSayWhetherASourceNeedsAnAccount()
     {
