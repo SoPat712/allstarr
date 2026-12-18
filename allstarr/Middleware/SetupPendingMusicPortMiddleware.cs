@@ -14,6 +14,7 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
     internal const string NotSetUpMessage = "Allstarr isn't set up yet. Finish setup in its dashboard.";
     internal const string RestartingMessage = "Allstarr is finishing setup and restarts in a moment. Try again in a minute.";
     private const string SubsonicVersion = "1.16.1";
+    private const string ServerType = "allstarr";
     private static readonly TimeSpan LogEvery = TimeSpan.FromMinutes(1);
     private long _lastLoggedTicks;
 
@@ -60,7 +61,9 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
         }, cancellationToken: context.RequestAborted);
     }
 
-    // Subsonic apps show an error's message only from a protocol answer, which servers send with status 200.
+    // Subsonic apps show an error's message only from a protocol answer, which servers send with status 200. With no
+    // media server to learn the envelope fields from yet, the answer names Allstarr itself, so apps that read type,
+    // serverVersion and openSubsonic find them on this answer as on every later one.
     private static async Task WriteSubsonicAsync(HttpContext context, string message)
     {
         var format = context.Request.Query["f"].ToString();
@@ -75,13 +78,22 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
             context.Response.ContentType = "application/json";
             await JsonSerializer.SerializeAsync(context.Response.Body, new Dictionary<string, object>
             {
-                ["subsonic-response"] = new { status = "failed", version = SubsonicVersion, error = new { code = 0, message } }
+                ["subsonic-response"] = new
+                {
+                    status = "failed",
+                    version = SubsonicVersion,
+                    type = ServerType,
+                    serverVersion = AppVersion.Version,
+                    openSubsonic = true,
+                    error = new { code = 0, message }
+                }
             }, cancellationToken: context.RequestAborted);
             return;
         }
         XNamespace ns = "http://subsonic.org/restapi";
         var document = new XDocument(new XElement(ns + "subsonic-response",
-            new XAttribute("status", "failed"), new XAttribute("version", SubsonicVersion),
+            new XAttribute("status", "failed"), new XAttribute("version", SubsonicVersion), new XAttribute("type", ServerType),
+            new XAttribute("serverVersion", AppVersion.Version), new XAttribute("openSubsonic", "true"),
             new XElement(ns + "error", new XAttribute("code", 0), new XAttribute("message", message))));
         context.Response.ContentType = "application/xml";
         await context.Response.WriteAsync(document.ToString(), context.RequestAborted);

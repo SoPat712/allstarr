@@ -79,12 +79,16 @@ public sealed class HostCompositionTests
         {
             var response = envelope.RootElement.GetProperty("subsonic-response");
             Assert.Equal("failed", response.GetProperty("status").GetString());
+            Assert.Equal(("allstarr", AppVersion.Version, true), (response.GetProperty("type").GetString(),
+                response.GetProperty("serverVersion").GetString(), response.GetProperty("openSubsonic").GetBoolean()));
             Assert.Equal(0, response.GetProperty("error").GetProperty("code").GetInt32());
             Assert.Equal("Allstarr isn't set up yet. Finish setup in its dashboard.", response.GetProperty("error").GetProperty("message").GetString());
         }
         using var xml = await client.GetAsync("/rest/search3?u=listener-fixture&p=fixture&v=1.16.1&c=fixture&query=love");
         var document = System.Xml.Linq.XDocument.Parse(await xml.Content.ReadAsStringAsync());
         Assert.Equal("failed", document.Root!.Attribute("status")!.Value);
+        Assert.Equal(("allstarr", AppVersion.Version, "true"), (document.Root.Attribute("type")?.Value,
+            document.Root.Attribute("serverVersion")?.Value, document.Root.Attribute("openSubsonic")?.Value));
         Assert.Equal("Allstarr isn't set up yet. Finish setup in its dashboard.",
             document.Root.Elements().Single(item => item.Name.LocalName == "error").Attribute("message")!.Value);
 
