@@ -189,6 +189,54 @@ public sealed class SubsonicLyricsProtocolAdapter
         return _responseBuilder.CreateLyricsBySongIdResponse(format, lyrics, enhanced);
     }
 
+    /// <summary>
+    /// The classic lyrics call names a song by artist and title. The media server answers it for its own library only,
+    /// so a service song's words, which getLyricsBySongId finds, came back empty; when the media server has none, the
+    /// same lyrics sources are asked by artist and title.
+    /// </summary>
+    public async Task<IActionResult> GetLyricsAsync(
+        SubsonicRequestParameters parameters,
+        ProtocolExecutionContext protocol,
+        CancellationToken cancellationToken)
+    {
+        var format = parameters.GetValueOrDefault("f", "xml");
+        var artist = parameters.GetValueOrDefault("artist", string.Empty).Trim();
+        var title = parameters.GetValueOrDefault("title", string.Empty).Trim();
+        var backend = await _proxyService.RelayRawAsync("rest/getLyrics", parameters, cancellationToken);
+        var relayed = new SubsonicRelayResult(backend.Body, backend.ContentType ?? $"application/{format}", (int)backend.StatusCode);
+        if ((int)backend.StatusCode is < 200 or >= 300 || title.Length == 0 ||
+            ClassicLyricsText(backend.Body, backend.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) ?? format == "json") is not "")
+            return relayed;
+        var song = new Song { Title = title, Artist = artist, Artists = artist.Length == 0 ? [] : [artist] };
+        var found = await _lyrics.FindAsync(protocol, MusicLyrics.ForLookup(song), $"subsonic-lyrics:{artist}\n{title}", new ProtocolLyricsSources());
+        cancellationToken.ThrowIfCancellationRequested();
+        return SubsonicStructuredLyricsMapper.Map(song, found) is { Lines.Count: > 0 } lyrics
+            ? _responseBuilder.CreateLyricsResponse(format, artist, title, string.Join("\n", lyrics.Lines.Select(line => line.Text)))
+            : relayed;
+    }
+
+    // The words of a classic lyrics answer, empty when it has none; null when it isn't a successful answer at all.
+    private static string? ClassicLyricsText(byte[] body, bool json)
+    {
+        if (body.Length > 2 * 1024 * 1024) return null;
+        try
+        {
+            if (json)
+            {
+                using var document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 16 });
+                if (!document.RootElement.TryGetProperty("subsonic-response", out var response) ||
+                    !response.TryGetProperty("status", out var status) || status.GetString() != "ok") return null;
+                return response.TryGetProperty("lyrics", out var lyrics) && lyrics.ValueKind == JsonValueKind.Object &&
+                    lyrics.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.String
+                        ? value.GetString()!.Trim() : "";
+            }
+            var root = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(body)).Root;
+            if (root?.Attribute("status")?.Value != "ok") return null;
+            return root.Elements().FirstOrDefault(element => element.Name.LocalName == "lyrics")?.Value.Trim() ?? "";
+        }
+        catch (Exception exception) when (exception is JsonException or System.Xml.XmlException or InvalidOperationException) { return null; }
+    }
+
     private static Song? ParseNativeSong(byte[] body, string expectedId)
     {
         if (body.Length > 2 * 1024 * 1024) return null;

@@ -140,6 +140,12 @@ public partial class SubsonicController : ControllerBase
             HttpContext.RequestAborted);
     }
 
+    [HttpGet, HttpPost]
+    [Route("rest/getLyrics")]
+    [Route("rest/getLyrics.view")]
+    public async Task<IActionResult> GetLyrics() => await _lyricsProtocolAdapter.GetLyricsAsync(
+        await ExtractAllParameters(), HttpContext.RequireProtocolExecutionContext(), HttpContext.RequestAborted);
+
     // Reuse the authenticated query and form projection when available.
     private async Task<SubsonicRequestParameters> ExtractAllParameters()
     {

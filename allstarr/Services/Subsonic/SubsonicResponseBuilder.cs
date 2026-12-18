@@ -165,6 +165,19 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
     /// getLyricsBySongId. Without <paramref name="enhanced"/> the shape is songLyrics version 1; with it, the entry is
     /// marked <c>kind="main"</c> and word timing is added as <c>cueLine</c> entries (songLyrics version 2).
     /// </summary>
+    /// <summary>The classic getLyrics answer: the words as one text, with the artist and title asked for.</summary>
+    public IActionResult CreateLyricsResponse(string format, string artist, string title, string text)
+    {
+        if (format.Equals("json", StringComparison.OrdinalIgnoreCase))
+            return CreateJsonResponse(new { status = "ok", version = SubsonicVersion, lyrics = new { artist, title, value = text } });
+        var ns = XNamespace.Get(SubsonicNamespace);
+        var doc = new XDocument(new XElement(ns + "subsonic-response",
+            new XAttribute("status", "ok"),
+            new XAttribute("version", SubsonicVersion),
+            new XElement(ns + "lyrics", new XAttribute("artist", artist), new XAttribute("title", title), text)));
+        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
+    }
+
     public IActionResult CreateLyricsBySongIdResponse(
         string format,
         SubsonicStructuredLyrics? lyrics,
