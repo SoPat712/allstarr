@@ -41,9 +41,15 @@ public sealed class BackendIdentityResolver(
             Work = new(() => Task.Run(() => resolve(this)));
     }
 
+    /// <param name="sameAccount">
+    /// For a principal not seen before: asks the backend whether a known principal that differs only in letter case is
+    /// the same account. Servers that ignore case would otherwise give one listener a second user without their own
+    /// settings, such as a clean-only lock.
+    /// </param>
     public async Task<AllstarrPrincipal?> ResolveAsync(
         BackendIdentityDescriptor descriptor,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<string, CancellationToken, Task<bool>>? sameAccount = null)
     {
         var backendType = descriptor.BackendType?.Trim().ToLowerInvariant();
         var instanceId = (descriptor.BackendInstanceId ?? options.BackendInstanceId).Trim();
@@ -78,7 +84,7 @@ public sealed class BackendIdentityResolver(
                 {
                     try
                     {
-                        return await ResolveAndSaveAsync(key, item, token);
+                        return await ResolveAndSaveAsync(key, item, token, sameAccount);
                     }
                     catch (Exception error) when (DbErrors.IsTransientConflict(error) &&
                         item.Existing.Task.IsCompletedSuccessfully && item.Existing.Task.Result != null && !token.IsCancellationRequested)
@@ -103,7 +109,8 @@ public sealed class BackendIdentityResolver(
     }
 
     private async Task<AllstarrPrincipal?> ResolveAndSaveAsync(BackendIdentityDescriptor descriptor,
-        PendingResolution pending, CancellationToken cancellationToken)
+        PendingResolution pending, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task<bool>>? sameAccount = null)
     {
         var now = clock.UtcNow;
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
@@ -111,6 +118,22 @@ public sealed class BackendIdentityResolver(
         var users = db.Users.Where(item => item.BackendType == descriptor.BackendType &&
             item.BackendInstanceId == descriptor.BackendInstanceId && item.BackendPrincipalId == descriptor.PrincipalId);
         var user = await users.SingleOrDefaultAsync(cancellationToken);
+        if (user == null && sameAccount != null)
+        {
+            // One household has few users, so comparing here also covers letters SQLite's lower() does not fold.
+            var variants = (await db.Users.AsNoTracking().Where(item => item.BackendType == descriptor.BackendType &&
+                    item.BackendInstanceId == descriptor.BackendInstanceId).Select(item => item.BackendPrincipalId)
+                .ToListAsync(cancellationToken)).Where(item => item.Equals(descriptor.PrincipalId, StringComparison.OrdinalIgnoreCase));
+            foreach (var variant in variants)
+            {
+                if (!await sameAccount(variant, cancellationToken)) continue;
+                var known = await db.Users.AsNoTracking().SingleAsync(item => item.BackendType == descriptor.BackendType &&
+                    item.BackendInstanceId == descriptor.BackendInstanceId && item.BackendPrincipalId == variant, cancellationToken);
+                if (!known.Enabled) throw new UnauthorizedAccessException("The Allstarr user is disabled.");
+                pending.Existing.TrySetResult(ToPrincipal(known));
+                return ToPrincipal(known);
+            }
+        }
         if (user == null)
         {
             user = new UserRecord

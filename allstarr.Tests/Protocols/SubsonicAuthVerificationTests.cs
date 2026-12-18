@@ -238,6 +238,63 @@ public sealed class SubsonicAuthVerificationTests(ITestOutputHelper output)
         Assert.Equal(requests + 1, fixture.Backend.TokenInfos);
     }
 
+    // Navidrome and many servers accept "Avery" for the stored "avery"; getUser names the stored account.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACaseInsensitiveServer_MapsAnotherLetterCaseToTheStoredUser(bool getUserAllowed)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var resolver = Resolver(database);
+        using var fixture = new Fixture(resolver);
+        fixture.Backend.GetUser = getUserAllowed
+            ? _ => """{"subsonic-response":{"status":"ok","user":{"username":"avery","adminRole":false}}}"""
+            : _ => """{"subsonic-response":{"status":"failed","error":{"code":50,"message":"Not authorized"}}}""";
+        var stored = await fixture.Execute("?u=avery&p=private-password&f=json");
+        var typed = await fixture.Execute("?u=Avery&p=private-password&f=json");
+
+        Assert.Null(typed.Result);
+        Assert.Equal("avery", typed.HttpContext.Items[SubsonicAuthFilter.BackendPrincipalNameItemKey]);
+        Assert.Equal(Principal(stored).UserId, Principal(typed).UserId);
+        await using var db = new AllstarrDbContext(database.Options);
+        Assert.Equal(1, await db.Users.CountAsync());
+    }
+
+    // A server that keeps letter case distinct has two accounts; they must stay two Allstarr users.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACaseSensitiveServer_KeepsDistinctUsersDistinct(bool getUserAllowed)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        using var fixture = new Fixture(Resolver(database));
+        fixture.Backend.GetUser = getUserAllowed
+            ? name => "{\"subsonic-response\":{\"status\":\"ok\",\"user\":{\"username\":\"" + name + "\"}}}"
+            : _ => """{"subsonic-response":{"status":"failed","error":{"code":50}}}""";
+        var first = await fixture.Execute("?u=avery&p=first-password&f=json");
+        fixture.Backend.PingRejects = ["avery"];
+        var second = await fixture.Execute("?u=Avery&p=second-password&f=json");
+
+        Assert.Null(second.Result);
+        Assert.Equal("Avery", second.HttpContext.Items[SubsonicAuthFilter.BackendPrincipalNameItemKey]);
+        Assert.NotEqual(Principal(first).UserId, Principal(second).UserId);
+    }
+
+    private static AllstarrPrincipal Principal(ResourceExecutingContext context) =>
+        Assert.IsType<AllstarrPrincipal>(context.HttpContext.Items[BackendIdentityResolver.HttpContextPrincipalItemKey]);
+
+    private static BackendIdentityResolver Resolver(SqliteTestDatabase database)
+    {
+        var state = new DurableStorageState(database.StorageOptions);
+        state.Set(DurableStorageReadiness.Ready);
+        return new BackendIdentityResolver(new TestContexts(database), state, new IdentityOptions(), new SystemPlatformClock());
+    }
+
+    private sealed class TestContexts(SqliteTestDatabase database) : IDbContextFactory<AllstarrDbContext>
+    {
+        public AllstarrDbContext CreateDbContext() => new(database.Options);
+    }
+
     private sealed class Fixture : IDisposable
     {
         internal const string DefaultQuery = "?u=listener&p=private-password&f=json";
@@ -307,6 +364,12 @@ public sealed class SubsonicAuthVerificationTests(ITestOutputHelper output)
         internal TimeSpan Delay;
         internal TaskCompletionSource? Started;
         internal TaskCompletionSource? Release;
+        internal Func<string?, string>? GetUser;
+        internal HashSet<string>? PingRejects;
+
+        private static string? Query(HttpRequestMessage request, string name) =>
+            Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query).TryGetValue(name, out var value)
+                ? value.ToString() : null;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -319,8 +382,14 @@ public sealed class SubsonicAuthVerificationTests(ITestOutputHelper output)
                 Interlocked.Increment(ref Pings);
                 Started?.TrySetResult();
                 if (Release != null) await Release.Task.WaitAsync(cancellationToken);
-                body = PingBody;
+                body = PingRejects?.Contains(Query(request, "u") ?? "") == true
+                    ? """{"subsonic-response":{"status":"failed","error":{"code":40}}}""" : PingBody;
                 status = PingStatus;
+                contentType = "application/json";
+            }
+            else if (endpoint == "/rest/getUser.view" && GetUser != null)
+            {
+                body = GetUser(Query(request, "username"));
                 contentType = "application/json";
             }
             else if (endpoint == "/rest/tokenInfo.view")

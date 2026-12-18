@@ -92,10 +92,11 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
                             return;
                         }
                     }
-
                     var principal = await _identityResolver.ResolveAsync(
                         new BackendIdentityDescriptor("Subsonic", principalName!, principalName),
-                        request.HttpContext.RequestAborted);
+                        request.HttpContext.RequestAborted, SameAccount(principalName!, verificationParameters));
+                    // A spelling the server treats as an already known account is that account.
+                    if (principal != null) principalName = principal.BackendPrincipalId;
                     verified = new SubsonicVerificationCache.Verification(principalName!, principal, cache.UtcNow);
                     credential.Verified = verified;
                 }
@@ -103,8 +104,9 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
                 {
                     var principal = await _identityResolver.ResolveAsync(
                         new BackendIdentityDescriptor("Subsonic", verified.PrincipalName, verified.PrincipalName),
-                        request.HttpContext.RequestAborted);
-                    if (principal != null) credential.Verified = verified = verified with { Principal = principal };
+                        request.HttpContext.RequestAborted, SameAccount(verified.PrincipalName, parameters.Select(SubsonicVerificationCache.ParameterNames)));
+                    if (principal != null)
+                        credential.Verified = verified = verified with { PrincipalName = principal.BackendPrincipalId, Principal = principal };
                 }
 
                 context.HttpContext.Items[BackendPrincipalNameItemKey] = verified.PrincipalName;
@@ -159,6 +161,37 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
         }
 
         await next();
+    }
+
+    /// <summary>
+    /// Whether the account these credentials signed in to is the known principal <paramref name="known"/>, which
+    /// differs from the typed name only in letter case. getUser names the account as the server stores it (Navidrome
+    /// answers with the signed-in user); where it is kept to administrators, the server accepting these same credentials
+    /// under the known spelling decides. A server that keeps case distinct names the typed account, so its users stay
+    /// distinct.
+    /// </summary>
+    private Func<string, CancellationToken, Task<bool>> SameAccount(string typed, SubsonicRequestParameters credentials) =>
+        async (known, cancellationToken) =>
+        {
+            var json = credentials.SetValue("f", "json");
+            var user = await _proxyService.RelayRawAsync("rest/getUser.view", json.SetValue("username", typed), cancellationToken);
+            if (user.IsSuccessStatusCode && GetProtocolStatus(user) == ProtocolStatus.Success && GetUserUsername(user) is { } stored)
+                return stored.Equals(known, StringComparison.Ordinal);
+            var ping = await _proxyService.RelayRawAsync("rest/ping.view", json.ReplaceValue("u", known), cancellationToken);
+            return ping.IsSuccessStatusCode && GetProtocolStatus(ping) == ProtocolStatus.Success;
+        };
+
+    private static string? GetUserUsername(SubsonicProxyResponse response)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(response.Body);
+            return document.RootElement.GetProperty("subsonic-response").GetProperty("user").GetProperty("username").GetString();
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static bool IsBackendValidatedPing(HttpRequest request)
