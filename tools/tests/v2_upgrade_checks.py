@@ -229,9 +229,10 @@ def preview(fixture, response, round_name, out):
         check(backend.get("SavesConnection") is True and backend.get("ServiceAccessAction") == "verify_then_encrypt",
               "the preview does not plan to save the media-server connection and verify its key")
     else:
-        check(all(value["Action"] == "conflict_existing" for value in accounts.values()) and len(accounts) == 2,
+        # Accounts already saved are kept as they are; playlists already linked stay conflict_existing.
+        check(all(value["Action"] == "kept_existing" for value in accounts.values()) and len(accounts) == 2,
               "a repeated preview plans new shared accounts")
-        check(all(item["Action"] == "conflict_existing" for item in personal.values()),
+        check(all(item["Action"] == "kept_existing" for item in personal.values()),
               "a repeated preview plans new personal accounts")
         check([item["Action"] for item in handoffs] == ["conflict_existing"] * 3 and answer.get("PlaylistLinkCount") == 0,
               "a repeated preview plans new playlist links")
