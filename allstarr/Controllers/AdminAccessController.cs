@@ -19,11 +19,10 @@ public sealed class AdminAccessController(AdminOidcSettingsService oidc, Backend
     [HttpGet("backend")]
     public async Task<IActionResult> GetBackend(CancellationToken token)
     {
-        // The form token below sets these same no-cache headers; any other value is overridden with a warning each time.
         Response.Headers.CacheControl = "no-cache, no-store";
         Response.Headers.Pragma = "no-cache";
         if (Actor is not { IsAdministrator: true } actor) return StatusCode(403, new { error = "Administrator access required." });
-        try { return Ok(new { settings = await backend.GetServiceAccessAsync(actor, token), csrfToken = antiforgery.GetAndStoreTokens(HttpContext).RequestToken }); }
+        try { return Ok(new { settings = await backend.GetServiceAccessAsync(actor, token), csrfToken = AdminFormToken.Issue(antiforgery, HttpContext) }); }
         catch (UnauthorizedAccessException error) { return StatusCode(403, new { error = error.Message }); }
     }
 
@@ -56,11 +55,10 @@ public sealed class AdminAccessController(AdminOidcSettingsService oidc, Backend
     [HttpGet("oidc")]
     public async Task<IActionResult> GetOidc(CancellationToken token)
     {
-        // The form token below sets these same no-cache headers; any other value is overridden with a warning each time.
         Response.Headers.CacheControl = "no-cache, no-store";
         Response.Headers.Pragma = "no-cache";
         if (Actor is not { IsAdministrator: true } actor) return StatusCode(403, new { error = "Administrator access required." });
-        try { return Ok(new { settings = await oidc.GetAsync(actor, token), csrfToken = antiforgery.GetAndStoreTokens(HttpContext).RequestToken }); }
+        try { return Ok(new { settings = await oidc.GetAsync(actor, token), csrfToken = AdminFormToken.Issue(antiforgery, HttpContext) }); }
         catch (UnauthorizedAccessException error) { return StatusCode(403, new { error = error.Message }); }
     }
 

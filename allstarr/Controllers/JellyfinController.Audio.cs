@@ -142,8 +142,10 @@ public partial class JellyfinController
 
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogError("Jellyfin stream failed: {StatusCode} for {ItemId}", response.StatusCode, itemId);
                 var statusCode = (int)response.StatusCode;
+                // Jellyfin's own answer is relayed to the app as it is; Allstarr did not fail, so this is no error here.
+                _logger.Log(statusCode >= 500 ? LogLevel.Warning : LogLevel.Information,
+                    "Jellyfin answered {StatusCode} for the stream of {ItemId}; the app gets the same answer", statusCode, itemId);
                 response.Dispose();
                 if (statusCode == StatusCodes.Status404NotFound && HttpContext.RequestServices.GetService<allstarr.Core.Matching.LibraryGoneTracks>() is { } goneTracks &&
                     HttpContext.Items[ProtocolExecutionContextFactory.HttpContextItemKey] is ProtocolExecutionContext context &&

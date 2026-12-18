@@ -19,7 +19,7 @@ public sealed class ManagedStorageController(ManagedStorageRecovery recovery, IA
     {
         Response.Headers.CacheControl = "no-store";
         if (Actor is not { IsAdministrator: true } actor) return StatusCode(403, new { error = "Administrator access required." });
-        try { return Ok(new { settings = await recovery.GetStatusAsync(actor, token), csrfToken = antiforgery.GetAndStoreTokens(HttpContext).RequestToken }); }
+        try { return Ok(new { settings = await recovery.GetStatusAsync(actor, token), csrfToken = AdminFormToken.Issue(antiforgery, HttpContext) }); }
         catch (UnauthorizedAccessException error) { return StatusCode(403, new { error = error.Message }); }
     }
 

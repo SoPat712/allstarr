@@ -79,6 +79,7 @@ internal sealed partial class RedactingConsoleLogger(
         Exception? exception,
         Func<TState, Exception?, string> formatter)
     {
+        logLevel = ExpectedLevel(category, logLevel, state);
         if (!IsEnabled(logLevel))
         {
             return;
@@ -126,6 +127,17 @@ internal sealed partial class RedactingConsoleLogger(
         }
         recent?.Add(new((DateTimeOffset)payload["timestamp"]!, logLevel, category, template, line));
     }
+
+    internal const string DataProtectionKeyManager = "Microsoft.AspNetCore.DataProtection.KeyManagement.XmlKeyManager";
+
+    // Framework warnings about a choice this deployment makes on purpose, explained once at start instead: the
+    // dashboard's cookie keys are kept unencrypted inside the data folder (see Program).
+    internal static LogLevel ExpectedLevel<TState>(string category, LogLevel level, TState state) =>
+        level == LogLevel.Warning && category == DataProtectionKeyManager &&
+        state is IEnumerable<KeyValuePair<string, object?>> values &&
+        values.Any(item => item.Key == "{OriginalFormat}" && item.Value is string format &&
+            format.StartsWith("No XML encryptor configured", StringComparison.Ordinal))
+            ? LogLevel.Debug : level;
 
     private static object? SafeValue(object? value)
     {

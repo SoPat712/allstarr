@@ -859,6 +859,12 @@ else if (!listenAdminAnyIp && Environment.GetEnvironmentVariable("DOTNET_RUNNING
         "ADMIN_TRUSTED_SUBNETS to your network (for example 192.168.1.0/24) in the .env file beside your compose file, " +
         "then restart the container. Music apps are not affected.");
 }
+// The keys that sign dashboard cookies and form tokens sit unencrypted in the data folder on purpose: encrypting them
+// would need another key kept in that same folder, and backups copy them as they are. Said once here, where the framework
+// would warn about it on every new key.
+app.Logger.LogInformation("Dashboard sign-in cookies are protected with keys kept in {KeyDirectory} inside the data folder. " +
+    "They are not encrypted there on purpose; stored passwords and tokens are encrypted with Allstarr's own key ring.",
+    dataProtectionKeysDirectory.FullName);
 app.Services.GetRequiredService<ProviderTryMediaStore>();
 app.Services.GetRequiredService<ProviderDownloadArtifactResolver>().DeleteAbandonedTryWorkspaces();
 

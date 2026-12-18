@@ -147,6 +147,28 @@ public sealed class OperationalObservabilityTests
     }
 
     [Fact]
+    public void RuntimeLogger_KeepsTheDeliberatelyUnencryptedCookieKeysOutOfTheWarningsAndOtherKeyWarningsIn()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        using var provider = new RedactingConsoleLoggerProvider(
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Logging:LogLevel:Default"] = "Information"
+            }).Build(), output, error);
+        var keys = provider.CreateLogger("Microsoft.AspNetCore.DataProtection.KeyManagement.XmlKeyManager");
+
+        keys.LogWarning("No XML encryptor configured. Key {KeyId:B} may be persisted to storage in unencrypted form.", Guid.NewGuid());
+        Assert.Equal("", error.ToString());
+        Assert.Equal("", output.ToString());
+
+        keys.LogWarning("Storing keys in a directory '{Path}' that may not be persisted outside of the container.", "/fixture");
+        provider.CreateLogger("allstarr.fixture").LogWarning("No XML encryptor configured. Key {KeyId:B} may be persisted to storage in unencrypted form.", Guid.NewGuid());
+        var warnings = error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, warnings.Length);
+    }
+
+    [Fact]
     public void RuntimeLogger_IncludesSafeCorrelationScopeAndRedactsScopedSecrets()
     {
         var output = new StringWriter();

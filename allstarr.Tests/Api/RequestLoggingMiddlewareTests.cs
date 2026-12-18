@@ -220,6 +220,30 @@ public sealed class RequestLoggingMiddlewareTests
     }
 
     [Fact]
+    public async Task ADashboardPageLeftBeforeItsReadsFinishIsNotAWarning()
+    {
+        var logger = new StructuredLogger();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
+        async Task Run(int port, string method, string path)
+        {
+            var context = new DefaultHttpContext();
+            context.Connection.LocalPort = port;
+            context.Request.Method = method;
+            context.Request.Path = path;
+            context.RequestAborted = new CancellationToken(true);
+            await new RequestLoggingMiddleware(_ => Task.CompletedTask, logger, configuration).InvokeAsync(context);
+        }
+
+        await Run(5275, "GET", "/api/admin/library/stats");
+        await Run(5275, "POST", "/api/admin/library/scan");
+        await Run(8080, "GET", "/Items");
+        var gaveUp = logger.Entries.Where(entry => entry.Message.StartsWith("Client gave up", StringComparison.Ordinal))
+            .Select(entry => (entry.Level, Path: entry.Values["Path"]?.ToString())).ToArray();
+        Assert.Equal([(LogLevel.Debug, "/api/admin/library/stats"), (LogLevel.Warning, "/api/admin/library/scan"), (LogLevel.Warning, "/Items")],
+            gaveUp);
+    }
+
+    [Fact]
     public async Task NotificationDestinationInSettingsBodyIsNeverLogged()
     {
         var messages = new List<string>();

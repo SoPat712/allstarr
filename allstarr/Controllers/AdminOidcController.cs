@@ -19,7 +19,6 @@ public sealed class AdminOidcController(
     [HttpGet("status")]
     public async Task<IActionResult> Status(CancellationToken cancellationToken)
     {
-        // The form token below sets these same no-cache headers; any other value is overridden with a warning each time.
         Response.Headers.CacheControl = "no-cache, no-store";
         Response.Headers.Pragma = "no-cache";
         if (!options.Enabled) return Ok(new { enabled = false });
@@ -32,7 +31,7 @@ public sealed class AdminOidcController(
             loginUrl = Request.PathBase + "/api/admin/auth/oidc/login",
             linkPending = pending.Succeeded,
             linked = session != null && await links.IsLinkedAsync(session, cancellationToken),
-            csrfToken = antiforgery.GetAndStoreTokens(HttpContext).RequestToken
+            csrfToken = AdminFormToken.Issue(antiforgery, HttpContext)
         });
     }
 

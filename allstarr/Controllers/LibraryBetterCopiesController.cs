@@ -53,7 +53,7 @@ public sealed class LibraryBetterCopiesController(LibraryBetterCopies copies, ID
             },
             scan = await copies.ScanStatusAsync(token),
             canScan = viewer.IsAdministrator,
-            csrfToken = antiforgery.GetAndStoreTokens(HttpContext).RequestToken
+            csrfToken = AdminFormToken.Issue(antiforgery, HttpContext)
         });
     }
 

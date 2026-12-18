@@ -31,7 +31,7 @@ public sealed class LibraryDuplicatesController(LibraryDuplicates duplicates, ID
             groups,
             canQuarantine = groups.Sum(group => group.Copies.Count(copy => copy.Action == "quarantine")),
             leftForYou = groups.Sum(group => group.Copies.Count(copy => copy.Action == "manual")),
-            csrfToken = antiforgery.GetAndStoreTokens(HttpContext).RequestToken
+            csrfToken = AdminFormToken.Issue(antiforgery, HttpContext)
         });
     }
 
@@ -63,7 +63,7 @@ public sealed class LibraryDuplicatesController(LibraryDuplicates duplicates, ID
         return Ok(new
         {
             entries = await duplicates.ListQuarantineAsync(server.Protocol, server.Instance, token),
-            csrfToken = antiforgery.GetAndStoreTokens(HttpContext).RequestToken
+            csrfToken = AdminFormToken.Issue(antiforgery, HttpContext)
         });
     }
 

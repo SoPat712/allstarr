@@ -194,7 +194,10 @@ public class RequestLoggingMiddleware
         if (string.Equals(context.Request.Headers.Upgrade, "websocket", StringComparison.OrdinalIgnoreCase)) return;
         var waited = (int)Stopwatch.GetElapsedTime(started, answered ?? Stopwatch.GetTimestamp()).TotalMilliseconds;
         if (answered == null && context.RequestAborted.IsCancellationRequested)
-            _logger.LogWarning("Client gave up on {Method} {Path} after {WaitedMs} ms", context.Request.Method,
+            // A dashboard page that is left before its reads finish cancels them; only a music app giving up is news.
+            _logger.Log(context.Connection.LocalPort == 5275 && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+                    ? LogLevel.Debug : LogLevel.Warning,
+                "Client gave up on {Method} {Path} after {WaitedMs} ms", context.Request.Method,
                 SafeOperationalText.Sanitize(context.Request.Path.Value), waited);
         else if (context.Response.StatusCode >= 500 || waited >= SlowAnswer.TotalMilliseconds)
             _logger.LogWarning("Request {Method} {Path} answered {StatusCode} after {WaitedMs} ms", context.Request.Method,

@@ -318,7 +318,8 @@ public sealed partial class LegacyEnvMigrationServiceTests
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = CopyAdministrator();
         var status = Assert.IsType<OkObjectResult>(await controller.Status(default));
         Assert.DoesNotContain(data, JsonSerializer.Serialize(status.Value), StringComparison.Ordinal);
-        Assert.Equal("no-store", controller.Response.Headers.CacheControl);
+        // A response with a form token is never cached; the token helper sets what antiforgery itself requires.
+        Assert.Equal("no-cache, no-store", controller.Response.Headers.CacheControl);
         Assert.IsType<BadRequestObjectResult>(await controller.Verify(default));
         antiforgery.Setup(item => item.IsRequestValidAsync(It.IsAny<HttpContext>())).ReturnsAsync(true);
         var first = Assert.IsType<AcceptedResult>(await controller.Verify(default));

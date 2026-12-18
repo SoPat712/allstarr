@@ -18,7 +18,6 @@ public sealed class BackendSetupController(BackendSetupService setup, DurableSto
     [HttpGet]
     public IActionResult Status()
     {
-        // The form token below sets these same no-cache headers; any other value is overridden with a warning each time.
         Response.Headers.CacheControl = "no-cache, no-store";
         Response.Headers.Pragma = "no-cache";
         return Ok(new
@@ -26,7 +25,7 @@ public sealed class BackendSetupController(BackendSetupService setup, DurableSto
             configured = setup.IsConfigured,
             storageReady = storage.GetSnapshot().Readiness == DurableStorageReadiness.Ready,
             step = SetupGuide.Steps[0],
-            csrfToken = setup.IsConfigured ? null : antiforgery.GetAndStoreTokens(HttpContext).RequestToken
+            csrfToken = setup.IsConfigured ? null : AdminFormToken.Issue(antiforgery, HttpContext)
         });
     }
 
