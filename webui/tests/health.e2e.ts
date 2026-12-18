@@ -50,7 +50,7 @@ async function mockHealth(page: Page, health: (route: Route) => Promise<void>, a
 }
 
 for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`Health uses the server API key without listener setup at ${width}px ${theme}`, async ({ page }, testInfo) => {
+  test(`Health uses saved media-server access without listener setup at ${width}px ${theme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     let view = snapshot();
@@ -71,7 +71,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
     await page.goto("/#/settings/health");
     await expect(page.getByRole("heading", { name: "Backups and health", exact: true })).toBeVisible();
     await expect(page.getByText("Check provider playback and listener actions with a dedicated test account.", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("Server API key ready", { exact: true })).toBeVisible();
+    await expect(page.getByText("Media-server access ready", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Health summary", { exact: true }).getByText("No checks yet", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No checks yet", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Run now", exact: true })).toBeDisabled();
@@ -276,12 +276,12 @@ test("Health is inaccessible to a non-administrator", async ({ page }) => {
 });
 
 
-test("Health requires a server API key and never offers a Jellyfin listener login", async ({ page }) => {
+test("Health requires saved media-server access and never offers a Jellyfin listener login", async ({ page }) => {
   const view = snapshot();
   view.configuration.serviceCredentialReady = false;
   await mockHealth(page, route => respond(route, view));
   await page.goto("/#/settings/health");
-  await expect(page.getByText("Server API key needed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Media-server access needed", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Run now", exact: true })).toBeDisabled();
   await expect(page.getByLabel("Listener username", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Listener password", { exact: true })).toHaveCount(0);
@@ -312,5 +312,5 @@ test("Subsonic Health keeps its existing optional listener setup", async ({ page
   await page.goto("/#/settings/health");
   await expect(page.getByLabel("Listener username", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Listener password", { exact: true })).toBeVisible();
-  await expect(page.getByText("Server API key ready", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Media-server access ready", { exact: true })).toHaveCount(0);
 });

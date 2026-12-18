@@ -67,8 +67,8 @@ export function healthReason(reason: string | null, mode?: HealthConfiguration["
   if (!reason) return "";
   if (mode === "server-api-key") {
     const serverMessages: Record<string, string> = {
-      http_401: "Jellyfin rejected the saved server API key. Review the connection in Setup.",
-      http_403: "The server API key cannot read this resource. Review the server connection.",
+      http_401: "Jellyfin refused the saved media-server access. Turn Allow playlist sync and library scans off and on again in Settings › People and sign-in.",
+      http_403: "The saved media-server access cannot read this. Check the account's rights on the media server.",
       transport_failure: "Jellyfin could not be reached. Check the server connection.",
       invalid_response: "Jellyfin returned an unreadable response.",
       response_too_large: "The server response exceeded the check's size limit.",
@@ -79,7 +79,7 @@ export function healthReason(reason: string | null, mode?: HealthConfiguration["
     if (status && !["http_429", "http_503"].includes(reason)) return `Jellyfin returned HTTP ${status[1]}.`;
   }
   const messages: Record<string, string> = {
-    service_api_key_unavailable: "The saved Jellyfin server API key is unavailable. Review the connection in Setup.",
+    service_api_key_unavailable: "Allstarr has no working media-server access saved. Turn on Allow playlist sync and library scans in Settings › People and sign-in.",
     no_library_sample: "No library audio sample is available for this check.",
     library_sample_fallback: "The query did not find a song. Another library sample was checked.",
     no_native_audio: "No library audio sample is available for this check.",
@@ -134,7 +134,7 @@ export function healthError(cause: unknown): string {
       revision_conflict: "Health settings changed. Reload settings and try again.",
       check_running: "A health check is already running. Refresh results to follow it.",
       not_configured: "Save health settings before running a check.",
-      service_api_key_unavailable: "Set up a Jellyfin server API key in Setup before enabling checks.",
+      service_api_key_unavailable: "Turn on Allow playlist sync and library scans in Settings › People and sign-in before enabling checks.",
     };
     return messages[details?.code ?? details?.error ?? ""] ?? cause.message;
   }

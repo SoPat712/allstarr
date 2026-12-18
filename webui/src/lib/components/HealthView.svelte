@@ -204,7 +204,7 @@
   {#if loading}<RowsSkeleton />
   {:else if !snapshot}<ErrorState title="Health monitoring could not be loaded" detail={error} onretry={() => load(true)} />
   {:else}
-    <div class="settings-toolbar"><span class="settings-muted">{serverMode ? serviceReady ? "Server API key ready" : "Server API key needed" : configured ? "Listener configured" : "Choose a dedicated test listener"}</span><div class="health-actions"><RefreshButton disabled={Boolean(action)} onrefresh={() => { polls = 0; pollLimitReached = false; return load(); }} label="Refresh results" /><Button variant="outline" disabled={locked || !canRun} onclick={() => void run()}>{action === "run" ? "Queuing…" : "Run now"}</Button></div></div>
+    <div class="settings-toolbar"><span class="settings-muted">{serverMode ? serviceReady ? "Media-server access ready" : "Media-server access needed" : configured ? "Listener configured" : "Choose a dedicated test listener"}</span><div class="health-actions"><RefreshButton disabled={Boolean(action)} onrefresh={() => { polls = 0; pollLimitReached = false; return load(); }} label="Refresh results" /><Button variant="outline" disabled={locked || !canRun} onclick={() => void run()}>{action === "run" ? "Queuing…" : "Run now"}</Button></div></div>
     {#if !serviceReady && serverMode}<Button href="#/settings/setup" variant="outline">Open Setup</Button>{/if}
     {#if running}<p role="status">A check is running. {pollLimitReached ? "Refresh results to keep following it." : "Results update automatically."}</p>{/if}
     {#if error}<ErrorState title="Health could not finish that request" detail={error} onretry={() => load(true)} />{/if}
@@ -226,7 +226,7 @@
 
     <form bind:this={form} class="settings-card" aria-label="Health monitoring" onchange={scheduleSave} onsubmit={event => { event.preventDefault(); scheduleSave(); }}>
       <header><h3>Monitoring</h3></header>
-      <div class="settings-row"><div><label for="health-enabled"><strong>Enable scheduled checks</strong></label><small>{serverMode ? "Checks use your saved server API key and library media." : "Checks use the selected listener and source tracks."}</small></div><span class="settings-toggle"><Switch id="health-enabled" bind:checked={enabled} disabled={locked} /></span></div>
+      <div class="settings-row"><div><label for="health-enabled"><strong>Enable scheduled checks</strong></label><small>{serverMode ? "Checks use the media-server access saved during setup and your library's songs." : "Checks use the selected listener and source tracks."}</small></div><span class="settings-toggle"><Switch id="health-enabled" bind:checked={enabled} disabled={locked} /></span></div>
       {#if !serverMode}
         <div class="settings-row"><div><strong>Health listener</strong> <small>A dedicated listener without administrator permissions.</small></div><SelectField label="Health listener" bind:value={listenerUserId} options={listenerOptions} placeholder="Choose a listener" disabled={locked || !listenerOptions.length} onchange={() => { username = ""; password = ""; scheduleSave(); }} /></div>
         {#if !listenerOptions.length}<p class="settings-impact">No eligible listeners. Sign in with a dedicated non-administrator account first.</p>{/if}

@@ -146,11 +146,11 @@ public sealed partial class HealthSmokeService(
             if (IsJellyfin)
             {
                 if (!string.IsNullOrWhiteSpace(request.Username) || !string.IsNullOrWhiteSpace(request.Password))
-                    throw new ArgumentException("Jellyfin health checks use the configured server API key; listener sign-in is not supported.");
+                    throw new ArgumentException("Jellyfin health checks use the media-server access saved during setup; a listener sign-in is not used.");
                 if (await HasOutstandingArtifactsAsync(db, token))
                     throw new HealthSmokeConfigurationException("cleanup_pending", "Wait for the previous health check cleanup before changing Health mode.");
                 if (request.Enabled && !IsServiceCredentialReady)
-                    throw new HealthSmokeConfigurationException("service_api_key_unavailable", "Configure a valid Jellyfin server API key before enabling Health.");
+                    throw new HealthSmokeConfigurationException("service_api_key_unavailable", "Health checks need saved media-server access. Turn on Allow playlist sync and library scans in Settings › People and sign-in first.");
             }
             HealthSmokeCredentials? credentials = null;
             if (IsSubsonic && !string.IsNullOrWhiteSpace(request.Username) && !string.IsNullOrEmpty(request.Password))
@@ -236,11 +236,11 @@ public sealed partial class HealthSmokeService(
                 throw new HealthSmokeConfigurationException("check_running", "A health check or its cleanup is already running.");
             var config = Parse<HealthSmokeSchedule>(schedule.PayloadTemplateJson) ?? throw new InvalidOperationException("Health configuration is unavailable.");
             if (IsJellyfin && !config.IsServerMode)
-                throw new HealthSmokeConfigurationException("legacy_disabled", "The previous Jellyfin listener Health mode is disabled. Configure server API-key checks.");
+                throw new HealthSmokeConfigurationException("legacy_disabled", "The previous Jellyfin listener Health mode is no longer used. Turn checks on again in Health.");
             if (IsSubsonic && config.IsServerMode)
                 throw new HealthSmokeConfigurationException("health_scope_changed", "The saved Health mode belongs to a different backend.");
             if (IsJellyfin && !IsServiceCredentialReady)
-                throw new HealthSmokeConfigurationException("service_api_key_unavailable", "Configure a valid Jellyfin server API key before running Health.");
+                throw new HealthSmokeConfigurationException("service_api_key_unavailable", "Health checks need saved media-server access. Turn on Allow playlist sync and library scans in Settings › People and sign-in first.");
             if (schedule.OwnerUserId == null || !await db.Users.AsNoTracking().AnyAsync(user => user.Id == schedule.OwnerUserId &&
                     user.Enabled && (IsJellyfin ? user.IsAdmin : user.IsSynthetic && !user.IsAdmin) &&
                     user.BackendType == backend.EffectiveValue.ToLower() && user.BackendInstanceId == identity.BackendInstanceId, token))
