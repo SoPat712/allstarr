@@ -27,7 +27,8 @@ public enum AutomaticLegacyImportOutcome
 /// result. On Jellyfin it acts as the media server's administrator. A Subsonic server cannot name its administrator,
 /// so there it brings over what belongs to the whole household (the media-server connection, settings and shared
 /// service accounts) and leaves one listener's accounts, playlists and kept files for an administrator's import in the
-/// dashboard. Set Setup:AutomaticLegacyImport to false to review the import first.
+/// dashboard. Set Setup:AutomaticLegacyImport to false to review the import first. It is registered after every other
+/// hosted service, so its first attempt runs once they have started and before the web server opens its ports.
 /// </summary>
 public sealed class AutomaticLegacyImport(
     IDbContextFactory<AllstarrDbContext> factory,
@@ -50,20 +51,48 @@ public sealed class AutomaticLegacyImport(
         TimeSpan.FromHours(1), TimeSpan.FromHours(2), TimeSpan.FromHours(4), TimeSpan.FromHours(8), TimeSpan.FromHours(8)
     ];
 
+    // The first attempt runs while the host starts, before the ports open, so the restart it may need never cuts off a
+    // music app that was already let in. It is bounded so a slow media server or service only delays the start a little;
+    // what is still unsettled then is tried again in the background.
+    internal static readonly TimeSpan FirstAttemptLimit = TimeSpan.FromSeconds(60);
+    private AutomaticLegacyImportOutcome _firstAttempt = AutomaticLegacyImportOutcome.RetryLater;
+
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            deadline.CancelAfter(FirstAttemptLimit);
+            try { _firstAttempt = await RunOnceAsync(deadline.Token); }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogInformation("Importing version 2's settings took longer than the start allows; it goes on in the background");
+                _firstAttempt = AutomaticLegacyImportOutcome.RetryLater;
+            }
+            // Allstarr starts either way; the background attempts meet the same error and report it as before.
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is not OutOfMemoryException)
+            {
+                logger.LogWarning("Importing version 2's settings during the start failed ({ErrorType}); it is tried again in the background",
+                    error.GetType().Name);
+                _firstAttempt = AutomaticLegacyImportOutcome.RetryLater;
+            }
+        }
+        await base.StartAsync(cancellationToken);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
+            if (_firstAttempt != AutomaticLegacyImportOutcome.RetryLater) return;
             for (var attempt = 0; ; attempt++)
             {
-                if (await RunOnceAsync(stoppingToken) != AutomaticLegacyImportOutcome.RetryLater) return;
                 if (attempt >= Retries.Length)
                 {
                     logger.LogWarning("Version 2's settings could not be imported by themselves. Import them in the dashboard under Setup, Review previous settings.");
                     return;
                 }
                 await Task.Delay(Retries[attempt], stoppingToken);
+                if (await RunOnceAsync(stoppingToken) != AutomaticLegacyImportOutcome.RetryLater) return;
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
@@ -174,9 +203,11 @@ public sealed class AutomaticLegacyImport(
                                   "Import the settings again in the dashboard under Setup, Review previous settings.", waiting.Part, waiting.Count);
         if (result.RequiresRestart)
         {
+            // Readiness reports the coming restart at once. When the import ran during the start, the process stops as soon
+            // as the host has started, before any request was taken; later it stops right away, as before.
             configuration["Setup:RestartPending"] = "true";
             logger.LogInformation("Allstarr restarts once now so the imported media-server connection takes effect");
-            lifetime.StopApplication();
+            lifetime.ApplicationStarted.Register(lifetime.StopApplication);
         }
         return AutomaticLegacyImportOutcome.Imported;
     }

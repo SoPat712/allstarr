@@ -85,7 +85,6 @@ builder.Services.AddSingleton<allstarr.Core.Configuration.LegacyEnvMigrationServ
 builder.Services.AddSingleton<allstarr.Core.Configuration.OnboardingStateService>();
 builder.Services.AddSingleton<MountedLegacyEnvironment>();
 builder.Services.AddSingleton<IBackendConnectionVerifier, BackendConnectionVerifier>();
-builder.Services.AddHostedService<AutomaticLegacyImport>();
 builder.Services.AddSingleton<BackendSetupService>();
 builder.Services.AddSingleton<allstarr.Core.Configuration.BackendDiscovery>();
 builder.Services.AddSingleton<AdminOidcSettingsService>();
@@ -846,6 +845,9 @@ builder.Services.AddCors(options =>
     });
 });
 builder.Services.AddSingleton<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPolicyProvider, AllstarrCorsPolicyProvider>();
+// Last of the hosted services: its first attempt runs once the others have started and before the ports open, so the
+// restart an import may need never cuts off a music app (the web server is started after every hosted service).
+builder.Services.AddHostedService<AutomaticLegacyImport>();
 
 var app = builder.Build();
 if (AdminNetworkBindingPolicy.AnswersOnlyWithGuidance(builder.Configuration))

@@ -26,6 +26,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
     {
         var configuration = SubsonicConfiguration();
         var lifetime = new Mock<IHostApplicationLifetime>();
+        lifetime.SetupGet(item => item.ApplicationStarted).Returns(new CancellationToken(true));
         var verifier = new Mock<IBackendConnectionVerifier>(MockBehavior.Strict);
         var automatic = AutomaticImporter(configuration, verifier.Object, lifetime.Object, SubsonicSource, BackendType.Subsonic);
 

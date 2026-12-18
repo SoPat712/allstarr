@@ -28,17 +28,20 @@ public sealed class PlatformReadinessService
     private readonly ReadinessOptions _options;
     private readonly FileSecretKeyRingProvider _keyRingProvider;
     private readonly ProviderRuntimeHealth _sidecars;
+    private readonly IConfiguration? _configuration;
 
     public PlatformReadinessService(
         DurableStorageState storageState,
         ReadinessOptions options,
         FileSecretKeyRingProvider keyRingProvider,
-        ProviderRuntimeHealth sidecars)
+        ProviderRuntimeHealth sidecars,
+        IConfiguration? configuration = null)
     {
         _storageState = storageState;
         _options = options;
         _keyRingProvider = keyRingProvider;
         _sidecars = sidecars;
+        _configuration = configuration;
     }
 
     public async Task<PlatformReadinessSnapshot> CheckAsync(
@@ -92,6 +95,11 @@ public sealed class PlatformReadinessService
                     "secret_key_ring_unavailable"));
             }
         }
+
+        // A process about to restart (after a setup change or the automatic import) is not ready: whoever waits for
+        // readiness waits for the restarted process instead of sending requests the restart would cut off.
+        if (_configuration?["Setup:RestartPending"] == "true")
+            components.Add(new ReadinessComponent("process", "restarting", true, "restart_pending"));
 
         components.AddRange(_sidecars.GetAll().Select(sidecar => new ReadinessComponent(
             $"sidecar:{sidecar.Id}",

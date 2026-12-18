@@ -8,6 +8,7 @@ using allstarr.Services.Admin;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -25,7 +26,9 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var verifier = AutomaticVerifier(
             new("other-admin", "Other", true, "private-backend-key"),
             new("jellyfin-user-id", "Administrator", true, "private-backend-key"));
+        // A host that has already started: a later attempt stops it right away.
         var lifetime = new Mock<IHostApplicationLifetime>();
+        lifetime.SetupGet(item => item.ApplicationStarted).Returns(new CancellationToken(true));
         var configuration = BackendConfiguration();
         var automatic = AutomaticImporter(configuration, verifier.Object, lifetime.Object, AutomaticSource);
 
@@ -45,6 +48,32 @@ public sealed partial class LegacyEnvMigrationServiceTests
         // After the restart the import is done, so nothing runs again and nothing restarts.
         Assert.Equal(AutomaticLegacyImportOutcome.NotNeeded, await automatic.RunOnceAsync(default));
         lifetime.Verify(item => item.StopApplication(), Times.Once);
+    }
+
+    [Fact]
+    public async Task Automatic_TheFirstAttemptRunsWhileTheHostStarts_AndTheRestartWaitsUntilItHasStarted()
+    {
+        var verifier = AutomaticVerifier(
+            new AdminOidcBackendUser("jellyfin-user-id", "Administrator", true, "private-backend-key"));
+        var lifetime = new ApplicationLifetime(NullLogger<ApplicationLifetime>.Instance);
+        var stops = 0;
+        lifetime.ApplicationStopping.Register(() => stops++);
+        var configuration = BackendConfiguration();
+        var automatic = AutomaticImporter(configuration, verifier.Object, lifetime, AutomaticSource);
+
+        // The host opens the ports only after every hosted service has started, so the import is finished by then and
+        // readiness already reports the coming restart.
+        await automatic.StartAsync(default);
+
+        await using (var db = await _factory.CreateDbContextAsync())
+            Assert.Single(await db.LegacyEnvImports.ToArrayAsync());
+        Assert.Equal("true", configuration["Setup:RestartPending"]);
+        Assert.Equal(0, stops);
+
+        lifetime.NotifyStarted();
+        Assert.Equal(1, stops);
+        await automatic.StopAsync(default);
+        Assert.Equal(1, stops);
     }
 
     [Fact]

@@ -84,6 +84,24 @@ public sealed class SidecarReadinessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AProcessAboutToRestartIsNotReady()
+    {
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        var readiness = new PlatformReadinessService(_storageState, new ReadinessOptions(),
+            new FileSecretKeyRingProvider(new SecretStoreOptions { KeyRingPath = Path.Combine(_root, "missing-keyring.json") }),
+            new ProviderRuntimeHealth(sidecars: new SidecarHealthOptions()), configuration);
+        Assert.True((await readiness.CheckAsync()).Ready);
+
+        // Set by the automatic import or a dashboard change just before the process stops for its restart.
+        configuration["Setup:RestartPending"] = "true";
+        var snapshot = await readiness.CheckAsync();
+
+        Assert.False(snapshot.Ready);
+        Assert.Contains(snapshot.Components, component =>
+            component.Id == "process" && component.State == "restarting" && component.ErrorCode == "restart_pending");
+    }
+
+    [Fact]
     public async Task MissingRequiredSidecar_FailsReadinessWithActionableComponent()
     {
         var sidecarOptions = new SidecarHealthOptions
