@@ -201,8 +201,24 @@ Allstarr runs on your own server and the project collects nothing: no telemetry,
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for building from source, tests and the code layout.
 
+## Credits
+
+Allstarr grew out of [Octo-Fiesta](https://github.com/V1ck3s/octo-fiesta) by V1ck3s, a Subsonic proxy that added Deezer and Qobuz, by way of bransoned's fork, [octo-fiestarr](https://github.com/bransoned/octo-fiestarr). Thanks to both, and to everyone who has sent fixes, including phyzical and maun200.
+
+It stands on the work of many open projects and services:
+
+- [Jellyfin](https://jellyfin.org), [Navidrome](https://www.navidrome.org) and the [OpenSubsonic](https://opensubsonic.netlify.app) API, the servers and protocol Allstarr fronts.
+- [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org), run by the MetaBrainz Foundation, for song identity, tags, similar songs and scrobbling, and [Last.fm](https://www.last.fm) for scrobbling and recommendations.
+- [LRCLIB](https://lrclib.net), [LyricsPlus](https://github.com/ibratabian17/LyricsPlus) and the other [lyrics sources](docs/operations/lyrics.md) for synced and word-timed lyrics.
+- [hifi-api](https://github.com/binimum/hifi-api), [SpotiFLAC-Mobile](https://github.com/zarzet/SpotiFLAC-Mobile) and [QQMusicDecoder](https://github.com/WXRIW/QQMusicDecoder), whose code Allstarr adapts, and [gamdl](https://github.com/glomatico/gamdl) and [wrapper-v2](https://github.com/glomatico/wrapper-v2) behind the optional Apple downloads.
+- [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI) for mixes from sound, and [Jellyfin Spotify Import](https://github.com/Viperinius/jellyfin-plugin-spotify-import), [Multi-Scrobbler](https://github.com/FoxxMD/multi-scrobbler) and [Music Assistant](https://github.com/music-assistant/server), which showed how playlist import, scrobble delivery and multi-source libraries can work.
+- [.NET](https://dotnet.microsoft.com), [Svelte](https://svelte.dev), [Bits UI](https://bits-ui.com), [Tailwind CSS](https://tailwindcss.com), [Lucide](https://lucide.dev), [FFmpeg](https://ffmpeg.org), [SQLite](https://sqlite.org) and the Roboto and Inter typefaces.
+
+Every bundled component and its license is listed in [third-party notices](THIRD-PARTY-NOTICES.md). Code adapted from other projects, with its upstream notices, is described in the [reference ledger](docs/architecture/reference-projects.md).
+
 ## License
 
-Allstarr is licensed under [GPL-3.0](LICENSE). See the
+Allstarr is licensed under [GPL-3.0](LICENSE). Third-party components keep their own licenses, listed in
+[third-party notices](THIRD-PARTY-NOTICES.md); see the
 [upstream reuse notices](docs/architecture/reference-projects.md#deezer-implementation-notice)
 for adapted provider code.
