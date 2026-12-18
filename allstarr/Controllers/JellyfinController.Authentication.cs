@@ -11,6 +11,7 @@ public partial class JellyfinController
 
     [HttpPost("Users/AuthenticateByName")]
     [EnableRateLimiting(AdminSignInRateLimiting.PolicyName)]
+    [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.SignIn)]
     public async Task<IActionResult> AuthenticateByName()
     {
         try

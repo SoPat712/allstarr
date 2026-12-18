@@ -24,6 +24,7 @@ public partial class JellyfinController
     [HttpPost("Sessions/Capabilities/Full")]
     [HttpGet("Sessions/Capabilities")]
     [HttpGet("Sessions/Capabilities/Full")]
+    [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.PlaybackReport)]
     public async Task<IActionResult> ReportCapabilities()
     {
         try
@@ -91,6 +92,7 @@ public partial class JellyfinController
     }
 
     [HttpPost("Sessions/Playing")]
+    [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.PlaybackReport)]
     public async Task<IActionResult> ReportPlaybackStart()
     {
         var receipt = _sessionManager.CapturePlaybackReport();
@@ -340,6 +342,7 @@ public partial class JellyfinController
     }
 
     [HttpPost("Sessions/Playing/Progress")]
+    [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.PlaybackReport)]
     public async Task<IActionResult> ReportPlaybackProgress()
     {
         var receipt = _sessionManager.CapturePlaybackReport();
@@ -851,6 +854,7 @@ public partial class JellyfinController
     }
 
     [HttpPost("Sessions/Playing/Stopped")]
+    [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.PlaybackReport)]
     public async Task<IActionResult> ReportPlaybackStopped()
     {
         var receipt = _sessionManager.CapturePlaybackReport();

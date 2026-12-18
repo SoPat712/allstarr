@@ -115,6 +115,10 @@ public class GlobalExceptionHandler : IExceptionHandler
     {
         return exception switch
         {
+            // A body over the route's size limit, or a malformed request the server refused to read.
+            Microsoft.AspNetCore.Http.BadHttpRequestException bad => (bad.StatusCode, 10,
+                bad.StatusCode == StatusCodes.Status413PayloadTooLarge ? "Request body too large" : "Invalid request"),
+
             // Not Found errors (404)
             FileNotFoundException => (404, 70, "Resource not found"),
             DirectoryNotFoundException => (404, 70, "Directory not found"),

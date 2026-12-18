@@ -281,7 +281,8 @@ var listenAdminAnyIp = AdminNetworkBindingPolicy.ShouldListenAdminAnyIp(builder.
 builder.WebHost.ConfigureKestrel(serverOptions =>
 {
     serverOptions.Limits.MaxResponseBufferSize = null;
-    serverOptions.Limits.MaxRequestBodySize = null; // The deployment proxy enforces body limits.
+    // Each route's limit is set per request (RequestBodyLimitMiddleware), so uploads may declare larger ones.
+    serverOptions.Limits.MaxRequestBodySize = null;
     serverOptions.Limits.MinResponseDataRate = null;
 
     serverOptions.ListenAnyIP(8080);
@@ -925,6 +926,7 @@ app.UseMiddleware<ClientApiMiddleware>();
 app.UseMiddleware<V2RequestMiddleware>();
 // Select endpoints after stripping the admin prefix, before authentication.
 app.UseRouting();
+app.UseMiddleware<RequestBodyLimitMiddleware>();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<allstarr.Middleware.AdminStaticFilesMiddleware>();

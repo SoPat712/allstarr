@@ -78,6 +78,7 @@ public sealed class AdminAuthController : ControllerBase
 
     [HttpPost("login")]
     [EnableRateLimiting(AdminSignInRateLimiting.PolicyName)]
+    [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.SignIn)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         if (request.LinkOidc)
