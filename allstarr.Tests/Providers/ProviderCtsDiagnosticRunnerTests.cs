@@ -304,7 +304,8 @@ public sealed class ProviderCtsDiagnosticRunnerTests
         var current = status.GetAccountFreeStatus("fixture", "download");
         Assert.Equal(downloadBacked && succeeds ? ProviderHealthState.Healthy : ProviderHealthState.Unknown, current.Health);
         Assert.Equal(downloadBacked && succeeds ? result.MeasurementId : (Guid?)null, current.VerificationMeasurementId);
-        Assert.Equal(succeeds ? ProviderHealthState.Healthy : ProviderHealthState.Unknown,
+        // The displayed status shows the failed check; routing waits for sustained failures (below).
+        Assert.Equal(succeeds ? ProviderHealthState.Healthy : ProviderHealthState.Degraded,
             status.GetAccountFreeStatus("fixture", "streaming").Health);
         if (!succeeds)
         {

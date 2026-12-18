@@ -443,14 +443,18 @@ public class ProviderStatusManager
             IsEnabled = true,
             Configuration = ProviderConfigurationState.Configured,
             Health = ProviderHealthState.Unknown
-        }, context.Account?.Revision, includeTryResult: false).Health;
+        }, context.Account?.Revision, includeTryResult: false, routing: true).Health;
     }
 
+    // Routing (playback start) waits for sustained failures before it avoids a streaming or download source, so one
+    // failed check does not push a reliable source down the order. The displayed status shows that check as it is: a
+    // source whose newest check failed is not "working" on Sources or Home until a later check or a real play passes.
     private ProviderRuntimeStatus GetStatusCore(
         ProviderRuntimeStatusKey key,
         ProviderRuntimeStatus baseline,
         long? accountRevision = null,
-        bool includeTryResult = true)
+        bool includeTryResult = true,
+        bool routing = false)
     {
         if (key.Provider == ProviderIds.AppleMusicKit &&
             key.Capability is ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics &&
@@ -481,6 +485,7 @@ public class ProviderStatusManager
                 observation.Health != ProviderHealthState.Testing && recorded.Status.TestedAt == observation.ObservedAt))
         {
             var health = recorded.Status.TestedAt == observation?.ObservedAt && tryHealth.HasValue ? tryHealth.Value :
+                !routing && recorded.Status.Health == ProviderHealthState.Degraded ? ProviderHealthState.Degraded :
                 CurrentMediaHealth(key, observation, recorded.Status.Health);
             return baseline with
             {

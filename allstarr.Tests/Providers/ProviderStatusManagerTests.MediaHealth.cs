@@ -214,6 +214,44 @@ public sealed partial class ProviderStatusManagerTests
         Assert.Equal(ProviderHealthState.Healthy, manager.GetLatestCapabilityHealth(context, kind));
     }
 
+    [Fact]
+    public void AFailedStreamingCheckShowsOnTheSource_WhileRoutingWaitsForSustainedFailures()
+    {
+        var clock = new FakeClock(DateTimeOffset.UtcNow);
+        var health = new ProviderRuntimeHealth(clock: clock);
+        var streaming = new Mock<IProviderStreamingCapability>();
+        streaming.SetupGet(item => item.ProviderId).Returns("fixture");
+        streaming.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
+        var descriptor = new ProviderDescriptor("fixture", "Fixture", "Fixture", ProviderOrigin.Extension, "1", "1",
+            [new(ProviderCapabilityKind.Streaming, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.None,
+                "1", ["getStreamLease"])], new(), entryPoint: "index.js");
+        var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health,
+            providerRegistry: new ProviderRegistry([new(descriptor, [streaming.Object])]));
+        var context = new ProviderExecutionContext(
+            new(ProviderActorKind.Administrator, Guid.NewGuid(), new("jellyfin", "fixture", "admin")), "fixture", null,
+            new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true), ProviderExplicitContentPolicy.Allow,
+                true, true, true, ["fixture"]), "playback", "media-health-test", clock.UtcNow.AddMinutes(1), default);
+        var key = ProviderRuntimeStatusKey.CreateAccountFree("fixture", "streaming");
+
+        // The household check measured the source and it failed, as the scheduled check records it.
+        manager.RestoreCheckResult(key, null, manager.GetAccountFreeStatus("fixture", "streaming") with
+        {
+            Health = ProviderHealthState.Degraded,
+            TestedAt = clock.UtcNow,
+            ReasonCode = "probe_failed"
+        }, recordMediaEvidence: false);
+
+        var shown = manager.GetAccountFreeStatus("fixture", "streaming");
+        Assert.Equal(ProviderHealthState.Degraded, shown.Health);
+        Assert.Equal("probe_failed", shown.ReasonCode);
+        Assert.Equal(ProviderHealthState.Unknown, manager.GetLatestCapabilityHealth(context, ProviderCapabilityKind.Streaming));
+
+        // A real play that starts afterwards shows the source working again.
+        clock.UtcNow += TimeSpan.FromSeconds(1);
+        health.Observe(context, ProviderCapabilityKind.Streaming, null, TimeSpan.FromMilliseconds(120));
+        Assert.Equal(ProviderHealthState.Healthy, manager.GetAccountFreeStatus("fixture", "streaming").Health);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
