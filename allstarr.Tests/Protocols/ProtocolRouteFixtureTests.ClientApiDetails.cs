@@ -43,15 +43,8 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApi_ItemDetailsIsAuthenticatedAndOptIn()
     {
         var requests = new List<string>();
-        var serviceLookups = new List<string>();
         using var factory = ClientDetailsFactory(request =>
         {
-            // A service song nothing is stored for is looked up at its service; the media server is read in one batch.
-            if (!BackendRoute(request).StartsWith("/Users/", StringComparison.Ordinal))
-            {
-                serviceLookups.Add(request.RequestUri!.AbsolutePath);
-                return Json(404, "{}");
-            }
             requests.Add(BackendRoute(request));
             return Json(200, """{"Id":"listener"}""");
         });
@@ -68,8 +61,15 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApi_ItemDetailsBatchesNativeVisibilityAndPreservesNullFields()
     {
         var requests = new List<string>();
+        var serviceLookups = new List<string>();
         using var factory = ClientDetailsFactory(request =>
         {
+            // A service song nothing is stored for is looked up at its service; the media server is read in one batch.
+            if (!BackendRoute(request).StartsWith("/Users/", StringComparison.Ordinal))
+            {
+                serviceLookups.Add(request.RequestUri!.AbsolutePath);
+                return Json(404, "{}");
+            }
             requests.Add(BackendRoute(request));
             if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             Assert.Equal("/Users/listener/Items", BackendRoute(request));
