@@ -287,24 +287,10 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
         {
             // Other work treats this as "the song changed", and every index pass visits every song.
             record.UpdatedAt = now;
-            db.AuditEvents.Add(new AuditEventRecord
-            {
-                Id = Guid.CreateVersion7(),
-                ActorUserId = principal.UserId,
-                Category = "library-index",
-                Action = created ? "track.create" : "track.update",
-                Outcome = "succeeded",
-                CorrelationId = executionContext.CorrelationId,
-                DetailsJson = JsonSerializer.Serialize(new
-                {
-                    libraryTrackId = record.Id,
-                    backendLibraryId = input.BackendLibraryId,
-                    backendInstanceId = principal.BackendInstanceId,
-                    hasCanonicalRecording = record.CanonicalRecordingId.HasValue,
-                    canonicalEnrichment = enrichment
-                }),
-                CreatedAt = now
-            });
+            // One song is not news: the scan's own summary event says how many were indexed. A first index of a large
+            // library once wrote an Activity event per song and buried everything else.
+            _logger?.LogDebug("Library index {Change} song {LibraryTrackId} (recording: {CanonicalEnrichment})",
+                created ? "added" : "updated", record.Id, enrichment);
         }
         await db.SaveChangesAsync(cancellationToken);
         if (changed || prepared)

@@ -79,6 +79,25 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task IndexingSongsWritesNoActivityEventPerSong()
+    {
+        var context = Context(_userA, "principal-a");
+        // A new song with an ISRC creates its recording too; a changed one is updated.
+        await _service.UpsertAsync(context, Input() with { MusicBrainzRecordingId = "16ba7915-2acf-42b2-8c87-ed67090dca91" });
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+        await _service.UpsertAsync(context, Input() with
+        {
+            MusicBrainzRecordingId = "16ba7915-2acf-42b2-8c87-ed67090dca91",
+            SourceModifiedAt = Input().SourceModifiedAt.AddMinutes(2)
+        });
+
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.NotNull((await db.LibraryTracks.SingleAsync()).CanonicalRecordingId);
+        // The scan's summary event says how many songs were indexed; one event per song buried everything else.
+        Assert.Empty(await db.AuditEvents.Where(item => item.Category == "library-index" || item.Category == "track-identity").ToArrayAsync());
+    }
+
+    [Fact]
     public async Task RuleFactsAreStoredWithoutMarkingTheSongChanged()
     {
         var context = Context(_userA, "principal-a");
@@ -537,7 +556,8 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
         Assert.Equal(240_000, candidate.DurationMilliseconds);
         await using var db = await _factory.CreateDbContextAsync();
         Assert.Single(await db.LibraryTracks.ToListAsync());
-        Assert.Equal(2, await db.AuditEvents.CountAsync());
+        // Indexing a song is logged, not recorded as Activity; the scan's summary stands for it.
+        Assert.Equal(0, await db.AuditEvents.CountAsync());
         Assert.DoesNotContain(
             db.Model.FindEntityType(typeof(LibraryTrackRecord))!.GetProperties(),
             property => property.ClrType == typeof(byte[]));
@@ -692,8 +712,8 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
         Assert.Equal(2, await verification.CanonicalRecordings.CountAsync());
         Assert.False(await verification.RecordingIdentifiers.AnyAsync(item =>
             item.RecordingId == first.Recording.Id && item.Kind == RecordingIdentifierKinds.MusicBrainz));
-        var audit = await verification.AuditEvents.SingleAsync(item => item.Category == "library-index");
-        Assert.Contains("\"canonicalEnrichment\":\"deferred\"", audit.DetailsJson);
+        // The deferred enrichment is logged at Debug; it is no longer an Activity event per song.
+        Assert.False(await verification.AuditEvents.AnyAsync(item => item.Category == "library-index"));
     }
 
     [Theory]

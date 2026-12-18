@@ -99,8 +99,7 @@ public sealed partial class TrackIdentityService
             recording.IsProvisional = false;
             recording.UpdatedAt = now;
             recording.Revision++;
-            AddAudit(db, actor, correlationId, "canonical-recording.enrich", "enriched",
-                new { canonicalRecordingId = recording.Id, identifierCount = recording.Identifiers.Count });
+            NoteRecordingBookkeeping(false, recording.Id, correlationId);
         }
         var renames = PendingRenames(db);
         await db.SaveChangesAsync(cancellationToken);

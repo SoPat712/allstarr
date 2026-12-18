@@ -173,7 +173,10 @@ public sealed partial class TrackIdentityServiceTests : IAsyncLifetime
         Assert.Equal(first.Recording.Id, pinned.CanonicalRecordingId);
         Assert.Equal(ProviderIdentityVerification.Pinned, pinned.Verification);
         Assert.Equal(["isrc:" + isrc, "musicbrainz:" + mbid], await IdentifierPairs(db, first.Recording.Id));
-        Assert.Single(await db.AuditEvents.Where(item => item.Outcome == "enriched").ToArrayAsync());
+        Assert.Equal(first.Recording.Revision + 1, (await db.CanonicalRecordings.SingleAsync()).Revision);
+        // Bookkeeping of one recording is no Activity event.
+        Assert.Empty(await db.AuditEvents.Where(item => item.Category == "track-identity" &&
+            (item.Action == "canonical-recording.create" || item.Action == "canonical-recording.enrich")).ToArrayAsync());
     }
 
     [Fact]
@@ -228,7 +231,9 @@ public sealed partial class TrackIdentityServiceTests : IAsyncLifetime
         if (original != null) Assert.Equal(original.Recording.Id, recording.Id);
         Assert.Equal(2, await db.RecordingIdentifiers.CountAsync());
         Assert.All(await db.RecordingIdentifiers.ToArrayAsync(), item => Assert.Equal(recording.Id, item.RecordingId));
-        Assert.Equal(existing ? 1 : 0, await db.AuditEvents.CountAsync(item => item.Outcome == "enriched"));
+        // Exactly one write enriched or created the recording.
+        Assert.Equal(original != null ? original.Recording.Revision + 1 : succeeded.Single(item => item.Created).Recording.Revision,
+            recording.Revision);
     }
 
     private sealed class ConcurrentSaveGate : SaveChangesInterceptor

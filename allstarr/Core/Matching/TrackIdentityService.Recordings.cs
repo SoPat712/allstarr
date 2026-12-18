@@ -83,10 +83,7 @@ public sealed partial class TrackIdentityService
             recording.UpdatedAt = now;
             recording.Revision++;
         }
-        if (created || enriched)
-            AddAudit(db, execution.Actor, execution.CorrelationId,
-                created ? "canonical-recording.create" : "canonical-recording.enrich",
-                created ? "created" : "enriched", new { canonicalRecordingId = recording.Id, hasIsrc = normalizedIsrc != null });
+        if (created || enriched) NoteRecordingBookkeeping(created, recording.Id, execution.CorrelationId);
         AddLink(db, execution, request with { CanonicalRecordingId = recording.Id },
             scope == ProviderIdentityScope.Account ? account!.Id : null, now);
         var renames = PendingRenames(db);

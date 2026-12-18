@@ -209,6 +209,7 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
     private readonly IEffectiveProviderPolicyResolver? _providerPolicies;
     private readonly IBackendLibraryAccessResolver? _libraryAccess;
     private readonly allstarr.Core.ClientApiV2.V2EventStream? _nativeEvents;
+    private readonly ILogger<TrackIdentityService>? _logger;
 
     public TrackIdentityService(
         IDbContextFactory<AllstarrDbContext> contextFactory,
@@ -217,7 +218,8 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
         IProviderRegistry? registry = null,
         IEffectiveProviderPolicyResolver? providerPolicies = null,
         IBackendLibraryAccessResolver? libraryAccess = null,
-        allstarr.Core.ClientApiV2.V2EventStream? nativeEvents = null)
+        allstarr.Core.ClientApiV2.V2EventStream? nativeEvents = null,
+        ILogger<TrackIdentityService>? logger = null)
     {
         _contextFactory = contextFactory;
         _storageState = storageState;
@@ -226,7 +228,15 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
         _providerPolicies = providerPolicies;
         _libraryAccess = libraryAccess;
         _nativeEvents = nativeEvents;
+        _logger = logger;
     }
+
+    // A recording created or given another identifier happens once per song: during a library index, for every song
+    // with an ISRC or MusicBrainz id. It is no Activity event (the index writes one summary per scan); the debug log
+    // keeps it. Merges and links, which change what a song plays as, stay in the audit.
+    private void NoteRecordingBookkeeping(bool created, Guid recordingId, string correlationId) =>
+        _logger?.LogDebug("Recording {RecordingId} {Change} ({CorrelationId})", recordingId,
+            created ? "created" : "given another identifier", correlationId);
 
     private async Task<bool> CanAutomaticallyLinkAsync(ProviderActorContext actor, string providerId,
         CancellationToken cancellationToken)
@@ -314,17 +324,7 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
                 record.UpdatedAt = now;
                 if (!created) record.Revision++;
             }
-            if (created || enriched)
-                AddAudit(
-                    context, actor, correlationId,
-                    created ? "canonical-recording.create" : "canonical-recording.enrich",
-                    created ? "created" : "enriched",
-                    new
-                    {
-                        canonicalRecordingId = record.Id,
-                        hasIsrc = normalizedIsrc != null,
-                        hasMusicBrainzRecordingId = normalizedMusicBrainzId != null
-                    });
+            if (created || enriched) NoteRecordingBookkeeping(created, record.Id, correlationId);
             try
             {
                 await context.SaveChangesAsync(cancellationToken);

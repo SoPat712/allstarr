@@ -24,8 +24,7 @@ public sealed partial class TrackIdentityService
         AttachIdentifier(db, recording, RecordingIdentifierKinds.Isrc, isrc, "source-use", now);
         recording.UpdatedAt = now;
         recording.Revision++;
-        AddAudit(db, execution.Actor, execution.CorrelationId, "canonical-recording.enrich", "enriched",
-            new { canonicalRecordingId = recording.Id, hasIsrc = true });
+        NoteRecordingBookkeeping(false, recording.Id, execution.CorrelationId);
         await db.SaveChangesAsync(cancellationToken);
     }
 

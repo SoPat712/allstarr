@@ -959,6 +959,65 @@ public sealed partial class AdminUiActivityTests
     }
 
     [Fact]
+    public async Task Activity_PerSongIndexEventsFromEarlierVersionsDoNotBuryTheImport()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        Guid importId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            var import = new AuditEventRecord
+            {
+                Id = Guid.CreateVersion7(),
+                ActorUserId = owner,
+                Category = "configuration-migration",
+                Action = "legacy-env.apply",
+                Outcome = "succeeded",
+                DetailsJson = JsonSerializer.Serialize(new { settingsImported = 30 }),
+                CreatedAt = now.AddMinutes(-10)
+            };
+            importId = import.Id;
+            db.AuditEvents.Add(import);
+            // A first index of 300 songs as an earlier version recorded it: two events per song, all newer.
+            for (var index = 0; index < 300; index++)
+            {
+                db.AuditEvents.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    ActorUserId = owner,
+                    Category = "library-index",
+                    Action = "track.create",
+                    Outcome = "succeeded",
+                    DetailsJson = "{}",
+                    CreatedAt = now.AddSeconds(-index)
+                });
+                db.AuditEvents.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    ActorUserId = owner,
+                    Category = "track-identity",
+                    Action = "canonical-recording.create",
+                    Outcome = "created",
+                    DetailsJson = "{}",
+                    CreatedAt = now.AddSeconds(-index)
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(
+            await Controller(factory, matches, owner).GetDashboardActivity(limit: 20, scope: "everyone")).Value));
+
+        var row = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(importId.ToString("N"), Text(row, "Id"));
+        Assert.Equal("Allstarr 2 settings imported", Text(row, "Label"));
+    }
+
+    [Fact]
     public async Task Activity_RoutineWorkCannotFillTheScanBeforeAnOlderVisibleEvent()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
