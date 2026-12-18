@@ -214,6 +214,11 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("/api/admin/history/imports/11111111-1111-1111-1111-111111111111", "GET")]
     [InlineData("/api/admin/history/imports/11111111-1111-1111-1111-111111111111", "DELETE")]
     [InlineData("/api/admin/history/imports/11111111-1111-1111-1111-111111111111/confirm", "POST")]
+    [InlineData("/api/admin/history/plays", "GET")]
+    [InlineData("/api/admin/history/plays/11111111-1111-1111-1111-111111111111", "PATCH")]
+    [InlineData("/api/admin/history/plays/11111111-1111-1111-1111-111111111111", "DELETE")]
+    [InlineData("/api/admin/history/imports/recheck", "GET")]
+    [InlineData("/api/admin/history/imports/recheck/unmatch", "POST")]
     [InlineData("/api/admin/taste/imported-history", "PUT")]
     [InlineData("/api/admin/provider-accounts", "GET")]
     [InlineData("/api/admin/provider-accounts", "POST")]
@@ -402,6 +407,11 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("/api/admin/preferences/users/11111111-1111-1111-1111-111111111111/clean-only-lock", "PUT")]
     [InlineData("/api/admin/preferences/starting-artists", "DELETE")]
     [InlineData("/api/admin/preferences/libraries/extra", "GET")]
+    [InlineData("/api/admin/history/plays", "DELETE")]
+    [InlineData("/api/admin/history/plays/not-a-guid", "DELETE")]
+    [InlineData("/api/admin/history/plays/11111111-1111-1111-1111-111111111111/extra", "PATCH")]
+    [InlineData("/api/admin/history/imports/recheck", "POST")]
+    [InlineData("/api/admin/history/imports/recheck/unmatch", "GET")]
     public async Task InvokeAsync_NonAdminUser_RemainsBlockedFromAdminAndInvalidAccountRoutes(
         string path,
         string method)

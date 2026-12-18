@@ -284,6 +284,13 @@ public class AdminAuthenticationMiddleware
         }
 
         var routeSegments = path.TrimEnd('/').Split('/');
+        // A listener's own plays and the recheck of their own imported history; the controller scopes both to them.
+        if (routeSegments.Length >= 5 && routeSegments[3] == "history" && routeSegments[4] == "plays")
+            return routeSegments.Length == 5 && HttpMethods.IsGet(method) ||
+                routeSegments.Length == 6 && Guid.TryParse(routeSegments[5], out _) && (HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method));
+        if (routeSegments.Length >= 6 && routeSegments[3] == "history" && routeSegments[4] == "imports" && routeSegments[5] == "recheck")
+            return routeSegments.Length == 6 && HttpMethods.IsGet(method) ||
+                routeSegments.Length == 7 && routeSegments[6] == "unmatch" && HttpMethods.IsPost(method);
         if (routeSegments.Length >= 5 && routeSegments[3] == "history" && routeSegments[4] == "imports")
             return routeSegments.Length == 5 && (HttpMethods.IsGet(method) || HttpMethods.IsPost(method)) ||
                 routeSegments.Length == 6 && Guid.TryParse(routeSegments[5], out _) && (HttpMethods.IsGet(method) || HttpMethods.IsDelete(method)) ||
