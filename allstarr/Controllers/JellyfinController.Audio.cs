@@ -229,7 +229,8 @@ public partial class JellyfinController
                 provider, externalId, statusCode);
         }
 
-        return StatusCode(statusCode, new { error = errorMessage });
+        // A play no source could serve answers with what it tried, readable again by its playback request id.
+        return StatusCode(statusCode, allstarr.Core.ClientApiV2.V2PlaybackAttempts.ErrorBody(HttpContext, statusCode, errorMessage));
     }
 
     internal static (int statusCode, string errorMessage) MapExternalStreamException(Exception ex)

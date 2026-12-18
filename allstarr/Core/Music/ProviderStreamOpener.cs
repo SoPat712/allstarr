@@ -183,8 +183,10 @@ public sealed class ProviderStreamOpener(
                 // for a source that failed just now, so apps retry it shortly.
                 if (providers is ProtocolProviderGateway stored && await stored.GetStoredSongAsync(context, providerId, externalId) == null)
                     return new NotFoundObjectResult(new { error = "This song has no playable source.", code = "not_playable" });
+                // The wait is the soonest any source tried asked for, when every one said; otherwise a short retry.
                 http.Response.Headers.RetryAfter = "30";
-                return new ObjectResult(new { error = "No verified playback source is available." })
+                return new ObjectResult(allstarr.Core.ClientApiV2.V2PlaybackAttempts.ErrorBody(http,
+                    StatusCodes.Status503ServiceUnavailable, "No verified playback source is available.", fallbackRetryAfter: 30))
                 {
                     StatusCode = StatusCodes.Status503ServiceUnavailable
                 };

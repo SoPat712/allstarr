@@ -25,7 +25,7 @@ public sealed record PlaybackStartSample(Guid Id, DateTimeOffset StartedAt, stri
     string? Title, string? Artist, string? AccountScope, bool Cached, double ElapsedMs,
     double? HeadersMs, double? FirstByteMs, IReadOnlyList<PlaybackStartPhaseTiming> Phases, int OmittedPhases, PlayTraceData? Trace = null,
     string? DeviceId = null, IReadOnlyList<PlaybackSourceStart>? Starts = null, int? Status = null, string? Code = null,
-    string? Range = null);
+    string? Range = null, IReadOnlyList<PlaybackSourceAttempt>? Attempts = null);
 
 /// <summary>One start a service made, as the start-time memory learned it, kept so a restart can learn it again.</summary>
 public sealed record PlaybackSourceStart(string Provider, Guid? Account, long? Revision,
@@ -51,6 +51,7 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
     private string? deviceId;
     private PlayTraceData? play;
     private List<PlaybackSourceStart>? starts;
+    private List<PlaybackSourceAttempt>? attempts;
     private Func<TrackMediaFacts?>? received;
     private double? headers, firstByte, sending;
     private IDisposable? selecting;
@@ -265,6 +266,25 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
         if (!Enabled) return;
         lock (sync) { if (!closed && (starts ??= []).Count < PlaybackSourceStart.MaximumPerRequest) starts.Add(start); }
     }
+    /// <summary>
+    /// Notes a source that did not serve this play and why, in the order sources were tried. A source met again in the
+    /// same play (skipped while paused after it refused, or tried again after another source was looked for) keeps its
+    /// first entry.
+    /// </summary>
+    public void Attempt(string source, string outcome, int? retryAfterSeconds)
+    {
+        if (!Enabled || PlayTraceText.Reference(source) is not { Length: <= 100 } safe) return;
+        lock (sync)
+        {
+            if (closed) return;
+            attempts ??= [];
+            if (attempts.Any(item => item.Provider == safe) ||
+                attempts.Count >= PlaybackSourceAttempt.MaximumPerRequest) return;
+            attempts.Add(new(safe, outcome, retryAfterSeconds, clock.GetUtcNow()));
+        }
+    }
+    /// <summary>The sources tried so far that did not serve this play.</summary>
+    public IReadOnlyList<PlaybackSourceAttempt> Attempts { get { lock (sync) return attempts?.ToArray() ?? []; } }
     public void Headers() { lock (sync) { if (!closed) headers ??= Elapsed; } }
     public bool FirstByte()
     {
@@ -300,7 +320,7 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
             var code = !answered ? null : answerCode ?? (status is null or >= 400 ? refusal : null);
             return new(id, startedAt, outcome, provider ?? phases.LastOrDefault(phase => phase.Provider != null)?.Provider, title, artist, accountScope, cached,
                 Elapsed, headers, firstByte, phases.OrderBy(item => item.StartedMs).ToArray(), omitted, trace, deviceId, starts?.ToArray(),
-                answered ? status : null, code, range);
+                answered ? status : null, code, range, attempts?.ToArray());
         }
     }
     public void Dispose() => Ambient.Value = previous;

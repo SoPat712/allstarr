@@ -11,6 +11,9 @@ public sealed class PlaybackController(V2PlaybackReader playback, V2PlaybackStat
     [EndpointName("getPlaybackStatus")]
     [EndpointDescription("Reads a playback created by resolve: its actual delivered format and live serving facts, both null until the stream opens and after it closes; retained in memory for up to twelve hours. " +
         "Also reads a media-server stream by the X-Allstarr-Playback-Request id its response carried: delivered format, provider, cached and routeReason, kept after the stream closes. " +
+        "Such a read also gives outcome (played or failed) and attempts, the sources that did not serve the play in the order tried, each with providerId, providerName, " +
+        "outcome (rate-limited, blocked, not-found, timed-out, unavailable or paused) and the retryAfterSeconds it asked for; a failed play gives retryAfterSeconds, " +
+        "the seconds until the soonest source takes requests again when every source tried said when. A failed stream's 5xx body is this object with error added. " +
         "Never opens audio, issues a stream link or prepares a source. Another listener's playback returns 404. Can also be read inside a batch.")]
     [ProducesResponseType<V2PlaybackStatus>(200)]
     [ProducesResponseType(304)]

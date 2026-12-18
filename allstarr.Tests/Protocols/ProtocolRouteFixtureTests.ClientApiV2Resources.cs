@@ -53,7 +53,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(adding["canAddDirectly"]!.GetValue<bool>(), !adding["requiresApproval"]!.GetValue<bool>());
         Assert.Contains(adding["defaultUnit"]!.GetValue<string>(), new[] { "song", "album" });
         foreach (var name in new[] { "tracks", "albums", "batch", "playback", "events", "artistLinks", "lyricsTranslation", "autoplay", "autoplaySeeds",
-                     "trackFacts", "lyricsSources", "trackMatch", "appearances", "albumAppearances", "similarAlbums", "playbackStatus", "mixes", "releases",
+                     "trackFacts", "lyricsSources", "trackMatch", "appearances", "albumAppearances", "similarAlbums", "playbackStatus", "playbackAttempts", "mixes", "releases",
                      "libraryAdditions", "artistFollow", "reports", "karaokeModel", "providerIcons", "history", "historyImports",
                      "historyRecheck", "stats", "sound", "taste", "preferences", "search", "lyricsSearch", "followRules", "upcomingReleases", "releaseCalendar",
                      "wanted", "mixCoverage", "startingArtists", "downloadTurns", "notificationChannels", "playEdits", "searchLinks", "playlistImports", "trackTransitions", "trackCredits", "yearStory", "privateListening", "smartPlaylists", "artistPages", "labelFollows", "togetherMixes" })

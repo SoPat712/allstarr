@@ -88,6 +88,9 @@ public sealed partial class ProtocolProviderGateway
         var mode = policy.Preferences.PlaybackStart ?? "Balanced";
         var qualityMode = mode == "FastStart" && (protocol.IsPreparation || protocol.IsOriginalDownload) ? "Balanced" : mode;
         var (facts, order) = await OrderStartAsync(protocol, eligible, requestedTrack, quality, qualityMode);
+        for (var index = 0; index < eligible.Length; index++)
+            if (facts.All(fact => fact.Index != index))
+                NoteCooldown(protocol, eligible[index].Context, eligible[index].TrackId ?? requestedTrack, quality);
         var cooldownFailure = facts.Count == 0
             ? eligible.Select(candidate => outcomes?.GetPlaybackCooldownFailure(candidate.Context, candidate.TrackId ?? requestedTrack, quality))
                 .FirstOrDefault(error => error != null)
@@ -246,7 +249,10 @@ public sealed partial class ProtocolProviderGateway
                 }
                 var candidateCooldownFailure = outcomes?.GetPlaybackCooldownFailure(candidate.Context, track, quality);
                 if (candidateCooldownFailure != null)
+                {
+                    NoteCooldown(protocol, candidate.Context, track, quality, candidateCooldownFailure);
                     return new(index, null, candidate.Context, track, candidateCooldownFailure, null);
+                }
                 var deadline = startDeadline;
                 var remaining = deadline - clock.GetUtcNow();
                 if (remaining <= TimeSpan.Zero) throw new OperationCanceledException(cancellation);
@@ -322,7 +328,11 @@ public sealed partial class ProtocolProviderGateway
                 if (outcome.Error?.Code != "audio-profile-unavailable") outcomes?.ObservePlayback(execution, track, quality, outcome.Error, clock.GetElapsedTime(started),
                     outcome.IsSuccess ? outcome.RequireValue().Lease.Media : null);
                 if (!leaseFailed && outcome.Error?.Code != "audio-profile-unavailable") outcomes?.Observe(execution, ProviderCapabilityKind.Streaming, outcome.Error, clock.GetElapsedTime(started));
-                if (!outcome.IsSuccess) return new(index, null, execution, track, outcome.Error, null);
+                if (!outcome.IsSuccess)
+                {
+                    NoteAttempt(protocol, candidate.Provider.Id, outcome.Error, timedOut: timeout.IsCancellationRequested);
+                    return new(index, null, execution, track, outcome.Error, null);
+                }
                 var lease = outcome.RequireValue().Lease;
                 response = outcome.RequireValue().Response;
                 var failureReported = 0;
@@ -378,6 +388,32 @@ public sealed partial class ProtocolProviderGateway
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Notes, for the listener's playback status, a source that did not serve this play: why it could not, or that it
+    /// was skipped while paused and for how long. Reads, previews and preparation are not plays.
+    /// </summary>
+    private static void NoteAttempt(ProtocolExecutionContext protocol, string provider, ProviderError? error,
+        bool timedOut = false, bool paused = false, TimeSpan? wait = null)
+    {
+        if (protocol.IsReadOnly || protocol.IsPreparation || PlaybackStartTimings.Current is not { Enabled: true } timing) return;
+        if (paused) timing.Attempt(provider, PlaybackAttemptOutcome.Paused, PlaybackAttemptOutcome.Seconds(wait));
+        else if (error != null && PlaybackAttemptOutcome.Of(error, timedOut) is { } outcome)
+            timing.Attempt(provider, outcome, PlaybackAttemptOutcome.RetryAfterSeconds(error));
+    }
+
+    /// <summary>
+    /// Notes a source skipped because this song failed there moments ago. A source that lacks the song stays "not found";
+    /// any other failure pauses the song there until the wait it asked for has passed.
+    /// </summary>
+    private void NoteCooldown(ProtocolExecutionContext protocol, ProviderExecutionContext context, ProviderExternalResourceId track,
+        ProviderAudioQuality quality, ProviderError? failure = null)
+    {
+        if (outcomes == null || (failure ??= outcomes.GetPlaybackCooldownFailure(context, track, quality)) is not { } error) return;
+        if (error.Kind == ProviderErrorKind.NotFound) NoteAttempt(protocol, context.ProviderId, error);
+        else NoteAttempt(protocol, context.ProviderId, error, paused: true,
+            wait: outcomes.GetPlaybackCooldownRemaining(context, track, quality) ?? error.RetryAfter);
     }
 
     private sealed class PlaybackStartResult(int index, ProtocolProviderStream? stream,

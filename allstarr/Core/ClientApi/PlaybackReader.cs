@@ -86,8 +86,14 @@ public sealed class PlaybackReader(
     {
         var trace = sample.Trace!;
         var media = trace.Delivery?.Converted == true ? trace.Delivery.Output : trace.Received?.Media;
-        return new(await ProviderAsync(http, execution, trace.Resolution.Provider ?? sample.Provider, trace.Request.ItemId), Scope(sample.AccountScope),
-            trace.Resolution.Cached ?? sample.Cached, Delivered(media), trace.Resolution.Route, trace.Request.ItemId, sample.StartedAt);
+        // A play no source served names no serving source: only what each source it tried answered.
+        var failed = sample.Outcome == "failed";
+        var outcome = failed ? "failed" : sample.FirstByteMs != null || sample.Outcome is PlaybackStartTimingStore.StartedOutcome or "completed"
+            ? "played" : null;
+        return new(failed ? null : await ProviderAsync(http, execution, trace.Resolution.Provider ?? sample.Provider, trace.Request.ItemId),
+            failed ? null : Scope(sample.AccountScope), !failed && (trace.Resolution.Cached ?? sample.Cached), failed ? null : Delivered(media),
+            failed ? null : trace.Resolution.Route, trace.Request.ItemId, sample.StartedAt)
+        { Outcome = outcome, Attempts = sample.Attempts };
     }
 
     private async Task<ItemDetailsProvider?> ProviderAsync(HttpContext http, ProtocolExecutionContext execution, string? provider, string? itemId)

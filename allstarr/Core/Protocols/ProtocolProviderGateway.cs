@@ -1675,7 +1675,26 @@ public sealed partial class ProtocolProviderGateway(
             }
             catch (OperationCanceledException) when (afterFailure && !streamCancellation.IsCancellationRequested) { return false; }
         }
-        if (plan.Candidates.Count == 0) await ResolveAvailabilityAsync(afterFailure: true);
+        // Sources the plan left out because they are paused never get a turn; the listener's status still names them.
+        async Task NotePausedSourcesAsync()
+        {
+            if (outcomes == null || protocol.IsReadOnly || protocol.IsPreparation || PlaybackStartTimings.Current is not { Enabled: true }) return;
+            var paused = plan.Decision.Candidates.Where(item => item.Status == ProviderRouteDecisionStatus.Rejected &&
+                item.ReasonCode == "circuit-open" && IsAutomaticProvider(item.ProviderId, effectivePolicy)).ToArray();
+            if (paused.Length == 0) return;
+            // Only a source that would otherwise have been asked counts: one without the song was never a choice.
+            var reachable = await router.PlanAsync<IProviderStreamingCapability>(plan.Request with { CacheOnly = true });
+            foreach (var item in paused.Where(item => reachable.Candidates.Any(candidate => candidate.Provider.Id == item.ProviderId &&
+                candidate.Context.Account?.AccountId == item.ProviderAccountId)))
+                NoteAttempt(protocol, item.ProviderId, null, paused: true,
+                    wait: outcomes.GetPauseRemaining(item.ProviderId, item.ProviderAccountId, plan.Request.Capability));
+        }
+        await NotePausedSourcesAsync();
+        if (plan.Candidates.Count == 0)
+        {
+            await ResolveAvailabilityAsync(afterFailure: true);
+            await NotePausedSourcesAsync();
+        }
         if (plan.Candidates.Count == 0)
         {
             if (plan.Decision.Candidates.Any(item =>
@@ -1797,6 +1816,7 @@ public sealed partial class ProtocolProviderGateway(
             }
             if (!protocol.IsReadOnly && outcomes?.GetPlaybackCooldownFailure(candidate.Context, servingTrack, quality) is { } coolingDownError)
             {
+                NoteCooldown(protocol, candidate.Context, servingTrack, quality, coolingDownError);
                 cooldownFailure ??= coolingDownError;
                 fallbackReason = "fallback-source-cooldown";
                 if (candidateIndex + 1 == plan.Candidates.Count && await ResolveAvailabilityAsync(afterFailure: true))
@@ -1993,6 +2013,8 @@ public sealed partial class ProtocolProviderGateway(
                     OpenOriginalResponseAsync = headOnly || protocol.IsReadOnly ? null : OpenOriginalResponseAsync
                 }, candidateExecution, servingTrack);
             }
+            NoteAttempt(protocol, candidate.Provider.Id, outcome.Error,
+                timedOut: sourceStartTimeout.IsCancellationRequested || openingTimeout.IsCancellationRequested);
             lastFailure = outcome.Error;
             originalFailure ??= outcome.Error;
             if (pinnedDownload != null) ThrowRouteFailure(outcome.Error!);

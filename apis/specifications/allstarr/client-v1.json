@@ -4825,7 +4825,7 @@
         "tags": [
           "Playback"
         ],
-        "description": "Reads a playback created by resolve: its actual delivered format and live serving facts, both null until the stream opens and after it closes; retained in memory for up to twelve hours. Also reads a media-server stream by the X-Allstarr-Playback-Request id its response carried: delivered format, provider, cached and routeReason, kept after the stream closes. Never opens audio, issues a stream link or prepares a source. Another listener\u0027s playback returns 404. Can also be read inside a batch.",
+        "description": "Reads a playback created by resolve: its actual delivered format and live serving facts, both null until the stream opens and after it closes; retained in memory for up to twelve hours. Also reads a media-server stream by the X-Allstarr-Playback-Request id its response carried: delivered format, provider, cached and routeReason, kept after the stream closes. Such a read also gives outcome (played or failed) and attempts, the sources that did not serve the play in the order tried, each with providerId, providerName, outcome (rate-limited, blocked, not-found, timed-out, unavailable or paused) and the retryAfterSeconds it asked for; a failed play gives retryAfterSeconds, the seconds until the soonest source takes requests again when every source tried said when. A failed stream\u0027s 5xx body is this object with error added. Never opens audio, issues a stream link or prepares a source. Another listener\u0027s playback returns 404. Can also be read inside a batch.",
         "operationId": "getPlaybackStatus",
         "parameters": [
           {
@@ -14299,6 +14299,40 @@
           }
         }
       },
+      "V2PlaybackAttempt": {
+        "required": [
+          "providerId",
+          "providerName",
+          "outcome",
+          "retryAfterSeconds",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string"
+          },
+          "providerName": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "rate-limited, blocked, not-found, timed-out, unavailable, or paused (skipped while the source waits out an earlier refusal)."
+          },
+          "retryAfterSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The wait the source asked for, counted from at.",
+            "format": "int32"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "V2PlaybackClient": {
         "required": [
           "codecs"
@@ -14610,6 +14644,45 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "For a media-server stream: played when a source served it, failed when none could."
+          },
+          "retryAfterSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "For a failed play: seconds until the soonest source tried takes requests again, when every source tried said when; otherwise null.",
+            "format": "int32"
+          },
+          "attempts": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/V2PlaybackAttempt"
+            },
+            "description": "The sources that did not serve this play, in the order they were tried; set on a failed play, and on a play served after others failed."
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "In a failed stream\u0027s error body only: a short message for people."
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "In a failed stream\u0027s error body only: a stable error code."
           }
         }
       },

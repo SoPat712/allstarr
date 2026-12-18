@@ -1,4 +1,6 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
+using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 
 namespace allstarr.Core.ClientApiV2;
@@ -8,7 +10,8 @@ namespace allstarr.Core.ClientApiV2;
 /// (/Audio/{id}/stream) answered with. The second is kept with the playback start, so it still answers after the
 /// stream closes, as it does when an app has already pulled the whole file.
 /// </summary>
-public sealed class V2PlaybackStatusReader(V2ServingStreams serving, PlaybackReader started)
+public sealed class V2PlaybackStatusReader(V2ServingStreams serving, PlaybackReader started, IProviderRegistry registry,
+    TimeProvider clock)
 {
     public async Task<V2Result> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string id)
     {
@@ -23,7 +26,10 @@ public sealed class V2PlaybackStatusReader(V2ServingStreams serving, PlaybackRea
             Cached = playback.Cached,
             RouteReason = playback.RouteReason,
             TrackId = playback.ItemId,
-            StartedAt = playback.StartedAt
+            StartedAt = playback.StartedAt,
+            Outcome = playback.Outcome,
+            RetryAfterSeconds = playback.Failed ? PlaybackAttemptOutcome.SoonestRetry(playback.Attempts, clock.GetUtcNow()) : null,
+            Attempts = V2PlaybackAttempts.Project(playback.Attempts, registry) ?? (playback.Failed ? [] : null)
         });
     }
 
