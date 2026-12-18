@@ -59,6 +59,18 @@ public sealed partial class ProtocolRouteFixtureTests
                      "wanted", "mixCoverage", "startingArtists", "downloadTurns", "notificationChannels", "playEdits", "searchLinks", "playlistImports", "trackTransitions", "trackCredits", "yearStory", "privateListening", "smartPlaylists", "artistPages", "labelFollows", "togetherMixes" })
             Assert.True(session["features"]![name]!.GetValue<bool>());
         Assert.Null(session["features"]!["listeningApps"]);
+        // Released apps hide a feature whose key is missing, so a renamed or dropped key breaks them without an error.
+        // These are the keys a released app reads; keep each one announced (its value may follow a setting).
+        foreach (var name in new[]
+        {
+            "playback", "lyricsSources", "reports", "mixes", "releases", "lyricsSearch", "events", "appearances", "similarAlbums",
+            "libraryAdditions", "stats", "taste", "history", "historyImports", "historyRecheck", "preferences", "karaokeModel", "artistLinks",
+            "lyricsTranslation", "tracks", "tracksFacts", "batch", "myLibraries", "artists", "lyricsSearchServices", "lyricsSearchServicesResolve",
+            "playbackRequestStatus", "sound", "trackMatch", "providerIcons", "mixRows", "artistFollow", "albumAppearances", "historyRows",
+            "trackLyrics", "artistCandidates", "artistIdentity", "albumIdentity", "search", "resumableDownloads", "librarySize", "datedPlays",
+            "autoplaySeeds", "artistPages", "searchLinks"
+        })
+            Assert.NotNull(session["features"]![name]);
         await AssertV2ResourceRead(client, "/allstarr/v1/session", session);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "other-token");
         var other = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/session");
