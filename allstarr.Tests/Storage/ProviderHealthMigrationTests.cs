@@ -444,7 +444,7 @@ public sealed class ProviderHealthMigrationTests
                 'canonical_release_group_artists','canonical_release_groups','canonical_releases',
                 'canonical_release_tracks','catalog_facts','recording_identifiers','canonical_recordings','recording_lyrics_choices',
                 'generated_set_entries','generated_sets','listening_profiles','listening_signals','recommendation_candidates',
-                'recommendation_feedback','recommendation_runs')
+                'recommendation_feedback','recommendation_runs','listening_intake_tokens')
             ORDER BY type,name
             """;
         var connection = db.Database.GetDbConnection();
@@ -478,7 +478,7 @@ public sealed class ProviderHealthMigrationTests
                 'canonical_release_group_artists','canonical_release_groups','canonical_releases',
                 'canonical_release_tracks','catalog_facts','recording_identifiers','canonical_recordings','recording_lyrics_choices',
                 'generated_set_entries','generated_sets','listening_profiles','listening_signals','recommendation_candidates',
-                'recommendation_feedback','recommendation_runs')
+                'recommendation_feedback','recommendation_runs','listening_intake_tokens')
             ORDER BY name
             """).ToArrayAsync();
         var connection = db.Database.GetDbConnection();

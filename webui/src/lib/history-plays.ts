@@ -85,8 +85,3 @@ export function placePlay(plays: readonly HistoryPlay[], edited: HistoryPlay, cu
   const index = rest.findIndex(item => new Date(item.playedAt).getTime() < time);
   return index < 0 ? [...rest, edited] : [...rest.slice(0, index), edited, ...rest.slice(index)];
 }
-
-/** The ListenBrainz-compatible address other apps send plays to, on the address music apps use. */
-export function intakeAddress(musicClientUrl: string | null | undefined) {
-  return musicClientUrl ? `${musicClientUrl.replace(/\/+$/, "")}/allstarr/listenbrainz` : null;
-}

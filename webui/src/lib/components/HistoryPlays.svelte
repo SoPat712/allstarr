@@ -8,7 +8,6 @@
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
-  import HistoryListeningApps from "$lib/components/HistoryListeningApps.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
@@ -17,7 +16,6 @@
   import StatePill from "$lib/components/patterns/StatePill.svelte";
 
   // Every play in the listener's history, newest first: correct the song or time of one, or remove it.
-  let { administrator = false }: { administrator?: boolean } = $props();
   let plays = $state<HistoryPlay[]>([]), next = $state<string | null>(null);
   let loading = $state(true), error = $state(""), olderBusy = $state(false), olderError = $state("");
   let selectedId = $state(""), panelOpen = $state(false), draft = $state<PlayDraft>({ title: "", artist: "", album: "", playedAt: "" });
@@ -114,13 +112,13 @@
 <div class="history-page" class:panel-open={panelOpen}>
   <section class="settings-card history-plays" aria-labelledby="history-plays-heading">
     <header>
-      <div><h3 id="history-plays-heading">Your plays</h3><small>Songs played through Allstarr, imported history and plays from your listening apps, newest first. Open a play to correct its song or time, or remove it. Recap, taste and mixes follow.</small></div>
+      <div><h3 id="history-plays-heading">Your plays</h3><small>Songs played through Allstarr and imported history, newest first. Open a play to correct its song or time, or remove it. Recap, taste and mixes follow.</small></div>
       <RefreshButton label="Refresh plays" onrefresh={load} />
     </header>
     {#if loading}<div class="plays-body"><RowsSkeleton count={6} /></div>
     {:else if error}<div class="plays-body"><ErrorState title="Your plays are unavailable" detail={error} onretry={load} /></div>
     {:else if !plays.length}
-      <div class="plays-body"><EmptyState title="No plays yet" description="Play something through Allstarr, bring in your history under Recap, or connect a listening app below." /></div>
+      <div class="plays-body"><EmptyState title="No plays yet" description="Play something through Allstarr or bring in your history under Recap." /></div>
     {:else}
       {#each days as day (day.label)}
         <h4 class="plays-day">{day.label}</h4>
@@ -139,7 +137,6 @@
       {#if next}<footer><Button variant="secondary" disabled={olderBusy} onclick={() => void older()}>{olderBusy ? "Loading…" : "Load older plays"}</Button></footer>{/if}
     {/if}
   </section>
-  <HistoryListeningApps {administrator} />
 </div>
 
 <SidePanel bind:open={panelOpen} title={selected?.title ?? "Unknown song"} description={selected ? `${selected.artist ?? "Unknown artist"} · ${formatLocalDateTime(selected.playedAt)}` : ""}

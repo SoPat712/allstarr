@@ -1308,14 +1308,6 @@ export type DownloadsResponse = {
   diagnosticCount: number;
 };
 
-export type ListeningApp = {
-  id: string;
-  relayExternally: boolean;
-  createdAt: string;
-};
-
-export type ListeningAppCreated = ListeningApp & { token: string };
-
 export type AudioMuseConnection = { baseUrl: string; keyConfigured: boolean; revision: number | null };
 export type AudioMuseStatus = { reason: string | null; accessibleLibrarySongs: number; analyzedSongs: number; coverageComplete: boolean };
 export type AudioMuseSong = { id: string; title: string; artist: string; album: string | null };
@@ -2269,15 +2261,6 @@ export const historyPlays = {
     method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit),
   }),
   remove: (id: string) => json<void>(`/api/admin/history/plays/${encodeURIComponent(id)}`, { method: "DELETE" }),
-};
-
-/** Personal tokens other players and scrobblers send plays with, at `<address>/allstarr/listenbrainz`. */
-export const listeningApps = {
-  list: () => json<{ items: ListeningApp[] }>("/api/admin/history/listening-apps"),
-  create: (sendToConnectedServices: boolean) => json<ListeningAppCreated>("/api/admin/history/listening-apps", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sendToConnectedServices }),
-  }),
-  revoke: (id: string) => json<void>(`/api/admin/history/listening-apps/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 export const releaseInbox = {

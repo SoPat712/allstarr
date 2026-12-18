@@ -17,8 +17,7 @@ public sealed class HistoryImportsController(
     IPlatformClock clock,
     ListeningHistoryImportOptions options,
     ListeningHistoryResolution? resolution = null,
-    ListeningHistoryEdits? plays = null,
-    ListeningIntakeTokenService? listeningApps = null) : ControllerBase
+    ListeningHistoryEdits? plays = null) : ControllerBase
 {
     // The listener's own plays, newest first, each with the id that edits or removes it.
     [HttpGet("/api/admin/history/plays")]
@@ -33,23 +32,6 @@ public sealed class HistoryImportsController(
     [HttpDelete("/api/admin/history/plays/{playId:guid}")]
     public Task<IActionResult> RemovePlay(Guid playId, CancellationToken token) => ExecuteAsync(async scope =>
         plays != null && await plays.RemoveAsync(scope, playId, token) ? NoContent() : NotFound(), token);
-
-    // Personal tokens other players and scrobblers send plays with (ListenBrainz-compatible, at /allstarr/listenbrainz).
-    [HttpGet("/api/admin/history/listening-apps")]
-    public Task<IActionResult> ListeningApps(CancellationToken token) => ExecuteAsync(async scope =>
-        listeningApps == null ? NotFound() : Ok(new { items = await listeningApps.ListAsync(scope, token) }), token);
-
-    [HttpPost("/api/admin/history/listening-apps")]
-    public Task<IActionResult> CreateListeningApp([FromBody] ListeningAppRequest request, CancellationToken token) => ExecuteAsync(async scope =>
-    {
-        if (listeningApps == null) return NotFound();
-        Response.Headers.CacheControl = "no-store";
-        return Ok(await listeningApps.CreateAsync(scope, request.SendToConnectedServices, token));
-    }, token);
-
-    [HttpDelete("/api/admin/history/listening-apps/{id:guid}")]
-    public Task<IActionResult> RevokeListeningApp(Guid id, CancellationToken token) => ExecuteAsync(async scope =>
-        listeningApps != null && await listeningApps.RevokeAsync(scope, id, token) ? NoContent() : NotFound(), token);
 
     // Lists past plays whose matched song no longer passes the matcher, without changing anything.
     [HttpGet("recheck")]
@@ -115,4 +97,3 @@ public sealed class HistoryImportsController(
 
 public sealed record HistoryImportConfirmation(string Revision);
 
-public sealed record ListeningAppRequest(bool SendToConnectedServices = false);

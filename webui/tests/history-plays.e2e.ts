@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import type { HistoryPlay, ListeningApp } from "../src/lib/api";
+import type { HistoryPlay } from "../src/lib/api";
 import { appearance, mockIntelligence } from "./intelligence-fixtures";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
@@ -15,14 +15,11 @@ const firstPage: HistoryPlay[] = [
 const olderPage: HistoryPlay[] = [
   { id: "aaaaaaaa-0000-4000-8000-000000000004", title: "Heroes", artist: "David Bowie", album: "\"Heroes\"", playedAt: hours(24 * 9), source: "protocol", matched: true },
 ];
-const app: ListeningApp = { id: "bbbbbbbb-0000-4000-8000-000000000001", relayExternally: false, createdAt: "2026-12-01T18:00:00Z" };
-const token = "als_test-token-not-real";
 
-async function mockHistoryPlays(page: Page, options: { failPlays?: boolean; empty?: boolean; noAddress?: boolean } = {}) {
+async function mockHistoryPlays(page: Page, options: { failPlays?: boolean; empty?: boolean } = {}) {
   await mockIntelligence(page);
-  const state = { plays: options.empty ? [] as HistoryPlay[] : structuredClone(firstPage), older: structuredClone(olderPage), apps: options.empty ? [] as ListeningApp[] : [structuredClone(app)],
-    listQueries: [] as string[], edits: [] as { id: string; body: unknown }[], removed: [] as string[], created: [] as unknown[], revoked: [] as string[] };
-  await page.route("**/api/admin/ui/listener-context", route => route.fulfill({ json: { backend: "Jellyfin", username: "listener", musicClientUrl: options.noAddress ? null : "https://music.example.com", addressSource: options.noAddress ? "unconfigured" : "configured" } }));
+  const state = { plays: options.empty ? [] as HistoryPlay[] : structuredClone(firstPage), older: structuredClone(olderPage),
+    listQueries: [] as string[], edits: [] as { id: string; body: unknown }[], removed: [] as string[] };
   await page.route("**/api/admin/history/plays**", async route => {
     const request = route.request(), url = new URL(request.url());
     const id = url.pathname.split("/").at(-1)!;
@@ -44,22 +41,6 @@ async function mockHistoryPlays(page: Page, options: { failPlays?: boolean; empt
     if (url.searchParams.get("before")) return route.fulfill({ json: { plays: state.older, next: null } });
     return route.fulfill({ json: { plays: state.plays, next: options.empty ? null : state.plays.at(-1)?.playedAt ?? null } });
   });
-  await page.route("**/api/admin/history/listening-apps**", async route => {
-    const request = route.request(), id = new URL(request.url()).pathname.split("/").at(-1)!;
-    if (request.method() === "POST") {
-      const body = request.postDataJSON() as { sendToConnectedServices: boolean };
-      state.created.push(body);
-      const created = { id: "bbbbbbbb-0000-4000-8000-000000000002", relayExternally: body.sendToConnectedServices, createdAt: "2026-12-13T12:00:00Z", token };
-      state.apps.unshift({ id: created.id, relayExternally: created.relayExternally, createdAt: created.createdAt });
-      return route.fulfill({ json: created });
-    }
-    if (request.method() === "DELETE") {
-      state.revoked.push(id);
-      state.apps = state.apps.filter(item => item.id !== id);
-      return route.fulfill({ status: 204 });
-    }
-    return route.fulfill({ json: { items: state.apps } });
-  });
   return state;
 }
 
@@ -80,9 +61,8 @@ async function shot(page: Page, name: string, width: number, theme: "light" | "d
 }
 
 for (const width of [360, 768, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`History plays, edit panel, remove and listening apps at ${width}px ${theme}`, async ({ page }) => {
+  test(`History plays, edit panel and remove at ${width}px ${theme}`, async ({ page }) => {
     await appearance(page, width, theme);
-    await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => undefined } }));
     await mockHistoryPlays(page);
     await openHistory(page);
     await expect(page.getByRole("tab", { name: "History", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -91,7 +71,6 @@ for (const width of [360, 768, 1280]) for (const theme of ["light", "dark"] as c
     await expect(plays).toContainText("Midnight City");
     await expect(plays).toContainText("Listening app");
     await expect(plays).toContainText("Not matched");
-    await expect(page.getByRole("region", { name: "Listening apps", exact: true }).getByRole("textbox", { name: "Address for apps" })).toHaveValue("https://music.example.com/allstarr/listenbrainz");
     await shot(page, "history-plays", width, theme);
 
     await plays.getByRole("button", { name: /^Edit Dreams by Fleetwood Mac/ }).click();
@@ -107,12 +86,6 @@ for (const width of [360, 768, 1280]) for (const theme of ["light", "dark"] as c
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
-
-    const apps = page.getByRole("region", { name: "Listening apps", exact: true });
-    await apps.getByRole("button", { name: "Create token", exact: true }).click();
-    await expect(apps.getByRole("textbox", { name: "New listening app token" })).toHaveValue(token);
-    await apps.scrollIntoViewIfNeeded();
-    await shot(page, "history-apps-token", width, theme);
   });
 }
 
@@ -179,41 +152,10 @@ test("Older plays load from the cursor the list returned", async ({ page }) => {
   expect(new URLSearchParams(state.listQueries.at(-1)).get("limit")).toBe("50");
 });
 
-test("A listening app token is created once with the relay choice, copied and revoked", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const state = await mockHistoryPlays(page);
-  await openHistory(page);
-  const apps = page.getByRole("region", { name: "Listening apps", exact: true });
-  await expect(apps).toContainText("Keeps plays here only.");
-  await apps.getByRole("switch", { name: /Send to connected services/ }).check();
-  await expect(apps).toContainText("Plays from this app are also scrobbled to your Last.fm or ListenBrainz.");
-  await apps.getByRole("button", { name: "Create token", exact: true }).click();
-  await expect.poll(() => state.created).toEqual([{ sendToConnectedServices: true }]);
-  await expect(apps).toContainText("Copy this token now");
-  await apps.getByRole("button", { name: "Copy token", exact: true }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);
-  await apps.getByRole("button", { name: "Copy address for apps", exact: true }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("https://music.example.com/allstarr/listenbrainz");
-  await expect(apps.getByRole("listitem")).toHaveCount(2);
-  await expect(apps.getByRole("listitem").first()).toContainText("Also sends plays to your connected services.");
-  await apps.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(apps.getByRole("textbox", { name: "New listening app token" })).toHaveCount(0);
-
-  await apps.getByRole("button", { name: /^Revoke token created/ }).last().click();
-  const confirm = page.getByRole("alertdialog", { name: "Revoke this token?", exact: true });
-  await confirm.getByRole("button", { name: "Revoke", exact: true }).click();
-  await expect.poll(() => state.revoked).toEqual([app.id]);
-  await expect(apps.getByRole("listitem")).toHaveCount(1);
-});
-
-test("Without a music-client address the card says which address to use", async ({ page }) => {
-  await mockHistoryPlays(page, { noAddress: true, empty: true });
+test("An empty history says how plays arrive", async ({ page }) => {
+  await mockHistoryPlays(page, { empty: true });
   await openHistory(page);
   await expect(page.getByRole("region", { name: "Your plays", exact: true })).toContainText("No plays yet");
-  const apps = page.getByRole("region", { name: "Listening apps", exact: true });
-  await expect(apps.getByRole("button", { name: "Copy address for apps", exact: true })).toBeDisabled();
-  await expect(apps).toContainText("Use the address your music apps connect to, followed by /allstarr/listenbrainz.");
-  await expect(apps).toContainText("No tokens yet.");
 });
 
 test("A refused history explains itself and offers a retry", async ({ page }) => {

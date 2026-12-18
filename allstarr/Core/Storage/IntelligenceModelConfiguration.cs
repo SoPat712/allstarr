@@ -14,15 +14,6 @@ public static class IntelligenceModelConfiguration
                 entity.HasIndex(x => x.TargetCredentialReferenceId).HasDatabaseName("IX_intelligence_policy_credential_reference");
                 entity.HasIndex(x => new { x.OwnerUserId, x.Protocol, x.BackendInstanceId }).IsUnique().HasDatabaseName("IX_intelligence_policy_scope");
             });
-        ConfigureOwned<ListeningIntakeTokenRecord>(modelBuilder, "listening_intake_tokens", e => e.Id,
-            entity =>
-            {
-                entity.HasIndex(x => x.SecretReferenceId).IsUnique().HasDatabaseName("IX_listening_intake_token_secret");
-                entity.HasIndex(x => new { x.OwnerUserId, x.Protocol, x.BackendInstanceId, x.CreatedAt })
-                    .HasDatabaseName("IX_listening_intake_token_scope");
-                entity.HasOne<SecretReferenceRecord>().WithMany().HasForeignKey(x => x.SecretReferenceId)
-                    .HasConstraintName("FK_listening_intake_token_secret").OnDelete(DeleteBehavior.Restrict);
-            });
         ConfigureOwned<ListeningEventRecord>(modelBuilder, "listening_events", e => e.Id,
             entity =>
             {

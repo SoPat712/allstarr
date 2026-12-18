@@ -93,8 +93,6 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["notificationChannels"] = true,
                 // A play in history carries playId, which PATCH and DELETE /me/plays/{playId} correct or remove.
                 ["playEdits"] = true,
-                // Personal tokens let other players send plays to /allstarr/listenbrainz.
-                ["listeningApps"] = true,
                 // A pasted service link searches for the song, album or artist it names; a playlist link answers with that playlist.
                 ["searchLinks"] = true,
                 // /me/playlists imports a playlist link or a playlist file, and exports an imported playlist.

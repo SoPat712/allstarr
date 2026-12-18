@@ -14,17 +14,6 @@ public sealed class IntelligencePolicyRecord
     public DateTimeOffset UpdatedAt { get; set; }
     public long Revision { get; set; }
 }
-public sealed class ListeningIntakeTokenRecord
-{
-    public Guid Id { get; set; }
-    public Guid OwnerUserId { get; set; }
-    public string Protocol { get; set; } = "";
-    public string BackendInstanceId { get; set; } = "";
-    public Guid SecretReferenceId { get; set; }
-    public bool RelayExternally { get; set; }
-    public DateTimeOffset CreatedAt { get; set; }
-    public DateTimeOffset? RevokedAt { get; set; }
-}
 public sealed class ListeningEventRecord
 {
     public Guid Id { get; set; }

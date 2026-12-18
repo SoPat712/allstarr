@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HistoryPlay } from "./api";
-import { fromLocalInput, groupPlaysByDay, intakeAddress, placePlay, playDraft, playEdit, playSourceLabel, toLocalInput } from "./history-plays";
+import { fromLocalInput, groupPlaysByDay, placePlay, playDraft, playEdit, playSourceLabel, toLocalInput } from "./history-plays";
 
 const play = (id: string, playedAt: string, extra: Partial<HistoryPlay> = {}): HistoryPlay =>
   ({ id, title: "Song", artist: "Artist", album: "Album", playedAt, source: "protocol", matched: true, ...extra });
@@ -66,11 +66,5 @@ describe("history plays", () => {
     expect(placePlay(list, { ...list[1], title: "Fixed" }, cursor).map(item => item.title)).toEqual(["Song", "Fixed", "Song"]);
     // The oldest loaded play keeps its place when only its song changes.
     expect(placePlay(list, { ...list[2], title: "Fixed" }, cursor).map(item => item.title)).toEqual(["Song", "Song", "Fixed"]);
-  });
-
-  it("builds the intake address on the music-client address", () => {
-    expect(intakeAddress("https://music.example.com/")).toBe("https://music.example.com/allstarr/listenbrainz");
-    expect(intakeAddress("https://music.example.com/jf")).toBe("https://music.example.com/jf/allstarr/listenbrainz");
-    expect(intakeAddress(null)).toBeNull();
   });
 });

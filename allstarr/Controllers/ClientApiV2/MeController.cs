@@ -45,32 +45,6 @@ public sealed class MeController(V2MeEndpoints me, RecapArtworkReader artwork, J
     public async Task<IActionResult> RemovePlay(string playId, [FromServices] ListeningHistoryEdits plays) =>
         Respond(new(Guid.TryParseExact(playId, "N", out var id) && await plays.RemoveAsync(Scope, id, Execution.CancellationToken) ? 204 : 404, null));
 
-    [HttpGet("listening-apps")]
-    [EndpointName("getMyListeningAppsV2")]
-    [EndpointDescription("Lists this listener's personal tokens for other players and scrobblers, which send plays to the ListenBrainz-compatible address /allstarr/listenbrainz (session feature listeningApps). Tokens are never shown again. Cannot be batched.")]
-    [ProducesResponseType<V2ListeningApps>(200)]
-    public async Task<IActionResult> ListeningApps([FromServices] ListeningIntakeTokenService tokens) =>
-        Respond(new(200, new V2ListeningApps((await tokens.ListAsync(Scope, Execution.CancellationToken))
-            .Select(app => new V2ListeningApp(app.Id.ToString("N"), app.RelayExternally, app.CreatedAt)).ToArray())));
-
-    [HttpPost("listening-apps")]
-    [EndpointName("createMyListeningAppV2")]
-    [EndpointDescription("Makes a personal token another player or scrobbler sends plays with, as a ListenBrainz token, to /allstarr/listenbrainz. The token is in this answer only. A play Allstarr already heard within ten minutes is not counted twice. Cannot be batched.")]
-    [ProducesResponseType<V2ListeningApp>(200)]
-    [RequestSizeLimit(1024)]
-    public async Task<IActionResult> CreateListeningApp([FromBody] V2ListeningAppRequest request, [FromServices] ListeningIntakeTokenService tokens)
-    {
-        var created = await tokens.CreateAsync(Scope, request.SendToConnectedServices, Execution.CancellationToken);
-        return Respond(new(200, new V2ListeningApp(created.Id.ToString("N"), created.RelayExternally, created.CreatedAt) { Token = created.Token }));
-    }
-
-    [HttpDelete("listening-apps/{id}")]
-    [EndpointName("revokeMyListeningAppV2")]
-    [EndpointDescription("Revokes a personal token; the player using it can no longer send plays. Cannot be batched.")]
-    [ProducesResponseType(204)]
-    public async Task<IActionResult> RevokeListeningApp(string id, [FromServices] ListeningIntakeTokenService tokens) =>
-        Respond(new(Guid.TryParseExact(id, "N", out var app) && await tokens.RevokeAsync(Scope, app, Execution.CancellationToken) ? 204 : 404, null));
-
     private IntelligenceScope Scope => new(Execution.RequireActor().EffectiveUserId!.Value,
         Execution.Protocol.ToString().ToLowerInvariant(), Execution.BackendInstanceId);
 

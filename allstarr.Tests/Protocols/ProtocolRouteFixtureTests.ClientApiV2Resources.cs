@@ -56,8 +56,9 @@ public sealed partial class ProtocolRouteFixtureTests
                      "trackFacts", "lyricsSources", "trackMatch", "appearances", "albumAppearances", "similarAlbums", "playbackStatus", "mixes", "releases",
                      "libraryAdditions", "artistFollow", "reports", "karaokeModel", "providerIcons", "history", "historyImports",
                      "historyRecheck", "stats", "sound", "taste", "preferences", "search", "lyricsSearch", "followRules", "upcomingReleases", "releaseCalendar",
-                     "wanted", "mixCoverage", "startingArtists", "downloadTurns", "notificationChannels", "playEdits", "listeningApps", "searchLinks", "playlistImports", "trackTransitions", "trackCredits", "yearStory", "privateListening", "smartPlaylists", "artistPages", "labelFollows", "togetherMixes" })
+                     "wanted", "mixCoverage", "startingArtists", "downloadTurns", "notificationChannels", "playEdits", "searchLinks", "playlistImports", "trackTransitions", "trackCredits", "yearStory", "privateListening", "smartPlaylists", "artistPages", "labelFollows", "togetherMixes" })
             Assert.True(session["features"]![name]!.GetValue<bool>());
+        Assert.Null(session["features"]!["listeningApps"]);
         await AssertV2ResourceRead(client, "/allstarr/v1/session", session);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "other-token");
         var other = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/session");

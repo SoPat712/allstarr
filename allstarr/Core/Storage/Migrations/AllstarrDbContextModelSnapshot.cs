@@ -1123,48 +1123,6 @@ namespace allstarr.Core.Storage.Migrations
                         });
                 });
 
-            modelBuilder.Entity("allstarr.Core.Intelligence.ListeningIntakeTokenRecord", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("BackendInstanceId")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("CreatedAt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("OwnerUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Protocol")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("RelayExternally")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long?>("RevokedAt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("SecretReferenceId")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SecretReferenceId")
-                        .IsUnique()
-                        .HasDatabaseName("IX_listening_intake_token_secret");
-
-                    b.HasIndex("OwnerUserId", "Protocol", "BackendInstanceId", "CreatedAt")
-                        .HasDatabaseName("IX_listening_intake_token_scope");
-
-                    b.ToTable("listening_intake_tokens", (string)null);
-                });
-
             modelBuilder.Entity("allstarr.Core.ManagedFiles.LegacyMediaAdoptionRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5319,22 +5277,6 @@ namespace allstarr.Core.Storage.Migrations
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("allstarr.Core.Intelligence.ListeningIntakeTokenRecord", b =>
-                {
-                    b.HasOne("allstarr.Core.Storage.UserRecord", null)
-                        .WithMany()
-                        .HasForeignKey("OwnerUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("allstarr.Core.Storage.SecretReferenceRecord", null)
-                        .WithMany()
-                        .HasForeignKey("SecretReferenceId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("FK_listening_intake_token_secret");
                 });
 
             modelBuilder.Entity("allstarr.Core.ManagedFiles.LegacyMediaAdoptionRecord", b =>

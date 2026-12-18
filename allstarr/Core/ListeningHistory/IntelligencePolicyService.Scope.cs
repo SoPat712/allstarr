@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Intelligence;
 
 /// <summary>
-/// Scope checks for a listener's history: imports, intake tokens, retention and playback signals call them. A
+/// Scope checks for a listener's history: imports, edits, retention and playback signals call them. A
 /// listener's history settings (kept or not, and for how long) live in the policy row.
 /// </summary>
 public static class IntelligencePolicyService

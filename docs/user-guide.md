@@ -206,9 +206,7 @@ Review each file's preview before you confirm it. Imports run in the background 
 
 ### History
 
-**History** lists every play in your history, newest first: songs played through Allstarr, imported history and plays sent by your listening apps. **Not matched** marks a play Allstarr hasn't tied to a song yet. Open a play to correct its title, artist, album or the time it was played; a corrected song is matched again, and Recap, taste and mixes follow. **Remove play** takes a play out of your history after you confirm; scrobbles already sent to Last.fm or ListenBrainz stay there.
-
-**Listening apps** lets other players and scrobblers add their plays. **Create token** makes a personal token, shown once with **Copy**; turn on **Send to connected services** first if plays sent with it should also be scrobbled to your Last.fm or ListenBrainz. In the app, choose ListenBrainz and enter the **Address for apps** (your music-client address followed by `/allstarr/listenbrainz`) as its server and the token as its ListenBrainz token. A song Allstarr already heard within ten minutes counts once. **Revoke** stops a token; plays it already sent stay.
+**History** lists every play in your history, newest first: songs played through Allstarr and imported history. **Not matched** marks a play Allstarr hasn't tied to a song yet. Open a play to correct its title, artist, album or the time it was played; a corrected song is matched again, and Recap, taste and mixes follow. **Remove play** takes a play out of your history after you confirm; scrobbles already sent to Last.fm or ListenBrainz stay there.
 
 ## Lyrics
 

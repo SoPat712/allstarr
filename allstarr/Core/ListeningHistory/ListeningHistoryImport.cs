@@ -134,7 +134,6 @@ public static class ListeningHistoryImportRegistration
         services.AddSingleton<ListeningHistoryImporterRegistry>();
         services.AddSingleton<ListeningHistoryImportArtifactStore>();
         services.AddSingleton<ListeningHistoryImportService>();
-        services.AddSingleton<ListeningIntakeTokenService>();
         services.AddSingleton<ListeningHistoryEdits>();
         services.AddSingleton<ListeningHistoryRetentionSweeper>();
         services.AddSingleton<IDurableJobHandler, ListeningHistoryImportJobHandler>();

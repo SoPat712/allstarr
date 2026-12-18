@@ -177,17 +177,3 @@ public sealed record V2EditedPlay(
     [property: JsonPropertyName("playedAt")] DateTimeOffset PlayedAt,
     [property: JsonPropertyName("matched"), Description("False until the corrected song is matched again.")] bool Matched);
 
-public sealed record V2ListeningApp(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("sendToConnectedServices"), Description("Plays it sends are also scrobbled to the listener's Last.fm or ListenBrainz.")] bool SendToConnectedServices,
-    [property: JsonPropertyName("createdAt")] DateTimeOffset CreatedAt)
-{
-    [JsonPropertyName("token"), Description("Shown once, when the token is made.")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Token { get; init; }
-}
-
-public sealed record V2ListeningApps([property: JsonPropertyName("apps")] IReadOnlyList<V2ListeningApp> Apps);
-
-public sealed record V2ListeningAppRequest(
-    [property: JsonPropertyName("sendToConnectedServices")] bool SendToConnectedServices = false);
