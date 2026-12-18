@@ -312,6 +312,86 @@ public sealed class AppleMusicClientTests
         Assert.Equal(TimeSpan.FromSeconds(30), afterSuccess.Error!.RetryAfter);
     }
 
+    // Apple's catalog search refuses anonymous requests for hours while lookups by ISRC or id still answer; a search
+    // refusal must not keep playback from finding Apple's copy of a song by its ISRC.
+    [Fact]
+    public async Task A_refused_search_does_not_hold_back_lookups_by_isrc_or_id()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var paths = new List<string>();
+        using var http = new HttpClient(new AppleProviderTestFactory.Handler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            paths.Add(path);
+            if (path.EndsWith("/search", StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            return Json("""{"data":[{"id":"101","attributes":{"name":"Hold Each Other","artistName":"A Great Big World","isrc":"USSM11900001"}}]}""");
+        }));
+        var metadata = new AppleMusicKitMetadataCapabilityAdapter(AppleProviderTestFactory.Client(http, time: clock));
+
+        var refused = await metadata.SearchTracksAsync(Public(), new("Hold Each Other", new(5)));
+        Assert.Equal(ProviderErrorKind.RateLimited, refused.Error!.Kind);
+        var byIsrc = await metadata.LookupByIsrcAsync(Public(), new("USSM11900001"));
+        Assert.True(byIsrc.IsSuccess, byIsrc.Error?.Code);
+        Assert.Equal("101", byIsrc.RequireValue().Id.Value);
+        Assert.True((await metadata.GetTrackAsync(Public(), new(new("apple-musickit", ProviderResourceKind.Track, "101")))).IsSuccess);
+        // Searches themselves still wait out Apple's pause without asking again.
+        Assert.Equal(ProviderErrorKind.RateLimited, (await metadata.SearchAlbumsAsync(Public(), new("Hold Each Other", new(5)))).Error!.Kind);
+        Assert.Equal(1, paths.Count(path => path.EndsWith("/search", StringComparison.Ordinal)));
+        Assert.Equal(3, paths.Count);
+    }
+
+    // Apple's web player publishes more than one bearer, and its catalog search can refuse the first for hours while it
+    // accepts the next. Search moves to the accepted one and keeps using it; lookups stay on the first.
+    [Fact]
+    public async Task Search_refused_for_one_published_bearer_uses_the_next_and_keeps_it()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var sent = new List<(string Path, string Bearer)>();
+        using var http = new HttpClient(new AppleProviderTestFactory.Handler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var bearer = request.Headers.Authorization!.Parameter!;
+            sent.Add((path, bearer == AppleProviderTestFactory.Bearer ? "first" : "second"));
+            if (path.EndsWith("/search", StringComparison.Ordinal))
+                return bearer == AppleProviderTestFactory.Bearer
+                    ? new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                    : Json("""{"results":{"songs":{"data":[{"id":"101","attributes":{"name":"Hold Each Other","artistName":"A Great Big World"}}]}}}""");
+            return Json("""{"data":[{"id":"101","attributes":{"name":"Hold Each Other","artistName":"A Great Big World"}}]}""");
+        }));
+        var metadata = new AppleMusicKitMetadataCapabilityAdapter(AppleProviderTestFactory.Client(http, time: clock,
+            bearers: [AppleProviderTestFactory.Bearer, AppleProviderTestFactory.SecondBearer]));
+
+        var found = await metadata.SearchTracksAsync(Public(), new("Hold Each Other", new(5)));
+        Assert.True(found.IsSuccess, found.Error?.Code);
+        Assert.Equal("101", Assert.Single(found.RequireValue().Items).Id.Value);
+        Assert.True((await metadata.SearchTracksAsync(Public(), new("Hold Each Other", new(5)))).IsSuccess);
+        Assert.True((await metadata.GetTrackAsync(Public(), new(new("apple-musickit", ProviderResourceKind.Track, "101")))).IsSuccess);
+
+        Assert.Equal([("search", "first"), ("search", "second"), ("search", "second"), ("songs", "first")],
+            sent.Select(item => (item.Path.EndsWith("/search", StringComparison.Ordinal) ? "search" : "songs", item.Bearer)));
+    }
+
+    [Fact]
+    public async Task Search_refused_for_every_published_bearer_pauses_once()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var calls = 0;
+        using var http = new HttpClient(new AppleProviderTestFactory.Handler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        }));
+        var metadata = new AppleMusicKitMetadataCapabilityAdapter(AppleProviderTestFactory.Client(http, time: clock,
+            bearers: [AppleProviderTestFactory.Bearer, AppleProviderTestFactory.SecondBearer]));
+
+        var refused = await metadata.SearchTracksAsync(Public(), new("Song", new(5)));
+        Assert.Equal(ProviderErrorKind.RateLimited, refused.Error!.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(30), refused.Error.RetryAfter);
+        Assert.Equal(2, calls);
+        Assert.Equal(ProviderErrorKind.RateLimited, (await metadata.SearchTracksAsync(Public(), new("Song", new(5)))).Error!.Kind);
+        Assert.Equal(2, calls);
+    }
+
     [Fact]
     public void Account_settings_projection_keeps_only_non_secret_values()
     {

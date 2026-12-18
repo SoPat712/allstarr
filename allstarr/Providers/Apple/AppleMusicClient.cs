@@ -61,11 +61,23 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
     private static readonly TimeSpan RateLimitMaximum = TimeSpan.FromHours(1);
     private readonly TimeProvider clock = time ?? TimeProvider.System;
     private readonly Lock rateLimitLock = new();
-    private DateTimeOffset rateLimitedUntil;
+    // Apple's waits apply per kind of request: its catalog search can refuse for hours while lookups by id or ISRC and
+    // library reads still answer, so a search refusal must not hold those back (playback finds Apple's copy by ISRC).
+    private readonly Dictionary<RateLimitLane, RateLimitHold> rateLimits = [];
     // Apple refuses catalog search for a while at a time ("Too Many Requests", no Retry-After), and asking again every 30
     // seconds only keeps it refusing. Each refusal in a row without a Retry-After doubles the pause, up to this.
     private static readonly TimeSpan RepeatedRateLimitMaximum = TimeSpan.FromMinutes(15);
-    private int rateLimitsInARow;
+
+    private enum RateLimitLane { Search, Lookup }
+
+    private sealed class RateLimitHold
+    {
+        public DateTimeOffset Until { get; set; }
+        public int InARow { get; set; }
+    }
+
+    private static RateLimitLane LaneOf(Uri uri) => uri.AbsolutePath.Contains("/search", StringComparison.Ordinal)
+        ? RateLimitLane.Search : RateLimitLane.Lookup;
 
     public static string NormalizeProviderId(string providerId) => ProviderIds.Canonical(providerId);
 
@@ -127,23 +139,37 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
         var uri = new Uri(ApiOrigin, relative);
         if (!IsApiOrigin(uri) || !uri.AbsolutePath.StartsWith("/v1/", StringComparison.Ordinal))
             return new(null, null, new(ProviderErrorKind.Forbidden));
-        // Every request during Apple's wait (searches, lookups, matching, health checks) would only extend the limit.
-        if (RateLimitRemaining() is { } remaining)
+        // Every request of the same kind during Apple's wait (searches, matching, health checks) would only extend it.
+        var lane = LaneOf(uri);
+        if (RateLimitRemaining(lane) is { } remaining)
             return new(null, null, new(ProviderErrorKind.RateLimited, remaining));
         var bearer = await tokens.GetLeaseAsync(cancellationToken);
-        for (var attempt = 0; attempt < 2; attempt++)
+        var index = lane == RateLimitLane.Search ? SearchBearer(bearer) : 0;
+        var first = index;
+        var refreshed = false;
+        while (true)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer.Token);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer.At(index) ?? bearer.Token);
             request.Headers.TryAddWithoutValidation("Origin", "https://music.apple.com");
             if (credential != null)
                 request.Headers.TryAddWithoutValidation("Cookie", $"media-user-token={credential.MusicUserToken}");
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (response.RequestMessage?.RequestUri is { } finalUri && finalUri != uri)
                 return new(null, null, new(ProviderErrorKind.Forbidden));
-            if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
+            if (response.StatusCode == HttpStatusCode.Unauthorized && !refreshed && index == first)
             {
+                refreshed = true;
                 bearer = await tokens.RefreshAsync(bearer, cancellationToken);
+                index = first = lane == RateLimitLane.Search ? SearchBearer(bearer) : 0;
+                continue;
+            }
+            // Apple's catalog search can refuse one of the web player's published bearers for hours ("Too Many
+            // Requests" however rarely it is asked) while it accepts another; the next one is tried before pausing.
+            if (lane == RateLimitLane.Search && response.StatusCode is HttpStatusCode.TooManyRequests or
+                HttpStatusCode.Unauthorized && NextBearer(bearer, index, first) is { } next)
+            {
+                index = next;
                 continue;
             }
             var etag = response.Headers.ETag?.Tag;
@@ -151,14 +177,33 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
             {
                 var error = Error(response, credential != null, clock.GetUtcNow());
                 if (error.Kind == ProviderErrorKind.RateLimited)
-                    error = new(ProviderErrorKind.RateLimited, HoldOff(error.RetryAfter!.Value, HasRetryAfter(response)));
+                    error = new(ProviderErrorKind.RateLimited, HoldOff(lane, error.RetryAfter!.Value, HasRetryAfter(response)));
                 return new(null, etag, error);
             }
-            lock (rateLimitLock) rateLimitsInARow = 0;
+            lock (rateLimitLock)
+            {
+                if (rateLimits.TryGetValue(lane, out var hold)) hold.InARow = 0;
+                if (lane == RateLimitLane.Search) searchBearer = (bearer.Generation, index);
+            }
             await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, cancellationToken);
             return new(await response.Content.ReadAsByteArrayAsync(cancellationToken), etag, null);
         }
-        return new(null, null, new(ProviderErrorKind.TransientFailure));
+    }
+
+    // The bearer search last succeeded with, for the web token observation it came from.
+    private (long Generation, int Index) searchBearer;
+
+    private int SearchBearer(AppleWebTokenLease bearer)
+    {
+        lock (rateLimitLock)
+            return searchBearer.Generation == bearer.Generation && bearer.At(searchBearer.Index) != null ? searchBearer.Index : 0;
+    }
+
+    private static int? NextBearer(AppleWebTokenLease bearer, int index, int first)
+    {
+        var count = bearer.Alternates.Count + 1;
+        var next = (index + 1) % count;
+        return next == first ? null : next;
     }
 
     public Task<HttpResponseMessage> SendSidecarAsync(ProviderExecutionContext context, HttpClient transport,
@@ -215,29 +260,31 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
     private static bool IsApiOrigin(Uri uri) => uri.Scheme == "https" && uri.Host == ApiOrigin.Host &&
         uri.Port == 443 && string.IsNullOrEmpty(uri.UserInfo);
 
-    private TimeSpan? RateLimitRemaining()
+    private TimeSpan? RateLimitRemaining(RateLimitLane lane)
     {
         lock (rateLimitLock)
         {
-            var remaining = rateLimitedUntil - clock.GetUtcNow();
+            if (!rateLimits.TryGetValue(lane, out var hold)) return null;
+            var remaining = hold.Until - clock.GetUtcNow();
             return remaining > TimeSpan.Zero ? remaining : null;
         }
     }
 
-    private TimeSpan HoldOff(TimeSpan wait, bool told)
+    private TimeSpan HoldOff(RateLimitLane lane, TimeSpan wait, bool told)
     {
         lock (rateLimitLock)
         {
             var now = clock.GetUtcNow();
+            if (!rateLimits.TryGetValue(lane, out var hold)) rateLimits[lane] = hold = new();
             // Requests already on their way when the pause began come back refused too; they don't count again.
-            if (rateLimitedUntil > now) return rateLimitedUntil - now;
-            rateLimitsInARow = told ? 0 : rateLimitsInARow + 1;
-            if (!told && rateLimitsInARow > 1)
+            if (hold.Until > now) return hold.Until - now;
+            hold.InARow = told ? 0 : hold.InARow + 1;
+            if (!told && hold.InARow > 1)
             {
-                var doubled = TimeSpan.FromTicks(wait.Ticks << Math.Min(rateLimitsInARow - 1, 10));
+                var doubled = TimeSpan.FromTicks(wait.Ticks << Math.Min(hold.InARow - 1, 10));
                 wait = doubled > RepeatedRateLimitMaximum ? RepeatedRateLimitMaximum : doubled;
             }
-            rateLimitedUntil = now + wait;
+            hold.Until = now + wait;
             return wait;
         }
     }

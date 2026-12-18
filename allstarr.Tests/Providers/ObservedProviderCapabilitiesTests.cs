@@ -92,6 +92,32 @@ public sealed class ObservedProviderCapabilitiesTests
         capability.VerifyAll();
     }
 
+    // Search pauses belong to the gateway's search lanes. A source refusing searches must not pause its exact lookups,
+    // which playback uses to find a song by ISRC; a refused lookup still pauses the source.
+    [Fact]
+    public async Task Metadata_SearchRateLimitLeavesLookupsOpenWhileALookupRateLimitPauses()
+    {
+        var context = Context();
+        var limited = new ProviderError(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(30));
+        var capability = Capability<IProviderMetadataCapability>(ProviderCapabilityKind.Metadata);
+        capability.Setup(item => item.SearchTracksAsync(context, It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(limited));
+        capability.Setup(item => item.SearchArtistsAsync(context, It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderArtistMetadata>>.Failure(limited));
+        capability.Setup(item => item.LookupByIsrcAsync(context, It.IsAny<ProviderIsrcLookupRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderTrackMetadata>.Failure(limited));
+        var runtime = new ProviderRuntimeHealth();
+        var wrapped = ObservedProviderCapabilities.Wrap(capability.Object, runtime);
+        var account = context.Account!.AccountId;
+
+        Assert.Same(limited, (await wrapped.SearchTracksAsync(context, new("fixture", new(5)))).Error);
+        Assert.Same(limited, (await wrapped.SearchArtistsAsync(context, new("fixture", new(5)))).Error);
+        Assert.False(runtime.GetRouteStatus("fixture", account, ProviderCapabilityKind.Metadata).CircuitOpen);
+
+        Assert.Same(limited, (await wrapped.LookupByIsrcAsync(context, new("USSM11900001"))).Error);
+        Assert.True(runtime.GetRouteStatus("fixture", account, ProviderCapabilityKind.Metadata).CircuitOpen);
+    }
+
     [Fact]
     public async Task Playlist_PreservesMutationSupportAndOriginalFailure()
     {

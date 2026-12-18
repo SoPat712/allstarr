@@ -12,13 +12,16 @@ internal static class AppleProviderTestFactory
     public static readonly string Bearer = "eyJhbGciOiJFUzI1NiJ9." +
         Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new { exp = DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeSeconds() }))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".c2lnbmF0dXJl";
+    // A second bearer the web player script publishes after the first, as Apple's does.
+    public static readonly string SecondBearer = Bearer[..Bearer.LastIndexOf('.')] + ".c2Vjb25k";
     public static AppleMusicClient Client(HttpClient? http = null, IProviderAccountSecretAccessor? secrets = null,
-        IProviderAccountSettingsReader? settings = null, TimeProvider? time = null) => new(
+        IProviderAccountSettingsReader? settings = null, TimeProvider? time = null, IReadOnlyList<string>? bearers = null) => new(
         http ?? new HttpClient(new Handler(_ => throw new InvalidOperationException("Unexpected Apple API request."))),
         new AppleWebTokenProvider(new HttpClient(new Handler(request => new(HttpStatusCode.OK)
         {
             Content = new StringContent(request.RequestUri!.AbsolutePath == "/"
-                ? "<script src=\"/assets/index-test.js\"></script>" : $"const token=\"{Bearer}\";")
+                ? "<script src=\"/assets/index-test.js\"></script>"
+                : string.Concat((bearers ?? [Bearer]).Select((token, index) => $"const token{index}=\"{token}\";")))
         }))), secrets ?? new Secrets(), settings, time);
     public static AppleMusicKitMetadataCapabilityAdapter Metadata(HttpClient http, IProviderAccountSecretAccessor secrets) => new(Client(http, secrets));
     public static AppleMusicKitPlaylistCapabilityAdapter Playlist(HttpClient http, IProviderAccountSecretAccessor secrets) => new(Client(http, secrets), http);

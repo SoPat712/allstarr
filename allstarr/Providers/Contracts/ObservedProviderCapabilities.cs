@@ -48,7 +48,7 @@ public static class ObservedProviderCapabilities
         protected async Task<ProviderOutcome<T>> InvokeAsync<T>(
             ProviderExecutionContext context, Func<Task<ProviderOutcome<T>>> operation, bool observeSuccess = true,
             ProviderCapabilityKind? observedCapability = null,
-            Func<ProviderOutcome<T>, ProviderError?>? observationError = null)
+            Func<ProviderOutcome<T>, ProviderError?>? observationError = null, bool observeRateLimit = true)
         {
             var started = Stopwatch.GetTimestamp();
             ProviderOutcome<T> outcome;
@@ -67,6 +67,7 @@ public static class ObservedProviderCapabilities
                 throw;
             }
 
+            if (!observeRateLimit && outcome.Error?.Kind == ProviderErrorKind.RateLimited) return outcome;
             if (observeSuccess || !outcome.IsSuccess)
                 Observe(context, observationError == null ? outcome.Error : observationError(outcome), started, observedCapability);
             return outcome;
@@ -96,7 +97,7 @@ public static class ObservedProviderCapabilities
 
         public Task<ProviderOutcome<ProviderPage<ProviderTrackMetadata>>> SearchTracksAsync(
             ProviderExecutionContext context, ProviderMetadataSearchRequest request) =>
-            InvokeAsync(context, () => Implementation.SearchTracksAsync(context, request));
+            InvokeAsync(context, () => Implementation.SearchTracksAsync(context, request), observeRateLimit: false);
 
         public Task<ProviderOutcome<ProviderTrackMetadata>> GetTrackAsync(
             ProviderExecutionContext context, ProviderTrackLookupRequest request) =>
@@ -108,7 +109,7 @@ public static class ObservedProviderCapabilities
 
         public Task<ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>> SearchAlbumsAsync(
             ProviderExecutionContext context, ProviderMetadataSearchRequest request) =>
-            InvokeAsync(context, () => Implementation.SearchAlbumsAsync(context, request));
+            InvokeAsync(context, () => Implementation.SearchAlbumsAsync(context, request), observeRateLimit: false);
 
         public Task<ProviderOutcome<ProviderAlbumMetadata>> GetAlbumAsync(
             ProviderExecutionContext context, ProviderAlbumLookupRequest request) =>
@@ -116,7 +117,7 @@ public static class ObservedProviderCapabilities
 
         public Task<ProviderOutcome<ProviderPage<ProviderArtistMetadata>>> SearchArtistsAsync(
             ProviderExecutionContext context, ProviderMetadataSearchRequest request) =>
-            InvokeAsync(context, () => Implementation.SearchArtistsAsync(context, request));
+            InvokeAsync(context, () => Implementation.SearchArtistsAsync(context, request), observeRateLimit: false);
 
         public Task<ProviderOutcome<ProviderArtistMetadata>> GetArtistAsync(
             ProviderExecutionContext context, ProviderArtistLookupRequest request) =>

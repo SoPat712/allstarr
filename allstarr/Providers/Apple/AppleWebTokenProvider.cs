@@ -9,14 +9,25 @@ public sealed class AppleWebTokenUnavailableException() : Exception("Apple web t
 /// <summary>Identifies the web token observation used by one Apple API request.</summary>
 public sealed class AppleWebTokenLease
 {
-    internal AppleWebTokenLease(string token, long generation)
+    internal AppleWebTokenLease(string token, long generation, IReadOnlyList<string>? alternates = null)
     {
         Token = token;
         Generation = generation;
+        Alternates = alternates ?? [];
     }
 
     public string Token { get; }
     public long Generation { get; }
+
+    /// <summary>
+    /// The other unexpired bearers the same web player script publishes, in the order it lists them. Apple can refuse a
+    /// request with one of them (its catalog search answers the first one "Too Many Requests" for hours) while another
+    /// is accepted, so a refused request may be retried with these.
+    /// </summary>
+    public IReadOnlyList<string> Alternates { get; }
+
+    /// <summary>The bearer at <paramref name="index"/>: 0 is <see cref="Token"/>, then the alternates.</summary>
+    public string? At(int index) => index == 0 ? Token : index > 0 && index <= Alternates.Count ? Alternates[index - 1] : null;
 
     public override string ToString() => $"Apple web token lease (generation {Generation})";
 }
@@ -28,6 +39,8 @@ public sealed class AppleWebTokenProvider(HttpClient http, TimeProvider? timePro
     private const int MaximumHomepageBytes = 8 * 1024 * 1024;
     private const int MaximumScriptBytes = 16 * 1024 * 1024;
     private const int MaximumTokenCharacters = 16 * 1024;
+    // The web player publishes a few bearers (the web player's own, its beta's, its map's); more would be unusual.
+    private const int MaximumTokens = 4;
     private static readonly Uri Homepage = new("https://music.apple.com/");
     private static readonly Regex IndexScriptPattern = new(
         """["'](?<uri>(?:https://[^"'<>\s]+)?/assets/index[~-][A-Za-z0-9_.~-]+\.js(?:\?[^"'<>\s]*)?)["']""",
@@ -109,20 +122,24 @@ public sealed class AppleWebTokenProvider(HttpClient http, TimeProvider? timePro
             if (!script.Success || !Uri.TryCreate(Homepage, script.Groups["uri"].Value, out var scriptUri) ||
                 !IsPublicOrigin(scriptUri)) throw new AppleWebTokenUnavailableException();
             var javascript = await ReadTextAsync(scriptUri, MaximumScriptBytes, cancellationToken);
+            var now = _time.GetUtcNow();
+            var found = new List<(string Token, DateTimeOffset ExpiresAt)>();
             foreach (Match candidate in TokenPattern.Matches(javascript))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var token = candidate.Groups["token"].Value;
-                var now = _time.GetUtcNow();
-                if (!TryGetExpiry(token, now, out var expiresAt)) continue;
-                var validUntil = expiresAt.AddSeconds(-60);
-                if (validUntil > now.AddHours(6)) validUntil = now.AddHours(6);
-                cancellationToken.ThrowIfCancellationRequested();
-                var lease = new AppleWebTokenLease(token, ++_generation);
-                Volatile.Write(ref _observation, new Observation(lease, lease.Generation, validUntil, false, now));
-                return lease;
+                if (!TryGetExpiry(token, now, out var expiresAt) || found.Any(item => item.Token == token)) continue;
+                found.Add((token, expiresAt));
+                if (found.Count == MaximumTokens) break;
             }
-            throw new AppleWebTokenUnavailableException();
+            if (found.Count == 0) throw new AppleWebTokenUnavailableException();
+            var validUntil = found[0].ExpiresAt.AddSeconds(-60);
+            if (validUntil > now.AddHours(6)) validUntil = now.AddHours(6);
+            cancellationToken.ThrowIfCancellationRequested();
+            var lease = new AppleWebTokenLease(found[0].Token, ++_generation,
+                found.Skip(1).Where(item => item.ExpiresAt.AddSeconds(-60) >= validUntil).Select(item => item.Token).ToArray());
+            Volatile.Write(ref _observation, new Observation(lease, lease.Generation, validUntil, false, now));
+            return lease;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
