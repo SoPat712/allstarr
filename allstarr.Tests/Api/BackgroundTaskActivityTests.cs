@@ -36,6 +36,19 @@ public sealed class BackgroundTaskActivityTests
         BackgroundTaskActivity NewActivity() => new(factory, clock, NullLogger<BackgroundTaskActivity>.Instance);
     }
 
+    [Fact]
+    public async Task NextRun_IsNeverReportedInThePast()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var clock = new Clock();
+        var activity = new BackgroundTaskActivity(new Factory(database.Options), clock, NullLogger<BackgroundTaskActivity>.Instance);
+        activity.Register("library-index", "Library index refresh", TimeSpan.FromMinutes(15), initialDelay: TimeSpan.FromMinutes(3));
+        Assert.Equal(clock.Now.AddMinutes(3), Assert.Single(await activity.ReadAsync(default)).NextRunAt);
+        // The loop is late (busy, or waiting its turn): the task is due now, not "next" at a time already gone.
+        clock.Now = clock.Now.AddMinutes(6);
+        Assert.Equal(clock.Now, Assert.Single(await activity.ReadAsync(default)).NextRunAt);
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 10, 15, 0, 0, 0, TimeSpan.Zero);

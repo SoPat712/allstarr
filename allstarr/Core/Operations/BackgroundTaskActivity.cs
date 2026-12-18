@@ -56,7 +56,11 @@ public sealed class BackgroundTaskActivity(IDbContextFactory<AllstarrDbContext> 
                 x.SubjectType == "background-task" && ids.Contains(x.SubjectId))
             .GroupBy(x => x.SubjectId).Select(group => group.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).First())
             .ToDictionaryAsync(x => x.SubjectId!, token);
+        // A loop that is due but still waiting its turn is due now, never "next" at a time already past.
+        var now = time.GetUtcNow();
         return current.Select(task => task.LastRunAt == null && previous.TryGetValue(task.Id, out var last)
-                ? task with { LastRunAt = last.CreatedAt } : task).OrderBy(x => x.Name, StringComparer.Ordinal).ToArray();
+                ? task with { LastRunAt = last.CreatedAt } : task)
+            .Select(task => task.NextRunAt < now ? task with { NextRunAt = now } : task)
+            .OrderBy(x => x.Name, StringComparer.Ordinal).ToArray();
     }
 }

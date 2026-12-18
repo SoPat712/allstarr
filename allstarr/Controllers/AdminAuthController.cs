@@ -600,6 +600,9 @@ public sealed class AdminAuthController : ControllerBase
             }
             await HttpContext.SignOutAsync(AdminOidcOptions.PendingScheme);
         }
+        // The first sign-in after setup creates the listener the library index works for; index now, not at the next
+        // quarter-hour.
+        HttpContext.RequestServices?.GetService<allstarr.Core.Matching.LibraryIndexRefreshSignal>()?.Request();
         if (backend == BackendType.Subsonic && request.ManagePlaylists)
         {
             if (_secrets == null)

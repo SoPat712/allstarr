@@ -12,6 +12,35 @@ namespace allstarr.Tests;
 public sealed partial class JobsControllerTests
 {
     [Fact]
+    public async Task ActivityTasks_AScheduleThatIsDueButNotStartedIsDueNowNotInThePast()
+    {
+        var now = new DateTimeOffset(2026, 12, 18, 1, 19, 0, TimeSpan.Zero);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.JobSchedules.Add(new()
+            {
+                Id = allstarr.Core.Music.LyricsRefreshSchedule.ScheduleId,
+                JobType = allstarr.Core.Music.LyricsRefreshService.Type,
+                Enabled = true,
+                CronExpression = "0 8 * * *",
+                TimeZoneId = "UTC",
+                NextRunAt = now.AddMinutes(-6)
+            });
+            await db.SaveChangesAsync();
+        }
+        var controller = new ActivityTasksController(_factory, time: new FixedTime(now)) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, true);
+        using var household = Json(await controller.List(scope: "everyone"));
+        var task = Assert.Single(household.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(now, task.GetProperty("nextRunAt").GetDateTimeOffset());
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
     public async Task ActivityTasks_LyricsRefreshShowsTheHouseholdScheduleAndRunEndpoint()
     {
         var next = DateTimeOffset.UtcNow.AddDays(1);
@@ -206,7 +235,7 @@ public sealed partial class JobsControllerTests
             job.UpdatedAt = next.AddHours(-1);
             await db.SaveChangesAsync();
         }
-        var controller = new ActivityTasksController(_factory) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        var controller = new ActivityTasksController(_factory, time: new FixedTime(next.AddMinutes(-30))) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, true);
         using var mine = Json(await controller.List());
         var own = Assert.Single(mine.RootElement.GetProperty("items").EnumerateArray());
@@ -325,7 +354,7 @@ public sealed partial class JobsControllerTests
             });
             await db.SaveChangesAsync();
         }
-        var controller = new ActivityTasksController(_factory) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        var controller = new ActivityTasksController(_factory, time: new FixedTime(now)) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, true);
         foreach (var scope in new[] { "mine", "everyone" })
         {

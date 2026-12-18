@@ -488,19 +488,41 @@ public sealed class LibraryIndexMaintenanceService(
     IPlatformClock clock,
     ILogger<LibraryIndexMaintenanceService> logger, IBackendLibraryAccessResolver libraryAccess,
     LibraryIndexDiagnostics diagnostics, BackgroundTaskActivity? taskActivity = null,
-    ILibraryIndexService? libraryIndex = null) : BackgroundService
+    ILibraryIndexService? libraryIndex = null, LibraryIndexRefreshSignal? refreshSignal = null) : BackgroundService
 {
     private static readonly TimeSpan RefreshInterval = LocalLibraryAvailability.RefreshInterval;
     // The saved index serves pages right after a restart, so its refresh waits for the first page loads.
     internal static readonly TimeSpan StartupGrace = TimeSpan.FromMinutes(3);
+    // A sign-in asks for a refresh at once; several sign-ins together still refresh at most this often.
+    internal static readonly TimeSpan SignInRefreshGap = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// How long the first refresh waits after a start. An empty index has no pages to serve, so a fresh installation
+    /// indexes at once instead of showing no songs for minutes after setup.
+    /// </summary>
+    internal async Task<TimeSpan> FirstRunDelayAsync(CancellationToken cancellationToken)
+    {
+        if (storageState.GetSnapshot().Readiness != DurableStorageReadiness.Ready) return StartupGrace;
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        return await db.LibraryTracks.AsNoTracking().AnyAsync(cancellationToken) ? StartupGrace : TimeSpan.Zero;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        taskActivity?.Register("library-index", "Library index refresh", RefreshInterval);
-        try { await Task.Delay(StartupGrace, stoppingToken); }
+        TimeSpan firstDelay;
+        try { firstDelay = await FirstRunDelayAsync(stoppingToken); }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+        catch (Exception exception)
+        {
+            logger.LogDebug("The library index state could not be read before the first refresh ({ExceptionType})", exception.GetType().Name);
+            firstDelay = StartupGrace;
+        }
+        taskActivity?.Register("library-index", "Library index refresh", RefreshInterval, initialDelay: firstDelay);
+        try { await Task.Delay(firstDelay, stoppingToken); }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
         while (!stoppingToken.IsCancellationRequested)
         {
+            var started = clock.UtcNow;
             try
             {
                 if (storageState.GetSnapshot().Readiness == DurableStorageReadiness.Ready)
@@ -520,7 +542,14 @@ public sealed class LibraryIndexMaintenanceService(
                 if (taskActivity != null) await taskActivity.CompletedAsync("library-index", false, stoppingToken);
             }
 
-            await Task.Delay(RefreshInterval, stoppingToken);
+            try
+            {
+                if (refreshSignal == null) await Task.Delay(RefreshInterval, stoppingToken);
+                else if (await refreshSignal.WaitAsync(RefreshInterval, stoppingToken) &&
+                         clock.UtcNow - started < SignInRefreshGap)
+                    await Task.Delay(SignInRefreshGap - (clock.UtcNow - started), stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
         }
     }
 
@@ -614,7 +643,28 @@ public static class BackendLibraryIndexingRegistration
         services.AddSingleton<LibraryMovedTracks>();
         services.AddSingleton<LibraryIndexDiagnostics>();
         services.AddSingleton<IDurableJobHandler, LibraryIndexJobHandler>();
+        services.AddSingleton<LibraryIndexRefreshSignal>();
         services.AddHostedService<LibraryIndexMaintenanceService>();
         return services;
     }
+}
+
+/// <summary>
+/// Asks the library index refresh to look again now instead of at its next quarter-hour, so a listener who has just
+/// signed in, the administrator right after setup among them, is indexed at once. Requests made while one is pending
+/// are merged, and the refresh still skips every library indexed within the quarter-hour.
+/// </summary>
+public sealed class LibraryIndexRefreshSignal
+{
+    private readonly SemaphoreSlim _requested = new(0, 1);
+
+    public void Request()
+    {
+        try { _requested.Release(); }
+        catch (SemaphoreFullException) { }
+    }
+
+    /// <summary>Waits for a request or the timeout; true when a request ended the wait.</summary>
+    internal Task<bool> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        _requested.WaitAsync(timeout, cancellationToken);
 }

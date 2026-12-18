@@ -16,7 +16,7 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext> factory,
     BackgroundTaskActivity? backgroundTasks = null,
-    LyricsRefreshSchedule? lyricsRefresh = null) : ControllerBase
+    LyricsRefreshSchedule? lyricsRefresh = null, TimeProvider? time = null) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken = default, [FromQuery] string scope = "mine")
@@ -27,6 +27,9 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
         if (scope is not ("mine" or "everyone")) return BadRequest(new { error = "Unknown activity scope" });
         if (scope == "everyone" && !session.IsAdministrator) return Forbid();
         var everyone = session.IsAdministrator && scope == "everyone";
+        // A run that is due but not started yet is due now; a "next" time already past would read as missed.
+        var now = (time ?? TimeProvider.System).GetUtcNow();
+        DateTimeOffset? Upcoming(DateTimeOffset? at) => at < now ? now : at;
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var scheduled = await (from schedule in db.JobSchedules.AsNoTracking()
                                join link in db.PlaylistLinks.AsNoTracking() on schedule.Id equals link.ScheduleId
@@ -80,7 +83,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 state = !enabled ? "Paused" : running ? "Running" : problem?.State ?? "Scheduled",
                 cadence = CronCadence(schedule.CronExpression, schedule.TimeZoneId),
                 lastRunAt,
-                nextRunAt = enabled ? schedule.NextRunAt : null,
+                nextRunAt = enabled ? Upcoming(schedule.NextRunAt) : null,
                 runPlaylistLinkId = link.Enabled && link.ImportMode == PlaylistImportMode.Linked ? (Guid?)link.Id : null,
                 detail = problem?.Detail ?? "Uses this playlist's saved update rules."
             });
@@ -139,7 +142,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                     cadence = health && configuration is { IntervalMinutes: >= 1 and <= 1440 }
                         ? Interval(configuration.IntervalMinutes) : CronCadence(schedule.CronExpression, schedule.TimeZoneId),
                     lastRunAt = entry.Job?.CompletedAt ?? entry.Job?.StartedAt,
-                    nextRunAt = schedule.Enabled ? schedule.NextRunAt : null,
+                    nextRunAt = schedule.Enabled ? Upcoming(schedule.NextRunAt) : null,
                     // A housekeeping task says what it does; its last run's own words show only when that run failed.
                     detail = problem?.Detail ?? (upkeep != null && entry.Job?.State != DurableJobState.Failed ? upkeep.Detail : null) ??
                         display?.Summary ?? (lyrics ? "Looks for better lyrics and keeps pinned choices." : "No recorded runs yet."),
@@ -162,7 +165,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                         state = task.State,
                         cadence = task.CadenceSeconds >= 3600 ? $"Every {task.CadenceSeconds / 3600:g} hours" : $"Every {task.CadenceSeconds / 60:g} minutes",
                         lastRunAt = task.LastRunAt,
-                        nextRunAt = task.NextRunAt,
+                        nextRunAt = Upcoming(task.NextRunAt),
                         detail = "Runs automatically. The next check is approximate."
                     });
             var cleanup = db.Jobs.AsNoTracking().Where(x => x.Type == "recording.kept-cleanup");
@@ -176,8 +179,8 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                     state = "Automatic",
                     cadence = "After the 24-hour grace period",
                     lastRunAt = await cleanup.MaxAsync(x => x.CompletedAt, cancellationToken),
-                    nextRunAt = await cleanup.Where(x => x.State == DurableJobState.Pending || x.State == DurableJobState.RetryScheduled)
-                        .MinAsync(x => (DateTimeOffset?)x.AvailableAt, cancellationToken),
+                    nextRunAt = Upcoming(await cleanup.Where(x => x.State == DurableJobState.Pending || x.State == DurableJobState.RetryScheduled)
+                        .MinAsync(x => (DateTimeOffset?)x.AvailableAt, cancellationToken)),
                     detail = "Only unreferenced, verified owned files are eligible. Individual cleanups appear in Queue."
                 });
         }

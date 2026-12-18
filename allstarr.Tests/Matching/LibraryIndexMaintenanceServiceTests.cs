@@ -468,6 +468,40 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
         Assert.DoesNotContain("private fixture detail", logger.Messages[0], StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task FirstRefresh_StartsAtOnceOnAnEmptyIndexAndWaitsTheGraceOnceSongsAreIndexed()
+    {
+        var storage = new DurableStorageState(_database.StorageOptions);
+        storage.Set(DurableStorageReadiness.Ready, "fixture");
+        var options = new DurableJobOptions();
+        using var service = new LibraryIndexMaintenanceService(_factory, new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), _clock),
+            storage, _clock, NullLogger<LibraryIndexMaintenanceService>.Instance, new TestBackendLibraryAccess(_factory, "music"),
+            new LibraryIndexDiagnostics(_factory, _clock, NullLogger<LibraryIndexDiagnostics>.Instance));
+
+        // Right after setup nothing is indexed, so there are no pages for the grace to protect.
+        Assert.Equal(TimeSpan.Zero, await service.FirstRunDelayAsync(default));
+
+        var listener = Identity(Guid.CreateVersion7(), "jellyfin", "listener-fixture");
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.Users.Add(listener);
+            db.LibraryTracks.Add(Track(listener, _now));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(LibraryIndexMaintenanceService.StartupGrace, await service.FirstRunDelayAsync(default));
+    }
+
+    [Fact]
+    public async Task RefreshSignal_EndsTheWaitOnceForRequestsMadeTogether()
+    {
+        var signal = new LibraryIndexRefreshSignal();
+        Assert.False(await signal.WaitAsync(TimeSpan.FromMilliseconds(10), default));
+        signal.Request();
+        signal.Request();
+        Assert.True(await signal.WaitAsync(TimeSpan.FromSeconds(5), default));
+        Assert.False(await signal.WaitAsync(TimeSpan.FromMilliseconds(10), default));
+    }
+
     private LibraryIndexMaintenanceService Service(IBackendLibraryAccessResolver? access = null, LibraryIndexDiagnostics? diagnostics = null)
     {
         var options = new DurableJobOptions();
