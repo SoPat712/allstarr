@@ -92,6 +92,18 @@ public sealed class HostCompositionTests
     }
 
     [Fact]
+    public void MetadataAddresses_UseTheTransportThatChecksWhereItConnects()
+    {
+        using var factory = new AllstarrFactory("Jellyfin");
+        var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>()
+            .CreateHandler(allstarr.Core.Operations.OutboundRequestGuard.MetadataHttpClientName);
+        while (handler is DelegatingHandler outer) handler = outer.InnerHandler!;
+        var transport = Assert.IsType<SocketsHttpHandler>(handler);
+        Assert.NotNull(transport.ConnectCallback);
+        Assert.False(transport.UseProxy);
+    }
+
+    [Fact]
     public async Task AudioMuse_is_optional_in_core_and_uses_a_private_bounded_transport()
     {
         using var factory = new AllstarrFactory("Jellyfin", pendingBackend: true);

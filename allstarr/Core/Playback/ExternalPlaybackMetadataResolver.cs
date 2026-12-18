@@ -201,7 +201,7 @@ public sealed class ExternalPlaybackMetadataResolver(
         if (!OutboundRequestGuard.TryCreateSafeHttpUri(
                 artworkUrl, out var artworkUri, out _) || artworkUri == null)
             return null;
-        using var response = await httpClientFactory.CreateClient().GetAsync(
+        using var response = await httpClientFactory.CreateClient(OutboundRequestGuard.MetadataHttpClientName).GetAsync(
             artworkUri, cancellationToken);
         var contentType = response.Content.Headers.ContentType?.MediaType;
         if (!response.IsSuccessStatusCode ||

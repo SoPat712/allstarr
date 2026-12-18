@@ -121,7 +121,7 @@ public sealed class MixCoverArtLoader(JellyfinProxyService jellyfin, IHttpClient
             }
             if (!OutboundRequestGuard.TryCreateSafeHttpUri(reference, out var uri, out _) || uri == null) return Missing("invalid or unsafe artwork URL");
             using var fetchingRemote = allstarr.Core.Operations.RequestTiming.Current?.Stage("fetch");
-            using var response = await clients.CreateClient().GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token).WaitAsync(timeout.Token);
+            using var response = await clients.CreateClient(OutboundRequestGuard.MetadataHttpClientName).GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token).WaitAsync(timeout.Token);
             var contentType = response.Content.Headers.ContentType?.MediaType;
             if (!response.IsSuccessStatusCode) return Missing($"artwork HTTP status {(int)response.StatusCode}");
             if (contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true) return Missing("artwork response is not an image");

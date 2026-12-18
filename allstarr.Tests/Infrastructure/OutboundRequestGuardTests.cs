@@ -69,4 +69,43 @@ public class OutboundRequestGuardTests
         Assert.Null(uri);
         Assert.Contains("Userinfo", reason, StringComparison.OrdinalIgnoreCase);
     }
+
+    // A metadata address that names this machine (here "localhost") is refused at connect time, before any byte is
+    // sent, so neither a DNS name nor a redirect can point a cover fetch at local services.
+    [Fact]
+    public async Task MetadataClient_DoesNotConnectToALocalAddressBehindAName()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            using var client = new HttpClient(OutboundRequestGuard.CreateMetadataHandler());
+            var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync($"http://localhost:{port}/cover.jpg"));
+            Assert.Contains("local or private", error.Message + error.InnerException?.Message);
+            Assert.False(listener.Pending());
+        }
+        finally { listener.Stop(); }
+    }
+
+    [Fact]
+    public void MetadataClient_FollowsRedirectsOnlyThroughTheCheckedConnection()
+    {
+        using var handler = OutboundRequestGuard.CreateMetadataHandler();
+        Assert.True(handler.AllowAutoRedirect);
+        Assert.False(handler.UseProxy);
+        Assert.NotNull(handler.ConnectCallback);
+    }
+
+    [Theory]
+    [InlineData("image/png", new byte[] { 1, 2, 3 }, "image/png")]
+    [InlineData("text/html", new byte[] { 0xFF, 0xD8, 0xFF, 0 }, null)]
+    [InlineData("application/json", new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, null)]
+    [InlineData(null, new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }, "image/jpeg")]
+    [InlineData(null, new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0 }, "image/png")]
+    [InlineData(null, new byte[] { 0x47, 0x49, 0x46, 0x38, 0x39, 0x61 }, "image/gif")]
+    [InlineData(null, new byte[] { 0x7B, 0x22, 0x61, 0x22, 0x3A, 0x31, 0x7D }, null)]
+    [InlineData(null, new byte[0], null)]
+    public void ArtworkWithoutAnImageTypeOrImageBytesIsRefused(string? declared, byte[] bytes, string? expected) =>
+        Assert.Equal(expected, allstarr.Core.Artwork.ImageContent.ContentType(declared, bytes));
 }

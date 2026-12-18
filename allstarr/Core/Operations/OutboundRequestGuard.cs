@@ -24,6 +24,43 @@ public static class OutboundRequestGuard
     private static readonly byte[] Ipv6Teredo =
         IPAddress.Parse("2001::").GetAddressBytes();
 
+    /// <summary>
+    /// The client for addresses taken from metadata (cover art and other provider or extension links). Checking the
+    /// address text is not enough: a public name can resolve to this host or the local network, and a public server
+    /// can redirect there. This client connects only to public addresses, on every hop.
+    /// </summary>
+    public const string MetadataHttpClientName = "ExternalMetadata";
+
+    public static SocketsHttpHandler CreateMetadataHandler() => new()
+    {
+        AllowAutoRedirect = true,
+        MaxAutomaticRedirections = 5,
+        UseCookies = false,
+        // A proxy would be the address connected to, and the destination would go unchecked.
+        UseProxy = false,
+        ConnectCallback = ConnectToPublicAddressAsync
+    };
+
+    internal static async ValueTask<Stream> ConnectToPublicAddressAsync(SocketsHttpConnectionContext context,
+        CancellationToken cancellationToken)
+    {
+        var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellationToken);
+        if (addresses.Length == 0 || !addresses.All(IsPublicRoutableIp))
+            throw new HttpRequestException("A metadata address resolved to a local or private network.");
+        foreach (var address in addresses)
+        {
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), cancellationToken);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (SocketException) when (!cancellationToken.IsCancellationRequested) { socket.Dispose(); }
+            catch { socket.Dispose(); throw; }
+        }
+        throw new HttpRequestException("The metadata address could not be reached.");
+    }
+
     public static bool TryCreateSafeHttpUri(string? rawUrl, out Uri? safeUri, out string reason)
     {
         safeUri = null;

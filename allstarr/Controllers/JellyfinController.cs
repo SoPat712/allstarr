@@ -705,29 +705,32 @@ public partial class JellyfinController : ControllerBase
                     coverUri, provider, width, height);
                 using var fetching = allstarr.Core.Operations.RequestTiming.Current?.Stage("fetch");
                 HttpResponseMessage response;
-                try { response = await _proxyService.HttpClient.GetAsync(coverUri, token); }
+                var external = ExternalArtworkClient();
+                try { response = await external.GetAsync(coverUri, token); }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
                     // A transport timeout is transient; a disconnected listener is not retried.
-                    response = await _proxyService.HttpClient.GetAsync(coverUri, token);
+                    response = await external.GetAsync(coverUri, token);
                 }
                 using var responseLifetime = response;
                 if (response.StatusCode is System.Net.HttpStatusCode.TooManyRequests or
                     System.Net.HttpStatusCode.ServiceUnavailable)
                     throw new HttpRequestException(
                         $"Transient error: {response.StatusCode}", null, response.StatusCode);
-                var contentType = response.Content.Headers.ContentType?.MediaType;
+                var declared = response.Content.Headers.ContentType?.MediaType;
                 if (!response.IsSuccessStatusCode ||
                     response.Content.Headers.ContentLength > MaximumArtworkBytes ||
-                    contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == false)
+                    declared != null && ImageContent.ContentType(declared, default) == null)
                     return null;
                 await response.Content.LoadIntoBufferAsync(MaximumArtworkBytes, token);
                 var bytes = await response.Content.ReadAsByteArrayAsync(token);
+                // Without a declared type the bytes must be a picture; anything else an address answered stays here.
+                if (ImageContent.ContentType(declared, bytes) is not { } contentType) return null;
                 if (resourceKind == "artist" &&
                     !await ArtistArtworkCache.ObserveAsync(_cache, provider, resourceId, coverUrl!, bytes)) return null;
                 return new MediaAssetSource(
                     bytes,
-                    contentType ?? DetectImageContentType(bytes),
+                    contentType,
                     response.Headers.ETag?.Tag,
                     response.Content.Headers.LastModified,
                     IsSizeSpecific: coverUri != originalCoverUri);
@@ -962,18 +965,10 @@ public partial class JellyfinController : ControllerBase
             _ => false
         };
 
-    private static string DetectImageContentType(ReadOnlySpan<byte> bytes)
-    {
-        if (bytes.Length >= 8 && bytes[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
-            return "image/png";
-        if (bytes.Length >= 12 && bytes[..4].SequenceEqual("RIFF"u8) && bytes.Slice(8, 4).SequenceEqual("WEBP"u8))
-            return "image/webp";
-        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
-            return "image/jpeg";
-        // Extension and legacy metadata fixtures may not expose a reliable upstream
-        // content type. JPEG remains the compatibility fallback used by Jellyfin.
-        return "image/jpeg";
-    }
+    // Cover addresses come from provider and extension metadata, so they are fetched only from public addresses.
+    private HttpClient ExternalArtworkClient() =>
+        HttpContext?.RequestServices?.GetService<IHttpClientFactory>()?.CreateClient(OutboundRequestGuard.MetadataHttpClientName) ??
+        _proxyService.HttpClient;
 
     private IActionResult MissingExternalImage()
     {

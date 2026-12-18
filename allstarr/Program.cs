@@ -391,6 +391,10 @@ builder.Services.AddHttpClient(BackendConnectionVerifier.HttpClientName, client 
 }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() =>
     new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
+// Cover art and other addresses from provider and extension metadata connect only to public addresses, on every hop.
+builder.Services.AddHttpClient(allstarr.Core.Operations.OutboundRequestGuard.MetadataHttpClientName).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(allstarr.Core.Operations.OutboundRequestGuard.CreateMetadataHandler);
+
 // Preserve pooled connections across scoped Jellyfin proxy instances.
 builder.Services.AddHttpClient(JellyfinProxyService.HttpClientName)
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler

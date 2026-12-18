@@ -91,7 +91,7 @@ public sealed class ReleaseArtworkReader(IProtocolProviderGateway gateway, IMedi
 
     private async Task<MediaAssetSource?> FetchAsync(Uri uri, CancellationToken token)
     {
-        using var response = await clients.CreateClient().GetAsync(uri, token);
+        using var response = await clients.CreateClient(OutboundRequestGuard.MetadataHttpClientName).GetAsync(uri, token);
         var contentType = response.Content.Headers.ContentType?.MediaType;
         if (!response.IsSuccessStatusCode || contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
             response.Content.Headers.ContentLength > MaximumBytes) return null;

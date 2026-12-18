@@ -80,7 +80,7 @@ public sealed class DownloadArtworkReader(IProtocolProviderGateway gateway, IMed
                 !OutboundRequestGuard.TryCreateSafeHttpUri(url, out var uri, out _) || uri == null) continue;
             try
             {
-                using var response = await clients.CreateClient().GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
+                using var response = await clients.CreateClient(OutboundRequestGuard.MetadataHttpClientName).GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
                 var contentType = response.Content.Headers.ContentType?.MediaType;
                 if (!response.IsSuccessStatusCode || contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
                     response.Content.Headers.ContentLength > MaximumBytes) continue;

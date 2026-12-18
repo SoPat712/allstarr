@@ -1171,19 +1171,24 @@ public partial class SubsonicController : ControllerBase
                     return null;
                 }
 
-                using var response = await _proxyService.HttpClient.GetAsync(coverUri, token);
-                var contentType = response.Content.Headers.ContentType?.MediaType;
+                // Cover addresses come from provider and extension metadata, so they are fetched only from public addresses.
+                var external = HttpContext?.RequestServices?.GetService<IHttpClientFactory>()?
+                    .CreateClient(OutboundRequestGuard.MetadataHttpClientName) ?? _proxyService.HttpClient;
+                using var response = await external.GetAsync(coverUri, token);
+                var declared = response.Content.Headers.ContentType?.MediaType;
                 if (!response.IsSuccessStatusCode ||
                     response.Content.Headers.ContentLength > MaximumArtworkBytes ||
-                    contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == false)
+                    declared != null && ImageContent.ContentType(declared, default) == null)
                     return null;
                 await response.Content.LoadIntoBufferAsync(MaximumArtworkBytes, token);
                 var bytes = await response.Content.ReadAsByteArrayAsync(token);
+                // Without a declared type the bytes must be a picture; anything else an address answered stays here.
+                if (ImageContent.ContentType(declared, bytes) is not { } contentType) return null;
                 if (resourceKind == "artist" &&
                     !await ArtistArtworkCache.ObserveAsync(_cache, provider, resourceId, coverUrl!, bytes)) return null;
                 return new MediaAssetSource(
                     bytes,
-                    contentType ?? "image/jpeg",
+                    contentType,
                     response.Headers.ETag?.Tag,
                     response.Content.Headers.LastModified);
             },
