@@ -307,7 +307,7 @@ public sealed partial class EncryptedSecretStore
         if (referenceId.HasValue) grants = grants.Where(item => item.Id == referenceId.Value);
         var reference = await grants.OrderByDescending(item => item.UpdatedAt)
             .Select(item => (Guid?)item.Id).FirstOrDefaultAsync(cancellationToken)
-            ?? throw new UnauthorizedAccessException("Playlist management consent is required for this listener.");
+            ?? throw new UnauthorizedAccessException("This listener has not allowed Subsonic access.");
         return await OpenAsync(reference, new SecretAccessContext(user.Id, BackendCredentialScope.SubsonicPurpose), cancellationToken);
     }
 

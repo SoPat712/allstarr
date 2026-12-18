@@ -683,7 +683,7 @@ public sealed partial class PlaylistLinksController(
             {
                 var grant = await CurrentPlaylistCredentialAsync(
                     context, session.AllstarrUserId!.Value, request.TargetBackendInstanceId, cancellationToken);
-                if (!grant.HasValue) return Conflict(new { error = "Allow playlist management in your Accounts page before creating a backend playlist." });
+                if (!grant.HasValue) return Conflict(new { error = "Choose Allow Subsonic access in Sources › Accounts before creating a playlist on your media server." });
                 if (request.TargetCredentialReferenceId.HasValue && request.TargetCredentialReferenceId != grant)
                     return BadRequest(new { error = "The playlist credential is no longer current." });
                 request = request with { TargetCredentialReferenceId = grant };
@@ -769,7 +769,7 @@ public sealed partial class PlaylistLinksController(
             {
                 var grant = await CurrentPlaylistCredentialAsync(
                     context, existing.OwnerUserId, existing.TargetBackendInstanceId, cancellationToken);
-                if (!grant.HasValue) return Conflict(new { error = "Allow playlist management in your Accounts page before updating a backend playlist." });
+                if (!grant.HasValue) return Conflict(new { error = "Choose Allow Subsonic access in Sources › Accounts before updating a playlist on your media server." });
                 if (request.TargetCredentialReferenceId.HasValue && request.TargetCredentialReferenceId != grant)
                     return BadRequest(new { error = "The playlist credential is no longer current." });
                 request = request with { TargetCredentialReferenceId = grant };

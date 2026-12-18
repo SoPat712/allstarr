@@ -17,8 +17,7 @@ public sealed class LibraryIndexDiagnostics(IDbContextFactory<AllstarrDbContext>
     public const string SubsonicAccessHref = "#/sources/accounts";
     public const string SubsonicAccessMessage =
         "Allstarr can read a Subsonic library in the background only with a listener's permission, which keeps their " +
-        "password encrypted for it. Allow it in Sources, Accounts, under Playlist management, or sign in again with " +
-        "\"Let Allstarr manage my playlists\" ticked.";
+        "password encrypted for it. Choose Allow Subsonic access in Sources › Accounts, or tick it when you sign in.";
 
     internal static string Scope(Guid? owner, LibraryIndexJobPayload payload) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
