@@ -882,6 +882,8 @@ app.UseExceptionHandler();
 
 app.UseMiddleware<CorrelationMiddleware>();
 app.UseMiddleware<PlaybackStartTimingMiddleware>();
+// Until setup is finished a music app is told so in its own protocol, before any route expects a media server.
+app.UseMiddleware<SetupPendingMusicPortMiddleware>();
 
 app.UseWhen(context => !context.Request.Path.StartsWithSegments("/allstarr/v1/events", StringComparison.OrdinalIgnoreCase),
     branch => branch.UseResponseCompression());

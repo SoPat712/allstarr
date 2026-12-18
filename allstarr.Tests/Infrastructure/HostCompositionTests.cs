@@ -56,6 +56,42 @@ public sealed class HostCompositionTests
     }
 
     [Fact]
+    public async Task FreshHost_TellsMusicAppsInTheirOwnProtocolThatSetupIsUnfinished()
+    {
+        using var factory = new AllstarrFactory("Jellyfin", pendingBackend: true);
+        using var client = factory.CreateClient();
+
+        using var jellyfin = await client.GetAsync("/System/Info/Public");
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, jellyfin.StatusCode);
+        Assert.Equal("application/problem+json", jellyfin.Content.Headers.ContentType?.MediaType);
+        using (var problem = System.Text.Json.JsonDocument.Parse(await jellyfin.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(503, problem.RootElement.GetProperty("status").GetInt32());
+            Assert.Equal("Allstarr isn't set up yet. Finish setup in its dashboard.", problem.RootElement.GetProperty("detail").GetString());
+        }
+        using var signIn = await client.PostAsync("/Users/AuthenticateByName",
+            new StringContent("{\"Username\":\"listener-fixture\",\"Pw\":\"fixture\"}", System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, signIn.StatusCode);
+
+        using var json = await client.GetAsync("/rest/ping.view?u=listener-fixture&p=fixture&v=1.16.1&c=fixture&f=json");
+        Assert.Equal(System.Net.HttpStatusCode.OK, json.StatusCode);
+        using (var envelope = System.Text.Json.JsonDocument.Parse(await json.Content.ReadAsStringAsync()))
+        {
+            var response = envelope.RootElement.GetProperty("subsonic-response");
+            Assert.Equal("failed", response.GetProperty("status").GetString());
+            Assert.Equal(0, response.GetProperty("error").GetProperty("code").GetInt32());
+            Assert.Equal("Allstarr isn't set up yet. Finish setup in its dashboard.", response.GetProperty("error").GetProperty("message").GetString());
+        }
+        using var xml = await client.GetAsync("/rest/search3?u=listener-fixture&p=fixture&v=1.16.1&c=fixture&query=love");
+        var document = System.Xml.Linq.XDocument.Parse(await xml.Content.ReadAsStringAsync());
+        Assert.Equal("failed", document.Root!.Attribute("status")!.Value);
+        Assert.Equal("Allstarr isn't set up yet. Finish setup in its dashboard.",
+            document.Root.Elements().Single(item => item.Name.LocalName == "error").Attribute("message")!.Value);
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+    }
+
+    [Fact]
     public async Task AudioMuse_is_optional_in_core_and_uses_a_private_bounded_transport()
     {
         using var factory = new AllstarrFactory("Jellyfin", pendingBackend: true);
