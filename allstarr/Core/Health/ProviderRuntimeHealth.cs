@@ -43,6 +43,13 @@ public interface IProviderOutcomeObserver
 
     ProviderError? GetPlaybackCooldownFailure(ProviderExecutionContext context, ProviderExternalResourceId track,
         ProviderAudioQuality quality) => null;
+
+    /// <summary>How long this song stays paused at this source, when a failure paused it.</summary>
+    TimeSpan? GetPlaybackCooldownRemaining(ProviderExecutionContext context, ProviderExternalResourceId track,
+        ProviderAudioQuality quality) => null;
+
+    /// <summary>How long the source and account stay paused for this capability, when they are.</summary>
+    TimeSpan? GetPauseRemaining(string providerId, Guid? accountId, ProviderCapabilityKind capability) => null;
 }
 
 public sealed record PlaybackStartObservation(TimeSpan MedianStart, ProviderMediaFormat? Media);
@@ -264,6 +271,24 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
         }
     }
 
+    public TimeSpan? GetPlaybackCooldownRemaining(ProviderExecutionContext context, ProviderExternalResourceId track,
+        ProviderAudioQuality quality)
+    {
+        lock (_sync)
+        {
+            if (!_playbackFailures.TryGetValue(PlaybackKey(context, track, quality), out var failure)) return null;
+            var remaining = failure.Until - _clock.UtcNow;
+            return remaining > TimeSpan.Zero ? remaining : null;
+        }
+    }
+
+    public TimeSpan? GetPauseRemaining(string providerId, Guid? accountId, ProviderCapabilityKind capability)
+    {
+        if (Get(Key(providerId, accountId, capability.ToString())) is not { } current) return null;
+        var remaining = current.RetryAfter - _clock.UtcNow;
+        return remaining > TimeSpan.Zero ? remaining : null;
+    }
+
     private readonly record struct PlaybackItemKey(string Provider, string? Catalog, string Track, Guid? Account,
         long? Revision, ProviderAudioQuality Quality);
 
@@ -327,6 +352,10 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                     cooldown = TimeSpan.FromSeconds(Math.Min(MaximumDownloadPauseSeconds,
                         _options.CircuitOpenSeconds * Math.Pow(2, Math.Min(openCount - 1, 10))));
                 if (retryAfter > cooldown) cooldown = TimeSpan.FromSeconds(Math.Min(retryAfter.Value.TotalSeconds, 86400));
+                // A rate limit is the service saying when it takes requests again; the source is back exactly then, not
+                // after the longer pause a failing source gets. A shorter ask is honoured as given.
+                if (busy && retryAfter is { } told && told > TimeSpan.Zero)
+                    cooldown = TimeSpan.FromSeconds(Math.Min(told.TotalSeconds, 86400));
                 var priorHealth = comparable ? previous!.HealthBeforeProbe ?? previous.Health : ProviderHealthState.Unknown;
                 if (media && !withinWindow && priorHealth == ProviderHealthState.Degraded) priorHealth = ProviderHealthState.Unknown;
                 var health = success ? ProviderHealthState.Healthy : !busy && (!passive && !media || opens) ? ProviderHealthState.Degraded : priorHealth;
