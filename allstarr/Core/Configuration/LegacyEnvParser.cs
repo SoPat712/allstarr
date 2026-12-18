@@ -427,7 +427,7 @@ public static class LegacyEnvParser
                 "The old Apple service is no longer used. To download from Apple Music, turn on Apple downloads in the setup guide.", true);
         if (key.Equals("MUSIC_SERVICE", StringComparison.OrdinalIgnoreCase) && value.Equals("SquidWTF", StringComparison.OrdinalIgnoreCase))
             return new(key, value, line, LegacyEnvDisposition.IgnoredDeprecated, "choose_source",
-                "SquidWTF is no longer available, and nothing is chosen in its place. Connect a Deezer or Qobuz account, or add the SpotiFLAC extension catalog and install a service from it; the setup guide's \"Choose your sources\" step has its address.", false);
+                "SquidWTF is no longer available. The built-in Monochrome source can play songs other sources find, but it can't search. To search, connect a Deezer or Qobuz account, or add the SpotiFLAC extension catalog and install a service from it; the setup guide's \"Choose your sources\" step has its address.", false);
         if (key.Equals("MUSIC_SERVICE", StringComparison.OrdinalIgnoreCase) && value.ToLowerInvariant() is "deezer" or "qobuz")
             return new(key, value.ToLowerInvariant(), line, LegacyEnvDisposition.DurableSetting, "import_if_absent",
                 "Your old music source is tried first for streaming. Check the order for the rest in Settings → Music sources.", false, "Providers:StreamingOrder");

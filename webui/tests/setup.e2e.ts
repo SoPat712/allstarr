@@ -87,7 +87,7 @@ test("Fresh setup keeps verification errors recoverable and refuses unavailable 
 const guideSteps = [
   { id: "backend-identity", title: "Your media server", explanation: "Your verified account owns library access.", required: true, href: null },
   { id: "legacy-environment", title: "Review previous settings", explanation: "Preview first. Original files stay read-only.", required: false, href: "#/settings/setup" },
-  { id: "sources", title: "Choose your sources", explanation: "SquidWTF is no longer available, and nothing is chosen in its place. To search and play music you do not own, connect a Deezer or Qobuz account or install an extension. Accounts brought over from version 2 are switched on only if their sign-in still works.", required: false, href: "#/sources/services" },
+  { id: "sources", title: "Choose your sources", explanation: "SquidWTF is no longer available. The built-in Monochrome source needs no account and can play a song another source has found, but it can't search. To search and play music you do not own, connect a Deezer or Qobuz account or install an extension. Accounts brought over from version 2 are switched on only if their sign-in still works.", required: false, href: "#/sources/services" },
   { id: "apple", title: "Optional Apple downloads", explanation: "Apple downloads are off by default. Run the displayed host command only when you want downloads.", required: false, href: "#/integrations/services/apple-musickit" },
 ];
 async function guideFixture(page: import("@playwright/test").Page, finished = false, steps = guideSteps,
@@ -142,7 +142,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await guide.getByRole("button", { name: "Skip for now" }).click();
     await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
     await expect(guide.getByRole("link", { name: "Open Sources", exact: true })).toHaveAttribute("href", "#/sources/services");
-    await expect(guide.getByText(/nothing is chosen in its place/)).toBeVisible();
+    await expect(guide.getByText(/Monochrome source needs no account/)).toBeVisible();
     // Every installation is asked about the extension catalog; only one from version 2 hears about SquidWTF.
     const offer = guide.getByRole("region", { name: "Use the SpotiFLAC extensions?" });
     await expect(offer.getByRole("button", { name: "Yes, add this catalog" })).toBeVisible();
@@ -326,7 +326,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
 test("The setup guide asks whether to use the SpotiFLAC extension catalog and adds it when the administrator says yes", async ({ page }) => {
   const address = "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json";
   await guideFixture(page, false, [...guideSteps.map(step => step.id === "sources"
-    ? { ...step, explanation: "SquidWTF is no longer available, and nothing is chosen in its place." } : step),
+    ? { ...step, explanation: "SquidWTF is no longer available. The built-in Monochrome source can't search." } : step),
     { id: "deployment", title: "Finish the upgrade", explanation: "Download a backup and keep your original folders.", required: false, href: "#/settings/backups" }]);
   const registries: Array<Record<string, unknown>> = [];
   let posted: Record<string, unknown> | null = null;

@@ -73,7 +73,7 @@ Your music apps show your own library as usual. Songs from connected services ap
 
 A few built-in sources need no account:
 
-- **Monochrome** is an account-free streaming source.
+- **Monochrome** is an account-free lossless streaming source. It plays songs other sources have found but can't search on its own.
 - **ArtistGrid** lists individual versions from artist trackers, such as leaks and alternate takes. It is **Manual only** by default. Search for the artist's name and an optional song title, then pick the exact version in a match.
 
 How playback picks a source, and what `[A]` titles mean in each app, is in [client compatibility](operations/client-compatibility.md).
