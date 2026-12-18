@@ -66,7 +66,7 @@ The dashboard listens only on the host's loopback address unless you change it.
 
 Music apps browse your library straight from the media server, so browsing works at once. Matching playlist songs to your own files, mixes and adding to the library use Allstarr's index of your library.
 
-- While the index is empty, as on a new installation, it starts at once; otherwise it waits about three minutes after a start. It refreshes every 15 minutes, and a sign-in asks for a refresh straight away. It covers each person from their first sign-in. A large library takes a while to read the first time.
+- While the index is empty, as on a new installation, it starts at once; otherwise it waits about three minutes after a start. It refreshes every 15 minutes, and a sign-in asks for a refresh straight away, so the administrator's first sign-in after setup is indexed at once. Once songs are indexed, sign-ins close together share at most one refresh a minute. It covers each person from their first sign-in. A large library takes a while to read the first time.
 - Administrators see how many songs are indexed on Home's **Library** card. **Activity → Jobs** shows **Refresh library index** runs and any failure.
 - On Jellyfin, the index needs saved media-server access. Leave **Let Allstarr tell Jellyfin when it adds songs** on during setup (the default), or turn on **Allow playlist sync and library scans** in the **Media server** card of **Settings → People and sign-in**.
 - On Subsonic, the index needs one listener to allow it: **Allow Subsonic access** in the setup form or at sign-in, or the same button in **Sources → My accounts**. Until then Home and the setup guide say the library isn't indexed yet.

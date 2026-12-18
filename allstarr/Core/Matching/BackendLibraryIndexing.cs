@@ -506,6 +506,23 @@ public sealed class LibraryIndexMaintenanceService(
         return await db.LibraryTracks.AsNoTracking().AnyAsync(cancellationToken) ? StartupGrace : TimeSpan.Zero;
     }
 
+    /// <summary>
+    /// How long a sign-in's refresh waits after the pass that began at <paramref name="started"/>. Until the first
+    /// songs are indexed there is no work to spread out: on a fresh Jellyfin installation the pass at start finds no
+    /// listener yet, and the administrator's first sign-in, usually seconds later, is indexed at once.
+    /// </summary>
+    internal async Task<TimeSpan> SignInWaitAsync(DateTimeOffset started, CancellationToken cancellationToken)
+    {
+        var remaining = SignInRefreshGap - (clock.UtcNow - started);
+        if (remaining <= TimeSpan.Zero) return TimeSpan.Zero;
+        try { return await FirstRunDelayAsync(cancellationToken) == TimeSpan.Zero ? TimeSpan.Zero : remaining; }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogDebug("The library index state could not be read for a sign-in refresh ({ExceptionType})", exception.GetType().Name);
+            return remaining;
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         TimeSpan firstDelay;
@@ -545,8 +562,8 @@ public sealed class LibraryIndexMaintenanceService(
             {
                 if (refreshSignal == null) await Task.Delay(RefreshInterval, stoppingToken);
                 else if (await refreshSignal.WaitAsync(RefreshInterval, stoppingToken) &&
-                         clock.UtcNow - started < SignInRefreshGap)
-                    await Task.Delay(SignInRefreshGap - (clock.UtcNow - started), stoppingToken);
+                         await SignInWaitAsync(started, stoppingToken) is var wait && wait > TimeSpan.Zero)
+                    await Task.Delay(wait, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
         }

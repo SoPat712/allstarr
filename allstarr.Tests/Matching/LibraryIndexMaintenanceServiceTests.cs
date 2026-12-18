@@ -492,6 +492,50 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FirstSignInAfterSetup_IsIndexedAtOnceAndLaterSignInsKeepTheGap()
+    {
+        var storage = new DurableStorageState(_database.StorageOptions);
+        storage.Set(DurableStorageReadiness.Ready, "fixture");
+        var options = new DurableJobOptions();
+        var signal = new LibraryIndexRefreshSignal();
+        using var service = new LibraryIndexMaintenanceService(_factory, new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), _clock),
+            storage, _clock, NullLogger<LibraryIndexMaintenanceService>.Instance, new TestBackendLibraryAccess(_factory, "music"),
+            new LibraryIndexDiagnostics(_factory, _clock, NullLogger<LibraryIndexDiagnostics>.Instance), refreshSignal: signal);
+
+        // The pass at start finds no listener; the administrator signs in moments later.
+        await service.StartAsync(default);
+        await Task.Delay(500);
+        var administrator = Identity(Guid.CreateVersion7(), "jellyfin", "administrator-fixture");
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.Users.Add(administrator);
+            await db.SaveChangesAsync();
+        }
+        signal.Request();
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        var jobs = 0;
+        while (jobs == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50);
+            await using var db = await _factory.CreateDbContextAsync();
+            jobs = await db.Jobs.CountAsync(job => job.Type == "library.index" && job.OwnerUserId == administrator.Id);
+        }
+        await service.StopAsync(default);
+        Assert.Equal(1, jobs);
+
+        // A sign-in soon after a pass on an indexed library still waits out the rest of the gap.
+        Assert.Equal(TimeSpan.Zero, await service.SignInWaitAsync(_now, default));
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.LibraryTracks.Add(Track(administrator, _now));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(LibraryIndexMaintenanceService.SignInRefreshGap - TimeSpan.FromSeconds(10),
+            await service.SignInWaitAsync(_now.AddSeconds(-10), default));
+        Assert.Equal(TimeSpan.Zero, await service.SignInWaitAsync(_now.AddMinutes(-2), default));
+    }
+
+    [Fact]
     public async Task RefreshSignal_EndsTheWaitOnceForRequestsMadeTogether()
     {
         var signal = new LibraryIndexRefreshSignal();
