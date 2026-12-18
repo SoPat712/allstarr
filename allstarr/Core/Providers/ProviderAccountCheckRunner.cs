@@ -3,6 +3,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Extensions;
 using allstarr.Core.Protocols;
 using allstarr.Core.Secrets;
+using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -49,7 +50,8 @@ public sealed class ProviderAccountCheckRunner(
     EncryptedSecretStore? secrets = null,
     IProviderRegistry? registry = null,
     IProviderCheckSessions? sessions = null,
-    ProviderCtsDiagnosticRunner? media = null) : IProviderCheckRunner
+    ProviderCtsDiagnosticRunner? media = null,
+    IEffectiveProviderPolicyResolver? policy = null) : IProviderCheckRunner
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     // Checks a source asked to wait (rate-limited) since its last pass: said once at Information, then at Debug.
@@ -92,6 +94,11 @@ public sealed class ProviderAccountCheckRunner(
                     .Where(item => accountId == null && (providerId == null || string.Equals(item.Provider, providerId, StringComparison.OrdinalIgnoreCase)))
                     .Select(item => (Status: item, Account: (ProviderAccountRecord?)null)))
                 .Where(item => item.Status.IsEnabled && status.CanTestCapability(item.Status.Provider, item.Status.Capability)).ToArray();
+            if (providerId == null)
+            {
+                var used = await UsedAutomaticallyAsync(db, token);
+                targets = targets.Where(item => used(item.Status.Provider)).ToArray();
+            }
             var success = true;
             var correlation = Guid.NewGuid().ToString("N");
             for (var index = 0; index < targets.Length; index++)
@@ -181,6 +188,21 @@ public sealed class ProviderAccountCheckRunner(
             return success;
         }
         finally { gate.Release(); }
+    }
+
+    // A scheduled sweep skips sources that nobody uses on their own: Manual only (ArtistGrid's default) or Off for the
+    // household and for every listener's own setting. Checking them would contact services no one asked for and warn
+    // administrators about failures nothing automatic depends on. Test, sign-in and account changes still check them.
+    private async Task<Func<string, bool>> UsedAutomaticallyAsync(AllstarrDbContext db, CancellationToken token)
+    {
+        if (policy == null) return _ => true;
+        var snapshots = new List<EffectiveProviderPolicySnapshot> { await policy.ResolveAsync(token) };
+        var owners = await db.RuntimeSettings.AsNoTracking()
+            .Where(row => row.OwnerUserId != null && row.Key == ProviderUsePolicy.SettingKey &&
+                db.Users.Any(user => user.Id == row.OwnerUserId && user.Enabled))
+            .Select(row => row.OwnerUserId!.Value).Distinct().ToArrayAsync(token);
+        foreach (var owner in owners) snapshots.Add(await policy.ResolveForUserAsync(owner, token));
+        return provider => snapshots.Any(snapshot => snapshot.IsAutomatic(provider));
     }
 
     private async Task<ProviderCheckResult> CheckAsync(ProviderRuntimeStatusKey key, ProviderAccountRecord? account,

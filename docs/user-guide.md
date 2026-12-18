@@ -68,7 +68,7 @@ Your music apps show your own library as usual. Songs from connected services ap
 - Songs from outside your library are marked **[A]** and explicit songs **[E]**. You can turn either marker off in [Listening settings](#listening-settings).
 - Paste a Spotify, Apple Music, Deezer, Qobuz, Tidal or YouTube Music link to a song, album or artist into search in any app to find exactly that. A song from a service your household doesn't use is found on one it does, by its ISRC or by its title, artist and length.
 - When a song exists in your library, it plays from there. Otherwise Allstarr plays it from a connected service. If the first source is slow to start, Allstarr also tries the next one and keeps whichever starts first.
-- Each service has a **Use this source** switch on its page in **Sources**: **On** (used automatically), **Manual only** (shown in search and matching for you to choose, never used on its own), or **Off**. **Follow** uses the household setting.
+- Each service has a **Use this source** switch on its page in **Sources**: **On** (used automatically), **Manual only** (shown in search and matching for you to choose, never used on its own), or **Off**. **Follow** uses the household setting. The regular background check of each service skips one that is **Manual only** or **Off** for the household and every listener; **Test** on its page still checks it.
 - Services can rate-limit requests or ask for verification. If a song won't play, try again in a few minutes or pick another source, and [report it](#report-a-problem) with the song and app version if it keeps failing.
 
 A few built-in sources need no account:

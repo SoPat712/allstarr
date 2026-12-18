@@ -66,6 +66,69 @@ public sealed class ProviderAccountCheckRunnerTests
     }
 
     [Fact]
+    public async Task ScheduledSweep_SkipsSourcesNobodyUsesAutomatically()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new ProviderCheckServiceTests.Factory(database.Options);
+        var handler = new Handler();
+        var config = Config("lrclib");
+        var time = new ManualTimeProvider();
+        var history = new ProviderCheckHistory(factory, time);
+        static EffectiveProviderPolicySnapshot Modes(ProviderUseMode mode) => new(
+            System.Collections.Immutable.ImmutableDictionary<ProviderCapabilityKind, System.Collections.Immutable.ImmutableArray<string>>.Empty,
+            System.Collections.Immutable.ImmutableHashSet<string>.Empty, "High", 0.07)
+        { ProviderModes = System.Collections.Immutable.ImmutableDictionary<string, ProviderUseMode>.Empty.Add("lrclib", mode) };
+        var policy = new Mock<IEffectiveProviderPolicyResolver>();
+        policy.Setup(item => item.ResolveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Modes(ProviderUseMode.ManualOnly));
+        policy.Setup(item => item.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Modes(ProviderUseMode.Automatic));
+        var runner = new ProviderAccountCheckRunner(factory, Manager(config, handler, time), history, config, time,
+            NullLogger<ProviderAccountCheckRunner>.Instance, policy: policy.Object);
+        static bool Lrclib(string path) => path.StartsWith("lrclib.net/", StringComparison.Ordinal);
+
+        Assert.True(await runner.SweepAsync(default));
+        Assert.DoesNotContain(handler.Paths, Lrclib);
+
+        // Test and sign-in ask for one source and still check a manual-only one.
+        await runner.SweepAsync(default, "lrclib");
+        Assert.Single(handler.Paths, Lrclib);
+
+        // A listener who turned the source on for themselves keeps it in the scheduled checks.
+        var listener = Guid.CreateVersion7();
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Users.Add(new UserRecord
+            {
+                Id = listener,
+                BackendType = "jellyfin",
+                BackendInstanceId = "fixture",
+                BackendPrincipalId = "listener-fixture",
+                DisplayName = "Fixture listener",
+                Enabled = true,
+                CreatedAt = time.GetUtcNow(),
+                UpdatedAt = time.GetUtcNow()
+            });
+            db.RuntimeSettings.Add(new RuntimeSettingRecord
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = listener,
+                Key = ProviderUsePolicy.SettingKey,
+                ValueType = RuntimeSettingValueType.String,
+                ValueJson = "\"{\\\"lrclib\\\":\\\"automatic\\\"}\"",
+                Source = "preferences-fixture",
+                CreatedAt = time.GetUtcNow(),
+                UpdatedAt = time.GetUtcNow(),
+                Revision = 1
+            });
+            await db.SaveChangesAsync();
+        }
+        handler.Paths.Clear();
+        await runner.SweepAsync(default);
+        Assert.Single(handler.Paths, Lrclib);
+        policy.Verify(item => item.ResolveForUserAsync(listener, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task History_RestoresRecentMediaPassesBeforeAnIsolatedFailure()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
