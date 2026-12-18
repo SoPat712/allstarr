@@ -13,6 +13,7 @@ public class SubsonicProxyService
     private readonly SubsonicSettings _subsonicSettings;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ProtocolStreamingResponseAdapter _streamingResponseAdapter;
+    private readonly SubsonicServerEnvelope? _serverEnvelope;
     internal SubsonicVerificationCache Verifications { get; }
 
     public HttpClient HttpClient => _httpClient;
@@ -22,8 +23,10 @@ public class SubsonicProxyService
         Microsoft.Extensions.Options.IOptions<SubsonicSettings> subsonicSettings,
         IHttpContextAccessor httpContextAccessor,
         ProtocolStreamingResponseAdapter? streamingResponseAdapter = null,
-        SubsonicVerificationCache? verificationCache = null)
+        SubsonicVerificationCache? verificationCache = null,
+        SubsonicServerEnvelope? serverEnvelope = null)
     {
+        _serverEnvelope = serverEnvelope;
         _httpClient = httpClientFactory.CreateClient("SubsonicBackend");
         _subsonicSettings = subsonicSettings.Value;
         _httpContextAccessor = httpContextAccessor;
@@ -67,6 +70,7 @@ public class SubsonicProxyService
         EvictFailedVerification(parameters, response.StatusCode, []);
         var body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
         EvictFailedVerification(parameters, response.StatusCode, body);
+        if (response.IsSuccessStatusCode) _serverEnvelope?.Remember(body, response.Content.Headers.ContentType?.MediaType);
 
         var headers = response.Headers
             .Concat(response.Content.Headers)

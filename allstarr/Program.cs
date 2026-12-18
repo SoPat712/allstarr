@@ -649,6 +649,8 @@ else if (backendType == BackendType.Subsonic)
     builder.Services.AddSingleton<SubsonicPlaybackSessions>();
     builder.Services.AddScoped<SubsonicAuthFilter>();
     builder.Services.AddScoped<SubsonicExceptionFilter>();
+    builder.Services.AddSingleton<SubsonicServerEnvelope>();
+    builder.Services.AddScoped<SubsonicEnvelopeResultFilter>();
 }
 else
 {

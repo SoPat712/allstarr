@@ -30,6 +30,7 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(ProtocolExecutionContextFilter), Order = int.MinValue + 1)]
 [ServiceFilter(typeof(CleanOnlyProtocolFilter), Order = int.MinValue + 2)]
 [ServiceFilter(typeof(SubsonicExceptionFilter))]
+[ServiceFilter(typeof(SubsonicEnvelopeResultFilter), Order = int.MaxValue)]
 public partial class SubsonicController : ControllerBase
 {
     private const int MaximumArtworkBytes = 10 * 1024 * 1024;
