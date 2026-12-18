@@ -40,4 +40,11 @@ public sealed class ActivityPresentationTests
     [InlineData("00000000-0000-0000-0000-000000000001")]
     public void MissingNamesNeverExposeRawIds(string? name) =>
         Assert.Equal("Unknown user", ActivityPresentation.UserName(name));
+
+    // A maintenance loop that runs every minute stays out of Activity when it succeeds, and shows when it fails.
+    [Theory]
+    [InlineData("succeeded", "info", true)]
+    [InlineData("failed", "error", false)]
+    public void AMaintenanceLoopsRunIsRoutineOnlyWhenItSucceeded(string state, string severity, bool routine) =>
+        Assert.Equal(routine, ActivityPresentation.IsRoutine("Saved favorite details", state, severity, "run-completed"));
 }

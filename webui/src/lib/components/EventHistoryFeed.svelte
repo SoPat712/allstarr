@@ -327,7 +327,7 @@
 
 <PageStatus label="History status" items={[
   { label: loading ? "Loading history…" : countLabel(todayRows, "event") + " today" },
-  { label: counts.problems ? counts.problems + " need attention" : "Nothing failed", tone: counts.problems ? "warn" : "neutral" },
+  { label: counts.problems ? `${counts.problems} ${counts.problems === 1 ? "needs" : "need"} attention` : "Nothing failed", tone: counts.problems ? "warn" : "neutral" },
 ]} />
 
 {#if loading}

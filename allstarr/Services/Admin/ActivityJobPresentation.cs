@@ -152,7 +152,9 @@ internal static class ActivityJobPresentation
             job.LastAttemptOutcome == "deferred" &&
             (job.LastErrorCode == null || job.LastErrorCode == "track_rematch_batch_pending") ||
             // Waiting for a busy MusicBrainz or Last.fm is ordinary and needs no one's attention.
-            Core.Jobs.BusySourceWait.IsWaiting(job) ? "info" : Severity(job.State, health);
+            Core.Jobs.BusySourceWait.IsWaiting(job) ||
+            // So is a job that chose to wait for its next run (a planned continuation, not a failed attempt).
+            PlannedWait(job) ? "info" : Severity(job.State, health);
         IReadOnlyDictionary<string, string>? technical = null;
         if (health is { } healthContext)
         {
@@ -403,8 +405,12 @@ internal static class ActivityJobPresentation
         Core.Music.LyricsRefreshService.Type => "Look for better lyrics",
         Core.Jobs.UpkeepSchedules.RecordingDiscoveryJobType => "Recording identity backfill",
         Core.Jobs.UpkeepSchedules.WantedSongsJobType => "Wanted song retries",
+        Core.Wanted.WantedSongs.JobType => "Look for wanted songs",
         _ => "Background task"
     };
+
+    private static bool PlannedWait(DurableJobRecord job) => job.State == DurableJobState.RetryScheduled &&
+        string.Equals(job.LastAttemptOutcome, "deferred", StringComparison.OrdinalIgnoreCase) && job.LastErrorCode == null;
 
     private static string Severity(DurableJobState state, HealthContext? health)
     {

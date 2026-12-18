@@ -1233,19 +1233,19 @@ public class AdminUiController : ControllerBase
         var indexed = Count("indexed"); var seen = Count("seen");
         if (!indexed.HasValue || !seen.HasValue) return "Library scan completed; item counts were not retained.";
         var skippedPathless = Count("skippedPathless"); var skippedMalformed = Count("skippedMalformed");
-        var withoutArtist = Count("indexedWithoutArtist") is > 0 and var none ? $" ({none} without an artist tag)" : string.Empty;
+        var withoutArtist = Count("indexedWithoutArtist") is > 0 and var none ? $" ({none:N0} without an artist tag)" : string.Empty;
         var skipped = string.Empty;
         if (skippedPathless.HasValue && skippedMalformed.HasValue && skippedPathless <= long.MaxValue - skippedMalformed &&
             skippedPathless + skippedMalformed is > 0 and var total)
         {
             var reasons = new[]
             {
-                skippedPathless > 0 ? $"{skippedPathless} with no file path" : null,
-                skippedMalformed > 0 ? $"{skippedMalformed} with no title, id or date from the media server" : null
+                skippedPathless > 0 ? $"{skippedPathless:N0} with no file path" : null,
+                skippedMalformed > 0 ? $"{skippedMalformed:N0} with no title, id or date from the media server" : null
             }.OfType<string>();
-            skipped = $", {total} skipped ({string.Join(", ", reasons)}); the next refresh checks them again";
+            skipped = $", {total:N0} skipped ({string.Join(", ", reasons)}); the next refresh checks them again";
         }
-        return $"{indexed} indexed{withoutArtist}, {seen} seen{skipped}.";
+        return $"{indexed:N0} indexed{withoutArtist}, {seen:N0} seen{skipped}.";
     }
 
     private static AdminUiActivityItem AuditActivity(AuditEventRecord item)

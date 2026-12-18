@@ -397,6 +397,32 @@ public sealed partial class AdminUiActivityTests
     }
 
     [Fact]
+    public async Task Activity_AJobWaitingForItsNextRunIsNamedAndNeedsNoAttention_WhileAFailedAttemptStillDoes()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        // The wanted-song job looks again later by continuing: a planned wait, with no error.
+        var planned = HistoryJob(owner, allstarr.Core.Wanted.WantedSongs.JobType, DurableJobState.RetryScheduled, "deferred", now);
+        var failed = HistoryJob(owner, allstarr.Core.Wanted.WantedSongs.JobType, DurableJobState.RetryScheduled, "retry_scheduled", now.AddMinutes(-1));
+        failed.LastErrorCode = "source_unavailable";
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Jobs.AddRange(planned, failed);
+            await db.SaveChangesAsync();
+        }
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var shown = await ActivityJobPresentation.ResolveAsync(db, [planned, failed]);
+            Assert.Equal("info", shown[planned.Id].Severity);
+            Assert.Equal("Look for wanted songs", shown[planned.Id].DisplayName);
+            Assert.Equal("warning", shown[failed.Id].Severity);
+        }
+    }
+
+    [Fact]
     public async Task Activity_HistoryResolutionUsesOneUpdatingRowAndRetainsEarlierEvents()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

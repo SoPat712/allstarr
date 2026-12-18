@@ -15,6 +15,8 @@ internal static class ActivityPresentation
             normalized is "failed" or "rejected" or "unhealthy" or "unresolved" or "error" or "blocked" or "unauthorized") return false;
         return normalized is "pending" or "waiting" or "deferred" or "retryscheduled" ||
             action is "track-match.rematch" or "automatic.review" or "recording.odesli.enrich" ||
+            // A maintenance loop's successful run (every minute for some): Tasks shows it; Activity needn't.
+            action is "run-completed" ||
             // Upkeep of the library index: each indexed song and each pass that links library songs to recordings.
             action is "recording.library-link" or "library-recording-link.complete" or "track.create" or "track.update" ||
             // Recording bookkeeping keeps its plain title ("Recording added") and stays routine by its action.
