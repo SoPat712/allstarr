@@ -17,7 +17,7 @@ public class CacheSettings
     public int ProxyImagesDays { get; set; } = 14;
     public int TranscodeCacheMinutes { get; set; } = 60;
 
-    public string MediaDirectory { get; set; } = "/app/cache/media";
+    public string MediaDirectory { get; set; } = "/app/data/cache/media";
     public int MediaMaximumMegabytes { get; set; } = 512;
     public int MediaMaximumEntryMegabytes { get; set; } = 16;
     public int MediaCleanupFileLimit { get; set; } = 10_000;

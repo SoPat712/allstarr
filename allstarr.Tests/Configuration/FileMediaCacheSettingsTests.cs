@@ -11,7 +11,7 @@ public sealed class FileMediaCacheSettingsTests
         var options = FileMediaCacheOptions.FromConfiguration(
             new ConfigurationBuilder().AddInMemoryCollection().Build());
 
-        Assert.Equal("/app/cache/media", options.RootPath);
+        Assert.Equal("/app/data/cache/media", options.RootPath);
         Assert.Equal("/app/data/cache/metadata", options.MetadataRootPath);
         Assert.Equal(512L * 1024 * 1024, options.MaximumBytes);
         Assert.Equal(16 * 1024 * 1024, options.MaximumEntryBytes);
@@ -39,6 +39,19 @@ public sealed class FileMediaCacheSettingsTests
         Assert.Equal(1024L * 1024 * 1024, options.MaximumBytes);
         Assert.Equal(32 * 1024 * 1024, options.MaximumEntryBytes);
         Assert.Equal(25_000, options.MaximumCleanupFiles);
+    }
+
+    [Fact]
+    public void MediaCache_DefaultsIntoTheDataFolder()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:DataDirectory"] = "/data/custom" })
+            .Build();
+
+        var options = FileMediaCacheOptions.FromConfiguration(configuration);
+
+        Assert.Equal("/data/custom/cache/media", options.RootPath);
+        Assert.Equal("/data/custom/cache/metadata", options.MetadataRootPath);
     }
 
     [Fact]

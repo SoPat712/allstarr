@@ -12,10 +12,10 @@ Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DA
 | `keyring.json` | Keys for saved passwords, tokens and keys |
 | `data-protection/` | Protection keys for dashboard and extension sign-ins and playback links |
 | `.allstarr-storage` | Marker used to recognise a copied data folder |
-| `downloads/`, `kept/` | Downloaded and kept music |
+| `downloads/`, `kept/` | Downloaded and kept music; songs played from services are cached in `downloads/cache/` |
 | `extensions/` | Installed extension packages |
 | `apple-upload/` | Optional staged Apple APK/APKM packages |
-| `cache/` | Song cache and temporary download and import space |
+| `cache/` | Artwork, metadata and response caches, and temporary download and import space |
 | `backups/` | Verified database-and-key-ring archives |
 | `restore-pending/`, `pre-restore-*/` | A staged restore, and the files it replaced |
 

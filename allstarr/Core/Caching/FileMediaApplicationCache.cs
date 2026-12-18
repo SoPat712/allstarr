@@ -38,13 +38,15 @@ public sealed record FileMediaCacheOptions(
             (int)Math.Min(maximumBytes, int.MaxValue));
         cleanupLimit = Math.Clamp(cleanupLimit, 100, 100_000);
 
+        // Startup fills Cache:MediaDirectory from the data folder; the fallback names the same place.
+        var dataDirectory = configuration["Storage:DataDirectory"] ?? "/app/data";
         return new FileMediaCacheOptions(
-            configuration["Cache:MediaDirectory"] ?? "/app/cache/media",
+            configuration["Cache:MediaDirectory"] ?? Path.Combine(dataDirectory, "cache", "media"),
             maximumBytes,
             maximumEntryBytes,
             cleanupLimit,
             cleanupIntervalMinutes,
-            Path.Combine(configuration["Storage:DataDirectory"] ?? "/app/data", "cache", "metadata"));
+            Path.Combine(dataDirectory, "cache", "metadata"));
     }
 }
 
