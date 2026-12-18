@@ -132,6 +132,9 @@ public sealed record LegacyEnvMigrationStatus(
     public string? Source { get; init; }
     // What the most recent import that changed anything did (or the newest import, when none did), kept across restarts.
     public LegacyEnvMigrationLastResult? LastResult { get; init; }
+    // Each imported service account's latest check across every import, newest first: why an account is still off when
+    // a later import (an administrator's on Subsonic) checked other accounts only.
+    public IReadOnlyList<LegacyAccountCheck> AccountChecks { get; init; } = [];
     // An import ran by itself and no administrator has marked its result as read yet: the dashboard should show it.
     public bool NeedsReview => LastResult is { Automatic: true, AcknowledgedAt: null };
     // Parts of the old settings still waiting for an administrator's import in the dashboard.
@@ -202,6 +205,7 @@ public sealed partial class LegacyEnvMigrationService
             .OrderByDescending(item => item.AppliedAt)
             .Select(item => (DateTimeOffset?)item.AppliedAt)
             .FirstOrDefaultAsync(cancellationToken);
+        var results = completedAt.HasValue ? await ReadResultsAsync(db, cancellationToken) : default;
         return new(
             true,
             completedAt.HasValue,
@@ -209,7 +213,8 @@ public sealed partial class LegacyEnvMigrationService
             FirstRun: !completedAt.HasValue,
             completedAt)
         {
-            LastResult = completedAt.HasValue ? await ReadLastResultAsync(db, cancellationToken) : null
+            LastResult = results.Last,
+            AccountChecks = results.AccountChecks ?? []
         };
     }
 

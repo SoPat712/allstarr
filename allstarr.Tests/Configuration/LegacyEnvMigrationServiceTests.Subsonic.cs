@@ -116,6 +116,33 @@ public sealed partial class LegacyEnvMigrationServiceTests
     }
 
     [Fact]
+    public async Task Subsonic_HouseholdAccountsKeepTheirReasonAfterAnAdministratorsImport()
+    {
+        var configuration = SubsonicConfiguration();
+        await AutomaticImporter(configuration, Mock.Of<IBackendConnectionVerifier>(), Mock.Of<IHostApplicationLifetime>(),
+            SubsonicSource, BackendType.Subsonic).RunOnceAsync(default);
+        var household = (await SubsonicImporter(configuration).GetStatusAsync()).AccountChecks;
+        var administrator = await AddSubsonicAdministratorAsync();
+        var actor = new LegacyEnvMigrationActor("subsonic-admin-session", administrator, "subsonic-correlation");
+        var service = SubsonicImporter(configuration);
+        var preview = await service.PreviewAsync(Source(SubsonicSource), actor);
+        await service.ApplyAsync(preview.PreviewToken, preview.Revision, true, actor);
+
+        var status = await service.GetStatusAsync();
+
+        // The administrator's import checked one listener's accounts; the household's stay listed with their own reason.
+        Assert.Contains(status.LastResult!.AccountChecks, item => item.ProviderId == "listenbrainz");
+        Assert.Equal(["deezer", "listenbrainz", "spotify"], status.AccountChecks.Select(item => item.ProviderId).Order());
+        foreach (var providerId in new[] { "deezer", "spotify" })
+        {
+            var check = Assert.Single(status.AccountChecks, item => item.ProviderId == providerId);
+            Assert.Equal(Assert.Single(household, item => item.ProviderId == providerId), check);
+            Assert.False(check.Enabled);
+            Assert.False(string.IsNullOrWhiteSpace(check.Reason));
+        }
+    }
+
+    [Fact]
     public async Task SettingsCount_ThePreviewAndTheResultCountTheSameSettings_TheConnectionApart()
     {
         var configuration = SubsonicConfiguration();

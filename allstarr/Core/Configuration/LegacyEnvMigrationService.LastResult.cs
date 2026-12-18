@@ -95,11 +95,16 @@ public sealed partial class LegacyEnvMigrationService
 
     // An import that changed nothing does not hide the one before it. Receipts saved before summaries were kept have
     // none and are passed over, so an install imported only before then shows no last result.
-    private static async Task<LegacyEnvMigrationLastResult?> ReadLastResultAsync(
+    // Account checks are gathered from every import, newest first, one per service: on Subsonic the household's accounts
+    // (Deezer, Spotify) are checked by the import on the first start and one listener's (Last.fm, ListenBrainz) by an
+    // administrator's later import, whose result alone would leave the household accounts without their reason.
+    private static async Task<(LegacyEnvMigrationLastResult? Last, IReadOnlyList<LegacyAccountCheck> AccountChecks)> ReadResultsAsync(
         AllstarrDbContext db,
         CancellationToken cancellationToken)
     {
         LegacyEnvMigrationLastResult? newest = null;
+        LegacyEnvMigrationLastResult? last = null;
+        var checks = new List<LegacyAccountCheck>();
         var receipts = db.LegacyEnvImports.AsNoTracking()
             .Where(item => item.ResultJson.Contains(SummaryMarker))
             .OrderByDescending(item => item.AppliedAt)
@@ -109,11 +114,13 @@ public sealed partial class LegacyEnvMigrationService
         await foreach (var receipt in receipts.WithCancellation(cancellationToken))
         {
             if (ReadSummary(receipt.ResultJson) is not { Result: { } stored } summary) continue;
+            checks.AddRange(stored.AccountChecks.Where(check =>
+                !checks.Any(item => item.ProviderId.Equals(check.ProviderId, StringComparison.OrdinalIgnoreCase))));
             var result = stored with { ImportId = receipt.Id, AcknowledgedAt = summary.AcknowledgedAt };
-            if (summary.Changed) return result;
+            if (summary.Changed) last ??= result;
             newest ??= result;
         }
-        return newest;
+        return (last ?? newest, checks);
     }
 
     /// <summary>
