@@ -30,7 +30,9 @@ export function importGroups(items: Item[], playlists: Playlist[] = []) {
 
 // Shared accounts come as their own list; personal ones (scrobbling) only as the lines that carry them.
 export function importAccounts(preview: Pick<EnvMigrationPreview, "items" | "providerAccounts">) {
-  const ids = (preview.providerAccounts ?? []).map(account => account.providerId);
+  // An account already saved comes back as kept_existing; only those still to be created are "will be imported".
+  const ids = (preview.providerAccounts ?? []).filter(account => !account.action || account.action === "create_disabled_if_missing")
+    .map(account => account.providerId);
   for (const item of preview.items)
     if (item.action === "import_for_current_user" && item.providerId) ids.push(item.providerId);
   return [...new Set(ids.map(id => id.toLowerCase()))];

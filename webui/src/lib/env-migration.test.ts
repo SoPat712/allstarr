@@ -48,6 +48,11 @@ describe("old settings import groups", () => {
 
   it("names every account once, shared or personal", () => {
     expect(importAccounts({ items, providerAccounts: [{ providerId: "Deezer", reason: "", enabledAfterImport: false }] })).toEqual(["deezer", "lastfm"]);
+    // An account already saved is kept as it is, so it isn't listed as one to import.
+    expect(importAccounts({ items, providerAccounts: [
+      { providerId: "Deezer", reason: "", enabledAfterImport: false, action: "kept_existing" },
+      { providerId: "Qobuz", reason: "", enabledAfterImport: false, action: "create_disabled_if_missing" },
+    ] })).toEqual(["qobuz", "lastfm"]);
   });
 
   it("keeps playlists that still need something apart from the ones that can sync", () => {

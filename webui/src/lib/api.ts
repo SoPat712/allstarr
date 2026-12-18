@@ -437,7 +437,7 @@ export type EnvMigrationPreview = {
   nothingMissing?: boolean;
   notices?: string[];
   backend?: { backend: string; endpoint: string; savesConnection: boolean; serviceAccessAction?: string; explanation: string };
-  providerAccounts?: Array<{ providerId: string; reason: string; enabledAfterImport: boolean }>;
+  providerAccounts?: Array<{ providerId: string; reason: string; enabledAfterImport: boolean; action?: string }>;
   conflicts: string[];
   warnings: string[];
 };
