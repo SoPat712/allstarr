@@ -66,22 +66,28 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
         if (artistKey.Length == 0) return [];
         var owned = libraryAlbums.Select(album => FuzzyMatcher.NormalizeForMatching(album.Title)).ToHashSet(StringComparer.Ordinal);
+        // The artist search does not depend on the linked albums, so both are read at once.
+        var searching = owned.Count > 0 ? providers.SearchAsync(context, artistName, 0, 0, 20) : null;
         var linked = await SongLinksAsync(context, artistName);
         var services = linked.Select(link => Service(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
         var albums = (await Task.WhenAll(linked.Select(link => AlbumsAsync(context, link.ProviderId, link.ArtistId))))
             .SelectMany(found => found).ToList();
-        if (owned.Count > 0)
+        if (searching != null)
         {
-            var candidates = (await providers.SearchAsync(context, artistName, 0, 0, 20)).Artists
+            var candidates = (await searching).Artists
                 .Where(artist => !string.IsNullOrEmpty(artist.ExternalId) && !string.IsNullOrEmpty(artist.ExternalProvider) &&
                                  FuzzyMatcher.NormalizeForMatching(artist.Name) == artistKey && emptyArtists?.IsEmpty(artist) != true).ToArray();
             if (links != null && context.Actor?.EffectiveUserId is { } owner)
                 await links.RecordCandidatesAsync(owner, [artistName], candidates, context.CancellationToken);
-            foreach (var candidate in candidates.Where(artist => !services.Contains(Service(artist.ExternalProvider!)))
-                         .OrderByDescending(artist => artist.AlbumCount ?? 0).Take(CandidateArtists))
+            var chosen = candidates.Where(artist => !services.Contains(Service(artist.ExternalProvider!)))
+                .OrderByDescending(artist => artist.AlbumCount ?? 0).Take(CandidateArtists).ToArray();
+            // Each candidate's catalog is read at once rather than one after another; they are still weighed in order.
+            var catalogs = chosen.Select(candidate => AlbumsAsync(context, candidate.ExternalProvider!, candidate.ExternalId!)).ToArray();
+            for (var index = 0; index < chosen.Length; index++)
             {
+                var candidate = chosen[index];
                 if (services.Contains(Service(candidate.ExternalProvider!))) continue;
-                var catalog = await AlbumsAsync(context, candidate.ExternalProvider!, candidate.ExternalId!);
+                var catalog = await catalogs[index];
                 if (!catalog.Any(album => owned.Contains(FuzzyMatcher.NormalizeForMatching(album.Title)))) continue;
                 services.Add(Service(candidate.ExternalProvider!));
                 albums.AddRange(catalog);

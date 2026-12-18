@@ -25,6 +25,7 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
     private const int RelatedArtists = 24;
     private const string RelatedArtistsSource = "deezer";
     private const int Lookups = 4;
+    private static readonly TimeSpan RelatedStagger = TimeSpan.FromMilliseconds(500);
     private const int ArtistAlbumSample = 24;
     internal const int MaxCacheEntries = 500;
     private static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(2);
@@ -99,20 +100,26 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         void MarkUnavailable() => Interlocked.Exchange(ref cacheable, 0);
         var icons = new ConcurrentDictionary<string, ItemDetailsProvider?>(StringComparer.Ordinal);
         using var slots = new SemaphoreSlim(Lookups);
+        // Picks no longer needed once the first albums in related order fill the list are stopped, not waited for.
+        using var enough = CancellationTokenSource.CreateLinkedTokenSource(token);
         var work = related.Take(Math.Min(RelatedArtists, limit * 2)).Select(async artist =>
         {
-            try { await slots.WaitAsync(token); }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { return null; }
-            try { return await PickAsync(http, execution, artist, library, icons, libraryAlbums, libraryArtists, complete, MarkUnavailable).WaitAsync(token); }
+            try { await slots.WaitAsync(enough.Token); }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested || enough.IsCancellationRequested) { return null; }
+            try
+            {
+                var pickExecution = ClientApiV2.V2AutoplayReader.Bounded(execution, execution.Deadline, enough.Token);
+                return await PickAsync(http, pickExecution, artist, library, icons, libraryAlbums, libraryArtists, complete, MarkUnavailable).WaitAsync(enough.Token);
+            }
+            catch (OperationCanceledException) when (enough.IsCancellationRequested && !token.IsCancellationRequested) { return null; }
             catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException ||
                 exception is OperationCanceledException && timeout.IsCancellationRequested)
             { MarkUnavailable(); return null; }
             finally { slots.Release(); }
         }).ToArray();
-        var picks = await Task.WhenAll(work);
-        var albums = picks.OfType<ClientSimilarAlbum>()
-            .Where(album => !SameName(album.Artist, seed.Artist))
-            .DistinctBy(album => album.Id).Take(limit).ToArray();
+        var albums = await FirstAlbumsAsync(work, seed, limit);
+        await enough.CancelAsync();
+        await Task.WhenAll(work);
         var result = new ClientSimilarAlbums(itemId, basedOn, albums);
         var selected = albums.Where(album => !album.IsExternal).Select(album => album.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var native = libraryAlbums.Where(album => album.TryGetProperty("Id", out var id) && selected.Contains(id.GetString() ?? ""))
@@ -127,6 +134,28 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
             if (applicationCache != null) await applicationCache.SetAsync(persistedKey, entry, FreshFor);
         }
         return result;
+    }
+
+    // The albums the list shows, in related-artist order: the answer is known once every pick before the last album
+    // needed has come back, so later picks are not waited for.
+    private static async Task<ClientSimilarAlbum[]> FirstAlbumsAsync(Task<ClientSimilarAlbum?>[] work, Seed seed, int limit)
+    {
+        var pending = work.ToList();
+        while (true)
+        {
+            var albums = new List<ClientSimilarAlbum>();
+            var decided = true;
+            foreach (var pick in work)
+            {
+                if (albums.Count >= limit) break;
+                if (!pick.IsCompleted) { decided = false; break; }
+                if (await pick is { } album && !SameName(album.Artist, seed.Artist) && albums.All(item => item.Id != album.Id))
+                    albums.Add(album);
+            }
+            if (decided || albums.Count >= limit) return albums.ToArray();
+            pending.RemoveAll(task => task.IsCompleted);
+            await Task.WhenAny(pending);
+        }
     }
 
     internal static IReadOnlyDictionary<string, JsonElement> NativeAlbums(HttpContext http) =>
@@ -232,20 +261,48 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         var order = execution.Policy?.ApplyAutomaticProviderAvailability(ProviderCapabilityKind.Metadata, available) ?? available;
         var sources = seed.ArtistIds.Keys.Append(RelatedArtistsSource).Concat(order)
             .Where(source => execution.Policy?.IsAutomatic(source) != false)
-            .Distinct(StringComparer.Ordinal).Take(4);
-        foreach (var source in sources)
+            .Distinct(StringComparer.Ordinal).Take(4).ToArray();
+        // The first source in order with related artists answers. While a source is still answering, the next one is
+        // asked as well after a short wait, so a slow or empty source early in the order no longer holds back the rest.
+        using var answered = CancellationTokenSource.CreateLinkedTokenSource(execution.CancellationToken);
+        var asking = ClientApiV2.V2AutoplayReader.Bounded(execution, execution.Deadline, answered.Token);
+        var lookups = new Task<IReadOnlyList<Artist>>?[sources.Length];
+        Task<IReadOnlyList<Artist>> Ask(int index) => lookups[index] ??= RelatedAtAsync(asking, seed, sources[index]);
+        try
         {
-            try
+            for (var index = 0; index < sources.Length; index++)
             {
-                foreach (var id in await ArtistCandidatesAsync(execution, seed, source))
+                var current = Ask(index);
+                for (var next = index + 1; !current.IsCompleted && next < sources.Length; next++)
                 {
-                    var related = await providers.GetSimilarArtistsAsync(execution, source, id, RelatedArtists).WaitAsync(execution.CancellationToken);
-                    if (related.Count > 0) return (source, related);
+                    if (await Task.WhenAny(current, Task.Delay(RelatedStagger, execution.CancellationToken)) == current) break;
+                    _ = Ask(next);
                 }
+                var related = await current.WaitAsync(execution.CancellationToken);
+                if (related.Count > 0) return (sources[index], related);
             }
-            catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException) { }
+            return (null, []);
         }
-        return (null, []);
+        finally
+        {
+            await answered.CancelAsync();
+            try { await Task.WhenAll(lookups.OfType<Task<IReadOnlyList<Artist>>>()); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    private async Task<IReadOnlyList<Artist>> RelatedAtAsync(ProtocolExecutionContext execution, Seed seed, string source)
+    {
+        try
+        {
+            foreach (var id in await ArtistCandidatesAsync(execution, seed, source))
+            {
+                var related = await providers.GetSimilarArtistsAsync(execution, source, id, RelatedArtists).WaitAsync(execution.CancellationToken);
+                if (related.Count > 0) return related;
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException) { }
+        return [];
     }
 
     // Many artists share a name, and a service's artist search can rank an obscure namesake first. The artist of the
@@ -257,6 +314,9 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
             (await artistIndex.ReadAsync(owner, seed.Artist, execution.CancellationToken)).FirstOrDefault(item => item.ProviderId == source) is { } indexed)
             return [indexed.ArtistId];
         var candidates = new List<string>();
+        // The artist search does not depend on the album search, so both are sent at once; the album's artist still
+        // comes first.
+        var named = providers.SearchAsync(execution, seed.Artist, 0, 0, 10, source);
         if (!string.IsNullOrWhiteSpace(seed.Title))
         {
             try
@@ -270,7 +330,7 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
             }
             catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException) { }
         }
-        var found = await providers.SearchAsync(execution, seed.Artist, 0, 0, 10, source).WaitAsync(execution.CancellationToken);
+        var found = await named.WaitAsync(execution.CancellationToken);
         candidates.AddRange((found?.Artists ?? []).Where(item => item.ExternalProvider == source && SameName(item.Name, seed.Artist))
             .Select(item => item.ExternalId).OfType<string>().Take(5));
         return candidates.Distinct(StringComparer.Ordinal).ToArray();

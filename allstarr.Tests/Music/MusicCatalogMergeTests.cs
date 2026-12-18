@@ -38,6 +38,33 @@ public sealed class MusicCatalogMergeTests
         gateway.Verify(item => item.GetArtistAlbumsAsync(_context, "deezer", "namesake"), Times.Once);
     }
 
+    // Each candidate artist's catalog was read one after another, so an artist page waited for the sum of them.
+    [Fact]
+    public async Task ArtistAlbums_ReadTheCandidatesCatalogsSideBySideAndWeighThemInOrder()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.SearchAsync(_context, "Grimes", 0, 0, 20, null))
+            .ReturnsAsync(new SearchResult { Artists = [ProviderArtist("namesake", "Grimes", 40), AppleArtist("real", "Grimes", 8)] });
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_context, "deezer", "namesake")).Returns(async () =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(800));
+            return new List<Album> { ProviderAlbum("n1", "Grimes Plays the Hits") };
+        });
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_context, "applemusic", "real")).Returns(async () =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(800));
+            return new List<Album> { AppleAlbum("r1", "Visions"), AppleAlbum("r2", "Art Angels") };
+        });
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var albums = await new MusicCatalogMerge(gateway.Object).MissingArtistAlbumsAsync(_context, "Grimes", [NativeAlbum("Visions")]);
+
+        // The namesake shares no album with the library, so only the real artist's albums are added.
+        Assert.Contains("ext-applemusic-album-r2", albums.Select(album => album.Id));
+        Assert.DoesNotContain(albums, album => album.ExternalProvider == "deezer");
+        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(1500), $"The catalogs took {watch.Elapsed}");
+    }
+
     [Fact]
     public async Task ArtistAlbums_ReturnOnlyMissingAlbumsWithDuplicatesCollapsed()
     {
