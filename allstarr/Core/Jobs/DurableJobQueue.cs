@@ -188,7 +188,9 @@ public sealed partial class DurableJobQueue
             await transaction.CommitAsync(cancellationToken);
             return new DurableJobEnqueueResult(job.Id, true);
         }
-        catch (DbUpdateException)
+        // Only a duplicate key means another caller enqueued the same work first; any other refusal, such as a busy
+        // database, is passed on so callers can retry it.
+        catch (DbUpdateException exception) when (DbErrors.IsUniqueViolation(exception))
         {
             await transaction.RollbackAsync(cancellationToken);
             await using var retryContext = await _contextFactory.CreateDbContextAsync(cancellationToken);
