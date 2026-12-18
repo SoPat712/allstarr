@@ -116,6 +116,11 @@ public sealed partial class ProtocolProviderGateway
         ProviderError? lastFailure = null;
         string? fallbackReason = null;
         var count = Math.Min(4 - attempted.Count, plan.Candidates.Count);
+        var raceStarted = clock.GetTimestamp();
+        // A sole source that has been slow to start is raced at once by another source that has the song in the same
+        // quality, instead of after the usual hedge delay.
+        var soleStart = count == 1 && laterSources != null && order.Length > 0 ? facts.First(fact => fact.Index == order[0]).MedianStart : null;
+        var soleIsSlow = soleStart > PlaybackStartPolicy.HedgeDelay(mode);
         for (var index = 0; index < count; index++)
         {
             protocol.CancellationToken.ThrowIfCancellationRequested();
@@ -130,11 +135,11 @@ public sealed partial class ProtocolProviderGateway
                         hedged = true;
                         return StartAsync(current + 1, token, abandonment);
                     },
-                    Ready, item => item.Dispose(), PlaybackStartPolicy.HedgeDelay(mode, quality, orderedMedia[current + 1]), clock, protocol.CancellationToken)
+                    Ready, item => item.Dispose(), PlaybackStartPolicy.HedgeDelay(mode, quality, orderedMedia[current + 1], orderedMedia[current]), clock, protocol.CancellationToken)
                 : index == 0 && count == 1 && laterSources != null
                     ? await PlaybackStartHedge.FirstReadyAsync(
                         (token, abandonment) => StartAsync(current, token, abandonment), StartLaterSourceAsync,
-                        Ready, item => item.Dispose(), PlaybackStartPolicy.HedgeDelay(mode), clock, protocol.CancellationToken)
+                        Ready, item => item.Dispose(), soleIsSlow ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode), clock, protocol.CancellationToken)
                     : await StartAsync(current, protocol.CancellationToken, CancellationToken.None);
             if (result.Stream != null)
             {
@@ -188,7 +193,11 @@ public sealed partial class ProtocolProviderGateway
             var added = found?.Candidates.FirstOrDefault(candidate => IsAutomaticProvider(candidate.Provider.Id, policy) &&
                 !attempted.Contains((candidate.Provider.Id, candidate.Context.Account?.AccountId, (candidate.TrackId ?? requestedTrack).Value)));
             if (added == null || await ReadPlaybackStartCandidateAsync(protocol, added, requestedTrack, quality, plan.Candidates.Count) is not { } fact) return none;
-            var patience = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media) - PlaybackStartPolicy.HedgeDelay(mode);
+            // A lossy source still waits out the patience a lossless start is given, counted from the start of the play,
+            // so a slow search does not add to it.
+            var due = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, orderedMedia[0]);
+            if (soleIsSlow && due <= PlaybackStartPolicy.HedgeDelay(mode)) due = TimeSpan.Zero;
+            var patience = due - clock.GetElapsedTime(raceStarted);
             if (patience > TimeSpan.Zero) await Task.Delay(patience, clock, cancellation);
             plan = plan with { Candidates = [.. plan.Candidates, added] };
             orderedMedia.Add(fact.Media);

@@ -1683,16 +1683,29 @@ public sealed partial class ProtocolProviderGateway(
             // A song known at only one source is looked for elsewhere once its start is slow, so a source that keeps the
             // listener waiting and then fails has already been raced by another that has the song.
             var soleSource = plan.Candidates.Count == 1 && identities != null;
-            return await OpenWithStartPreferenceAsync(protocol, plan, trackId, quality,
-                effectivePolicy, startDeadline, DownloadTransferDeadline(streamOpeningStartedAt, protocolDeadline),
-                parsedRange, openingTimeout.Token, streamCancellation, OpenedAsync,
-                async () => await ResolveAvailabilityAsync(afterFailure: true) ? plan : null,
-                laterSources: laterLookup == null && !soleSource ? null : async token =>
+            Func<CancellationToken, Task<ProviderRoutePlan<IProviderStreamingCapability>?>>? laterSources =
+                laterLookup == null && !soleSource ? null : async token =>
                 {
                     var found = laterLookup != null && await laterLookup.WaitAsync(token);
                     if (!found && soleSource) found = await MatchAlternativeAsync().WaitAsync(token);
                     return found ? await router.PlanAsync<IProviderStreamingCapability>(StreamRequestFor(SearchContext())) : null;
-                });
+                };
+            // A sole source not known to start quickly is looked for elsewhere as the play begins rather than once its
+            // start turns out slow, so a source that has the song is ready to race it when the hedge comes.
+            if (laterSources != null && soleSource && !resuming &&
+                !(outcomes?.GetPlaybackStart(plan.Candidates[0].Context, quality)?.MedianStart <=
+                  PlaybackStartPolicy.HedgeDelay(effectivePolicy.Preferences.PlaybackStart ?? "Balanced")))
+            {
+                var early = laterSources(protocol.CancellationToken);
+                _ = early.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                laterSources = token => early.WaitAsync(token);
+            }
+            return await OpenWithStartPreferenceAsync(protocol, plan, trackId, quality,
+                effectivePolicy, startDeadline, DownloadTransferDeadline(streamOpeningStartedAt, protocolDeadline),
+                parsedRange, openingTimeout.Token, streamCancellation, OpenedAsync,
+                async () => await ResolveAvailabilityAsync(afterFailure: true) ? plan : null,
+                laterSources: laterSources);
         }
 
         if (!resuming && !headOnly && !protocol.IsReadOnly && !protocol.IsPreparation)

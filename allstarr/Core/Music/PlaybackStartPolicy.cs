@@ -15,9 +15,14 @@ public static class PlaybackStartPolicy
         CompareQuality(next.Media, current) >= 0 || CompareQuality(next.AvailableMedia, next.Media) > 0 ||
         (next.IsCached ? mode == "FastStart" : !IsLimitedLossy(next.Media));
 
-    /// <summary>Waits longer before racing a source known to be lossy, so it can't beat a slower lossless start.</summary>
-    public static TimeSpan HedgeDelay(string? mode, ProviderAudioQuality quality, ProviderMediaFormat? next) =>
-        mode != "FastStart" && quality >= ProviderAudioQuality.Lossless && next != null && !IsLossless(next)
+    /// <summary>
+    /// Waits longer before racing a source known to be lossy, so it can't beat a slower lossless start. A start already
+    /// known to be lossy itself has no lossless copy to protect, so it is raced after the usual delay.
+    /// </summary>
+    public static TimeSpan HedgeDelay(string? mode, ProviderAudioQuality quality, ProviderMediaFormat? next,
+        ProviderMediaFormat? current = null) =>
+        mode != "FastStart" && quality >= ProviderAudioQuality.Lossless && next != null && !IsLossless(next) &&
+        (current == null || IsLossless(current))
             ? LosslessPatience : HedgeDelay(mode);
 
     public static IReadOnlyList<int> Order(string? mode, IReadOnlyList<PlaybackStartCandidate> candidates)

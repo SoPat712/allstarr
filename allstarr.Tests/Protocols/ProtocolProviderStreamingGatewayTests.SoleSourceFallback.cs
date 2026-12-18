@@ -134,6 +134,24 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.SourceStarts);
     }
 
+    // A source known to start slowly is not waited on for the usual hedge delay: another source that has the song
+    // is found as the play begins and starts at once.
+    [Fact]
+    public async Task SoleSourceFallback_SourceKnownToStartSlowlyIsRacedAtOnceByAnotherThatHasTheSong()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromSeconds(8));
+        fixture.RecordStarts(TimeSpan.FromSeconds(9));
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(1500));
+        Assert.Contains(fixture.Log.Lines, line => line.StartsWith("Playback moved from community-source to qobuz (slow-start)", StringComparison.Ordinal));
+    }
+
     private sealed class SoleSourceFixture
     {
         private const string Source = "community-source";
@@ -279,6 +297,16 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     ProviderExplicitContentPolicy.Allow, true, true, true, [Source]),
                 "pause", "pause", DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None),
             new(Source, ProviderResourceKind.Track, "tidal:1"), PausedQuality(), ProviderError.ServiceUnavailable(), TimeSpan.FromSeconds(15));
+
+        // Starts the source made earlier, which the start order and hedge read.
+        internal void RecordStarts(TimeSpan elapsed)
+        {
+            for (var index = 0; index < 3; index++)
+                health.ObservePlaybackStart(new ProviderExecutionContext(ClientContext().RequireActor(), Source, null,
+                    new ProviderExecutionPolicy(new ProviderQualityPolicy(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
+                        ProviderExplicitContentPolicy.Allow, true, true, true, [Source]),
+                    "start", "start", DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None), PausedQuality(), elapsed, null);
+        }
 
         private static ProviderAudioQuality PausedQuality() => AudioQualityPolicy.Limit(
             AudioQualityPolicy.RequestedQuality(AudioQualityPolicy.DefaultStep), AudioQualityPolicy.DefaultStep);

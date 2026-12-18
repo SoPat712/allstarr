@@ -187,6 +187,17 @@ public sealed class PlaybackStartPolicyTests
     public void KnownLossySourcesCannotRaceASlowerLosslessStart(string mode, int seconds) =>
         Assert.Equal(TimeSpan.FromSeconds(seconds), PlaybackStartPolicy.HedgeDelay(mode, ProviderAudioQuality.Lossless, Mp3));
 
+    // A start that is itself lossy has no lossless copy to wait for, so a lossy source that has the song races it after
+    // the usual delay rather than the lossless patience.
+    [Theory]
+    [InlineData("Balanced", 2)]
+    [InlineData("BestQuality", 6)]
+    public void LossyStartsAreRacedByLossySourcesAfterTheUsualDelay(string mode, int seconds)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(seconds), PlaybackStartPolicy.HedgeDelay(mode, ProviderAudioQuality.Lossless, Mp3, Mp3));
+        Assert.Equal(TimeSpan.FromSeconds(10), PlaybackStartPolicy.HedgeDelay(mode, ProviderAudioQuality.Lossless, Mp3, Cd));
+    }
+
     [Fact]
     public void LosslessFallbacksComeBeforeKnownLossySources() =>
         Assert.Equal([2, 1, 0], PlaybackStartPolicy.Order("Balanced",
