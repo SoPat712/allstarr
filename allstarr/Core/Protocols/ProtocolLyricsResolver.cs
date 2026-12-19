@@ -70,8 +70,11 @@ public sealed partial class ProtocolLyricsResolver(
     allstarr.Core.ClientEvents.ClientLyricsUpdates? clientUpdates = null,
     LyricsSearchIndex? searchIndex = null, LyricsSearchChanges? searchChanges = null,
     LyricsLookupOptions? lookupOptions = null, LyricsRefreshStore? refreshStore = null,
-    allstarr.Core.Caching.IApplicationCache? applicationCache = null) : IProtocolLyricsResolver, IHostedService
+    allstarr.Core.Caching.IApplicationCache? applicationCache = null, LyricsSourcePicks? sourcePicks = null) : IProtocolLyricsResolver, IHostedService
 {
+    private async Task<LyricsPickShares> PicksAsync(CancellationToken token) =>
+        sourcePicks == null ? LyricsPickShares.None : await sourcePicks.GetAsync(token);
+
     public async Task<RichLyrics?> GetRichLyricsAsync(ProtocolExecutionContext context, Song song, string resourceKey,
         ProtocolLyricsSources? sources = null) => RichLyricsMapper.Map(await FindAsync(
             context, MusicLyrics.ForLookup(song), resourceKey, sources ?? new ProtocolLyricsSources()));
@@ -91,12 +94,12 @@ public sealed partial class ProtocolLyricsResolver(
             results.Add(candidate);
             if (results.Count == 20) break;
         }
-        var assessed = Assess(results, song, preference.DurationMs);
+        var assessed = Assess(results, song, preference.DurationMs, await PicksAsync(protocol.CancellationToken));
         if (refreshStore != null && preference.SourceId == null && preference.RecordingId is { } recording &&
             sources?.HouseholdOnly != true && sources?.ForPermanentSidecar != true && !protocol.IsReadOnly)
         {
             var best = assessed.Where(candidate => candidate.Assessment != null)
-                .OrderByDescending(candidate => candidate.Assessment!.Score)
+                .OrderByDescending(candidate => candidate.Assessment!.Ranked)
                 .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
             if (best?.Lyrics != null)
             {
@@ -111,9 +114,14 @@ public sealed partial class ProtocolLyricsResolver(
         return assessed;
     }
 
+    // Scores each version, with the lift its source gets from listener picks when the household's shares are given.
     internal static IReadOnlyList<ProtocolLyricsCandidate> Assess(IEnumerable<ProtocolLyricsCandidate> candidates, Song song,
-        long? recordingDurationMs = null) => candidates.Select(candidate => candidate with
-        { Assessment = candidate.AutomaticEligible ? candidate.Assessment ?? LyricsQuality.Evaluate(candidate.Lyrics, song, recordingDurationMs) : null }).ToArray();
+        long? recordingDurationMs = null, LyricsPickShares? picks = null) => candidates.Select(candidate => candidate with
+        {
+            Assessment = candidate.AutomaticEligible
+                ? (picks ?? LyricsPickShares.None).Apply(candidate.Assessment ?? LyricsQuality.Evaluate(candidate.Lyrics, song, recordingDurationMs), candidate.SourceId)
+                : null
+        }).ToArray();
 
     public Task<LyricsInfo?> FindAsync(ProtocolExecutionContext protocol, Song song, string resourceKey,
         ProtocolLyricsSources sources) => FindCoreAsync(protocol, song, resourceKey,
@@ -261,6 +269,7 @@ public sealed partial class ProtocolLyricsResolver(
         var artists = song.Artists.Count > 0 ? song.Artists : [song.Artist];
         var householdOnly = sources?.HouseholdOnly == true;
         var executionSnapshot = new LyricsExecutionSnapshot();
+        var picks = await PicksAsync(protocol.CancellationToken);
 
         Task<Guid?> ResolveAliasRecordingAsync(CancellationToken token) =>
             executionSnapshot.GetOrCreateAsync("recording", ResolveAliasRecordingCoreAsync, token);
@@ -423,7 +432,7 @@ public sealed partial class ProtocolLyricsResolver(
                         if (spec == null) { self.Answered = first == null; return null; }
                         return await executionGateway.PrepareAsync(spec, token);
                     }, null, automaticOrder.Contains(id, StringComparer.Ordinal))).ToArray();
-            }, sources?.CacheOnly == true, missKey, automaticLookup && !remembered && sources?.CacheOnly != true && !protocol.RefreshLyrics);
+            }, sources?.CacheOnly == true, missKey, automaticLookup && !remembered && sources?.CacheOnly != true && !protocol.RefreshLyrics, picks);
             if (lookup != null)
                 foreach (var candidate in await WaitAutomaticAsync(lookup, !automaticLookup, callerToken,
                     responseDeadline ?? LyricsClock.GetUtcNow().Add(LookupOptions.ResponseBudget), sources?.UntilChosen == true))
@@ -454,7 +463,7 @@ public sealed partial class ProtocolLyricsResolver(
                 if (!localSources.ContainsKey(id)) continue;
                 var answer = await ReadOneAsync(id);
                 localResults[id] = answer;
-                var candidate = BestVersion(id, answer, song, recordingDurationMs);
+                var candidate = BestVersion(id, answer, song, recordingDurationMs, picks);
                 if (!LyricsQuality.Better(candidate?.Assessment, bestLocal?.Assessment)) continue;
                 bestLocal = candidate;
                 bestLocalRank = rank;
@@ -518,7 +527,8 @@ public sealed partial class ProtocolLyricsResolver(
         {
             var providerId = order[rank];
             protocol.CancellationToken.ThrowIfCancellationRequested();
-            if (automaticLookup && !LyricsQuality.CanImprove(providerId, rank, best?.Assessment?.Score ?? -1, bestRank, song, recordingDurationMs)) continue;
+            if (automaticLookup && !LyricsQuality.CanImprove(providerId, rank, best?.Assessment?.Ranked ?? -1, bestRank, song, recordingDurationMs,
+                picks.Bonus(providerId))) continue;
             var lyrics = localResults.TryGetValue(providerId, out var local) ? local : await ReadOneAsync(providerId);
             if (!automaticLookup)
             {
@@ -536,9 +546,9 @@ public sealed partial class ProtocolLyricsResolver(
                 }
                 continue;
             }
-            var candidate = BestVersion(providerId, lyrics, song, recordingDurationMs);
-            var score = candidate?.Assessment?.Score ?? -1;
-            if (LyricsQuality.Better(candidate?.Assessment, best?.Assessment) || score >= 0 && score == best?.Assessment?.Score &&
+            var candidate = BestVersion(providerId, lyrics, song, recordingDurationMs, picks);
+            var score = candidate?.Assessment?.Ranked ?? -1;
+            if (LyricsQuality.Better(candidate?.Assessment, best?.Assessment) || score >= 0 && score == best?.Assessment?.Ranked &&
                 candidate?.Assessment?.LineCount == best?.Assessment?.LineCount && rank < bestRank)
             {
                 best = candidate;

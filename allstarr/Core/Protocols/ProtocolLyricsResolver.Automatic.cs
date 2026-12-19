@@ -45,6 +45,7 @@ public sealed partial class ProtocolLyricsResolver
         internal TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal string? MissKey { get; init; }
         internal bool RecordsMiss { get; init; }
+        internal LyricsPickShares Picks { get; init; } = LyricsPickShares.None;
         internal bool MissCleared { get; set; }
         internal bool Observed { get; set; }
         internal bool VersionsAnnounced { get; set; }
@@ -80,7 +81,7 @@ public sealed partial class ProtocolLyricsResolver
 
     private AutomaticLookup? EnterAutomatic(string key, ProtocolExecutionContext protocol, Song song, bool householdOnly,
         string? preferred, long? recordingDurationMs, Func<ProtocolExecutionContext, DateTimeOffset, IReadOnlyList<AutomaticSource>> build,
-        bool cacheOnlyRequested = false, string? missKey = null, bool recordsMiss = false)
+        bool cacheOnlyRequested = false, string? missKey = null, bool recordsMiss = false, LyricsPickShares? picks = null)
     {
         AutomaticLookup lookup;
         lock (_automaticGate)
@@ -97,7 +98,7 @@ public sealed partial class ProtocolLyricsResolver
             var owned = WithLyricsToken(protocol, cancellation.Token, deadline);
             lookup = new AutomaticLookup(key, deadline, timer, cancellation, owned, song, householdOnly,
                 preferred, recordingDurationMs, build(owned, deadline), cacheOnly)
-            { MissKey = missKey, RecordsMiss = recordsMiss };
+            { MissKey = missKey, RecordsMiss = recordsMiss, Picks = picks ?? LyricsPickShares.None };
             if (!cacheOnly) _automatic.Add(key, lookup);
         }
         // Started outside the gate: sources that answer from what is stored run to their end at once, and under the gate
@@ -273,7 +274,7 @@ public sealed partial class ProtocolLyricsResolver
 
     private static ProtocolLyricsCandidate? BestAutomatic(AutomaticLookup lookup)
     {
-        var candidates = Assess(AutomaticCandidates(lookup), lookup.Song, lookup.RecordingDurationMs);
+        var candidates = Assess(AutomaticCandidates(lookup), lookup.Song, lookup.RecordingDurationMs, lookup.Picks);
         var ready = candidates.Where(candidate => candidate.Assessment != null || RichLyricsMapper.Map(candidate.Lyrics) != null).ToArray();
         if (lookup.Preferred is { } preferred)
         {
@@ -282,17 +283,18 @@ public sealed partial class ProtocolLyricsResolver
                 ready.FirstOrDefault(candidate => LyricsVersions.ProviderId(candidate.SourceId) == LyricsVersions.ProviderId(preferred));
             if (pinned != null) return pinned;
         }
-        return ready.Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Score)
+        return ready.Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Ranked)
             .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
     }
 
-    private static ProtocolLyricsCandidate? BestVersion(string provider, LyricsInfo? lyrics, Song song, long? recordingDurationMs)
+    private static ProtocolLyricsCandidate? BestVersion(string provider, LyricsInfo? lyrics, Song song, long? recordingDurationMs,
+        LyricsPickShares picks)
     {
         return LyricsVersions.Candidates(provider, lyrics).Select(version =>
         {
             var id = lyrics?.Versions == null ? provider : LyricsVersions.SourceId(provider, version.Metadata);
-            return new ProtocolLyricsCandidate(id, version) { Assessment = LyricsQuality.Evaluate(version, song, recordingDurationMs) };
-        }).Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Score)
+            return new ProtocolLyricsCandidate(id, version) { Assessment = picks.Apply(LyricsQuality.Evaluate(version, song, recordingDurationMs), id) };
+        }).Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Ranked)
             .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
     }
 
@@ -304,10 +306,11 @@ public sealed partial class ProtocolLyricsResolver
     private static bool IsBestPossible(AutomaticLookup lookup, ProtocolLyricsCandidate best)
     {
         if (lookup.Preferred != null && LyricsVersions.ProviderId(best.SourceId) == LyricsVersions.ProviderId(lookup.Preferred)) return true;
-        var score = best.Assessment?.Score ?? -1;
+        var score = best.Assessment?.Ranked ?? -1;
         var bestRank = lookup.Sources.ToList().FindIndex(source => source.Id == LyricsVersions.ProviderId(best.SourceId));
         return !lookup.Sources.Where((source, rank) => !source.Finished &&
-            (source.Id == LyricsVersions.ProviderId(lookup.Preferred ?? "") || LyricsQuality.CanImprove(source.Id, rank, score, bestRank, lookup.Song, lookup.RecordingDurationMs))).Any();
+            (source.Id == LyricsVersions.ProviderId(lookup.Preferred ?? "") || LyricsQuality.CanImprove(source.Id, rank, score, bestRank, lookup.Song,
+                lookup.RecordingDurationMs, lookup.Picks.Bonus(source.Id)))).Any();
     }
 
     private bool Announces(AutomaticLookup lookup) =>

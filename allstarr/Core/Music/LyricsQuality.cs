@@ -3,7 +3,13 @@ using allstarr.Models.Lyrics;
 
 namespace allstarr.Core.Music;
 
-internal sealed record LyricsScore(double Score, IReadOnlyList<string> Reasons, int LineCount = 0);
+internal sealed record LyricsScore(double Score, IReadOnlyList<string> Reasons, int LineCount = 0)
+{
+    // The small lift a source gets when listeners often pick it (see LyricsPickShares). It only orders versions
+    // against each other and is never stored with a payload's score.
+    internal double PickBonus { get; init; }
+    internal double Ranked => Score + PickBonus;
+}
 
 internal static class LyricsQuality
 {
@@ -57,7 +63,17 @@ internal static class LyricsQuality
     }
 
     internal static bool Better(LyricsScore? candidate, LyricsScore? current) => candidate != null &&
-        (current == null || candidate.Score > current.Score || candidate.Score == current.Score && candidate.LineCount > current.LineCount);
+        (current == null || candidate.Ranked > current.Ranked || candidate.Ranked == current.Ranked && candidate.LineCount > current.LineCount);
+
+    // A version that is already marked down (out of time, run together, censored) or has no lyrics gets no lift, and
+    // the lift stays below the smallest step between clean versions (0.05), so it never lifts a version past a better
+    // format or a version whose timing fits.
+    internal static LyricsScore? WithPickBonus(LyricsScore? score, double bonus) =>
+        score == null || bonus <= 0 || score.PickBonus > 0 ||
+        !score.Reasons.Any(reason => reason is "synced_words" or "synced_lines" or "plain_text") ||
+        score.Reasons.Any(reason => reason is "duration_mismatch" or "words_run_together" or "censored_words")
+            ? score
+            : score with { PickBonus = Math.Min(bonus, LyricsPickShares.MaximumBonus), Reasons = [.. score.Reasons, LyricsPickShares.Reason] };
 
     internal static long? Duration(Song song, long? recordingDurationMs = null) =>
         recordingDurationMs is > 0 ? recordingDurationMs : song.PreciseDuration is { TotalMilliseconds: > 0 } precise
@@ -73,8 +89,13 @@ internal static class LyricsQuality
         return BaseScore(format) + (format != "plain" && Duration(song, recordingDurationMs) != null ? 0.1 : 0);
     }
 
-    internal static bool CanImprove(string sourceId, int rank, double score, int bestRank, Song song, long? recordingDurationMs = null) =>
-        Maximum(sourceId, song, recordingDurationMs) > score || Maximum(sourceId, song, recordingDurationMs) == score && rank < bestRank;
+    // The score is the best version's ranked score so far; the bonus is the lift this source would get from listener picks.
+    internal static bool CanImprove(string sourceId, int rank, double score, int bestRank, Song song, long? recordingDurationMs = null,
+        double bonus = 0)
+    {
+        var most = Maximum(sourceId, song, recordingDurationMs) + Math.Clamp(bonus, 0, LyricsPickShares.MaximumBonus);
+        return most > score || most == score && rank < bestRank;
+    }
 
     private static double LastTimestamp(LyricsInfo lyrics)
     {

@@ -19,7 +19,7 @@ public sealed record LyricsRefreshSnapshot(Song Song, LyricsInfo? Lyrics, long? 
 public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock,
     IEffectiveProviderPolicyResolver? policies = null, IProviderRouter? router = null,
     allstarr.Core.ClientEvents.IClientEventChanges? events = null, LyricsSearchChanges? changes = null,
-    LyricsRefreshSidecars? sidecars = null)
+    LyricsRefreshSidecars? sidecars = null, LyricsSourcePicks? picks = null)
 {
     public static LyricsRefreshSnapshot Read(string json) => JsonSerializer.Deserialize<LyricsRefreshSnapshot>(json)!;
 
@@ -65,8 +65,10 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
             }
             if (!obsolete)
             {
-                var candidate = LyricsQuality.Evaluate(lyrics, prior.Song, prior.DurationMs);
-                if (LyricsQuality.Better(candidate, LyricsQuality.Evaluate(prior.Lyrics, prior.Song, prior.DurationMs)) && (candidate!.Reasons.Contains("duration_fits") || candidate.Reasons.Contains("plain_text")) &&
+                var shares = await SharesAsync(context.CancellationToken);
+                var candidate = shares.Apply(LyricsQuality.Evaluate(lyrics, prior.Song, prior.DurationMs), lyrics?.Source);
+                if (LyricsQuality.Better(candidate, shares.Apply(LyricsQuality.Evaluate(prior.Lyrics, prior.Song, prior.DurationMs), prior.Lyrics?.Source)) &&
+                    (candidate!.Reasons.Contains("duration_fits") || candidate.Reasons.Contains("plain_text")) &&
                     await CompleteAsync(existing, lyrics, "Source answered with better lyrics", context.CancellationToken))
                 {
                     changes?.RecordingChanged(owner, recording);
@@ -196,6 +198,7 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
 
     public async Task<bool> CompleteAsync(RecordingLyricsRefreshRecord expected, LyricsInfo? candidate, string trigger, CancellationToken token)
     {
+        var shares = await SharesAsync(token);
         await using var db = await factory.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         var row = await db.RecordingLyricsRefreshes.SingleAsync(item => item.OwnerUserId == expected.OwnerUserId &&
@@ -208,7 +211,9 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
         }
         var snapshot = Read(row.PayloadJson);
         var score = LyricsQuality.Evaluate(candidate, snapshot.Song, snapshot.DurationMs);
-        var improved = score != null && LyricsQuality.Better(score, LyricsQuality.Evaluate(snapshot.Lyrics, snapshot.Song, snapshot.DurationMs)) &&
+        // Listener picks can tip a tie towards another source; the stored score stays the payload's own.
+        var improved = score != null && LyricsQuality.Better(shares.Apply(score, candidate?.Source),
+                shares.Apply(LyricsQuality.Evaluate(snapshot.Lyrics, snapshot.Song, snapshot.DurationMs), snapshot.Lyrics?.Source)) &&
             (score.Reasons.Contains("duration_fits") || score.Reasons.Contains("plain_text"));
         if (improved)
         {
@@ -251,6 +256,9 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
         if (events != null) await events.LyricsAsync(recording, owner, automatic: true);
         return true;
     }
+
+    private async Task<LyricsPickShares> SharesAsync(CancellationToken token) =>
+        picks == null ? LyricsPickShares.None : await picks.GetAsync(token);
 
     private static Task<bool> PinnedAsync(AllstarrDbContext db, Guid recording, Guid owner, CancellationToken token) =>
         db.RecordingLyricsChoices.AnyAsync(item => item.CanonicalRecordingId == recording && item.RevokedAt == null &&

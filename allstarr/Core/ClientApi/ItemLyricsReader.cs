@@ -23,7 +23,7 @@ public sealed class ItemLyricsReader(
     IRecordingLyricsReview review,
     IRecordingLyricsChoices choices,
     IProviderRegistry? registry = null, IEffectiveProviderPolicyResolver? policies = null, LibraryFileLyrics? fileLyrics = null,
-    ChosenLyricsFiles? chosenFiles = null)
+    ChosenLyricsFiles? chosenFiles = null, LyricsSourcePicks? sourcePicks = null)
 {
     public async Task<Guid?> ResolveRecordingIdAsync(HttpContext http, ProtocolExecutionContext execution, string itemId)
     {
@@ -67,7 +67,8 @@ public sealed class ItemLyricsReader(
         var scored = recordingDurationMs is > 0
             ? candidates.Select(candidate => candidate with { Assessment = null }).ToArray()
             : candidates;
-        var sources = ProtocolLyricsResolver.Assess(scored, item.Song, recordingDurationMs).Select((candidate, order) =>
+        var picks = sourcePicks == null ? LyricsPickShares.None : await sourcePicks.GetAsync(execution.CancellationToken);
+        var sources = ProtocolLyricsResolver.Assess(scored, item.Song, recordingDurationMs, picks).Select((candidate, order) =>
         {
             var rich = Usable(Rich(candidate));
             return new
@@ -75,12 +76,13 @@ public sealed class ItemLyricsReader(
                 Candidate = candidate,
                 Rich = rich,
                 Order = order,
-                Score = rich == null ? null : candidate.Assessment ?? LyricsQuality.Evaluate(candidate.Lyrics, item.Song, recordingDurationMs)
+                Score = rich == null ? null : candidate.Assessment ??
+                    picks.Apply(LyricsQuality.Evaluate(candidate.Lyrics, item.Song, recordingDurationMs), candidate.SourceId)
             };
         }).Where(source => source.Rich != null || source.Candidate.State == "pending").ToArray();
         var known = sources.Where(source => source.Rich != null).ToArray();
-        // Every listed version uses the shared score, line count, then source order.
-        var ranked = known.OrderByDescending(source => source.Score?.Score ?? -1)
+        // Every listed version uses the shared score (with the lift for sources listeners pick), line count, then source order.
+        var ranked = known.OrderByDescending(source => source.Score?.Ranked ?? -1)
             .ThenByDescending(source => source.Score?.LineCount ?? 0).ThenBy(source => source.Order)
             .Select((source, index) => new { source.Candidate.SourceId, Rank = index + 1 })
             .ToDictionary(source => source.SourceId, source => source.Rank, StringComparer.Ordinal);
