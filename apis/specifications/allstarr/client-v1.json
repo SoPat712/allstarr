@@ -11113,7 +11113,22 @@
             "anyOf": [
               {
                 "description": "For a service album proven to be an album in this listener\u0027s library: that library album.",
-                "$ref": "#/components/schemas/V2LibraryAlbumRef"
+                "$ref": "#/components/schemas/V2AlbumTwinRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serviceAlbum": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "For a library album: the service album proven to hold every one of its songs, from the first service in the listener\u0027s order that has exactly one. Absent when none is found in time.",
+                "$ref": "#/components/schemas/V2AlbumTwinRef"
               },
               {
                 "type": "null"
@@ -11126,9 +11141,19 @@
               "array"
             ],
             "items": {
-              "$ref": "#/components/schemas/V2LibraryAlbumRef"
+              "$ref": "#/components/schemas/V2AlbumTwinRef"
             },
-            "description": "For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do."
+            "description": "For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. For a library album without a serviceAlbum: up to five service albums with the same artist and title that do not hold all its songs, or several on one service that do."
+          },
+          "missingSongs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/V2Track"
+            },
+            "description": "With serviceAlbum: its songs the library album lacks, in album order, each with its \u0060disc\u0060 and \u0060track\u0060 on serviceAlbum so it can be placed between the library\u0027s songs."
           },
           "tracks": {
             "type": [
@@ -11264,6 +11289,104 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "V2AlbumTwinRef": {
+        "required": [
+          "id",
+          "title",
+          "artwork"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "artwork": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2Artwork"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "libraryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The media server album, which library album pages open by. Absent for a service album."
+          },
+          "provider": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "The service of a service album; absent for a library album.",
+                "$ref": "#/components/schemas/V2Provider"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "songCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "by": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "On libraryAlbum, why they are the same: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (every song of the shorter of the two is on the other, by title, version and length). On serviceAlbum: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way every song of the library album is on it."
+          },
+          "ownedSongs": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "How many songs the two albums share: the length of ownedTracks. Always set on libraryAlbum; on couldBe only when they share any. Absent on serviceAlbum and its couldBe.",
+            "format": "int32"
+          },
+          "ownedTracks": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/V2OwnedTrack"
+            },
+            "description": "The shared songs: each row of this album\u0027s \u0060tracks\u0060 that is one of the listener\u0027s own songs on that library album, with that song. A row found by title carries no \u0060libraryItemId\u0060 of its own, so this is where it is said."
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "On couldBe, what agrees and what differs, as a short sentence to show."
           }
         }
       },
@@ -13107,89 +13230,6 @@
               "string"
             ],
             "description": "Present while every add would be refused: the sentence to show, such as that a naming pattern must be confirmed in library settings. Absent when adds can start."
-          }
-        }
-      },
-      "V2LibraryAlbumRef": {
-        "required": [
-          "id",
-          "title",
-          "artwork"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "artwork": {
-            "type": [
-              "null",
-              "object"
-            ],
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/V2Artwork"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "libraryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "The media server album, which library album pages open by."
-          },
-          "year": {
-            "type": [
-              "null",
-              "integer"
-            ],
-            "format": "int32"
-          },
-          "songCount": {
-            "type": [
-              "null",
-              "integer"
-            ],
-            "format": "int32"
-          },
-          "by": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "On libraryAlbum, why they are the same: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (every song of the shorter of the two is on the other, by title, version and length)."
-          },
-          "ownedSongs": {
-            "type": [
-              "null",
-              "integer"
-            ],
-            "description": "How many songs the two albums share: the length of ownedTracks. Always set on libraryAlbum; on couldBe only when they share any.",
-            "format": "int32"
-          },
-          "ownedTracks": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/V2OwnedTrack"
-            },
-            "description": "The shared songs: each row of this album\u0027s \u0060tracks\u0060 that is one of the listener\u0027s own songs on that library album, with that song. A row found by title carries no \u0060libraryItemId\u0060 of its own, so this is where it is said."
-          },
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "On couldBe, what agrees and what differs, as a short sentence to show."
           }
         }
       },

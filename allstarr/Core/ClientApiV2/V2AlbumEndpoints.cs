@@ -104,6 +104,13 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
             });
             response = response with { LibraryAlbum = library, CouldBe = couldBe };
         }
+        // A library album names the service album it is, so its missing songs can be streamed in their places. Its own
+        // songs and tracks stay as the library gives them.
+        else if (service == null && libraryAlbums != null)
+        {
+            var (twin, couldBe, missingSongs) = await libraryAlbums.TwinAsync(http, execution, this, tracks, source, album);
+            response = response with { ServiceAlbum = twin, CouldBe = couldBe, MissingSongs = missingSongs };
+        }
         if (requested.Contains("more-by-artist"))
         {
             IReadOnlyList<V2AlbumSummary> more = [];
@@ -123,7 +130,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
     private static bool SameItem(string? left, string right) => left != null &&
         (Guid.TryParse(left, out var first) && Guid.TryParse(right, out var second) ? first == second : string.Equals(left, right, StringComparison.Ordinal));
 
-    private static string[] SongIds(ProtocolExecutionContext execution, Album album) =>
+    internal static string[] SongIds(ProtocolExecutionContext execution, Album album) =>
         album.Songs.Where(song => execution.Policy?.Includes(song) != false).Select(song => song.Id).ToArray();
 
     internal static V2AlbumSummary Summary(string source, Album album)

@@ -1,5 +1,6 @@
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
+using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 
@@ -40,6 +41,18 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
         string artistName,
         IReadOnlyCollection<string> librarySongTitles) =>
         WithinWaitAsync(context, () => FindMissingAlbumSongsAsync(context, albumTitle, artistName, librarySongTitles));
+
+    /// <summary>
+    /// Service albums a library album may be, with their songs: the same title, or the same title with an edition
+    /// suffix, led by the same artist, from the services the listener plays from automatically, in the listener's
+    /// order. Bounded like the protocols' missing songs; nothing found in time, or a service failing, gives none.
+    /// </summary>
+    public Task<IReadOnlyList<Album>> AlbumTwinCandidatesAsync(
+        ProtocolExecutionContext context,
+        string albumTitle,
+        string artistName,
+        int limit) =>
+        WithinWaitAsync(context, () => FindAlbumTwinCandidatesAsync(context, albumTitle, artistName, limit));
 
     private static async Task<IReadOnlyList<T>> WithinWaitAsync<T>(ProtocolExecutionContext context, Func<Task<IReadOnlyList<T>>> find)
     {
@@ -132,9 +145,7 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
         if (titleKey.Length == 0 || artistKey.Length == 0) return [];
         var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
-        var match = result.Albums.FirstOrDefault(album =>
-            !string.IsNullOrEmpty(album.ExternalId) && !string.IsNullOrEmpty(album.ExternalProvider) &&
-            IsSameAlbum(album.Title, albumTitle) && LeadArtistMatches(album.Artist, artistKey));
+        var match = result.Albums.FirstOrDefault(album => IsAlbumCandidate(album, albumTitle, artistKey));
         if (match == null) return [];
         var full = await providers.GetAlbumAsync(context, match.ExternalProvider!, match.ExternalId!);
         if (full == null) return [];
@@ -143,6 +154,54 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
         // A library album only gains songs this listener can play, as search lists them; the rest would fail in the app.
         return missing.Count == 0 ? missing : await providers.ListPlayableSongsAsync(context, missing);
     }
+
+    private async Task<IReadOnlyList<Album>> FindAlbumTwinCandidatesAsync(
+        ProtocolExecutionContext context,
+        string albumTitle,
+        string artistName,
+        int limit)
+    {
+        var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
+        if (FuzzyMatcher.NormalizeForMatching(albumTitle).Length == 0 || artistKey.Length == 0 || context.Actor is not { } actor) return [];
+        try
+        {
+            // Songs offered in place of the library's must be playable for this listener, from a source used automatically.
+            var order = (await providers.GetPlayableProviderOrderAsync(actor, context.CancellationToken))
+                .Where(provider => context.Policy?.IsAutomatic(provider) != false).ToArray();
+            if (order.Length == 0) return [];
+            var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
+            // A service's "Hi, It's Me - EP" is the library's "Hi, It's Me", as for a service album's library album.
+            var plain = FuzzyMatcher.WithoutAlbumFormat(albumTitle);
+            int Rank(Album album) => Array.IndexOf(order, AppleMusicClient.NormalizeProviderId(album.ExternalProvider ?? ""));
+            var chosen = (result?.Albums ?? []).Where(album => IsAlbumCandidate(album, plain, artistKey, withoutFormat: true) && Rank(album) >= 0)
+                .OrderBy(Rank).Take(limit).ToArray();
+            // Each album is read at once; an album its service can't give is left out, as stored metadata comes first.
+            var full = await Task.WhenAll(chosen.Select(async album =>
+            {
+                try
+                {
+                    var stored = await providers.GetStoredAlbumAsync(context, album.ExternalProvider!, album.ExternalId!);
+                    return stored is { Songs.Count: > 0 } ? stored
+                        : await providers.GetAlbumAsync(context, album.ExternalProvider!, album.ExternalId!) ?? stored;
+                }
+                catch (Exception error) when (error is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested)
+                {
+                    return null;
+                }
+            }));
+            return full.OfType<Album>().Where(album => album.Songs.Count > 0).ToArray();
+        }
+        // A service failing leaves the library album as it is.
+        catch (Exception error) when (error is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+    }
+
+    private static bool IsAlbumCandidate(Album album, string albumTitle, string artistKey, bool withoutFormat = false) =>
+        !string.IsNullOrEmpty(album.ExternalId) && !string.IsNullOrEmpty(album.ExternalProvider) &&
+        IsSameAlbum(withoutFormat ? FuzzyMatcher.WithoutAlbumFormat(album.Title) : album.Title, albumTitle) &&
+        LeadArtistMatches(album.Artist, artistKey);
 
     // "Visions" matches "Visions (Deluxe Edition)" but not "Starhand Visions" or "Visions of Gideon".
     internal static bool IsSameAlbum(string? candidate, string libraryTitle)

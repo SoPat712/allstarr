@@ -196,14 +196,22 @@ public sealed record V2OwnedTrack(
     [property: JsonPropertyName("id"), Description("The song's id in this album's `tracks`.")] string Id,
     [property: JsonPropertyName("libraryItemId"), Description("The listener's own song on the library album.")] string LibraryItemId);
 
-/// <summary>A library album a service album is, or could be.</summary>
-public sealed record V2LibraryAlbumRef(
+/// <summary>
+/// The album on the other side that an album is, or could be: a library album for a service album, a service album
+/// (with its <c>provider</c>) for a library album.
+/// </summary>
+public sealed record V2AlbumTwinRef(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("artwork")] V2Artwork? Artwork)
 {
-    [JsonPropertyName("libraryId"), Description("The media server album, which library album pages open by.")]
+    [JsonPropertyName("libraryId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("The media server album, which library album pages open by. Absent for a service album.")]
     public string? LibraryId => V2Ids.LibrarySource(Id, V2IdKind.Album);
+
+    [JsonPropertyName("provider"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("The service of a service album; absent for a library album.")]
+    public V2Provider? Provider { get; init; }
 
     [JsonPropertyName("year"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Year { get; init; }
@@ -212,11 +220,12 @@ public sealed record V2LibraryAlbumRef(
     public int? SongCount { get; init; }
 
     [JsonPropertyName("by"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
-     Description("On libraryAlbum, why they are the same: `songs` (songs of this album are the listener's own songs on it, by recording) or `titles` (every song of the shorter of the two is on the other, by title, version and length).")]
+     Description("On libraryAlbum, why they are the same: `songs` (songs of this album are the listener's own songs on it, by recording) or `titles` (every song of the shorter of the two is on the other, by title, version and length). " +
+        "On serviceAlbum: `songs` when any of the library album's songs is on it by recording, otherwise `titles`; either way every song of the library album is on it.")]
     public string? By { get; init; }
 
     [JsonPropertyName("ownedSongs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
-     Description("How many songs the two albums share: the length of ownedTracks. Always set on libraryAlbum; on couldBe only when they share any.")]
+     Description("How many songs the two albums share: the length of ownedTracks. Always set on libraryAlbum; on couldBe only when they share any. Absent on serviceAlbum and its couldBe.")]
     public int? OwnedSongs { get; init; }
 
     [JsonPropertyName("ownedTracks"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
@@ -233,11 +242,20 @@ public sealed record V2AlbumResponse([property: JsonPropertyName("album")] V2Alb
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("libraryAlbum"),
      Description("For a service album proven to be an album in this listener's library: that library album.")]
-    public V2LibraryAlbumRef? LibraryAlbum { get; init; }
+    public V2AlbumTwinRef? LibraryAlbum { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("serviceAlbum"),
+     Description("For a library album: the service album proven to hold every one of its songs, from the first service in the listener's order that has exactly one. Absent when none is found in time.")]
+    public V2AlbumTwinRef? ServiceAlbum { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("couldBe"),
-     Description("For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do.")]
-    public IReadOnlyList<V2LibraryAlbumRef>? CouldBe { get; init; }
+     Description("For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. " +
+        "For a library album without a serviceAlbum: up to five service albums with the same artist and title that do not hold all its songs, or several on one service that do.")]
+    public IReadOnlyList<V2AlbumTwinRef>? CouldBe { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("missingSongs"),
+     Description("With serviceAlbum: its songs the library album lacks, in album order, each with its `disc` and `track` on serviceAlbum so it can be placed between the library's songs.")]
+    public IReadOnlyList<V2Track>? MissingSongs { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("tracks")]
     public IReadOnlyList<V2Track>? Tracks { get; init; }

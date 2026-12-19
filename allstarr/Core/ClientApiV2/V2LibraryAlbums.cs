@@ -3,6 +3,7 @@ using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
+using allstarr.Services.Local;
 using static allstarr.Core.ClientApiV2.V2TrackReader;
 
 namespace allstarr.Core.ClientApiV2;
@@ -12,8 +13,10 @@ namespace allstarr.Core.ClientApiV2;
 /// the listener's own songs on a library album of that title, by recording, or every song of the shorter of the two
 /// found on the other by title, version and length. Album titles and song counts alone prove nothing (an artist can
 /// have two albums of one name), so a library album that only shares the artist and title is offered as one it could be.
+/// The other way round, a library album names the service album that holds every one of its songs (<see cref="TwinAsync"/>).
 /// </summary>
-public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null)
+public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicCatalogMerge? catalog = null,
+    V2LibraryArtists? libraryArtists = null)
 {
     private const int Candidates = 20;
     private const int Offered = 5;
@@ -41,7 +44,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null)
         public Dictionary<string, string> Pairs { get; } = new(StringComparer.Ordinal);
     }
 
-    internal async Task<(V2LibraryAlbumRef? Library, IReadOnlyList<V2LibraryAlbumRef>? CouldBe)> IdentifyAsync(HttpContext http,
+    internal async Task<(V2AlbumTwinRef? Library, IReadOnlyList<V2AlbumTwinRef>? CouldBe)> IdentifyAsync(HttpContext http,
         ProtocolExecutionContext execution, V2AlbumEndpoints albums, Album album, Func<Task<(Album Album, IReadOnlyList<V2Track> Tracks)>> songs)
     {
         // A service's "Hi, It's Me - EP" is the library's "Hi, It's Me".
@@ -118,7 +121,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null)
                 item.Proven = item.Owned > 0 || item.Matched > 0 && item.Matched == Math.Min(own.Count, full.Songs.Count);
             }
             // The songs an album shares are said whether or not they settle it, so their rows can be shown as the listener's.
-            V2LibraryAlbumRef Shape(Candidate item) => new(V2Ids.Album(item.Album.Id), item.Album.Title, V2ArtworkUrls.For(item.Album.Id, item.Tag))
+            V2AlbumTwinRef Shape(Candidate item) => new(V2Ids.Album(item.Album.Id), item.Album.Title, V2ArtworkUrls.For(item.Album.Id, item.Tag))
             {
                 Year = item.Album.Year,
                 SongCount = item.Songs ?? item.Album.SongCount,
@@ -135,6 +138,100 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null)
         }
         // The library not answering leaves the album without a pointer; it never fails the album read.
         catch (Exception error) when (error is HttpRequestException or JsonException) { return (null, null); }
+    }
+
+    /// <summary>
+    /// For a library album: the service album proven to be it, with the songs the library lacks, or the service albums
+    /// it could be. The same proof as for a service album, from the library's side: every one of the library album's
+    /// songs is on the service album, by recording or by title, version and length. Services are asked in the
+    /// listener's order and only for as long as the protocols wait for an album's missing songs; nothing in time, or
+    /// a service failing, leaves the album as the library has it.
+    /// </summary>
+    internal async Task<(V2AlbumTwinRef? Service, IReadOnlyList<V2AlbumTwinRef>? CouldBe, IReadOnlyList<V2Track>? MissingSongs)> TwinAsync(
+        HttpContext http, ProtocolExecutionContext execution, V2AlbumEndpoints albums, V2TrackReader tracks, string albumId, V2AlbumSummary album)
+    {
+        var lead = album.Artists.FirstOrDefault(artist => !string.IsNullOrWhiteSpace(artist.Name))?.Name;
+        var artist = FuzzyMatcher.SplitCredits(lead ?? "").FirstOrDefault() ?? lead;
+        if (catalog == null || string.IsNullOrWhiteSpace(album.Title) || string.IsNullOrWhiteSpace(artist)) return (null, null, null);
+        try
+        {
+            // The library's songs are read only when a service has an album of this name.
+            var found = (await catalog.AlbumTwinCandidatesAsync(execution, album.Title, artist, Offered))
+                .Where(item => V2Ids.IsValidSource(item.Id, V2IdKind.Album) && LocalLibraryService.ParseExternalResource(item.Id).isExternal).ToArray();
+            if (found.Length == 0) return (null, null, null);
+            var own = await LibrarySongsAsync(http, execution, albums, albumId);
+            if (own.Count == 0) return (null, null, null);
+
+            // The service albums' songs as the album read gives them: one of the listener's own reads as that song.
+            var read = await tracks.ReadAsync(http, execution,
+                found.SelectMany(item => V2AlbumEndpoints.SongIds(execution, item)).Distinct(StringComparer.Ordinal).ToArray(), false);
+            var rows = new Dictionary<string, V2Track>(StringComparer.Ordinal);
+            foreach (var track in read.Tracks)
+                foreach (var id in track.Aliases.Prepend(track.Id)) rows.TryAdd(id, track);
+            var candidates = found.Select(item =>
+            {
+                var left = item.Songs.Select((song, index) => (Song: song, Position: index + 1)).ToList();
+                int matched = 0, recorded = 0;
+                foreach (var song in own)
+                {
+                    // The listener's own song by recording first, then by title, version and length.
+                    var at = song.Id is not { } ownId ? -1
+                        : left.FindIndex(other => rows.GetValueOrDefault(other.Song.Id)?.LibraryItemId is { } owned && Key(owned) == Key(ownId));
+                    if (at >= 0) recorded++;
+                    else at = left.FindIndex(other => SameSong(song, album.Title, other.Song, item.Title));
+                    if (at < 0) continue;
+                    left.RemoveAt(at);
+                    matched++;
+                }
+                return new Twin(item, LocalLibraryService.ParseExternalResource(item.Id).provider!, matched, recorded, matched == own.Count, left);
+            }).ToArray();
+
+            V2AlbumTwinRef Shape(Twin twin)
+            {
+                var summary = V2AlbumEndpoints.Summary(twin.Album.Id, twin.Album);
+                return new(summary.Id, summary.Title, summary.Artwork)
+                {
+                    Provider = libraryArtists?.ServiceProvider(summary.Id, V2IdKind.Album),
+                    Year = summary.Year,
+                    SongCount = summary.SongCount
+                };
+            }
+            // The same album on several services is still one album: the first service in the listener's order that
+            // has exactly one holding every song gives it. Two on one service (an explicit and a clean edition, say)
+            // are for a person to tell apart.
+            if (candidates.Where(item => item.Proven).GroupBy(item => item.Provider, StringComparer.Ordinal)
+                    .FirstOrDefault(group => group.Count() == 1)?.Single() is { } chosen)
+            {
+                var missing = chosen.Left.Select(item => rows.GetValueOrDefault(item.Song.Id) is { } track ? track with
+                {
+                    Disc = item.Song.DiscNumber is > 0 ? item.Song.DiscNumber : track.Disc ?? 1,
+                    Track = item.Song.Track is > 0 ? item.Song.Track : item.Position
+                } : null).OfType<V2Track>().ToArray();
+                return (Shape(chosen) with { By = chosen.Recorded > 0 ? "songs" : "titles" }, null, missing);
+            }
+            var several = candidates.Where(item => item.Proven).GroupBy(item => item.Provider, StringComparer.Ordinal)
+                .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+            return (null, candidates.OrderByDescending(item => item.Proven).ThenByDescending(item => item.Matched).Take(Offered)
+                .Select(item =>
+                {
+                    var shaped = Shape(item);
+                    return shaped with { Reason = TwinReason(item, own.Count, several.Contains(item.Provider), shaped.Provider?.Name) };
+                }).ToArray(), null);
+        }
+        // The library not answering leaves the album as it is; it never fails the album read.
+        catch (Exception error) when (error is HttpRequestException or JsonException) { return (null, null, null); }
+    }
+
+    private sealed record Twin(Album Album, string Provider, int Matched, int Recorded, bool Proven, IReadOnlyList<(Song Song, int Position)> Left);
+
+    private static string TwinReason(Twin item, int here, bool several, string? service)
+    {
+        if (item.Proven && several) return $"Same album. {service ?? "The service"} has it more than once.";
+        if (item.Matched > 0) return $"Same title and artist. Has {item.Matched} of the {Songs(here)} here.";
+        var there = item.Album.SongCount is > 0 ? item.Album.SongCount.Value : item.Album.Songs.Count;
+        return there != here
+            ? $"Same title and artist. {Songs(here)} here, {there} there."
+            : "Same title and artist. None of its songs match by title and length.";
     }
 
     private static async Task<IReadOnlyList<LibrarySong>> LibrarySongsAsync(HttpContext http, ProtocolExecutionContext execution,
