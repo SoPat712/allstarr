@@ -17,17 +17,21 @@ public sealed class MonochromeDiagnosticTests
     [InlineData("oversized", false, "IncompatibleMedia")]
     [InlineData("wrong-range", false, "IncompatibleMedia")]
     [InlineData("unavailable", false, "TransientFailure")]
+    [InlineData("session", false, "browser-check-required")]
     public async Task Measurement_UsesTheRealAdapterWithRangeResponses(string responseKind, bool succeeded, string? reason)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var requests = new List<string>();
         using var http = new HttpClient(new Handler(request =>
         {
-            Assert.Equal("tracks.monochrome.st", request.RequestUri!.Host);
-            Assert.Equal($"/track/{"154008664334667776"}", request.RequestUri.AbsolutePath);
+            Assert.Equal("apiv2.monochrome.st", request.RequestUri!.Host);
+            Assert.Equal($"/default/track/{"154008664334667776"}", request.RequestUri.AbsolutePath);
             var range = request.Headers.Range!;
             requests.Add(range.ToString());
             var end = range.Ranges.Single().To!.Value;
+            if (responseKind == "session")
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                { Content = new StringContent("""{"error":"SESSION_REQUIRED"}""", System.Text.Encoding.UTF8, "application/json") };
             var response = new HttpResponseMessage(responseKind == "unavailable" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.PartialContent)
             {
                 Version = HttpVersion.Version20,

@@ -32,7 +32,8 @@ public static class MonochromeProviderRegistration
                 new(ProviderCapabilityKind.Health, ProviderCapabilitySupportState.Supported,
                     ProviderAccountRequirement.None, "1", ["probeStreaming"])
             ],
-            new ProviderPermissionDescriptor([new Uri("https://tracks.monochrome.st/")], cache: true),
+            new ProviderPermissionDescriptor(
+                [.. MonochromeStreamingCapabilityAdapter.Hosts.Select(host => new Uri("https://" + host + "/"))], cache: true),
             branding: new("monochrome"), healthProbe: true),
         [streaming, new MonochromeHealthCapabilityAdapter(streaming)]);
 }

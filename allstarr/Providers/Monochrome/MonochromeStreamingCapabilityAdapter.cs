@@ -13,7 +13,10 @@ public sealed class MonochromeStreamingCapabilityAdapter(
     HttpClient http,
     ILogger<MonochromeStreamingCapabilityAdapter>? logger = null) : IProviderRecordingStreamingCapability, IProviderDiagnosticSampleSearch, IProviderAudioFormatSource
 {
-    private const string Host = "tracks.monochrome.st";
+    // The service moved its API from tracks.monochrome.st to this root and answers the old host with a 308.
+    // Both hosts keep the same paths and track ids; any other host is a different contract.
+    public static readonly Uri Root = new("https://apiv2.monochrome.st/default/");
+    public static readonly IReadOnlyList<string> Hosts = ["apiv2.monochrome.st", "tracks.monochrome.st"];
     private const int MaximumSearchBytes = 256 * 1024;
     private const long MaximumAudioBytes = 2L * 1024 * 1024 * 1024;
     private static readonly ProviderMediaFormat Media = new("audio/flac", "flac", "flac");
@@ -35,7 +38,7 @@ public sealed class MonochromeStreamingCapabilityAdapter(
         if (!AllowsLossless(context, request.RequestedQuality)) return Failure<ProviderStreamLease>(ProviderErrorKind.IncompatibleMedia);
         try
         {
-            var uri = new Uri($"https://{Host}/track/{request.TrackId.Value}");
+            var uri = new Uri(Root, "track/" + request.TrackId.Value);
             using var probe = await SendAsync(uri, HttpMethod.Get, new RangeHeaderValue(0, 0), context.CancellationToken);
             error = ErrorFor(probe);
             if (error != null) return ProviderOutcome<ProviderStreamLease>.Failure(error);
@@ -64,6 +67,7 @@ public sealed class MonochromeStreamingCapabilityAdapter(
                 (outbound, token) => OpenAsync(uri, ranges, outbound, token),
                 downgrade));
         }
+        catch (ContractChangedException) { return ProviderOutcome<ProviderStreamLease>.Failure(ProviderError.CompatibilityContractChanged()); }
         catch (OperationCanceledException) { return Failure<ProviderStreamLease>(context.CancellationToken.IsCancellationRequested ? ProviderErrorKind.Canceled : ProviderErrorKind.TransientFailure); }
         catch (HttpRequestException) { return Failure<ProviderStreamLease>(ProviderErrorKind.TransientFailure); }
         catch (IOException) { return Failure<ProviderStreamLease>(ProviderErrorKind.TransientFailure); }
@@ -98,7 +102,7 @@ public sealed class MonochromeStreamingCapabilityAdapter(
         if (query.Length > 1000) return Unresolved();
         try
         {
-            var uri = new Uri($"https://{Host}/search/tracks?q={Uri.EscapeDataString(query)}&limit=6");
+            var uri = new Uri(Root, "search/tracks?q=" + Uri.EscapeDataString(query) + "&limit=6");
             using var response = await SendAsync(uri, HttpMethod.Get, null, context.CancellationToken, json: true);
             error = ErrorFor(response);
             if (error != null) return ProviderOutcome<ProviderRecordingAvailability>.Failure(error);
@@ -117,8 +121,9 @@ public sealed class MonochromeStreamingCapabilityAdapter(
                 body.Write(buffer, 0, read);
             }
             using var document = JsonDocument.Parse(body.ToArray(), new JsonDocumentOptions { MaxDepth = 16 });
-            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("tracks", out var tracks) || tracks.ValueKind != JsonValueKind.Array || tracks.GetArrayLength() > 100)
-                return Failure<ProviderRecordingAvailability>(ProviderErrorKind.CapabilityUnavailable);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("tracks", out var tracks) || tracks.ValueKind != JsonValueKind.Array)
+                return ProviderOutcome<ProviderRecordingAvailability>.Failure(ProviderError.CompatibilityContractChanged());
+            if (tracks.GetArrayLength() > 100) return Failure<ProviderRecordingAvailability>(ProviderErrorKind.CapabilityUnavailable);
             var matches = tracks.EnumerateArray().Where(track => track.ValueKind == JsonValueKind.Object &&
                 (!exact || NormalizeIsrc(Text(track, "isrc")) == isrc) &&
                 (!track.TryGetProperty("playable", out var playable) || playable.ValueKind != JsonValueKind.False))
@@ -127,10 +132,11 @@ public sealed class MonochromeStreamingCapabilityAdapter(
             return (exact ? matches.Length == 1 : matches.Length > 0) ? ProviderOutcome<ProviderRecordingAvailability>.Success(new(
                 new("monochrome", ProviderResourceKind.Track, matches[0]!))) : Unresolved();
         }
+        catch (ContractChangedException) { return ProviderOutcome<ProviderRecordingAvailability>.Failure(ProviderError.CompatibilityContractChanged()); }
         catch (OperationCanceledException) { return Failure<ProviderRecordingAvailability>(context.CancellationToken.IsCancellationRequested ? ProviderErrorKind.Canceled : ProviderErrorKind.TransientFailure); }
         catch (HttpRequestException) { return Failure<ProviderRecordingAvailability>(ProviderErrorKind.TransientFailure); }
         catch (IOException) { return Failure<ProviderRecordingAvailability>(ProviderErrorKind.TransientFailure); }
-        catch (JsonException) { return Failure<ProviderRecordingAvailability>(ProviderErrorKind.CapabilityUnavailable); }
+        catch (JsonException) { return ProviderOutcome<ProviderRecordingAvailability>.Failure(ProviderError.CompatibilityContractChanged()); }
     }
 
     private async Task<HttpResponseMessage> OpenAsync(Uri source, bool ranges, HttpRequestMessage original, CancellationToken token)
@@ -196,6 +202,9 @@ public sealed class MonochromeStreamingCapabilityAdapter(
             response.Dispose();
             if (hop >= 3 || location == null) throw new HttpRequestException("The provider redirect is unavailable.");
             uri = new Uri(uri, location);
+            // A redirect away from the known hosts means the service moved again; following it blindly would
+            // either fail as a generic network error or reach an API with other ids.
+            if (!SafeUri(uri)) throw new ContractChangedException();
         }
     }
 
@@ -209,7 +218,7 @@ public sealed class MonochromeStreamingCapabilityAdapter(
     }
 
     private static bool SafeUri(Uri uri) => OutboundRequestGuard.TryCreateSafeHttpUri(uri.AbsoluteUri, out var safe, out _) &&
-        safe!.Scheme == Uri.UriSchemeHttps && safe.Port == 443 && safe.Host.Equals(Host, StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(safe.Fragment);
+        safe!.Scheme == Uri.UriSchemeHttps && safe.Port == 443 && Hosts.Contains(safe.Host, StringComparer.OrdinalIgnoreCase) && string.IsNullOrEmpty(safe.Fragment);
     private static bool IsNativeId(string id) => id.Length is >= 17 and <= 20 && id.All(char.IsAsciiDigit);
     private static bool IsAudio(HttpResponseMessage response) => response.Content.Headers.ContentType?.MediaType is "audio/flac" or "audio/x-flac" or "application/octet-stream" or "audio/mp4" or "application/mp4";
     private static bool TooLarge(HttpResponseMessage response) => response.Content.Headers.ContentLength is > MaximumAudioBytes || response.Content.Headers.ContentRange?.Length is > MaximumAudioBytes;
@@ -243,7 +252,9 @@ public sealed class MonochromeStreamingCapabilityAdapter(
         HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited,
             response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date is { } date ?
                 TimeSpan.FromSeconds(Math.Max(0, (date - DateTimeOffset.UtcNow).TotalSeconds)) : TimeSpan.FromSeconds(30))),
-        HttpStatusCode.Unauthorized => new(ProviderErrorKind.Unauthorized),
+        // Monochrome needs no account, so a 401 means it now asks for a session Allstarr cannot hold: since late 2026
+        // its streams answer {"error":"SESSION_REQUIRED"} until a person passes a check in a web browser.
+        HttpStatusCode.Unauthorized => ProviderError.BrowserCheckRequired(),
         HttpStatusCode.Forbidden => new(ProviderErrorKind.Forbidden),
         HttpStatusCode.RequestTimeout or >= HttpStatusCode.InternalServerError => new(ProviderErrorKind.TransientFailure),
         _ when !response.IsSuccessStatusCode => new(ProviderErrorKind.CapabilityUnavailable),
@@ -251,6 +262,9 @@ public sealed class MonochromeStreamingCapabilityAdapter(
     };
     private static ProviderOutcome<ProviderRecordingAvailability> Unresolved() => ProviderOutcome<ProviderRecordingAvailability>.Success(new(null));
     private static ProviderOutcome<T> Failure<T>(ProviderErrorKind kind) => ProviderOutcome<T>.Failure(new(kind));
+
+    // Derives from HttpRequestException so the playback relay treats it as any other failed request.
+    private sealed class ContractChangedException() : HttpRequestException("The provider moved to an unknown address.");
 
     private sealed class LimitedAudioStream(Stream source, HttpContent owner) : Stream
     {

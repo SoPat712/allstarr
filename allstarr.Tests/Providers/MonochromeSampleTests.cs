@@ -17,7 +17,7 @@ public sealed class MonochromeSampleTests
         var media = 0;
         using var http = new HttpClient(new Handler(request =>
         {
-            if (request.RequestUri!.AbsolutePath == "/search/tracks")
+            if (request.RequestUri!.AbsolutePath == "/default/search/tracks")
             {
                 searches++;
                 var tracks = searches <= missing ? Array.Empty<object>() : ProviderDiagnosticSamples.Recordings("monochrome")

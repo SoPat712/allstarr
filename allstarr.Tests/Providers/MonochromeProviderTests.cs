@@ -40,7 +40,7 @@ public sealed partial class MonochromeProviderTests
         using var http = Client(request =>
         {
             calls++;
-            Assert.Equal($"https://tracks.monochrome.st/track/{TrackId}", request.RequestUri!.AbsoluteUri);
+            Assert.Equal($"https://apiv2.monochrome.st/default/track/{TrackId}", request.RequestUri!.AbsoluteUri);
             Assert.Null(request.Headers.Authorization);
             Assert.False(request.Headers.Contains("Cookie"));
             return Audio();
@@ -116,7 +116,7 @@ public sealed partial class MonochromeProviderTests
     [InlineData(410, ProviderErrorKind.NotFound)]
     [InlineData(429, ProviderErrorKind.RateLimited)]
     [InlineData(503, ProviderErrorKind.TransientFailure)]
-    [InlineData(401, ProviderErrorKind.Unauthorized)]
+    [InlineData(401, ProviderErrorKind.CapabilityUnavailable)]
     [InlineData(403, ProviderErrorKind.Forbidden)]
     public async Task Stream_MapsStatusAndRetryAfter(int status, ProviderErrorKind expected)
     {
@@ -133,6 +133,8 @@ public sealed partial class MonochromeProviderTests
 
     [Theory]
     [InlineData("https://tracks.monochrome.st/track/other", true)]
+    [InlineData("https://apiv2.monochrome.st/default/track/other", true)]
+    [InlineData("https://next.monochrome.st/track/other", false)]
     [InlineData("https://elsewhere.example/audio", false)]
     [InlineData("http://tracks.monochrome.st/audio", false)]
     [InlineData("https://tracks.monochrome.st:444/audio", false)]
@@ -150,6 +152,7 @@ public sealed partial class MonochromeProviderTests
         var outcome = await new MonochromeStreamingCapabilityAdapter(http).GetStreamLeaseAsync(Context(), Request());
         Assert.Equal(allowed, outcome.IsSuccess);
         Assert.Equal(allowed ? 2 : 1, calls);
+        if (!allowed) Assert.Equal("provider-contract-changed", outcome.Error!.Code);
     }
 
     [Fact]
@@ -159,13 +162,13 @@ public sealed partial class MonochromeProviderTests
         using var http = Client(request =>
         {
             calls++;
-            if (request.RequestUri!.AbsolutePath == "/search/tracks")
+            if (request.RequestUri!.AbsolutePath == "/default/search/tracks")
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new
                     { tracks = allstarr.Core.Providers.ProviderDiagnosticSamples.Recordings("monochrome").Select(sample => new { id = TrackId, isrc = sample.Isrc }) }))
                 };
-            Assert.Equal($"/track/{TrackId}", request.RequestUri.AbsolutePath);
+            Assert.Equal($"/default/track/{TrackId}", request.RequestUri.AbsolutePath);
             return Audio();
         });
         var adapter = new MonochromeStreamingCapabilityAdapter(http);
@@ -183,7 +186,7 @@ public sealed partial class MonochromeProviderTests
         using var http = Client(request =>
         {
             calls++;
-            Assert.Equal("/search/tracks", request.RequestUri!.AbsolutePath);
+            Assert.Equal("https://apiv2.monochrome.st/default/search/tracks", request.RequestUri!.GetLeftPart(UriPartial.Path));
             Assert.Equal("?q=Daft%20Punk%20Get%20Lucky&limit=6", request.RequestUri.Query);
             Assert.Equal("application/json", request.Headers.Accept.Single().MediaType);
             return new(HttpStatusCode.OK) { Content = new StringContent(exact ? SearchBody : SearchBody.Replace("USQX91300108", "USRC17607839")) };

@@ -130,13 +130,13 @@ public sealed partial class TrackIdentityServiceTests
         public int Searches { get; private set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.RequestUri!.AbsolutePath == "/search/tracks")
+            if (request.RequestUri!.AbsolutePath == "/default/search/tracks")
             {
                 Searches++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = new StringContent("""{"tracks":[{"trackId":"155142501534011392","isrc":"USQX91300108","playable":true}]}""") });
             }
-            Assert.Equal("/track/155142501534011392", request.RequestUri.AbsolutePath);
+            Assert.Equal("/default/track/155142501534011392", request.RequestUri.AbsolutePath);
             var bytes = "fLaCfixture"u8.ToArray();
             var range = ranges ? request.Headers.Range?.Ranges.Single() : null;
             var start = (int)(range?.From ?? 0);

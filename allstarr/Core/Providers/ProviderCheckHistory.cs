@@ -47,7 +47,7 @@ public sealed class ProviderCheckHistory(IDbContextFactory<AllstarrDbContext> fa
         "AccountNeedsReauthentication" => "account-needs-reauthentication",
         "Unauthorized" => "unauthorized",
         "IncompatibleMedia" => "incompatible-media",
-        "apple-web-token-unavailable" or "provider-contract-changed" or "capability-unavailable" or
+        "apple-web-token-unavailable" or "provider-contract-changed" or allstarr.Core.Capabilities.ProviderError.BrowserCheckRequiredCode or "capability-unavailable" or
         "account-needs-configuration" or "account-needs-reauthentication" or "unauthorized" or
         "rate-limited" or "transient-failure" or "permanent-failure" or "incompatible-media" or
         "probe_failed" or "timeout" or "sample-unavailable" or "service_unavailable" or

@@ -287,7 +287,7 @@ public sealed class ProviderCtsDiagnosticRunner(
                     var failure = lastSourceError ?? progress.SelectionError ?? leaseOutcome.Error!;
                     var unavailable = automatic && progress.SourceFailureCount + progress.SelectionFailureCount < ProviderDiagnosticSamples.SourceFailureThreshold;
                     var error = unavailable ? "sample-unavailable" : streaming is IProviderDownloadStreamingCapability ||
-                        failure.Code == "service_unavailable" ? failure.Code : failure.Kind.ToString();
+                        failure.Code == "service_unavailable" || failure.IsSourceContractProblem ? failure.Code : failure.Kind.ToString();
                     if (!unavailable) health.Observe(execution, ProviderCapabilityKind.Streaming, failure,
                         TimeSpan.FromMilliseconds(resolveMilliseconds));
                     return ProviderCtsDiagnosticResult.Failure(

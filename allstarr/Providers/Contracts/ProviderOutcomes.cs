@@ -153,6 +153,18 @@ public sealed record ProviderError
         "provider-contract-changed",
         "The provider API compatibility contract changed. Update Allstarr before retrying this source.");
 
+    public const string BrowserCheckRequiredCode = "browser-check-required";
+
+    // A source that needs no account but now asks for a check a person passes in a web browser. Allstarr runs on a
+    // server and cannot pass it, so this is no transient failure and no sign-in to repair.
+    public static ProviderError BrowserCheckRequired() => new(
+        ProviderErrorKind.CapabilityUnavailable,
+        BrowserCheckRequiredCode,
+        "This source now asks for a check in a web browser before it plays songs, which Allstarr can't complete.");
+
+    /// <summary>The source changed in a way only an Allstarr update or the source itself can fix.</summary>
+    public bool IsSourceContractProblem => Code is "provider-contract-changed" or BrowserCheckRequiredCode;
+
     private ProviderError(
         ProviderErrorKind kind,
         string code,

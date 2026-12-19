@@ -942,6 +942,7 @@ public class ProviderStatusManager
             "accountneedsconfiguration" => "account-needs-configuration",
             "ratelimited" => "rate-limited",
             "providercontractchanged" => "provider-contract-changed",
+            "browsercheckrequired" => allstarr.Core.Capabilities.ProviderError.BrowserCheckRequiredCode,
             "capabilityunavailable" => "capability-unavailable",
             "applewebtokenunavailable" => "apple-web-token-unavailable",
             "unreachable" => "unreachable",

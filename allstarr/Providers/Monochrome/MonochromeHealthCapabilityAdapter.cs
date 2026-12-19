@@ -25,10 +25,10 @@ public sealed class MonochromeHealthCapabilityAdapter(MonochromeStreamingCapabil
                     : sample.Isrc != null ? await streaming.ResolveRecordingAsync(execution,
                         new(sample.Query, sample.Title, [sample.Artist], sample.Isrc, sample.DurationSeconds * 1000, new Dictionary<string, string>()), ProviderAudioQuality.Lossless)
                     : await streaming.DiscoverSampleAsync(execution, sample.Title, ProviderAudioQuality.Lossless);
-                if (!match.IsSuccess) return ProviderDiagnosticSamples.FromError(match.Error!);
+                if (!match.IsSuccess) return Failed(match.Error!);
                 if (match.RequireValue().TrackId is not { } id) return ProviderSampleCheck.Missing;
                 var probe = await streaming.ProbeStreamAsync(execution, new(id));
-                if (!probe.IsSuccess) return ProviderDiagnosticSamples.FromError(probe.Error!);
+                if (!probe.IsSuccess) return Failed(probe.Error!);
                 if (!probe.RequireValue().Available) return ProviderSampleCheck.Missing;
                 return new(true);
             }, DiscoverAsync, context.CancellationToken);
@@ -36,6 +36,10 @@ public sealed class MonochromeHealthCapabilityAdapter(MonochromeStreamingCapabil
             result.Success ? ProviderProbeStatus.Healthy : ProviderProbeStatus.Unavailable,
             DateTimeOffset.UtcNow, Stopwatch.GetElapsedTime(started), result.SampleUnavailable ? "sample-unavailable" : result.ReasonCode));
     }
+
+    // A moved API or a browser check fails every sample the same way: stop at the first instead of asking again.
+    private static ProviderSampleCheck Failed(ProviderError error) => error.IsSourceContractProblem
+        ? new(false, error.Code, Stop: true) : ProviderDiagnosticSamples.FromError(error);
 
     private static async IAsyncEnumerable<ProviderDiagnosticSample> DiscoverAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {

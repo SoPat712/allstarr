@@ -176,7 +176,7 @@ public sealed partial class ProviderStatusManagerTests
         var handler = new AppleProviderTestFactory.Handler(request =>
         {
             requests.Add(request.RequestUri!.AbsolutePath);
-            if (request.RequestUri.AbsolutePath == "/search/tracks") return Json(HttpStatusCode.OK,
+            if (request.RequestUri.AbsolutePath == "/default/search/tracks") return Json(HttpStatusCode.OK,
                 System.Text.Json.JsonSerializer.Serialize(new
                 {
                     tracks = ProviderDiagnosticSamples.Recordings("monochrome")
@@ -200,7 +200,7 @@ public sealed partial class ProviderStatusManagerTests
         Assert.True(manager.CanTestAccountFreeCapability("monochrome", "streaming"));
         var result = await manager.TestAccountFreeProviderCapabilityAsync("monochrome", "streaming");
         Assert.Equal(expected, result.Health == ProviderHealthState.Healthy);
-        Assert.Equal(expected ? 1 : 3, requests.Count(item => item.StartsWith("/track/", StringComparison.Ordinal)));
+        Assert.Equal(expected ? 1 : 3, requests.Count(item => item.StartsWith("/default/track/", StringComparison.Ordinal)));
     }
 
     [Fact]
