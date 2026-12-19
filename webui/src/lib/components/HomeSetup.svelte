@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatLocalDateTime } from "$lib/dates";
+  import { formatSize } from "$lib/format-size";
   import { countLabel, countNoun } from "$lib/count-label";
   import type { ActivityTask, MatchReviewResponse, StorageOverview } from "$lib/api";
   import type { HomeSnapshot } from "$lib/home";
@@ -42,15 +43,12 @@
   const health = $derived(homeSourceHealth(snapshot));
   const backup = $derived(storage?.backups?.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]);
   const cacheShare = $derived(audio?.maximum ? Math.min(1, audio.bytes / audio.maximum) : null);
-  const needsReview = $derived(matchStats?.attention ?? summary.unresolved);
+  // The badge, the detail and the link all count the same unsure matches, so they never disagree.
+  const needsReview = $derived(matchStats?.attention ?? 0);
   const total = $derived(summary.playable + summary.unresolved);
   const next = $derived(nextScheduledWork(tasks));
   const stats = $derived(snapshot.stats);
-  function bytes(value: number) {
-    const units = ["B", "KB", "MB", "GB"];
-    const index = Math.min(3, Math.floor(Math.log(Math.max(1, value)) / Math.log(1024)));
-    return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value / 1024 ** index)} ${units[index]}`;
-  }
+  const bytes = formatSize;
   const segment = (label: string, value: number, tone: StatusSegment["tone"]): StatusSegment => ({
     label,
     value,
@@ -83,6 +81,7 @@
         ]
           .filter(Boolean)
           .join(" · ") || null,
+      empty: false,
       href: "#/library/playlists",
       link: summary.paused ? "Review playlists" : "Open playlists",
       gauge: stats
@@ -92,22 +91,23 @@
     {
       title: "Matches",
       pending: !loaded.matchStats,
-      state: !matchStats ? "Not checked" : needsReview ? `${needsReview} to check` : "Up to date",
+      state: !matchStats ? "Not checked" : needsReview ? "Needs a look" : "Up to date",
       tone: !matchStats ? "neutral" : needsReview ? "warn" : "ok",
       number: matchStats?.matched?.toLocaleString() ?? null,
       label: matchStats ? "matched" : null,
       detail:
         matchStats?.automatic != null && matchStats.manualMatches != null && matchStats.attention != null
-          ? `${matchStats.automatic.toLocaleString()} by Allstarr · ${matchStats.manualMatches.toLocaleString()} by you · ${matchStats.attention.toLocaleString()} unsure`
+          ? `${matchStats.automatic.toLocaleString()} by Allstarr · ${matchStats.manualMatches.toLocaleString()} by you · ${matchStats.attention.toLocaleString()} ${countNoun(matchStats.attention, "needs", "need")} a look`
           : null,
+      empty: false,
       href: "#/library/matches",
-      link: needsReview ? `Review the ${needsReview}` : "Open matches",
+      link: needsReview ? `Review ${countLabel(needsReview, "song")}` : "Open matches",
       gauge:
         matchStats?.automatic != null && matchStats.manualMatches != null
           ? [
               segment("By Allstarr", matchStats.automatic, "info"),
               segment("By you", matchStats.manualMatches, "accent"),
-              segment("Unsure", matchStats.attention, "warn"),
+              segment("Needs a look", matchStats.attention, "warn"),
             ]
           : [],
     },
@@ -121,7 +121,7 @@
           state: !sources.inUse.length
             ? "None in use"
             : sources.attention.length
-              ? `${countLabel(sources.attention.length, "needs", "need")} attention`
+              ? `${countLabel(sources.attention.length, "needs", "need")} a look`
               : sources.playing.length
                 ? "Working"
                 : "Library only",
@@ -129,8 +129,9 @@
           number: sources.working.toLocaleString(),
           label: `of ${sources.inUse.length.toLocaleString()} working`,
           detail: sources.playing.length
-            ? `${sources.inUse.length.toLocaleString()} in use of ${sources.total.toLocaleString()}`
+            ? null
             : "Song details and lyrics work. Add an account or extension to play music you don't own.",
+          empty: false,
           href: "#/sources/services",
           link: sources.attention.length ? "Review sources" : "Open sources",
           gauge: [],
@@ -138,11 +139,16 @@
       : {
           title: "Sources",
           pending: !loaded.sources,
-          state: health.checked.length ? (health.failing.length ? "Checked" : "Working") : "Not checked",
-          tone: health.checked.length && !health.failing.length ? "ok" : "neutral",
+          state: health.checked.length
+            ? health.failing.length
+              ? `${countLabel(health.failing.length, "needs", "need")} a look`
+              : "Working"
+            : "Not checked",
+          tone: health.checked.length ? (health.failing.length ? "warn" : "ok") : "neutral",
           number: snapshot.providers ? (health.checked.length - health.failing.length).toLocaleString() : null,
-          label: snapshot.providers ? `of ${health.checked.length} checked working` : null,
-          detail: health.checked.length && !health.failing.length ? "All working" : null,
+          label: snapshot.providers ? `of ${health.checked.length} working` : null,
+          detail: null,
+          empty: false,
           href: "#/sources/services",
           link: health.failing.length ? "Review sources" : "Open sources",
           gauge: [],
@@ -158,6 +164,7 @@
         stats?.cacheTracks != null && stats.keptTracks != null
           ? `${stats.cacheTracks.toLocaleString()} cached · ${stats.keptTracks.toLocaleString()} kept${audio?.keptBytes != null ? ` (${bytes(audio.keptBytes)})` : ""} · oldest leave first`
           : null,
+      empty: false,
       href: "#/library/cached",
       link: "Open storage",
       gauge: audio?.maximum
@@ -190,6 +197,9 @@
         ]
           .filter(Boolean)
           .join(" · ") || null,
+      // Nothing queued, running, finished or failed today: on a phone the card shrinks to one line.
+      empty:
+        !!stats && !stats.waitingJobs && !summary.activeJobs && !stats.completedJobsToday && !stats.failedJobsToday,
       href: "#/activity?view=jobs",
       link: "Open jobs",
       gauge:
@@ -226,6 +236,7 @@
         ]
           .filter(Boolean)
           .join(" · ") || null,
+      empty: !backup,
       href: "#/settings/backups",
       link: "Open backups",
       gauge: storage?.backups?.length
@@ -249,7 +260,7 @@
   </header>
   <div class="setup-grid">
     {#each tiles as tile (tile.title)}
-      <article class="setup-tile">
+      <article class="setup-tile" class:empty={tile.empty && !tile.pending}>
         <div class="tile-heading">
           <h3>{tile.title}</h3>
           {#if !tile.pending}<StatePill
@@ -400,6 +411,28 @@
   @media (max-width: 540px) {
     .setup-grid {
       grid-template-columns: minmax(0, 1fr);
+    }
+    /* Cards stay one height unless one of them has nothing to show and shrinks to a line. */
+    .setup-grid:has(.setup-tile.empty) {
+      grid-auto-rows: auto;
+    }
+    /* A card with nothing to show is one line on a phone: its name, its state and its link. */
+    .setup-tile.empty {
+      flex-direction: row;
+      align-items: center;
+      padding-block: 6px;
+    }
+    .setup-tile.empty .tile-heading {
+      flex: 1;
+      justify-content: flex-start;
+    }
+    .setup-tile.empty .tile-value,
+    .setup-tile.empty .tile-gauge,
+    .setup-tile.empty p {
+      display: none;
+    }
+    .setup-tile.empty :global([data-slot="button"]) {
+      margin: 0 -0.625rem 0 auto;
     }
   }
 </style>

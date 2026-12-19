@@ -434,7 +434,7 @@ test("expired playback context keeps the note until the listener explicitly drop
   await expect(page.getByRole("button", { name: "Send report", exact: true })).toBeDisabled();
   state.createContextFailure = false;
   await page.getByRole("button", { name: "Continue without playback details" }).click();
-  await expect(page.getByText("Catalog source", { exact: true })).toBeVisible();
+  await expect(page.getByText("Where the song came from", { exact: true })).toBeVisible();
   await expect(page.getByText("Not captured", { exact: true })).toBeVisible();
   await expect(note).toHaveValue("The song stopped in Feishin.");
   await page.getByRole("button", { name: "Send report", exact: true }).click();
@@ -459,7 +459,7 @@ test("an incomplete report link allows a general report without losing a typed n
 test("listener activity never opens or requests the administrator report inbox", async ({ page }) => {
   const state = await mockSupport(page);
   await page.goto(`/#/activity?view=reports&report=${reportId}`);
-  await expect(page.getByRole("tab", { name: "History", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Events", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Reports", exact: true })).toHaveCount(0);
   expect(state.reportReads).toEqual([]);
 });
@@ -474,22 +474,23 @@ test("administrator inbox opens without changing status and protects a stale edi
   await expect(page.getByRole("article", { name: "Report note" })).toBeVisible();
   expect(state.updates).toEqual([]);
   const status = page.getByRole("button", { name: "Report status", exact: true });
-  await status.click();
-  await page.getByRole("option", { name: "Seen", exact: true }).click();
+  // The status saves as soon as it changes; there is no separate Save button or note about opening reports.
+  await expect(page.getByRole("button", { name: "Save status" })).toHaveCount(0);
+  await expect(page.locator("[data-side-panel]")).not.toContainText("Opening a report leaves its status unchanged.");
   state.conflict = true;
   state.status = "fixed";
   state.revision = 2;
-  await page.getByRole("button", { name: "Save status", exact: true }).click();
+  await status.click();
+  await page.getByRole("option", { name: "Seen", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("This report changed.");
-  await expect(page.getByRole("button", { name: "Save status", exact: true })).toBeDisabled();
+  await expect(status).toBeDisabled();
   expect(state.updates[0]).toEqual({ status: "seen", expectedRevision: 1 });
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(status).toContainText("Fixed");
   state.conflict = false;
   await status.click();
   await page.getByRole("option", { name: "Seen", exact: true }).click();
-  await page.getByRole("button", { name: "Save status", exact: true }).click();
-  await expect(page.getByRole("form", { name: "Report status change" }).getByRole("status")).toHaveText(
+  await expect(page.getByRole("article", { name: "Report note" }).getByRole("status")).toHaveText(
     "Report marked seen.",
   );
   expect(state.updates[1]).toEqual({ status: "seen", expectedRevision: 2 });
@@ -500,7 +501,7 @@ test("administrator inbox opens without changing status and protects a stale edi
   const reports = page.getByRole("tab", { name: "Reports", exact: true });
   await reports.focus();
   await page.keyboard.press("Home");
-  await expect(page.getByRole("tab", { name: "History", exact: true })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "Events", exact: true })).toBeFocused();
   await page.keyboard.press("End");
   await expect(reports).toBeFocused();
   await expect(reports).toHaveAttribute("aria-selected", "true");
@@ -512,10 +513,10 @@ test("inbox paging sends the cursor and keeps existing reports without duplicate
   await page.goto("/#/activity?view=reports");
   const list = page.getByRole("article", { name: "Report list", exact: true });
   await expect(list.getByRole("button", { name: /^Open report for/ })).toHaveCount(1);
-  await page.getByRole("button", { name: "Load more reports", exact: true }).click();
+  await page.getByRole("button", { name: "Show more", exact: true }).click();
   await expect(list.getByRole("button", { name: /^Open report for/ })).toHaveCount(2);
   await expect(list).toContainText("Another reported song");
-  await expect(page.getByRole("button", { name: "Load more reports", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show more", exact: true })).toHaveCount(0);
 });
 
 test("a personal saved pin does not present the automatic match score as its confidence", async ({ page }) => {
@@ -537,7 +538,10 @@ for (const width of [390, 1280])
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       const state = await mockSupport(page, true);
       await page.goto(`/#/report?snapshot=${snapshotId}`);
-      await expect(page.getByText("Catalog source", { exact: true })).toBeVisible();
+      await expect(page.getByText("Where the song came from", { exact: true })).toBeVisible();
+      // An administrator reads reports themselves, so the page points to where they appear.
+      await expect(page.getByText("Reports appear in Activity → Reports.", { exact: true })).toBeVisible();
+      await expect(page.getByText(/your administrator/)).toHaveCount(0);
       await page
         .getByLabel("What's wrong?", { exact: true })
         .fill("The displayed song differs from the recording. ".repeat(20));
@@ -1033,7 +1037,7 @@ test("a saved report match preserves feedback when the report status changed els
     .click();
   await expect(page.getByRole("article", { name: "Report note" })).toContainText("Local match saved.");
   await expect(page.getByRole("alert")).toContainText("This report changed. Reload it before saving.");
-  await expect(page.getByRole("button", { name: "Save status", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Report status", exact: true })).toBeDisabled();
   expect(fixture.writes).toHaveLength(1);
 });
 
@@ -1167,7 +1171,10 @@ test("General reports start with a neutral reason and a full-width note", async 
   const noteBox = await note.boundingBox();
   const formBox = await form.boundingBox();
   expect(noteBox!.width).toBeGreaterThan(formBox!.width * 0.8);
-  await expect(page.getByRole("checkbox", { name: "Include what was playing", exact: true })).toBeDisabled();
+  // Nothing is playing to attach, so the choice isn't offered at all, and one tip says how to attach a song.
+  await expect(page.getByRole("checkbox", { name: "Include what was playing", exact: true })).toHaveCount(0);
+  await expect(form).toContainText("Reporting one song? Use its report action to include the song details.");
+  await expect(form).not.toContainText("No playback details are available.");
   await note.fill("The navigation stopped responding.");
   await form.getByRole("button", { name: "Send report", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Report saved", exact: true })).toBeVisible();

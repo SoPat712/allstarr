@@ -96,6 +96,8 @@ test("Home counts sources the way the Services page does", async ({ page }) => {
   await expect(sources.locator(".tile-number")).toBeVisible();
   const working = (await sources.locator(".tile-number").textContent())?.trim();
   const inUse = (await sources.locator(".tile-label").textContent())?.match(/of (\d+) working/)?.[1];
+  // The card gives one count, "N of M working"; no second "in use of" line or contradicting badge.
+  await expect(sources).not.toContainText(/in use of|Checked/);
   await page.goto("#/sources/services");
   const status = page.getByRole("region", { name: "Services status" });
   await expect(status).toContainText(`${working} of ${inUse} working`);

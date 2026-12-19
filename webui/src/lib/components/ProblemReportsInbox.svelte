@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { countLabel } from "$lib/count-label";
   import { musicAppName } from "$lib/home";
+  import { toast } from "$lib/toasts";
   import { onMount, tick } from "svelte";
   import { home, matchReview, type MatchReviewItem, type ProviderDefinition } from "$lib/api";
-  import { Button } from "$lib/components/ui/button";
+  import { Button, buttonVariants } from "$lib/components/ui/button";
+  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import { Badge } from "$lib/components/ui/badge";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
@@ -13,7 +14,7 @@
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
-  import { MessageSquareWarning } from "@lucide/svelte";
+  import { MessageSquareWarning, MoreHorizontal } from "@lucide/svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import { Dialog } from "$lib/components/ui/dialog";
   import { X } from "@lucide/svelte";
@@ -157,15 +158,34 @@
       await load();
     } catch (cause) {
       if (disposed || current !== request) return;
+      // The menu goes back to the saved status, so it never shows a change that didn't happen.
+      desired = report.status;
       conflict = supportErrorCode(cause) === "report_changed";
       detailError = supportError(cause, "The report status could not be saved. Try again.");
     } finally {
       saving = false;
     }
   }
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
-    await saveStatus(desired);
+  // The quick fix from a report's row menu; the panel's Status menu covers every other change.
+  async function markFixed(row: ProblemReport) {
+    if (saving || row.status === "fixed") return;
+    saving = true;
+    try {
+      // An open report may be newer than its row.
+      const revision = detail?.id === row.id ? detail.revision : row.revision;
+      const result = await listenerSupport.status(row.id, "fixed", revision);
+      if (disposed) return;
+      if (detail?.id === row.id) {
+        detail = { ...detail, ...result };
+        desired = result.status;
+      }
+      toast.success(`Report marked ${reportStatusLabel(result.status).toLowerCase()}.`);
+      await load();
+    } catch (cause) {
+      if (!disposed) toast.error(supportError(cause, "The report status could not be saved. Try again."));
+    } finally {
+      saving = false;
+    }
   }
   async function reviewMatch(trigger: HTMLElement) {
     const song = detail?.context.song;
@@ -227,11 +247,8 @@
     <PageStatus
       label="Reports status"
       items={[
-        { label: loading ? "Loading reports…" : countLabel(count("new"), "new report") },
-        {
-          label:
-            count("seen") + " seen · " + count("fixed") + " fixed · " + countLabel(known.length, "report") + " loaded",
-        },
+        // The filter chips carry the counts.
+        { label: loading ? "Loading reports…" : count("new") ? "New reports to read" : "No new reports" },
       ]}
     />
     <div class="report-toolbar">
@@ -275,11 +292,26 @@
               >
                 {reportStatusLabel(row.status)}
               </Badge>{/snippet}
+            {#snippet menu()}{#if row.status !== "fixed"}<DropdownMenu.Root>
+                  <DropdownMenu.Trigger
+                    class={buttonVariants({ variant: "text", size: "icon" })}
+                    aria-label={"More actions for the report about " + (row.songTitle ?? "a general problem")}
+                  >
+                    <MoreHorizontal size={18} aria-hidden="true" />
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end">
+                      <DropdownMenu.Item class="bits-menu-item" disabled={saving} onSelect={() => void markFixed(row)}>
+                        Mark fixed
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>{/if}{/snippet}
           </ItemRow>
         {/each}
         {#if cursor}<footer>
             <Button variant="outline" disabled={busy} onclick={() => void load(true)}>
-              {busy ? "Loading…" : "Load more reports"}
+              {busy ? "Loading…" : "Show more"}
             </Button>
           </footer>{/if}
       </article>
@@ -292,7 +324,9 @@
     {#if selectedId}
       <SidePanel
         bind:open={panelOpen}
-        title={detail ? reportKindLabel(detail.kind) : "Report details"}
+        title={detail
+          ? reportKindLabel(detail.kind) + (detail.songTitle ? " · " + detail.songTitle : "")
+          : "Report details"}
         description={detail ? detail.reporterName + " · " + supportDate(detail.createdAt) : "Captured with the report"}
         onclose={() => {
           selectedId = "";
@@ -309,32 +343,23 @@
           {#if detailLoading}<RowsSkeleton count={3} label="Loading report" />{/if}
           {#if detailError}<ErrorState title={detailError} onretry={() => open(selectedId)} />{/if}
           {#if detail}
+            <!-- The panel's title and line above already name the problem, who sent it and when. -->
             <article class="settings-card" aria-label="Report note">
-              <header>
-                <div>
-                  <h3>{reportKindLabel(detail.kind)}</h3>
-                  <small>Reported by {detail.reporterName} · {supportDate(detail.createdAt)}</small>
-                </div>
-              </header>
               <p class="settings-impact break-words whitespace-pre-wrap">{detail.note}</p>
-              <form aria-label="Report status change" onsubmit={event => void save(event)}>
-                <div class="settings-row">
-                  <div><strong>Status</strong> <small>Opening a report leaves its status unchanged.</small></div>
-                  <SelectField
-                    label="Report status"
-                    value={desired}
-                    options={reportStatuses}
-                    onchange={value => (desired = value as ReportStatus)}
-                    disabled={saving || conflict}
-                  />
-                </div>
-                {#if savedMessage}<p class="settings-impact" role="status">{savedMessage}</p>{/if}
-                <footer>
-                  <Button type="submit" variant="outline" disabled={saving || conflict || desired === detail.status}>
-                    {saving ? "Saving…" : "Save status"}
-                  </Button>
-                </footer>
-              </form>
+              <div class="settings-row">
+                <div><strong>Status</strong></div>
+                <SelectField
+                  label="Report status"
+                  value={desired}
+                  options={reportStatuses}
+                  onchange={value => {
+                    desired = value as ReportStatus;
+                    void saveStatus(desired);
+                  }}
+                  disabled={saving || conflict}
+                />
+              </div>
+              {#if savedMessage}<p class="settings-impact" role="status">{savedMessage}</p>{/if}
             </article>
             {#if matchError}<ErrorState
                 title={matchError}
@@ -359,12 +384,6 @@
             {/await}
           {/if}
         </div>
-        {#snippet footer()}<Button
-            disabled={!detail || saving || conflict || detail.status === "fixed"}
-            onclick={() => void saveStatus("fixed")}
-          >
-            {detail?.status === "fixed" ? "Fixed" : saving ? "Saving…" : "Mark fixed"}
-          </Button>{/snippet}
       </SidePanel>
     {/if}
   </section>

@@ -226,9 +226,9 @@ const variants = [
 ] as const;
 const pages = [
   {
-    view: "history",
-    status: "History status",
-    filters: "History filters",
+    view: "events",
+    status: "Events status",
+    filters: "Event filters",
     row: ".event-log-group .row-action",
     title: "Playlist updated",
   },
@@ -252,7 +252,7 @@ const pages = [
     status: "Reports status",
     filters: "Report status",
     row: ".report-list .row-action",
-    title: "Playback",
+    title: "Playback · Evening song",
   },
 ];
 
@@ -262,7 +262,7 @@ for (const screen of pages.filter(screen => screen.view !== "reports")) {
     await page.clock.install();
     const endpoint = (
       {
-        history: "/api/admin/ui/activity",
+        events: "/api/admin/ui/activity",
         plays: "/api/admin/play-traces",
         jobs: "/api/admin/jobs",
         tasks: "/api/admin/activity/tasks",
@@ -318,7 +318,7 @@ for (const screen of pages.filter(screen => screen.view !== "reports")) {
         .toBe(true);
       const slowReads = reads;
       await page
-        .getByRole("button", { name: screen.view === "history" ? "Refresh" : "Refresh " + screen.view, exact: true })
+        .getByRole("button", { name: screen.view === "events" ? "Refresh" : "Refresh " + screen.view, exact: true })
         .click();
       await page.clock.runFor(16_000);
       expect(reads).toBe(slowReads);
@@ -384,7 +384,7 @@ test("Activity requests keep jobs pagination behind a slow refresh", async ({ pa
     });
   });
   await page.goto("/#/activity?view=jobs");
-  const earlier = page.getByRole("button", { name: "Load earlier jobs", exact: true });
+  const earlier = page.getByRole("button", { name: "Show more", exact: true });
   await expect(earlier).toBeEnabled();
   held = true;
   await page.getByRole("button", { name: "Refresh jobs", exact: true }).click();
@@ -488,7 +488,7 @@ for (const variant of variants)
         .boundingBox())!;
       if (variant.width <= 760) expect(scopeBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
       else expect(scopeBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
-      if (screen.view === "history") {
+      if (screen.view === "events") {
         await expect(filters.getByRole("radio")).toHaveCount(6);
         await expect(page.locator(".history-days .event-log-day")).toHaveCount(1);
         await expect(page.locator(".event-log-group .row-pill")).toHaveCount(0);
@@ -530,7 +530,7 @@ for (const variant of variants)
               ? "Failed"
               : "Problems";
       await filters.getByRole("radio", { name: new RegExp("^" + emptyFilter) }).click();
-      if (screen.view === "history") await expect(page.locator(screen.row)).toHaveCount(1);
+      if (screen.view === "events") await expect(page.locator(screen.row)).toHaveCount(1);
       else await expect(page.locator(screen.row)).toHaveCount(0);
       await filters.getByRole("radio").first().click();
       await expect(page.locator(screen.row).first()).toBeVisible();
@@ -557,7 +557,7 @@ for (const variant of variants)
   }
 
 for (const [view, endpoint, label] of [
-  ["history", "/api/admin/ui/activity", "Loading Event log"],
+  ["events", "/api/admin/ui/activity", "Loading Event log"],
   ["plays", "/api/admin/play-traces", "Loading plays"],
   ["jobs", "/api/admin/jobs", "Loading jobs"],
   ["tasks", "/api/admin/activity/tasks", "Loading tasks"],
@@ -607,15 +607,19 @@ test("Activity schedule saves immediately, can undo, and confirms a pause", asyn
   await expect.poll(() => state.schedule().enabled).toBe(false);
 });
 
-test("Activity report marks fixed and keeps captured details", async ({ page }) => {
+test("Activity report marks fixed from its row menu and keeps captured details", async ({ page }) => {
   const state = await fixture(page);
   await page.goto("/#/activity?view=reports");
   await page.locator(".report-list .row-action").click();
   const panel = page.locator("[data-side-panel]");
   await expect(panel.getByRole("article", { name: "Included report details" })).toContainText("Evening song");
-  await panel.getByRole("button", { name: "Mark fixed", exact: true }).click();
+  // The panel has one status control, which saves as it changes; the quick fix lives in the row menu.
+  await expect(panel.getByRole("button", { name: /Mark fixed|Save status/ })).toHaveCount(0);
+  await expect(panel).not.toContainText("Opening a report leaves its status unchanged.");
+  await page.getByRole("button", { name: /^More actions for the report about/ }).click();
+  await page.getByRole("menuitem", { name: "Mark fixed", exact: true }).click();
   await expect.poll(() => state.writes.at(-1)?.body).toEqual({ status: "fixed", expectedRevision: 1 });
-  await expect(panel.getByRole("button", { name: "Fixed", exact: true })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "Report status", exact: true })).toContainText("Fixed");
 });
 
 test("Activity filters apply at once and survive reopening", async ({ page }) => {
@@ -715,7 +719,13 @@ test("Activity uses sentence case and waiting labels with a separate report icon
   const event = page.locator(".event-log-group .item-row").filter({ hasText: "Playlist updated" });
   await expect(event.locator(".activity-status-icon")).toHaveAttribute("aria-label", "Review required");
   await page.goto("/#/activity?view=plays");
-  await expect(page.getByRole("region", { name: "Plays status", exact: true })).toContainText("1 slow start");
+  // The Slow starts chip has the count; the status line only says some starts were slow.
+  await expect(page.getByRole("region", { name: "Plays status", exact: true })).toContainText(
+    "Some songs were slow to start",
+  );
+  await expect(page.getByRole("region", { name: "Plays status", exact: true })).not.toContainText(
+    /loaded|slow start\b/,
+  );
   await page.goto("/#/activity?view=jobs");
   const jobs = page.getByRole("region", { name: "Jobs", exact: true });
   await expect(jobs).not.toContainText("Deferred");
@@ -840,7 +850,7 @@ test("Activity jobs keeps passing health checks and a compact attempt timeline",
   await expect(panel.locator(".attempt-timeline > li")).toHaveCount(1);
   await expect(panel.getByRole("region", { name: "Attempt history" })).toContainText("500 attempts");
   await expect(panel.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "60");
-  await expect(panel.getByRole("link", { name: "Open in History" })).toHaveClass(/bg-transparent/);
+  await expect(panel.getByRole("link", { name: "Open in Events" })).toHaveClass(/bg-transparent/);
 });
 
 for (const { width, theme } of variants.filter(variant => variant.width === 1280 || variant.width === 390)) {

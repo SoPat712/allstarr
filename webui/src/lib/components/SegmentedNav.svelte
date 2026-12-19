@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import type { Component } from "svelte";
   import { slideIndicator } from "$lib/slide-indicator";
+  import { scrollEdges, unfadedBounds } from "$lib/scroll-edges";
 
   type Item = { id: string; label: string; href?: string; count?: number; icon?: Component<any> };
 
@@ -28,11 +29,11 @@
     return slideIndicator(tablist, '[aria-selected="true"]').destroy;
   });
 
-  // Keeps the selected tab fully in view inside a scrolling tab bar.
+  // Keeps the selected tab fully in view inside a scrolling tab bar, clear of its faded edges.
   function revealSelected() {
     const selected = tablist?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!tablist || !selected) return;
-    const bounds = tablist.getBoundingClientRect();
+    const bounds = unfadedBounds(tablist);
     const selectedBounds = selected.getBoundingClientRect();
     const next = selected.nextElementSibling?.matches('[role="tab"]')
       ? (selected.nextElementSibling as HTMLElement)
@@ -111,10 +112,19 @@
     tabindex="-1"
     style={`--tab-count:${items.length}`}
     onkeydown={navigate}
+    use:scrollEdges
   >
-    {#each items as item}
+    <!-- Keyed, so a tab that keeps focus stays the same element when administrator sections arrive later. -->
+    {#each items as item (item.id)}
       {#if item.href}
-        <a href={item.href} role="tab" aria-selected={active === item.id} tabindex={focusId === item.id ? 0 : -1}>
+        <!-- SvelteKit moves focus to the page after a link navigates; a tab keeps it, as a button tab does. -->
+        <a
+          href={item.href}
+          role="tab"
+          aria-selected={active === item.id}
+          tabindex={focusId === item.id ? 0 : -1}
+          data-sveltekit-keepfocus
+        >
           {@render tabContent(item)}
         </a>
       {:else}

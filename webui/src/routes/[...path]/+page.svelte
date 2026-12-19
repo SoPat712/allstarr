@@ -58,7 +58,7 @@
     { id: "duplicates", label: "Duplicates", href: "#/library/duplicates" },
     { id: "better-copies", label: "Better copies", href: "#/library/better-copies" },
     { id: "wanted", label: "Wanted", href: "#/library/wanted" },
-    { id: "import", label: "Import", href: "#/library/import" },
+    { id: "import", label: "Move your music", href: "#/library/import" },
   ].filter(item => BETTER_COPIES_OFFERED || item.id !== "better-copies");
   const bootMessages = ["Checking your session", "Loading account access", "Preparing your music control center"];
 
@@ -198,6 +198,14 @@
     }
   });
   const routeQuery = $derived(new URLSearchParams(page.url.hash.split("?", 2)[1] ?? ""));
+  // Activity's event log was called History; its old address opens Events.
+  $effect(() => {
+    if (session?.authenticated && route === "/activity" && routeQuery.get("view") === "history") {
+      const query = new URLSearchParams(routeQuery);
+      query.set("view", "events");
+      void goto(`#/activity?${query}`, { replaceState: true, keepFocus: true, noScroll: true });
+    }
+  });
   const activeDestination = $derived(
     route === "/settings/alerts" && !administrator
       ? { ...preferencesDestination, label: "Alerts" }
@@ -295,12 +303,12 @@
                               ? {
                                   administrator,
                                   currentUserId: session?.user?.allstarrUserId ?? "",
-                                  initialView: routeQuery.get("view") ?? "history",
+                                  initialView: routeQuery.get("view") ?? "events",
                                   initialReportId: routeQuery.get("report") ?? "",
                                   initialJobId: routeQuery.get("job") ?? "",
                                 }
                               : route === "/report"
-                                ? { query: routeQuery }
+                                ? { query: routeQuery, administrator }
                                 : {},
   );
 
@@ -751,6 +759,7 @@
             href="#/settings/listening"
             aria-label="Your listening settings"
             aria-current={route === "/settings/listening" ? "page" : undefined}
+            title={session.user?.name}
           >
             <strong>{session.user?.name}</strong>
             <small>{administrator ? "Administrator" : "Listener"}</small>

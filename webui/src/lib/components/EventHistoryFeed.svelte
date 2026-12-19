@@ -220,7 +220,7 @@
       }
     } catch {
       if (disposed) return;
-      error = "History could not be loaded.";
+      error = "Events could not be loaded.";
     } finally {
       loading = false;
       refreshing = false;
@@ -392,13 +392,12 @@
 </script>
 
 <PageStatus
-  label="History status"
+  label="Events status"
   items={[
-    { label: loading ? "Loading history…" : countLabel(todayRows, "event") + " today" },
+    { label: loading ? "Loading events…" : countLabel(todayRows, "event") + " today" },
+    // The Problems chip has the count; this only says whether anything needs a look.
     {
-      label: counts.problems
-        ? `${counts.problems} ${counts.problems === 1 ? "needs" : "need"} attention`
-        : "Nothing failed",
+      label: counts.problems ? "Something needs attention" : "Nothing failed",
       tone: counts.problems ? "warn" : "neutral",
     },
   ]}
@@ -440,7 +439,7 @@
       </form>
       <div class="event-log-chip-row">
         <FilterSegments
-          label="History filters"
+          label="Event filters"
           storageKey={"activity.history." + scope}
           value={segment}
           onchange={selectFilter}
@@ -562,7 +561,7 @@
           disabled={loadingEarlier || refreshing}
           onclick={() => void load("older")}
         >
-          {loadingEarlier ? "Loading…" : "Load earlier events"}
+          {loadingEarlier ? "Loading…" : "Show more"}
         </Button>
       </nav>
     {/if}

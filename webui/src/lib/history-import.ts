@@ -1,10 +1,9 @@
 import { ApiError, type HistoryImport } from "./api";
 import { countLabel } from "./count-label";
+import { formatSize } from "./format-size";
 
 export function historyBytes(bytes: number) {
-  if (bytes < 1024) return countLabel(bytes, "byte");
-  const unit = bytes < 1024 ** 2 ? 1 : 2;
-  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(bytes / 1024 ** unit)} ${unit === 1 ? "KB" : "MB"}`;
+  return bytes < 1024 ? countLabel(bytes, "byte") : formatSize(bytes);
 }
 
 export function historyPlays(count: number) {

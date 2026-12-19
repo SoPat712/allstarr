@@ -291,7 +291,7 @@
     font-size: var(--text-sm);
   }
   :global(.playlist-consent-dialog) {
-    max-width: min(32rem, calc(100vw - 2rem));
+    --dialog-width: 32rem;
   }
   @media (max-width: 599px) {
     .consent-copy {

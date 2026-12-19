@@ -12,7 +12,7 @@ async function expectAlignedActions(card: Locator) {
             other => Math.abs(other.getBoundingClientRect().top - card.getBoundingClientRect().top) < 1,
           );
           const actions = row
-            .map(other => other.querySelector<HTMLElement>(".add-chip, small"))
+            .map(other => other.querySelector<HTMLElement>(".apps-line"))
             .filter(action => action !== null)
             .map(action => action.getBoundingClientRect().bottom);
           return Math.max(...actions) - Math.min(...actions);
@@ -90,7 +90,7 @@ for (const width of [390, 1280])
       const apple = shelf.getByRole("group", { name: favoriteName, exact: true });
       await expect(spotify).toHaveCount(1);
       await expect(spotify.getByRole("button", { name: /^Remove .+ from apps$/ })).toBeVisible();
-      await expect(apple.getByRole("button", { name: `Add ${favoriteName}`, exact: true })).toBeVisible();
+      await expect(apple.getByRole("button", { name: `Add ${favoriteName} to apps`, exact: true })).toBeVisible();
       const neighbour = shelf.getByRole("group", { name: "Service mix 01", exact: true });
       const titleHeights = await Promise.all(
         [apple, neighbour].map(card =>
@@ -120,8 +120,10 @@ for (const width of [390, 1280])
       // Feeds still to add lead; the ones already in the apps follow, since Library can remove them too.
       await expect(shelf.getByRole("group").nth(44)).toHaveAttribute("aria-label", "Service mix 03");
       await expect(shelf.getByRole("group").last()).toHaveAttribute("aria-label", "Discover Weekly");
-      const actions = await shelf.locator(".add-chip").allTextContents();
-      expect(actions.lastIndexOf("Add to apps")).toBeLessThan(actions.indexOf("Remove from apps"));
+      const actions = await shelf
+        .locator(".add-chip")
+        .evaluateAll(chips => chips.map(chip => (chip as HTMLElement).title));
+      expect(actions.lastIndexOf("Add to apps")).toBeLessThan(actions.indexOf("In your apps"));
       await expect(
         shelf
           .getByRole("group", { name: "Service mix 00", exact: true })
@@ -185,7 +187,7 @@ for (const width of [390, 1280])
       await openHome(page);
       await shelf
         .getByRole("group", { name: favoriteName, exact: true })
-        .getByRole("button", { name: `Add ${favoriteName}`, exact: true })
+        .getByRole("button", { name: `Add ${favoriteName} to apps`, exact: true })
         .click();
       await expect(
         shelf

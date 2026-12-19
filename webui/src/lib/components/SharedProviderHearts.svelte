@@ -16,7 +16,6 @@
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { Badge } from "$lib/components/ui/badge";
-  import { Skeleton } from "$lib/components/ui/skeleton";
 
   let { administrator }: { administrator: boolean } = $props();
   let members = $state<ProviderFavoriteMember[]>([]);
@@ -52,7 +51,7 @@
   );
   const pairReady = $derived(Boolean(jellyfin && subsonic && eligible(jellyfin) && eligible(subsonic)));
   const active = $derived(links.filter(link => ["pending", "running", "retry_scheduled"].includes(link.union.state)));
-  // With no linked profiles and nobody to pair on one side, the form could only be disabled, so the card just says why.
+  // With no linked profiles and nobody to pair on one side there is nothing to combine, so the card stays hidden.
   const nothingToLink = $derived(
     loaded &&
       !error &&
@@ -303,7 +302,9 @@
   });
 </script>
 
-{#if administrator}
+<!-- Shown only once it has loaded and there's something to combine (or a problem reading it), so the Accounts page
+     doesn't carry a card most households never need. -->
+{#if administrator && (error || (loaded && !nothingToLink))}
   <section class="settings-card shared-hearts" aria-labelledby="shared-hearts-title">
     <div class="panel-heading">
       <div>
@@ -316,17 +317,8 @@
     </div>
     {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
     {#if message}<p class="notice-info" role="status">{message}</p>{/if}
-    {#if !loaded && !error}<Skeleton
-        class="skeleton-panel"
-        aria-label="Loading shared hearts"
-        aria-busy="true"
-      />{:else if loaded}
-      {#if nothingToLink}
-        <p class="setting-help">
-          Only needed when the same person has signed in through both Jellyfin and Subsonic on this server. Nobody has
-          signed in both ways yet, so there is nothing to combine.
-        </p>
-      {:else}
+    {#if loaded}
+      {#if !nothingToLink}
         <p class="setting-help">
           Current music protocol: {protocol(activeProtocol)}. Each profile keeps its library access, source accounts,
           history and settings.

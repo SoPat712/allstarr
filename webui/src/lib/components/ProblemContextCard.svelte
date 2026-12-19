@@ -43,7 +43,7 @@
     </div>
     <div class="settings-row">
       <div>
-        <strong>{context.playback?.sourceConfirmed ? "Playing from" : "Catalog source"}</strong>
+        <strong>{context.playback?.sourceConfirmed ? "Playing from" : "Where the song came from"}</strong>
         <small>
           {context.playback?.sourceConfirmed
             ? "Confirmed by the observed stream."

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatLocalDateTime } from "$lib/dates";
   import { newUuid } from "$lib/uuid";
-  import { countLabel } from "$lib/count-label";
   import { onMount, tick } from "svelte";
   import {
     ApiError,
@@ -368,11 +367,16 @@
   <PageStatus
     label="Plays status"
     items={[
-      { label: loading ? "Loading plays…" : countLabel(plays.length, "play") + " loaded" },
+      // The filter chips carry the counts; the line says whether starts were slow and links your own history.
       {
-        label: countLabel(plays.filter(play => (play.timing.firstByteMs ?? 0) > 4000).length, "slow start"),
+        label: loading
+          ? "Loading plays…"
+          : plays.some(play => (play.timing.firstByteMs ?? 0) > 4000)
+            ? "Some songs were slow to start"
+            : "Songs started quickly",
         tone: plays.some(play => (play.timing.firstByteMs ?? 0) > 4000) ? "warn" : "neutral",
       },
+      { label: "Your listening history", href: "#/for-you?section=history" },
     ]}
   />
   <div class="plays-toolbar">
@@ -464,16 +468,14 @@
       {:else}
         <EmptyState
           title={plays.length ? "No plays match this filter" : "No plays yet"}
-          description={plays.length
-            ? "Choose All to see every loaded play."
-            : "Play something and it will show up here."}
+          description={plays.length ? "Choose All to see every play." : "Play something and it will show up here."}
         >
           {#snippet icon()}<Headphones size={24} />{/snippet}
         </EmptyState>
       {/each}
     </div>
     {#if hasMore}<div class="plays-toolbar">
-        <Button variant="secondary" disabled={olderBusy} onclick={() => void load(true)}>Load earlier plays</Button>
+        <Button variant="secondary" disabled={olderBusy} onclick={() => void load(true)}>Show more</Button>
       </div>{/if}
   {/if}
 </section>

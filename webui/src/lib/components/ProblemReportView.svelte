@@ -31,7 +31,7 @@
     metadata: "Wrong details",
     other: "Something else",
   };
-  let { query }: { query: URLSearchParams } = $props();
+  let { query, administrator = false }: { query: URLSearchParams; administrator?: boolean } = $props();
   let selector = $state<ReportSelector>();
   let selectionError = $state("");
   let context = $state<ProblemContext | null>(null);
@@ -146,7 +146,11 @@
   <header class="panel-heading">
     <div>
       <h2>{receipt ? "Report saved" : "Tell us what went wrong"}</h2>
-      <p>Reports stay inside Allstarr for your administrator to review.</p>
+      <p>
+        {administrator
+          ? "Reports appear in Activity → Reports."
+          : "Reports stay inside Allstarr for your administrator to review."}
+      </p>
     </div>
     <div class="panel-heading-actions">
       <Button variant="text" href={back}>{receipt ? "Back to music" : "Cancel"}</Button>
@@ -155,10 +159,20 @@
   <PageStatus
     label="Report status"
     items={[
-      { label: receipt ? "Saved for your administrator" : selector ? "Song report" : "General report" },
       {
         label: receipt
-          ? "Available in Activity → Reports"
+          ? administrator
+            ? "Report saved"
+            : "Saved for your administrator"
+          : selector
+            ? "Song report"
+            : "General report",
+      },
+      {
+        label: receipt
+          ? administrator
+            ? "Available in Activity → Reports"
+            : "Your administrator will see it"
           : selector
             ? loading
               ? "Loading song details…"
@@ -172,8 +186,16 @@
   {#if receipt}
     <article class="settings-card">
       <header><h3>Your report was saved.</h3></header>
-      <p class="settings-impact" role="status">Your administrator can review it in Activity → Reports.</p>
-      <footer><Button href="#/">Back to Home</Button></footer>
+      <p class="settings-impact" role="status">
+        {administrator ? "It's waiting in Activity → Reports." : "Your administrator can review it."}
+      </p>
+      <footer>
+        {#if administrator}<Button variant="text" href="#/activity?view=reports">Open Reports</Button>{/if}<Button
+          href="#/"
+        >
+          Back to Home
+        </Button>
+      </footer>
     </article>
   {:else}
     {#if selectionError || contextError}
@@ -241,18 +263,15 @@
             </small>
           </span>
         </label>
-        <label class="report-include">
-          <Checkbox
-            aria-label="Include what was playing"
-            checked={Boolean(selector?.playback)}
-            disabled={busy || !attachedSelector?.playback}
-            onCheckedChange={value => void includePlaying(value === true)}
-          /><span>
-            Include what was playing{#if !attachedSelector?.playback}<small>
-                No playback details are available. Report a song from its menu to attach them.
-              </small>{/if}
-          </span>
-        </label>
+        <!-- Only offered when there's playback to attach; the tip below covers how to attach a song. -->
+        {#if attachedSelector?.playback}<label class="report-include">
+            <Checkbox
+              aria-label="Include what was playing"
+              checked={Boolean(selector?.playback)}
+              disabled={busy}
+              onCheckedChange={value => void includePlaying(value === true)}
+            /><span>Include what was playing</span>
+          </label>{/if}
         {#if error}<ErrorState title="The report could not be saved." detail={error} />{/if}
         <footer>
           <span class="report-note-hint">
@@ -303,8 +322,7 @@
     font: inherit;
     resize: vertical;
   }
-  .report-note small,
-  .report-include small {
+  .report-note small {
     display: block;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);

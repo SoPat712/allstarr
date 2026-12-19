@@ -153,7 +153,7 @@
         <h3 id="history-plays-heading">Your plays</h3>
         <small>
           Songs played through Allstarr and imported history, newest first. Open a play to correct its song or time, or
-          remove it. Recap, taste and mixes follow.
+          remove it. Recap, taste and mixes follow. <a href="#/activity?view=plays">All plays in Activity</a>
         </small>
       </div>
       <RefreshButton label="Refresh plays" onrefresh={load} />
@@ -200,7 +200,7 @@
       {#if olderError}<p class="notice-error plays-notice" role="alert">{olderError}</p>{/if}
       {#if next}<footer>
           <Button variant="secondary" disabled={olderBusy} onclick={() => void older()}>
-            {olderBusy ? "Loading…" : "Load older plays"}
+            {olderBusy ? "Loading…" : "Show more"}
           </Button>
         </footer>{/if}
     {/if}

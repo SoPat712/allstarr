@@ -165,7 +165,12 @@
       </header>
       <div class="start-body">
         <section aria-label="Start a mix" inert={saving}>
-          <SearchField bind:value={query} label="Start a mix from a song or artist" placeholder="Song or artist" />
+          <SearchField
+            bind:value={query}
+            label="Start a mix from a song or artist"
+            placeholder="Song or artist"
+            hiddenLabel
+          />
           {#if searching}<p role="status">Searching…</p>{/if}{#if searchError}<p role="status">{searchError}</p>{/if}
           {#if results.length}<div class="seed-results">
               {#each results.slice(0, 8) as row, index (`${index}:${row.id}`)}<button
@@ -213,8 +218,8 @@
                 class="mix-apps-option"
                 bind:checked={addToApps}
                 disabled={saving || !appsAllowed}
-                aria-label="Add to my apps"
-              /><span>Add to my apps</span>
+                aria-label="Add to apps"
+              /><span>Add to apps</span>
             </label>
           </div>
           {#if !appsAllowed}<p class="muted">Your admin hasn't allowed adding mixes.</p>{/if}
@@ -233,8 +238,8 @@
 
 <style>
   :global(.start-mix-dialog) {
+    --dialog-width: 40rem;
     display: flex;
-    width: min(640px, calc(100vw - 32px));
     flex-direction: column;
     overflow: hidden;
   }
@@ -361,9 +366,6 @@
   @media (max-width: 599px) {
     .mix-options {
       grid-template-columns: minmax(0, 1fr);
-    }
-    :global(.start-mix-dialog) {
-      width: calc(100vw - 16px);
     }
   }
 </style>

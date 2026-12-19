@@ -205,9 +205,9 @@ test("A play is removed from the keyboard after an in-page confirm", async ({ pa
 test("Older plays load from the cursor the list returned", async ({ page }) => {
   const state = await mockHistoryPlays(page);
   await openHistory(page);
-  await page.getByRole("button", { name: "Load older plays", exact: true }).click();
+  await page.getByRole("button", { name: "Show more", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Edit Heroes/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Load older plays", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show more", exact: true })).toHaveCount(0);
   expect(new URLSearchParams(state.listQueries.at(-1)).get("before")).toBe(firstPage[2].playedAt);
   expect(new URLSearchParams(state.listQueries.at(-1)).get("limit")).toBe("50");
 });

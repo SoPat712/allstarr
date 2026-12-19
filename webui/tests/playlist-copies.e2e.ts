@@ -342,15 +342,16 @@ for (const width of [390, 1280])
       await expect(page.getByRole("dialog").getByRole("heading", { name: keptMix.name, exact: true })).toBeVisible();
       expect(reads.filter(path => path === `/api/admin/mixes/${id}`)).toHaveLength(0);
       expect(reads.filter(path => path === `/api/admin/mixes/${builtInMixes[3].id}`)).toHaveLength(0);
-      await page.getByRole("dialog").getByRole("link", { name: "Manage in Playlists", exact: true }).click();
+      await page.goto("/#/library/playlists");
       await page.getByRole("button", { name: `More options for ${keptMix.name}`, exact: true }).click();
       await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Remove from apps", exact: true }).click();
       await expect(rows.filter({ hasText: keptMix.name })).toHaveCount(0);
       await capture(page, "playlist-after-remove", width, theme);
       await page.goto(`/#/for-you?mix=${keptMix.id}`);
-      await page.getByRole("dialog").getByRole("switch", { name: "Show in my apps", exact: true }).click();
-      await page.getByRole("dialog").getByRole("link", { name: "Manage in Playlists", exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Add to apps", exact: true }).click();
+      await expect(page.getByRole("dialog").getByText("✓ In your apps", { exact: true })).toBeVisible();
+      await page.goto("/#/library/playlists");
       await expect(rows.filter({ hasText: keptMix.name })).toHaveCount(1);
       await capture(page, "playlist-after-readd", width, theme);
     });
@@ -379,9 +380,9 @@ test("Removing a mix from playlists keeps it available to add again", async ({ p
   await expect(page.locator(".playlist-row")).toHaveCount(0);
   expect(reads).toContain(`DELETE /api/admin/mixes/${keptMix.id}/in-apps`);
   await page.goto(`/#/for-you?mix=${keptMix.id}`);
-  await page.getByRole("dialog").getByRole("switch", { name: "Show in my apps", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add to apps", exact: true }).click();
   await expect(page.getByRole("dialog").getByText("✓ In your apps", { exact: true })).toBeVisible();
-  await page.getByRole("dialog").getByRole("link", { name: "Manage in Playlists", exact: true }).click();
+  await page.goto("/#/library/playlists");
   await expect(page.locator(".playlist-row")).toHaveCount(1);
 });
 test("A failed removal keeps the mix and can be retried", async ({ page }) => {

@@ -297,7 +297,7 @@
       <h3>Recent runs</h3>
       {#if task.lastRunAt}<p>{time(task.lastRunAt)}</p>
         <span>{taskLastResult(task.state, task.lastRunAt)}</span>{:else}<p>No runs recorded yet.</p>{/if}
-      <Button variant="text" size="sm" href="#/activity?view=history">Open in History</Button>
+      <Button variant="text" size="sm" href="#/activity?view=events">Open in Events</Button>
     </section>
   {:else}<section class="settings-group">
       <h3>About this task</h3>

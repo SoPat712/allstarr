@@ -586,6 +586,17 @@
     white-space: nowrap;
   }
 
+  /* The sidebar is narrow, so a name gets two lines before it's cut; the link's title has it whole. */
+  .profile strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .brand strong {
     font-family: var(--font-display);
   }
@@ -2321,6 +2332,23 @@
     display: none;
   }
 
+  /* A row that scrolls sideways fades at an edge with more past it (scroll-edges.ts sets the attributes). */
+  [data-scroll-edges] {
+    scroll-padding-inline: 1.5rem;
+  }
+
+  [data-scroll-edges][data-edge-end] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+  }
+
+  [data-scroll-edges][data-edge-start] {
+    mask-image: linear-gradient(to left, #000 calc(100% - 1.5rem), transparent);
+  }
+
+  [data-scroll-edges][data-edge-start][data-edge-end] {
+    mask-image: linear-gradient(to right, transparent, #000 1.5rem calc(100% - 1.5rem), transparent);
+  }
+
   .tabs > :is(a, button) {
     position: relative;
     display: inline-flex;
@@ -3892,14 +3920,15 @@
     grid-template-columns: 1fr;
   }
 
-  .match-dialog,
-  .source-dialog,
-  .confirm-dialog {
+  /* On a phone every dialog is a full-width bottom sheet. The extra :root weight wins over a dialog's own
+     desktop width, which belongs in --dialog-width. */
+  :root :is(.match-dialog, .source-dialog, .confirm-dialog) {
     top: auto;
     right: 0;
     bottom: 0;
     left: 0;
     width: 100%;
+    min-width: 0;
     max-width: none;
     max-height: 92dvh;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;

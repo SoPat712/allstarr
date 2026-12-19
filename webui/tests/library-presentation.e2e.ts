@@ -1058,14 +1058,15 @@ for (const [width, theme] of [
               .evaluate(element => element.scrollWidth <= element.clientWidth + 1),
           ).toBe(true);
         const add = page.locator(".add-chip").first();
+        // The add toggle is a small icon button that starts the card's last line, lined up with its title.
         if (await add.count())
           expect(
-            await add.evaluate(element =>
-              Math.abs(
-                element.getBoundingClientRect().width - element.closest(".mix-card")!.getBoundingClientRect().width,
-              ),
-            ),
-          ).toBeLessThan(2);
+            await add.evaluate(element => {
+              const card = element.closest(".mix-card")!.getBoundingClientRect();
+              const button = element.getBoundingClientRect();
+              return Math.abs(button.left - card.left) < 1 && button.width < card.width / 2;
+            }),
+          ).toBe(true);
       }
       if (name === "releases") {
         await expect(page.getByRole("link", { name: "Open Just Dropped", exact: true })).toHaveCount(0);
@@ -1132,9 +1133,9 @@ for (const [width, theme] of [
         await capture("-start");
         await page.getByRole("searchbox", { name: "Start a mix from a song or artist", exact: true }).fill("gold");
         await page.getByRole("button", { name: "Golden hour by Mira", exact: true }).click();
-        await expect(page.getByRole("switch", { name: "Add to my apps", exact: true })).toBeVisible();
+        await expect(page.getByRole("switch", { name: "Add to apps", exact: true })).toBeVisible();
         const nameField = page.getByLabel("Mix name", { exact: true }),
-          appsSwitch = page.getByRole("switch", { name: "Add to my apps", exact: true });
+          appsSwitch = page.getByRole("switch", { name: "Add to apps", exact: true });
         await expect(nameField).toBeVisible();
         if (width === 390) {
           await nameField.focus();

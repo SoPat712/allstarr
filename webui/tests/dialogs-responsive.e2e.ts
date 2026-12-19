@@ -169,6 +169,11 @@ for (const viewport of viewports) {
       await page.getByRole("button", { name: "Connect account", exact: true }).click();
       const sourceDialog = page.locator(".connect-source-dialog");
       await expect(sourceDialog.getByText("Lumen Audio", { exact: true })).toBeVisible();
+      // At phone widths the dialog is a bottom sheet from edge to edge, whatever its desktop width.
+      if (viewport.width <= 650) {
+        const sheet = (await sourceDialog.boundingBox())!;
+        expect([Math.round(sheet.x), Math.round(sheet.width)]).toEqual([0, viewport.width]);
+      }
       await expect(sourceDialog.getByLabel("Access token")).toHaveValue("");
       await sourceDialog.getByRole("button", { name: "Cancel" }).click();
       await page.goto("#/settings/routing");

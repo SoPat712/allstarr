@@ -483,12 +483,10 @@
   <PageStatus
     label="Jobs status"
     items={[
-      { label: loading ? "Loading jobs…" : queue.length + " running or waiting" },
-      { label: countLabel(finished.length, "finished job") + " loaded" },
+      // The filter chips carry the counts; the line says what they add up to.
+      { label: loading ? "Loading jobs…" : queue.length ? "Work is running" : "Nothing running right now" },
       {
-        label: finished.some(job => job.state === "Failed")
-          ? finished.filter(job => job.state === "Failed").length + " failed"
-          : "Nothing failed",
+        label: finished.some(job => job.state === "Failed") ? "Some work failed" : "Nothing failed",
         tone: finished.some(job => job.state === "Failed") ? "warn" : "neutral",
       },
     ]}
@@ -544,7 +542,7 @@
         <Button variant="secondary" onclick={() => void load()}>Retry jobs</Button>
       </p>{/if}
     <p class="sr-only" role="status" aria-live="polite">
-      {queue.length} queued and {countLabel(finished.length, "finished job")} loaded.
+      {queue.length} running or waiting, {countLabel(finished.length, "finished job")}.
     </p>
     {#if visibleQueue.length || days.length}<div class="job-days">
         {#if visibleQueue.length}
@@ -575,7 +573,7 @@
       </EmptyState>
     {/if}
     {#if hasMore}<nav class="activity-pagination" aria-label="Job pages">
-        <Button variant="secondary" disabled={olderBusy} onclick={() => void load("older")}>Load earlier jobs</Button>
+        <Button variant="secondary" disabled={olderBusy} onclick={() => void load("older")}>Show more</Button>
       </nav>{/if}
   {/if}
 </section>
@@ -718,8 +716,8 @@
             }}
           >
             Cancel job…
-          </Button>{/if}<Button variant="text" href="#/activity?view=history">
-          Open in History
+          </Button>{/if}<Button variant="text" href="#/activity?view=events">
+          Open in Events
         </Button>{#if internalActivityLink(selectedJob.actionHref)}<Button href={selectedJob.actionHref!}>
             {selectedJob.actionLabel || "Open related work"}
           </Button>{/if}

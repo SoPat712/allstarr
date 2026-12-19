@@ -148,6 +148,19 @@ async function openFollowConfirmation(page: Page) {
   await page.getByRole("menuitem", { name: "Follow artists from my hearts", exact: true }).click();
 }
 
+test("A failed load says so in the status line instead of still checking", async ({ page }) => {
+  await mockReleases(page);
+  await page.route(
+    url => url.pathname === "/api/admin/releases",
+    route => route.fulfill({ status: 503, json: {} }),
+  );
+  await page.goto("/#/for-you?section=releases");
+  await expect(page.getByRole("alert")).toContainText("New releases could not be loaded.");
+  const status = page.getByRole("region", { name: "Page status", exact: true });
+  await expect(status).toContainText("New releases couldn't be loaded");
+  await expect(status).not.toContainText("Checking releases");
+});
+
 test("Empty release actions fit with wider text at 390px", async ({ page }) => {
   await appearance(page, 390, "light");
   await mockReleases(page, { entries: [], excluded: [], coverage: [] }, []);
@@ -164,10 +177,13 @@ for (const width of [390, 1280])
       await appearance(page, width, theme);
       const state = await mockReleases(page);
       await openReleases(page);
-      await expect(page.getByRole("button", { name: "Manage Willow", exact: true }).locator("img")).toHaveAttribute(
-        "src",
-        "/api/admin/stats/art?artist=Willow&libraryArtistId=native-willow&tag=native-picture",
-      );
+      await expect(
+        page
+          .getByRole("list", { name: "Some of the artists you follow", exact: true })
+          .getByRole("listitem")
+          .filter({ hasText: "Willow" })
+          .locator("img"),
+      ).toHaveAttribute("src", "/api/admin/stats/art?artist=Willow&libraryArtistId=native-willow&tag=native-picture");
       await expect(page.locator(".release-card")).toHaveCount(4);
       await expect(page.locator(".release-card h3")).toHaveText(["Aurora", "Contours", "Low Tide", "Slow Season"]);
       const album = page.getByRole("article", { name: "Aurora by North", exact: true });
@@ -192,9 +208,15 @@ for (const width of [390, 1280])
       await expect(hidden).toContainText("Undated release · North · Date unavailable");
       await expect(hidden.getByText("Guest collection", { exact: true })).toBeVisible();
       await capture(page, "new-releases", width, theme);
+      // Following (N) is the one way into the list: the faces are a glimpse and there's no second follow button.
+      const following = page.getByRole("region", { name: "Following artists", exact: true });
+      await expect(following.getByRole("button")).toHaveCount(2);
+      await expect(following.getByRole("button", { name: "Follow more artists" })).toHaveCount(0);
+      await expect(following.getByRole("list", { name: "Some of the artists you follow" })).toContainText("North");
       await page.getByRole("button", { name: "Following (4)", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Followed artists (4)", exact: true });
       await expect(dialog.getByRole("button", { name: "Unfollow North", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("heading", { name: "Follow artists", exact: true })).toBeVisible();
       await expect(dialog.getByRole("searchbox", { name: "Find an artist to follow" })).toHaveCount(1);
       await capture(page, "followed-artists", width, theme);
       await dialog.getByRole("button", { name: "Done", exact: true }).click();

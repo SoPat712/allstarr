@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { MixCard } from "$lib/api";
   import { appsWaiting, mixDescription, mixName, shortReadiness } from "$lib/for-you";
+  import { Check, Plus } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import MixCover from "$lib/components/MixCover.svelte";
   let {
@@ -72,34 +73,40 @@
           </button>
           {#if card.savedFrom}<span class="description saved-from">Saved from {card.savedFrom}</span>{/if}
           {#if appsWaiting(card)}<span class="description saved-from">{appsWaiting(card)}</span>{/if}
-          {#if onadd && !card.inApps && !card.added && card.appsAllowed && card.readiness.ready}
-            <Button
-              size="sm"
-              class="add-chip"
-              aria-label={`Add ${mixName(card.name)}`}
-              disabled={Boolean(busy)}
-              onclick={() => onadd?.(card)}
-            >
-              {busy === card.id ? "Adding…" : "Add to apps"}
-            </Button>
-          {:else if onremove && (card.inApps || card.added)}
-            <Button
-              variant="destructive-tonal"
-              size="sm"
-              class="add-chip"
-              aria-label={`Remove ${mixName(card.name)} from apps`}
-              disabled={Boolean(busy)}
-              onclick={() => onremove?.(card)}
-            >
-              {busy === card.id ? "Removing…" : "Remove from apps"}
-            </Button>
-          {:else if !albumArt}<small class:added={card.inApps}>
-              {card.inApps
-                ? card.section === "yourServices"
-                  ? "✓ In your apps · kept in sync"
-                  : "✓ In your apps"
-                : ""}
-            </small>{/if}
+          {#if !albumArt}
+            {@const canAdd = onadd && !card.inApps && !card.added && card.appsAllowed && card.readiness.ready}
+            {@const canRemove = onremove && (card.inApps || card.added)}
+            <div class="apps-line">
+              <!-- One small toggle per card: plus adds the mix, the check shows it's in and removes it (with Undo). -->
+              {#if canAdd || canRemove}<Button
+                  variant={canRemove ? "default" : "secondary"}
+                  size="icon-sm"
+                  class="add-chip"
+                  aria-label={canRemove
+                    ? `Remove ${mixName(card.name)} from apps`
+                    : `Add ${mixName(card.name)} to apps`}
+                  title={busy === card.id
+                    ? canRemove
+                      ? "Removing…"
+                      : "Adding…"
+                    : canRemove
+                      ? "In your apps"
+                      : "Add to apps"}
+                  aria-busy={busy === card.id}
+                  disabled={Boolean(busy)}
+                  onclick={() => (canRemove ? onremove?.(card) : onadd?.(card))}
+                >
+                  {#if canRemove}<Check aria-hidden="true" />{:else}<Plus aria-hidden="true" />{/if}
+                </Button>{/if}
+              <!-- The toggle's check already marks it; the ✓ stays only where there is no toggle. -->
+              <small class:added={card.inApps} title={card.inApps ? "In your apps" : undefined}>
+                {card.inApps
+                  ? (canRemove ? "" : "✓ ") +
+                    (card.section === "yourServices" ? "In your apps · kept in sync" : "In your apps")
+                  : ""}
+              </small>
+            </div>
+          {/if}
         </div>
       </div>
     {/each}
@@ -179,23 +186,26 @@
   .artwork.unready {
     opacity: 0.6;
   }
-  small {
+  .apps-line {
     display: flex;
     align-items: center;
+    gap: var(--space-2);
     min-height: var(--control-sm);
-    height: var(--control-sm);
     margin-top: auto;
+  }
+  small {
+    min-width: 0;
+    overflow: hidden;
     font-size: var(--text-xs);
     color: var(--color-ink-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   small.added {
     color: var(--success);
   }
-  .cover :global(.add-chip) {
-    align-self: stretch;
-    width: 100%;
-    max-width: 100%;
-    margin-top: auto;
+  .apps-line :global(.add-chip) {
+    flex: none;
   }
   strong {
     display: -webkit-box;
@@ -238,9 +248,8 @@
     }
   }
   @media (max-width: 899px), (pointer: coarse) {
-    small {
+    .apps-line {
       min-height: 44px;
-      height: 44px;
     }
   }
   @container (max-width: 899px) {

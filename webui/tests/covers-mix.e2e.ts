@@ -37,7 +37,7 @@ for (const width of [320, 390, 1280])
         .first();
       const songTop = (await firstSong.boundingBox())!.y;
       await capture(page, "blend-before-add", width, theme);
-      await page.getByRole("dialog").getByRole("switch", { name: "Show in my apps", exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Add to apps", exact: true }).click();
       await expect(page.getByRole("dialog").getByText("✓ In your apps", { exact: true })).toBeVisible();
       expect(await coverState(cover)).toEqual(before);
       if (width <= 390) await expectContainedMobileGeometry(page);

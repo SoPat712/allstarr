@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { nextFilterIndex, readFilter, writeFilter, type FilterOption } from "./helpers";
+  import { scrollEdges, unfadedBounds } from "$lib/scroll-edges";
 
   let {
     options,
@@ -50,7 +51,7 @@
       const visible =
         group?.querySelector<HTMLElement>(":focus") ?? group?.querySelector<HTMLElement>('[aria-checked="true"]');
       if (!visible || group.scrollWidth <= group.clientWidth) return;
-      const box = group.getBoundingClientRect(),
+      const box = unfadedBounds(group),
         item = visible.getBoundingClientRect();
       if (item.right > box.right) group.scrollLeft += item.right - box.right;
       else if (item.left < box.left) group.scrollLeft -= box.left - item.left;
@@ -86,6 +87,7 @@
   tabindex="-1"
   aria-label={label}
   onkeydown={navigate}
+  use:scrollEdges
   onfocusout={event => {
     if (!(event.relatedTarget instanceof Node) || !group.contains(event.relatedTarget)) focused = undefined;
   }}
@@ -114,34 +116,13 @@
   .filter-segments.wrapped {
     border-radius: var(--radius-list);
   }
-  /* On phones the row stays one line and scrolls sideways. */
+  /* On phones the row stays one line and scrolls sideways; a faded edge (scroll-edges.ts) shows there's more. */
   @media (max-width: 599px) {
     .filter-segments {
       flex-wrap: nowrap;
       max-width: 100%;
       overflow-x: auto;
       scrollbar-width: none;
-    }
-  }
-  /* Without a scrollbar, a faded edge shows there are more filters that way. It only runs while the row overflows,
-     and it follows the scroll position rather than moving on its own, so reduced motion keeps it. */
-  @supports (animation-timeline: scroll()) {
-    .filter-segments {
-      animation: segment-edges linear both;
-      animation-duration: auto !important;
-      animation-timeline: scroll(self inline);
-    }
-  }
-  @keyframes segment-edges {
-    from {
-      mask-image: linear-gradient(to left, transparent, #000 1.5rem);
-    }
-    1%,
-    99% {
-      mask-image: linear-gradient(to right, transparent, #000 1.5rem calc(100% - 1.5rem), transparent);
-    }
-    to {
-      mask-image: linear-gradient(to right, transparent, #000 1.5rem);
     }
   }
 </style>

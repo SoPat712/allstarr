@@ -79,7 +79,7 @@ test("Event log groups matching work and preserves actionable history", async ({
   await expect(page.locator(".event-log-group .item-row .activity-status-icon img")).toHaveCount(0);
   await expect(group.locator(".item-row .activity-status-icon svg")).toBeVisible();
   await expect(page.getByText("Playlist synced", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Load earlier events" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show more", exact: true })).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
     .toBe(true);
@@ -143,7 +143,7 @@ test("retry and refresh controls expose pending work", async ({ page }) => {
 
 for (const width of [390, 1280]) {
   for (const theme of ["light", "dark"] as const) {
-    for (const view of ["History", "Jobs", "Tasks"] as const) {
+    for (const view of ["Events", "Jobs", "Tasks"] as const) {
       test(`Activity views: ${view} at ${width}px in ${theme}`, async ({ page }) => {
         await page.setViewportSize({ width, height: 844 });
         await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -283,9 +283,9 @@ for (const width of [390, 1280]) {
           await expect(finished).toHaveAttribute("aria-pressed", "true");
           await expect(page.getByRole("region", { name: "Attempt history" })).toContainText("Attempt 1");
           await page.locator("[data-side-panel]").getByRole("button", { name: "Close", exact: true }).click();
-          await page.getByRole("button", { name: "Load earlier jobs" }).click();
+          await page.getByRole("button", { name: "Show more", exact: true }).click();
           await expect(page.locator('[data-job-id="older-finished"]')).toBeVisible();
-        } else if (view === "History") {
+        } else if (view === "Events") {
           await expect(page.getByRole("region", { name: /Event log|Your activity/ })).toBeVisible();
           await expect(page.locator("[data-job-id]")).toHaveCount(0);
         } else {
@@ -303,8 +303,8 @@ for (const width of [390, 1280]) {
           });
         await page.getByRole("tab", { name: view, exact: true }).focus();
         await page.keyboard.press("Home");
-        await expect(page.getByRole("tab", { name: "History", exact: true })).toBeFocused();
-        await expect(page.getByRole("tab", { name: "History", exact: true })).toHaveAttribute("aria-selected", "true");
+        await expect(page.getByRole("tab", { name: "Events", exact: true })).toBeFocused();
+        await expect(page.getByRole("tab", { name: "Events", exact: true })).toHaveAttribute("aria-selected", "true");
       });
     }
   }
@@ -580,7 +580,7 @@ for (const width of [390, 1280])
         "true",
       );
       await expect(page.locator('[data-job-id="other-scan"]')).toContainText("Alex");
-      await page.getByRole("tab", { name: "History", exact: true }).click();
+      await page.getByRole("tab", { name: "Events", exact: true }).click();
       const other = page.locator(".event-log-group").filter({ hasText: "Alex" });
       await expect(other).toBeVisible();
       await expect(other.locator(".item-row")).toContainText("Jellyfin library");

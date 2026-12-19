@@ -304,14 +304,14 @@ test("duplicate clicks queue only one confirmed request", async ({ page }) => {
   expect(state.writes).toHaveLength(1);
 });
 
-test("missing counterpart says nobody has signed in both ways", async ({ page }) => {
+test("with nobody signed in both ways there is nothing to combine, so the card stays hidden", async ({ page }) => {
   const state = await mockHearts(page);
   state.members = [jf];
   await page.goto("/#/integrations/accounts");
-  const card = page.getByRole("region", { name: "Shared provider hearts", exact: true });
-  await expect(card).toContainText("Nobody has signed in both ways yet");
-  await expect(card.getByRole("form", { name: "Link listener profiles", exact: true })).toHaveCount(0);
-  await expect(card.getByRole("button", { name: "Share provider hearts", exact: true })).toHaveCount(0);
+  await expect.poll(() => state.reads).toBeGreaterThan(0);
+  await expect(page.getByRole("heading", { name: "Sources", exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Shared provider hearts", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("form", { name: "Link listener profiles", exact: true })).toHaveCount(0);
   expect(state.writes).toHaveLength(0);
 });
 
@@ -362,9 +362,10 @@ test("synthetic and disabled profiles cannot be selected for a new link", async 
     { ...sub, participation: "disabled" },
   ];
   await page.goto("/#/integrations/accounts");
-  const card = page.getByRole("region", { name: "Shared provider hearts", exact: true });
-  await expect(card).toContainText("Nobody has signed in both ways yet");
-  await expect(card.getByRole("form", { name: "Link listener profiles", exact: true })).toHaveCount(0);
+  await expect.poll(() => state.reads).toBeGreaterThan(0);
+  // Nobody left to pair, so there is nothing to combine and no card.
+  await expect(page.getByRole("region", { name: "Shared provider hearts", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("form", { name: "Link listener profiles", exact: true })).toHaveCount(0);
   expect(state.writes).toHaveLength(0);
 });
 

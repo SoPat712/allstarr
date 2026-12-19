@@ -163,7 +163,7 @@ for (const theme of ["light", "dark"] as const) {
     const screens = [
       ["#/sources/services/lumen-audio", "Use this source for you"],
       ["#/library/cached", "Cached song filters"],
-      ["#/activity?view=history", "History filters"],
+      ["#/activity?view=events", "Event filters"],
       ["#/activity?view=plays", "Play filters"],
       ["#/activity?view=tasks", "Task filters"],
       ["#/settings/appearance", "Color theme"],
@@ -302,6 +302,41 @@ test("Legacy Library links open their current shared views", async ({ page }) =>
     await page.goto(route);
     await expect(page.getByRole("tab", { name: "Matches" })).toHaveAttribute("aria-selected", "true");
   }
+});
+
+test("Activity's old History address opens Events", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("#/activity?view=history");
+  await expect(page.getByRole("tab", { name: "Events", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/#\/activity\?view=events$/);
+  await expect(page.getByRole("tab", { name: "History", exact: true })).toHaveCount(0);
+});
+
+test("Library tabs fade at the edge with more tabs past it and keep the focused tab clear of it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.goto("#/library/playlists");
+  const strip = page.getByRole("navigation", { name: "Library sections" }).getByRole("tablist");
+  await expect(strip.getByRole("tab", { name: "Move your music", exact: true })).toHaveCount(1);
+  // Administrator sections arrive after the session check; the strip is full once Cached shows.
+  await expect(strip.getByRole("tab", { name: "Cached", exact: true })).toHaveCount(1);
+  await expect(strip).toHaveAttribute("data-edge-end", "");
+  await expect(strip).not.toHaveAttribute("data-edge-start", "");
+  expect(await strip.evaluate(element => getComputedStyle(element).maskImage)).toContain("linear-gradient");
+  await strip.getByRole("tab", { name: "Playlists", exact: true }).focus();
+  await page.keyboard.press("End");
+  const last = strip.getByRole("tab", { name: "Move your music", exact: true });
+  await expect(last).toBeFocused();
+  await expect(strip).toHaveAttribute("data-edge-start", "");
+  await expect
+    .poll(() =>
+      last.evaluate(element => {
+        const row = element.parentElement!.getBoundingClientRect(),
+          tab = element.getBoundingClientRect();
+        return tab.right <= row.right + 1 && tab.left >= row.left + 23;
+      }),
+    )
+    .toBe(true);
 });
 
 test("Legacy integration links open their canonical tabs", async ({ page }) => {

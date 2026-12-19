@@ -673,7 +673,7 @@ test("Activity tops up filtered pages and automatically loads earlier events on 
   expect(fixture.requests).toHaveLength(3);
   expect(fixture.requests.every(url => url.searchParams.get("limit") === "100")).toBe(true);
   expect(fixture.requests[1].searchParams.get("beforeId")).toBe("1");
-  await page.getByRole("button", { name: "Load earlier events" }).scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Show more", exact: true }).scrollIntoViewIfNeeded();
   await expect(page.locator(".event-log-group")).toHaveCount(60);
   expect(fixture.requests).toHaveLength(6);
   expect(fixture.peak()).toBe(1);
@@ -686,7 +686,7 @@ test("Activity tops up when search filters leave fewer than twenty five events",
   await expect(page.locator(".event-log-group")).toHaveCount(30);
   await page.getByRole("searchbox", { name: "Search", exact: true }).fill("Evening playlist 6-");
   await expect(page.locator(".event-log-group")).toHaveCount(10);
-  await expect(page.getByRole("button", { name: "Load earlier events" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show more", exact: true })).toHaveCount(0);
   expect(fixture.requests).toHaveLength(7);
 });
 
@@ -706,10 +706,10 @@ test("Activity bounds a routine-only initial load to eight sequential pages", as
     } as unknown as typeof IntersectionObserver;
   });
   await page.goto("/#/activity");
-  await expect(page.getByRole("button", { name: "Load earlier events" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Show more", exact: true })).toBeEnabled();
   expect(fixture.requests).toHaveLength(8);
   expect(fixture.peak()).toBe(1);
-  await page.getByRole("button", { name: "Load earlier events" }).click();
+  await page.getByRole("button", { name: "Show more", exact: true }).click();
   await expect.poll(() => fixture.requests.length).toBe(16);
 });
 
@@ -729,7 +729,7 @@ test("Activity counts displayed groups when repeated events consolidate", async 
   });
   const fixture = await mockPagedActivity(page, 20, 100, true);
   await page.goto("/#/activity");
-  await expect(page.getByRole("button", { name: "Load earlier events" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Show more", exact: true })).toBeEnabled();
   expect(fixture.requests).toHaveLength(8);
   expect(await page.locator(".event-log-group").count()).toBeLessThan(25);
 });
@@ -895,7 +895,7 @@ test("Activity history keeps the status gap while loading or unavailable at 1280
     }
     return route.fulfill({ json: { items: rows, hasMore: false } });
   });
-  const status = page.getByRole("region", { name: "History status", exact: true });
+  const status = page.getByRole("region", { name: "Events status", exact: true });
   const gapAfterStatus = async (next: Locator) => {
     const [statusBox, nextBox] = await Promise.all([status.boundingBox(), next.boundingBox()]);
     expect(statusBox).not.toBeNull();

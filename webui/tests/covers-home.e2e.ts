@@ -48,7 +48,7 @@ for (const width of [390, 1280])
             [...shelf.querySelectorAll<HTMLElement>(".mix-card")].map(card => ({
               shelf: shelf.querySelector("h2")!.textContent,
               height: card.getBoundingClientRect().height,
-              bottom: card.querySelector(".add-chip, small, .mix-open:last-child")!.getBoundingClientRect().bottom,
+              bottom: card.querySelector(".apps-line, .mix-open:last-child")!.getBoundingClientRect().bottom,
             })),
           ),
         };

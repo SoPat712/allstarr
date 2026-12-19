@@ -540,9 +540,9 @@ for (const [width, theme] of themeVariants) {
     await page.goto("/#/activity");
     const history = page.locator(".event-log-panel");
     await expect(history.locator(".event-log-group").first()).toBeVisible();
-    // A long history keeps "Load earlier events" usable once its pages have loaded.
-    await expect(page.getByRole("button", { name: "Load earlier events", exact: true })).toBeEnabled();
-    const filters = page.getByRole("radiogroup", { name: "History filters", exact: true });
+    // A long event log keeps "Show more" usable once its pages have loaded.
+    await expect(page.getByRole("button", { name: "Show more", exact: true })).toBeEnabled();
+    const filters = page.getByRole("radiogroup", { name: "Event filters", exact: true });
     if (width === 1280)
       for (const filter of await filters.getByRole("radio").all())
         expect((await bounds(filter)).height).toBeLessThanOrEqual(36);

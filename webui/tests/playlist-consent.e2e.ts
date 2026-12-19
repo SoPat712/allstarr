@@ -108,6 +108,9 @@ test("Subsonic listener explicitly grants and revokes playlist management", asyn
   ).toBeVisible();
   await page.getByRole("button", { name: "Allow Subsonic access", exact: true }).click();
   await page.getByLabel("Subsonic password").fill("reauth-password");
+  // On a phone the consent dialog is a bottom sheet from edge to edge.
+  const sheet = (await page.getByRole("dialog").boundingBox())!;
+  expect([Math.round(sheet.x), Math.round(sheet.width)]).toEqual([0, 320]);
   await page.getByRole("dialog").getByRole("button", { name: "Allow Subsonic access" }).click();
   await expect(page.getByText("Allowed", { exact: true })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Subsonic access allowed" })).toBeVisible();

@@ -22,7 +22,7 @@ test("For you actions fit with wider text at 320px", async ({ page }) => {
   await expectContainedMobileGeometry(page);
   await page.getByRole("button", { name: "Open Blend 1", exact: true }).click();
   const panel = page.getByRole("dialog");
-  await expect(panel.getByRole("switch", { name: "Show in my apps", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^(Add to|Remove from) apps$/ })).toBeVisible();
   await widenText(panel.locator(".panel-footer [data-slot=button]"));
   await expectContainedMobileGeometry(page);
 });
@@ -452,7 +452,11 @@ for (const { width, theme } of modes) {
           .filter({ has: page.getByRole("heading", { name: "Matches", exact: true }) });
         await expect(matches.locator(".tile-value")).toContainText("4,999 matched");
         await expect(matches.locator(".match-gauge .status-gauge > span")).toHaveCount(3);
-        await expect(matches).toContainText("4,992 by Allstarr · 6 by you · 1 unsure");
+        await expect(matches).toContainText("4,992 by Allstarr · 6 by you · 1 needs a look");
+        // The badge and the link count the same unsure matches, and the banner leaves the link to the card.
+        await expect(matches).toContainText("Needs a look");
+        await expect(matches.getByRole("link", { name: "Review 1 song", exact: true })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Review matches", exact: true })).toHaveCount(0);
         const storage = page
           .locator(".setup-tile")
           .filter({ has: page.getByRole("heading", { name: "Storage", exact: true }) });
@@ -688,6 +692,22 @@ test("Home omits unavailable setup details without inventing counts", async ({ p
     "data-tone",
     "warn",
   );
+});
+
+test("An empty Backups card shrinks to one line on a phone", async ({ page }) => {
+  await appearance(page, 390, "light");
+  await homeFixture(page, true);
+  await page.route("**/api/admin/storage", route => route.fulfill({ json: { backups: [] } }));
+  await page.goto("/#/");
+  const backups = page.locator(".setup-tile").filter({ hasText: "Backups" });
+  await expect(backups.locator(".state-pill")).toHaveText("No backup yet");
+  await expect(backups.locator(".tile-value")).toBeHidden();
+  const work = page.locator(".setup-tile").filter({ hasText: "Background work" });
+  await expect(work.locator(".tile-gauge")).toBeVisible();
+  const [line, full] = await Promise.all([backups.boundingBox(), work.boundingBox()]);
+  expect(line!.height).toBeLessThanOrEqual(60);
+  expect(full!.height).toBeGreaterThan(line!.height * 2);
+  await expectContainedMobileGeometry(page);
 });
 
 async function personalPagesFixture(page: Page) {

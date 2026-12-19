@@ -384,25 +384,23 @@
       {
         label: inbox
           ? `${inbox.entries.length} ${inbox.entries.length === 1 ? "release" : "releases"} from ${countLabel(artists.length, "artist")} you follow`
-          : "Checking releases from artists you follow…",
+          : error
+            ? "New releases couldn't be loaded"
+            : "Checking releases from artists you follow…",
       },
       { label: "Just Dropped collects these every Friday." },
     ]}
   />
   <section class="following-row" aria-label="Following artists">
-    <Button variant="text" size="sm" onclick={() => (artistsOpen = true)}>
+    <Button variant="outline" size="sm" onclick={() => (artistsOpen = true)}>
       {inbox ? `Following (${artists.length})` : "Following"}
     </Button>
-    <div class="artist-faces">
-      {#each artists.slice(0, 6) as artist, index (`${index}:${artist.providerId}:${artist.artistId}`)}<button
-          type="button"
-          onclick={() => (artistsOpen = true)}
-          aria-label={`Manage ${artist.displayName}`}
-        >
+    <!-- A glimpse of who you follow; Following (N) is the one way into the list. -->
+    <ul class="artist-faces" aria-label="Some of the artists you follow">
+      {#each artists.slice(0, 6) as artist, index (`${index}:${artist.providerId}:${artist.artistId}`)}<li>
           <MediaArtwork url={releaseArtistImage(artist)} /><span>{artist.displayName}</span>
-        </button>{/each}
-    </div>
-    <Button variant="outline" size="sm" onclick={() => (artistsOpen = true)}>Follow more artists</Button>
+        </li>{/each}
+    </ul>
     <Button variant="text" size="sm" onclick={() => (labelsOpen = true)}>
       {labelsLoading ? "Labels" : `Labels (${labels.length})`}
     </Button>
@@ -606,6 +604,7 @@
         </Dialog.Close>
       </header>
       <div class="artists-body">
+        <h3>Follow artists</h3>
         <SearchField
           bind:value={artistQuery}
           label="Find an artist to follow"
@@ -739,9 +738,12 @@
     flex: 1;
     min-width: 0;
     gap: var(--space-4);
+    margin: 0;
+    padding: 0;
     overflow-x: auto;
+    list-style: none;
   }
-  .artist-faces button {
+  .artist-faces li {
     display: grid;
     flex: 0 0 auto;
     justify-items: center;
@@ -895,6 +897,11 @@
   .artists-body {
     overflow-y: auto;
     padding: var(--surface-gutter);
+  }
+  .artists-body > h3 {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
   }
   .followed-artists {
     display: grid;

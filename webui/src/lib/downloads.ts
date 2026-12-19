@@ -1,4 +1,5 @@
 import type { ManagedDownload } from "./api";
+import { formatSize } from "./format-size";
 import { relativeTime } from "./activity";
 
 const leavingSoon = "Leaving soon",
@@ -101,11 +102,8 @@ export function qualityWarning(file: ManagedDownload) {
   return null;
 }
 
-export function formatDownloadSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), 4);
-  return `${(bytes / 1024 ** unit).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${["B", "KB", "MB", "GB", "TB"][unit]}`;
-}
+/** Sizes of kept and cached songs use the dashboard's one size format. */
+export const formatDownloadSize = formatSize;
 
 export function lowerDownloadQuality(file: ManagedDownload) {
   return (

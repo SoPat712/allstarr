@@ -444,7 +444,6 @@
   :global(.connect-source-dialog) {
     --dialog-width: 44rem;
     padding: var(--space-5) var(--space-5) 0;
-    max-width: min(44rem, calc(100vw - 2rem));
   }
   :global(.connect-source-dialog) > header {
     border: 0;

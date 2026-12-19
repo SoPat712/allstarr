@@ -258,9 +258,8 @@ for (const width of [1280, 390]) {
       await expect(table.locator('[data-label="Account"]').first()).toHaveText("Evening account, Family account");
       await expect(table).not.toContainText("Not provided");
       await expect(table.locator("tbody tr").filter({ hasText: "Qobuz" })).not.toContainText("Evening account");
-      await expect(page.getByRole("region", { name: "Shared provider hearts", exact: true })).toContainText(
-        "Nobody has signed in both ways yet",
-      );
+      // Nobody signed in both ways: the hearts card stays hidden.
+      await expect(page.getByRole("region", { name: "Shared provider hearts", exact: true })).toHaveCount(0);
       await capture(page, "accounts", width);
       if (width === 390) await expectContainedMobileGeometry(page);
     });

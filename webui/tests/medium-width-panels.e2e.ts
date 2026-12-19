@@ -154,7 +154,12 @@ const screens = [
   },
   { name: "activity-jobs", url: "/#/activity?view=jobs", opener: ".job-row .row-action", title: "Update playlist" },
   { name: "activity-tasks", url: "/#/activity?view=tasks", opener: ".task-open", title: "Evening mix" },
-  { name: "activity-reports", url: "/#/activity?view=reports", opener: ".report-list .row-action", title: "Playback" },
+  {
+    name: "activity-reports",
+    url: "/#/activity?view=reports",
+    opener: ".report-list .row-action",
+    title: "Playback · Evening song",
+  },
   { name: "activity-plays", url: "/#/activity?view=plays", opener: ".play-row .row-action", title: "Evening song" },
   { name: "for-you-mix", url: "/#/for-you", opener: 'button[aria-label="Open Blend 1"]', title: "Blend 1" },
 ] as const;

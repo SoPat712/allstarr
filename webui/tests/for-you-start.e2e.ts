@@ -24,7 +24,15 @@ for (const width of [390, 1280])
       const previewBounds = await dialog.locator(".preview-songs").boundingBox(),
         optionsBounds = await dialog.locator(".mix-options").boundingBox();
       expect(optionsBounds!.y).toBeGreaterThanOrEqual(previewBounds!.y + previewBounds!.height);
-      await expect(dialog.getByRole("switch", { name: "Add to my apps", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("switch", { name: "Add to apps", exact: true })).toBeVisible();
+      // The search label repeats the description, so only screen readers hear it.
+      await expect(dialog.getByText("Start a mix from a song or artist", { exact: true })).toHaveClass(/sr-only/);
+      // On a phone the dialog is a bottom sheet from edge to edge.
+      if (width === 390) {
+        const sheet = (await dialog.boundingBox())!;
+        expect(Math.round(sheet.x)).toBe(0);
+        expect(Math.round(sheet.width)).toBe(390);
+      }
       await capture(page, "preview", width, theme);
       await dialog.getByLabel("Mix name").fill("Evening listening");
       await dialog.getByRole("button", { name: "Start mix", exact: true }).click();

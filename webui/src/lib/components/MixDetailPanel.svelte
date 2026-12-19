@@ -14,7 +14,6 @@
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
-  import { Switch } from "$lib/components/ui/switch";
   import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
   import MixCover from "$lib/components/MixCover.svelte";
   import MixTrackRows from "$lib/components/MixTrackRows.svelte";
@@ -25,15 +24,13 @@
     error = $state(""),
     busy = $state(false),
     throttled = $state(false);
-  // An added mix that is still being prepared keeps its switch on; the label says it isn't in the apps yet.
+  // An added mix that is still being prepared offers Remove; the line beside it says it isn't in the apps yet.
   const showsInApps = (mix: MixCard) => mix.inApps || mix.added === true;
-  let appsChecked = $derived(detail ? showsInApps(detail.mix) : false);
   async function showInApps(checked: boolean) {
     const target = id;
     await perform(value => (checked ? mixes.add(value) : mixes.remove(value)));
-    if (!disposed && id === target && detail) appsChecked = showsInApps(detail.mix);
     if (!disposed && id === target && detail && showsInApps(detail.mix) === checked)
-      toast.success(checked ? "Mix added to your apps" : "Mix hidden from your apps", {
+      toast.success(checked ? "Added to your apps" : "Removed from your apps", {
         label: "Undo",
         run: () => showInApps(!checked),
       });
@@ -311,20 +308,29 @@
       />
       {#if detail.mix.evidence}<p>{detail.mix.evidence.recipe.sentence}</p>{/if}
       <div class="apps-row">
-        <label for="mix-show-apps">
-          <strong>Show in my apps</strong>{#if detail.mix.inApps}<small id="mix-apps-description" class="added-state">
-              <span>✓ In your apps</span><a class="touch-target" href="#/library/playlists">Manage in Playlists</a>
-            </small>{:else if appsWaiting(detail.mix)}<small id="mix-apps-description">
-              {appsWaiting(detail.mix)}
-            </small>{:else}<small id="mix-apps-description">Appears as a playlist in your music apps</small>{/if}
-        </label><Switch
-          id="mix-show-apps"
-          aria-label="Show in my apps"
-          aria-describedby="mix-apps-description"
-          bind:checked={appsChecked}
-          disabled={busy || (!detail.mix.inApps && !detail.mix.appsAllowed)}
-          onchange={event => void showInApps(event.currentTarget.checked)}
-        />
+        <p id="mix-apps-description">
+          {#if detail.mix.inApps}<strong class="added-state">
+              ✓ In your apps
+            </strong>{:else if appsWaiting(detail.mix)}{appsWaiting(detail.mix)}{:else}Appears as a playlist in your
+            music apps{/if}
+        </p>
+        {#if showsInApps(detail.mix)}<Button
+            variant="outline"
+            size="sm"
+            aria-describedby="mix-apps-description"
+            disabled={busy}
+            onclick={() => void showInApps(false)}
+          >
+            Remove from apps
+          </Button>{:else}<Button
+            variant="secondary"
+            size="sm"
+            aria-describedby="mix-apps-description"
+            disabled={busy || !detail.mix.appsAllowed}
+            onclick={() => void showInApps(true)}
+          >
+            Add to apps
+          </Button>{/if}
       </div>
       {#if !detail.mix.appsAllowed}<p class="muted">Your admin hasn't allowed adding mixes.</p>{/if}
       {#if detail.mix.inApps && detail.mix.publication}
@@ -445,25 +451,15 @@
     border-block: 1px solid var(--color-edge);
     padding-block: var(--space-3);
   }
-  .apps-row label {
-    cursor: pointer;
-  }
-  .apps-row strong,
-  .apps-row small {
-    display: block;
+  /* Being in your apps replaces the description on the same line, so adding never moves the songs below. */
+  .apps-row p {
+    min-width: 0;
+    color: var(--color-ink-muted);
     font-size: var(--text-sm);
   }
-  .apps-row small {
-    color: var(--color-ink-muted);
-  }
-  /* Being in your apps replaces the description on the same line, so switching never moves the songs below. */
   .apps-row .added-state {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-  .added-state > span {
     color: var(--success);
+    font-weight: 500;
   }
   .mix-footer {
     display: flex;

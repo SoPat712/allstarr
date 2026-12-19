@@ -12,7 +12,7 @@
   let {
     administrator = false,
     currentUserId = "",
-    initialView = "history",
+    initialView = "events",
     initialReportId = "",
     initialJobId = "",
   }: {
@@ -24,9 +24,9 @@
   } = $props();
   // Follows the requested view; choosing another tab overrides it until the request changes.
   let view = $derived(
-    ["history", "plays", ...(administrator ? ["jobs", "tasks", "reports"] : [])].includes(initialView)
+    ["events", "plays", ...(administrator ? ["jobs", "tasks", "reports"] : [])].includes(initialView)
       ? initialView
-      : "history",
+      : "events",
   );
   let scope = $state<ActivityScope>("mine");
   let ready = $state(false);
@@ -93,7 +93,7 @@
     variant="tabs"
     label="Activity views"
     items={[
-      { id: "history", label: "History" },
+      { id: "events", label: "Events" },
       { id: "plays", label: "Plays" },
       ...(administrator
         ? [

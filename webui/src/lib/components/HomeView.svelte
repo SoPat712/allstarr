@@ -228,9 +228,11 @@
   const sourceHealth = $derived(
     snapshot ? homeSourceHealth(snapshot) : { checked: [], failing: [], slow: [], down: [] },
   );
+  // Rows the server marks stale (older than the latest sign-in) or left over from a removed account are skipped.
+  const currentChecks = $derived(sourceChecks?.filter(row => !row.stale && !row.accountLeftover) ?? null);
   const sourceTotals = $derived(
-    snapshot?.providerCatalog && sourceAccounts && sourceChecks
-      ? sourceCounts(snapshot.providerCatalog, sourceAccounts, sourceChecks)
+    snapshot?.providerCatalog && sourceAccounts && currentChecks
+      ? sourceCounts(snapshot.providerCatalog, sourceAccounts, currentChecks)
       : null,
   );
   const sourceIssues = $derived(playbackSourceIssues(snapshot?.providerCatalog ?? [], snapshot?.providers ?? []));
@@ -382,12 +384,21 @@
       title: string;
       detail: string;
       consequence?: string;
-      href: string;
-      action: string;
+      href?: string;
+      action?: string;
       quiet?: boolean;
     }> = [];
     // An expired sign-in comes first, and listeners see their own: they're the ones who can reconnect it.
-    const expired = snapshot.signInExpired ?? [];
+    // An account whose expired sign-in only shows on a stale or leftover row has nothing to sign in to again.
+    const expired = (snapshot.signInExpired ?? []).filter(
+      account =>
+        !sourceChecks?.some(
+          row =>
+            row.providerAccountId === account.accountId &&
+            row.signInExpired &&
+            (row.stale === true || row.accountLeftover === true),
+        ),
+    );
     const sourceName = (id: string) => providerDisplayName(snapshot?.providerCatalog ?? [], id);
     // An account named after its service ("Deezer · Deezer") is shown once.
     const accountLabel = (account: (typeof expired)[number]) => {
@@ -403,22 +414,24 @@
         key: "signin",
         title:
           expired.length === 1
-            ? `${sourceName(expired[0].providerId)} sign-in expired`
-            : `${expired.length} sign-ins expired`,
+            ? `Sign in to ${sourceName(expired[0].providerId)} again`
+            : `${expired.length} services need you to sign in again`,
         detail: named
           ? expired.map(accountLabel).join(", ") + "."
-          : "Its songs play from other sources until you reconnect.",
-        consequence: named ? "Songs from them play from other sources until you reconnect." : undefined,
+          : "Its songs play from other sources until you sign in again.",
+        consequence: named ? "Songs from them play from other sources until you sign in again." : undefined,
         href: "#/integrations/accounts",
-        action: "Reconnect",
+        action: "Sign in",
       });
+    // The Matches card below carries the review link, so this line only says what it means.
     if (summary.unresolved > 0)
       items.push({
         key: "unresolved",
         title: countLabel(summary.unresolved, "song is waiting for a match", "songs are waiting for a match"),
-        detail: "Listeners can see them, but they can't play until a match is confirmed.",
-        href: "#/library/matches",
-        action: "Review matches",
+        detail:
+          summary.unresolved === 1
+            ? "Listeners can see it, but it can't play until a match is confirmed."
+            : "Listeners can see them, but they can't play until a match is confirmed.",
       });
     const storageReadiness = snapshot.status?.durableStorage?.readiness;
     if (administrator && snapshot.status && storageReadiness !== "Ready")
@@ -646,7 +659,7 @@
                     >
                       <ProviderMark id={delivery.targetId} definition={providerDefinition(delivery.targetId)} />
                       <small>{providerName(delivery.targetId)}</small>
-                      {#if delivery.requiresReauthentication}<KeyRound size={13} aria-label="Reconnect required" />{/if}
+                      {#if delivery.requiresReauthentication}<KeyRound size={13} aria-label="Sign in needed" />{/if}
                       {#if deliveryComplete(delivery.kind, delivery.state)}<CircleCheck
                           size={13}
                           aria-label="Delivered"
@@ -685,7 +698,7 @@
             {item.key === "health:sources" ? phoneSourceNames : item.detail}
           </span>
         </div>
-        <Button variant="outline" size="sm" href={item.href}>{item.action}</Button>
+        {#if item.href && item.action}<Button variant="outline" size="sm" href={item.href}>{item.action}</Button>{/if}
       </section>
     {/if}
     {#if administrator}<HomeSetup
@@ -758,7 +771,7 @@
           >
             <p>Songs finished each day</p>
             <RecapBars points={daily} label="Songs finished each day" unit="songs" compact />
-          </div>{:else}<p class="muted">Your daily listening chart appears when listening stats are available.</p>{/if}
+          </div>{:else}<p class="muted">Your daily chart starts after a few days of listening.</p>{/if}
       </section>
 
       {#if administrator || visibleActivity.length}

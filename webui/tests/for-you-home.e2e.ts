@@ -157,9 +157,11 @@ test("Not-ready mixes are dimmed with a reason and open without an Add chip", as
   await expect(mix.locator(".artwork")).toHaveCSS("opacity", "0.6");
   await expect(mix).toContainText("Play about 80 more songs");
   await expect(
-    page.getByRole("group", { name: "Blend 4", exact: true }).getByRole("button", { name: "Add Blend 4", exact: true }),
+    page
+      .getByRole("group", { name: "Blend 4", exact: true })
+      .getByRole("button", { name: "Add Blend 4 to apps", exact: true }),
   ).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Add Blend 2", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Blend 2 to apps", exact: true })).toBeVisible();
   await mix.click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
@@ -168,17 +170,18 @@ test("Shelf Add is one click, keeps card height, and the card opens separately",
   const state = await mockForYou(page, { partial: true });
   await openHome(page);
   const card = page.getByRole("group", { name: "Blend 2", exact: true });
-  const add = card.getByRole("button", { name: "Add Blend 2", exact: true });
-  await expect(add).toHaveText("Add to apps");
+  const add = card.getByRole("button", { name: "Add Blend 2 to apps", exact: true });
+  // A small icon toggle under the card, named for what it does, with the state as its tooltip.
+  await expect(add).toHaveAttribute("title", "Add to apps");
   expect(
     await add.evaluate(
-      button => button.parentElement === button.parentElement?.querySelector(".mix-open")?.parentElement,
+      button => button.closest(".cover") === button.closest(".cover")?.querySelector(".mix-open")?.parentElement,
     ),
   ).toBe(true);
   const height = (await card.boundingBox())!.height;
   await add.click();
-  // A mix in your apps offers to remove it, in the same place the Add button was.
-  await expect(card.getByRole("button", { name: /^Remove .+ from apps$/ })).toBeVisible();
+  // A mix in your apps shows a check that removes it, in the same place the Add button was.
+  await expect(card.getByRole("button", { name: /^Remove .+ from apps$/ })).toHaveAttribute("title", "In your apps");
   await expect(add).toHaveCount(0);
   expect((await card.boundingBox())!.height).toBeCloseTo(height, 2);
   expect(state.calls.filter(call => call.path === "/api/admin/mixes/daily-2/in-apps")).toHaveLength(1);
@@ -191,13 +194,13 @@ test("An added mix that apps can't show yet says so instead of offering Add agai
   await mockForYou(page, { partial: true, preparing: true });
   await openHome(page);
   const card = page.getByRole("group", { name: "Blend 2", exact: true });
-  await card.getByRole("button", { name: "Add Blend 2", exact: true }).click();
+  await card.getByRole("button", { name: "Add Blend 2 to apps", exact: true }).click();
   await expect(card).toContainText("Preparing for your apps…");
   await expect(card.getByRole("button", { name: /^Remove .+ from apps$/ })).toBeVisible();
-  await expect(card.getByRole("button", { name: "Add Blend 2", exact: true })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Add Blend 2 to apps", exact: true })).toHaveCount(0);
   await card.getByRole("button", { name: "Open Blend 2", exact: true }).click();
   const panel = page.getByRole("dialog");
-  await expect(panel.getByRole("switch", { name: "Show in my apps" })).toBeChecked();
+  await expect(panel.getByRole("button", { name: "Remove from apps", exact: true })).toBeEnabled();
   await expect(panel).toContainText("Preparing for your apps…");
   await expect(panel.getByRole("button", { name: "Add to apps", exact: true })).toHaveCount(0);
 });
@@ -244,13 +247,13 @@ test.describe("Cover touch targets", () => {
       await waiting;
       await route.fallback();
     });
-    const add = page.getByRole("button", { name: "Add Blend 2", exact: true });
+    const add = page.getByRole("button", { name: "Add Blend 2 to apps", exact: true });
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     const target = await touchTarget(add);
     expect(target.width).toBeGreaterThanOrEqual(44);
     expect(target.height).toBeGreaterThanOrEqual(44);
     await add.click();
-    await expect(add).toHaveText("Adding…");
+    await expect(add).toHaveAttribute("aria-busy", "true");
     await expect(add).toBeDisabled();
     release();
     await expect(add).toHaveCount(0);

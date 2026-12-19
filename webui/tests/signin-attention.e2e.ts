@@ -50,8 +50,8 @@ for (const administrator of [true, false]) {
     await expiredSignIns(page, [{ providerId: "deezer", accountId: "deezer-1", accountName: "Avery's Deezer" }]);
     await page.goto("/#/");
     const banner = page.getByRole("region", { name: "Needs your attention", exact: true });
-    await expect(banner.getByText("Deezer sign-in expired", { exact: true })).toBeVisible();
-    await expect(banner.getByRole("link", { name: "Reconnect", exact: true })).toHaveAttribute(
+    await expect(banner.getByText("Sign in to Deezer again", { exact: true })).toBeVisible();
+    await expect(banner.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
       "href",
       "#/integrations/accounts",
     );
@@ -66,7 +66,39 @@ test("Several expired sign-ins are counted in one line", async ({ page }) => {
   ]);
   await page.goto("/#/");
   const banner = page.getByRole("region", { name: "Needs your attention", exact: true });
-  await expect(banner.getByText("2 sign-ins expired", { exact: true })).toBeVisible();
+  await expect(banner.getByText("2 services need you to sign in again", { exact: true })).toBeVisible();
+});
+
+test("An expired sign-in seen only on a stale or leftover check doesn't ask anyone to sign in", async ({ page }) => {
+  await homeFixture(page, true);
+  await expiredSignIns(page, [
+    { providerId: "deezer", accountId: "deezer-1", accountName: "Avery's Deezer" },
+    { providerId: "catalog", accountId: "catalog-1", accountName: "Household" },
+  ]);
+  const row = (provider: string, account: string, extra: object) => ({
+    provider,
+    providerAccountId: account,
+    providerAccountName: null,
+    signInExpired: true,
+    capability: "streaming",
+    accountScope: "personal",
+    supported: true,
+    enabled: true,
+    configuration: "configured",
+    health: "unavailable",
+    ready: false,
+    canAttempt: true,
+    canTest: true,
+    ...extra,
+  });
+  await page.route("**/api/admin/providers/status", route =>
+    route.fulfill({
+      json: [row("deezer", "deezer-1", { stale: true }), row("catalog", "catalog-1", { accountLeftover: true })],
+    }),
+  );
+  await page.goto("/#/");
+  await expect(page.getByRole("region", { name: "Your setup", exact: true })).toBeVisible();
+  await expect(page.getByText(/sign in again/)).toHaveCount(0);
 });
 
 for (const width of [390, 1280])

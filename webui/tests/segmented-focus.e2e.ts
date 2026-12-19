@@ -93,7 +93,7 @@ for (const width of [1280, 390])
       await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
       await panelFixture(page);
       await page.goto("/#/activity?view=history");
-      const group = page.getByRole("radiogroup", { name: "History filters", exact: true });
+      const group = page.getByRole("radiogroup", { name: "Event filters", exact: true });
       const controls = group.getByRole("radio");
       const first = controls.first(),
         last = controls.last();
@@ -267,7 +267,7 @@ for (const width of [1280, 390])
       await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
       await panelFixture(page);
       await page.goto("/#/activity");
-      await expect(page.getByRole("radiogroup", { name: "History filters", exact: true })).toBeVisible();
+      await expect(page.getByRole("radiogroup", { name: "Event filters", exact: true })).toBeVisible();
       await page.locator(".workspace").evaluate(element => {
         const group = document.createElement("div");
         group.className = "seg";
