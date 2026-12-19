@@ -9,7 +9,7 @@ public static class SetupGuide
 {
     public static IReadOnlyList<SetupGuideStep> Steps { get; } = Array.AsReadOnly<SetupGuideStep>(
     [
-        new(OnboardingStateService.BackendIdentityStep, "Your media server", "Your media-server account decides what you can see and play. Your apps keep working while you go through setup.", null, true),
+        new(OnboardingStateService.BackendIdentityStep, "Your media server", "Your media-server account decides what you can see and play. Once it is connected, your apps keep working while you finish the other steps.", null, true),
         new(OnboardingStateService.LegacyEnvironmentStep, "Review previous settings", "Your settings, accounts and playlists from Allstarr 2. Your old files are not changed. Favourites and manual match fixes that version 2 kept only in its cache are not carried over.", "#/settings/setup", false),
         new("original-media", "Keep your existing songs", "Songs that version 2 kept or downloaded stay where they are. Allstarr records them in place and never moves, retags or deletes them. Follow the import in Activity; a file that changed or went missing is listed for you to check.", "#/library/kept", false),
         new("sources", "Choose your sources", "SquidWTF is no longer available. The built-in Monochrome source needs no account and can play a song another source has found, but it can't search. To search and play music you do not own, connect a Deezer or Qobuz account, or add the SpotiFLAC extension catalog and install a service from it. Accounts brought over from version 2 are switched on only if their sign-in still works.", "#/sources/services", false),

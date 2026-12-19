@@ -210,7 +210,7 @@ const onboardingStatus = {
   completed: false, setupOpen: true, shouldRedirectToSetup: false, schemaVersion: "onboarding-v1", completedSteps: ["backend-identity"], skippedSteps: [],
   completionSource: "", revision: 2, recoveryNotices: [], migration: { available: false, completed: false, firstRun: true },
   steps: [
-    guideStep("backend-identity", "Your media server", "Your media-server account decides what you can see and play. Your apps keep working while you go through setup.", null, "reviewed"),
+    guideStep("backend-identity", "Your media server", "Your media-server account decides what you can see and play. Once it is connected, your apps keep working while you finish the other steps.", null, "reviewed"),
     guideStep("sources", "Choose your sources", "Connect a streaming account or install an extension to search and play music you do not own. Your own library works without one.", "#/sources/services"),
     guideStep("routing-quality", "Set source order and quality", "Choose which service Allstarr tries first for song details, playback, downloads and lyrics. Set the highest quality you want and whether a lower quality is acceptable when that is all a service has. Your own songs always play from your library.", "#/settings/quality"),
     guideStep("playlists", "Review playlists", "Check the playlists you follow. A playlist can be copied once or kept in sync, into a new playlist or one you already have. Songs keep the order they have on the service, and a sync only removes songs that Allstarr added itself.", "#/library/playlists"),
