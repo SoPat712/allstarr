@@ -118,6 +118,27 @@ Allstarr search/download contract.
 
 Migration, backup, restore, and destructive behavior require an isolated disposable data folder and exact ownership checks. Validate affected Compose configuration with `docker compose ... config --quiet`. Do not weaken discovery, assertions, isolation, compatibility, accessibility, or security to make a check pass.
 
+## Code Style And Linting
+
+The rules live in checked-in configuration, and CI runs the same checks, so a clean local run means a clean CI run.
+
+- **C#:** [.editorconfig](.editorconfig) sets formatting, file-scoped namespaces, usings outside the namespace, explicit accessibility modifiers, readonly fields, type and member naming, unused-code checks (unused usings, private members and assignments), and code-analysis rules for real defects: culture-dependent formatting and comparison, forwarded cancellation tokens, `ValueTask` misuse, disposal, ignored results, constant log templates and weak cryptography. [Directory.Build.props](Directory.Build.props) makes every one of them a build error. Preferences the code doesn't follow consistently (`var`, braces, expression bodies) are left to the author.
+- **WebUI:** ESLint ([webui/eslint.config.js](webui/eslint.config.js)) checks correctness: unused code, unhandled promises, Svelte reactivity and compile warnings (accessibility included), and `{@html}`. Prettier ([webui/prettier.config.js](webui/prettier.config.js)) owns layout and Tailwind class order.
+
+Fix findings locally:
+
+```bash
+dotnet build allstarr.sln -c Release      # reports every C# rule
+dotnet format allstarr.sln                # applies formatting and the fixes that have automatic code fixes
+cd webui
+npm run lint                              # ESLint; `npx eslint --fix .` applies its automatic fixes
+npm run format                            # Prettier rewrites files in place; `npm run format:check` only reports
+```
+
+The WebUI has not been reformatted with Prettier as a whole yet, so `npm run format:check` is not part of CI. Until it is, format only the files you change: `npx prettier --write <files>`.
+
+Fix the cause rather than silencing a rule. When a finding is intended (a protocol that requires MD5, for example), suppress that one occurrence with a justification: `[SuppressMessage(..., Justification = "...")]` in C#, or `// eslint-disable-next-line rule-name -- reason` in the WebUI. Change a rule for the whole project only in the configuration file, with a comment saying why.
+
 ## WebUI
 
 Follow [DESIGN.md](DESIGN.md). Reuse the existing Svelte, Bits UI, Tailwind, Lucide, and shared component system before adding a dependency or page-specific control. Keep the interface dense where comparison matters and explanatory where setup or empty state needs guidance.
@@ -127,6 +148,7 @@ The page map lives in `webui/src/routes/[...path]/+page.svelte` and the Settings
 Run these checks from `webui/`:
 
 ```bash
+npm run lint
 npm run check
 npm test
 npm run build

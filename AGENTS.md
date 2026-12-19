@@ -85,6 +85,8 @@ Run Allstarr from your checkout with `./tools/develop.sh up`, which builds the c
 
 Use the smallest relevant checks first.
 
+The build enforces the C# rules in `.editorconfig` (warnings are errors) and the WebUI has ESLint and Prettier; [CONTRIBUTING.md](CONTRIBUTING.md#code-style-and-linting) says what each checks and how to fix findings. Suppress a finding only for one justified occurrence.
+
 ### .NET
 
 ```bash
@@ -99,6 +101,7 @@ Filter by a test or class name; a filter that matches nothing passes silently, s
 
 ```bash
 cd webui
+npm run lint
 npm run check
 npm test
 npm run build
