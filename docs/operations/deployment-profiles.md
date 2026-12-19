@@ -1,6 +1,6 @@
 # Deployment profiles
 
-Allstarr runs as one core container, plus a small sign-in helper for extensions that runs by default and can be turned off. The optional `apple` profile adds containers for Apple Music playback and downloads; `./allstarr.sh` saves it in `.allstarr-profiles` and starts it with the core.
+Allstarr runs as one core container, plus a small sign-in helper for extensions that runs by default (you can turn it off). The optional `apple` profile adds containers for Apple Music playback and downloads; `./allstarr.sh` saves it in `.allstarr-profiles` and starts it with the core.
 
 ## Install
 
@@ -12,26 +12,26 @@ cd allstarr
 docker compose up -d
 ```
 
-The `beta` branch holds the version 3 beta; the default branch, `main`, still holds version 2. The Compose file alone is not enough: Compose builds the extension sign-in helper from `sidecars/`, and `./allstarr.sh` handles updates and optional services.
+The `beta` branch holds the version 3 beta; the default branch, `main`, still holds version 2. Heads up: the Compose file alone isn't enough, because Compose builds the extension sign-in helper from `sidecars/`, and `./allstarr.sh` handles updates and optional services.
 
-This starts Allstarr from the pinned application image, and the extension sign-in helper, which Compose builds from the checkout the first time. Allstarr's only persistent mount is `./data:/app/data`; the helper keeps nothing. No `.env` file is needed. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
+This starts Allstarr from the pinned application image, and the extension sign-in helper, which Compose builds from the checkout the first time. Allstarr's only persistent mount is `./data:/app/data`; the helper keeps nothing. You don't need a `.env` file. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
 
 On a server without a desktop, reach the dashboard through an SSH tunnel, for example `ssh -L 5275:127.0.0.1:5275 you@server`, then open `http://localhost:5275` on your own computer. To open it from your network instead, see [keep administration private](webui-access.md#keep-administration-private).
 
-Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a media-server administrator. Use an address the container can reach; `localhost` inside the container is Allstarr itself. The connection is saved in the database and the password is discarded, except on Subsonic with **Allow Subsonic access** ticked, where it is kept encrypted so Allstarr can index the library. Until then, music apps on port 5274 are told that Allstarr isn't set up yet. Allstarr restarts, then offers sign-in and the setup guide. The guide remembers reviewed and skipped steps across browsers; reopen it from **Settings → Backups and health → Walk through setup again** without resetting anything. Settings and accounts live in the dashboard; see [configuration](configuration.md). If the media server can't be reached, the dashboard doesn't open or apps can't sign in, see [troubleshooting](troubleshooting.md).
+Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a media-server administrator. Use an address the container can reach; `localhost` inside the container is Allstarr itself. The connection is saved in the database and the password is discarded, except on Subsonic with **Allow Subsonic access** ticked, where it is kept encrypted so Allstarr can index the library. Until then, music apps on port 5274 are told that Allstarr isn't set up yet. Allstarr restarts, then offers sign-in and the setup guide. The guide remembers reviewed and skipped steps across browsers; reopen it from **Settings → Backups and health → Walk through setup again** without resetting anything. Settings and accounts live in the dashboard; see [configuration](configuration.md). If the media server can't be reached, the dashboard doesn't open or apps can't sign in, [troubleshooting](troubleshooting.md) should help.
 
 ## Update
 
-Create and download a backup in **Settings → Backups and health**, and keep the previous image and a stopped copy of the data folder. Then run, in the checkout:
+Before you update, create and download a backup in **Settings → Backups and health**, and keep the previous image and a stopped copy of the data folder. Then run this in the checkout:
 
 ```bash
 git pull
 ./allstarr.sh update
 ```
 
-`git pull` brings the Compose file of the newest beta, which names its image. Keep your own changes in `.env` or `docker-compose.override.yml`, not in tracked files, so the pull stays clean.
+`git pull` brings the Compose file of the newest beta, which names its image. I'd keep your own changes in `.env` or `docker-compose.override.yml`, not in tracked files, so the pull stays clean.
 
-`./allstarr.sh update` checks the deployment files, pulls the configured Allstarr image and recreates the saved profiles. A failed pull or optional service build stops startup. It does not change Git files or delete volumes. To stay on one pinned release, set `ALLSTARR_IMAGE` in `.env`; it wins over the Compose file's default.
+`./allstarr.sh update` checks the deployment files, pulls the configured Allstarr image and recreates the saved profiles. A failed pull or optional service build stops startup. It doesn't change Git files or delete volumes. To stay on one pinned release, set `ALLSTARR_IMAGE` in `.env`; it wins over the Compose file's default.
 
 Other commands:
 
@@ -40,13 +40,13 @@ Other commands:
 - `./allstarr.sh logs [service]` follows their logs.
 - `./allstarr.sh down` stops the saved deployment without deleting its volumes.
 
-An earlier installation may keep its data in the project's `allstarr-data` volume. When `ALLSTARR_DATA_PATH` is unset and `./data` is missing or empty, `up` and `update` keep using that volume: the script adds `ALLSTARR_DATA_PATH=allstarr-data` to `.env` and reports it. Keep the same Compose project name, including any `COMPOSE_PROJECT_NAME`. Nothing is copied or moved. If both the volume and `./data` hold data, startup stops until you choose `ALLSTARR_DATA_PATH=./data` or `ALLSTARR_DATA_PATH=allstarr-data`. That check needs the configured Allstarr image to be available locally. Plain `docker compose up` does not run this check.
+An earlier installation may keep its data in the project's `allstarr-data` volume. When `ALLSTARR_DATA_PATH` is unset and `./data` is missing or empty, `up` and `update` keep using that volume: the script adds `ALLSTARR_DATA_PATH=allstarr-data` to `.env` and reports it. Keep the same Compose project name, including any `COMPOSE_PROJECT_NAME`. Nothing gets copied or moved. If both the volume and `./data` hold data, startup stops until you choose `ALLSTARR_DATA_PATH=./data` or `ALLSTARR_DATA_PATH=allstarr-data`. That check needs the configured Allstarr image to be available locally. Plain `docker compose up` doesn't run this check.
 
 ## Optional Apple downloads
 
 The `apple` profile adds Allstarr's Apple gateway and the wrapper it uses. Neither publishes a host port.
 
-Get a supported Apple Music for Android APK or APKM legally. In **Sources → Services → Apple Music**, choose **Sign in to Apple Music**, open **Advanced setup** and upload the package. Then run:
+First, get a supported Apple Music for Android APK or APKM legally. In **Sources → Services → Apple Music**, choose **Sign in to Apple Music**, open **Advanced setup** and upload the package. Then run:
 
 ```bash
 ./allstarr.sh enable apple
@@ -62,13 +62,13 @@ Then set **Optional download gateway URL** to `http://apple-gateway:8000` on the
 ./allstarr.sh disable apple
 ```
 
-This stops and removes the two Apple containers and forgets the saved profile. It keeps gateway data, wrapper sessions, Allstarr's records and media. Plain Compose does not read `.allstarr-profiles`; pass `--profile apple` yourself when you run Compose by hand. Neither way needs the Docker socket mounted in Allstarr.
+This stops and removes the two Apple containers and forgets the saved profile. It keeps gateway data, wrapper sessions, Allstarr's records and media. Plain Compose doesn't read `.allstarr-profiles`; pass `--profile apple` yourself when you run Compose by hand. Neither way needs the Docker socket mounted in Allstarr.
 
 Spotify lyrics run inside Allstarr with a connected Spotify account and need no profile.
 
 ## Extension sign-in helper
 
-Some extensions, such as Deezer and Tidal from the SpotiFLAC catalog, sign in through `api.zarz.moe`, which asks for a check page when they first sign in and now and then after. A small Chromium service, the session verifier, completes that check for Allstarr: when an extension is turned on, when its sign-in runs out, and when you choose **Sign in**. The page to do it by hand appears only if the helper could not. It runs by default, publishes no host port and stores no provider sessions.
+Some extensions, such as Deezer and Tidal from the SpotiFLAC catalog, sign in through `api.zarz.moe`, which asks for a check page when they first sign in and now and then after. A small Chromium service, the session verifier, completes that check for Allstarr: when an extension is turned on, when its sign-in runs out, and when you choose **Sign in**. You only see the page to do it by hand if the helper couldn't. It runs by default, publishes no host port and stores no provider sessions.
 
 To turn it off, run `./allstarr.sh disable sessions`, or put these two lines in `.env` and run `docker compose up -d`:
 
@@ -81,11 +81,11 @@ With it off, an extension that needs the check shows it on its page under **Sour
 
 ## Upgrade from version 2
 
-This section is for an installation that runs version 2 with its own Compose file and `.env`. Version 3 starts with both as they are and brings the old settings over by itself on its first start (on a Subsonic server, what belongs to the whole household; one listener's accounts, playlists and kept songs wait for an administrator). Nothing in the version 2 files and folders is changed, so you can go back.
+This section is for you if you run version 2 with its own Compose file and `.env`. Version 3 starts with both as they are and brings the old settings over by itself on its first start (on a Subsonic server, what belongs to the whole household; one listener's accounts, playlists and kept songs wait for an administrator). Nothing in the version 2 files and folders is changed, so you can always go back.
 
 ### Your Compose file
 
-You don't have to change it. Keep the Compose file, `.env`, folders and Compose project name as they are, and don't switch to the new default layout during the upgrade. Only the image changes, and step 4 below does that in a separate override file.
+You don't have to change it at all. Keep the Compose file, `.env`, folders and Compose project name as they are, and don't switch to the new default layout during the upgrade. Only the image changes, and step 4 below does that in a separate override file.
 
 Version 3 reads what it needs from the old setup:
 
@@ -106,7 +106,7 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
    docker tag ghcr.io/sopat712/allstarr:latest allstarr:v2-rollback
    ```
 
-   Use the repository and tag that the first command shows if they differ from the example.
+   If the first command shows a different repository or tag than the example, use those.
 2. Stop version 2:
 
    ```bash
@@ -119,7 +119,7 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
    sudo cp -a . ../allstarr-v2-backup
    ```
 
-   If `.env` sets `DOWNLOAD_PATH`, `KEPT_PATH`, `CACHE_PATH` or `REDIS_DATA_PATH` to folders elsewhere, copy those too. Check that the copy holds `.env`, `docker-compose.yml` and every folder.
+   If `.env` sets `DOWNLOAD_PATH`, `KEPT_PATH`, `CACHE_PATH` or `REDIS_DATA_PATH` to folders elsewhere, copy those too. Then check that the copy holds `.env`, `docker-compose.yml` and every folder.
 4. Point Allstarr at version 3. Create `docker-compose.override.yml` next to `docker-compose.yml`:
 
    ```yaml
@@ -139,7 +139,7 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
    Version 3 imports your old settings by itself on this first start, before it opens its ports, then restarts once to load the saved media-server connection. On a Subsonic server it imports what belongs to the whole household; personal Last.fm and ListenBrainz accounts, playlists and kept songs wait for step 7. The container log (`docker compose logs allstarr`) says what was imported, or why the import was left for you; see [automatic import on the first start](legacy-env-import.md#automatic-import-on-the-first-start). Music apps keep working against your library once the ports are open, and `/health` on the music port answers.
 6. Open the dashboard at the same address as before and sign in with a media-server administrator account. If the page says the dashboard is not open to this computer, let your browser in with an access code as described under [the dashboard doesn't open](#if-something-goes-wrong). When the import already ran by itself, Home says **Your Allstarr 2 settings were brought over**; **See what was imported** opens the setup guide's **Review previous settings** step with **What was imported**. On Jellyfin you can then go on to step 11; on Subsonic, go on with step 7 to bring over what waited for you. Otherwise **Continue setup** opens the guide at that step. You can always reach the guide from **Settings → Backups and health**, with **Open** next to **Walk through setup again**.
 7. Otherwise, in the **Bring your Allstarr 2 setup over** card, choose **Show what will be imported**. This reads the `.env` that the version 2 Compose file mounts into the container. You can instead choose a saved copy under **Or use another file** and then **Show what will be imported**. If no `.env` is mounted, see [no `.env` file mounted](legacy-env-import.md#no-env-file-mounted).
-8. Read the preview. **Will be imported** lists your media-server connection, accounts, playlists, settings and kept songs. **Needs you after the import** lists what you have to choose or set up yourself. **Not imported** counts the settings that stay in your Compose file, the ones version 3 no longer uses and the empty ones. Some notes in red only say that a value you already saved wins. An invalid value, an incomplete service sign-in, or a media-server type or address that doesn't match the running one keeps **Import** unavailable until you fix the file.
+8. Read the preview. **Will be imported** lists your media-server connection, accounts, playlists, settings and kept songs. **Needs you after the import** lists what you have to choose or set up yourself. **Not imported** counts the settings that stay in your Compose file, the ones version 3 no longer uses and the empty ones. Don't worry about notes in red that only say a value you already saved wins. An invalid value, an incomplete service sign-in, or a media-server type or address that doesn't match the running one keeps **Import** unavailable until you fix the file.
 9. Choose **Import**. Do this within 15 minutes of the preview, in the same browser session; after that, show the preview again. **Cancel** closes the preview without importing anything.
 10. When the import saved the media-server connection or a setting that needs a restart, Allstarr restarts itself. It exits, and Docker's restart policy starts it again; the version 2 Compose file has `restart: unless-stopped`. The page reloads when Allstarr is back.
 11. Read **What was imported** in the card. Each imported account shows **switched on** or **left off** with the reason. The list stays in this step, so you can come back to it after the restart. Then choose **Reviewed, continue** and work through the rest of the guide. **Keep your existing songs** follows the check of your old kept and downloaded files, and **Finish the upgrade** asks for a backup.
@@ -228,11 +228,11 @@ Settings, accounts and playlist links made in version 3 live in its own database
 
 ### Tidy up afterwards
 
-Nothing has to be removed for version 3 to work. Tidy up only when playback, accounts and the first playlist syncs have worked for a while, you have downloaded a verified backup, and you are sure you won't go back: version 2 needs everything below.
+Nothing has to be removed for version 3 to work. I'd only tidy up once playback, accounts and the first playlist syncs have worked for a while, you have downloaded a verified backup, and you are sure you won't go back: version 2 needs everything below.
 
 - Remove the `valkey` and `spotify-lyrics` services, and the `depends_on` entries for them under `allstarr`, from the Compose file. Then delete the Valkey data folder (`redis-data` by default).
 - Remove the `/var/run/docker.sock` mount. Version 3 restarts by exiting and doesn't use it.
-- Remove `.env` lines that the import brought over or left behind. Keep `BACKEND_TYPE`, `JELLYFIN_URL` or `SUBSONIC_URL`, the `ADMIN_` network values and the folder paths; the version 2 Compose file falls back to other defaults without them. If you are unsure about a line, leave it.
+- Remove `.env` lines that the import brought over or left behind. Keep `BACKEND_TYPE`, `JELLYFIN_URL` or `SUBSONIC_URL`, the `ADMIN_` network values and the folder paths; the version 2 Compose file falls back to other defaults without them. If you're unsure about a line, just leave it.
 - Keep the cache folder: it now holds the database and key ring.
 
 An unchanged version 2 Compose file has no Apple services. Adding Apple is a separate change with the current helper and profiles; see [optional Apple downloads](#optional-apple-downloads). Keep the cache, kept and download container paths when you do.
@@ -243,7 +243,7 @@ Use **Settings → Backups and health** for verified database-and-key-ring archi
 
 To roll back, stop the new container, restore the complete pre-upgrade folders to their original mounts, and select the previous image. For a new-layout installation, set `ALLSTARR_IMAGE` to its saved tag or digest in `.env`, then run `docker compose up -d --no-deps --pull never allstarr`. Keep the failed upgrade's folders separately for inspection. Never run an older image against a database a newer version has migrated. To go back from version 3 to version 2, see [go back to version 2](#go-back-to-version-2).
 
-Use the same Compose project name and all original mounts. Check music-app playback, dashboard access and accounts before you let listeners back in. Never use `down -v` during recovery.
+Use the same Compose project name and all original mounts. Check music-app playback, dashboard access and accounts before you let listeners back in. And please never use `down -v` during recovery.
 
 ## Source development
 

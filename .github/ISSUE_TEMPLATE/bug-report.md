@@ -7,11 +7,11 @@ assignees: SoPat712
 
 ---
 
-Remove passwords, tokens, API keys, cookies, signed links, server addresses and user or device ids before posting; replace them with made-up values if they matter. Report a security problem privately from the repository's [Security tab](https://github.com/SoPat712/allstarr/security), not in an issue.
+Before you post, please remove passwords, tokens, API keys, cookies, signed links, server addresses and user or device ids (swap in made-up values if they matter). If it's a security problem, report it privately from the repository's [Security tab](https://github.com/SoPat712/allstarr/security) instead of in an issue.
 
 ## What happened
 
-What went wrong, and what you expected instead. Include any error message exactly as shown.
+Tell me what went wrong and what you expected to happen instead. If there's an error message, include it exactly as shown.
 
 ## Steps to reproduce
 
@@ -46,7 +46,7 @@ Does it happen every time, sometimes, or only once?
 
 ## Logs and diagnostics
 
-For a playback problem, open **Activity → Plays**, choose the play and use **Copy diagnostics**. A dashboard **Report a problem** stays inside your Allstarr for its administrator, so copy anything useful from it here.
+For a playback problem, open **Activity → Plays**, choose the play and use **Copy diagnostics**. Heads up: a **Report a problem** from the dashboard stays inside your Allstarr for its administrator and never reaches me, so copy anything useful from it here.
 
 For the server log, run this beside your Compose file soon after it happens and paste the relevant lines (with plain `docker run`, use `docker logs --since 30m <container name>`):
 
@@ -54,7 +54,7 @@ For the server log, run this beside your Compose file soon after it happens and 
 docker compose logs --since 30m allstarr
 ```
 
-Check the output for tokens, addresses and ids before pasting it.
+Please check the output for tokens, addresses and ids before you paste it.
 
 ```text
 

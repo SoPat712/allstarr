@@ -1,10 +1,10 @@
 # Storage operations
 
-Allstarr keeps its database, encryption key ring and managed music in one data folder. The database is SQLite at `/app/data/allstarr.db`; no database container is needed. Run one Allstarr process per data folder and keep it on local disk. Allstarr refuses a database folder on a network filesystem such as NFS or SMB.
+Allstarr keeps its database, encryption key ring and managed music in one data folder. The database is SQLite at `/app/data/allstarr.db`, so you don't need a database container. Run one Allstarr process per data folder, and keep the folder on local disk: Allstarr refuses a database folder on a network filesystem such as NFS or SMB.
 
 ## The data folder
 
-Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DATA_PATH` to use another local folder or a named volume. An unchanged version 2 layout has no `/app/data` mount, so the data folder is `allstarr-v3` inside the old cache folder (`/app/cache/allstarr-v3`); see [imported version 2 media](#imported-version-2-media). Without either mount, Allstarr doesn't start and asks for a persistent folder at `/app/data`. First startup creates the database and key ring.
+Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DATA_PATH` to use another local folder or a named volume. An unchanged version 2 layout has no `/app/data` mount, so the data folder is `allstarr-v3` inside the old cache folder (`/app/cache/allstarr-v3`); see [imported version 2 media](#imported-version-2-media). Without either mount, Allstarr won't start and asks you for a persistent folder at `/app/data`. The first startup creates the database and key ring.
 
 | In the data folder | Contents |
 | --- | --- |
@@ -19,11 +19,11 @@ Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DA
 | `backups/` | Verified database-and-key-ring archives |
 | `restore-pending/`, `pre-restore-*/` | A staged restore, and the files it replaced |
 
-The key ring, download and kept folders can live outside the data folder through [container overrides](configuration.md#container-overrides). Include those paths when you back up or move an installation. Optional Apple gateway and wrapper sessions remain in their own profile volumes.
+The key ring, download and kept folders can live outside the data folder through [container overrides](configuration.md#container-overrides). If you do that, remember to include those paths when you back up or move an installation. Optional Apple gateway and wrapper sessions remain in their own profile volumes.
 
-The database also holds problem reports. They are included in backups and never sent to an outside service.
+The database also holds problem reports. They're included in backups and never sent to an outside service.
 
-Original media-server music is only read, never changed.
+Your original media-server music is only ever read, never changed.
 
 ## Song cache and kept songs
 
@@ -35,9 +35,9 @@ Original media-server music is only read, never changed.
 
 When the cache is full, the least recently used songs that nobody is playing are removed first. An hourly cleanup removes songs past their age. **Library → Cached** lists cached songs and links to these settings.
 
-Turning **Cache played songs** off stops caching ordinary playback; requested downloads then go to Kept. It does not keep every played song.
+Turning **Cache played songs** off stops caching ordinary playback; requested downloads then go to Kept. It doesn't keep every played song, though.
 
-Hearts, **Keep** and retained playlists protect their own copies in Kept, whatever the cache does. **Stop keeping** removes only your own Keep. When the last reason to keep a song goes away, its copy is deleted after 24 hours. An administrator's **Delete kept copy…** in Library → Kept deletes the household copy without that wait. Its confirmation lists what still refers to the song; hearts and playlist entries stay, and the song streams again when played. Back up kept music separately from database archives.
+Hearts, **Keep** and retained playlists protect their own copies in Kept, whatever the cache does. **Stop keeping** removes only your own Keep. When the last reason to keep a song goes away, its copy is deleted after 24 hours. An administrator's **Delete kept copy…** in Library → Kept deletes the household copy without that wait. Its confirmation lists what still refers to the song; hearts and playlist entries stay, and the song streams again when played. Kept music isn't in database archives, so back it up separately.
 
 ## Audio capacity and cleanup
 
@@ -53,9 +53,9 @@ The audio limit covers finished cache files, songs still filling, and temporary 
 
 A listener's stream limit counts opening and active service streams, including downloads, seeks and HLS segments. Media-server streams don't count.
 
-Cleanup never removes songs that are being played, kept songs, downloads, your media server's files, files it doesn't recognise, changed files or symbolic links. Older cache files without a verified owner stay readable and still count towards the limit. Do not delete unfamiliar files to free space; raise the limit or use the cache controls under **Advanced: cache times, file checks and cleanup**.
+Cleanup never removes songs that are being played, kept songs, downloads, your media server's files, files it doesn't recognise, changed files or symbolic links. Older cache files without a verified owner stay readable and still count towards the limit. Please don't delete unfamiliar files to free space; raise the limit or use the cache controls under **Advanced: cache times, file checks and cleanup**.
 
-When stream, conversion or cache capacity is full, Allstarr answers HTTP 503 with `Retry-After: 5`. This is a local busy state: it doesn't count as a service failure and frees up as other responses finish. A cache that stays full is reported as needing a higher limit.
+When stream, conversion or cache capacity is full, Allstarr answers HTTP 503 with `Retry-After: 5`. This just means Allstarr is busy locally: it doesn't count as a service failure, and it frees up as other responses finish. A cache that stays full is reported as needing a higher limit.
 
 ## Backups
 
@@ -70,15 +70,15 @@ Set up backups in **Settings → Backups and health**.
 | Manual copies | 10 (1 to 1000) |
 | Backup folder | Empty: the data folder's `backups/` |
 
-The status card shows the last verified backup, its size, the next run and any failure. **Back up now** queues the work; it is not done until the status says so. Work survives a restart, and overlapping requests don't start a second backup. A missed schedule runs once after recovery. Schedule changes apply without a restart.
+The status card shows the last verified backup, its size, the next run and any failure. **Back up now** queues the work; it isn't done until the status says so. Work survives a restart, and overlapping requests don't start a second backup. A missed schedule runs once after recovery. Schedule changes apply without a restart.
 
-Each backup is a private ZIP with a consistent database snapshot, the key ring, the `data-protection/` keys and a manifest with checksums. The data-protection keys protect extension sign-in sessions; without them a restored server can't read those sessions. Creating it checks the database and keys; downloading it checks the checksums again. Keep downloaded archives private: the database and key ring together unlock saved credentials, and the data-protection keys add nothing a holder of the key ring couldn't already reach. Backups do not include music, caches, deployment files, extension packages or optional service volumes.
+Each backup is a private ZIP with a consistent database snapshot, the key ring, the `data-protection/` keys and a manifest with checksums. The data-protection keys protect extension sign-in sessions; without them, a restored server can't read those sessions. Creating it checks the database and keys; downloading it checks the checksums again. Please keep downloaded archives private: the database and key ring together unlock saved credentials, and the data-protection keys add nothing a holder of the key ring couldn't already reach. Backups do not include music, caches, deployment files, extension packages or optional service volumes.
 
 Retention keeps the newest backup from each of the last 14 UTC days and 8 ISO weeks, plus the 10 newest manual backups. One file can count as both daily and weekly. Cleanup deletes only backups Allstarr made and that are unchanged; it keeps damaged or changed files, unrelated files and backups from earlier versions.
 
 ### Back up to synced storage
 
-To keep backups on synced storage, mount its local folder into the container, then enter that existing absolute container path as **Backup folder**. Set up the sync outside Allstarr and protect the remote copy as carefully as the key ring. A missing or replaced mount is reported as a backup failure; Allstarr never falls back to another folder. Keep the live database on local disk.
+To keep backups on synced storage, mount its local folder into the container, then enter that existing absolute container path as **Backup folder**. Set up the sync outside Allstarr, and protect the remote copy as carefully as you would the key ring. A missing or replaced mount is reported as a backup failure; Allstarr never falls back to another folder. Keep the live database on local disk.
 
 For example, after creating the host folder with private permissions, add a bind mount to a Compose override:
 
@@ -93,23 +93,23 @@ services:
           create_host_path: false
 ```
 
-Recreate the container, then save `/backup-export` as **Backup folder**. The long syntax stops Compose from silently creating a missing host folder; see [Docker's bind-mount options](https://docs.docker.com/reference/compose-file/services/#long-syntax-5).
+Recreate the container, then save `/backup-export` as **Backup folder**. I use the long syntax here because it stops Compose from silently creating a missing host folder; see [Docker's bind-mount options](https://docs.docker.com/reference/compose-file/services/#long-syntax-5).
 
 ## Restore a backup
 
 In **Settings → Backups and health**, choose a backup ZIP and confirm **Restore on restart**. Uploads are limited to 1 GiB, with at most 4 GiB of expanded database. Allstarr checks the archive, its schema history, the database and the keys, then stages the files in `restore-pending/`. Nothing changes until you restart Allstarr. While a restore is pending, no other backup or restore can start.
 
-On restart, Allstarr moves the current database and key ring to a private `pre-restore-*` folder, then installs the staged pair. It adds the backup's data-protection keys to `data-protection/` beside the ones already there and never removes a key, so sessions saved before or after the backup stay readable. Keep the `pre-restore-*` folder until you have checked accounts, playlists and settings; backup retention never removes it. Caches, music and extension packages are not part of a restore.
+On restart, Allstarr moves the current database and key ring to a private `pre-restore-*` folder, then installs the staged pair. It adds the backup's data-protection keys to `data-protection/` beside the ones already there and never removes a key, so sessions saved before or after the backup stay readable. I'd keep the `pre-restore-*` folder until you've checked accounts, playlists and settings; backup retention never removes it. Caches, music and extension packages are not part of a restore.
 
-Backups made by earlier versions have no data-protection keys. After restoring one onto another server, or onto a data folder that lost `data-protection/`, each extension's saved sign-in can't be read. Allstarr then treats that extension as signed out: it logs `session.load-failed` once in the extension's log, moves the file aside as `signed-session-*.protected.unreadable-<time>`, and the dashboard asks for a new sign-in (automatic sign-in runs where it is on). Other sources, searches and playlists keep working. The moved file is still readable with the original keys; delete it once the extension is signed in again.
+Backups made by earlier versions have no data-protection keys. After restoring one onto another server, or onto a data folder that lost `data-protection/`, each extension's saved sign-in can't be read. Allstarr then treats that extension as signed out: it logs `session.load-failed` once in the extension's log, moves the file aside as `signed-session-*.protected.unreadable-<time>`, and the dashboard asks for a new sign-in (automatic sign-in runs where it is on). Other sources, searches and playlists keep working. The moved file is still readable with the original keys, so only delete it once the extension is signed in again.
 
-If the restore is interrupted, it is retried at the next restart. If it fails, storage stays unavailable with `restore_application_failed`; fix the disk or permission problem and restart again. Keep the database and key-ring paths unchanged while you recover, and don't remove pending files or swap individual files by hand: the database and key ring must stay a matching pair. A key ring on a read-only mount can't be replaced, and restore paths must not be symbolic links.
+If the restore is interrupted, it is retried at the next restart. If it fails, storage stays unavailable with `restore_application_failed`; fix the disk or permission problem and restart again. While you recover, keep the database and key-ring paths unchanged, and please don't remove pending files or swap individual files by hand: the database and key ring must stay a matching pair. A key ring on a read-only mount can't be replaced, and restore paths must not be symbolic links.
 
 ## The key ring
 
 The key ring is `keyring.json` in the data folder unless `Secrets__KeyRingPath` points elsewhere. First startup on an empty database creates it with private permissions. Startup never overwrites an existing key ring.
 
-Keep the key ring with every copy of the database. Without it, saved credentials can't be read. If encrypted credentials exist but the key ring is missing, restore the original key ring: Allstarr leaves those credentials unavailable and keeps music apps working, rather than making a new key that would lock them out for good.
+Always keep the key ring with every copy of the database. Without it, saved credentials can't be read. If encrypted credentials exist but the key ring is missing, restore the original key ring: Allstarr leaves those credentials unavailable and keeps music apps working, rather than making a new key that would lock them out for good.
 
 ## Offline folder backup and restore
 
@@ -123,7 +123,7 @@ docker compose up -d --no-deps allstarr
 
 Use a new destination each time. Copy with permission to read every private file (`sudo cp -a` for root-owned Docker data), and keep the permissions. Check that the copy includes the database and its `-wal` and `-shm` files, the key ring and the music. Copy deployment files, outside music folders and optional Apple volumes separately; stop each optional service before copying its state.
 
-To restore, stop Allstarr, set the current folder aside, and put the verified copy back at the configured host path. Use the same image version and container paths. Start only one installation, then check readiness, accounts, playlists, settings and playback. Never copy or replace the live database file by file.
+To restore, stop Allstarr, set the current folder aside, and put the verified copy back at the configured host path. Use the same image version and container paths. Start only one installation, then check readiness, accounts, playlists, settings and playback. Never copy or replace the live database file by file, please.
 
 To roll back to an earlier image, restore the folder backup made before the upgrade, then start that image. Never run an older image against a database a newer version has migrated. See [deployment and rollback](deployment-profiles.md#backup-restore-and-rollback).
 
@@ -184,7 +184,7 @@ Only copies Allstarr placed can be acted on. `POST …/duplicates/{key}/quaranti
 
 ### Better copies
 
-Better copies, which would swap a library song for a better-quality copy, are not part of version 3.0. The weekly scan does not run, the dashboard has no Library → Better copies tab, and every `/api/admin/library/better-copies` route answers 404. Proposals and held originals that a 3.0 beta stored stay where they are; nothing in your library changes.
+Better copies, which would swap a library song for a better-quality copy, aren't part of version 3.0. The weekly scan does not run, the dashboard has no Library → Better copies tab, and every `/api/admin/library/better-copies` route answers 404. Proposals and held originals that a 3.0 beta stored stay where they are; nothing in your library changes.
 
 ## Imported version 2 media
 
@@ -199,6 +199,6 @@ A version 2 installation started with its unchanged Compose file uses this layou
 
 Without a kept mount, new kept songs always go into `/app/downloads/kept/Allstarr`. A media server already watching the folder version 2 kept songs in sees new songs. Originals are never renamed, moved, retagged or deleted, and Allstarr adds no lyrics files beside them. See [legacy import](legacy-env-import.md#original-media).
 
-The old cache folder now holds the database and key ring. Don't empty or delete it, and include it in every backup. Keep using it: if you add a `/app/data` mount to an upgraded installation, Allstarr refuses to start and tells you to remove the mount, because moving an upgraded installation to a new data folder is not supported yet.
+The old cache folder now holds the database and key ring. Don't empty or delete it, and include it in every backup. Keep using it, too: if you add a `/app/data` mount to an upgraded installation, Allstarr refuses to start and tells you to remove the mount, because moving an upgraded installation to a new data folder unfortunately isn't supported yet.
 
-Database backups include the record of which files Allstarr owns, but not the audio. When you move such an installation, copy the stopped cache folder and every original media folder, and keep the same container paths. Keep the stopped version 2 backup until the upgrade is verified.
+Database backups include the record of which files Allstarr owns, but not the audio. When you move such an installation, copy the stopped cache folder and every original media folder, and keep the same container paths. Hang on to the stopped version 2 backup until the upgrade is verified.

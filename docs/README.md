@@ -1,6 +1,6 @@
 # Allstarr documentation
 
-Start with the guide for your task. These pages describe the current implementation.
+Pick the guide for what you're trying to do. These pages describe Allstarr as it works right now.
 
 ## Run Allstarr
 
@@ -43,6 +43,8 @@ Start with the guide for your task. These pages describe the current implementat
 - [Release checklist](contributing/release-checklist.md)
 
 ## Documentation rules
+
+If you write or change a page here, please follow these:
 
 1. Describe current behavior. Mark shelved or development-only functionality plainly.
 2. Use the names the dashboard shows today for pages, tabs and settings.

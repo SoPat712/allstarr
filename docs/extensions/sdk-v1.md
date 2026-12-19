@@ -1,6 +1,6 @@
 # Extension SDK v1
 
-SDK v1 lets an administrator install provider modules without giving them control of the host, database, network policy, or another user's account. Built-ins and extensions expose the same typed capability contracts and meet at `ProviderRegistry`.
+SDK v1 lets an administrator install provider modules without handing them control of the host, the database, network policy or another user's account. Built-ins and extensions expose the same typed capability contracts and meet at `ProviderRegistry`.
 
 ## Package boundary
 
@@ -8,7 +8,7 @@ An extension package is a ZIP archive with `manifest.json` and `index.js` at its
 
 An archive is at most 32 MiB, expands to at most 128 MiB and holds at most 2,000 files. Absolute paths, `.` or `..` segments and symbolic links are refused. The archive's SHA-256 must match the checksum supplied by its registry entry or by the administrator. At staging Allstarr computes a hash of the extracted contents and checks it again before every activation, so a package changed on disk does not run.
 
-The manifest and archive are data from an untrusted publisher. Installation validates registry origin, archive and content hashes, archive bounds, paths, compatibility, manifest shape, permissions, required runtime features and reserved IDs before activation. The compatibility layer also accepts SpotiFLAC registry metadata and `.sflx` packages and converts them into this contract (see [SpotiFLAC packages](#spotiflac-packages)).
+Allstarr treats the manifest and archive as data from an untrusted publisher. Installation validates registry origin, archive and content hashes, archive bounds, paths, compatibility, manifest shape, permissions, required runtime features and reserved IDs before activation. The compatibility layer also accepts SpotiFLAC registry metadata and `.sflx` packages and converts them into this contract (see [SpotiFLAC packages](#spotiflac-packages)).
 
 `index.js` registers its hooks by calling `registerExtension({ ... })` with an object whose functions are the hooks. Every hook the manifest declares must be a function on that object, or activation fails.
 
@@ -74,7 +74,7 @@ A package cannot be enabled until the administrator approves every permission ma
 
 ## Capability contracts
 
-SDK v1 recognizes typed metadata, streaming, download, playlist, lyrics, intelligence, and health hooks. Declare only hooks the package implements.
+SDK v1 recognizes typed metadata, streaming, download, playlist, lyrics, intelligence, and health hooks. Only declare hooks your package actually implements.
 
 | Kind | Required hooks | Optional hooks |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ their artist and album IDs; an audio-only search does not fetch album or artist
 search results to fill missing relationships. Hooks remain serialized within a
 package, while waiting host calls allow other providers to make progress.
 
-- Metadata returns normalized song, album, artist, identifiers, and artwork facts. Artwork addresses must be public: Allstarr fetches them only from public internet addresses, checked again on every redirect, and never through an outbound proxy, so a cover on a local or private network address does not load.
+- Metadata returns normalized song, album, artist, identifiers, and artwork facts. Artwork addresses must be public: Allstarr fetches them only from public internet addresses, checked again on every redirect, and never through an outbound proxy, so a cover on a local or private network address won't load.
 - Streaming returns an expiring playable response for the requested external track.
 - Download writes through the managed download lifecycle and reports media facts.
 - Playlist lists user-visible playlists and ordered tracks for the selected account. The existing `getUserPlaylists` hook receives `limit` and `cursor`, plus optional `sourceUserId` when a caller explicitly requests a source user. Requests without that field keep their original shape.
@@ -117,8 +117,8 @@ A manual-only source still appears in listener searches, and a song a listener p
 
 ### Intelligence
 
-Extensions may expose the intelligence capability, but no Allstarr feature calls it
-yet. AudioMuse has its own built-in
+Extensions may expose the intelligence capability, but to be honest nothing in
+Allstarr calls it yet. AudioMuse has its own built-in
 connection in Settings → Mixes and discovery; see [AudioMuse](../operations/audiomuse.md).
 External models, workers and indexes remain outside Allstarr.
 External intelligence service implementations remain outside the Allstarr package.
@@ -147,7 +147,7 @@ Capability `accountScopes` accepts `personal` and `shared`. Legacy `user` and `g
 
 ## Runtime and permissions
 
-JavaScript packages run in the constrained Jint compatibility runtime with bounded bridges. A package receives only the APIs granted by its reviewed permissions. Network access is allowlisted and request-bounded. File access is package-scoped. Host process, Docker socket, arbitrary filesystem, and raw secret-store access are not capabilities.
+JavaScript packages run in the constrained Jint compatibility runtime with bounded bridges. A package receives only the APIs granted by its reviewed permissions. Network access is allowlisted and request-bounded. File access is package-scoped. A package can't get at the host process, the Docker socket, arbitrary files or the raw secret store: none of those is a capability.
 
 The runtime supports these `requiredRuntimeFeatures`: `fetch@1`, `file@1`, `storage@1`, `signedSession@1`, `signedSession@2`, `signedSession@3`, `sessionGrant@1`, `preparedContext@1`, `patternedFileTransform@1`, `downloadSegments@1` and `deferredPreview@1`.
 
@@ -236,7 +236,7 @@ For the SpotiFLAC Apple Music package, catalog metadata can work without a subsc
 
 ## Registries and ownership
 
-Allstarr ships the SDK and control plane, not a bundled registry or third-party extension packages. Administrators add registries explicitly. A registry cannot be removed while installed packages still depend on it; remove those packages first.
+I don't bundle a registry or any third-party extension packages with Allstarr: it ships the SDK and control plane, and administrators add registries explicitly. A registry cannot be removed while installed packages still depend on it; remove those packages first.
 
 A registry (shown in the WebUI as a catalog) is a public HTTPS JSON document of at most 4 MiB: an array of entries, or an object holding that array under `extensions`, `items`, `plugins` or `packages`.
 

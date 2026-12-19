@@ -1,22 +1,22 @@
 # Security policy
 
-Allstarr sits in front of a media server and holds provider credentials, session cookies and listening data for a household. Please report anything that could expose those privately, so it can be fixed before the details are public.
+Allstarr sits in front of your media server and holds a household's provider credentials, session cookies and listening data. If you find anything that could expose those, please report it privately, so I can fix it before the details are public.
 
 ## Reporting a vulnerability
 
-Do not open a public issue, discussion or pull request for a security problem.
+Please don't open a public issue, discussion or pull request for a security problem.
 
-- **Preferred:** use GitHub's private vulnerability reporting: open the repository's **Security** tab and choose **Report a vulnerability**. The report stays private between you and the maintainer, and a fix and advisory can be prepared there.
+- **Preferred:** GitHub's private vulnerability reporting. Open the repository's **Security** tab and choose **Report a vulnerability**. The report stays private between you and me, and I can prepare a fix and an advisory right there.
 - **Email:** if you can't use GitHub, write to `allstarr@joshpatra.me`.
 
-A useful report includes:
+A useful report has:
 
 - the Allstarr version (shown on the dashboard's Settings page, or the image tag you run) and the media server type (Jellyfin, or Subsonic/OpenSubsonic) and version;
 - how Allstarr is deployed (Docker image, Compose profiles in use, a reverse proxy in front or not);
 - the steps to reproduce and what an attacker gains;
 - logs or requests that show the problem, with tokens, passwords, cookies, signed media links, server addresses and user ids removed or replaced with made-up values.
 
-Reports are acknowledged as soon as possible, usually within a week. Allstarr is maintained by one person in spare time, so a fix can take longer; you'll be kept informed, and credited in the advisory unless you prefer not to be.
+I'll acknowledge your report as soon as I can, usually within a week. To be honest, Allstarr is maintained by one person (me) in my spare time, so a fix can take longer than that. I'll keep you posted, and credit you in the advisory unless you'd rather I didn't.
 
 ## Supported versions
 
@@ -45,4 +45,4 @@ Out of scope:
 - a deployment exposed to the internet without TLS, or with its secrets shared, by the operator's choice;
 - missing hardening with no practical attack, and reports produced only by an automated scanner without a demonstrated impact.
 
-When in doubt, report it privately anyway.
+When in doubt, please report it privately anyway. I'd much rather get a report that turns out to be nothing than miss a real one!

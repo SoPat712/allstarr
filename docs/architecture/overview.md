@@ -1,6 +1,6 @@
 # Architecture overview
 
-Allstarr is a music middleware service. It presents a Jellyfin or Subsonic-compatible surface, resolves tracks through a provider-neutral capability core, and keeps operational state in SQLite. It uses an existing media server. Library additions write new files only to approved folders; existing backend files remain untouched.
+Allstarr is a music middleware service. Your music apps see a Jellyfin or Subsonic-compatible surface; behind it, tracks resolve through a provider-neutral capability core, and operational state lives in SQLite. It sits in front of a media server you already run. When it adds to your library, it writes new files only to approved folders, and your existing backend files stay untouched.
 
 ## Runtime invariants
 
@@ -46,7 +46,7 @@ Jellyfin or Subsonic protocol controller
              +--> filesystem --> cache, downloads, kept files
 ```
 
-The public protocol controllers preserve client compatibility. Provider metadata and streams pass through the required `IProtocolProviderGateway`; controllers and playback metadata do not select provider services themselves. Public activity metadata and unlinked-principal catalog reads use the same typed router with a public-read actor and cannot resolve account credentials. New application behavior belongs in the typed core, not in protocol-specific controller branches.
+The public protocol controllers preserve client compatibility. Provider metadata and streams pass through the required `IProtocolProviderGateway`; controllers and playback metadata do not select provider services themselves. Public activity metadata and unlinked-principal catalog reads use the same typed router with a public-read actor and cannot resolve account credentials. If you add application behavior, put it in the typed core, not in protocol-specific controller branches.
 
 ## Code ownership
 
@@ -153,7 +153,7 @@ A song whose source said it has no full stream, such as a preview-only upload, i
 
 Jellyfin and Subsonic/OpenSubsonic remain the behavioral and data authorities for native objects. Allstarr relays native authentication, browse, item detail, artwork, playlists, playback metadata, streams, user data, and session traffic without reshaping their responses. Unknown upstream fields are part of this contract and pass through unchanged.
 
-Allstarr changes a native response only when a documented feature requires it: external search results, provider-neutral matching and routes, virtual or linked playlists, external playback, lyrics fallback, provider additions to Subsonic artist, album, and top-song answers, music-only surface enforcement, or the proxy address used during server discovery. Both protocols relay only music methods: Jellyfin through its music-surface policy, Subsonic through an allowlist that refuses every other method with error 70. Each changed surface must preserve native rows and identities, declare its added or filtered fields, and have a direct-server-versus-Allstarr parity test. A new interception without that contract is a regression.
+Allstarr changes a native response only when a documented feature requires it: external search results, provider-neutral matching and routes, virtual or linked playlists, external playback, lyrics fallback, provider additions to Subsonic artist, album, and top-song answers, music-only surface enforcement, or the proxy address used during server discovery. Both protocols relay only music methods: Jellyfin through its music-surface policy, Subsonic through an allowlist that refuses every other method with error 70. Each changed surface must preserve native rows and identities, declare its added or filtered fields, and have a direct-server-versus-Allstarr parity test. I treat a new interception without that contract as a regression.
 
 ## Track identity and matching
 
@@ -171,7 +171,7 @@ Library indexing discovers all music libraries, optionally restricted by the sel
 
 Playlist imports use a resolved hybrid view and reconcile one persisted backend destination. New targets are created explicitly, without name-based adoption. The destination choice is stored independently of the assigned target ID, so repeating an import cannot silently switch between new and existing destinations. Destination edits retire all active or pending memberships before the new target is reconciled, so ownership cannot cross playlists. A completed backend write conflicts if the link revision changed while it was running, preserving the newer destination and its ownership.
 
-Playlist snapshot persistence serializes writes for each provider account with a shared process-local lock. Source collection finishes before that lock is acquired, and the database transaction starts only after acquisition. Run one Allstarr process for a deployment; the lock does not coordinate separate processes. Database conflict classification lives in `Core/Storage/DbErrors`, while each operation retains its own bounded retry policy.
+Playlist snapshot persistence serializes writes for each provider account with a shared process-local lock. Source collection finishes before that lock is acquired, and the database transaction starts only after acquisition. Run one Allstarr process per deployment; the lock doesn't coordinate separate processes. Database conflict classification lives in `Core/Storage/DbErrors`, while each operation retains its own bounded retry policy.
 
 ## Recording identity
 
@@ -297,7 +297,7 @@ Setup and upgrade share `OnboardingStateService` and the server-owned `SetupGuid
 
 ## Durable work
 
-State-changing background work uses the durable job queue, schedules, restart recovery, retries, cancellation, and owner authorization under `Core/Jobs`. A process-local task is not an acceptable owner for matching, downloads, playlist synchronization, scrobbling, or extension lifecycle work.
+State-changing background work uses the durable job queue, schedules, restart recovery, retries, cancellation, and owner authorization under `Core/Jobs`. A process-local task isn't an acceptable owner for matching, downloads, playlist synchronization, scrobbling, or extension lifecycle work.
 
 One worker owns all in-process executions. Once storage is ready, it immediately requeues work interrupted by the previous process; elapsed time cannot steal a running job. Each claim increments an execution generation, so a stale handler cannot report progress or complete newer work. Interruptions do not spend the provider failure budget. A persisted cancellation remains effective across restart. Temporary storage failures retry recovery or persistence of the produced result without rerunning a finished handler.
 
@@ -309,7 +309,7 @@ Ordinary queued work has an explicit initiating user, including scheduled work u
 
 Enqueue and each execution attempt verify that the user is active and the exact saved account remains enabled, owned or Shared, at the saved revision, registered for the requested capability, and bound to a valid credential purpose. Retries never substitute another account. The encrypted secret store rechecks the account and credential again when opening a lease. Listener activity, progress, and event feeds use the recorded user; a shared correlation ID grants no access. Revoked sessions close their live event stream. Each playback report is its own job; finished playback jobs and their ledger history expire with the event-log retention period (see [storage](../operations/storage.md#event-log-and-job-retention)).
 
-Startup opens the SQLite file on local disk, enables WAL, applies pending migrations, and checks schema compatibility and integrity before marking storage ready. Every connection enables foreign keys, normal synchronization, and a five-second busy timeout. Durable workers wait for readiness. Run one application process per deployment; network filesystems are unsupported.
+Startup opens the SQLite file on local disk, enables WAL, applies pending migrations, and checks schema compatibility and integrity before marking storage ready. Every connection enables foreign keys, normal synchronization, and a five-second busy timeout. Durable workers wait for readiness. Run one application process per deployment; network filesystems aren't supported.
 
 ### Backups
 
@@ -325,7 +325,7 @@ Subsonic retains its optional listener/protocol probe. The persisted synthetic d
 
 Application cache metadata lives only in bounded process memory (16 MiB, 10,000 entries, 1 MiB per entry). Artwork, its descriptors, and lyrics use the bounded file cache. Restarting clears memory entries; file entries retain their absolute expiry. Neither cache tier owns durable records. Settings → Storage and speed reports memory and disk usage and supports category-specific cleanup.
 
-Media assets should be resolved through shared cache policy and key namespaces. Provider tokens, credentials, and signed URLs must not appear in keys, logs, or diagnostics. Every cache key namespace, with its category, storage tier, lifetime and size limits, is registered in [`allstarr/Core/Caching/ApplicationCachePolicyRegistry.cs`](../../allstarr/Core/Caching/ApplicationCachePolicyRegistry.cs); add a new namespace there.
+Media assets should be resolved through shared cache policy and key namespaces. Provider tokens, credentials, and signed URLs must not appear in keys, logs, or diagnostics. Every cache key namespace, with its category, storage tier, lifetime and size limits, is registered in [`allstarr/Core/Caching/ApplicationCachePolicyRegistry.cs`](../../allstarr/Core/Caching/ApplicationCachePolicyRegistry.cs); if you add a namespace, register it there too.
 
 Playlist source entries, order, matches, decisions, sync timestamps and sessions never use cache keys. Their read models are rebuilt from SQLite. Provider health is volatile: restarting clears observations and cooldowns; normal activity and explicit tests rebuild account status without background account or media probes.
 
@@ -344,7 +344,7 @@ The WebUI is a Svelte 5 and SvelteKit static SPA built from `webui/`. ASP.NET se
 - Apple download uses a legally obtained Apple package, the upstream provider/wrapper, and Allstarr's thin compatibility layer through the native `apple` profile.
 - The session verifier (on by default; `./allstarr.sh disable sessions` turns it off) is a Chromium sidecar that completes approved extension sign-in challenges when a saved sign-in expires or reaches its renewal limit. It has no published port, durable volume, application data mount or provider credentials. See [the session verifier](../../sidecars/session-verifier/README.md).
 
-Allstarr distributes only its own integration layer. Optional upstream code and artifacts remain owned and distributed by their original projects.
+Allstarr only distributes its own integration layer. Optional upstream code and artifacts stay with their original projects, which own and distribute them.
 
 ## Related documents
 

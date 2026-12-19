@@ -1,8 +1,8 @@
 # Alerts and notifications
 
 Allstarr can tell you about problems and good news outside the apps, through channels you set up under
-**Settings → Alerts**. Problems are things that need fixing (a source sign-in, a failing source, low disk space, a
-failing health check). Good news is everything else worth hearing: a request was approved, an addition finished,
+**Settings → Alerts**. Problems are the things you'll want to fix (a source sign-in, a failing source, low disk space, a
+failing health check). Good news is everything else that's worth hearing about: a request was approved, an addition finished,
 a synced playlist changed, the weekly mixes are ready.
 
 ## Channels
@@ -26,7 +26,7 @@ again, written to logs or put in a job. Leave them blank when editing to keep th
 Telegram or Gotify needs the destination entered again. A message only ever carries a heading, display names (song,
 album, artist or playlist), counts and a link to the dashboard page: never a file path, address, token or account id.
 
-Every request carries an `Idempotency-Key` header with the delivery id, so a retried delivery can be recognised.
+Every request carries an `Idempotency-Key` header with the delivery id, so the receiving end can recognise a retried delivery.
 
 ## Choosing events
 
@@ -54,7 +54,7 @@ addition itself.
 ## Batching
 
 Good news waits 5 minutes before it goes out, and news of the same kind that arrives meanwhile joins the same
-message: twenty additions in a few minutes make one message saying twenty songs were added. Problems are never
+message: twenty additions in a few minutes make one message saying twenty songs were added, not twenty pings. Problems are never
 batched and go out at once. Changing a channel's events or address does not drop news already waiting: it goes out
 under the channel's current settings, and an event turned off meanwhile is dropped.
 
@@ -66,7 +66,7 @@ were removed. **Send example** in a channel's **Events** panel sends any good-ne
 values.
 
 The dashboard link uses the **Public Allstarr address** in the **Single sign-on** card under **Settings → People and
-sign-in** (see [OIDC login](webui-access.md#oidc-login)). Without it, messages have no link. Discord, Telegram and Gotify messages add the link on its own line when the
+sign-in** (see [OIDC login](webui-access.md#oidc-login)). Without it, messages just go out without a link. Discord, Telegram and Gotify messages add the link on its own line when the
 wording does not already include it.
 
 ## Webhook JSON
@@ -107,5 +107,5 @@ The channel list shows each channel's latest delivery, and **Recent deliveries**
 many pieces of news each one gathered and when held news goes out. Every delivery runs as a durable job: a destination that is
 down or rate limited is retried up to five times with growing waits (30 seconds up to an hour, longer when the
 destination asks for it with `Retry-After`). A destination that refuses the message, or that has been removed, fails
-at once. **Send again** on a failed delivery queues it once more with the channel's current destination, so fix the
+at once. **Send again** on a failed delivery queues it once more with the channel's current destination, so I'd fix the
 channel first. A problem that has since resolved or changed is not sent late; it is cancelled instead.

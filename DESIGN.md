@@ -1,8 +1,8 @@
-# Allstarr WebUI Design System
+# Allstarr WebUI design system
 
 ## Product stance
 
-Allstarr is a music control room. Every route must quickly answer:
+I think of Allstarr as a music control room. Every route must quickly answer:
 
 1. What is happening?
 2. Which library, user, source, and account are involved?
@@ -11,7 +11,7 @@ Allstarr is a music control room. Every route must quickly answer:
 
 ## Visual system
 
-Use Google Material 3 as the interaction and visual grammar, adapted to Allstarr rather than copied component by component.
+Use Google Material 3 as the interaction and visual grammar, but adapt it to Allstarr instead of copying it component by component.
 
 - Role-based `--md-sys-color-*` tokens own light and dark themes.
 - Allstarr blue is the only general action accent. Provider marks and music artwork provide the wider palette.
@@ -22,11 +22,11 @@ Use Google Material 3 as the interaction and visual grammar, adapted to Allstarr
 
 ## Shared components
 
-- Keep the existing Svelte, Bits UI, Tailwind, shadcn-style primitives, and Lucide stack. Do not add Material Web and duplicate the control layer.
+- Keep the existing Svelte, Bits UI, Tailwind, shadcn-style primitives, and Lucide stack. Don't add Material Web and end up duplicating the control layer.
 - Routes compose shared Button, Checkbox, Select, Dialog, Menu, Tabs, Badge, Progress, Skeleton, Tooltip, and table patterns. They do not restyle raw controls.
 - Page-level patterns such as side panels, page status bars, empty and error states, advanced folds and row skeletons live in `webui/src/lib/components/patterns/`. Reuse them before writing route CSS.
 - Provider identity uses the existing provider mark and artwork components.
-- Creative canvas effects require a GPL-compatible implementation or license. Canvas UI is not vendored because its Commons Clause adds distribution restrictions that conflict with this repository's GPL terms.
+- Creative canvas effects need a GPL-compatible implementation or license. I don't vendor Canvas UI, since its Commons Clause adds distribution restrictions that conflict with this repository's GPL terms.
 
 ## Geometry
 
@@ -40,7 +40,7 @@ Use Google Material 3 as the interaction and visual grammar, adapted to Allstarr
 - The compact bottom navigation keeps Home, Library, For you, Activity, and **More** in equal-width tracks derived from its contents. Listening settings, Sources, Connect apps, Settings (for administrators), Report a problem, appearance, and session controls live in the More sheet instead of crowding the primary bar.
 - Only one primary navigation is visible at a time: the sidebar above 760px, or bottom navigation at 760px and below. Desktop sidebar styles must not target the mobile navigation. The More sheet closes when leaving the compact layout and restores focus to a visible navigation control.
 - The desktop sidebar stays fixed to the viewport while the page scrolls. In short windows, its destination list scrolls independently so the logo, collapse control and profile remain reachable.
-- Data surfaces grow with sparse content and cap their height only when a real list needs internal scrolling. Empty viewport-filling panels are not used as decoration.
+- Data surfaces grow with sparse content and cap their height only when a real list needs internal scrolling. Don't use empty viewport-filling panels as decoration.
 
 ## Information architecture
 
@@ -54,7 +54,7 @@ Use Google Material 3 as the interaction and visual grammar, adapted to Allstarr
 ## Interaction rules
 
 - One clear primary action per task area.
-- Dense lists and tables are preferred when comparison matters; spacious guidance is used for onboarding and empty states.
+- Prefer dense lists and tables when comparison matters; save spacious guidance for onboarding and empty states.
 - Modals protect destructive or interrupting work only. Routine configuration stays inline or in a route-level detail pane.
 - Administrative Jellyfin controls appear only when the authenticated backend permission explicitly allows them. The UI never infers authorization.
 - Loading uses skeletons; empty states explain the next action; errors name both the problem and recovery.

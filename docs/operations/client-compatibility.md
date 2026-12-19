@@ -1,12 +1,12 @@
 # Client compatibility
 
-Allstarr offers either a Jellyfin-compatible surface or a Subsonic/OpenSubsonic-compatible surface, one per deployment. An app can only use features it actually asks the server for, so search, offline indexes, lyrics, playlists, favorites and playback reporting differ between apps. An app that searches its own offline copy of the library shows service results only where it asks the server.
+Allstarr offers either a Jellyfin-compatible surface or a Subsonic/OpenSubsonic-compatible surface, one per deployment. An app can only use the features it actually asks the server for, so search, offline indexes, lyrics, playlists, favorites and playback reporting differ from app to app. If an app searches its own offline copy of your library, you'll only see service results in the places where it asks the server.
 
-New apps built for Allstarr should use the [client API](../api/README.md) under `/allstarr/v1`, which also has search (`/allstarr/v1/search` and `/allstarr/v1/search/lyrics`). Existing apps use the compatibility routes below.
+If you're building a new app for Allstarr, I'd use the [client API](../api/README.md) under `/allstarr/v1`, which also has search (`/allstarr/v1/search` and `/allstarr/v1/search/lyrics`). Existing apps use the compatibility routes below.
 
 ## Jellyfin apps
 
-These work with a Jellyfin server. The [user guide](../user-guide.md#connect-your-music-app) has the steps for each:
+These apps work with a Jellyfin server. The [user guide](../user-guide.md#connect-your-music-app) walks through each one:
 
 - [Finer Player](https://monk-studio.com/finer) on iPhone
 - [Musiver](https://music.aqzscn.cn/en/) on mobile
@@ -15,7 +15,7 @@ These work with a Jellyfin server. The [user guide](../user-guide.md#connect-you
 - [Jellyfin Web](https://github.com/jellyfin/jellyfin-web) in a browser, at `/web/` on the music-client address
 - [Symfonium](https://symfonium.app/) on Android (paid after a trial)
 
-Allstarr keeps normal Jellyfin sign-in and relays the music routes it allows; everything else is refused by the [Jellyfin music surface](jellyfin-music-surface-v12.md) policy. Integrated search, service streams, range requests, artwork, lyrics, favorites, playlists, playback sessions and Instant Mix have explicit handling, but an app may not show all of them.
+Allstarr keeps normal Jellyfin sign-in and relays the music routes it allows; everything else is refused by the [Jellyfin music surface](jellyfin-music-surface-v12.md) policy. Integrated search, service streams, range requests, artwork, lyrics, favorites, playlists, playback sessions and Instant Mix have explicit handling, but to be honest, not every app shows all of them.
 
 Similar items and Instant Mix for a service song, album or artist use the same mix builder as Subsonic: the service's own recommendations lead a song seed when it has them, then Last.fm suggestions for listeners with a connected Last.fm account, then the seed artist's albums and songs. Similar items for a service artist are that service's related artists, or none. Library seeds go to Jellyfin unchanged.
 
@@ -23,13 +23,13 @@ Library artist album lists and library album track lists add missing service rel
 
 Search hides a service artist behind a library artist only when songs with the same ISRC or a person's answer connect them. A matching name or album title alone is not proof. Search hints compare song, album and artist relevance before applying the result limit, and library results win ties, so unrelated artist or album rows can't push out an exact song match.
 
-Saved service music does not appear in library browsing. It appears in favorites views.
+Saved service music doesn't show up when you browse your library; you'll find it in favorites views instead.
 
 Mixes and smart playlists added to apps are Allstarr's own and read-only. Every playlist listing, search result and single playlist read marks them with `AllstarrReadOnly: true` and `AllstarrPlaylistKind` set to `Mix` or `Smart`, and with `CanDelete: false` when the app asks for that field (`Fields=CanDelete`, as in Jellyfin; a single playlist read always has it), so an app's "Add to playlist" list can leave them out without asking about each one. Synced playlists carry `AllstarrPlaylistKind` `Yours`, `Feed` or `Followed` and no `AllstarrReadOnly`. `GET /Playlists/{id}/Users/{userId}` answers `CanEdit: false` for a mix or smart playlist, and `GET /Playlists/{id}/Users` an empty list; an id the listener can't see returns 404. Edits and deletes of these playlists are refused.
 
 ## Subsonic and OpenSubsonic apps
 
-These work with a Subsonic server:
+These apps work with a Subsonic server:
 
 - [Feishin](https://github.com/jeffvli/feishin) on desktop
 - [Tempo](https://github.com/CappielloAntonio/tempo) on Android
@@ -37,7 +37,7 @@ These work with a Subsonic server:
 
 [Music Assistant](music-assistant.md) works with either surface.
 
-Other Subsonic apps may work too; see [reporting a client problem](#reporting-a-client-problem).
+Other Subsonic apps may well work too! If one gives you trouble, see [reporting a client problem](#reporting-a-client-problem).
 
 Allstarr advertises the OpenSubsonic `songLyrics` extension at versions 1 and 2: with `enhanced=true`, `getLyricsBySongId` marks the lyrics `kind="main"` and adds word timing as `cueLine` entries with UTF-8 byte offsets when the lyrics have it. It also advertises `transcodeOffset`, since `stream` honours `timeOffset` in seconds for library and service songs. API keys (`apiKeyAuthentication`) work when the media server offers them; Allstarr asks the media server whose key it is.
 
@@ -60,19 +60,19 @@ Allstarr adds service content to these methods:
 
 For transcode decisions, similar songs and artist info, library IDs keep the media server's answer. For top songs, artists and albums, the media server's response passes through unchanged when services add nothing or are unavailable; an unavailable service mix returns an empty song list.
 
-Some apps filter service playlists out of their playlist screen even when the same results show in global search.
+Heads up: some apps filter service playlists out of their playlist screen, even when the same results show in global search.
 
 ## External song labels and playback sources
 
-By default, songs added from services have `[A]` in their titles, or `[A]/[E]` when explicit, including playlist views, unresolved rows and missing-library-item fallbacks. In Jellyfin apps, service artist and album names also get `[A]`. `[A]` means content Allstarr added; it doesn't mean Apple Music or name the service that delivers the audio. A label doesn't mean an unresolved row can play. Each listener can turn the labels off and filter known explicit or clean songs in **Settings → Listening**. Unknown explicit status stays visible unless **Clean only** is in effect; Clean only needs proof that a song is clean, including songs from your own library. Library titles keep the media server's spelling. The service named inside an external ID identifies its catalog entry, not necessarily the service serving the audio. Apps that kept an older playlist or queue may need to reload it after an upgrade; a playlist reimport is not needed.
+By default, songs added from services have `[A]` in their titles, or `[A]/[E]` when explicit, including playlist views, unresolved rows and missing-library-item fallbacks. In Jellyfin apps, service artist and album names also get `[A]`. `[A]` just means Allstarr added it; it doesn't mean Apple Music or name the service that delivers the audio. A label doesn't mean an unresolved row can play. Each listener can turn the labels off and filter known explicit or clean songs in **Settings → Listening**. Unknown explicit status stays visible unless **Clean only** is in effect; Clean only needs proof that a song is clean, including songs from your own library. Library titles keep the media server's spelling. The service named inside an external ID identifies its catalog entry, not necessarily the service serving the audio. Apps that kept an older playlist or queue may need to reload it after an upgrade; you don't need to reimport the playlist.
 
 For apps that send a device identifier, or a Subsonic application name for that listener, playback first checks kept copies the listener may use, then picks streaming sources that are verified copies of the same recording. The listener's **Playback start** choice (Settings → Listening, with the household default in Settings → Sound quality) balances measured audio quality, recent start times and cached copies. Sources pinned by hand always win. A failed lease, network failure, missing media, empty stream or non-audio error page can move on to another eligible source before audio starts. Sign-in and policy refusals never bypass permissions, and a response is never stitched together from several services. Playback can find verified alternatives through a bounded recording lookup using metadata Allstarr already has; browsing never starts that work. Automatic fallback never picks **Manual only** or **Off** sources.
 
 Each request tries at most four sources, sharing a 15-second start budget when alternatives are known. Original downloads, including the Download route Feishin uses, follow the same Playback start choice before the first response. Later byte ranges stay with the chosen service, account revision and original file. An explicit download from one service stays with that service and waits up to the ordinary 30-second operation timeout, not the longer download-preparation allowance. These start limits don't cut off audio or cache filling after playback opens. A failed source item cools down for 30 seconds, or for the reported rate-limit wait up to five minutes. Repeated network or media failures also count towards the source's health.
 
-Extensions that download before streaming share one 15-second limit across availability checks, signed tickets, retries, backoff and quality fallbacks. Once real audio starts, the full transfer time applies, so downloading or converting an accepted song can carry on. Artwork and JSON responses don't count as audio. This limit stops silent waits; it doesn't guarantee that a service starts within a few seconds.
+Extensions that download before streaming share one 15-second limit across availability checks, signed tickets, retries, backoff and quality fallbacks. Once real audio starts, the full transfer time applies, so downloading or converting an accepted song can carry on. Artwork and JSON responses don't count as audio. This limit is there to stop silent waits; unfortunately, it can't guarantee that a service starts within a few seconds.
 
-Stream responses carry `X-Allstarr-Provider` and `X-Allstarr-Route-Reason`, never account IDs or signed URLs. Library playback reports `native-local-library`; service playback reports priority or fallback, account kind, and cache or remote delivery. A problem report's playback details show the confirmed source (**Playing from**, or **Catalog source** when the stream hasn't confirmed it), the route and the seek behaviour. Jellyfin song details can include the last opened source for that user and device, with its time; whether an app shows `Overview` or the media-source name is up to the app. The app must ask for song details again after the stream opens to see it. Artwork is deliberately not stamped, because shared covers can't represent one listener's playback route.
+Stream responses carry `X-Allstarr-Provider` and `X-Allstarr-Route-Reason`, never account IDs or signed URLs. Library playback reports `native-local-library`; service playback reports priority or fallback, account kind, and cache or remote delivery. A problem report's playback details show the confirmed source (**Playing from**, or **Catalog source** when the stream hasn't confirmed it), the route and the seek behaviour. Jellyfin song details can include the last opened source for that user and device, with its time; whether an app shows `Overview` or the media-source name is up to the app. The app must ask for song details again after the stream opens to see it. I deliberately don't stamp artwork, because a shared cover can't represent one listener's playback route.
 
 ## Seeking, ranges and conversion
 
@@ -106,7 +106,7 @@ Original Apple downloads can keep the ALAC M4A file instead of converting it to 
 
 Jellyfin start, progress and stop reports for service songs include a small audio item with the song's external ID and the service's title, artists, album and duration. Progress refreshes the existing session; reports for library items keep their original payloads. Song details sent by the app are not used for this item. This follows Jellyfin's [`PlaybackProgressInfo.Item`](https://github.com/jellyfin/jellyfin/blob/v10.11.0/MediaBrowser.Model/Session/PlaybackProgressInfo.cs) contract and its [session handling](https://github.com/jellyfin/jellyfin/blob/v10.11.0/Emby.Server.Implementations/Session/SessionManager.cs#L357). How the Jellyfin dashboard shows these sessions depends on the server and app versions.
 
-Home moves the shown position forward between reports while the app says it is playing, and holds it when paused. It estimates for at most fifteen seconds after the last report, then holds that estimate with `~` and **Awaiting update**. A missing position or duration shows as a dash. Source checks and unrelated requests don't refresh the position. These are the app's reports; they don't prove that a seek or a lyric tap played correctly on the device.
+Home moves the shown position forward between reports while the app says it is playing, and holds it when paused. It estimates for at most fifteen seconds after the last report, then holds that estimate with `~` and **Awaiting update**. A missing position or duration shows as a dash. Source checks and unrelated requests don't refresh the position. Keep in mind these are the app's own reports; they don't prove that a seek or a lyric tap played correctly on the device.
 
 ## Similar songs and mixes
 
@@ -122,11 +122,11 @@ Service mixes replace each service song with a library copy the listener can pla
 
 ## Upcoming songs
 
-Allstarr always prepares the next song in an app's queue; there is no setting. After 30 seconds of the current song, it looks up the next song's lyrics if it comes from a service, and, for an Apple Music song, fills its audio into the song cache. Audio is prepared only when **Cache played songs** is on and there is room. Nothing is prepared while playback is paused, at the **Data saver** quality, or when the app has already opened the next song. At most two listeners' songs are prepared at a time. If playback starts during preparation, it takes over the same transfer without opening another download. Preparation never changes what plays.
+Allstarr always prepares the next song in an app's queue; there's no setting for it. After 30 seconds of the current song, it looks up the next song's lyrics if it comes from a service, and, for an Apple Music song, fills its audio into the song cache. Audio is prepared only when **Cache played songs** is on and there is room. Nothing is prepared while playback is paused, at the **Data saver** quality, or when the app has already opened the next song. At most two listeners' songs are prepared at a time. If playback starts during preparation, it takes over the same transfer without opening another download. Preparation never changes what plays.
 
 ## Playback diagnostics
 
-Administrators can read recent service playback starts at `GET /api/admin/diagnostics/playback-starts?limit=50`. The database keeps at most 500 requests for seven days, across restarts. Each record has a generated request ID, catalog labels Allstarr already had, the chosen or last tried source, the account kind, cache use, the times to response headers and first body write, and timed phases for routing, account, lease, source, checks, retries, segments and processing. Phases can overlap and must not be added together. A missing phase or label means it wasn't available, not zero. Headers and first byte describe the server's response, not when sound came out of the device.
+Administrators can read recent service playback starts at `GET /api/admin/diagnostics/playback-starts?limit=50`. The database keeps at most 500 requests for seven days, across restarts. Each record has a generated request ID, catalog labels Allstarr already had, the chosen or last tried source, the account kind, cache use, the times to response headers and first body write, and timed phases for routing, account, lease, source, checks, retries, segments and processing. Phases can overlap, so don't add them together. A missing phase or label means it wasn't available, not zero. Headers and first byte describe the server's response, not when sound came out of the device.
 
 Records show whether a request was opening, started, completed, failed or cancelled; one left open by a restart stays incomplete. Records store no URL, credentials, device ID, account ID, raw error or service payload, and don't appear in Activity. The `X-Allstarr-Playback-Request` response header names the record. A record also lists the sources a play tried that did not serve it, in order, each as its service ID, a fixed outcome (rate-limited, blocked, not found, timed out, unavailable, or paused while it waits out an earlier refusal) and the wait the service asked for. The listener's app reads the same list for its own plays through the client API's playback status, and a stream no source could serve carries it in its error body with `Retry-After` set to the soonest wait ([client API](../api/v1.md#get-allstarrv1playbackplaybackid)).
 
@@ -141,7 +141,7 @@ Personal choices belong to the caller. Changing an existing choice needs `expect
 
 ## Reporting a client problem
 
-Please include:
+If an app misbehaves, I'd love to hear about it! Please include:
 
 - the app name, version and operating system;
 - whether Allstarr runs in Jellyfin or Subsonic mode, and the media server and its version;
@@ -151,4 +151,4 @@ Please include:
 - a short, redacted log excerpt with the correlation ID;
 - whether the same action works in the media server's own web app.
 
-**Report a problem** in the dashboard can attach the playback details for you. Don't post passwords, cookies, API keys, tokens, signed media URLs or an unredacted `.env`. A reproducible report is welcome even for an app not listed here.
+**Report a problem** in the dashboard can attach the playback details for you. Please don't post passwords, cookies, API keys, tokens, signed media URLs or an unredacted `.env`. A report I can reproduce is welcome even for an app that isn't listed here.

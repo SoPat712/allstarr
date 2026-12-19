@@ -4,7 +4,7 @@
 
 ## Connect it
 
-Use the music-client address apps already use (set in the dashboard under **Settings → Apps → Music-client address**), not the address of the media server behind Allstarr.
+Use the same music-client address your other apps already use (set in the dashboard under **Settings → Apps → Music-client address**), not the address of the media server behind Allstarr.
 
 **Jellyfin deployment.** In Music Assistant, add the **Jellyfin** music provider:
 
@@ -22,10 +22,10 @@ Use the music-client address apps already use (set in the dashboard under **Sett
 
 Music Assistant reads the library page by page, looks up single artists, albums, songs and playlists, searches, plays songs, shows artwork and lyrics, and can heart songs and edit playlists. Allstarr's automated tests replay the requests both providers send, so a change that drops a field Music Assistant depends on fails before release.
 
-Known limits:
+A few limits to know about:
 
-- Music Assistant does not send playback reports to the server, so songs played through it are not scrobbled or counted in listening history by Allstarr. Use Music Assistant's own scrobbling if you want those plays recorded.
+- Music Assistant does not send playback reports to the server, so songs played through it are not scrobbled or counted in listening history by Allstarr. If you want those plays recorded, I'd use Music Assistant's own scrobbling.
 - Its Jellyfin provider hearts songs only; album and artist favorites stay in Music Assistant.
 - On a Subsonic deployment it asks for top songs by artist name, so an artist that shares a name with another may show that artist's top songs too.
 
-If something does not work, see [reporting a client problem](client-compatibility.md#reporting-a-client-problem).
+If something doesn't work, please see [reporting a client problem](client-compatibility.md#reporting-a-client-problem).

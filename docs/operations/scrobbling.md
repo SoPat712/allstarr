@@ -2,7 +2,7 @@
 
 Allstarr sends completed listens to Last.fm, ListenBrainz and ListenBrainz-compatible services through its durable playback jobs. Each listen gets one delivery record per listener and destination. Progress and stop reports for the same play share that record. Now-playing updates are separate and never count as a completed listen.
 
-The destination account and its revision are saved when the playback report arrives. Disabling, revoking, replacing or editing that account does not send waiting listens somewhere else. Reconnect the original account, then retry its listens. Tokens and application secrets stay encrypted.
+The destination account and its revision are saved when the playback report arrives. Disabling, revoking, replacing or editing that account doesn't send waiting listens somewhere else. To get them moving again, reconnect the original account, then retry its listens. Tokens and application secrets stay encrypted.
 
 ## Connect a destination
 
@@ -15,19 +15,19 @@ In **Sources → Accounts**, choose **Connect account** and pick Last.fm, Listen
 | multi-scrobbler | The token set on its ListenBrainz Endpoint source, plus its API base URL, for example `http://multi-scrobbler:9078/1/`. |
 | Koito | A Koito API key, plus the instance URL ending in `/apis/listenbrainz/1/`, for example `https://koito.example/apis/listenbrainz/1/`. |
 
-Allstarr adds `submit-listens` or `validate-token` to the base URL, so include the API prefix. A multi-scrobbler source with a URL slug can use a base ending in `/api/listenbrainz/your-slug/` instead. Follow the upstream [multi-scrobbler endpoint setup](https://docs.multi-scrobbler.app/configuration/sources/listenbrainz-endpoint/) or [Koito setup](https://koito.io/guides/scrobbler/). Run those services yourself; Allstarr does not install them.
+Allstarr adds `submit-listens` or `validate-token` to the base URL, so include the API prefix. A multi-scrobbler source with a URL slug can use a base ending in `/api/listenbrainz/your-slug/` instead. Follow the upstream [multi-scrobbler endpoint setup](https://docs.multi-scrobbler.app/configuration/sources/listenbrainz-endpoint/) or [Koito setup](https://koito.io/guides/scrobbler/). You run those services yourself; Allstarr doesn't install them.
 
 Public addresses need HTTPS. HTTP is allowed for private IPv4 ranges, loopback, unique-local IPv6, and intranet names: a single-label name, or a name under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. Every address the name resolves to must be private. Public DNS answers, unspecified or link-local addresses, and redirects are refused, and no proxy is used. If your DNS name doesn't fit these forms, use HTTPS or a private IP address.
 
-A connection test checks the endpoint without sending a listen. Some compatible servers check less strictly than the public service, so a passing test doesn't prove that a relay will deliver further. When a relay forwards to another account, use one path to that account: sending directly and through a relay to the same account can duplicate listens.
+A connection test checks the endpoint without sending a listen. Some compatible servers check less strictly than the public service, so to be honest, a passing test doesn't prove that a relay will deliver further. When a relay forwards to another account, pick one path to that account: sending directly and through a relay to the same account can duplicate listens.
 
 ### Last.fm reads need Last.fm Pro
 
-Since 1 December 2026 Last.fm answers read methods only for API keys whose owner has an active Last.fm Pro subscription. Scrobbling, now-playing, love and sign-in still work with a free key. With a free key these Last.fm features stop until the key's owner has Pro: similar-song suggestions for radio, autoplay and mixes; Last.fm tags and tag charts; the Last.fm playlist sources (**Loved tracks**, **Top tracks**, **Similar tracks**); and the history lookup that confirms an uncertain send, so such a listen goes to review instead. Similar songs and tag charts then come from ListenBrainz and Deezer's public catalog, which need no key (see [Similar songs and mixes](client-compatibility.md#similar-songs-and-mixes)); tags come from MusicBrainz.
+Unfortunately, since 1 December 2026 Last.fm answers read methods only for API keys whose owner has an active Last.fm Pro subscription. Scrobbling, now-playing, love and sign-in still work with a free key. With a free key these Last.fm features stop until the key's owner has Pro: similar-song suggestions for radio, autoplay and mixes; Last.fm tags and tag charts; the Last.fm playlist sources (**Loved tracks**, **Top tracks**, **Similar tracks**); and the history lookup that confirms an uncertain send, so such a listen goes to review instead. Similar songs and tag charts then come from ListenBrainz and Deezer's public catalog, which need no key (see [Similar songs and mixes](client-compatibility.md#similar-songs-and-mixes)); tags come from MusicBrainz.
 
 When Last.fm refuses a read this way, Allstarr logs it once, pauses Last.fm reads for that key for six hours, and shows **Reads need Last.fm Pro** on the account's scrobbling check in **Sources** without marking scrobbling as failing. A Last.fm playlist source fails with the same reason. The first read that succeeds again, for example after the key's owner subscribes, clears the pause.
 
-Songs streamed from services are always scrobbled. **Scrobble songs from your own library** in Settings → History and scrobbling is off by default; leave it off when your media server already scrobbles them (for example with Jellyfin's Last.fm or ListenBrainz plugin), so each play counts once.
+Songs streamed from services are always scrobbled. **Scrobble songs from your own library** in Settings → History and scrobbling is off by default; I'd leave it off when your media server already scrobbles them (for example with Jellyfin's Last.fm or ListenBrainz plugin), so each play counts once.
 
 ## Retries and uncertain sends
 
@@ -37,7 +37,7 @@ ListenBrainz's public service ignores repeat submissions with the same user, tim
 
 Last.fm has no documented duplicate protection for [track.scrobble](https://www.last.fm/api/show/track.scrobble). After a send with an unknown outcome, Allstarr looks for the listen in [user.getRecentTracks](https://www.last.fm/api/show/user.getRecentTracks) for the saved account, artist, title and time. A match confirms delivery without sending again. A complete empty answer waits until two minutes after the attempt, then allows one automatic resend; that allowance survives a restart. If the lookup fails, is incomplete, or still can't tell after the resend, the listen needs review. At startup Allstarr rechecks up to 100 older Last.fm listens that need review.
 
-This recovers through the destination's history; it is not a guaranteed exactly-once send. History delays, corrections, or another app sending the same song at the same moment can still need a manual check. Custom compatible services always use the manual path, because they have no documented history lookup.
+This recovers through the destination's history, but I can't promise an exactly-once send. History delays, corrections, or another app sending the same song at the same moment can still need a manual check. Custom compatible services always use the manual path, because they have no documented history lookup.
 
 ## Repair waiting listens
 

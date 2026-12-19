@@ -1,6 +1,6 @@
 # AudioMuse
 
-[AudioMuse](https://github.com/NeptuneHub/AudioMuse-AI) analyses how your songs sound: mood, energy and tempo. Allstarr can read that analysis to build mixes that follow how songs sound, not only their tags. It is optional; everything else works without it.
+[AudioMuse](https://github.com/NeptuneHub/AudioMuse-AI) analyses how your songs sound: mood, energy and tempo. Allstarr can read that analysis to build mixes that follow how songs sound, not only their tags. It's completely optional; everything else works fine without it.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ The key is stored encrypted; leave the field blank later to keep it. The status 
 | Waiting for AudioMuse to analyze songs | Let AudioMuse analyse part of the library. |
 | AudioMuse isn't ready for Allstarr | Finish AudioMuse's own setup for that server. |
 
-Allstarr starts and plays normally when AudioMuse is missing or down; the features below fall back to tags and listening history.
+Don't worry if AudioMuse is missing or down: Allstarr still starts and plays normally, and the features below fall back to tags and listening history.
 
 ## What it powers
 

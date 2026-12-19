@@ -1,6 +1,6 @@
 # Lyrics sources
 
-Allstarr looks for lyrics in one household order. Set it in **Settings → Music sources → Lyrics**. Listeners don't have their own order. Lyrics reach Jellyfin and Subsonic apps through their normal lyrics requests, and apps that use the [client API](../api/README.md).
+Allstarr looks for lyrics in one order for the whole household, which you set in **Settings → Music sources → Lyrics**. Listeners don't get their own order. Lyrics reach Jellyfin and Subsonic apps through their normal lyrics requests, and apps that use the [client API](../api/README.md).
 
 ## Default order
 
@@ -32,7 +32,7 @@ A version a listener picked for a song wins. Otherwise Allstarr tries sources in
 
 Order beats timing: an earlier source with plain lyrics wins over a later one with timed lyrics. Between equal sources, word timing beats line timing, and line timing beats plain text. Allstarr never invents timestamps.
 
-Up to four sources are asked at once. A later source's answer waits up to 1.5 seconds for earlier sources, and returns sooner when none of them can answer. If nothing has answered after three seconds, the lookup moves on through the rest of the order. Sources with rate limits, credentials or challenge checks join the parallel lookups only after recent successful use; otherwise they are asked one at a time. When lookup capacity is busy, lyrics can be briefly unavailable instead of building an endless queue. Answers that arrive late still fill the cache for next time.
+Up to four sources are asked at once. A later source's answer waits up to 1.5 seconds for earlier sources, and returns sooner when none of them can answer. If nothing has answered after three seconds, the lookup moves on through the rest of the order. Sources with rate limits, credentials or challenge checks join the parallel lookups only after recent successful use; otherwise they are asked one at a time. When lookup capacity is busy, lyrics can be briefly unavailable; I'd rather that than an endless queue. Answers that arrive late still fill the cache for next time.
 
 With **Clean only** in effect, lyrics come only from your media server or kept files, and only for songs proven clean.
 
@@ -40,7 +40,7 @@ With **Clean only** in effect, lyrics come only from your media server or kept f
 
 A listener's pick is theirs alone. To make an administrator's pick the lyrics of the song itself, turn on **Save a chosen lyrics version to the song's file** in **Settings → Music sources → Lyrics** (off by default). From then on, when an administrator picks another version for a library song, in an app or under **Wrong lyrics?** in Matches, Allstarr rewrites the lyrics in the song's file a few seconds later: line times in the lyrics tag, word times in `WORDLYRICS`, as for a song Allstarr added. Jellyfin is handed the same version, with its word times when it has them, so its own apps show it too; other media servers read the lines at their next scan. The **Wrong lyrics?** panel says when a choice will also be written to the file.
 
-Only the lyrics tags change, and the file keeps its owner and permissions. The file must sit in one of the music folders under **Settings → Library**. The lyrics it held before are kept as a small file in `replaced-lyrics` in Allstarr's data folder. Removing the pick later does not put the old lyrics back.
+Only the lyrics tags change, and the file keeps its owner and permissions. The file must sit in one of the music folders under **Settings → Library**. The lyrics it held before are kept as a small file in `replaced-lyrics` in Allstarr's data folder. Heads up: removing the pick later doesn't put the old lyrics back.
 
 ### Media server lyrics
 
@@ -56,7 +56,7 @@ A Personal account's downloads are readable only by that account's owner. Files 
 
 ### LyricsPlus
 
-LyricsPlus needs no account. It looks a song up by title, artists, album and duration. Without a server URL, Allstarr tries `lyricsplus.binimum.org` and then `lyricsplus.prjktla.my.id`. Public instances come and go.
+LyricsPlus needs no account. It looks a song up by title, artists, album and duration. Without a server URL, Allstarr tries `lyricsplus.binimum.org` and then `lyricsplus.prjktla.my.id`. Public instances come and go, so I can't promise either one is up.
 
 To use your own instance, save **Optional self-hosted URL** in **Sources → Services → LyricsPlus**. HTTP is fine for a private service. The URL must not contain credentials, a query or a fragment; a path prefix is kept. A saved instance is used on its own, with no fallback to public instances. Clear the field to go back to public instances. A version 2 `LYRICSPLUS_URL` comes over through the [legacy import](legacy-env-import.md).
 
@@ -64,9 +64,9 @@ LyricsPlus can return plain, line-timed and word-timed lyrics. Apps receive line
 
 ### Musixmatch
 
-Musixmatch can get a token automatically, with no account. To use your own app connection, choose **Connect account** in **Sources → Accounts**, pick Musixmatch and paste its **Debug Info** or user token. Use a Personal account for one listener or Shared for the household. The token is stored encrypted; don't paste it into a URL or a support message.
+Musixmatch can get a token automatically, with no account. To use your own app connection, choose **Connect account** in **Sources → Accounts**, pick Musixmatch and paste its **Debug Info** or user token. Use a Personal account for one listener or Shared for the household. The token is stored encrypted; please don't paste it into a URL or a support message.
 
-Musixmatch checks the matched title and artist, then prefers word-timed (richsync) lyrics, then line-timed, then plain. A rejected token shows as needing attention on the account. Regional access depends on Musixmatch.
+Musixmatch checks the matched title and artist, then prefers word-timed (richsync) lyrics, then line-timed, then plain. A rejected token shows as needing attention on the account. What you can get in your region is up to Musixmatch.
 
 ### Zarz-LRC
 
@@ -77,13 +77,13 @@ Zarz-LRC brings Apple Music lyrics, with word timing where Apple has it, to ever
 Spotify lyrics run inside Allstarr with a connected Spotify account. No separate container is needed.
 
 1. In **Sources → Accounts**, connect or edit a Spotify account. Use Personal for one listener or Shared for the household.
-2. Paste the `sp_dc` cookie, or the full Cookie header, into **Spotify browser session (sp_dc)**. It is stored encrypted; don't share it in URLs or logs.
+2. Paste the `sp_dc` cookie, or the full Cookie header, into **Spotify browser session (sp_dc)**. It is stored encrypted; please don't share it in URLs or logs.
 3. Make sure the account is on and Spotify sits where you want it in the Lyrics order.
-4. Use the account's **Test** to check its connection and lyrics. A working connection doesn't mean every song has lyrics.
+4. Use the account's **Test** to check its connection and lyrics. A working connection doesn't mean every song has lyrics, unfortunately.
 
-Lyrics always need an account; they never use the anonymous session that public playlist imports use. An expired or rejected cookie shows as needing attention on the account, and other sources answer meanwhile. Cached Spotify lyrics are kept apart per account. What a free account or a region can get depends on Spotify.
+Lyrics always need an account; they never use the anonymous session that public playlist imports use. An expired or rejected cookie shows as needing attention on the account, and other sources answer meanwhile. Cached Spotify lyrics are kept apart per account. What a free account or a region can get is up to Spotify.
 
-The old `spotify-lyrics` container and Compose profile are retired. Old `spotify` or `spotify-lyrics` lines in `.allstarr-profiles` are ignored, and the next update removes the old container. `SPOTIFY_LYRICS_API_URL` is ignored. The legacy import still brings over a Spotify cookie from version 2; if the cookie lived only in the old container, paste it into the account yourself.
+The old `spotify-lyrics` container and Compose profile are retired. Old `spotify` or `spotify-lyrics` lines in `.allstarr-profiles` are ignored, and the next update removes the old container. `SPOTIFY_LYRICS_API_URL` is ignored. The legacy import still brings over a Spotify cookie from version 2; if the cookie lived only in the old container, you'll need to paste it into the account yourself.
 
 ## Lyric translation for apps
 

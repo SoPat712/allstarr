@@ -1,6 +1,6 @@
 # Developer and maintenance tools
 
-Scripts for building Allstarr from source, CI and releases, and maintaining bundled assets. Run them from the repository root. Nothing here is part of the published image; deployments use `allstarr.sh` and `docker-compose.yml` at the root instead.
+Scripts for building Allstarr from source, CI and releases, and maintaining bundled assets. Run them from the repository root. None of this ships in the published image; deployments use `allstarr.sh` and `docker-compose.yml` at the root instead.
 
 | Path | Purpose and caller |
 | --- | --- |

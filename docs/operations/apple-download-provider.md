@@ -1,6 +1,6 @@
 # Apple download provider
 
-Apple Music catalog search, lookups and playlists run inside Allstarr. Playback, downloads and synced lyrics need the optional Apple gateway. The `apple` profile in `docker-compose.yml` adds Allstarr's gateway, which wraps GAMDL 3.9.1, and a locally built, source-locked wrapper-v2 0.0.2 service. The repository contains no Apple code and downloads none.
+Apple Music catalog search, lookups and playlists run inside Allstarr. For playback, downloads and synced lyrics you'll also need the optional Apple gateway. The `apple` profile in `docker-compose.yml` adds Allstarr's gateway, which wraps GAMDL 3.9.1, and a locally built, source-locked wrapper-v2 0.0.2 service. The repository contains no Apple code and downloads none.
 
 ## Connect an Apple Music account
 
@@ -18,7 +18,7 @@ The **Apple Music setup** card in **Sources → Services → Apple Music** has t
 
 ### Build the gateway
 
-Get Apple Music for Android legally, from a source you are allowed to use. Allstarr does not download or redistribute it. Choose **Sign in to Apple Music**, open **Advanced setup** and upload the APK or APKM. Then run on the Docker host:
+You'll need Apple Music for Android, obtained legally from a source you're allowed to use; Allstarr doesn't download or redistribute it. Choose **Sign in to Apple Music**, open **Advanced setup** and upload the APK or APKM. Then run on the Docker host:
 
 ```bash
 ./allstarr.sh enable apple
@@ -32,23 +32,23 @@ Libraries archived from an older installation can be reused only when they match
 ./allstarr.sh prepare-apple /backup/rootfs/system/lib64 x86_64
 ```
 
-The script clones the official wrapper-v2 tag `0.0.2`, checks its full locked commit, stages the official AOSP runtime, and rejects Apple or AOSP libraries that don't match wrapper-v2's `LIBS_VERSION.json`. The generated `.apple-provider/wrapper-v2` folder is local deployment input; never commit it. `prepare-apple` verifies and builds without starting; `enable apple` does all of it and starts the profile. `install-apple` is an older name for `enable apple`. See [deployment](deployment-profiles.md#optional-apple-downloads) for staging paths.
+The script clones the official wrapper-v2 tag `0.0.2`, checks its full locked commit, stages the official AOSP runtime, and rejects Apple or AOSP libraries that don't match wrapper-v2's `LIBS_VERSION.json`. The generated `.apple-provider/wrapper-v2` folder is local deployment input; please never commit it. `prepare-apple` verifies and builds without starting; `enable apple` does all of it and starts the profile. `install-apple` is an older name for `enable apple`. See [deployment](deployment-profiles.md#optional-apple-downloads) for staging paths.
 
 ### Point Allstarr at the gateway
 
 On the Apple Music service, set **Optional download gateway URL** to `http://apple-gateway:8000` for the bundled profile. A blank address means no gateway. This is a dashboard setting, not a container variable; `APPLE_DOWNLOAD_URL` is its name in a version 2 `.env`, and the [legacy import](legacy-env-import.md) brings it over. The even older `APPLE_MUSIC_AIO_URL` is only reported by the import so you can find the old address.
 
-Enter the gateway's address, never the raw wrapper-v2 address. wrapper-v2 provides account, playback and decryption services, but it is not a search and download gateway by itself.
+Enter the gateway's address here, never the raw wrapper-v2 address. wrapper-v2 provides account, playback and decryption services, but it is not a search and download gateway by itself.
 
 ## Connect Allstarr
 
 Choose **Sign in to Apple Music** and sign the gateway in to the same Apple account, including two-factor authentication when asked. The dialog checks setup first: an existing installation goes straight to sign-in, and missing package or gateway steps appear under **Advanced setup**. When the gateway reports the signed-in account, its identifier is shown masked. Sign-in credentials go only to wrapper-v2 and are not stored in Allstarr's database.
 
-Then use **Test playback**. A running container is not enough; Allstarr uses only the capabilities the gateway reports and that pass its health and compatibility checks.
+Then use **Test playback**. A running container on its own isn't enough; Allstarr uses only the capabilities the gateway reports and that pass its health and compatibility checks.
 
-Each media request uses the selected account's encrypted Media User Token. The gateway writes it to a private temporary cookie file and removes it after the request. Its wrapper session must belong to the same Apple account; a mismatch stops before any media is prepared. Don't set up a global cookie fallback. Caches are kept apart by account revision and storefront.
+Each media request uses the selected account's encrypted Media User Token. The gateway writes it to a private temporary cookie file and removes it after the request. Its wrapper session must belong to the same Apple account; a mismatch stops before any media is prepared. Please don't set up a global cookie fallback. Caches are kept apart by account revision and storefront.
 
-Before you rely on it, check that:
+Before you rely on it, I'd check that:
 
 - the gateway is reachable from the Allstarr container at an explicit HTTP or HTTPS address;
 - its health endpoint reports the expected API and capabilities;
@@ -113,4 +113,4 @@ Gateway API 2 needs the selected Media User Token, storefront and an opaque acco
 
 Run `./allstarr.sh disable apple`. It stops and removes the two Apple containers and forgets the saved profile. It keeps Allstarr's records, its music, the wrapper session volume, gateway data and everyone's Apple Music accounts.
 
-To replace the gateway, test the new one on its own, change the URL in the dashboard, and repeat the health and capability checks. Don't combine that with a database restore or a media move; keeping them separate makes rollback much easier.
+To replace the gateway, test the new one on its own, change the URL in the dashboard, and repeat the health and capability checks. My recommendation is not to combine that with a database restore or a media move: keeping them separate makes rollback much easier.

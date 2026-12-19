@@ -3,9 +3,9 @@
 Status: upstream references and reuse notices.
 Last audited: 2026-10-08.
 
-This ledger records which upstream projects informed Allstarr, the exact revisions inspected, and the boundary between a useful idea and a dependency. It exists to prevent repeated archaeology, accidental code copying, and architecture-by-name-dropping. Re-audit a project before relying on a changed contract.
+This ledger records which upstream projects informed Allstarr, the exact revisions I inspected, and where a useful idea stops and a dependency would start. I keep it so the same archaeology doesn't have to be redone, no code gets copied by accident, and no design gets picked just because a well-known project does it. Re-audit a project before relying on a changed contract.
 
-The audit clones are temporary working copies outside this repository. Allstarr does not vendor them, add them as submodules, or depend on their branch heads.
+The audit clones are temporary working copies outside this repository. Allstarr doesn't vendor them, add them as submodules, or depend on their branch heads.
 
 ## Catalog and identity
 
@@ -47,7 +47,7 @@ The audit clones are temporary working copies outside this repository. Allstarr 
 | [Multi-Scrobbler `fa2778f`](https://github.com/FoxxMD/multi-scrobbler/tree/fa2778f3b529a10b6996ad67e80d8bc27f825b12) | MIT | Many playback sources can feed selected per-user destinations through normalized play events, duplicate detection, durable ingress/dead queues, retry state, now-playing updates, health, and metrics | Use its event-lifecycle and test matrix as a reference for Allstarr playback observations and scrobble delivery. Allstarr keeps its SQLite durable-job owner; it does not embed Multi-Scrobbler or create another queue. |
 | [DroppedNeedle `5a337fc`](https://github.com/DroppedNeedle/DroppedNeedle/tree/5a337fc94b3b2edb0b00742dbccce605d93ee1ef) | AGPL-3.0 | Listener identity, app passwords, per-user discovery accounts, live events, and protocol playback can coexist without making admin credentials global | Keep listener/account isolation in Allstarr's user ownership checks. Provider sharing is an explicit Personal/Shared choice, never inferred from an admin login. |
 
-Multi-Scrobbler is useful for listening-state mechanics, not for canonical music identity. Koito, Maloja, ListenBrainz, Last.fm, Jellyfin, and Subsonic adapters in that project broaden the behavioral fixture matrix; they do not justify adding all of those services as Allstarr dependencies.
+Multi-Scrobbler is useful for listening-state mechanics, but not for canonical music identity. The Koito, Maloja, ListenBrainz, Last.fm, Jellyfin, and Subsonic adapters in that project broaden the behavioral fixture matrix; they aren't a reason to add all of those services as Allstarr dependencies.
 
 ## Ideas deliberately rejected
 

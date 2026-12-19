@@ -1,21 +1,21 @@
 # Legacy `.env` import
 
-Version 3 brings safe settings from a version 2 `.env` over through an import. It runs by itself on the first start; an administrator can also preview and confirm it in the dashboard. Before the import, version 3 reads only a few deployment values from the old file, such as the media-server address and the dashboard network settings. For the whole upgrade, from backup to tidy-up, follow [upgrade from version 2](deployment-profiles.md#upgrade-from-version-2). This page explains the import itself.
+Version 3 brings the safe settings from a version 2 `.env` over through an import. It runs by itself on the first start, and an administrator can also preview and confirm it in the dashboard. Before the import, version 3 reads only a few deployment values from the old file, such as the media-server address and the dashboard network settings. This page explains the import itself; for the whole upgrade, from backup to tidy-up, follow [upgrade from version 2](deployment-profiles.md#upgrade-from-version-2).
 
 ## Automatic import on the first start
 
-When version 3 starts with version 2's settings (the mounted `.env`, or the old Compose file's environment), nothing has been imported yet and nobody has gone through setup, it imports them by itself. This is for installations that an automatic image update moves to version 3: music apps, service accounts, playlists and scrobbling keep working without anyone opening the dashboard.
+When version 3 starts with version 2's settings (the mounted `.env`, or the old Compose file's environment), nothing has been imported yet and nobody has gone through setup, it imports them by itself. This is there for installations that an automatic image update moves to version 3, so music apps, service accounts, playlists and scrobbling keep working even if nobody opens the dashboard.
 
 - On Jellyfin, it acts as the media server's administrator: the account version 2 named in `JELLYFIN_USER_ID` when that account is an administrator, otherwise the server's only administrator.
 - It is the same import as the one below. Accounts that still sign in are switched on; the others stay off with their reason. Playlists are linked with their schedules, and your personal Last.fm and ListenBrainz accounts go to that administrator.
 - Allstarr then restarts once to load the saved media-server connection. It exits, and Docker's restart policy starts it again; the version 2 Compose file has `restart: unless-stopped`. The import runs before the music and dashboard ports open and the restart follows at once, so no music app is cut off; the first start takes a few seconds longer, and at most a minute longer when a service is slow to answer. If the media server answers only later, the import and its restart happen then, and `/health/ready` answers 503 from the import until the restart.
 - The container log says what was imported. The setup guide's **Review previous settings** step shows **What was imported**, with each account's state, until an administrator marks it as read. The import's entry in **Activity** opens the same report.
 
-A Subsonic server cannot tell Allstarr who its administrator is, so there the first start imports only what belongs to the whole household: the media-server connection, the settings, the shared service accounts (Deezer, Qobuz, Spotify) and extension catalogs. Your personal Last.fm and ListenBrainz accounts, playlists and kept files belong to one listener; they wait, and the log and the setup guide say so. They are brought over when an administrator signs in and runs the import from **Review previous settings**; everything already imported is kept as it is.
+Unfortunately a Subsonic server can't tell Allstarr who its administrator is, so there the first start imports only what belongs to the whole household: the media-server connection, the settings, the shared service accounts (Deezer, Qobuz, Spotify) and extension catalogs. Your personal Last.fm and ListenBrainz accounts, playlists and kept files belong to one listener; they wait, and the log and the setup guide say so. They are brought over when an administrator signs in and runs the import from **Review previous settings**; everything already imported is kept as it is.
 
 It is left for you, with a line in the container log saying why, when the media-server address is missing, when an old setting needs a choice, such as an invalid value, and on Jellyfin when version 2's settings hold no `JELLYFIN_API_KEY` or the media server refuses it, or when the server has several administrators and version 2 named none of them. When the media server doesn't answer yet, Allstarr tries again for about a day.
 
-To review the import before anything is saved, add `Setup__AutomaticLegacyImport=false` to the container's environment and import from the dashboard as described below.
+If you'd rather review the import before anything is saved, add `Setup__AutomaticLegacyImport=false` to the container's environment and import from the dashboard as described below.
 
 ## Using the import
 
@@ -29,17 +29,17 @@ To review the import before anything is saved, add `Setup__AutomaticLegacyImport
 8. Check the imported playlists in **Library → Playlists**, and the file check in **Activity → Jobs** (**Import existing media**).
 9. Create and download a verified backup in **Settings → Backups and health**.
 
-Importing marks the **Review previous settings** step as reviewed; it doesn't finish the whole guide.
+Importing marks the **Review previous settings** step as reviewed, but it doesn't finish the whole guide.
 
-Version 2 and version 3 must never run against the same cache, download, kept or library folder at the same time.
+One hard rule: version 2 and version 3 must never run against the same cache, download, kept or library folder at the same time.
 
 ## No `.env` file mounted
 
-The version 2 Compose file mounts `.env` into the container, and **Show what will be imported** reads that copy. If no `.env` is mounted, the import reads the old settings from the container's environment instead. It can then only see what the old Compose file passed into the container. Settings that were only in `.env` and never passed in come over only when you upload the `.env` file.
+The version 2 Compose file mounts `.env` into the container, and **Show what will be imported** reads that copy. If no `.env` is mounted, the import reads the old settings from the container's environment instead. It can then only see what the old Compose file passed into the container, so settings that were only in `.env` and never passed in come over only when you upload the `.env` file.
 
 ## What is imported
 
-The import recognises known settings; it never copies unknown keys.
+The import only recognises known settings; it never copies unknown keys.
 
 | Kind of value | Result |
 | --- | --- |
@@ -54,7 +54,7 @@ The import recognises known settings; it never copies unknown keys.
 
 The full list of recognised names is in `allstarr/Core/Configuration/LegacyEnvParser.cs`.
 
-Old storage-engine, Redis/Valkey, mapping-file, cache-file, all-in-one and Compose-overlay settings are reported, not imported. Hearts and manual match fixes that version 2 kept only in Valkey don't come over. The import does not turn an older database or cache into current data.
+Old storage-engine, Redis/Valkey, mapping-file, cache-file, all-in-one and Compose-overlay settings are reported, not imported. Sorry, but hearts and manual match fixes that version 2 kept only in Valkey don't come over. The import does not turn an older database or cache into current data.
 
 ## Imported playlists
 
@@ -87,20 +87,20 @@ The first sync of each imported playlist starts about 15 minutes after the impor
 - It does not keep the old "local tracks last" behaviour. The preview explains that source order now applies.
 - Imported Shared accounts follow the normal household rules. They don't grant media-server library access or access to private playlists.
 - It does not import other listeners' accounts. Each listener connects their own.
-- It does not keep a rollback copy of the database. Keep the stopped version 2 backup until you have checked everything.
+- It doesn't keep a rollback copy of the database. Keep the stopped version 2 backup until you've checked everything.
 - It never edits the old `.env` file.
 
-SquidWTF is retired. The built-in Monochrome source needs no account and can play songs other sources find, but it can't search, so no search source is chosen for you; pick your services in **Sources → Services**. The setup guide's **Choose your sources** step asks whether to use the SpotiFLAC extension catalog, now published as [Mornye](https://github.com/mornyeapp/Mornye-Extension). **Yes, add this catalog** opens the form filled in; confirm it, then install a service from the catalog. The catalog address is `https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json`. Other people make these extensions, not Allstarr, and each one shows what it may do before it is installed. The old Apple all-in-one URL is left behind and points to the optional [Apple setup](apple-download-provider.md). Retired Spotify cache settings, old concurrency flags, Valkey settings, retired MusicBrainz sign-in fields and the old Jellyfin client username are reported, not copied.
+SquidWTF is retired, unfortunately. The built-in Monochrome source needs no account and can play songs other sources find, but it can't search, so no search source is chosen for you; pick your services in **Sources → Services**. The setup guide's **Choose your sources** step asks whether to use the SpotiFLAC extension catalog, now published as [Mornye](https://github.com/mornyeapp/Mornye-Extension). **Yes, add this catalog** opens the form filled in; confirm it, then install a service from the catalog. The catalog address is `https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json`. Other people make these extensions, not Allstarr, and each one shows what it may do before it's installed. The old Apple all-in-one URL is left behind and points to the optional [Apple setup](apple-download-provider.md). Retired Spotify cache settings, old concurrency flags, Valkey settings, retired MusicBrainz sign-in fields and the old Jellyfin client username are reported, not copied.
 
 ## Original media
 
-The preview lists audio under the old kept and download mounts, including nested kept folders. It reports identified files, files that need identifying, missing mounts, and skipped links or temporary cache folders. A preview changes neither the database nor the files. To stay quick, a preview checks at most 1,000 audio files or 5,000 files and folders in all. If there are more, it says so and its counts cover only the first part; the import job still works through every folder.
+The preview lists audio under the old kept and download mounts, including nested kept folders. It reports identified files, files that need identifying, missing mounts, and skipped links or temporary cache folders. A preview doesn't change the database or the files. To stay quick, a preview checks at most 1,000 audio files or 5,000 files and folders in all. If there are more, it says so and its counts only cover the first part; the import job still works through every folder.
 
-Applying the import queues **Import existing media** in Activity. The job checks each original file and records it where it is. It does not copy, move, retag or delete audio, create lyrics files, or import pending deletions. An interrupted job resumes and skips files already recorded. A file that changed is left alone and reported; check the mounts and make a new preview.
+Applying the import queues **Import existing media** in Activity. The job checks each original file and records it where it is. It does not copy, move, retag or delete audio, create lyrics files, or import pending deletions. An interrupted job resumes and skips files already recorded. A file that changed is left alone and reported; if that happens, check the mounts and make a new preview.
 
 Song IDs from services in version 2 file names are kept, so those files can play for the household without the old service account. Files that can't be identified stay protected without a guessed song. Library → Kept shows imported originals as read-only, with a download action. Existing lyrics files next to them still work. Removal and cleanup actions never delete or release an imported original.
 
-Database backups keep the record of imported files, but the audio stays in its original mounts. Include those folders in any offline copy and keep their container paths. See [storage operations](storage.md#imported-version-2-media) before you move or roll back an upgraded installation.
+Database backups keep the record of imported files, but the audio itself stays in its original mounts. Include those folders in any offline copy and keep their container paths. See [storage operations](storage.md#imported-version-2-media) before you move or roll back an upgraded installation.
 
 ## The media-server connection
 

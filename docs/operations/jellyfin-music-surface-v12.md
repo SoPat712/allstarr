@@ -1,6 +1,6 @@
 # Jellyfin music surface
 
-Allstarr exposes a deliberately music-only Jellyfin boundary. The policy is
+Allstarr deliberately exposes only the music side of Jellyfin. The policy is
 checked against the Jellyfin 12.0.0 and 10.11.11 OpenAPI documents in
 `apis/specifications/jellyfin/`. An operation outside the allowlist is denied by
 default on the music-app port. See [qualification evidence](#qualification-evidence)
@@ -8,19 +8,19 @@ for what has been tested.
 
 ## Supported Jellyfin versions
 
-Jellyfin 12 is the version Allstarr is built for. Everything Allstarr sends
+Jellyfin 12 is the version I build Allstarr for. Everything Allstarr sends
 Jellyfin, its own reads and the requests it relays for apps, uses the routes in
 the Jellyfin 12 API.
 
-Jellyfin 10.11 is still supported for now, and that support is temporary: it
-will be dropped in a coming release. It works without special handling because
+Jellyfin 10.11 is still supported for now, but only temporarily: I'll drop it
+in a coming release. It works without special handling because
 10.11 already answers every route Allstarr uses. Versions before 10.11 are not
 supported.
 
 Apps may keep calling Allstarr with the older user-scoped routes that Jellyfin 12
 no longer lists, such as `Users/{userId}/Items`, `Users/{userId}/Items/{itemId}`,
 `Users/{userId}/Views`, `Users/{userId}/FavoriteItems/{itemId}` or
-`Users/{userId}/Images/Primary`. Allstarr accepts them and asks Jellyfin for the
+`Users/{userId}/Images/Primary`. That's fine: Allstarr accepts them and asks Jellyfin for the
 current shape instead (`Items?userId=`, `Items/{itemId}?userId=`,
 `UserViews?userId=`, `UserFavoriteItems/{itemId}?userId=`, `UserImage?userId=`
 and so on), so such an app keeps working on Jellyfin 12.

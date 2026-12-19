@@ -1,17 +1,17 @@
 # Privacy policy
 
 Allstarr is software you run on your own server. This page explains what that means for your data: what the
-Allstarr project collects (nothing), what Allstarr keeps on your server, and what it sends to the services it
+Allstarr project collects (nothing at all!), what Allstarr keeps on your server, and what it sends to the services it
 works with. It covers Allstarr version 3 and the project website.
 
 ## The Allstarr project collects nothing
 
-Allstarr is not a hosted service and has no accounts with the project. It has no telemetry, analytics, crash
-reporting or update check, and it never sends anything to the project or its maintainers. Nobody working on
-Allstarr can see your server, your music, your accounts or what you listen to.
+Allstarr isn't a hosted service, and there are no accounts with the project. It has no telemetry, analytics, crash
+reporting or update check, and it never sends anything to the project or to me as its maintainer. Nobody working on
+Allstarr, me included, can see your server, your music, your accounts or what you listen to.
 
 The person who runs your Allstarr server (the administrator) is responsible for it and for the data on it. If you
-listen through someone else's Allstarr, ask them how they look after it.
+listen through someone else's Allstarr, it's worth asking them how they look after it.
 
 ## What stays on your server
 
@@ -28,16 +28,16 @@ Allstarr keeps its data on the machine it runs on, almost all of it in its data 
 - **Backups**, made every day by default. A backup holds the database and the encryption keys, so anyone with a backup
   can read the saved credentials: keep backups as private as the server itself.
 
-Allstarr writes its logs to the container's output only, not to log files. Tokens, passwords, cookies, API keys and
-similar values are replaced with `<redacted>` before a line is written, and support bundles are redacted the same
+Allstarr writes its logs only to the container's output, never to log files. Tokens, passwords, cookies, API keys and
+similar values get replaced with `<redacted>` before a line is written, and support bundles are redacted the same
 way.
 
-Your media server's own files are only read, never changed.
+Allstarr only ever reads your media server's own files; it never changes them.
 
 ## What Allstarr sends to other services
 
 Allstarr works by talking to other services on your household's behalf. Each one sees your server's internet
-address and what Allstarr asks it, and handles that under its own privacy policy. Requests identify themselves as
+address and what Allstarr asks it, and it handles that under its own privacy policy. Requests identify themselves as
 Allstarr; MusicBrainz and ListenBrainz requests also carry the project's contact address, never yours.
 
 **Your media server** (Jellyfin, or a Subsonic or OpenSubsonic server such as Navidrome) receives what your music
@@ -81,8 +81,8 @@ apps send through Allstarr, and Allstarr reads your library from it.
   contain the alert's text.
 - **AudioMuse** and **single sign-on** connect only to the servers an administrator sets.
 
-To use fewer services, set a source to **Off** on its page in **Sources** so it isn't used for search, playback or
-lyrics, and connect only the accounts and extensions you want. The `MULTI_PROVIDER_DISABLED_PROVIDERS` deployment
+If you'd like Allstarr to use fewer services, set a source to **Off** on its page in **Sources** so it isn't used for
+search, playback or lyrics, and connect only the accounts and extensions you want. The `MULTI_PROVIDER_DISABLED_PROVIDERS` deployment
 setting turns a built-in source off completely.
 
 ## Cookies
@@ -100,7 +100,7 @@ loads nothing from other sites. GitHub, as the host, may log visits as described
 
 ## Changes and contact
 
-Changes to this policy are made in the open, in this file's history in the
-[Allstarr repository](https://github.com/SoPat712/allstarr). Questions about privacy go to
-[allstarr@joshpatra.me](mailto:allstarr@joshpatra.me). To report a security problem, follow the
+I make changes to this policy in the open, so you can see every one in this file's history in the
+[Allstarr repository](https://github.com/SoPat712/allstarr). If you have a question about privacy, write to
+[allstarr@joshpatra.me](mailto:allstarr@joshpatra.me). To report a security problem, please follow the
 [security policy](SECURITY.md).

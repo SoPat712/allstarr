@@ -1,8 +1,8 @@
 # Test and maintenance tools
 
-Run commands from the repository root. Live checks need an explicitly chosen
-test deployment and temporary credentials. Offline checks use fixtures or local
-fake servers. A blocked live check is not a pass.
+Run commands from the repository root. Live checks need a test deployment you've
+picked on purpose and temporary credentials; offline checks use fixtures or local
+fake servers. A blocked live check is not a pass, so please don't count it as one.
 
 ## Tool inventory
 
@@ -56,7 +56,7 @@ that stream.
 Supply a private JSON document through stdin, with `base_url`, `credentials` and
 `items`. For Jellyfin, each credential entry has a `token`; for Subsonic it has a
 `username` and `password`. Items must already be authorized for those listeners.
-Keep this document outside the repository and do not include it in a report.
+Keep this document outside the repository and don't include it in a report.
 
 ```bash
 python3 tools/tests/listener_capacity.py --run --protocol jellyfin \
@@ -99,8 +99,8 @@ BRAINZMASH_USER_AGENT="$APPROVED_REQUEST_IDENTITY" \
 ```
 
 Use only the identity approved for this installation. The normal application
-identity includes its own version and repository URL; do not borrow another
-application's identity.
+identity includes its own version and repository URL; please don't borrow
+another application's identity.
 
 ## Jellyfin compatibility qualification
 
@@ -224,7 +224,7 @@ NATIVE_PLAYLIST_REQUIRE_ARTWORK=1 \
 SAMPLES=5 bash tools/tests/live_jellyfin_smoke.sh
 ```
 
-Do not run the live layer while either endpoint is unhealthy. The default live
+Don't run the live layer while either endpoint is unhealthy. The default live
 suite does not write playlists, favorites, played state, ratings, display
 preferences, or lyrics. It also avoids provider-backed audio downloads. Every
 ranged request retains at most 65,536 bytes; curl may report a final transport

@@ -1,10 +1,10 @@
-# Contributing To Allstarr
+# Contributing to Allstarr
 
-Contributions are welcome. Allstarr sits in the middle of authentication, personal provider accounts, media files, and two compatibility surfaces, so a small-looking change can have a wide blast radius. Please keep changes focused and prove the behavior you touched.
+Contributions are welcome, and thanks for taking a look! Allstarr sits in the middle of authentication, personal provider accounts, media files and two compatibility surfaces, so a change that looks small can have a pretty wide blast radius. Please keep changes focused, and show that the behavior you touched works.
 
-## Development Setup
+## Development setup
 
-Clone the repository and install the .NET 10 SDK (CI uses 10.0.301) and Node.js 22 or later for the WebUI. Version 3 is developed on the `dev` branch; `beta` holds the latest version 3 beta release and `main` still holds version 2. Use the developer script to build and run the full stack from source:
+Clone the repository, then install the .NET 10 SDK (CI uses 10.0.301) and Node.js 22 or later for the WebUI. Version 3 is developed on the `dev` branch; `beta` holds the latest version 3 beta release, and `main` still holds version 2. The developer script builds and runs the full stack from source:
 
 ```bash
 git clone --branch dev https://github.com/SoPat712/allstarr.git
@@ -13,11 +13,11 @@ cd allstarr
 ./tools/develop.sh up
 ```
 
-The developer script combines the standard Compose file with `tools/docker-compose.source.yml`. `./tools/develop.sh up` builds the current checkout. `./tools/develop.sh update` requires a clean tracked tree on a tracked branch, fast-forwards it and builds before recreating the containers. Return to published images with `./tools/develop.sh mode release`. Optional profiles saved with `./allstarr.sh enable` work in source mode too.
+The script combines the standard Compose file with `tools/docker-compose.source.yml`. `./tools/develop.sh up` builds your current checkout. `./tools/develop.sh update` needs a clean tracked tree on a tracked branch; it fast-forwards it and builds before recreating the containers. To go back to published images, run `./tools/develop.sh mode release`. Optional profiles you saved with `./allstarr.sh enable` work in source mode too.
 
-Deployment overrides in `.env` are optional. Choose and verify the backend in the dashboard on first startup. `BACKEND_TYPE` and `JELLYFIN_URL` or `SUBSONIC_URL` are optional startup defaults; a saved connection takes precedence. See [deployment](docs/operations/deployment-profiles.md).
+You don't need any deployment overrides in `.env`: on first startup, you choose and verify the backend in the dashboard. `BACKEND_TYPE` and `JELLYFIN_URL` or `SUBSONIC_URL` are optional startup defaults, and a saved connection wins over them. See [deployment](docs/operations/deployment-profiles.md).
 
-For a direct application run, set `Storage__DataDirectory` to a disposable local folder. Follow [docs/operations/storage.md](docs/operations/storage.md).
+If you run the application directly instead, set `Storage__DataDirectory` to a throwaway local folder and follow [docs/operations/storage.md](docs/operations/storage.md).
 
 ```bash
 dotnet restore allstarr.sln
@@ -25,11 +25,11 @@ dotnet build allstarr.sln
 dotnet test allstarr.sln
 ```
 
-## Before You Change Code
+## Before you change code
 
-Read [README.md](README.md) for supported behavior, the [documentation map](docs/README.md), the [architecture overview](docs/architecture/overview.md), and the owning operation or module document. WebUI changes also follow [DESIGN.md](DESIGN.md). Running code, migrations, tests, and checked-in configuration are authoritative when documentation disagrees; fix drift in the same change.
+Before you start, please read [README.md](README.md) for supported behavior, the [documentation map](docs/README.md), the [architecture overview](docs/architecture/overview.md), and the operation or module document that owns the area you're changing. WebUI changes also follow [DESIGN.md](DESIGN.md). When the documentation disagrees with running code, migrations, tests or checked-in configuration, the code side is the one that's right; fix the drift in the same change.
 
-## Repository Map
+## Repository map
 
 | Path | Responsibility |
 | --- | --- |
@@ -58,9 +58,11 @@ Read [README.md](README.md) for supported behavior, the [documentation map](docs
 | `sidecars/session-verifier/` | Optional extension sign-in renewal service |
 | `docs/` | User, operator, architecture, protocol, and extension documentation |
 
-Keep responsibilities modular. Extend the existing owner instead of creating a second matching, routing, playlist, credential, cache, or background-work system.
+Please keep responsibilities modular: extend the existing owner instead of creating a second matching, routing, playlist, credential, cache, or background-work system.
 
-## Product Invariants
+## Product invariants
+
+The rest of the code relies on these, so a change has to keep every one of them true:
 
 - One deployment exposes either Jellyfin or Subsonic/OpenSubsonic, never both catch-all protocol surfaces.
 - SQLite is the only durable database. Audio, artwork, cache payloads, backups, and the encryption key ring remain files.
@@ -76,7 +78,9 @@ Keep responsibilities modular. Extend the existing owner instead of creating a s
 - Streaming and downloading are separate provider capabilities.
 - Third-party extension packages are untrusted until verified.
 
-## Change Workflow
+## Change workflow
+
+This is how I'd go about a change:
 
 1. Define the user-visible or protocol-visible acceptance condition.
 2. Trace the request through its existing controller, core owner, persistence boundary, adapter, and projection.
@@ -88,23 +92,23 @@ Keep responsibilities modular. Extend the existing owner instead of creating a s
 
 Preserve unrelated work in a dirty tree. Stage exact files only; never use `git add .`, destructive resets, or broad cleanup commands.
 
-## Tests And Fixtures
+## Tests and fixtures
 
-Every behavior change, bug fix, contract change, and migration rule needs focused coverage. Run the smallest relevant tests while iterating. Database tests create isolated temporary SQLite files and run without an external database or opt-in variable. CI runs six regular shards and a separate release-critical job. These filters select the two groups:
+Every behavior change, bug fix, contract change and migration rule needs focused coverage. While you iterate, run the smallest tests that cover your change. Database tests create isolated temporary SQLite files, so you don't need an external database or an opt-in variable. CI runs six regular shards and a separate release-critical job, and these filters pick out the two groups:
 
 ```bash
 dotnet test allstarr.sln -c Release --filter "Lane!=ReleaseCritical"
 dotnet test allstarr.sln -c Release --filter "Lane=ReleaseCritical"
 ```
 
-Verify the Release build and formatting before submitting:
+Before you submit, check the Release build and formatting:
 
 ```bash
 dotnet build allstarr.sln -c Release --no-restore -p:TreatWarningsAsErrors=true
 dotnet format allstarr.sln --no-restore --verify-no-changes --verbosity minimal
 ```
 
-Useful focused examples:
+A couple of handy focused examples:
 
 ```bash
 dotnet test allstarr.Tests/allstarr.Tests.csproj -c Release --filter "FullyQualifiedName~Subsonic"
@@ -112,20 +116,20 @@ dotnet test allstarr.Tests/allstarr.Tests.csproj -c Release --filter "FullyQuali
 ```
 
 Protocol changes need real response/request fixtures for the affected Jellyfin or Subsonic support-matrix row.
-Provider and external-gateway tests use local fixtures, fake providers, or mocked HTTP. Do not add live credentials
-or live provider calls to the automated suite. Apple gateway tests must not assume wrapper-v2 itself implements the
-Allstarr search/download contract.
+Provider and external-gateway tests use local fixtures, fake providers or mocked HTTP. Please don't add live
+credentials or live provider calls to the automated suite. Apple gateway tests must not assume wrapper-v2 itself
+implements the Allstarr search/download contract.
 
-Migration, backup, restore, and destructive behavior require an isolated disposable data folder and exact ownership checks. Validate affected Compose configuration with `docker compose ... config --quiet`. Do not weaken discovery, assertions, isolation, compatibility, accessibility, or security to make a check pass.
+Migration, backup, restore and destructive behavior need an isolated, disposable data folder and exact ownership checks. If you touched Compose configuration, validate it with `docker compose ... config --quiet`. And never weaken discovery, assertions, isolation, compatibility, accessibility or security just to make a check pass.
 
-## Code Style And Linting
+## Code style and linting
 
 The rules live in checked-in configuration, and CI runs the same checks, so a clean local run means a clean CI run.
 
 - **C#:** [.editorconfig](.editorconfig) sets formatting, file-scoped namespaces, usings outside the namespace, explicit accessibility modifiers, readonly fields, type and member naming, unused-code checks (unused usings, private members and assignments), and code-analysis rules for real defects: culture-dependent formatting and comparison, forwarded cancellation tokens, `ValueTask` misuse, disposal, ignored results, constant log templates and weak cryptography. [Directory.Build.props](Directory.Build.props) makes every one of them a build error. Preferences the code doesn't follow consistently (`var`, braces, expression bodies) are left to the author.
 - **WebUI:** ESLint ([webui/eslint.config.js](webui/eslint.config.js)) checks correctness: unused code, unhandled promises, Svelte reactivity and compile warnings (accessibility included), and `{@html}`. Prettier ([webui/prettier.config.js](webui/prettier.config.js)) owns layout and Tailwind class order.
 
-Fix findings locally:
+To fix findings locally:
 
 ```bash
 dotnet build allstarr.sln -c Release      # reports every C# rule
@@ -135,9 +139,9 @@ npm run lint                              # ESLint; `npx eslint --fix .` applies
 npm run format                            # Prettier rewrites files in place; `npm run format:check` only reports
 ```
 
-The WebUI has not been reformatted with Prettier as a whole yet, so `npm run format:check` is not part of CI. Until it is, format only the files you change: `npx prettier --write <files>`.
+CI runs `npm run format:check`, so please run `npm run format` in `webui/` before you push a WebUI change.
 
-Fix the cause rather than silencing a rule. When a finding is intended (a protocol that requires MD5, for example), suppress that one occurrence with a justification: `[SuppressMessage(..., Justification = "...")]` in C#, or `// eslint-disable-next-line rule-name -- reason` in the WebUI. Change a rule for the whole project only in the configuration file, with a comment saying why.
+Please fix the cause rather than silencing a rule. When a finding is intended (a protocol that requires MD5, for example), suppress just that one occurrence with a justification: `[SuppressMessage(..., Justification = "...")]` in C#, or `// eslint-disable-next-line rule-name -- reason` in the WebUI. If a rule should change for the whole project, change it only in the configuration file, with a comment saying why.
 
 ## WebUI
 
@@ -156,19 +160,19 @@ npm run check:budgets
 npm run test:e2e:existing-build
 ```
 
-Run browser checks after the production build. Preserve keyboard, responsive, light/dark, reduced-motion, and no-overflow coverage for touched flows.
+Run the browser checks after the production build, and keep the keyboard, responsive, light/dark, reduced-motion and no-overflow coverage for the flows you touched.
 
-For a separate, read-only accessibility and consistency audit, run `npm run audit:ui -- --workers=1` after building. It uses the browser fixtures, blocks API writes and external requests, and writes measurements and annotated screenshots to `webui/test-results/ui-audit/`. Review `report.md` for coverage, limitations, and the most widespread findings; `report.json` contains individual measurements. Rare styles and wording differences are review candidates, not automatic failures. This audit is excluded from ordinary browser runs and CI.
+There's also a separate, read-only accessibility and consistency audit: run `npm run audit:ui -- --workers=1` after building. It uses the browser fixtures, blocks API writes and external requests, and writes measurements and annotated screenshots to `webui/test-results/ui-audit/`. Start with `report.md` for coverage, limitations and the most widespread findings; `report.json` has the individual measurements. Rare styles and wording differences are worth a look, not automatic failures. The audit isn't part of ordinary browser runs or CI.
 
-## Provider Extensions
+## Provider extensions
 
-Provider SDK packages live outside the core implementation boundary and must declare their hooks, scope, network access, and secret permissions. Use the packaging and verification workflow documented in [docs/extensions/sdk-v1.md](docs/extensions/sdk-v1.md). Do not add an activation shortcut that bypasses checksum, permission review, or staged activation.
+Provider SDK packages live outside the core implementation boundary and must declare their hooks, scope, network access, and secret permissions. Please use the packaging and verification workflow documented in [docs/extensions/sdk-v1.md](docs/extensions/sdk-v1.md), and don't add an activation shortcut that bypasses the checksum, permission review or staged activation.
 
-Do not bundle provider packages or auto-enroll users in an external registry.
+Also, don't bundle provider packages or auto-enroll users in an external registry.
 
 ## Documentation
 
-Update the owner document when behavior changes. Keep README and the user guide useful to operators; keep detailed invariants in architecture, operation, protocol, extension, or module documents. Use the project's direct, normal voice. Prefer exact statements over promotional claims, and do not put planned behavior in user documentation.
+When behavior changes, update the document that owns it. README and the user guide should stay useful to the people running Allstarr; detailed invariants belong in architecture, operation, protocol, extension or module documents. Use the project's direct, normal voice, the way you'd explain it to a friend. Exact statements beat promotional claims, and planned behavior stays out of user documentation.
 
 Documentation ownership:
 
@@ -181,9 +185,9 @@ Documentation ownership:
 - `docs/contributing/`: maintainer procedures, such as the [release checklist](docs/contributing/release-checklist.md).
 - Module README files: specialized code and tools beside their implementation.
 
-Do not commit local design-tool state, generated test reports, private deployment details, or duplicate working documents.
+Please don't commit local design-tool state, generated test reports, private deployment details, or duplicate working documents.
 
-Check local Markdown links after renaming or removing files. Never paste real secrets, signed URLs, account names, or private library paths into examples.
+After renaming or removing files, check the local Markdown links. And never paste real secrets, signed URLs, account names, or private library paths into examples.
 
 ### Third-party notices
 
@@ -195,17 +199,17 @@ tools/licenses/generate-notices.sh
 
 It needs the .NET SDK, Node 22 or later and [uv](https://docs.astral.sh/uv/). Fonts, images, system packages, adapted code and services are listed by hand in `tools/licenses/curated.json`. A new dependency must have a license that can be distributed with GPL-3.0; the file's compatibility section shows any that can't.
 
-## Pull Requests
+## Pull requests
 
 1. Fork the repository and create a focused branch from `dev`. Open the pull request against `dev`; `main` only takes version 2 fixes.
 2. Make the change with tests and any required fixtures or migrations.
 3. Run the focused tests and the full Release suite.
 4. Check Compose configuration if deployment files changed.
 5. Explain the user-visible behavior, compatibility risk, migration impact, and verification in the pull request.
-6. Say whether AI tools helped, which ones and for what, and keep any co-author trailers they add to commits. AI-assisted contributions are welcome; we only ask that they are disclosed.
+6. Say whether AI tools helped, which ones and for what, and keep any co-author trailers they add to commits. AI-assisted contributions are welcome; I only ask that you disclose them.
 
-Keep commits small enough to review. Follow the existing code patterns, use clear names and explicit failure paths, and avoid drive-by formatting in unrelated files. If your work changes a client-visible contract, provider permission, durable schema, filesystem boundary, or recovery procedure, call that out directly.
+Please keep commits small enough to review. Follow the existing code patterns, use clear names and explicit failure paths, and avoid drive-by formatting in unrelated files. If your work changes a client-visible contract, provider permission, durable schema, filesystem boundary, or recovery procedure, call that out directly.
 
-## Security And Bug Reports
+## Security and bug reports
 
-Use the repository issue templates for normal bugs and feature requests. Do not include credentials or private logs. If a report describes an exploitable secret, authentication, filesystem, package-verification, or user-isolation problem, avoid publishing sensitive reproduction details in a public issue and report it privately as described in [SECURITY.md](SECURITY.md).
+For normal bugs and feature requests, please use the repository's issue templates, and leave out credentials and private logs. If you've found an exploitable secret, authentication, filesystem, package-verification or user-isolation problem, don't publish the sensitive reproduction details in a public issue; report it privately as described in [SECURITY.md](SECURITY.md) instead.

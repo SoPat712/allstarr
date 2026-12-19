@@ -8,14 +8,15 @@ identity and saves the resulting session in encrypted storage.
 
 `docker compose up -d` builds and starts it with Allstarr, and Allstarr reaches
 it at `http://session-verifier:8000`. `./allstarr.sh up` and `update` rebuild it.
-Turning it off keeps saved connections and returns to manual verification:
+If you'd rather not run it, turning it off keeps saved connections and goes back to
+manual verification:
 
 ```bash
 ./allstarr.sh disable sessions
 ```
 
 That writes `SESSION_VERIFIER_INSTANCES=0` and an empty `SESSION_VERIFIER_URL=`
-into `.env`; set both yourself when you run Compose by hand.
+into `.env`; you'll need to set both yourself when you run Compose by hand.
 `./allstarr.sh enable sessions` removes them again. Other deployments can set
 `Extensions__SessionVerification__BaseUrl` to the private service address.
 

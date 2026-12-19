@@ -20,7 +20,7 @@ Serve the folder with any static file server and open it in a browser:
 python3 -m http.server 8000 --directory website
 ```
 
-Then browse to `http://localhost:8000/`. Opening `index.html` straight from disk also works.
+Then browse to `http://localhost:8000/`. Opening `index.html` straight from disk works too.
 
 ## Publish
 

@@ -1,11 +1,11 @@
 # Allstarr Apple download gateway
 
-This optional service implements Allstarr's Apple download gateway API. It installs the official `gamdl` 3.9.1
+This optional service is Allstarr's Apple download gateway. It implements the gateway API Allstarr talks to. It installs the official `gamdl` 3.9.1
 Python package and uses reusable worker processes with selected-account binding. The image does not bundle
 wrapper-v2 source, Apple native libraries, credentials, or session data.
 
 The optional root Compose profile builds the locked official wrapper-v2 0.0.2 source beside this gateway and puts
-both on Allstarr's private network. Do not expose the gateway or wrapper login endpoints to the public Internet.
+both on Allstarr's private network. PLEASE don't expose the gateway or wrapper login endpoints to the public Internet.
 For setup in Allstarr, see [Apple downloads](../../docs/operations/apple-download-provider.md).
 
 ## GAMDL qualification
@@ -20,7 +20,7 @@ installed GAMDL parser, in disposable environments on macOS ARM64. These cases c
 isolated cookies path, wrapper HTTP and decrypt arguments, output paths, artist selection and lyrics-only mode.
 Mocked factories against the installed GAMDL CLI check that only the selected account's API reaches media
 operations and that an account mismatch fails before that point. The native media extension imports
-successfully. That qualification used no live Apple account, wrapper activation, download or deployment.
+successfully. To be clear, that qualification used no live Apple account, wrapper activation, download or deployment.
 
 Python remains `>=3.10`; the existing Python 3.12 Bookworm image needs no version change for this pin.
 The release provides CPython 3.10 ABI-compatible Linux wheels for x86_64 and ARM64 requiring glibc 2.34+.
@@ -133,13 +133,13 @@ The root Compose file sets the wrapper addresses itself and passes `APPLE_GATEWA
 `APPLE_GATEWAY_MAX_CONCURRENCY` and `APPLE_GATEWAY_PROCESS_TIMEOUT_SECONDS` from `.env`. The rest use their
 defaults unless you set them in a Compose override.
 
-Prepare wrapper-v2 with the operator's legal APK/APKM, then build and start the Apple profile:
+Prepare wrapper-v2 with your own legally obtained APK/APKM, then build and start the Apple profile:
 
 ```bash
 ./allstarr.sh enable apple /private/path/apple-music.apkm x86_64
 ```
 
-Compose does not tell Allstarr where the gateway is. Save `http://apple-gateway:8000` as the Apple Music
+Compose doesn't tell Allstarr where the gateway is, so you'll need to save `http://apple-gateway:8000` as the Apple Music
 service's **Optional download gateway URL** in the dashboard. Removing the profile does not change Allstarr's
 database, existing media, gateway state, or wrapper login session.
 
@@ -168,4 +168,4 @@ docker build -t allstarr/apple-gateway:1.1.0 sidecars/apple-gateway
 
 For an existing saved Apple profile, `./allstarr.sh up` rebuilds the gateway and starts the profile with its
 existing volumes. Deploy the matching Allstarr build to enable file playback; older builds keep using the
-legacy routes. No new sign-in is needed for this update.
+legacy routes. You don't need to sign in again for this update.

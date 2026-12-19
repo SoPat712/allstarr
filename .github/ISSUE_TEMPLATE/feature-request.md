@@ -9,19 +9,19 @@ assignees: SoPat712
 
 ## Problem to solve
 
-A clear and concise description of the problem this feature should solve.
+What problem should this feature solve for you?
 
 ## Solution you'd like
 
-A clear and concise description of what you want to happen.
+What would you like to happen?
 
 ## Alternatives considered
 
-A clear and concise description of any alternative solutions or workarounds you've considered.
+Any other solutions or workarounds you've thought about or tried?
 
 ## Additional context
 
-Add any other context or screenshots about the feature request here.
+Anything else that helps explain the idea, like screenshots.
 
 ## Where it applies
 

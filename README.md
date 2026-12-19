@@ -29,18 +29,18 @@ A self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server.</
   </picture>
 </p>
 
-Allstarr is a self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server. Your music apps connect to Allstarr instead of the media server. Your own library keeps working as before, and Allstarr adds the music services you connect, their playlists, mixes, lyrics, scrobbling and listening history. You keep the apps you already use, and everything stays on your own server.
+Allstarr is a self-hosted music gateway that sits between your music apps and your Jellyfin or Subsonic/OpenSubsonic server. You point your apps at Allstarr instead of the media server, and your own library keeps working just like before. On top of that, Allstarr adds the music services you connect: their playlists, mixes, lyrics, scrobbling and listening history. You get to keep the apps you already use, and everything stays on your own server.
 
-> **Beta:** version 3 is in public beta. `3.0.0-beta.15` is for testing: back up before you upgrade, and never run two Allstarr versions against the same data or media folders. The default branch, `main`, still holds version 2; the version 3 beta is on the `beta` branch. Already running version 2? Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start.
+> **Beta:** version 3 is in public beta, and `3.0.0-beta.15` is meant for testing. Please back up before you upgrade, and never run two Allstarr versions against the same data or media folders. The default branch, `main`, still holds version 2; the version 3 beta lives on the `beta` branch. Already running version 2? Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start.
 
 ## What you get
 
-- **One search for your library and your services.** Connect Spotify, Deezer, Qobuz or Apple Music with your own accounts, or install extensions. Results from your library and the services that can play come back together in every app.
-- **Your own copy first.** Each song is matched to your library and to the services that have it. A song you own plays from your library; the evidence for every match is there to review and correct.
-- **Playlists from anywhere.** Import a playlist from a service or a public link once, or keep it in sync, and keep downloaded copies of its songs if you like.
+- **One search for your library and your services.** Connect Spotify, Deezer, Qobuz or Apple Music with your own accounts, or install extensions, and every app gets results from your library and from the services that can play them, all together.
+- **Your own copy first.** Every song gets matched to your library and to the services that have it. If you own a song, it plays from your library. The evidence behind every match is there for you to review, and to correct if Allstarr got it wrong.
+- **Playlists from anywhere.** Import a playlist from a service or a public link once, or keep it in sync. You can keep downloaded copies of its songs too, if you like.
 - **Mixes and new releases.** Mixes made for you from your own listening, mood mixes, new music from artists you follow, and a Recap of your plays.
-- **Lyrics, scrobbling and history.** Lyrics from many sources, including word-timed lyrics. Plays go to Last.fm and ListenBrainz and stay in your own history.
-- **A dashboard for the household.** Everyone signs in with their media-server account. Each listener chooses which services they use. Imports, matching and downloads run as jobs you can follow in **Activity**.
+- **Lyrics, scrobbling and history.** Lyrics from a bunch of sources, word-timed lyrics included. Your plays go to Last.fm and ListenBrainz, and they stay in your own history too.
+- **A dashboard for the household.** Everyone signs in with their media-server account, and each listener picks the services they want to use. Imports, matching and downloads run as jobs you can follow in **Activity**.
 
 <table>
   <tr>
@@ -53,7 +53,7 @@ Allstarr is a self-hosted music gateway for your Jellyfin or Subsonic/OpenSubson
   </tr>
 </table>
 
-The pictures use made-up listeners and playlists. More are on the [website](https://sopat712.github.io/allstarr/#screenshots).
+Don't worry, the listeners and playlists in these pictures are made up. There are more on the [website](https://sopat712.github.io/allstarr/#screenshots).
 
 ## How it fits
 
@@ -65,15 +65,15 @@ music apps ──► Allstarr (port 5274) ──► Jellyfin or Subsonic server
 dashboard: http://localhost:5275
 ```
 
-Each installation fronts one server type, Jellyfin or Subsonic, and serves one household. Every music service is optional. With none connected, your apps behave as they do against the media server. Allstarr is not a replacement for Jellyfin, Navidrome or another media server.
+Each installation fronts one server type, Jellyfin or Subsonic, and serves one household. Every music service is optional: with none connected, your apps behave just like they do against the media server. Allstarr isn't trying to replace Jellyfin, Navidrome or any other media server.
 
-Allstarr keeps its database, encryption key ring and the music it saves in one data folder. It treats your media server's files as read-only. Third-party extensions are installed only after checksum verification and a permission review.
+Allstarr keeps its database, encryption key ring and the music it saves in one data folder, and it treats your media server's files as read-only. Third-party extensions only get installed after their checksum is verified and their permissions are reviewed.
 
 ## Requirements
 
 - Docker with the Compose plugin, on a 64-bit x86 or ARM host, and Git.
-- A Jellyfin server, or a Subsonic or OpenSubsonic server such as Navidrome, with an administrator account. Allstarr targets Jellyfin 12; Jellyfin 10.11 still works for now, but its support will end soon ([supported versions](docs/operations/jellyfin-music-surface-v12.md#supported-jellyfin-versions)).
-- A private network, VPN or authenticated proxy. Allstarr holds access to your media server and service accounts, so don't expose it directly to the internet.
+- A Jellyfin server, or a Subsonic or OpenSubsonic server such as Navidrome, with an administrator account. Allstarr is built for Jellyfin 12. Jellyfin 10.11 still works for now, but its support will end soon ([supported versions](docs/operations/jellyfin-music-surface-v12.md#supported-jellyfin-versions)).
+- A private network, VPN or authenticated proxy. Allstarr holds access to your media server and your service accounts, so PLEASE don't expose it directly to the internet.
 
 ## Quick start
 
@@ -83,41 +83,41 @@ cd allstarr
 docker compose up -d
 ```
 
-The `beta` branch holds the version 3 beta. The default branch, `main`, still holds version 2, so a plain `git clone` gets the old version. Keep the whole checkout: Compose builds the extension sign-in helper from `sidecars/`, and `./allstarr.sh` handles updates and optional services.
+The `beta` branch holds the version 3 beta. The default branch, `main`, still holds version 2, so a plain `git clone` gets you the old version. Keep the whole checkout around: Compose builds the extension sign-in helper from `sidecars/`, and `./allstarr.sh` handles updates and optional services.
 
-This starts Allstarr and its extension sign-in helper. No `.env` file or setup script is needed. Allstarr keeps its data in `./data`.
+That starts Allstarr and its extension sign-in helper. You don't need a `.env` file or a setup script, and Allstarr keeps its data in `./data`.
 
-Open the dashboard at `http://localhost:5275`. It only listens on the host's loopback address. On a headless server, open an SSH tunnel from your own computer and then browse to `http://localhost:5275`:
+Then open the dashboard at `http://localhost:5275`. It only listens on the host's loopback address, so on a headless server, open an SSH tunnel from your own computer first and then browse to `http://localhost:5275`:
 
 ```bash
 ssh -L 5275:127.0.0.1:5275 you@your-server
 ```
 
-To open the dashboard from other machines on your network instead, see [private dashboard access](docs/operations/webui-access.md).
+If you'd rather open the dashboard from other machines on your network, see [private dashboard access](docs/operations/webui-access.md).
 
 ## First-run setup
 
-1. **Connect your media server.** Choose Jellyfin or Subsonic and enter an address that works from inside the container. For a server on the same host, use `http://host.docker.internal:8096` for Jellyfin or `http://host.docker.internal:4533` for Navidrome. `localhost` inside the container means Allstarr itself. Sign in with a media-server administrator account. Setup also finds Jellyfin or Navidrome servers it can reach and offers them, so you can pick one instead of typing. On Jellyfin, leave **Let Allstarr tell Jellyfin when it adds songs** on (it is on by default) so Allstarr can index your library and keep playlists in sync; you can change it later in **Settings → People and sign-in**. On Subsonic, leave **Allow Subsonic access** on (also the default) so Allstarr can index your library: a Subsonic server answers only to a password, so Allstarr keeps that account's password, encrypted. Allstarr verifies the account, saves the connection and restarts. It keeps no other password. Until then, music apps that connect are told that Allstarr isn't set up yet.
-2. **Sign in and follow the setup guide.** Everyone signs in with their usual media-server account. Administrators come from the media server. The setup guide walks through sources and household settings. Reopen it any time from **Settings → Backups and health → Walk through setup again**. Nothing is reset.
-3. **Connect services.** Choose **Connect account** in **Sources → Accounts**, or open a service in **Sources → Services**. Add extensions with **Sources → Services → Add extension**. An account is **Shared** (used for the whole household) or **Personal** (one listener's). Listeners can connect their own accounts unless an administrator turns that off in **Settings → Music sources**. Source order for search, downloads, streaming, playlists and lyrics is also in **Settings → Music sources**.
-4. **Set up apps.** In **Settings → Apps**, set the **Music-client address** your listeners will use, for example `http://192.168.1.10:5274` or your HTTPS hostname. Apps built for Allstarr's own client API need **Client API for apps** turned on there. It is off by default.
+1. **Connect your media server.** Choose Jellyfin or Subsonic and enter an address that works from inside the container. Heads up: `localhost` inside the container means Allstarr itself, so for a server on the same host, use `http://host.docker.internal:8096` for Jellyfin or `http://host.docker.internal:4533` for Navidrome. Setup also looks for Jellyfin or Navidrome servers it can reach and offers them, so you can just pick one instead of typing. Sign in with a media-server administrator account. On Jellyfin, leave **Let Allstarr tell Jellyfin when it adds songs** on (it's on by default) so Allstarr can index your library and keep playlists in sync; you can change it later in **Settings → People and sign-in**. On Subsonic, leave **Allow Subsonic access** on (also the default) so Allstarr can index your library. A Subsonic server only answers to a password, so Allstarr keeps that account's password, encrypted. Allstarr then checks the account, saves the connection and restarts, and it keeps no other password. Until that's done, music apps that connect are told Allstarr isn't set up yet.
+2. **Sign in and follow the setup guide.** Everyone signs in with their usual media-server account, and administrators come from the media server. The setup guide walks you through sources and household settings. You can reopen it any time from **Settings → Backups and health → Walk through setup again**, and nothing gets reset.
+3. **Connect services.** Choose **Connect account** in **Sources → Accounts**, or open a service in **Sources → Services**. Extensions go in with **Sources → Services → Add extension**. An account is either **Shared** (used for the whole household) or **Personal** (one listener's). Listeners can connect their own accounts unless an administrator turns that off in **Settings → Music sources**, which is also where the source order for search, downloads, streaming, playlists and lyrics lives.
+4. **Set up apps.** In **Settings → Apps**, set the **Music-client address** your listeners will use, for example `http://192.168.1.10:5274` or your HTTPS hostname. Apps built for Allstarr's own client API also need **Client API for apps** turned on there; it's off by default.
 
-The [user guide](docs/user-guide.md) covers the dashboard in detail.
+The [user guide](docs/user-guide.md) goes through the dashboard in a lot more detail.
 
 ## Connect music apps
 
-Point your app at Allstarr's address, `http://<allstarr-host>:5274`, instead of your media server. Sign in with your usual media-server username and password. Use the Jellyfin or Subsonic option in the app, whichever matches your server.
+Point your app at Allstarr's address, `http://<allstarr-host>:5274`, instead of your media server, and sign in with your usual media-server username and password. In the app, pick the Jellyfin or Subsonic option, whichever matches your server.
 
 The dashboard shows the address and your username under **Connect a music app** in your settings. The [user guide](docs/user-guide.md#connect-your-music-app) has the steps for each of these apps:
 
 - Jellyfin: Finer Player, Musiver, Feishin, Finamp, Jellyfin Web and Symfonium.
 - Subsonic: Feishin, Tempo and Symfonium.
 
-See [client compatibility](docs/operations/client-compatibility.md) for known limits. Listeners can send problems to their administrator from **Report a problem**.
+Not every app behaves perfectly, so [client compatibility](docs/operations/client-compatibility.md) lists the known limits. When something's off, listeners can tell their administrator from **Report a problem**.
 
 ## If something doesn't work
 
-The usual first-run problems, each covered in [troubleshooting](docs/operations/troubleshooting.md):
+These are the usual first-run problems, and each one is covered in [troubleshooting](docs/operations/troubleshooting.md):
 
 - **Setup can't reach the media server.** The address is used from inside the container, so `localhost` won't work. See [setup can't reach the media server](docs/operations/troubleshooting.md#setup-cant-reach-the-media-server).
 - **The dashboard doesn't open from another computer.** It listens only on the host's loopback address until you open it. See [the dashboard doesn't open](docs/operations/troubleshooting.md#the-dashboard-doesnt-open).
@@ -126,16 +126,16 @@ The usual first-run problems, each covered in [troubleshooting](docs/operations/
 
 ## Optional extras
 
-- **Apple Music playback and downloads:** upload a legally obtained Apple Music APK or APKM in **Sources → Services → Apple Music** (**Sign in to Apple Music → Advanced setup**), then run `./allstarr.sh enable apple`. Allstarr does not distribute Apple code. See [Apple download provider](docs/operations/apple-download-provider.md).
-- **Automatic extension sign-in renewal:** a small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. `./allstarr.sh disable sessions` turns it off. See [session verifier](sidecars/session-verifier/README.md).
-- **Adding songs to your Jellyfin library:** mount your music folder into the container at the same path Jellyfin uses, then choose it in **Settings → Library → Where added songs go**. See [storage operations](docs/operations/storage.md).
-- **Mixes from sound:** connect AudioMuse in **Settings → Mixes and discovery**. See [AudioMuse](docs/operations/audiomuse.md).
-- **Alerts:** **Settings → Alerts** can send problems and chosen good news to ntfy, Discord, Telegram, Gotify or a webhook. See [alerts and notifications](docs/operations/notifications.md).
-- **HTTPS, remote apps and single sign-on:** see [HTTPS, private dashboard access and SSO](docs/operations/webui-access.md).
+- **Apple Music playback and downloads.** Upload a legally obtained Apple Music APK or APKM in **Sources → Services → Apple Music** (**Sign in to Apple Music → Advanced setup**), then run `./allstarr.sh enable apple`. Allstarr doesn't distribute any Apple code. See [Apple download provider](docs/operations/apple-download-provider.md).
+- **Automatic extension sign-in renewal.** A small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. `./allstarr.sh disable sessions` turns it off. See [session verifier](sidecars/session-verifier/README.md).
+- **Adding songs to your Jellyfin library.** Mount your music folder into the container at the same path Jellyfin uses, then choose it in **Settings → Library → Where added songs go**. See [storage operations](docs/operations/storage.md).
+- **Mixes from sound.** Connect AudioMuse in **Settings → Mixes and discovery**. See [AudioMuse](docs/operations/audiomuse.md).
+- **Alerts.** **Settings → Alerts** can send problems and chosen good news to ntfy, Discord, Telegram, Gotify or a webhook. See [alerts and notifications](docs/operations/notifications.md).
+- **HTTPS, remote apps and single sign-on.** See [HTTPS, private dashboard access and SSO](docs/operations/webui-access.md).
 
 ## Update and back up
 
-Back up first. **Settings → Backups and health** makes verified backups of your settings, accounts and history, and restores them. These backups don't include music files. For a complete copy, stop Allstarr and copy the whole data folder. Use `sudo cp -a` if Docker created the files as root.
+Always back up first! **Settings → Backups and health** makes verified backups of your settings, accounts and history, and can restore them too. Those backups don't include music files, though. For a complete copy, stop Allstarr and copy the whole data folder (use `sudo cp -a` if Docker created the files as root):
 
 ```bash
 docker compose stop allstarr
@@ -150,11 +150,11 @@ git pull
 ./allstarr.sh update
 ```
 
-`git pull` brings the newest beta's Compose file, which names its image. `./allstarr.sh update` pulls that image and restarts Allstarr with any optional extras you enabled. Keep your own changes in `.env` or a `docker-compose.override.yml` rather than in the tracked files, so `git pull` stays clean. To stay on one release instead, set `ALLSTARR_IMAGE` in `.env`. An installation upgraded from version 2 keeps its own Compose file and changes the image in its override file instead; see [upgrade from version 2](docs/operations/deployment-profiles.md#upgrade-from-version-2). Run `./allstarr.sh help` for the other commands. See [storage operations](docs/operations/storage.md) for restore and rollback.
+`git pull` brings the newest beta's Compose file, which names its image, and `./allstarr.sh update` pulls that image and restarts Allstarr with any optional extras you enabled. I'd keep your own changes in `.env` or a `docker-compose.override.yml` rather than in the tracked files, so `git pull` stays clean. If you'd rather stay on one release, set `ALLSTARR_IMAGE` in `.env`. An installation upgraded from version 2 keeps its own Compose file and changes the image in its override file instead; see [upgrade from version 2](docs/operations/deployment-profiles.md#upgrade-from-version-2). Run `./allstarr.sh help` for the other commands, and see [storage operations](docs/operations/storage.md) for restore and rollback.
 
 ## Deployment settings
 
-Most settings live in the dashboard. A few values are needed before Allstarr starts, and these go in an optional `.env` file next to `docker-compose.yml`. Copy `.env.example` to start. Recreate the container after a change with `./allstarr.sh up` or `docker compose up -d`.
+Most settings live in the dashboard. A few values are needed before Allstarr even starts, and those go in an optional `.env` file next to `docker-compose.yml`; copy `.env.example` to start. After a change, recreate the container with `./allstarr.sh up` or `docker compose up -d`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -167,7 +167,7 @@ Most settings live in the dashboard. A few values are needed before Allstarr sta
 | `BACKEND_TYPE`, `JELLYFIN_URL`, `SUBSONIC_URL` | `Jellyfin`, empty, empty | Optional first-run defaults. The connection saved in the dashboard wins. |
 | `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the sign-in renewal service. Empty, together with `SESSION_VERIFIER_INSTANCES=0`, turns it off; `./allstarr.sh disable sessions` sets both. |
 
-See [configuration](docs/operations/configuration.md) for the rest.
+Everything else is in [configuration](docs/operations/configuration.md).
 
 ## Documentation
 
@@ -185,27 +185,27 @@ See [configuration](docs/operations/configuration.md) for the rest.
 | Build an app | [Client API](docs/api/README.md) |
 | Build an extension | [Extension SDK](docs/extensions/sdk-v1.md) |
 
-The complete index is in [docs/README.md](docs/README.md).
+The full index is in [docs/README.md](docs/README.md).
 
 ## Upgrading from version 2
 
-You don't have to change your Compose file. Keep it, your `.env` and your folders as they are, back up, and start the new image. Version 3 imports your old settings by itself on its first start, before it opens its ports, and restarts once, so music apps keep working without anyone opening the dashboard. On a Subsonic server, what belongs to one listener (personal Last.fm and ListenBrainz accounts, Spotify playlists and kept songs) waits for an administrator; when that is the case, or when the container log says the import was left for you, sign in to the dashboard as a media-server administrator and import from the setup guide's **Review previous settings** step. Version 3 doesn't change any version 2 file, so going back means starting the old image again.
+Good news: you don't have to change your Compose file. Keep it, your `.env` and your folders as they are, back up, and start the new image. On its first start, version 3 imports your old settings by itself before it opens its ports, then restarts once, so your music apps keep working without anyone having to open the dashboard. On a Subsonic server, anything that belongs to one listener (personal Last.fm and ListenBrainz accounts, Spotify playlists and kept songs) waits for an administrator. When that happens, or when the container log says the import was left for you, sign in to the dashboard as a media-server administrator and import from the setup guide's **Review previous settings** step. Version 3 doesn't change any version 2 file, so if you want to go back, just start the old image again.
 
 The steps, what comes across, what happens to your playlists, and how to go back are in [upgrade from version 2](docs/operations/deployment-profiles.md#upgrade-from-version-2). The import itself is explained in [legacy `.env` import](docs/operations/legacy-env-import.md).
 
 ## Privacy and security
 
-Allstarr runs on your own server and the project collects nothing: no telemetry, analytics or update checks. The [privacy policy](PRIVACY.md) explains what stays on your server and what each connected service receives. Report security problems privately, as the [security policy](SECURITY.md) describes.
+Allstarr runs on your own server, and the project collects nothing from it: no telemetry, no analytics, no update checks. The [privacy policy](PRIVACY.md) explains what stays on your server and what each connected service receives. If you find a security problem, please report it privately, as the [security policy](SECURITY.md) describes.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for building from source, tests and the code layout.
+Contributions are welcome! [CONTRIBUTING.md](CONTRIBUTING.md) covers building from source, tests and the code layout.
 
 ## Credits
 
-Allstarr grew out of [Octo-Fiesta](https://github.com/V1ck3s/octo-fiesta) by V1ck3s, a Subsonic proxy that added Deezer and Qobuz, by way of bransoned's fork, [octo-fiestarr](https://github.com/bransoned/octo-fiestarr). Thanks to both, and to everyone who has sent fixes, including phyzical and maun200.
+Allstarr grew out of [Octo-Fiesta](https://github.com/V1ck3s/octo-fiesta) by V1ck3s, a Subsonic proxy that added Deezer and Qobuz, by way of bransoned's fork, [octo-fiestarr](https://github.com/bransoned/octo-fiestarr). Thank you to both, and to everyone who has sent fixes, including phyzical and maun200!
 
-It stands on the work of many open projects and services:
+It also stands on the work of a lot of open projects and services:
 
 - [Jellyfin](https://jellyfin.org), [Navidrome](https://www.navidrome.org) and the [OpenSubsonic](https://opensubsonic.netlify.app) API, the servers and protocol Allstarr fronts.
 - [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org), run by the MetaBrainz Foundation, for song identity, tags, similar songs and scrobbling, and [Last.fm](https://www.last.fm) for scrobbling and recommendations.

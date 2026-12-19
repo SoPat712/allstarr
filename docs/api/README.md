@@ -12,11 +12,11 @@ requests return `404`.
 The [API guide](v1.md) describes every route under `/allstarr/v1`: a shared track
 shape, optional views, batched reads and signed playback links.
 
-Endpoints are resources, not screens. A client combines resources to build its
-interface. Use the batch resource to make several ordinary reads at once.
+Endpoints are resources, not screens. Your app combines resources to build its
+interface. Use the batch resource when you want several ordinary reads at once.
 
-Existing Jellyfin and Subsonic apps do not need to implement this API. They use
-their normal protocol through Allstarr. See [client compatibility](../operations/client-compatibility.md).
+Existing Jellyfin and Subsonic apps don't need to implement this API; they keep
+using their normal protocol through Allstarr. See [client compatibility](../operations/client-compatibility.md).
 
 ## Authentication
 
@@ -53,13 +53,13 @@ client API is enabled.
 
 The path selects the API version. The application version is separate.
 The session `features` map reports available features; check it before showing
-optional controls. Do not infer feature availability from the server version.
+optional controls. Don't infer feature availability from the server version.
 Treat IDs and continuation cursors as opaque. Preserve unknown response fields
 and tolerate additional fields when reading JSON.
 
 This API used to live at `/allstarr/v2`. Those paths, including paths inside a
-batch, still answer the same way for now so that installed apps keep working;
-new and updated apps use `/allstarr/v1`. The older API that used `/allstarr/v1`
+batch, still answer the same way for now, so apps people already installed keep
+working; new and updated apps use `/allstarr/v1`. The older API that used `/allstarr/v1`
 before it (capabilities, `items/…` and its other routes) has been removed; the
 [API guide](v1.md#earlier-versions) lists where each of its routes went.
 
@@ -84,7 +84,7 @@ response is JSON. A `304` has no body and means the client's stored representati
 
 ## Limits and retries
 
-There is no general requests-per-minute quota on ordinary client API reads.
+There's no general requests-per-minute quota on ordinary client API reads.
 Provider limits and local capacity still apply. Honor `Retry-After` when present,
 use bounded backoff for temporary failures, and stop retrying rejected credentials.
 
