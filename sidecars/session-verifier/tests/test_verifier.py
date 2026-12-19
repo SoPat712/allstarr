@@ -7,7 +7,10 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.parse import parse_qs, quote, urlsplit
 
-from session_verifier.protocol import allowed_resource, callback_with_grant, challenge_context, grant_from_page, grant_from_response
+from session_verifier.protocol import (
+    MONOCHROME_CHALLENGE, MONOCHROME_SESSION, allowed_resource, callback_with_grant, challenge_context, grant_from_page,
+    grant_from_response, is_monochrome_challenge, monochrome_resource, session_from_response,
+)
 from session_verifier.server import Handler
 
 CALLBACK = "spotiflac://session-grant?cb_version=v2grant&state=fixture"
@@ -84,6 +87,60 @@ class ProtocolTests(unittest.TestCase):
                 callback_with_grant(CALLBACK, grant)
 
 
+NOW = 1_797_000_000
+
+
+class MonochromeTests(unittest.TestCase):
+    def test_only_the_exact_challenge_page_is_accepted(self):
+        self.assertTrue(is_monochrome_challenge(MONOCHROME_CHALLENGE))
+        self.assertTrue(is_monochrome_challenge("https://MONOCHROME.ST:443/challenge"))
+        for url in [
+            "http://monochrome.st/challenge",
+            "https://monochrome.st/challenge?next=https://example.test/",
+            "https://monochrome.st/challenge/",
+            "https://monochrome.st/",
+            "https://monochrome.st.evil.test/challenge",
+            "https://user@monochrome.st/challenge",
+            "https://monochrome.st:8443/challenge",
+            "https://apiv2.monochrome.st/challenge",
+            None,
+        ]:
+            with self.subTest(url=url):
+                self.assertFalse(is_monochrome_challenge(url))
+
+    def test_browser_reaches_only_the_page_its_api_and_turnstile(self):
+        for url in [MONOCHROME_CHALLENGE, MONOCHROME_SESSION, "https://challenges.cloudflare.com/turnstile/v0/api.js"]:
+            self.assertTrue(monochrome_resource(url))
+        for url in ["https://static.cloudflareinsights.com/beacon.min.js", "https://api.zarz.moe/v2/challenge",
+                    "https://example.test/", "http://monochrome.st/challenge", "https://192.0.2.1/"]:
+            self.assertFalse(monochrome_resource(url))
+        # The two flows keep separate allowlists.
+        self.assertFalse(allowed_resource(MONOCHROME_CHALLENGE))
+
+    def test_only_a_usable_session_from_the_exact_session_endpoint_is_accepted(self):
+        body = json.dumps({"session": "fixture-session-0123456789", "expires": NOW + 43200})
+        self.assertEqual({"session": "fixture-session-0123456789", "expires": NOW + 43200},
+                         session_from_response(MONOCHROME_SESSION, body, NOW))
+        for url, value in [
+            (MONOCHROME_SESSION + "?other=1", body),
+            ("https://monochrome.st/session", body),
+            ("https://example.test/session", body),
+            (MONOCHROME_SESSION, json.dumps({"session": "", "expires": NOW + 43200})),
+            (MONOCHROME_SESSION, json.dumps({"session": "short", "expires": NOW + 43200})),
+            (MONOCHROME_SESSION, json.dumps({"session": "fixture session with spaces", "expires": NOW + 43200})),
+            (MONOCHROME_SESSION, json.dumps({"session": "fixture-session-0123456789", "expires": NOW - 1})),
+            (MONOCHROME_SESSION, json.dumps({"session": "fixture-session-0123456789", "expires": NOW + 30 * 24 * 3600})),
+            (MONOCHROME_SESSION, json.dumps({"session": "fixture-session-0123456789", "expires": True})),
+            (MONOCHROME_SESSION, json.dumps({"session": "fixture-session-0123456789"})),
+            (MONOCHROME_SESSION, json.dumps({"token": "fixture-session-0123456789", "expires": NOW + 60})),
+            (MONOCHROME_SESSION, "not json"),
+            (MONOCHROME_SESSION, "[]"),
+            (MONOCHROME_SESSION, " " * (16 * 1024 + 1)),
+        ]:
+            with self.subTest(url=url, value=value[:60]):
+                self.assertIsNone(session_from_response(url, value, NOW))
+
+
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -116,6 +173,23 @@ class ServerTests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as error:
                 self.post({"verification_url": "http://127.0.0.1/private"})
             self.assertEqual(400, error.exception.code)
+            browser.assert_not_called()
+
+    def test_monochrome_request_returns_only_the_session(self):
+        output = json.dumps({"session": "fixture-session-0123456789", "expires": NOW, "debug": "dropped"}).encode()
+        with patch("session_verifier.server.subprocess.Popen") as popen, patch("session_verifier.server.os.killpg"):
+            popen.return_value.communicate.return_value = (output, None)
+            popen.return_value.returncode = 0
+            with self.post({"verification_url": MONOCHROME_CHALLENGE}) as response:
+                self.assertEqual({"session": "fixture-session-0123456789", "expires": NOW}, json.load(response))
+            popen.assert_called_once()
+
+    def test_other_monochrome_pages_never_start_a_browser(self):
+        with patch("session_verifier.server.run_browser") as browser:
+            for url in [MONOCHROME_CHALLENGE + "?next=1", MONOCHROME_SESSION, "https://monochrome.st/"]:
+                with self.subTest(url=url), self.assertRaises(urllib.error.HTTPError) as error:
+                    self.post({"verification_url": url})
+                self.assertEqual(400, error.exception.code)
             browser.assert_not_called()
 
     def test_browser_errors_are_redacted(self):

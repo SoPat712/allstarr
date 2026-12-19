@@ -7,12 +7,12 @@ RESOURCE_HOSTS = {SERVICE_HOST, "challenges.cloudflare.com"}
 MAXIMUM_BYTES = 16 * 1024
 
 
-def allowed_resource(url: str) -> bool:
+def allowed_resource(url: str, hosts: set[str] = RESOURCE_HOSTS) -> bool:
     try:
         parsed = urlsplit(url)
         return (
             parsed.scheme == "https"
-            and parsed.hostname in RESOURCE_HOSTS
+            and parsed.hostname in hosts
             and parsed.port in (None, 443)
             and parsed.username is None
             and parsed.password is None
@@ -39,8 +39,8 @@ def challenge_context(url: str) -> tuple[str, str]:
     return callback, verify_url
 
 
-def canonical_resource_url(url: str) -> str | None:
-    if not allowed_resource(url):
+def canonical_resource_url(url: str, hosts: set[str] = RESOURCE_HOSTS) -> str | None:
+    if not allowed_resource(url, hosts):
         return None
     parsed = urlsplit(url)
     return urlunsplit(("https", parsed.hostname, parsed.path, parsed.query, ""))
@@ -64,6 +64,43 @@ def grant_from_response(url: str, verify_url: str, body: str) -> str | None:
         return grant if isinstance(grant, str) and grant.strip() else None
     except (ValueError, TypeError):
         return None
+
+
+# Monochrome's own challenge page renders its Turnstile widget; its web player then trades the token for a
+# playback session at the API and adds that session to stream URLs as `?s=`.
+MONOCHROME_CHALLENGE = "https://monochrome.st/challenge"
+MONOCHROME_SESSION = "https://apiv2.monochrome.st/session"
+MONOCHROME_HOSTS = {"monochrome.st", "apiv2.monochrome.st", "challenges.cloudflare.com"}
+MONOCHROME_SESSION_PATTERN = re.compile(r"[A-Za-z0-9._~+/=-]{16,4096}")
+MONOCHROME_MAXIMUM_LIFETIME = 7 * 24 * 3600
+
+
+def monochrome_resource(url: str) -> bool:
+    return allowed_resource(url, MONOCHROME_HOSTS)
+
+
+def is_monochrome_challenge(url: str) -> bool:
+    return isinstance(url, str) and len(url) <= 8192 and monochrome_resource(url) and \
+        canonical_resource_url(url, MONOCHROME_HOSTS) == MONOCHROME_CHALLENGE
+
+
+def session_from_response(url: str, body: str, now: int) -> dict | None:
+    """Accepts only a usable session from Monochrome's exact session endpoint."""
+    if canonical_resource_url(url, MONOCHROME_HOSTS) != MONOCHROME_SESSION or not isinstance(body, str) or len(body) > MAXIMUM_BYTES:
+        return None
+    try:
+        payload = json.loads(body)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    session, expires = payload.get("session"), payload.get("expires")
+    # An empty session means the service is not asking for one, which is no use to a stream that answered 401.
+    if not isinstance(session, str) or not MONOCHROME_SESSION_PATTERN.fullmatch(session):
+        return None
+    if isinstance(expires, bool) or not isinstance(expires, (int, float)) or not now < expires <= now + MONOCHROME_MAXIMUM_LIFETIME:
+        return None
+    return {"session": session, "expires": int(expires)}
 
 
 PAGE_LINK = re.compile(r"spotiflac://session-grant/?\?[^\s\"'<>]+")

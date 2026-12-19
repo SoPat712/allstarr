@@ -6,7 +6,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .protocol import MAXIMUM_BYTES, challenge_context
+from .protocol import MAXIMUM_BYTES, challenge_context, is_monochrome_challenge
 
 BUSY = threading.Lock()
 
@@ -21,9 +21,11 @@ def run_browser(payload: bytes) -> dict:
         if process.returncode or len(output) > MAXIMUM_BYTES:
             raise RuntimeError("verification_unavailable")
         response = json.loads(output)
-        if not isinstance(response.get("callback_url"), str):
-            raise RuntimeError("verification_unavailable")
-        return response
+        if isinstance(response.get("callback_url"), str):
+            return {"callback_url": response["callback_url"]}
+        if isinstance(response.get("session"), str) and isinstance(response.get("expires"), int):
+            return {"session": response["session"], "expires": response["expires"]}
+        raise RuntimeError("verification_unavailable")
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -59,7 +61,9 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAXIMUM_BYTES or self.headers.get_content_type() != "application/json":
                 raise ValueError("invalid_request")
             payload = self.rfile.read(length)
-            challenge_context(json.loads(payload)["verification_url"])
+            url = json.loads(payload)["verification_url"]
+            if not is_monochrome_challenge(url):
+                challenge_context(url)
         except (ValueError, KeyError, TypeError):
             self.reply(400, {"error": "unsupported_challenge"})
             return

@@ -44,7 +44,7 @@ services:
   session-verifier:
     build:
       context: "./sidecars/session-verifier"
-    image: "${SESSION_VERIFIER_IMAGE:-allstarr/session-verifier:1.0.0}"
+    image: "${SESSION_VERIFIER_IMAGE:-allstarr/session-verifier:1.1.0}"
     restart: unless-stopped
     deploy:
       replicas: ${SESSION_VERIFIER_INSTANCES:-1}
