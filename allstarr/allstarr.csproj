@@ -45,4 +45,13 @@
         <PackageReference Include="TagLibSharp" Version="2.3.0" />
     </ItemGroup>
 
+    <!-- The build generates documentation only so it can report unused usings (see Directory.Build.props). The
+         OpenAPI package would then copy doc comments into the client API document; its schema and descriptions
+         come from the transformers instead, so its comment generator stays off. -->
+    <Target Name="DisableOpenApiXmlComments" BeforeTargets="CoreCompile">
+        <ItemGroup>
+            <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.AspNetCore.OpenApi.SourceGenerators'" />
+        </ItemGroup>
+    </Target>
+
 </Project>

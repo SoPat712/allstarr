@@ -8,9 +8,16 @@
     <NuGetAuditMode Condition="'$(NuGetAudit)' == 'true'">all</NuGetAuditMode>
     <WarningsAsErrors Condition="'$(NuGetAudit)' == 'true'">$(WarningsAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
 
-    <!-- Keep compiler and SDK analyzer warnings release-blocking without coupling builds to formatting debt. -->
+    <!-- Compiler, analyzer and code-style warnings block the build. The rules and their severities live in
+         .editorconfig; AnalysisLevel is pinned so an SDK update never adds rules on its own. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
-    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <AnalysisLevel>10.0</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- The build reports unnecessary usings (IDE0005) only when it generates documentation. Missing doc comments
+         are not required, and the XML file stays out of published output. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
 </Project>

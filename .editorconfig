@@ -1,0 +1,125 @@
+# Shared editor and analyzer settings. C# rules are enforced by `dotnet build` (warnings are errors) and
+# `dotnet format --verify-no-changes`; WebUI layout is owned by Prettier (webui/prettier.config.js).
+root = true
+
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{json,jsonc,yml,yaml,toml,sh}]
+indent_size = 2
+
+[*.sln]
+indent_style = tab
+
+# WebUI sources: two spaces, LF, final newline, matching webui/prettier.config.js.
+[webui/**.{js,mjs,cjs,ts,svelte,css,html,json}]
+indent_size = 2
+
+[*.cs]
+# Layout. These match the `dotnet format` defaults the code already follows.
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
+csharp_space_after_cast = false
+csharp_space_after_keywords_in_control_flow_statements = true
+csharp_preserve_single_line_statements = true
+csharp_preserve_single_line_blocks = true
+dotnet_diagnostic.IDE0055.severity = warning
+
+# File structure: file-scoped namespaces and usings at the top of the file, as almost every file already has.
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_diagnostic.IDE0161.severity = warning
+dotnet_diagnostic.IDE0065.severity = warning
+# Unnecessary usings (needs GenerateDocumentationFile in the build; see Directory.Build.props).
+dotnet_diagnostic.IDE0005.severity = warning
+
+# Modifiers: explicit accessibility, one modifier order, readonly where a field is never reassigned.
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:warning
+csharp_preferred_modifier_order = public,private,protected,internal,file,static,extern,new,virtual,abstract,sealed,override,readonly,unsafe,required,volatile,async:warning
+dotnet_style_readonly_field = true:warning
+dotnet_diagnostic.IDE0036.severity = warning
+dotnet_diagnostic.IDE0040.severity = warning
+dotnet_diagnostic.IDE0044.severity = warning
+
+# Dead code and mistakes the compiler doesn't report.
+dotnet_diagnostic.IDE0035.severity = warning # unreachable code
+dotnet_diagnostic.IDE0043.severity = warning # invalid format string
+dotnet_diagnostic.IDE0051.severity = warning # unused private member
+dotnet_diagnostic.IDE0052.severity = warning # private member written but never read
+dotnet_diagnostic.IDE0059.severity = warning # value assigned but never used
+dotnet_diagnostic.IDE0076.severity = warning # invalid global suppression
+dotnet_diagnostic.IDE0077.severity = warning # malformed suppression attribute
+
+# Preferences the code doesn't follow consistently (var, braces, expression bodies, collection expressions,
+# primary constructors) are left to the author and stay at their default (suggestion or silent) severity.
+
+# Naming: types, members and type parameters. Private field prefixes (`_name` or `name`) are both in use.
+dotnet_naming_rule.interfaces_begin_with_i.severity = warning
+dotnet_naming_rule.interfaces_begin_with_i.symbols = interfaces
+dotnet_naming_rule.interfaces_begin_with_i.style = begins_with_i
+dotnet_naming_rule.type_parameters_begin_with_t.severity = warning
+dotnet_naming_rule.type_parameters_begin_with_t.symbols = type_parameters
+dotnet_naming_rule.type_parameters_begin_with_t.style = begins_with_t
+dotnet_naming_rule.types_and_members_are_pascal_case.severity = warning
+dotnet_naming_rule.types_and_members_are_pascal_case.symbols = types_and_members
+dotnet_naming_rule.types_and_members_are_pascal_case.style = pascal_case
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_symbols.type_parameters.applicable_kinds = type_parameter
+dotnet_naming_symbols.types_and_members.applicable_kinds = class, struct, enum, delegate, method, property, event, local_function
+dotnet_naming_style.begins_with_i.required_prefix = I
+dotnet_naming_style.begins_with_i.capitalization = pascal_case
+dotnet_naming_style.begins_with_t.required_prefix = T
+dotnet_naming_style.begins_with_t.capitalization = pascal_case
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+dotnet_diagnostic.IDE1006.severity = warning
+
+# Code analysis (CA) rules that catch real defects, on top of the SDK defaults for AnalysisLevel 10.
+# Culture: protocol output, ids and comparisons must not depend on the server's locale.
+dotnet_diagnostic.CA1305.severity = warning # formatting or parsing without an IFormatProvider
+dotnet_diagnostic.CA1310.severity = warning # culture-sensitive StartsWith/EndsWith/Compare
+# Async and cancellation.
+dotnet_diagnostic.CA2012.severity = warning # ValueTask awaited twice or read before completion
+dotnet_diagnostic.CA2016.severity = warning # CancellationToken not forwarded
+# Disposal.
+dotnet_diagnostic.CA1816.severity = warning # Dispose should call GC.SuppressFinalize
+# Correctness.
+dotnet_diagnostic.CA1806.severity = warning # ignored result (TryParse, LINQ)
+dotnet_diagnostic.CA2201.severity = warning # throwing System.Exception and other reserved types
+dotnet_diagnostic.CA2208.severity = warning # wrong ArgumentException parameter name
+dotnet_diagnostic.CA2254.severity = warning # log message template must be constant
+# Security. MD5 and SHA-1 are allowed only where a protocol requires them, with a justified suppression.
+dotnet_diagnostic.CA2101.severity = warning # P/Invoke string marshaling
+dotnet_diagnostic.CA5350.severity = warning # weak cryptographic algorithm (SHA-1)
+dotnet_diagnostic.CA5351.severity = warning # broken cryptographic algorithm (MD5)
+# Not enforced: CA1304 and CA1311 (ToLower/ToUpper without a culture). Most calls sit in EF Core queries, which
+# translate ToLower() to SQL and can't translate ToLowerInvariant().
+# Not enforced: CA2215 (base DisposeAsync). Stream wrappers override DisposeAsync for async cleanup on purpose;
+# Stream's base DisposeAsync would run the synchronous Dispose a second time.
+# Singletons own SemaphoreSlim gates for the life of the process; they need no disposal.
+dotnet_diagnostic.CA1001.severity = none
+
+[allstarr.Tests/**.cs]
+# Tests compare values formatted in the same process; invariant formatting there would only add noise.
+dotnet_diagnostic.CA1305.severity = none
+# Tests reproduce provider signatures (Last.fm, Qobuz, Deezer, extension HMAC) to check them.
+dotnet_diagnostic.CA5350.severity = none
+dotnet_diagnostic.CA5351.severity = none
+# Tests throw base exception types on purpose to check how unknown failures are reported.
+dotnet_diagnostic.CA2201.severity = none
+
+# EF Core scaffolds migrations in its own layout (block namespaces, usings it may not need).
+[allstarr/Core/Storage/Migrations/**.cs]
+dotnet_diagnostic.IDE0005.severity = none
+dotnet_diagnostic.IDE0065.severity = none
+dotnet_diagnostic.IDE0161.severity = none
