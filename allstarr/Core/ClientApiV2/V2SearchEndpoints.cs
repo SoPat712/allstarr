@@ -380,7 +380,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             {
                 Album = new(id, row.Edition == null ? name : $"{name} ({row.Edition})", V2TrackReader.Refs(item, "AlbumArtists"),
                     V2TrackReader.Int(item, "ProductionYear"), external, artwork)
-                { Explicit = row.Album?.IsExplicit, SongCount = V2TrackReader.Int(item, "ChildCount") is > 0 and var songs ? songs : null },
+                { Explicit = row.Album?.IsExplicit, SongCount = SongCount(item, row.Album) },
                 AlsoOn = Copies(V2IdKind.Album, V2Ids.Album)
             },
             "artist" => hit with
@@ -403,4 +403,12 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
     private static string? Text(JsonElement item, string name) => V2TrackReader.String(item, name);
     private static IEnumerable<JsonElement> Entries(JsonElement item, string name) =>
         item.TryGetProperty(name, out var values) && values.ValueKind == JsonValueKind.Array ? values.EnumerateArray() : [];
+
+    // The media server's count of the songs it holds for a library album; a service album's own track count.
+    private static int? SongCount(JsonElement item, Album? album)
+    {
+        if (V2TrackReader.Int(item, "ChildCount") is > 0 and var held) return held;
+        if (album?.SongCount is > 0) return album.SongCount;
+        return album?.Songs.Count is > 0 and var listed ? listed : null;
+    }
 }
