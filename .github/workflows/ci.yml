@@ -184,6 +184,16 @@ jobs:
         run: |
           npm ci
 
+      - name: WebUI lint
+        working-directory: webui
+        run: python3 ../tools/tests/timing_report.py --name webui-lint -- npm run lint
+
+      # Turn this on in the change that applies the one-time `npm run format` to the whole WebUI; until then
+      # most files would fail it.
+      # - name: WebUI formatting
+      #   working-directory: webui
+      #   run: python3 ../tools/tests/timing_report.py --name webui-format -- npm run format:check
+
       - name: WebUI check
         working-directory: webui
         run: python3 ../tools/tests/timing_report.py --name webui-check -- npm run check
