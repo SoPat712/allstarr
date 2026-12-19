@@ -73,7 +73,7 @@ Your music apps show your own library just like before. Songs from connected ser
 
 A few built-in sources need no account at all:
 
-- **Monochrome** is a lossless streaming source that needs no account. It plays songs other sources have found, but it can't search on its own.
+- **Monochrome** is a lossless streaming source that needs no account. It plays songs other sources have found, but it can't search on its own. Unfortunately, since December 2026 the service asks for a check in a web browser before it plays anything, and Allstarr runs on a server, so it can't pass that check. Until that changes, its page in **Sources** says **Needs a browser check** and your other sources play those songs instead.
 - **ArtistGrid** lists individual versions from artist trackers, such as leaks and alternate takes. It's **Manual only** by default. Search for the artist's name (and a song title, if you like), then pick the exact version in a match.
 
 If you're curious how playback picks a source, or what `[A]` titles mean in each app, it's all in [client compatibility](operations/client-compatibility.md).
