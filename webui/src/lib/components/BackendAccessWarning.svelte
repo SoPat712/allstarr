@@ -2,12 +2,13 @@
   import { Button } from "$lib/components/ui/button";
   import { onMount } from "svelte";
   import { setupAccess } from "$lib/access-api";
-  // "new": access was never saved (a fresh install or an upgrade before its import); "broken": it stopped working.
+  // "new": access was never given (a fresh install, one set up without scan access, or an upgrade before its import);
+  // "broken": saved access stopped working.
   let missing = $state<"" | "new" | "broken">("");
   onMount(() => {
     let active = true;
     void setupAccess.backend().then(({ settings }) => {
-      if (active) missing = !settings.supported || settings.configured && !settings.needsReview ? "" : settings.connectionSaved ? "broken" : "new";
+      if (active) missing = !settings.supported || settings.configured && !settings.needsReview ? "" : settings.connectionSaved && settings.configured ? "broken" : "new";
     }).catch(() => {});
     return () => { active = false; };
   });
