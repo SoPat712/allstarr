@@ -474,6 +474,29 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         VerifySearchCount(provider, "songs", 4);
     }
 
+    [Theory]
+    [InlineData(ProviderUseMode.Automatic, LogLevel.Warning)]
+    // A source asked only when someone picks it (ArtistGrid) was never relied on: its cooldown is no warning.
+    [InlineData(ProviderUseMode.ManualOnly, LogLevel.Information)]
+    public async Task MetadataSearch_ACooldownWarnsOnlyForASourceUsedAutomatically(ProviderUseMode useMode, LogLevel level)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var provider = DelayedSearchProvider("artistgrid", clock, TimeSpan.Zero);
+        provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ThrowsAsync(new HttpRequestException("unavailable"));
+        var log = new Mock<ILogger<ProtocolProviderGateway>>();
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), null, log.Object, useMode, provider.Object);
+        var context = Context();
+
+        for (var index = 0; index < 4; index++)
+            Assert.Empty((await gateway.SearchAsync(context, "Track", 10, 0, 0)).Songs);
+
+        foreach (var logged in new[] { LogLevel.Warning, LogLevel.Information })
+            log.Verify(item => item.Log(logged, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString()!.StartsWith("Search for artistgrid cooling down", StringComparison.Ordinal)),
+                null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), logged == level ? Times.Once() : Times.Never());
+    }
+
     [Fact]
     public async Task MetadataSearch_RateLimitsPauseForTheirRetryAfterInsteadOfTheFailureCooldown()
     {
@@ -697,9 +720,14 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         BudgetGateway(clock, cache, settings, null, capabilities);
 
     private static ProtocolProviderGateway BudgetGateway(ManualTimeProvider clock, IApplicationCache cache,
-        CacheSettings? settings, ILogger<ProtocolProviderGateway>? log, params IProviderMetadataCapability[] capabilities)
+        CacheSettings? settings, ILogger<ProtocolProviderGateway>? log, params IProviderMetadataCapability[] capabilities) =>
+        BudgetGateway(clock, cache, settings, log, ProviderUseMode.Automatic, capabilities);
+
+    private static ProtocolProviderGateway BudgetGateway(ManualTimeProvider clock, IApplicationCache cache,
+        CacheSettings? settings, ILogger<ProtocolProviderGateway>? log, ProviderUseMode useMode,
+        params IProviderMetadataCapability[] capabilities)
     {
-        var registry = MetadataRegistry(capabilities);
+        var registry = MetadataRegistry(useMode, capabilities);
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
         router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
             .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry, capabilities));

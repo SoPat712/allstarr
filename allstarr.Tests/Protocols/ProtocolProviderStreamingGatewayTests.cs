@@ -9,6 +9,7 @@ using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace allstarr.Tests;
@@ -16,10 +17,11 @@ namespace allstarr.Tests;
 public sealed partial class ProtocolProviderStreamingGatewayTests
 {
     [Theory]
-    [InlineData("apple-download-sign-in-required", "Apple download needs sign-in.")]
-    [InlineData("account-required", "Apple download needs sign-in.")]
-    [InlineData("apple-download-gateway-update-required", "Apple download gateway needs an update.")]
-    public async Task MissingAppleSessionReportsServiceUnavailableWithSignInReason(string reason, string message)
+    [InlineData("apple-download-sign-in-required", "Apple download needs sign-in.", LogLevel.Warning)]
+    // No Apple account at all: Apple downloads were never set up, so the refusal is no warning.
+    [InlineData("account-required", "Apple download needs sign-in.", LogLevel.Debug)]
+    [InlineData("apple-download-gateway-update-required", "Apple download gateway needs an update.", LogLevel.Warning)]
+    public async Task MissingAppleSessionReportsServiceUnavailableWithSignInReason(string reason, string message, LogLevel level)
     {
         var router = new Mock<IProviderRouter>();
         router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
@@ -27,13 +29,16 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 request, [], new(request.CorrelationId, request.Capability, null, null,
                     [new("apple-musickit", null, ProviderRouteDecisionStatus.Rejected,
                         reason, 0)])));
-        var gateway = new ProtocolProviderGateway(router.Object, MetadataRegistry(), new HttpClientFactory(), audioVerifier: FixtureAudioVerifier.Instance);
+        var logged = new GatewayLog();
+        var gateway = new ProtocolProviderGateway(router.Object, MetadataRegistry(), new HttpClientFactory(), logger: logged,
+            audioVerifier: FixtureAudioVerifier.Instance);
 
         var error = await Assert.ThrowsAsync<ProtocolProviderUnavailableException>(() => gateway.OpenStreamAsync(
             Context(), "apple-download", "1881685399", ProviderAudioQuality.Any, null));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, error.StatusCode);
         Assert.Equal(message, error.Message);
+        Assert.Equal(level, Assert.Single(logged.Entries, entry => entry.Message.StartsWith("Apple download", StringComparison.Ordinal)).Level);
     }
 
     [Theory]
@@ -74,6 +79,15 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             Assert.Equal((50, 403), (subsonic.Code, subsonic.StatusCode));
             Assert.Equal(403, jellyfin.statusCode);
         }
+    }
+
+    private sealed class GatewayLog : ILogger<ProtocolProviderGateway>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Entries.Enqueue((logLevel, formatter(state, exception)));
     }
 
     [Theory]
@@ -1218,7 +1232,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 [capability]);
         }));
 
-    private static ProviderRegistry MetadataRegistry(params IProviderMetadataCapability[] capabilities) => new(
+    private static ProviderRegistry MetadataRegistry(params IProviderMetadataCapability[] capabilities) =>
+        MetadataRegistry(ProviderUseMode.Automatic, capabilities);
+
+    private static ProviderRegistry MetadataRegistry(ProviderUseMode useMode, params IProviderMetadataCapability[] capabilities) => new(
         capabilities.Select(capability => new ProviderRegistration(
             new ProviderDescriptor(
                 capability.ProviderId,
@@ -1240,7 +1257,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                         ProviderAccountRequirement.None,
                         "1.0", ["getStreamLease"])
                 ],
-                new ProviderPermissionDescriptor()),
+                new ProviderPermissionDescriptor())
+            { DefaultUseMode = useMode },
             [capability, Mock.Of<IProviderStreamingCapability>(item => item.ProviderId == capability.ProviderId && item.Capability == ProviderCapabilityKind.Streaming)])));
 
     private static ProviderRoutePlan<IProviderStreamingCapability> Plan(

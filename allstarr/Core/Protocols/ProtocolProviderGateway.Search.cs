@@ -302,6 +302,10 @@ public sealed partial class ProtocolProviderGateway
                     if (backgroundWork)
                         logger?.LogInformation("Background search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
                             candidate.Provider.Id, lane.RetryAfter, reason);
+                    // A source used only when someone picks it (ArtistGrid's trackers, say) was asked in passing.
+                    else if (!IsAutomaticProvider(NormalizeProvider(candidate.Provider.Id), null))
+                        logger?.LogInformation("Search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
+                            candidate.Provider.Id, lane.RetryAfter, reason);
                     else
                         logger?.LogWarning("Search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
                             candidate.Provider.Id, lane.RetryAfter, reason);

@@ -2708,7 +2708,9 @@ public sealed partial class ProtocolProviderGateway(
         if (rejection.ReasonCode == ProviderError.AppleDownloadSignInRequired().Code ||
             rejection.ProviderId == ProviderIds.AppleMusicKit && rejection.ReasonCode == "account-required")
         {
-            if (!quiet) logger?.LogWarning("Apple download needs sign-in ({Provider})", rejection.ProviderId);
+            // Without any Apple account, Apple downloads were never set up: that is no warning, only a note for debugging.
+            var setUp = rejection.ReasonCode == ProviderError.AppleDownloadSignInRequired().Code;
+            if (!quiet) logger?.Log(setUp ? LogLevel.Warning : LogLevel.Debug, "Apple download needs sign-in ({Provider})", rejection.ProviderId);
             throw new ProtocolProviderUnavailableException(ProviderError.AppleDownloadSignInRequired());
         }
         if (rejection.ReasonCode is "health-degraded" or "health-unavailable" or "health-unauthorized" or
