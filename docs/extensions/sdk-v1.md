@@ -236,7 +236,7 @@ For the SpotiFLAC Apple Music package, catalog metadata can work without a subsc
 
 ## Registries and ownership
 
-I don't bundle a registry or any third-party extension packages with Allstarr: it ships the SDK and control plane, and administrators add registries explicitly. A registry cannot be removed while installed packages still depend on it; remove those packages first.
+Allstarr ships the SDK and control plane, not a bundled registry or third-party extension packages: I leave it to administrators to add registries explicitly. A registry cannot be removed while installed packages still depend on it; remove those packages first.
 
 A registry (shown in the WebUI as a catalog) is a public HTTPS JSON document of at most 4 MiB: an array of entries, or an object holding that array under `extensions`, `items`, `plugins` or `packages`.
 
