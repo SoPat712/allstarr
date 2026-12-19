@@ -1,6 +1,5 @@
 using allstarr.Core.Enrichment;
 using allstarr.Core.Protocols;
-using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 

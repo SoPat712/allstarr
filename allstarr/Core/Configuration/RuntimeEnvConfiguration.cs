@@ -1,7 +1,6 @@
 using allstarr.Core.Operations;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using allstarr.Models.Settings;
+using System.Globalization;
 
 namespace allstarr.Core.Configuration;
 
@@ -179,7 +178,7 @@ public static class RuntimeEnvConfiguration
         var values = LoadDotEnvOverrides(envFilePath).Where(item => IsBootstrapKey(item.Key))
             .ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry variable in Environment.GetEnvironmentVariables())
-            foreach (var mapping in MapEnvVarToConfiguration(Convert.ToString(variable.Key) ?? "", Convert.ToString(variable.Value)))
+            foreach (var mapping in MapEnvVarToConfiguration(Convert.ToString(variable.Key, CultureInfo.InvariantCulture) ?? "", Convert.ToString(variable.Value, CultureInfo.InvariantCulture)))
                 if (IsBootstrapKey(mapping.Key)) values[mapping.Key] = mapping.Value;
         configuration.AddInMemoryCollection(values);
         var backend = values.GetValueOrDefault("Backend:Type") ?? configuration["Backend:Type"] ?? "Jellyfin";
@@ -220,8 +219,8 @@ public static class RuntimeEnvConfiguration
         foreach (System.Collections.DictionaryEntry variable in Environment.GetEnvironmentVariables())
         {
             foreach (var mapping in MapEnvVarToConfiguration(
-                         Convert.ToString(variable.Key) ?? string.Empty,
-                         Convert.ToString(variable.Value)))
+                         Convert.ToString(variable.Key, CultureInfo.InvariantCulture) ?? string.Empty,
+                         Convert.ToString(variable.Value, CultureInfo.InvariantCulture)))
             {
                 deploymentOwnedKeys.Add(mapping.Key);
                 deploymentOverrides[mapping.Key] = mapping.Value;

@@ -1,9 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using allstarr.Core.Enrichment;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Operations;
-using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Music;
@@ -28,7 +26,7 @@ public sealed partial class TasteService
         if (snapshot == null || !loaded.ContainsKey(user) || snapshot.Revision != row!.Revision || snapshot.Plays != plays ||
             snapshot.Tags != tags.Changes || clock.UtcNow - snapshot.At >= LoadedFor ||
             snapshot.Profile.Nudges.Any(item => item.ExpiresAt <= clock.UtcNow))
-            _ = RefreshProfileAsync(user);
+            _ = RefreshProfileAsync(user, CancellationToken.None);
         document.Nudges.RemoveAll(item => item.ExpiresAt <= clock.UtcNow);
         if (snapshot == null) document.Scales = Scales(document);
         return (snapshot?.Profile ?? Profile(document)) with

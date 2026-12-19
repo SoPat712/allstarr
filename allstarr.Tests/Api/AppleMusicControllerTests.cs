@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.IO;
 using allstarr.Controllers;
 using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Http;

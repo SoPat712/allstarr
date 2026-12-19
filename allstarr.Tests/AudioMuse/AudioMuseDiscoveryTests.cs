@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.AudioMuse;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using Microsoft.EntityFrameworkCore;
@@ -39,8 +38,8 @@ public sealed class AudioMuseDiscoveryTests
         var preview = await f.Discovery.SimilarAsync(f.Context, "seed", 25, default);
         Assert.Null(preview.Reason);
         Assert.Equal(new[] { "2", "1" }, preview.Tracks.Select(t => t.Id));
-        Assert.All(f.Requests.Where(p => p.StartsWith("/api/models") || p.StartsWith("/api/search_tracks") ||
-            p.StartsWith("/api/track?") || p.StartsWith("/api/similar_tracks")), p => Assert.Contains("server=home", p));
+        Assert.All(f.Requests.Where(p => p.StartsWith("/api/models", StringComparison.Ordinal) || p.StartsWith("/api/search_tracks", StringComparison.Ordinal) ||
+            p.StartsWith("/api/track?", StringComparison.Ordinal) || p.StartsWith("/api/similar_tracks", StringComparison.Ordinal)), p => Assert.Contains("server=home", p));
     }
 
     [Theory]

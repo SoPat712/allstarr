@@ -2,8 +2,6 @@ using System.Globalization;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Protocols;
-using allstarr.Core.Settings;
-using allstarr.Core.Storage;
 
 namespace allstarr.Core.Releases;
 

@@ -95,7 +95,6 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
                 return new(await AdoptFinalizedJournalAsync(pending, request, root, referenceKey, journal, cancellationToken), null);
             if (File.Exists(pending.StagingPath)) File.Delete(pending.StagingPath);
             DeleteJournal(journal);
-            pending = null;
         }
 
         // A library file Allstarr placed and someone has since deleted leaves its record holding the name. That record

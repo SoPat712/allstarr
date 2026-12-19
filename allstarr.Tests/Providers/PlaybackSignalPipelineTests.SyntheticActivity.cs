@@ -7,9 +7,7 @@ using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace allstarr.Tests;
 

@@ -7,7 +7,6 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
-using Microsoft.Extensions.Logging;
 
 namespace allstarr.Core.Music;
 

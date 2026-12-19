@@ -15,7 +15,6 @@ using allstarr.Models.Settings;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;

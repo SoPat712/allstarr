@@ -3,7 +3,6 @@ using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
-using allstarr.Core.Protocols;
 using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;

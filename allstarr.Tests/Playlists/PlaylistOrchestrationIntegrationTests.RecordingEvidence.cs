@@ -2,7 +2,6 @@ using allstarr.Core.Storage;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using Microsoft.EntityFrameworkCore;

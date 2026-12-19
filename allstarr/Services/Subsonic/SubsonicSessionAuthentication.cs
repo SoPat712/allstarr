@@ -72,6 +72,7 @@ public static class SubsonicSessionAuthentication
         return Has("apiKey") || (Has("u") && (Has("p") || (Has("t") && Has("s"))));
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "The Subsonic protocol defines token authentication as MD5(password + salt).")]
     public static Dictionary<string, string> Create(string username, string password)
     {
         var salt = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));

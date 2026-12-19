@@ -2,8 +2,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using allstarr.Core.Storage;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 namespace allstarr.Core.ClientApi;
 
@@ -332,7 +330,7 @@ public sealed class KaraokeModelService : IKaraokeModelService, IHostedService, 
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _ = Task.Run(() => ScanAsync(_cts.Token));
+        _ = Task.Run(() => ScanAsync(_cts.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
 

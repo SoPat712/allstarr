@@ -2,6 +2,7 @@ using System.Collections;
 using System.Text.RegularExpressions;
 using allstarr.Core.Configuration;
 using allstarr.Core.ManagedFiles;
+using System.Globalization;
 
 namespace allstarr.Core.Storage;
 
@@ -97,7 +98,7 @@ public static partial class ContainerStorageLayout
 
     private static bool SetByContainer(string key, IDictionary environment) => environment.Cast<DictionaryEntry>()
         .SelectMany(variable => RuntimeEnvConfiguration.MapEnvVarToConfiguration(
-            Convert.ToString(variable.Key) ?? "", Convert.ToString(variable.Value)))
+            Convert.ToString(variable.Key, CultureInfo.InvariantCulture) ?? "", Convert.ToString(variable.Value, CultureInfo.InvariantCulture)))
         .Any(mapping => mapping.Key.Equals(key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(mapping.Value));
 
     // Bounded so a large folder cannot delay startup; links are not followed.

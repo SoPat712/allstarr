@@ -177,6 +177,7 @@ public sealed class QobuzMediaClient(HttpClient http, QobuzBundleService bundles
     private sealed class StaleSigningException() : HttpRequestException(
         "Qobuz signing credentials were rejected.", null, HttpStatusCode.BadRequest);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Qobuz defines request_sig as an MD5 digest.")]
     private static string ComputeMD5Signature(string trackId, int formatId, long timestamp, string secret)
     {
         var toSign = $"trackgetFileUrlformat_id{formatId}intentstreamtrack_id{trackId}{timestamp}{secret}";

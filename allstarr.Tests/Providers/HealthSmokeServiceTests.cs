@@ -5,7 +5,6 @@ using System.Net.Http.Json;
 using allstarr.Controllers;
 using allstarr.Core.Configuration;
 using allstarr.Core.Health;
-using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Secrets;

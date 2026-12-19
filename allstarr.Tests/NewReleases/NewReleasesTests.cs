@@ -8,7 +8,6 @@ using allstarr.Core.ClientEvents;
 using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Favorites;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;

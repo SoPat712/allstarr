@@ -1,7 +1,8 @@
-namespace allstarr.Core.ManagedFiles;
-
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using System.Globalization;
+
+namespace allstarr.Core.ManagedFiles;
 
 public sealed class PhysicalManagedFileOperations : IManagedFileOperations
 {
@@ -122,17 +123,17 @@ public sealed class PhysicalManagedFileOperations : IManagedFileOperations
                 for (var index = 0; index < 512; index++) Marshal.WriteByte(buffer, index, 0);
                 if (FStatUnix(handle.DangerousGetHandle().ToInt32(), buffer) != 0) return false;
                 var device = OperatingSystem.IsMacOS()
-                    ? unchecked((uint)Marshal.ReadInt32(buffer, 0)).ToString("x")
-                    : unchecked((ulong)Marshal.ReadInt64(buffer, 0)).ToString("x");
-                var inode = unchecked((ulong)Marshal.ReadInt64(buffer, 8)).ToString("x");
+                    ? unchecked((uint)Marshal.ReadInt32(buffer, 0)).ToString("x", CultureInfo.InvariantCulture)
+                    : unchecked((ulong)Marshal.ReadInt64(buffer, 0)).ToString("x", CultureInfo.InvariantCulture);
+                var inode = unchecked((ulong)Marshal.ReadInt64(buffer, 8)).ToString("x", CultureInfo.InvariantCulture);
                 // Device + inode alone is not a durable identity. Unix filesystems may
                 // immediately reuse an inode after unlinking a file, which could make a
                 // replacement look like the managed output we originally recorded. The
                 // status-change timestamp acts as the inode generation available through
                 // portable stat(2) layouts on our supported Unix platforms.
                 var changeTimeOffset = OperatingSystem.IsMacOS() ? 64 : 104;
-                var changeSeconds = unchecked((ulong)Marshal.ReadInt64(buffer, changeTimeOffset)).ToString("x");
-                var changeNanoseconds = unchecked((ulong)Marshal.ReadInt64(buffer, changeTimeOffset + 8)).ToString("x");
+                var changeSeconds = unchecked((ulong)Marshal.ReadInt64(buffer, changeTimeOffset)).ToString("x", CultureInfo.InvariantCulture);
+                var changeNanoseconds = unchecked((ulong)Marshal.ReadInt64(buffer, changeTimeOffset + 8)).ToString("x", CultureInfo.InvariantCulture);
                 var file = $"{inode}:{changeSeconds}:{changeNanoseconds}";
                 var links = OperatingSystem.IsMacOS()
                     ? unchecked((ushort)Marshal.ReadInt16(buffer, 6))
@@ -165,14 +166,14 @@ public sealed class PhysicalManagedFileOperations : IManagedFileOperations
 
     public void MoveNoReplace(string sourcePath, string destinationPath) => File.Move(sourcePath, destinationPath, overwrite: false);
 
-    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    [DllImport("libc", EntryPoint = "open", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
     private static extern int OpenDirectoryUnix(string path, int flags);
 
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFileWindows(string path, uint access, uint share, IntPtr security,
         uint disposition, uint flags, IntPtr template);
 
-    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    [DllImport("libc", EntryPoint = "link", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
     private static extern int LinkUnix(string existingPath, string newPath);
 
     [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -184,7 +185,7 @@ public sealed class PhysicalManagedFileOperations : IManagedFileOperations
     [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)]
     private static extern int IoctlClone(int descriptor, nuint request, int sourceDescriptor);
 
-    [DllImport("libc", EntryPoint = "clonefile", SetLastError = true)]
+    [DllImport("libc", EntryPoint = "clonefile", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
     private static extern int CloneFileMac(string source, string destination, int flags);
 
     [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
@@ -195,7 +196,7 @@ public sealed class PhysicalManagedFileOperations : IManagedFileOperations
         identity = null!;
         if (!GetFileInformationByHandle(handle, out var info)) return false;
         identity = new ManagedFileSystemIdentity(
-            info.VolumeSerialNumber.ToString("x"),
+            info.VolumeSerialNumber.ToString("x", CultureInfo.InvariantCulture),
             $"{info.FileIndexHigh:x8}{info.FileIndexLow:x8}:" +
             $"{info.CreationTime.dwHighDateTime:x8}{info.CreationTime.dwLowDateTime:x8}",
             info.NumberOfLinks);

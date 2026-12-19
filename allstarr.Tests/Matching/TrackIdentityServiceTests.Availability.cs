@@ -1,6 +1,5 @@
 using System.Net;
 using allstarr.Core.Identity;
-using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using Microsoft.Extensions.Configuration;

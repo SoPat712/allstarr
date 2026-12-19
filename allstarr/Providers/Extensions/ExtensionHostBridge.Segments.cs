@@ -143,7 +143,7 @@ public partial class ExtensionHostBridge
         {
             var attemptHeaders = headers;
             long written = 0;
-            SegmentFailure? failure = null;
+            SegmentFailure? failure;
             try
             {
                 var current = uri;

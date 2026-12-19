@@ -1,9 +1,7 @@
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
-using allstarr.Models.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 using Moq;
 
 namespace allstarr.Tests;

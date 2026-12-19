@@ -526,17 +526,17 @@ public static partial class FuzzyMatcher
             return 95;
         }
 
-        if (targetNorm.StartsWith(queryNorm) || queryNorm.StartsWith(targetNorm))
+        if (targetNorm.StartsWith(queryNorm, StringComparison.Ordinal) || queryNorm.StartsWith(targetNorm, StringComparison.Ordinal))
         {
             return 90;
         }
 
         if (targetNorm.Contains($" {queryNorm} ") ||
-            targetNorm.StartsWith($"{queryNorm} ") ||
-            targetNorm.EndsWith($" {queryNorm}") ||
+            targetNorm.StartsWith($"{queryNorm} ", StringComparison.Ordinal) ||
+            targetNorm.EndsWith($" {queryNorm}", StringComparison.Ordinal) ||
             queryNorm.Contains($" {targetNorm} ") ||
-            queryNorm.StartsWith($"{targetNorm} ") ||
-            queryNorm.EndsWith($" {targetNorm}"))
+            queryNorm.StartsWith($"{targetNorm} ", StringComparison.Ordinal) ||
+            queryNorm.EndsWith($" {targetNorm}", StringComparison.Ordinal))
         {
             return 85;
         }

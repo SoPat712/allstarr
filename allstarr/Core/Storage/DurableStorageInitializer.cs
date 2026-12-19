@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using System.Globalization;
 
 namespace allstarr.Core.Storage;
 
@@ -101,7 +102,7 @@ public sealed class DurableStorageInitializer(
         {
             await using var command = context.Database.GetDbConnection().CreateCommand();
             command.CommandText = "SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_stat1';";
-            var gathered = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) > 0;
+            var gathered = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) > 0;
             await context.Database.ExecuteSqlRawAsync(gathered ? "PRAGMA optimize=0x10002;" : "ANALYZE;", cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

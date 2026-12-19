@@ -161,7 +161,7 @@ public sealed class ProviderIdProperties(ProviderIdProperties.HostFixture host) 
             base.Dispose(disposing);
             if (!disposing || !Directory.Exists(_database.StorageOptions.DataDirectory)) return;
             _database.ClearHostPool();
-            _database.DisposeAsync().GetAwaiter().GetResult();
+            _database.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 }

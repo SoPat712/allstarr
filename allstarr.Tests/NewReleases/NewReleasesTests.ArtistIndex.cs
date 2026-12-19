@@ -365,7 +365,7 @@ public sealed partial class NewReleasesTests
     public async Task LibraryIndex_artist_shares_public_catalog_metadata_but_requires_access_and_verified_links()
     {
         await ArtistSongAsync("First", "winner");
-        var second = await ArtistSongAsync("Second", "winner");
+        await ArtistSongAsync("Second", "winner");
         Assert.Single(await ArtistIndex().ReadAsync(_second, "Artist"));
         await using (var db = _factory.CreateDbContext())
         {
@@ -521,7 +521,7 @@ public sealed partial class NewReleasesTests
                 {
                     // Each artist's check waits here until all three are waiting; one waiting alone gives up instead of hanging.
                     if (Interlocked.Increment(ref waiting) == 3) together.TrySetResult();
-                    await Task.WhenAny(together.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+                    await Task.WhenAny(together.Task, Task.Delay(TimeSpan.FromSeconds(5), _));
                     Interlocked.Decrement(ref waiting);
                 }
                 return new BackendLibraryAccessContext(new(ProtocolKind.Subsonic, "main", owner.ToString(),

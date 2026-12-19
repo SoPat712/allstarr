@@ -13,7 +13,6 @@ using allstarr.Core.Routing;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
-using allstarr.Models.Search;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 

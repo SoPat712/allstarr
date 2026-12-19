@@ -10,7 +10,6 @@ using allstarr.Services.AppleMusic;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Models.Lyrics;
-using allstarr.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;

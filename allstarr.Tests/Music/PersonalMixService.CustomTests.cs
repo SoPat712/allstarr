@@ -1,7 +1,6 @@
 using allstarr.Core.Enrichment;
 using allstarr.Core.Music;
 using allstarr.Models.Domain;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 using allstarr.Core.Protocols;
 

@@ -1,4 +1,3 @@
-using allstarr.Core.Configuration;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Storage;

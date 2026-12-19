@@ -41,7 +41,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 // Search's own check (the one with the song's facts) waits less than the second search gives it, so it
                 // still finishes when nothing else checks the second song meanwhile.
                 if (lookups.Any(lookup => lookup.PublicId == first.Id && lookup.Facts != null))
-                    overlapped = await Task.WhenAny(secondChecked.Task, Task.Delay(750)) == secondChecked.Task;
+                    overlapped = await Task.WhenAny(secondChecked.Task, Task.Delay(750, CancellationToken.None)) == secondChecked.Task;
                 return (IReadOnlyDictionary<string, string>)new Dictionary<string, string>();
             });
         using var factory = SearchV2Factory(gateway, _ => Json(200, """{"Items":[]}"""), services =>

@@ -1,4 +1,3 @@
-using Xunit;
 using allstarr.Services.Common;
 
 namespace allstarr.Tests;

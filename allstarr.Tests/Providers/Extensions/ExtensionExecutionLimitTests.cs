@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Extensions;
-using allstarr.Core.Routing;
 using allstarr.Services.Common;
 using Jint.Runtime;
 using Microsoft.Extensions.Logging;

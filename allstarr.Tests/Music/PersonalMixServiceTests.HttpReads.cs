@@ -1,6 +1,5 @@
 using System.Net;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using Microsoft.EntityFrameworkCore;

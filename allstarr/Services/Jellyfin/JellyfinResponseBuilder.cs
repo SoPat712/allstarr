@@ -814,10 +814,6 @@ public partial class JellyfinResponseBuilder
     public Dictionary<string, object?> ConvertPlaylistToJellyfinItem(ExternalPlaylist playlist, IQueryCollection? query,
         bool includeAllFields = false)
     {
-        var curatorName = !string.IsNullOrEmpty(playlist.CuratorName)
-            ? playlist.CuratorName
-            : playlist.Provider;
-
         var item = new Dictionary<string, object?>
         {
             ["Name"] = playlist.Name,

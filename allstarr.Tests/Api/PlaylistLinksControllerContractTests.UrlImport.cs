@@ -115,7 +115,7 @@ public sealed partial class PlaylistLinksControllerContractTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+                Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
                 ? "{\"valid\":true,\"user_name\":\"listener\"}" : File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "ListenBrainz", "playlist.json")))
             });
     }

@@ -240,7 +240,7 @@ public static class ProgressiveAudioFinalizer
             foreach (var argument in new[] { "-n", "19", executable }) start.ArgumentList.Add(argument);
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new IOException("The audio finalization process could not start.");
-        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, CancellationToken.None);
         try
         {
             var result = await readOutput(process.StandardOutput.BaseStream, token);

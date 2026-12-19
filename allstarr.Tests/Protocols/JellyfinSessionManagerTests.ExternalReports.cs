@@ -160,7 +160,7 @@ public partial class JellyfinSessionManagerTests
         using var handler = new DelegateHttpMessageHandler(async (request, _) =>
         {
             if (request.RequestUri!.AbsolutePath == "/Sessions/Playing/Stopped")
-                stopBody = await request.Content!.ReadAsStringAsync();
+                stopBody = await request.Content!.ReadAsStringAsync(_);
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
         using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings),

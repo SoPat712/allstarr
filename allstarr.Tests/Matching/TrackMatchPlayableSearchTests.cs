@@ -6,10 +6,7 @@ using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using System.Collections.Immutable;
 using allstarr.Models.Domain;
-using allstarr.Models.Settings;
-using allstarr.Services.Spotify;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Moq;
 
 namespace allstarr.Tests;

@@ -4,7 +4,6 @@ using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
 
 namespace allstarr.Core.Music;
 

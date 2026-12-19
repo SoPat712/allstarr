@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using System.Text.Json;
-using Xunit;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 using allstarr.Services.Jellyfin;

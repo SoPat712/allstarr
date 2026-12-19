@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Configuration;
 using allstarr.Core.Health;
 using allstarr.Core.Jobs;
 using allstarr.Core.Notifications;

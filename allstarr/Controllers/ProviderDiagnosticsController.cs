@@ -8,6 +8,7 @@ using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using System.Globalization;
 
 namespace allstarr.Controllers;
 
@@ -95,7 +96,7 @@ public sealed class ProviderDiagnosticsController(
                 cancellationToken);
             if (result.ReasonCode == LocalCapacityException.Code) LocalCapacityException.MarkResponse(Response);
             if (result.RetryAfterSeconds.HasValue)
-                Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString();
+                Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(CultureInfo.InvariantCulture);
             return StatusCode(result.StatusCode, result);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

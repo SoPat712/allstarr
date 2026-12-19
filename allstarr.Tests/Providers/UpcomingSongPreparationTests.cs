@@ -3,8 +3,6 @@ using System.Text.Json;
 using allstarr.Core.Identity;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
-using allstarr.Models.Settings;
-using Microsoft.Extensions.Options;
 
 namespace allstarr.Tests;
 

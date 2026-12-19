@@ -52,9 +52,9 @@ internal static class LibraryFileOwner
     private const uint StatxUid = 0x8;
     private const uint StatxGid = 0x10;
 
-    [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
+    [DllImport("libc", EntryPoint = "statx", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
     private static extern int StatX(int directory, string path, int flags, uint mask, IntPtr buffer);
 
-    [DllImport("libc", EntryPoint = "lchown", SetLastError = true)]
+    [DllImport("libc", EntryPoint = "lchown", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
     internal static extern int LChown(string path, uint owner, uint group);
 }

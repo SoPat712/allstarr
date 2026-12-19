@@ -3,7 +3,6 @@ using System.Text.Json;
 using allstarr.Core.Protocols;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Moq;
 
 namespace allstarr.Tests;
 

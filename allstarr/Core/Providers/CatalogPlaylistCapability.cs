@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
-using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 
 namespace allstarr.Core.Providers;

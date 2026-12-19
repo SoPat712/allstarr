@@ -1,10 +1,6 @@
 using allstarr.Core.Providers.Qobuz;
 using allstarr.Core.Providers.Spotify;
-using allstarr.Models.Domain;
-using allstarr.Models.Settings;
-using allstarr.Models.Subsonic;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Moq;
 using Moq.Protected;
 using System.Net;

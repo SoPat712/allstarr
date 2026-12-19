@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols.Jellyfin;

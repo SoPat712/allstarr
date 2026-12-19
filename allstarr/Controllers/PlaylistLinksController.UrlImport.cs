@@ -1,6 +1,5 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Playlists;
-using allstarr.Core.Routing;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 

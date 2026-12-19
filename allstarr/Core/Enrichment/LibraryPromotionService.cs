@@ -11,6 +11,7 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 namespace allstarr.Core.Enrichment;
 
@@ -625,7 +626,7 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
         var release = supported != null && supported.GetValueOrDefault("musicbrainz_recordingid") == recordingMbid &&
             Guid.TryParse(supported.GetValueOrDefault("musicbrainz_releaseid"), out var releaseMbid) ? releaseMbid.ToString("D") : null;
         var metadata = new MetadataEnrichmentPlanner().CreatePlan(new(new(track.Title), new(track.Artist), new(track.Album),
-            new(track.AlbumArtist), Year: new(track.Year?.ToString()), Track: new(track.Track?.ToString())),
+            new(track.AlbumArtist), Year: new(track.Year?.ToString(CultureInfo.InvariantCulture)), Track: new(track.Track?.ToString(CultureInfo.InvariantCulture))),
             new(recordingMbid, release, null, null, null, null, null, null, null, null, null));
         var artifact = await db.Set<ProviderDownloadArtifactEntity>().AsNoTracking().SingleAsync(item => item.Id == source.Id, token);
         fields["title"] = track.Title;

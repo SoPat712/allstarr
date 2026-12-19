@@ -214,7 +214,7 @@ public sealed class MediaDurationHeadersTests
         var bytes = CreateMp3Frame(id3Length, frameLength, crcProtected, footer);
         var frameStart = id3Length;
         var tagStart = frameStart + 4 + 32;
-        tagNameu8(tagName).CopyTo(bytes.AsSpan(tagStart, 4));
+        TagNameBytes(tagName).CopyTo(bytes.AsSpan(tagStart, 4));
         BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(tagStart + 4, 4), 7);
         BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(tagStart + 8, 4), count);
         BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(tagStart + 12, 4), (uint)frameLength * 38U);
@@ -251,7 +251,7 @@ public sealed class MediaDurationHeadersTests
             bytes[index] = (byte)(index * 11);
         return bytes;
     }
-    private static byte[] tagNameu8(string value) => Encoding.ASCII.GetBytes(value);
+    private static byte[] TagNameBytes(string value) => Encoding.ASCII.GetBytes(value);
     private static Mp4Fixture CreateMovie(
         uint movieTimescale,
         uint mediaTimescale,

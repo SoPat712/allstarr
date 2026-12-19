@@ -1,7 +1,5 @@
-using System.Net;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.ArtistGrid;
 
 namespace allstarr.Tests.Providers;
 

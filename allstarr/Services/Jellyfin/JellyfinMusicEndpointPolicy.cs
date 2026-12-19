@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http;
 using System.Globalization;
 
 namespace allstarr.Services.Jellyfin;

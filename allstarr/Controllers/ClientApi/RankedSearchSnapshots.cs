@@ -5,6 +5,7 @@ using allstarr.Core.ClientApiV2;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 using allstarr.Services.Common;
+using System.Globalization;
 
 namespace allstarr.Controllers.ClientApi;
 
@@ -65,7 +66,7 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
                 {
                     return elem.GetDouble();
                 }
-                return Convert.ToDouble(obj);
+                return Convert.ToDouble(obj, CultureInfo.InvariantCulture);
             }
             return 0.0;
         }

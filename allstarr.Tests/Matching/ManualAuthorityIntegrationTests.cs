@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;

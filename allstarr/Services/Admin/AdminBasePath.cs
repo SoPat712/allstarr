@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Configuration;
-
 namespace allstarr.Services.Admin;
 
 /// <summary>
@@ -58,6 +56,7 @@ public sealed class AdminBasePath
             >= '0' and <= '9' or
             '-' or '_');
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2208:Instantiate argument exceptions correctly", Justification = "The value comes from configuration; the parameter name is the configuration key.")]
     private static ArgumentException Invalid(string value) =>
         new(
             $"Configuration '{ConfigurationKey}' must be empty or a slash-prefixed path containing only ASCII alphanumeric, hyphen, and underscore segments; received '{value}'.",

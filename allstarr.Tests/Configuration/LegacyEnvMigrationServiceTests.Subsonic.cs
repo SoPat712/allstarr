@@ -1,14 +1,11 @@
 using allstarr.Core.Configuration;
-using allstarr.Core.Identity;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace allstarr.Tests;

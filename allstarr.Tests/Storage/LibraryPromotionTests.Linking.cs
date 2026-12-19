@@ -5,7 +5,6 @@ using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Favorites;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
@@ -323,7 +322,7 @@ public sealed partial class LibraryPromotionTests
             {
                 if (accepted) nativeHearts.Add(backend.VerifiedPrincipalId);
                 if (revoke && backend.VerifiedPrincipalId == "principal")
-                    await new FavoriteActionPipeline(factory, queue, new SystemPlatformClock()).RecordAsync(new(Context, external, FavoriteOperation.Unfavorite, "removed-during-transfer"));
+                    await new FavoriteActionPipeline(factory, queue, new SystemPlatformClock()).RecordAsync(new(Context, external, FavoriteOperation.Unfavorite, "removed-during-transfer"), CancellationToken.None);
                 return accepted;
             });
         target.Setup(item => item.UnfavoriteAsync(It.IsAny<BackendPlaylistTargetContext>(), "native", It.IsAny<CancellationToken>()))

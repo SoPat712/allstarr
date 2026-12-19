@@ -1,5 +1,3 @@
-using System.Net;
-
 namespace allstarr.Tests;
 
 public sealed partial class ProtocolRouteFixtureTests

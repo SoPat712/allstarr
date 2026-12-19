@@ -4,7 +4,6 @@ using allstarr.Core.Playback;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
-using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 using Moq;

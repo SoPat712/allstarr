@@ -24,9 +24,7 @@ using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using allstarr.Models.Settings;
 using allstarr.Models.Subsonic;
-using allstarr.Services;
 using allstarr.Services.Common;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Protocols;

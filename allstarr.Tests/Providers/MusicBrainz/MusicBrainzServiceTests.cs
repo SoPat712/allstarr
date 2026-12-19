@@ -6,7 +6,6 @@ using System.Collections.Immutable;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Settings;
 using allstarr.Models.Settings;
-using allstarr.Core.Intelligence;
 using allstarr.Services.MusicBrainz;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;

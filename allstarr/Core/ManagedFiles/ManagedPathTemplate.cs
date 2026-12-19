@@ -39,6 +39,7 @@ public static partial class ManagedPathTemplate
     private const int MaxCharacters = 180;
     private const int MaxNameBytes = 255;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2208:Instantiate argument exceptions correctly", Justification = "RenderToken renders part of Render's template argument, which the error names.")]
     private static string RenderToken(Match match, ManagedTrackPathValues values)
     {
         var name = match.Groups[1].Value;

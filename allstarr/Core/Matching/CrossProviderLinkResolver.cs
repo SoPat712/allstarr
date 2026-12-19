@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
-using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
 using Microsoft.Extensions.Options;

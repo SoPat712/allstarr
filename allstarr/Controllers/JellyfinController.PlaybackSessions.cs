@@ -952,7 +952,7 @@ public partial class JellyfinController
                     }
 
                     var position = positionTicks.HasValue
-                        ? TimeSpan.FromTicks(positionTicks.Value).ToString(@"mm\:ss")
+                        ? TimeSpan.FromTicks(positionTicks.Value).ToString(@"mm\:ss", CultureInfo.InvariantCulture)
                         : "unknown";
 
                     Song? song = null;

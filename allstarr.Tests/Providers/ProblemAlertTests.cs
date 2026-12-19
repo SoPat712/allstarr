@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using allstarr.Controllers;
-using allstarr.Core.Configuration;
 using allstarr.Core.Health;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;

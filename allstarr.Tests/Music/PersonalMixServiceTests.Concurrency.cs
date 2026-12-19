@@ -168,8 +168,8 @@ public sealed partial class PersonalMixServiceTests
         access.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .Returns(async (ProtocolExecutionContext _, CancellationToken token) =>
             {
-                await service.ListAsync(owner, "UTC", token).WaitAsync(CompletionDeadline);
-                await service.ListAsync(owner, "UTC", token).WaitAsync(CompletionDeadline);
+                await service.ListAsync(owner, "UTC", token).WaitAsync(CompletionDeadline, token);
+                await service.ListAsync(owner, "UTC", token).WaitAsync(CompletionDeadline, token);
                 Interlocked.Increment(ref polls);
                 return new BackendLibraryAccess(true, []);
             });

@@ -8,6 +8,7 @@ using allstarr.Core.Storage;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 namespace allstarr.Core.Playback;
 
@@ -190,7 +191,7 @@ public sealed partial class ListeningStatsService
         for (var index = 0; index < known.Count; index++)
             protectedText = protectedText.Replace(known[index], $"\u0001{index}\u0002", StringComparison.OrdinalIgnoreCase);
         return Regex.Split(protectedText, @", | & | feat\. | ft\. | x ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-            .Select(name => Regex.Replace(name, "\u0001(\\d+)\u0002", match => known[int.Parse(match.Groups[1].Value)]).Trim())
+            .Select(name => Regex.Replace(name, "\u0001(\\d+)\u0002", match => known[int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)]).Trim())
             .Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 

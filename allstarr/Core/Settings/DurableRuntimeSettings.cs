@@ -6,7 +6,6 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
-using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
@@ -1017,7 +1016,6 @@ public sealed class RuntimeSettingsLiveOptions
     private readonly AppleDownloadSettings _apple;
     private readonly SpotifyApiSettings _spotifyApi;
     private readonly SpotifyImportSettings _spotifyImport;
-    private readonly MusicBrainzSettings _musicBrainz;
     private readonly ScrobblingSettings _scrobbling;
     private readonly PlaybackSettings _playback;
     private readonly JellyfinSettings _jellyfin;
@@ -1037,8 +1035,7 @@ public sealed class RuntimeSettingsLiveOptions
         _capacity = capacity ?? new(configuration);
         _bootstrapAppleBaseUrl = configuration["AppleDownload:BaseUrl"];
         (_cache, _deezer, _qobuz, _apple) = (cache.Value, deezer.Value, qobuz.Value, apple.Value);
-        (_spotifyApi, _spotifyImport, _musicBrainz, _scrobbling) =
-            (spotifyApi.Value, spotifyImport.Value, musicBrainz.Value, scrobbling.Value);
+        (_spotifyApi, _spotifyImport, _scrobbling) = (spotifyApi.Value, spotifyImport.Value, scrobbling.Value);
         (_jellyfin, _subsonic) = (jellyfin.Value, subsonic.Value);
         _playback = playback?.Value ?? new();
     }

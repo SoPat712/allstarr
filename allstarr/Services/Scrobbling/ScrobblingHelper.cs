@@ -62,7 +62,7 @@ public class ScrobblingHelper
             var musicBrainzId = ExtractMusicBrainzId(item);
 
             var path = item.TryGetProperty("Path", out var pathProp) ? pathProp.GetString() : null;
-            var isExternal = path?.StartsWith("ext-") == true ||
+            var isExternal = path?.StartsWith("ext-", StringComparison.Ordinal) == true ||
                              path?.Contains("/kept/") == true ||
                              path?.Contains("\\kept\\") == true;
 

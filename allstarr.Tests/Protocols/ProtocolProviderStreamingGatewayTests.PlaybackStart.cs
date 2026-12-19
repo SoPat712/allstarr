@@ -6,7 +6,6 @@ using allstarr.Core.Health;
 using allstarr.Core.Downloads;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
-using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Services.Local;
 using allstarr.Models.Settings;

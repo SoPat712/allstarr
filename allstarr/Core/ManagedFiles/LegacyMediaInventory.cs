@@ -6,7 +6,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Configuration;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace allstarr.Core.ManagedFiles;
 

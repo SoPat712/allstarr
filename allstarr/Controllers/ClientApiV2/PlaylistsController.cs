@@ -3,7 +3,6 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
-using allstarr.Core.ClientApiV2;
 using allstarr.Core.Playlists;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;

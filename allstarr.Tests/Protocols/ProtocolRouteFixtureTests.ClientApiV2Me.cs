@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using allstarr.Core.Artwork;
-using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Intelligence;

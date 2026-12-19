@@ -161,10 +161,6 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
     }
 
-    /// <summary>
-    /// getLyricsBySongId. Without <paramref name="enhanced"/> the shape is songLyrics version 1; with it, the entry is
-    /// marked <c>kind="main"</c> and word timing is added as <c>cueLine</c> entries (songLyrics version 2).
-    /// </summary>
     /// <summary>The classic getLyrics answer: the words as one text, with the artist and title asked for.</summary>
     public IActionResult CreateLyricsResponse(string format, string artist, string title, string text)
     {
@@ -178,6 +174,10 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
     }
 
+    /// <summary>
+    /// getLyricsBySongId. Without <paramref name="enhanced"/> the shape is songLyrics version 1; with it, the entry is
+    /// marked <c>kind="main"</c> and word timing is added as <c>cueLine</c> entries (songLyrics version 2).
+    /// </summary>
     public IActionResult CreateLyricsBySongIdResponse(
         string format,
         SubsonicStructuredLyrics? lyrics,
@@ -356,7 +356,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
             if (playlist.CreatedDate.HasValue)
             {
                 album["year"] = playlist.CreatedDate.Value.Year;
-                album["created"] = playlist.CreatedDate.Value.ToString("yyyy-MM-ddTHH:mm:ss");
+                album["created"] = playlist.CreatedDate.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
             }
             if (!string.IsNullOrWhiteSpace(playlist.CoverUrl)) album["coverArt"] = playlist.Id;
 
@@ -386,7 +386,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         if (playlist.CreatedDate.HasValue)
         {
             albumElement.Add(new XAttribute("year", playlist.CreatedDate.Value.Year));
-            albumElement.Add(new XAttribute("created", playlist.CreatedDate.Value.ToString("yyyy-MM-ddTHH:mm:ss")));
+            albumElement.Add(new XAttribute("created", playlist.CreatedDate.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)));
         }
 
         foreach (var song in tracks)

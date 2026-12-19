@@ -10,6 +10,7 @@ using allstarr.Services.Jellyfin;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using System.Globalization;
 
 namespace allstarr.Core.Playback;
 
@@ -416,7 +417,7 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
         var days = local.GroupBy(DateOnly.FromDateTime).ToDictionary(group => group.Key, group => group.LongCount());
         var byHour = new long[24];
         foreach (var at in local) byHour[at.Hour]++;
-        var biggest = days.OrderByDescending(item => item.Value).ThenBy(item => item.Key).Select(item => new ListeningStatsPoint(item.Key.ToString("yyyy-MM-dd"), item.Value)).FirstOrDefault();
+        var biggest = days.OrderByDescending(item => item.Value).ThenBy(item => item.Key).Select(item => new ListeningStatsPoint(item.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), item.Value)).FirstOrDefault();
 
         var newArtists = Array.Empty<ListeningStatsArtist>();
         var newArtistCount = 0L;
@@ -494,11 +495,11 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
         var first = period.From.HasValue ? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(period.From.Value, zone).DateTime) : days.Keys.Min();
         if (end.DayNumber - first.DayNumber <= 62)
             return ("day", Enumerable.Range(0, end.DayNumber - first.DayNumber + 1).Select(first.AddDays)
-                .Select(day => new ListeningStatsPoint(day.ToString("yyyy-MM-dd"), days.GetValueOrDefault(day))).ToArray());
+                .Select(day => new ListeningStatsPoint(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), days.GetValueOrDefault(day))).ToArray());
         var months = days.GroupBy(item => (item.Key.Year, item.Key.Month)).ToDictionary(group => group.Key, group => group.Sum(item => item.Value));
         var points = new List<ListeningStatsPoint>();
         for (var month = new DateOnly(first.Year, first.Month, 1); month <= end; month = month.AddMonths(1))
-            points.Add(new(month.ToString("yyyy-MM"), months.GetValueOrDefault((month.Year, month.Month))));
+            points.Add(new(month.ToString("yyyy-MM", CultureInfo.InvariantCulture), months.GetValueOrDefault((month.Year, month.Month))));
         return ("month", points);
     }
 

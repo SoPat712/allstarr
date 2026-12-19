@@ -7,7 +7,6 @@ using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Playlists.Sources;
 using allstarr.Models.Settings;
-using System.Net.Http.Json;
 
 namespace allstarr.Core.Providers.Spotify;
 

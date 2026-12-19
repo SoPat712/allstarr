@@ -1,17 +1,8 @@
-using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
-using System.Xml.Linq;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Favorites;
-using allstarr.Core.Identity;
-using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Core.Settings;
-using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 
 namespace allstarr.Tests;

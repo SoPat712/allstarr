@@ -12,8 +12,6 @@ using System.Text.Json;
 using allstarr.Models.Settings;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Settings;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using allstarr.Core.Health;
 using allstarr.Core.Operations;
@@ -107,7 +105,7 @@ public class ProviderStatusManager
     private readonly IServiceProvider? _services;
     private readonly IPlatformClock _clock;
     private readonly Lazy<allstarr.Core.Providers.Lyrics.MusixmatchTokenProvider> _musixmatchTokens;
-    private AppleDownloadEndpointSnapshot? _appleDownloadSnapshot
+    private AppleDownloadEndpointSnapshot? AppleDownloadSnapshot
     {
         get => _health.AppleDownloadSnapshot;
         set => _health.AppleDownloadSnapshot = value;
@@ -458,7 +456,7 @@ public class ProviderStatusManager
     {
         if (key.Provider == ProviderIds.AppleMusicKit &&
             key.Capability is ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics &&
-            _appleDownloadSnapshot is { } apple && apple.State != AppleDownloadEndpointState.Available)
+            AppleDownloadSnapshot is { } apple && apple.State != AppleDownloadEndpointState.Available)
             return baseline with
             {
                 Health = ProviderHealthState.Degraded,
@@ -624,8 +622,8 @@ public class ProviderStatusManager
             }
             var failureReason = key.Provider == ProviderIds.AppleMusicKit &&
                 key.Capability is ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics &&
-                _appleDownloadSnapshot != null
-                ? _appleDownloadSnapshot.Capability(key.Capability).ReasonCode ?? _appleDownloadSnapshot.ReasonCode
+                AppleDownloadSnapshot != null
+                ? AppleDownloadSnapshot.Capability(key.Capability).ReasonCode ?? AppleDownloadSnapshot.ReasonCode
                 : "probe_failed";
             var latencyMilliseconds = probe.MeasuresLatency
                 ? (long?)Math.Max(0, (_clock.UtcNow - startedAt).TotalMilliseconds)
@@ -964,7 +962,7 @@ public class ProviderStatusManager
         {
             (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata or ProviderCapabilities.Playlist) => true,
             (ProviderIds.AppleMusicKit, ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) =>
-                _appleDownloadSnapshot?.Capability(capability).State != AppleDownloadCapabilityState.Unsupported,
+                AppleDownloadSnapshot?.Capability(capability).State != AppleDownloadCapabilityState.Unsupported,
             ("deezer", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
             ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) => true,
@@ -1128,6 +1126,7 @@ public class ProviderStatusManager
     private IProviderRegistry? ProviderRegistry =>
         _services?.GetService<IProviderRegistry>();
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Last.fm defines api_sig as an MD5 digest.")]
     private async Task<ProbeOutcome> TestLastFmAsync(
         IReadOnlyDictionary<string, string>? secrets,
         CancellationToken cancellationToken)
@@ -1466,9 +1465,9 @@ public class ProviderStatusManager
     private async Task<bool> TestAppleDownloadAsync(string capability, CancellationToken cancellationToken)
     {
         if (_appleDownloadDiscovery == null) return false;
-        _appleDownloadSnapshot = await _appleDownloadDiscovery.DiscoverAsync(cancellationToken);
-        return _appleDownloadSnapshot.State == AppleDownloadEndpointState.Available &&
-               _appleDownloadSnapshot.Capability(capability).State == AppleDownloadCapabilityState.Available;
+        AppleDownloadSnapshot = await _appleDownloadDiscovery.DiscoverAsync(cancellationToken);
+        return AppleDownloadSnapshot.State == AppleDownloadEndpointState.Available &&
+               AppleDownloadSnapshot.Capability(capability).State == AppleDownloadCapabilityState.Available;
     }
 
     private async Task<ProbeOutcome> TestDeezerMetadataAsync(CancellationToken cancellationToken)
@@ -1680,10 +1679,6 @@ public class ProviderStatusManager
         !baseline.IsSupported ||
         !baseline.IsEnabled ||
         baseline.Configuration == ProviderConfigurationState.NeedsConfiguration;
-
-    private static bool ReadTrue(JsonElement source, string property) =>
-        source.TryGetProperty(property, out var value) &&
-        value.ValueKind is JsonValueKind.True;
 
     private static bool IsConfiguredValue(string? value) =>
         !string.IsNullOrWhiteSpace(value) &&

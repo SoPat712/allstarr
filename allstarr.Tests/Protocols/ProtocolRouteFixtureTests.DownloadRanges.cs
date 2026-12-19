@@ -2,7 +2,6 @@ using allstarr.Core.Playback;
 using System.Collections.Immutable;
 using System.Net;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Downloads;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;

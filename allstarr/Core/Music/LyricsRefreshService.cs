@@ -4,11 +4,9 @@ using allstarr.Core.ClientApi;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
-using allstarr.Models.Lyrics;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Music;

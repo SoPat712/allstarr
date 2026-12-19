@@ -2,7 +2,6 @@ using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using allstarr.Providers.ListenBrainz;
 using allstarr.Models.Settings;
-using allstarr.Services;
 using allstarr.Core.Providers.Qobuz;
 using allstarr.Core.Providers.ArtistGrid;
 using allstarr.Core.Providers.Monochrome;
@@ -17,7 +16,6 @@ using allstarr.Services.Common;
 using allstarr.Services.Admin;
 using allstarr.Services.Lyrics;
 using allstarr.Services.Scrobbling;
-using allstarr.Services.Spotify;
 using allstarr.Middleware;
 using allstarr.Filters;
 using allstarr.Core.Storage;
@@ -33,7 +31,6 @@ using allstarr.Core.Providers.Deezer;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Core.Providers.LastFm;
-using allstarr.Core.Providers.AppleDownload;
 using allstarr.Core.Providers;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Protocols;
@@ -55,8 +52,6 @@ using Microsoft.Extensions.Http;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using System.Net;
-using System.IO;
-using System.Reflection;
 
 // The pool adds only about one thread a second once it runs short, which turns a burst of blocking work into seconds of
 // waiting for every request. Idle threads cost little and retire on their own.
@@ -985,7 +980,7 @@ public partial class Program
 }
 
 // Only one protocol catch-all can be registered; Jellyfin and Subsonic routes conflict.
-class BackendControllerFeatureProvider : Microsoft.AspNetCore.Mvc.Controllers.ControllerFeatureProvider
+internal class BackendControllerFeatureProvider : Microsoft.AspNetCore.Mvc.Controllers.ControllerFeatureProvider
 {
     private readonly BackendType _backendType;
 

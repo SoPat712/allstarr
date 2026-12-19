@@ -40,30 +40,30 @@ catch (ScopedPlaybackScrobbleDeliveryException ex)
 await queue.CompleteAsync(claim, result);
 return 0;
 
-sealed class Factory(string path) : IDbContextFactory<AllstarrDbContext>
+internal sealed class Factory(string path) : IDbContextFactory<AllstarrDbContext>
 {
     public AllstarrDbContext CreateDbContext() => new(new DbContextOptionsBuilder<AllstarrDbContext>()
         .UseSqlite($"Data Source={path};Pooling=False;Foreign Keys=True")
         .AddInterceptors(new SqlitePragmaInterceptor()).Options);
     public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
 }
-sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow => DateTimeOffset.UtcNow; }
-sealed class Tracks : IPlaybackTrackResolver
+internal sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow => DateTimeOffset.UtcNow; }
+internal sealed class Tracks : IPlaybackTrackResolver
 {
     public Task<PlaybackTrackSnapshot?> ResolveAsync(PlaybackSignalPayload payload, CancellationToken cancellationToken = default) =>
         Task.FromResult<PlaybackTrackSnapshot?>(new(null, null, "track-1", "Track", "Artist", null, 120000));
 }
-sealed class Secrets(string provider) : IProviderAccountSecretAccessor
+internal sealed class Secrets(string provider) : IProviderAccountSecretAccessor
 {
     public Task<T> UseAsync<T>(ProviderAccountContext account, Func<ReadOnlyMemory<byte>, Task<T>> operation, CancellationToken cancellationToken) =>
         operation(System.Text.Encoding.UTF8.GetBytes((provider is "multi-scrobbler" or "koito" ? "{\"baseUrl\":\"http://127.0.0.1/1/\", " : "{") + "\"username\":\"fixture-user\",\"apiKey\":\"fixture-key\",\"sharedSecret\":\"fixture-secret\",\"sessionKey\":\"fixture-session\",\"token\":\"fixture-token\"}"));
 }
-sealed class RedirectFixture(string endpoint) : DelegatingHandler(new HttpClientHandler { AllowAutoRedirect = false })
+internal sealed class RedirectFixture(string endpoint) : DelegatingHandler(new HttpClientHandler { AllowAutoRedirect = false })
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     { request.RequestUri = new Uri(endpoint); return base.SendAsync(request, cancellationToken); }
 }
-sealed class Checkpoints(IPlaybackDeliveryCheckpointStore inner, string marker, string stopAt) : IPlaybackDeliveryCheckpointStore
+internal sealed class Checkpoints(IPlaybackDeliveryCheckpointStore inner, string marker, string stopAt) : IPlaybackDeliveryCheckpointStore
 {
     public Task<bool> IsCompletedAsync(Guid owner, string key, string target, CancellationToken token) => inner.IsCompletedAsync(owner, key, target, token);
     public async Task RecordAsync(Guid owner, string occurrence, string key, PlaybackScrobbleDeliveryKind kind, string target, ScopedPlaybackScrobbleResult result, CancellationToken token)

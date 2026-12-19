@@ -5,16 +5,11 @@ using allstarr.Core.Favorites;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
-using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
-using allstarr.Core.Protocols.Jellyfin;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 
 namespace allstarr.Tests;

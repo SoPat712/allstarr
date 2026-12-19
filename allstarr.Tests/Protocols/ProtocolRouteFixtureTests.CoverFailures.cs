@@ -43,7 +43,7 @@ public sealed partial class ProtocolRouteFixtureTests
             using var response = await client.SendAsync(new(method, path));
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
             Assert.True(response.Headers.CacheControl?.NoStore);
-            Assert.False(response.Content.Headers.ContentType?.MediaType?.StartsWith("image/") == true);
+            Assert.False(response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.Ordinal) == true);
             Assert.Empty(await response.Content.ReadAsByteArrayAsync());
         }
     }

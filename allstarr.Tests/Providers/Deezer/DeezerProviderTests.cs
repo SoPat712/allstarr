@@ -1,12 +1,7 @@
 using allstarr.Core.Providers.Deezer;
 using allstarr.Core.Capabilities;
-using allstarr.Models.Domain;
-using allstarr.Models.Settings;
-using allstarr.Models.Search;
-using allstarr.Models.Subsonic;
 using Moq;
 using Moq.Protected;
-using Microsoft.Extensions.Options;
 using System.Net;
 using System.Text.Json;
 
@@ -16,7 +11,7 @@ public class DeezerProviderTests
 {
     private readonly Mock<IHttpClientFactory> _httpClientFactoryMock;
     private readonly Mock<HttpMessageHandler> _httpMessageHandlerMock;
-    private DeezerProvider _service;
+    private readonly DeezerProvider _service;
 
     public DeezerProviderTests()
     {

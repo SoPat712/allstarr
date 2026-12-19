@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Mvc;
 using allstarr.Core.Protocols.Subsonic;
 using allstarr.Services.Subsonic;

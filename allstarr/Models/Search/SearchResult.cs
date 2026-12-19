@@ -1,6 +1,6 @@
-namespace allstarr.Models.Search;
-
 using allstarr.Models.Domain;
+
+namespace allstarr.Models.Search;
 
 /// <summary>
 /// Search result combining local and external results

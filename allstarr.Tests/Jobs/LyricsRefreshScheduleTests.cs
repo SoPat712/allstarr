@@ -7,7 +7,6 @@ using allstarr.Core.Settings;
 using allstarr.Core.Protocols;
 using allstarr.Core.Health;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Configuration;
 using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;

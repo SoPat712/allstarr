@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
-using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

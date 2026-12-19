@@ -8,7 +8,6 @@ using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Operations;

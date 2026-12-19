@@ -6,7 +6,6 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Core.Identity;
-using allstarr.Core.Matching;
 using allstarr.Core.Capabilities;
 using allstarr.Models.Settings;
 using allstarr.Services.AppleMusic;

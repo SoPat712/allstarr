@@ -1,6 +1,6 @@
-namespace allstarr.Models.Settings;
-
 using System.Text.Json;
+
+namespace allstarr.Models.Settings;
 
 public enum LocalTracksPosition
 {

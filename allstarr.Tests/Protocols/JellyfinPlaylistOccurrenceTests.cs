@@ -1,5 +1,4 @@
 using System.Text.Json;
-using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Protocols.Jellyfin;

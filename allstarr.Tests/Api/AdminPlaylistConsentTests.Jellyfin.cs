@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Identity;
-using allstarr.Core.Secrets;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;

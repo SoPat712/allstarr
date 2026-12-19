@@ -3,7 +3,6 @@ using System.Collections.Immutable;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Core.Matching;
-using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;

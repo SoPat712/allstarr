@@ -1,6 +1,5 @@
 using System.Data;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;

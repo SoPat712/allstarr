@@ -1,10 +1,7 @@
 using allstarr.Core.Playlists;
 using allstarr.Models.Domain;
-using allstarr.Models.Settings;
-using allstarr.Models.Search;
 using allstarr.Models.Subsonic;
 using System.Text.Json;
-using allstarr.Services;
 using allstarr.Core.Capabilities;
 using System.Globalization;
 
@@ -301,7 +298,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
         if (track.TryGetProperty("album", out var albumRef) &&
             albumRef.TryGetProperty("id", out var albumIdEl))
         {
-            var albumId = albumIdEl.GetInt64().ToString();
+            var albumId = albumIdEl.GetInt64().ToString(CultureInfo.InvariantCulture);
             try
             {
                 var albumUrl = $"{BaseUrl}/album/{albumId}";
@@ -622,7 +619,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
 
     private Song ParseDeezerTrack(JsonElement track, int? fallbackTrackNumber = null, string? albumArtist = null)
     {
-        var externalId = track.GetProperty("id").GetInt64().ToString();
+        var externalId = track.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
 
         // Try to get track_position from API, fallback to provided index
         int? trackNumber = track.TryGetProperty("track_position", out var trackPos)
@@ -640,13 +637,13 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
                 ? artist.GetProperty("name").GetString() ?? ""
                 : "",
             ArtistId = track.TryGetProperty("artist", out var artistForId)
-                ? BuildExternalArtistId("deezer", artistForId.GetProperty("id").GetInt64().ToString())
+                ? BuildExternalArtistId("deezer", artistForId.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture))
                 : null,
             Album = track.TryGetProperty("album", out var album)
                 ? album.GetProperty("title").GetString() ?? ""
                 : "",
             AlbumId = track.TryGetProperty("album", out var albumForId)
-                ? BuildExternalAlbumId("deezer", albumForId.GetProperty("id").GetInt64().ToString())
+                ? BuildExternalAlbumId("deezer", albumForId.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture))
                 : null,
             Duration = track.TryGetProperty("duration", out var duration)
                 ? duration.GetInt32()
@@ -676,7 +673,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
     /// </summary>
     private Song ParseDeezerTrackFull(JsonElement track)
     {
-        var externalId = track.GetProperty("id").GetInt64().ToString();
+        var externalId = track.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
         var albumFacts = track.TryGetProperty("album", out var embeddedAlbum) && embeddedAlbum.ValueKind == JsonValueKind.Object
             ? embeddedAlbum : default;
         var genres = DeezerGenres(albumFacts);
@@ -769,7 +766,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
                 ? artist.GetProperty("name").GetString() ?? ""
                 : "",
             ArtistId = track.TryGetProperty("artist", out var artistForId)
-                ? BuildExternalArtistId("deezer", artistForId.GetProperty("id").GetInt64().ToString())
+                ? BuildExternalArtistId("deezer", artistForId.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture))
                 : null,
             Artists = contributors.Count > 0 ? contributors : new List<string>(),
             ArtistIds = contributorIds.Count > 0 ? contributorIds : new List<string>(),
@@ -777,7 +774,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
                 ? album.GetProperty("title").GetString() ?? ""
                 : "",
             AlbumId = track.TryGetProperty("album", out var albumForId)
-                ? BuildExternalAlbumId("deezer", albumForId.GetProperty("id").GetInt64().ToString())
+                ? BuildExternalAlbumId("deezer", albumForId.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture))
                 : null,
             Duration = track.TryGetProperty("duration", out var duration)
                 ? duration.GetInt32()
@@ -832,7 +829,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
 
     private Album ParseDeezerAlbum(JsonElement album)
     {
-        var externalId = album.GetProperty("id").GetInt64().ToString();
+        var externalId = album.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
         var releaseType = DeezerText(album, "record_type")?.ToLowerInvariant();
         if (releaseType == "compile") releaseType = "compilation";
 
@@ -844,7 +841,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
                 ? DeezerText(artist, "name") ?? ""
                 : "",
             ArtistId = album.TryGetProperty("artist", out var artistForId)
-                ? BuildExternalArtistId("deezer", artistForId.GetProperty("id").GetInt64().ToString())
+                ? BuildExternalArtistId("deezer", artistForId.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture))
                 : null,
             ReleaseDate = album.TryGetProperty("release_date", out var fullReleaseDate) ? fullReleaseDate.GetString() : null,
             Year = album.TryGetProperty("release_date", out var releaseDate)
@@ -877,7 +874,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
 
     private Artist ParseDeezerArtist(JsonElement artist)
     {
-        var externalId = artist.GetProperty("id").GetInt64().ToString();
+        var externalId = artist.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
 
         return new Artist
         {
@@ -1161,7 +1158,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
 
     private ExternalPlaylist ParseDeezerPlaylist(JsonElement playlist)
     {
-        var externalId = playlist.GetProperty("id").GetInt64().ToString();
+        var externalId = playlist.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
 
         // Get curator/creator name
         string? curatorName = null;

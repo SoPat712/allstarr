@@ -2,7 +2,6 @@ using allstarr.Core.Configuration;
 using allstarr.Core.Identity;
 using allstarr.Core.Secrets;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Settings;

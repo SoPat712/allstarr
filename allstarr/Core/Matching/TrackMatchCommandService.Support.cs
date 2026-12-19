@@ -1,16 +1,9 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Downloads;
-using allstarr.Core.Identity;
-using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
-using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Core.Settings;
-using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
@@ -129,16 +122,6 @@ public sealed partial class TrackMatchCommandService
             actingForUserId: actor.IsAdministrator && snapshot.OwnerUserId != actor.UserId
                 ? snapshot.OwnerUserId
                 : null);
-
-    private static ProviderActorContext CatalogActor(
-        ExternalMetadataSnapshotRecord snapshot) => new(
-
-            ProviderActorKind.User,
-            snapshot.OwnerUserId,
-            new ProviderBackendPrincipal(
-                snapshot.Protocol,
-                snapshot.BackendInstanceId,
-                snapshot.BackendPrincipalId));
 
     private static string CleanReason(string? value, string fallback)
     {

@@ -1,4 +1,3 @@
-using Xunit;
 using allstarr.Services.Scrobbling;
 using allstarr.Models.Scrobbling;
 

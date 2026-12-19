@@ -11,6 +11,7 @@ using allstarr.Services.Common;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;
 using Microsoft.AspNetCore.WebUtilities;
+using System.Globalization;
 
 namespace allstarr.Core.ClientApiV2;
 
@@ -248,7 +249,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
                 [stage == 2 ? "artistIds" : "parentId"] = decoded.Source,
                 ["includeItemTypes"] = "Audio",
                 ["recursive"] = "true",
-                ["limit"] = SourceLimit.ToString(),
+                ["limit"] = SourceLimit.ToString(CultureInfo.InvariantCulture),
                 ["sortBy"] = stage == 2 ? "SortName" : "ParentIndexNumber,IndexNumber",
                 ["sortOrder"] = "Ascending"
             });
@@ -281,7 +282,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         {
             using (RequestTiming.Current?.Stage("library"))
                 library = await NativeCandidatesAsync(http, context, $"Items/{Uri.EscapeDataString(source)}/{(stage == 0 ? "InstantMix" : "Similar")}",
-                    new() { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = SourceLimit.ToString() });
+                    new() { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = SourceLimit.ToString(CultureInfo.InvariantCulture) });
         }
         catch (OperationCanceledException)
         {
@@ -448,7 +449,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         var lists = new List<Task<IReadOnlyList<Candidate>>>();
         if (!IsExternal(source))
             lists.Add(Quiet(NativeCandidatesAsync(http, context, $"Items/{Uri.EscapeDataString(source)}/InstantMix",
-                new() { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = NeighbourLimit.ToString() })));
+                new() { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = NeighbourLimit.ToString(CultureInfo.InvariantCulture) })));
         if ((copy ?? ServiceOf(track, source)) is { } song && context.Policy?.IsAutomatic(song.Provider) != false)
             lists.Add(Quiet(SimilarServiceSongsAsync(context, song)));
         return (await Task.WhenAll(lists)).SelectMany(list => list).ToArray();

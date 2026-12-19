@@ -3,7 +3,6 @@ using allstarr.Core.Identity;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;

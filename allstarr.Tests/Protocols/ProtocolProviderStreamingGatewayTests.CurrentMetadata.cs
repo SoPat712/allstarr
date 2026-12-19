@@ -4,7 +4,6 @@ using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
-using allstarr.Core.Settings;
 using Moq;
 
 namespace allstarr.Tests;

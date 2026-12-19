@@ -3,7 +3,6 @@ using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Music;
-using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Lyrics;

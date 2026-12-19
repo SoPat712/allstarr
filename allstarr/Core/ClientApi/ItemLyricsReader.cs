@@ -278,9 +278,6 @@ public sealed class ItemLyricsReader(
         return await fileLyrics.WithWordTimesAsync(fromServer, path, token);
     }
 
-    private async Task<LyricsInfo?> ReadBackendAsync(HttpContext http, string itemId, CancellationToken token)
-        => await ReadBackendAsync(CopyHeaders(http), itemId, token);
-
     private static IHeaderDictionary CopyHeaders(HttpContext http) => new HeaderDictionary(
         http.Request.Headers.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase));
 

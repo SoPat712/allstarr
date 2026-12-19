@@ -1,6 +1,5 @@
 using System.Text.Json;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;

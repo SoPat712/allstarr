@@ -11,6 +11,7 @@ using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 namespace allstarr.Core.Music;
 
@@ -81,7 +82,7 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
                     searchIndexes.TryUpdate(key, new(new(() => Task.FromResult(refreshed)), clock.GetUtcNow(), favoriteEvents), entry);
                 }
                 catch (Exception) { Volatile.Write(ref entry.Refreshing, 0); }
-            });
+            }, CancellationToken.None);
         return await index.WaitAsync(cancellationToken);
     }
 
@@ -221,7 +222,7 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
             {
                 var state = JsonSerializer.Deserialize<WritablePlaylistState>(snapshot.PayloadJson, JsonOptions);
                 var members = state?.Members?.Where(member => member.Song != null).Select(member => Display(member.ItemId, member.Song!)).ToArray() ?? [];
-                changes.Add(new(snapshot.RetrievedAt, snapshot.SnapshotVersion.ToString("D10"), "playlist:" + snapshot.ExternalIdHash, members));
+                changes.Add(new(snapshot.RetrievedAt, snapshot.SnapshotVersion.ToString("D10", CultureInfo.InvariantCulture), "playlist:" + snapshot.ExternalIdHash, members));
             }
             catch (JsonException) { }
         }
@@ -592,7 +593,7 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
             var members = songsBySnapshot[snapshot.Id]
                 .Select(song => song.Display.AlbumId is { } album && localAlbums.Contains(album) ? song.Display with { AlbumId = null } : song.Display)
                 .ToList();
-            changes.Add(new(snapshot.PublishedAt!.Value, snapshot.SnapshotVersion.ToString("D10"), "source:" + snapshot.PlaylistLinkId, members));
+            changes.Add(new(snapshot.PublishedAt!.Value, snapshot.SnapshotVersion.ToString("D10", CultureInfo.InvariantCulture), "source:" + snapshot.PlaylistLinkId, members));
         }
     }
 

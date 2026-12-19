@@ -5,7 +5,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Xunit.Abstractions;

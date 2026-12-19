@@ -7,7 +7,6 @@ using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 
 namespace allstarr.Core.Downloads;
 

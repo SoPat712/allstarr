@@ -1,11 +1,9 @@
-using System.Net;
 using allstarr.Core.Protocols;
 using allstarr.Core.Protocols.Subsonic;
 using allstarr.Core.Playback;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using allstarr.Services.Subsonic;
-using Microsoft.AspNetCore.Http;
 
 namespace allstarr.Tests;
 

@@ -1,8 +1,6 @@
 using allstarr.Core.Enrichment;
-using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
-using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
 

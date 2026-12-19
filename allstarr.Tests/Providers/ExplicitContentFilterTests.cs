@@ -1,7 +1,6 @@
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
-using Xunit;
 
 namespace allstarr.Tests;
 

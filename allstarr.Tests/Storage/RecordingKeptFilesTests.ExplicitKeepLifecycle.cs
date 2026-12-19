@@ -1,11 +1,9 @@
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
-using allstarr.Core.Identity;
 using allstarr.Core.Favorites;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
-using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;

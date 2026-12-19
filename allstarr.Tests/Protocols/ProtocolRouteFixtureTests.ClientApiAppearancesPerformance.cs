@@ -1,7 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
-using allstarr.Core.ClientApi;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;

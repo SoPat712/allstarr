@@ -2,7 +2,6 @@ using allstarr.Providers.ListenBrainz;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Net.Http.Json;
 using System.Globalization;
 using System.Net;
 using System.Xml;
@@ -250,6 +249,7 @@ public sealed partial class LastFmScopedPlaybackScrobbleTarget(HttpClient http, 
     private static void Add(IDictionary<string, string> values, string key, string? value)
     { if (!string.IsNullOrWhiteSpace(value)) values[key] = value; }
     private static string Required(JsonElement value, string property) => value.TryGetProperty(property, out var node) && !string.IsNullOrWhiteSpace(node.GetString()) ? node.GetString()! : throw new InvalidOperationException("Scoped scrobble account is incomplete.");
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Last.fm defines api_sig as an MD5 digest.")]
     private static string Sign(IEnumerable<KeyValuePair<string, string>> values, string secret)
     { var text = string.Concat(values.Where(x => x.Key != "format" && x.Key != "callback").Select(x => x.Key + x.Value)) + secret; return Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(text))); }
 }

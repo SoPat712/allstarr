@@ -8,7 +8,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Favorites;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
-using allstarr.Core.Playlists;
 using Microsoft.EntityFrameworkCore;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;

@@ -1,7 +1,5 @@
 using System.Data;
 using System.Text.Json;
-using allstarr.Core.Intelligence;
-using allstarr.Core.Configuration;
 using allstarr.Core.Health;
 using allstarr.Core.Operations;
 using allstarr.Core.Releases;

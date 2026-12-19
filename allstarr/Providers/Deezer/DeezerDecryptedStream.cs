@@ -98,6 +98,7 @@ internal sealed class DeezerDecryptedStream(
         return bufferCount;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Deezer derives the per-track stream key from an MD5 digest of the track id.")]
     internal static byte[] Key(string trackId)
     {
         var hash = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(trackId))).ToLowerInvariant();

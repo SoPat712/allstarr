@@ -203,7 +203,7 @@ public sealed class PromotionProfileTests : IAsyncLifetime
         var result = await preview.PreviewAsync(Context(listener), new());
         Assert.Equal(new[] { album, multi, compilation, single }.Order(), result.Examples.Select(item => item.LibraryTrackId!.Value).Order());
         Assert.Contains(result.Examples, item => item.Kind == "multi-disc" && item.RelativePath!.Contains("2-01"));
-        Assert.Contains(result.Examples, item => item.Kind == "compilation" && item.RelativePath!.StartsWith("Various Artists/"));
+        Assert.Contains(result.Examples, item => item.Kind == "compilation" && item.RelativePath!.StartsWith("Various Artists/", StringComparison.Ordinal));
         Assert.All(result.Examples, item => Assert.Empty(item.Errors));
         Assert.DoesNotContain(result.Examples, item => item.Title == "Private song");
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => preview.PreviewAsync(Context(listener), new(LibraryTrackIds: [hidden])));

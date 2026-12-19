@@ -1,5 +1,4 @@
 using allstarr.Core.Providers;
-using Xunit;
 
 namespace allstarr.Tests;
 

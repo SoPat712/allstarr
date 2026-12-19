@@ -2,7 +2,6 @@ using allstarr.Core.Providers;
 using allstarr.Providers.ListenBrainz;
 using System.Net;
 using System.Text;
-using allstarr.Core.Operations;
 using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;

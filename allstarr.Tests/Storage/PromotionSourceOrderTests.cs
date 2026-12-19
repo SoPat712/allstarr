@@ -1,7 +1,6 @@
 using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
-using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 
 namespace allstarr.Tests;

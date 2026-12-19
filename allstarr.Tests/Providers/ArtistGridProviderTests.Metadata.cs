@@ -1,5 +1,3 @@
-using allstarr.Core.Capabilities;
-
 namespace allstarr.Tests.Providers;
 
 public sealed partial class ArtistGridProviderTests

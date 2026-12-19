@@ -221,12 +221,12 @@ public sealed class LegacyMediaImport(IDbContextFactory<AllstarrDbContext> facto
     {
         static string Number(int value) => value.ToString("N0", CultureInfo.InvariantCulture);
         var text = new StringBuilder(recorded == 1 ? "1 original file recorded where it is" : $"{Number(recorded)} original files recorded where they are");
-        if (recordedBefore > 0) text.Append($" ({Number(recordedBefore)} more were recorded by an earlier import)");
-        text.Append($"; {Number(checkpoint.Skipped)} skipped (links, empty files or folders nested too deep)");
+        if (recordedBefore > 0) text.Append(CultureInfo.InvariantCulture, $" ({Number(recordedBefore)} more were recorded by an earlier import)");
+        text.Append(CultureInfo.InvariantCulture, $"; {Number(checkpoint.Skipped)} skipped (links, empty files or folders nested too deep)");
         if (checkpoint.Failed == 0) return text.Append('.').ToString();
-        text.Append($"; {Number(checkpoint.Failed)} could not be recorded. Fix them and run the import again; recorded files stay as they are: ");
+        text.Append(CultureInfo.InvariantCulture, $"; {Number(checkpoint.Failed)} could not be recorded. Fix them and run the import again; recorded files stay as they are: ");
         text.AppendJoin("; ", checkpoint.Problems.Take(3).Select(item => $"{item.Path} ({item.Reason.TrimEnd('.')})"));
-        if (checkpoint.Failed > 3) text.Append($"; and {Number(checkpoint.Failed - 3)} more");
+        if (checkpoint.Failed > 3) text.Append(CultureInfo.InvariantCulture, $"; and {Number(checkpoint.Failed - 3)} more");
         return text.Append('.').ToString();
     }
 

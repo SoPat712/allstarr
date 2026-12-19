@@ -7,9 +7,6 @@ using System.Xml.Linq;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
-using allstarr.Models.Search;
-using allstarr.Models.Subsonic;
-using allstarr.Services;
 using allstarr.Services.Local;
 using allstarr.Services.Subsonic;
 using allstarr.Filters;
@@ -17,10 +14,9 @@ using allstarr.Core.Protocols.Subsonic;
 using allstarr.Core.Protocols;
 using allstarr.Core.Favorites;
 using allstarr.Core.Playback;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
+using System.Globalization;
 
 namespace allstarr.Controllers;
 
@@ -54,7 +50,6 @@ public partial class SubsonicController : ControllerBase
     private readonly MusicPlaybackObservations _playbackObservations;
     private readonly UpcomingSongPreparation? _upcomingSongs;
     private readonly IProtocolProviderGateway _providerGateway;
-    private readonly ProtocolStreamingResponseAdapter _streamingResponseAdapter;
     private readonly MusicSearchService _musicSearch;
     private readonly ProviderStreamOpener _streamOpener;
     private readonly MusicMixService _musicMix;
@@ -116,7 +111,6 @@ public partial class SubsonicController : ControllerBase
         _favorites = new MusicFavorites(favoriteActions, logger);
         _playbackObservations = new MusicPlaybackObservations(playbackSignals, logger);
         _providerGateway = providerGateway;
-        _streamingResponseAdapter = streamingResponseAdapter;
         _musicSearch = musicSearch;
         _streamOpener = streamOpener;
         _musicMix = musicMix;
@@ -124,7 +118,7 @@ public partial class SubsonicController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(_subsonicSettings.Url))
         {
-            throw new Exception("Error: Environment variable SUBSONIC_URL is not set.");
+            throw new InvalidOperationException("Error: Environment variable SUBSONIC_URL is not set.");
         }
     }
 
@@ -207,11 +201,11 @@ public partial class SubsonicController : ControllerBase
 
         var nativeParameters = parameters;
         if (window.SongOffset > 0 && window.SongCount > 0)
-            nativeParameters = nativeParameters.SetValue("songOffset", "0").SetValue("songCount", window.SongFetchCount.ToString());
+            nativeParameters = nativeParameters.SetValue("songOffset", "0").SetValue("songCount", window.SongFetchCount.ToString(CultureInfo.InvariantCulture));
         if (window.AlbumOffset > 0 && window.AlbumCount > 0)
-            nativeParameters = nativeParameters.SetValue("albumOffset", "0").SetValue("albumCount", window.AlbumFetchCount.ToString());
+            nativeParameters = nativeParameters.SetValue("albumOffset", "0").SetValue("albumCount", window.AlbumFetchCount.ToString(CultureInfo.InvariantCulture));
         if (window.ArtistOffset > 0 && window.ArtistCount > 0)
-            nativeParameters = nativeParameters.SetValue("artistOffset", "0").SetValue("artistCount", window.ArtistFetchCount.ToString());
+            nativeParameters = nativeParameters.SetValue("artistOffset", "0").SetValue("artistCount", window.ArtistFetchCount.ToString(CultureInfo.InvariantCulture));
         var context = CurrentProtocolContext;
         // Library results come from the music folders the listener chose; an app that names one folder keeps its pick within them.
         var libraries = HttpContext.RequestServices.GetService<ListeningLibraries>();
@@ -655,7 +649,6 @@ public partial class SubsonicController : ControllerBase
             await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, id, HttpContext.RequestAborted) is { } nativeId &&
             await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
         {
-            id = nativeId;
             parameters = parameters.SetValue("id", nativeId);
             isExternal = false;
         }
@@ -1360,12 +1353,6 @@ public partial class SubsonicController : ControllerBase
     [Route("rest/scrobble.view")]
     public async Task<IActionResult> Scrobble() =>
         await ScrobblePlaybackAsync(await ExtractAllParameters());
-
-    private async Task<IActionResult> RelayMutation(string endpoint)
-    {
-        var parameters = await ExtractAllParameters();
-        return await RelayMutation(endpoint, parameters);
-    }
 
     private async Task<IActionResult> RelayMutation(
         string endpoint,

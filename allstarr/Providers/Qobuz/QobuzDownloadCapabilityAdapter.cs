@@ -9,7 +9,6 @@ using allstarr.Core.Downloads;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using allstarr.Services;
 using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Providers.Qobuz;

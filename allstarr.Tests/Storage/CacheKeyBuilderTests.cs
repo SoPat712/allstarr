@@ -1,5 +1,4 @@
 using allstarr.Core.Caching;
-using Xunit;
 
 namespace allstarr.Tests;
 

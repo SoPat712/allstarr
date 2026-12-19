@@ -1,6 +1,5 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Matching;
 using allstarr.Services.Common;
 
 namespace allstarr.Core.Providers.Lyrics;

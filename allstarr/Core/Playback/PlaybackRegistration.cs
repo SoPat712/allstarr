@@ -1,6 +1,5 @@
 using allstarr.Providers.ListenBrainz;
 using allstarr.Core.Jobs;
-using allstarr.Core.Intelligence;
 using allstarr.Services.Scrobbling;
 
 namespace allstarr.Core.Playback;

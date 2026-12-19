@@ -11,6 +11,7 @@ using System.Net;
 using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Globalization;
 
 namespace allstarr.Services.Jellyfin;
 
@@ -22,7 +23,6 @@ public class JellyfinProxyService : IDisposable
     private readonly JellyfinSettings _settings;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<JellyfinProxyService> _logger;
-    private readonly IApplicationCache _cache;
     private readonly IMediaAssetResolver _mediaAssets;
     private readonly IConfiguration _configuration;
 
@@ -92,7 +92,11 @@ public class JellyfinProxyService : IDisposable
         return response;
     }
 
-    public void Dispose() => Verifications.Dispose();
+    public void Dispose()
+    {
+        Verifications.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     public JellyfinProxyService(
         IHttpClientFactory httpClientFactory,
@@ -108,7 +112,6 @@ public class JellyfinProxyService : IDisposable
         _settings = settings.Value;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
-        _cache = cache;
         _mediaAssets = mediaAssets;
         _configuration = configuration;
         Verifications = new(timeProvider ?? TimeProvider.System);
@@ -634,7 +637,7 @@ public class JellyfinProxyService : IDisposable
         var queryParams = new Dictionary<string, string>
         {
             ["searchTerm"] = searchTerm,
-            ["limit"] = limit.ToString(),
+            ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
             ["recursive"] = recursive.ToString().ToLower(),
             ["fields"] = "PrimaryImageAspectRatio,MediaSources,Path,Genres,Studios,DateCreated,Overview,ProviderIds"
         };
@@ -699,12 +702,12 @@ public class JellyfinProxyService : IDisposable
 
         if (limit.HasValue)
         {
-            queryParams["limit"] = limit.Value.ToString();
+            queryParams["limit"] = limit.Value.ToString(CultureInfo.InvariantCulture);
         }
 
         if (startIndex.HasValue)
         {
-            queryParams["startIndex"] = startIndex.Value.ToString();
+            queryParams["startIndex"] = startIndex.Value.ToString(CultureInfo.InvariantCulture);
         }
 
         if (!string.IsNullOrEmpty(artistIds))
@@ -767,12 +770,12 @@ public class JellyfinProxyService : IDisposable
 
         if (limit.HasValue)
         {
-            queryParams["limit"] = limit.Value.ToString();
+            queryParams["limit"] = limit.Value.ToString(CultureInfo.InvariantCulture);
         }
 
         if (startIndex.HasValue)
         {
-            queryParams["startIndex"] = startIndex.Value.ToString();
+            queryParams["startIndex"] = startIndex.Value.ToString(CultureInfo.InvariantCulture);
         }
 
         return await GetJsonAsync("Artists", queryParams, clientHeaders);
@@ -914,12 +917,12 @@ public class JellyfinProxyService : IDisposable
 
         if (maxWidth.HasValue)
         {
-            queryParams["maxWidth"] = maxWidth.Value.ToString();
+            queryParams["maxWidth"] = maxWidth.Value.ToString(CultureInfo.InvariantCulture);
         }
 
         if (maxHeight.HasValue)
         {
-            queryParams["maxHeight"] = maxHeight.Value.ToString();
+            queryParams["maxHeight"] = maxHeight.Value.ToString(CultureInfo.InvariantCulture);
         }
 
         // Jellyfin uses `tag` for image cache busting when artwork changes.
@@ -942,8 +945,9 @@ public class JellyfinProxyService : IDisposable
                 maxHeight),
             async _ =>
             {
+                // The cached copy is shared, so one caller going away doesn't cancel the fetch.
                 var result = await GetBytesSafeAsync(
-                    $"Items/{itemId}/Images/{imageType}", queryParams, clientHeaders);
+                    $"Items/{itemId}/Images/{imageType}", queryParams, clientHeaders, CancellationToken.None);
                 return result.Success && result.Body != null && result.ContentType != null
                     ? new MediaAssetSource(result.Body, result.ContentType)
                     : null;

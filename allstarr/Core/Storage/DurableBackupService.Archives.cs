@@ -3,7 +3,6 @@ using System.IO.Compression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32.SafeHandles;
 using allstarr.Core.ManagedFiles;
-using allstarr.Core.Jobs;
 
 namespace allstarr.Core.Storage;
 

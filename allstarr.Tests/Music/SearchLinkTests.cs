@@ -1,6 +1,4 @@
 using allstarr.Core.Capabilities;
-using allstarr.Core.Caching;
-using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
@@ -205,8 +203,6 @@ public sealed class SearchLinkTests
 
     private static MusicSearchRequest Request(string query) => new(query, new MusicSearchWindow(20), new MusicSearchWindow(20),
         new MusicSearchWindow(20), MusicSearchWindow.None);
-
-    private static OdesliService Odesli(string answer) => Odesli(new Answer(answer));
 
     private static OdesliService Odesli(Answer answer)
     {

@@ -1,6 +1,5 @@
 using System.Data.Common;
 using allstarr.Core.Favorites;
-using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;

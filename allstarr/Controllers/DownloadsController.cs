@@ -12,7 +12,7 @@ using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using TagLib;
+using System.Globalization;
 
 namespace allstarr.Controllers;
 
@@ -456,7 +456,7 @@ public partial class DownloadsController : ControllerBase
                 }
             }
             memoryStream.Position = 0;
-            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             return File(memoryStream, "application/zip", $"allstarr_{NormalizeStorage(storage)}_{timestamp}.zip");
         }
         catch (ArgumentException exception)
@@ -833,13 +833,6 @@ public partial class DownloadsController : ControllerBase
             Directory.Delete(directory);
             directory = Path.GetDirectoryName(directory);
         }
-    }
-
-    private static void CleanAllEmptyDirectories(string root)
-    {
-        if (!Directory.Exists(root)) return;
-        foreach (var directory in Directory.GetDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(item => item.Length))
-            if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
     }
 
     private static StringComparison GetPathComparison() =>

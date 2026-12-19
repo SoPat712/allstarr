@@ -1,9 +1,9 @@
 using allstarr.Core.Artwork;
 using System.Text.RegularExpressions;
-using System.Text.Json.Serialization;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Providers.Lyrics;
+using System.Globalization;
 
 namespace allstarr.Core.Providers;
 
@@ -165,7 +165,7 @@ public sealed class ProviderTryOperations(IProviderRegistry providers, SpicyLyri
 
     public async Task<ProviderTryResult> ProbeAsync(ProviderExecutionContext context, ProviderDescriptor descriptor, ProviderCapabilityKind capability)
     {
-        descriptor.Capabilities.Single(item => item.Capability == capability);
+        _ = descriptor.Capabilities.Single(item => item.Capability == capability);
         if (descriptor.Id == "spicylyrics" && capability == ProviderCapabilityKind.Lyrics)
         {
             if (spicyLyricsHealth == null) return ProviderTryResult.Failure("probe_not_available");
@@ -321,7 +321,7 @@ public sealed class ProviderTryOperations(IProviderRegistry providers, SpicyLyri
     private static ProviderTryLyricLine[] ParseLyrics(string content) => content.Split('\n').Select(line =>
     {
         var match = Regex.Match(line, @"^\[(\d{1,2}):(\d{2})(?:[.:](\d+))?\]");
-        double? start = match.Success ? (int.Parse(match.Groups[1].Value) * 60 + int.Parse(match.Groups[2].Value)) * 1000 +
+        double? start = match.Success ? (int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) * 60 + int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture)) * 1000 +
             (match.Groups[3].Success ? double.Parse("0." + match.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture) * 1000 : 0) : null;
         return new ProviderTryLyricLine(start, CleanLyric(match.Success ? line[match.Length..].TrimEnd('\r') : line.TrimEnd('\r')));
     }).ToArray();

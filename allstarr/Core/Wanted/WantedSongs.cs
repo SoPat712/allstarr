@@ -44,7 +44,6 @@ public sealed class WantedSongs
     private readonly ProviderRuntimeHealth? health;
     private readonly IClientEventPublisher? events;
     private readonly allstarr.Core.Notifications.IListenerNotifications notifications;
-    private readonly ILogger<WantedSongs>? logger;
     private readonly Func<ProtocolExecutionContext, Guid, CancellationToken, Task> resume;
 
     public WantedSongs(IDbContextFactory<AllstarrDbContext> factory, IWantedPlaylistSource playlists, DurableJobQueue jobs,
@@ -70,7 +69,6 @@ public sealed class WantedSongs
         this.notifications = notifications;
         this.health = health;
         this.events = events;
-        this.logger = logger;
     }
 
     /// <summary>The time the next try waits after this many tries.</summary>

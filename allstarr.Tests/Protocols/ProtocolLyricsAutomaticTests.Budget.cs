@@ -1,7 +1,6 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
-using allstarr.Core.Music;
 
 namespace allstarr.Tests;
 

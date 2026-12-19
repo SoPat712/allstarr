@@ -194,7 +194,8 @@ public class DiagnosticsController : ControllerBase
                             ["maxHeight"] = "300",
                             ["tag"] = imageTag ?? string.Empty
                         },
-                        playerHeaders);
+                        playerHeaders,
+                        cancellationToken);
                     playerRouteContentType = playerResult.ContentType;
                     playerRouteBytes = playerResult.Body?.Length ?? 0;
                     playerRouteAvailable = playerResult.Success &&

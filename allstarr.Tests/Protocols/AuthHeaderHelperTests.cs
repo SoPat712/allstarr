@@ -1,6 +1,5 @@
 using allstarr.Core.Identity;
 using Microsoft.AspNetCore.Http;
-using Xunit;
 
 namespace allstarr.Tests;
 

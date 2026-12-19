@@ -5,7 +5,6 @@ using allstarr.Core.AudioMuse;
 using allstarr.Core.Identity;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
-using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;

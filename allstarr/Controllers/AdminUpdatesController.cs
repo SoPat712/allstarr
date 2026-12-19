@@ -86,7 +86,7 @@ public sealed class AdminUpdatesController(AdminUpdateFeed feed, AdminAuthSessio
                 foreach (var update in updates)
                 {
                     await WriteEventAsync("update", update.EventId, update, token);
-                    AdminUpdateCursor.TryParse(update.EventId, out cursor);
+                    _ = AdminUpdateCursor.TryParse(update.EventId, out cursor);
                     lastWrite = DateTimeOffset.UtcNow;
                 }
 

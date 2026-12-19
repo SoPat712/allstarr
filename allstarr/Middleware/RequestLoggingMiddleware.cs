@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using allstarr.Core.Operations;
+using System.Globalization;
 
 namespace allstarr.Middleware;
 
@@ -121,41 +122,40 @@ public class RequestLoggingMiddleware
         // Log request details
         var requestLog = new StringBuilder();
         var requestUrlForLog = $"{request.Scheme}://{request.Host}{SafeOperationalText.Sanitize(request.Path.Value)}{queryStringForLog}";
-        requestLog.AppendLine($"📥 HTTP {request.Method} {requestUrlForLog}");
-        requestLog.AppendLine($"   Host: {request.Host}");
-        requestLog.AppendLine($"   Content-Type: {request.ContentType ?? "(none)"}");
-        requestLog.AppendLine($"   Content-Length: {request.ContentLength?.ToString() ?? "(none)"}");
+        requestLog.AppendLine(CultureInfo.InvariantCulture, $"📥 HTTP {request.Method} {requestUrlForLog}");
+        requestLog.AppendLine(CultureInfo.InvariantCulture, $"   Host: {request.Host}");
+        requestLog.AppendLine(CultureInfo.InvariantCulture, $"   Content-Type: {request.ContentType ?? "(none)"}");
+        requestLog.AppendLine(CultureInfo.InvariantCulture, $"   Content-Length: {request.ContentLength?.ToString(CultureInfo.InvariantCulture) ?? "(none)"}");
 
         // Log important headers
         if (request.Headers.ContainsKey("User-Agent"))
         {
-            requestLog.AppendLine($"   User-Agent: {request.Headers["User-Agent"]}");
+            requestLog.AppendLine(CultureInfo.InvariantCulture, $"   User-Agent: {request.Headers["User-Agent"]}");
         }
         if (request.Headers.ContainsKey("X-Emby-Authorization"))
         {
             var value = request.Headers["X-Emby-Authorization"].ToString();
-            requestLog.AppendLine($"   X-Emby-Authorization: {MaskAuthHeader(value)}");
+            requestLog.AppendLine(CultureInfo.InvariantCulture, $"   X-Emby-Authorization: {MaskAuthHeader(value)}");
         }
         if (request.Headers.ContainsKey("Authorization"))
         {
             var value = request.Headers["Authorization"].ToString();
-            requestLog.AppendLine($"   Authorization: {MaskAuthHeader(value)}");
+            requestLog.AppendLine(CultureInfo.InvariantCulture, $"   Authorization: {MaskAuthHeader(value)}");
         }
         if (request.Headers.ContainsKey("X-Emby-Token"))
         {
-            var value = request.Headers["X-Emby-Token"].ToString();
             requestLog.AppendLine("   X-Emby-Token: ***");
         }
         if (request.Headers.ContainsKey("X-Emby-Device-Id"))
         {
-            requestLog.AppendLine($"   X-Emby-Device-Id: {request.Headers["X-Emby-Device-Id"]}");
+            requestLog.AppendLine(CultureInfo.InvariantCulture, $"   X-Emby-Device-Id: {request.Headers["X-Emby-Device-Id"]}");
         }
         if (request.Headers.ContainsKey("X-Emby-Client"))
         {
-            requestLog.AppendLine($"   X-Emby-Client: {request.Headers["X-Emby-Client"]}");
+            requestLog.AppendLine(CultureInfo.InvariantCulture, $"   X-Emby-Client: {request.Headers["X-Emby-Client"]}");
         }
 
-        _logger.LogInformation(requestLog.ToString().TrimEnd());
+        _logger.LogInformation("{RequestLog}", requestLog.ToString().TrimEnd());
 
         try
         {

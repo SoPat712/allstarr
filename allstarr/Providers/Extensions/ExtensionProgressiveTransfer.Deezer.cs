@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 using Acornima;
 using Acornima.Ast;
 using allstarr.Services.Deezer;
-using Microsoft.Extensions.Logging;
 using Org.BouncyCastle.Crypto.Modes;
 
 namespace allstarr.Core.Extensions;
@@ -96,7 +95,7 @@ internal sealed partial class ExtensionProgressiveTransfer
             using var stream = File.OpenRead(staged);
             digest ??= hash.GetHashAndReset();
             if (source != encryptedPath || written != stream.Length ||
-                !CryptographicOperations.FixedTimeEquals(digest, SHA256.HashDataAsync(stream, cancellationToken).GetAwaiter().GetResult()))
+                !CryptographicOperations.FixedTimeEquals(digest, SHA256.HashDataAsync(stream, cancellationToken).AsTask().GetAwaiter().GetResult()))
             {
                 RejectSpeculation("transform output mismatch");
                 throw new InvalidDataException("The patterned transform output differs from the published download.");

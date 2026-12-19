@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Playlists.Sources;
-using allstarr.Core.Providers;
 using allstarr.Core.Storage;
 
 namespace allstarr.Tests;

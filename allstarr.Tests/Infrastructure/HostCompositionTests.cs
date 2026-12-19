@@ -20,10 +20,8 @@ using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playback;
 using allstarr.Filters;
-using allstarr.Services;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Moq;
-using System.Reflection;
 using System.Collections.Immutable;
 using allstarr.Core.Settings;
 
@@ -834,7 +832,7 @@ public sealed class HostCompositionTests
             if (disposing && Directory.Exists(_database.StorageOptions.DataDirectory))
             {
                 _database.ClearHostPool();
-                _database.DisposeAsync().GetAwaiter().GetResult();
+                _database.DisposeAsync().AsTask().GetAwaiter().GetResult();
             }
         }
     }

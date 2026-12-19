@@ -1,5 +1,6 @@
 using allstarr.Core.Playback;
 using allstarr.Services.Subsonic;
+using System.Globalization;
 
 namespace allstarr.Core.Protocols.Subsonic;
 
@@ -29,8 +30,8 @@ public sealed class SubsonicScrobbleProtocolAdapter
 
             var suppliedTime = ParseTime(times, index);
             var observedAt = suppliedTime ?? receivedAt;
-            var eventKey = suppliedTime?.ToUnixTimeMilliseconds().ToString()
-                ?? (receivedAt.ToUnixTimeSeconds() / 30).ToString();
+            var eventKey = suppliedTime?.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)
+                ?? (receivedAt.ToUnixTimeSeconds() / 30).ToString(CultureInfo.InvariantCulture);
             signals.Add(new SubsonicScrobbleSignal(
                 itemId,
                 ParseSubmission(submissions, index)

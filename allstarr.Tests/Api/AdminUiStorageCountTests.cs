@@ -1,7 +1,6 @@
 using allstarr.Controllers;
 using allstarr.Core.Storage;
 using allstarr.Core.ManagedFiles;
-using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
 

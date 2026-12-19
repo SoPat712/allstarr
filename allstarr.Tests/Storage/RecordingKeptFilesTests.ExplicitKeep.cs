@@ -1,8 +1,6 @@
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Downloads;
-using allstarr.Core.Jobs;
-using allstarr.Core.ManagedFiles;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;

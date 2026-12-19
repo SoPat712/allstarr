@@ -1,7 +1,6 @@
 using System.Net;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using Moq;
 
 namespace allstarr.Tests;

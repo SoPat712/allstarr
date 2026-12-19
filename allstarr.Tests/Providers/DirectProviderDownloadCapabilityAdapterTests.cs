@@ -8,14 +8,7 @@ using allstarr.Core.Providers.Deezer;
 using allstarr.Core.Providers.Qobuz;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
-using allstarr.Services;
-using allstarr.Services.Deezer;
-using allstarr.Services.Local;
-using allstarr.Services.Subsonic;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Moq;
 using Org.BouncyCastle.Crypto.Engines;
 using Org.BouncyCastle.Crypto.Modes;
@@ -308,13 +301,6 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
 
     private static QobuzMediaClient QobuzService(IHttpClientFactory factory, QobuzBundleService bundle) =>
         new(factory.CreateClient("QobuzApi"), bundle, NullLogger<QobuzMediaClient>.Instance);
-
-    private IConfiguration Configuration() => new ConfigurationBuilder()
-        .AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Library:DownloadPath"] = root
-        })
-        .Build();
 
     private static IHttpClientFactory Factory(HttpClient client)
     {

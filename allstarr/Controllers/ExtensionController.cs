@@ -5,7 +5,6 @@ using allstarr.Filters;
 using allstarr.Services.Common;
 using allstarr.Core.Storage;
 using allstarr.Core.Extensions;
-using allstarr.Middleware;
 using allstarr.Services.Admin;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;

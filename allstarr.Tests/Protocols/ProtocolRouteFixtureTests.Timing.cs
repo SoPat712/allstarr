@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using allstarr.Core.Protocols;
 using allstarr.Core.Playlists;
 using allstarr.Models.Lyrics;

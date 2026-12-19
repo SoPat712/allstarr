@@ -45,7 +45,7 @@ public sealed class AppleMusicClientTests
             calls.Add(request.RequestUri!.AbsolutePath);
             Assert.False(request.Headers.Contains("Cookie"));
             Assert.False(request.Headers.Contains("Music-User-Token"));
-            return Json(request.RequestUri.AbsolutePath.EndsWith("/tracks")
+            return Json(request.RequestUri.AbsolutePath.EndsWith("/tracks", StringComparison.Ordinal)
                 ? """{"data":[{"id":"101","attributes":{"name":"Track","artistName":"Artist"}}]}"""
                 : """{"data":[{"id":"pl.public","attributes":{"name":"Playlist","description":""}}]}""");
         }));

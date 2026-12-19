@@ -231,7 +231,7 @@ public class SubsonicModelMapperTests
             Artists = new List<Artist>()
         };
 
-        var (mergedSongs, mergedAlbums, mergedArtists) = Merge(
+        var (mergedSongs, _, _) = Merge(
             localSongs, new List<object>(), new List<object>(), externalResult, new List<ExternalPlaylist>(), true);
 
         Assert.Equal(2, mergedSongs.Count);
@@ -266,7 +266,6 @@ public class SubsonicModelMapperTests
     [Fact]
     public void MergeSearchResults_Xml_MergesSongsCorrectly()
     {
-        var ns = XNamespace.Get("http://subsonic.org/restapi");
         var localSongs = new List<object>
         {
             new XElement("song", new XAttribute("id", "local1"), new XAttribute("title", "Local Song"))
@@ -281,7 +280,7 @@ public class SubsonicModelMapperTests
             Artists = new List<Artist>()
         };
 
-        var (mergedSongs, mergedAlbums, mergedArtists) = Merge(
+        var (mergedSongs, _, _) = Merge(
             localSongs, new List<object>(), new List<object>(), externalResult, new List<ExternalPlaylist>(), false);
 
         Assert.Equal(2, mergedSongs.Count);
@@ -305,7 +304,7 @@ public class SubsonicModelMapperTests
             }
         };
 
-        var (mergedSongs, mergedAlbums, mergedArtists) = Merge(new List<object>(), new List<object>(), localArtists, externalResult,
+        var (_, _, mergedArtists) = Merge(new List<object>(), new List<object>(), localArtists, externalResult,
             new List<ExternalPlaylist>(), false, linked: new HashSet<string> { MusicSearchService.ArtistKey("deezer", "1") });
 
         Assert.Equal(2, mergedArtists.Count); // 1 local + 1 external (linked duplicate filtered)

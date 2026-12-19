@@ -206,11 +206,11 @@ public sealed class AdminOidcTests
         {
             Assert.EndsWith("/?oidc=failed", response.Headers.Location!.ToString());
             Assert.DoesNotContain(response.Headers.TryGetValues("Set-Cookie", out var failedCookies) ? failedCookies : [],
-                cookie => cookie.StartsWith("allstarr_oidc_pending="));
+                cookie => cookie.StartsWith("allstarr_oidc_pending=", StringComparison.Ordinal));
             return;
         }
         Assert.Equal(prefix + "/complete", response.Headers.Location!.ToString());
-        var pendingCookie = Assert.Single(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("allstarr_oidc_pending="));
+        var pendingCookie = Assert.Single(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("allstarr_oidc_pending=", StringComparison.Ordinal));
         Assert.Equal(!privateHttp, pendingCookie.Contains("; secure", StringComparison.Ordinal));
         Assert.Contains("samesite=lax", pendingCookie);
         Assert.Contains("httponly", pendingCookie);

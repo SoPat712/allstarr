@@ -3,7 +3,6 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using allstarr.Core.Identity;
 using allstarr.Core.Playback;
@@ -217,7 +216,7 @@ public partial class JellyfinSessionManager : IDisposable
         };
 
         var json = JsonSerializer.Serialize(capabilities);
-        var (result, statusCode) = await _proxyService.PostJsonAsync("Sessions/Capabilities/Full", json, headers);
+        var (_, statusCode) = await _proxyService.PostJsonAsync("Sessions/Capabilities/Full", json, headers);
 
         if (statusCode == 204 || statusCode == 200)
         {
@@ -839,6 +838,8 @@ public partial class JellyfinSessionManager : IDisposable
                 }
             }
         }
+
+        GC.SuppressFinalize(this);
     }
 
     private async Task CloseSyntheticWebSocketAsync(JellyfinSessionKey key, SessionInfo session)

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
-using allstarr.Services.Spotify;
 
 namespace allstarr.Core.Matching;
 

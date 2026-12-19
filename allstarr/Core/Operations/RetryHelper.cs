@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging;
-
 namespace allstarr.Core.Operations;
 
 public static class RetryHelper

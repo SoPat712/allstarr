@@ -1,6 +1,5 @@
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using Microsoft.Extensions.Configuration;

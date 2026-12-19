@@ -8,7 +8,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Models.Settings;
-using allstarr.Services.Deezer;
 using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Providers.Deezer;

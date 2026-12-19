@@ -3,7 +3,6 @@ using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Core.ManagedFiles;
-using allstarr.Core.Capabilities;
 using allstarr.Services.MusicBrainz;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;

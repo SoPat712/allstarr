@@ -1,5 +1,4 @@
 using System.Net;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;

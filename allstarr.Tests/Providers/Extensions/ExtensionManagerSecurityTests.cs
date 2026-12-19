@@ -1,14 +1,9 @@
 using System.Net;
 using System.Text;
 using allstarr.Core.Extensions;
-using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using allstarr.Services.Common;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Moq;
 
 namespace allstarr.Tests;

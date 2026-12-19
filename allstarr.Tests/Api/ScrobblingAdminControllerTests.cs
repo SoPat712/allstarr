@@ -1,18 +1,13 @@
 using System.Net;
-using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
-using Xunit;
 
 namespace allstarr.Tests;
 

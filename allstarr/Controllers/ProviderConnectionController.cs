@@ -2,7 +2,6 @@ using allstarr.Core.Operations;
 using allstarr.Core.Providers;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Identity;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -10,6 +9,7 @@ using allstarr.Filters;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 namespace allstarr.Controllers;
 
@@ -564,7 +564,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
     private IActionResult MediaTestResult(ProviderAccountRecord? account, string? capability,
         ProviderCtsDiagnosticResult result, IReadOnlyList<FailedCapability> failedCapabilities)
     {
-        if (result.RetryAfterSeconds.HasValue) Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString();
+        if (result.RetryAfterSeconds.HasValue) Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(CultureInfo.InvariantCulture);
         return Ok(new
         {
             success = result.Succeeded,

@@ -3,7 +3,6 @@ using System.Text;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Storage;
 using allstarr.Core.Providers.AppleMusicKit;
-using allstarr.Core.Providers.Spotify;
 
 namespace allstarr.Tests;
 
@@ -13,7 +12,7 @@ public sealed class AppleMusicKitServiceFeedTests
     public async Task Recommendations_and_library_expose_only_service_curated_playlists()
     {
         var paths = new List<string>();
-        using var http = Transport(paths, request => request.RequestUri!.AbsolutePath.EndsWith("recommendations")
+        using var http = Transport(paths, request => request.RequestUri!.AbsolutePath.EndsWith("recommendations", StringComparison.Ordinal)
             ? """
               {"data":[{"id":"group","type":"personal-recommendations","relationships":{"contents":{"data":[
                 {"id":"pl.mix","type":"playlists","attributes":{"name":"New Music Mix","curatorName":"Apple Music"}},

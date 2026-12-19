@@ -1,5 +1,4 @@
 using allstarr.Core.Favorites;
-using allstarr.Core.Jobs;
 using allstarr.Core.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

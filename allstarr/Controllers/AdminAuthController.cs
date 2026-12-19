@@ -9,7 +9,6 @@ using allstarr.Services.Admin;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Secrets;
-using allstarr.Core.Configuration;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.RateLimiting;

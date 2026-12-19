@@ -2,7 +2,6 @@ using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
-using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
 

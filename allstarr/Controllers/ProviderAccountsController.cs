@@ -264,11 +264,11 @@ public sealed partial class ProviderAccountsController : ControllerBase
             }
 
             await using var cleanup = await _contextFactory.CreateDbContextAsync(CancellationToken.None);
-            var orphan = await cleanup.ProviderAccounts.SingleOrDefaultAsync(item => item.Id == account.Id);
+            var orphan = await cleanup.ProviderAccounts.SingleOrDefaultAsync(item => item.Id == account.Id, CancellationToken.None);
             if (orphan != null)
             {
                 cleanup.ProviderAccounts.Remove(orphan);
-                await cleanup.SaveChangesAsync();
+                await cleanup.SaveChangesAsync(CancellationToken.None);
             }
 
             throw;

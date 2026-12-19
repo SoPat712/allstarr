@@ -10,7 +10,6 @@ using allstarr.Services.Spotify;
 using allstarr.Core.Configuration;
 using allstarr.Core.Settings;
 using allstarr.Core.Capabilities;
-using allstarr.Middleware;
 
 namespace allstarr.Controllers;
 

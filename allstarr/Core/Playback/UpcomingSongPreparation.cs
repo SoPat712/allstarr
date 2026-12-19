@@ -2,7 +2,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Models.Settings;
 
 namespace allstarr.Core.Playback;
 

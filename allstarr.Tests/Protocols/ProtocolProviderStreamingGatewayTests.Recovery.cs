@@ -5,7 +5,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
-using allstarr.Core.Settings;
 using Moq;
 
 namespace allstarr.Tests;

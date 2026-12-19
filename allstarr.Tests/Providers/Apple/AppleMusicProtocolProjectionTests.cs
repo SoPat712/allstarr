@@ -1,11 +1,8 @@
 using System.Net;
 using System.Text;
-using allstarr.Models.Settings;
 using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace allstarr.Tests;
 

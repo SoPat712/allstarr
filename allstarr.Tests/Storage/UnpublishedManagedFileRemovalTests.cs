@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using allstarr.Core.Downloads;
-using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

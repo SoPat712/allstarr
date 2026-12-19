@@ -1,6 +1,4 @@
 using allstarr.Core.Favorites;
-using allstarr.Core.Jobs;
-using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;

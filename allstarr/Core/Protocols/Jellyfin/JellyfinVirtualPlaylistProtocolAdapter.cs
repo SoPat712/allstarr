@@ -12,10 +12,10 @@ using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 using allstarr.Services.Jellyfin;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using allstarr.Services.Common;
+using System.Globalization;
 
 namespace allstarr.Core.Protocols.Jellyfin;
 
@@ -818,7 +818,7 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
                 ["EnableImages"] = "true",
                 ["EnableUserData"] = "true",
                 ["Fields"] = FullItemFields,
-                ["Limit"] = batch.Length.ToString()
+                ["Limit"] = batch.Length.ToString(CultureInfo.InvariantCulture)
             };
             foreach (var name in new[] { "api_key", "access_token", "ApiKey" })
                 if (clientQuery?.TryGetValue(name, out var value) == true && !string.IsNullOrWhiteSpace(value))

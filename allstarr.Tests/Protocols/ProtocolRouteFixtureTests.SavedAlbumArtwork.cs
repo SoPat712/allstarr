@@ -3,7 +3,6 @@ using System.Net;
 using System.Text.Json;
 using allstarr.Core.Favorites;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

@@ -3,9 +3,7 @@ using allstarr.Core.Downloads;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
-using allstarr.Models.Search;
 using allstarr.Models.Subsonic;
-using allstarr.Services;
 
 namespace allstarr.Services.Local;
 
@@ -177,7 +175,7 @@ public class LocalLibraryService : ILocalLibraryService
 
     public static (bool isExternal, string? provider, string? type, string? externalId) ParseExternalResource(string id)
     {
-        if (!id.StartsWith("ext-"))
+        if (!id.StartsWith("ext-", StringComparison.Ordinal))
         {
             return (false, null, null, null);
         }

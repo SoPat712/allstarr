@@ -19,12 +19,12 @@ public sealed partial class DurableJobWorkerConcurrencyTests
         int? savedAuditCount = null;
         var handler = new CompletionRecoveryHandler(failRecovery, exhaustRetry, async (claim, _) =>
         {
-            await using var db = await _factory.CreateDbContextAsync();
-            var job = await db.Jobs.SingleAsync(item => item.Id == receipt.JobId);
+            await using var db = await _factory.CreateDbContextAsync(_);
+            var job = await db.Jobs.SingleAsync(item => item.Id == receipt.JobId, cancellationToken: _);
             Assert.Equal(DurableJobState.Failed, job.State);
             Assert.Equal(claim.AttemptNumber, job.AttemptCount);
             Assert.NotNull(job.CompletedAt);
-            var count = await db.AuditEvents.CountAsync();
+            var count = await db.AuditEvents.CountAsync(cancellationToken: _);
             savedAuditCount ??= count;
             Assert.Equal(savedAuditCount.Value, count);
         });

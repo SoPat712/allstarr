@@ -469,7 +469,7 @@ internal sealed class ExtensionSignedSessionClient
         var action = contract?.Action is "bootstrap_session" or "verify" ? contract.Action : string.IsNullOrEmpty(contract?.Action) ? "none" : "unrecognized";
         var timeLeft = TryExpiry(record, out var expiry) ? (expiry > _timeProvider.GetUtcNow() ? "true" : "false") : "unknown";
         _logSink?.Invoke("warning", code,
-            $"Session outcome: call={call}; reason={reason}; status={(status.HasValue ? ((int)status.Value).ToString() : "none")}; origin={origin}; code={errorCode}; action={action}; time_left={timeLeft}.");
+            $"Session outcome: call={call}; reason={reason}; status={(status.HasValue ? ((int)status.Value).ToString(CultureInfo.InvariantCulture) : "none")}; origin={origin}; code={errorCode}; action={action}; time_left={timeLeft}.");
     }
 
     private ExtensionSessionView ViewOf(SessionRecord record, string? reasonCode)

@@ -1,4 +1,3 @@
-using allstarr.Core.ClientApi;
 using allstarr.Core.ClientApiV2;
 using Microsoft.AspNetCore.Mvc;
 

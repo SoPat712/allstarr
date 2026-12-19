@@ -8,7 +8,6 @@ using allstarr.Core.Storage;
 using allstarr.Services.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
 

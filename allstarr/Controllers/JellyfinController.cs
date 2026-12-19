@@ -6,19 +6,13 @@ using Microsoft.AspNetCore.RateLimiting;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using allstarr.Models.Domain;
-using allstarr.Models.Scrobbling;
 using allstarr.Models.Settings;
-using allstarr.Models.Subsonic;
-using allstarr.Services;
 using allstarr.Services.Local;
 using allstarr.Services.Jellyfin;
-using allstarr.Services.Subsonic;
-using allstarr.Services.Spotify;
 using allstarr.Services.Scrobbling;
 using allstarr.Services.Admin;
 using allstarr.Filters;
@@ -27,7 +21,6 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Favorites;
 using allstarr.Core.Playback;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using SkiaSharp;
 using allstarr.Core.Music;
@@ -1002,45 +995,6 @@ public partial class JellyfinController : ControllerBase
         return File(response.Body!, response.ContentType);
     }
 
-    private async Task<string?> ResolveCurrentSpotifyPlaylistImageTagAsync(string itemId, string imageType)
-    {
-        try
-        {
-            var (itemResult, statusCode) = await _proxyService.GetJsonAsync($"Items/{itemId}", null, Request.Headers);
-            if (itemResult == null || statusCode != 200)
-            {
-                _logger.LogDebug(
-                    "Skipping Jellyfin {ImageType} image tag resolution for Spotify playlist {PlaylistId}: upstream returned {StatusCode}",
-                    imageType,
-                    itemId,
-                    statusCode);
-                return null;
-            }
-
-            using var itemDocument = itemResult;
-            var imageTag = ExtractImageTag(itemDocument.RootElement, imageType);
-
-            if (!string.IsNullOrWhiteSpace(imageTag))
-            {
-                _logger.LogDebug(
-                    "Resolved current Jellyfin {ImageType} image tag for Spotify playlist {PlaylistId}: {ImageTag}",
-                    imageType,
-                    itemId,
-                    imageTag);
-            }
-
-            return imageTag;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex,
-                "Failed to resolve current Jellyfin {ImageType} image tag for Spotify playlist {PlaylistId}",
-                imageType,
-                itemId);
-            return null;
-        }
-    }
-
     #endregion
 
     #region Favorites
@@ -1800,16 +1754,6 @@ public partial class JellyfinController : ControllerBase
 
     #endregion
 
-    private bool IsLocalItem(Dictionary<string, object?> item)
-    {
-        if (!item.TryGetValue("Id", out var idObj)) return false;
-
-        var id = idObj is JsonElement idEl ? idEl.GetString() : idObj?.ToString();
-        if (string.IsNullOrEmpty(id)) return false;
-
-        return !id.StartsWith("ext-", StringComparison.OrdinalIgnoreCase);
-    }
-
     private (string? deviceId, string? client, string? device, string? version) ExtractDeviceInfo(IHeaderDictionary headers)
     {
         string? deviceId = null;
@@ -1851,17 +1795,4 @@ public partial class JellyfinController : ControllerBase
     }
 
     // Stable synthetic UUIDs keep external playback identity consistent across reports.
-    private string GenerateUuidFromString(string input)
-    {
-        using var md5 = System.Security.Cryptography.MD5.Create();
-        var hash = md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes(input));
-
-        // Set UUID version and RFC 4122 variant bits.
-        hash[6] = (byte)((hash[6] & 0x0F) | 0x50);
-        hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
-
-        var guid = new Guid(hash);
-        return guid.ToString();
-    }
-
 }

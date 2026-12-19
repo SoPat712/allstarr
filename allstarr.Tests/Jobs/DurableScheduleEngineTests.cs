@@ -1,6 +1,4 @@
 using System.Text.Json;
-using allstarr.Core.Intelligence;
-using allstarr.Core.Configuration;
 using allstarr.Core.Health;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;

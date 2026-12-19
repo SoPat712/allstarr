@@ -404,6 +404,8 @@ public sealed partial class ProtocolRouteFixtureTests
         protected override bool TryComputeLength(out long length) { length = 0; return false; }
         protected override Task<Stream> CreateContentReadStreamAsync() =>
             CreateContentReadStreamAsync(CancellationToken.None);
+        // HttpContent's overload with a token calls back into the override without one, which comes here again.
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2016:Forward the 'CancellationToken' parameter to methods", Justification = "Forwarding the token recurses through the base class.")]
         protected override Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken) => buffered
             ? base.CreateContentReadStreamAsync()
             : Task.FromResult<Stream>(new HlsBlockingStream(this));

@@ -6,6 +6,7 @@ namespace allstarr.Services.Jellyfin;
 
 internal static class JellyfinExternalPlaybackReport
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Builds a stable name-based id, not a security digest.")]
     internal static string UpstreamId(string itemId)
     {
         var hash = MD5.HashData(Encoding.UTF8.GetBytes(itemId));

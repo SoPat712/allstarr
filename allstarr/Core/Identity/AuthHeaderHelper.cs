@@ -1,5 +1,3 @@
-using Microsoft.AspNetCore.Http;
-
 namespace allstarr.Core.Identity;
 
 public static class AuthHeaderHelper

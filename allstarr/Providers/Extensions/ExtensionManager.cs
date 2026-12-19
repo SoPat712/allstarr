@@ -1,11 +1,9 @@
-using allstarr.Core.Caching;
 using allstarr.Core.Operations;
 using allstarr.Core.Providers;
 using allstarr.Services.Admin;
 using allstarr.Core.Playback;
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -17,11 +15,8 @@ using Jint.Runtime;
 using allstarr.Core.Extensions;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
-using allstarr.Models.Subsonic;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -262,7 +257,11 @@ public class ExtensionManager : IDisposable
         return checksum;
     }
 
-    public void Dispose() => _packageChecksumCache.Dispose();
+    public void Dispose()
+    {
+        _packageChecksumCache.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     private static async Task<string> ReadRegistryJsonAsync(
         HttpContent content,
@@ -674,8 +673,8 @@ public class ExtensionSandbox
     private readonly string _settingKeysJson;
     private readonly string _qualityOptionsJson;
     private readonly string _spotiFlacManifestJson;
-    private Engine _engine => _primary.Engine;
-    private JsValue _extensionObj => _primary.Extension;
+    private Engine PrimaryEngine => _primary.Engine;
+    private JsValue ExtensionObject => _primary.Extension;
     private readonly ILogger _logger;
     private readonly Action<string, string>? _logSink;
     private readonly Dictionary<(Guid? AccountId, ProviderCapabilityKind Capability),
@@ -899,17 +898,17 @@ public class ExtensionSandbox
 
     public SearchResult Search(string query, int limit)
     {
-        var searchFn = _extensionObj.Get("customSearch");
+        var searchFn = ExtensionObject.Get("customSearch");
         if (!searchFn.IsCallable())
         {
-            searchFn = _extensionObj.Get("searchTracks");
+            searchFn = ExtensionObject.Get("searchTracks");
         }
 
         if (!searchFn.IsCallable()) return new SearchResult();
 
         try
         {
-            var jsResult = _engine.Invoke(searchFn, query, _engine.Evaluate($"({{ limit: {limit} }})"));
+            var jsResult = PrimaryEngine.Invoke(searchFn, query, PrimaryEngine.Evaluate($"({{ limit: {limit} }})"));
             return MapJsResultToSearchResult(jsResult);
         }
         catch (Exception ex)
@@ -922,12 +921,12 @@ public class ExtensionSandbox
 
     public Song? GetSong(string id)
     {
-        var fn = _extensionObj.Get("getTrack");
+        var fn = ExtensionObject.Get("getTrack");
         if (!fn.IsCallable()) return null;
 
         try
         {
-            var jsResult = _engine.Invoke(fn, id);
+            var jsResult = PrimaryEngine.Invoke(fn, id);
             if (!jsResult.IsObject()) return null;
 
             var item = jsResult.AsObject();
@@ -1252,12 +1251,12 @@ public class ExtensionSandbox
 
     public Album? GetAlbum(string id)
     {
-        var fn = _extensionObj.Get("getAlbum");
+        var fn = ExtensionObject.Get("getAlbum");
         if (!fn.IsCallable()) return null;
 
         try
         {
-            var jsResult = _engine.Invoke(fn, id);
+            var jsResult = PrimaryEngine.Invoke(fn, id);
             if (!jsResult.IsObject()) return null;
 
             var item = jsResult.AsObject();
@@ -1316,12 +1315,12 @@ public class ExtensionSandbox
 
     public Artist? GetArtist(string id)
     {
-        var fn = _extensionObj.Get("getArtist");
+        var fn = ExtensionObject.Get("getArtist");
         if (!fn.IsCallable()) return null;
 
         try
         {
-            var jsResult = _engine.Invoke(fn, id);
+            var jsResult = PrimaryEngine.Invoke(fn, id);
             if (!jsResult.IsObject()) return null;
 
             var item = jsResult.AsObject();
@@ -2093,7 +2092,7 @@ public partial class ExtensionHostBridge
         using var stream = new FileStream(resolved, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (scope.Progressive?.Published == true)
         {
-            var digest = Convert.ToHexString(SHA256.HashDataAsync(stream, scope.CancellationToken).GetAwaiter().GetResult());
+            var digest = Convert.ToHexString(SHA256.HashDataAsync(stream, scope.CancellationToken).AsTask().GetAwaiter().GetResult());
             scope.Progressive.Verify(resolved, digest, stream.Length);
             stream.Position = 0;
         }
@@ -2122,6 +2121,7 @@ public partial class ExtensionHostBridge
     public string Sha256(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value ?? ""))).ToLowerInvariant();
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Part of the extension SDK host API; providers need MD5 for their own request signing.")]
     public string Md5(string value) =>
         Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(value ?? ""))).ToLowerInvariant();
 
@@ -2176,6 +2176,7 @@ public partial class ExtensionHostBridge
         return builder.Uri.AbsoluteUri;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "Part of the extension SDK host API; providers need HMAC-SHA1 for their own request signing.")]
     public byte[] HmacSHA1(JsValue keyVal, JsValue dataVal)
     {
         byte[] key = ConvertToByteArray(keyVal);
@@ -2184,6 +2185,7 @@ public partial class ExtensionHostBridge
         return hmac.ComputeHash(data);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "Part of the extension SDK host API; providers need HMAC-SHA1 for their own request signing.")]
     public byte[] HmacSHA1Secret(string key, JsValue dataVal)
     {
         if (!_permissions.SecretKeys.Contains(key) || _permissions.SecretResolver?.Invoke(key) is not { } secret)

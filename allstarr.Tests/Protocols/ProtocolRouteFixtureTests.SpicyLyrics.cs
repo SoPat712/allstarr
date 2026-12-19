@@ -2,12 +2,9 @@ using System.Net;
 using System.Text.Json;
 using System.Xml.Linq;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Models.Domain;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 

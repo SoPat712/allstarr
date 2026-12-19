@@ -6,7 +6,6 @@ using System.Text;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Models.Settings;
-using allstarr.Services;
 using allstarr.Services.AppleMusic;
 using Microsoft.Extensions.Options;
 

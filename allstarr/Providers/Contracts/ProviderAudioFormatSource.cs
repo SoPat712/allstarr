@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using allstarr.Core.Music;
+using System.Globalization;
 
 namespace allstarr.Core.Capabilities;
 
@@ -28,7 +29,7 @@ public static class ProviderDeclaredAudio
         if (!bitrate.Success) return null;
         var lossy = text.Contains("aac") ? "aac" : text.Contains("opus") ? "opus" : "mp3";
         return new(lossy == "aac" ? "audio/mp4" : lossy == "opus" ? "audio/ogg" : "audio/mpeg",
-            lossy == "aac" ? "m4a" : lossy == "opus" ? "ogg" : "mp3", lossy, int.Parse(bitrate.Groups[1].Value) * 1000);
+            lossy == "aac" ? "m4a" : lossy == "opus" ? "ogg" : "mp3", lossy, int.Parse(bitrate.Groups[1].Value, CultureInfo.InvariantCulture) * 1000);
     }
 
     public static ProviderMediaFormat? Best(IEnumerable<ProviderMediaFormat> formats, ProviderAudioQuality quality) =>

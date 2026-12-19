@@ -5,6 +5,7 @@ using allstarr.Core.Health;
 using allstarr.Core.Configuration;
 using allstarr.Core.Extensions;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using allstarr.Filters;
 using allstarr.Core.Identity;
 using allstarr.Core.Capabilities;
@@ -25,6 +26,7 @@ using allstarr.Core.Settings;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using System.Globalization;
 
 namespace allstarr.Controllers;
 
@@ -37,9 +39,6 @@ public class AdminUiController : ControllerBase
     private readonly SpotifyApiSettings _spotifyApiSettings;
     private readonly DeezerSettings _deezerSettings;
     private readonly QobuzSettings _qobuzSettings;
-    private readonly AppleDownloadSettings _appleMusicSettings;
-    private readonly MusicBrainzSettings _musicBrainzSettings;
-    private readonly ExtensionManager _extensionManager;
     private readonly ProviderStatusManager _providerStatusManager;
     private readonly ProviderAccountOptions _providerAccountOptions;
     private readonly IProviderRegistry? _providerRegistry;
@@ -66,9 +65,6 @@ public class AdminUiController : ControllerBase
         _spotifyApiSettings = spotifyApiSettings.Value;
         _deezerSettings = deezerSettings.Value;
         _qobuzSettings = qobuzSettings.Value;
-        _appleMusicSettings = appleMusicSettings.Value;
-        _musicBrainzSettings = musicBrainzSettings.Value;
-        _extensionManager = extensionManager;
         _providerStatusManager = providerStatusManager;
         _providerAccountOptions = providerAccountManagementOptions;
         _trackMatches = trackMatches;
@@ -482,7 +478,8 @@ public class AdminUiController : ControllerBase
     }
 
     private sealed record HomeJobSummary(int Active, (int WaitingJobs, int CompletedJobsToday, int FailedJobsToday) Counts);
-    private sealed record HomeArtist(string? name, int listens);
+    // The dashboard reads these exact JSON names.
+    private sealed record HomeArtist([property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("listens")] int Listens);
     private sealed record HomeListeningSummary(int Completed, int CurrentWeek, int PreviousWeek,
         (int LastDay, int Today) Scrobbles, HomeArtist? TopArtist);
 
@@ -854,7 +851,7 @@ public class AdminUiController : ControllerBase
                 JobId: job?.Id.ToString("N"),
                 ActionHref: job == null ? null : $"#/activity?view=jobs&job={job.Id:N}",
                 ActionLabel: job == null ? null : "View task",
-                TechnicalDetails: new Dictionary<string, string> { ["generation"] = item.Generation.ToString(), ["conflictCode"] = ActivityPresentation.SafeText(item.ConflictCode) ?? "none" },
+                TechnicalDetails: new Dictionary<string, string> { ["generation"] = item.Generation.ToString(CultureInfo.InvariantCulture), ["conflictCode"] = ActivityPresentation.SafeText(item.ConflictCode) ?? "none" },
                 ArtworkUrl: snapshot?.ArtworkReferenceKey == null || link == null
                     ? null
                     : PlaylistArtworkUrl(link));
@@ -1011,15 +1008,15 @@ public class AdminUiController : ControllerBase
                     ["artifactId"] = item.Id.ToString("N"),
                     ["providerArtifactId"] = item.ProviderArtifactId,
                     ["durableJobId"] = item.DurableJobId.ToString("N"),
-                    ["sizeBytes"] = item.Length.ToString(),
+                    ["sizeBytes"] = item.Length.ToString(CultureInfo.InvariantCulture),
                     ["sha256"] = item.ContentSha256,
                     ["mimeType"] = item.MimeType ?? "unknown",
                     ["container"] = item.Container ?? "unknown",
                     ["codec"] = item.Codec ?? "unknown",
-                    ["bitrate"] = item.Bitrate?.ToString() ?? "unknown",
-                    ["sampleRate"] = item.SampleRate?.ToString() ?? "unknown",
-                    ["bitDepth"] = item.BitDepth?.ToString() ?? "unknown",
-                    ["channels"] = item.Channels?.ToString() ?? "unknown"
+                    ["bitrate"] = item.Bitrate?.ToString(CultureInfo.InvariantCulture) ?? "unknown",
+                    ["sampleRate"] = item.SampleRate?.ToString(CultureInfo.InvariantCulture) ?? "unknown",
+                    ["bitDepth"] = item.BitDepth?.ToString(CultureInfo.InvariantCulture) ?? "unknown",
+                    ["channels"] = item.Channels?.ToString(CultureInfo.InvariantCulture) ?? "unknown"
                 });
         }));
 
@@ -1139,7 +1136,7 @@ public class AdminUiController : ControllerBase
         var technicalDetails = new Dictionary<string, string>
         {
             ["decisionId"] = match.Id.ToString("N"),
-            ["decisionVersion"] = match.DecisionVersion.ToString(),
+            ["decisionVersion"] = match.DecisionVersion.ToString(CultureInfo.InvariantCulture),
             ["policyVersion"] = match.PolicyVersion
         };
         foreach (var component in MatchScoreComponents(match.CandidateResultsJson, match.LibraryTrackId))
@@ -1420,7 +1417,7 @@ public class AdminUiController : ControllerBase
     private static (string Label, string Detail)? MatchingUpkeepActivity(string category, string action, string json)
     {
         if (!MatchingUpkeepCategories.Contains(category)) return null;
-        string? Count(string key) => long.TryParse(AuditDetail(json, key), out var value) && value >= 0 ? value.ToString() : null;
+        string? Count(string key) => long.TryParse(AuditDetail(json, key), out var value) && value >= 0 ? value.ToString(CultureInfo.InvariantCulture) : null;
         return action switch
         {
             "canonical-recording.create" => ("Recording added", "A song was recorded under its own recording."),

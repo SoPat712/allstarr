@@ -1,6 +1,5 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Music;
-using allstarr.Models.Domain;
 using Moq;
 
 namespace allstarr.Tests;

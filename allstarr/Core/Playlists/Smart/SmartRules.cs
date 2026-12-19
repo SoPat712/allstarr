@@ -214,7 +214,7 @@ public static class SmartRules
     {
         SmartGroup group => new JsonObject { [group.All ? "all" : "any"] = new JsonArray(group.Items.Select(ToJson).ToArray()) },
         SmartCondition condition => new JsonObject { [condition.Operator] = new JsonObject { [condition.Field == "playlist" ? "id" : condition.Field] = Value(condition) } },
-        _ => throw new ArgumentException()
+        _ => throw new ArgumentException($"Unknown smart rule type {criteria.GetType().Name}.", nameof(criteria))
     };
 
     private static JsonNode? Value(SmartCondition condition) => condition switch

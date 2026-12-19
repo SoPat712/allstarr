@@ -5,12 +5,10 @@ using allstarr.Core.Identity;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Filters;
-using allstarr.Models.Settings;
 using allstarr.Services.Admin;
 using allstarr.Services.Subsonic;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.Options;
 
 namespace allstarr.Tests;
 

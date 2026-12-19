@@ -3,7 +3,6 @@ using allstarr.Core.Caching;
 using allstarr.Core.Operations;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Core.Music;

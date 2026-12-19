@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Xml.Linq;
 using allstarr.Models.Domain;
 using allstarr.Services.Jellyfin;

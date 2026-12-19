@@ -1,7 +1,6 @@
 using allstarr.Core.Caching;
 using System.Reflection;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Protocols;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 

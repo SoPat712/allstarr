@@ -1,5 +1,4 @@
 using allstarr.Core.Playlists;
-using Xunit;
 
 namespace allstarr.Tests;
 

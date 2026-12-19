@@ -105,7 +105,7 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     [Fact]
     public async Task DiscoveryUsesValidatedTokenIdentityForOwnAndCreatedForPlaylists()
     {
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}") : Json(Listing(Fixture())));
         var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(handler), new Secrets());
         var result = await adapter.GetUserPlaylistsAsync(Context(personal: true), new(new()));
@@ -119,7 +119,7 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     [Fact]
     public async Task ServiceFeedsUseTheExistingFollowNewestSelections()
     {
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}") : Json(Listing(Fixture())));
         var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(handler), new Secrets());
         var result = (await adapter.GetServiceFeedsAsync(Context(personal: true), new())).RequireValue();
@@ -135,11 +135,11 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
         var handler = new Handler(request =>
         {
             var path = request.RequestUri!.AbsolutePath;
-            if (path.EndsWith("validate-token")) return Json("{\"valid\":true,\"user_name\":\"listener\"}");
-            if (path.EndsWith("createdfor")) return Json(newest
+            if (path.EndsWith("validate-token", StringComparison.Ordinal)) return Json("{\"valid\":true,\"user_name\":\"listener\"}");
+            if (path.EndsWith("createdfor", StringComparison.Ordinal)) return Json(newest
                 ? Listing(Newer("weekly-exploration", "33333333-3333-4333-8333-333333333333"), Fixture(), Newer("weekly-jams", NewPlaylistId))
                 : Listing(Fixture()));
-            return Json(path.EndsWith(NewPlaylistId) ? Newer("weekly-jams", NewPlaylistId) : Fixture());
+            return Json(path.EndsWith(NewPlaylistId, StringComparison.Ordinal) ? Newer("weekly-jams", NewPlaylistId) : Fixture());
         });
         var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(handler), new Secrets());
         var context = Context(personal: true);
@@ -165,9 +165,9 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     {
         var empty = JsonNode.Parse(Fixture())!;
         empty["playlist"]!["track"] = new JsonArray();
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}")
-            : request.RequestUri.AbsolutePath.EndsWith("createdfor")
+            : request.RequestUri.AbsolutePath.EndsWith("createdfor", StringComparison.Ordinal)
                 ? Json(published ? Listing(empty.ToJsonString()) : Listing()) : Json(empty.ToJsonString()));
         var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(handler), new Secrets());
         var result = await new ProviderPlaylistSnapshotCollector().CollectAsync(adapter, Context(personal: true), new(Resource("createdfor:weekly-jams")));
@@ -181,9 +181,9 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     [InlineData("weekly-exploration")]
     public async Task GeneratedPlaylistDisappearingAfterListingReturnsNotFound(string kind)
     {
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}")
-            : request.RequestUri.AbsolutePath.EndsWith("createdfor") ? Json(Listing(Newer(kind, PlaylistId))) : new(HttpStatusCode.NotFound));
+            : request.RequestUri.AbsolutePath.EndsWith("createdfor", StringComparison.Ordinal) ? Json(Listing(Newer(kind, PlaylistId))) : new(HttpStatusCode.NotFound));
         var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(handler), new Secrets());
         var result = await new ProviderPlaylistSnapshotCollector().CollectAsync(adapter, Context(personal: true), new(Resource("createdfor:" + kind)));
         Assert.False(result.IsSuccess);
@@ -200,9 +200,9 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     {
         var handler = new Handler(request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("validate-token"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal))
                 return Json("{\"valid\":true,\"user_name\":\"listener\"}");
-            if (request.RequestUri.AbsolutePath.EndsWith("createdfor")) return Json(Listing(Newer(kind, PlaylistId)));
+            if (request.RequestUri.AbsolutePath.EndsWith("createdfor", StringComparison.Ordinal)) return Json(Listing(Newer(kind, PlaylistId)));
             var response = new HttpResponseMessage(status);
             response.Headers.RetryAfter = new(TimeSpan.FromSeconds(45));
             return response;
@@ -224,9 +224,9 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     [InlineData("weekly-exploration", true)]
     public async Task ShortGeneratedListingsCannotPublishAnIncompleteSelection(string kind, bool intermediate)
     {
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}")
-            : request.RequestUri.AbsolutePath.EndsWith("createdfor")
+            : request.RequestUri.AbsolutePath.EndsWith("createdfor", StringComparison.Ordinal)
                 ? Json(request.RequestUri.Query.Contains("offset=100", StringComparison.Ordinal)
                     ? ListingPage(100, 101, Newer(kind, NewPlaylistId))
                     : ListingPage(0, intermediate ? 101 : 2, Newer(kind, PlaylistId)))
@@ -247,9 +247,9 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     public async Task ChangingGeneratedListingTotalsCannotPublishASelection(int nextTotal)
     {
         var first = Enumerable.Range(1, 100).Select(index => Newer("weekly-jams", $"{index:x8}-1111-4111-8111-111111111111")).ToArray();
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}")
-            : request.RequestUri.AbsolutePath.EndsWith("createdfor")
+            : request.RequestUri.AbsolutePath.EndsWith("createdfor", StringComparison.Ordinal)
                 ? Json(request.RequestUri.Query.Contains("offset=100", StringComparison.Ordinal)
                     ? ListingPage(100, nextTotal, nextTotal == 100 ? [] : [Newer("weekly-jams", PlaylistId), Newer("weekly-jams", NewPlaylistId)])
                     : ListingPage(0, 101, first))
@@ -272,9 +272,9 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
         var first = Enumerable.Range(1, 100).Select(index => Newer(kind, $"{index:x8}-1111-4111-8111-111111111111")).ToArray();
         var newest = JsonNode.Parse(Newer(kind, NewPlaylistId))!;
         newest["playlist"]!["date"] = "2026-11-02T00:00:00+00:00";
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}")
-            : request.RequestUri.AbsolutePath.EndsWith("createdfor")
+            : request.RequestUri.AbsolutePath.EndsWith("createdfor", StringComparison.Ordinal)
                 ? Json(request.RequestUri.Query.Contains("offset=100", StringComparison.Ordinal)
                     ? ListingPage(100, 101, newest.ToJsonString()) : ListingPage(0, 101, first))
                 : Json(newest.ToJsonString()));
@@ -307,9 +307,9 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     [Fact]
     public async Task GeneratedPlaylistStreamErrorsReturnTransientFailure()
     {
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}")
-            : request.RequestUri.AbsolutePath.EndsWith("createdfor") ? Json(Listing(Fixture())) : throw new IOException());
+            : request.RequestUri.AbsolutePath.EndsWith("createdfor", StringComparison.Ordinal) ? Json(Listing(Fixture())) : throw new IOException());
         var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(handler), new Secrets());
 
         var result = await adapter.GetPlaylistTracksAsync(Context(personal: true), new(Resource("createdfor:weekly-jams"), new()));
@@ -402,7 +402,7 @@ public sealed class ListenBrainzPlaylistCapabilityAdapterTests
     [Fact]
     public async Task FreshReleasesIsListedAfterRecommendedAndFollowsItself()
     {
-        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token")
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("validate-token", StringComparison.Ordinal)
             ? Json("{\"valid\":true,\"user_name\":\"listener\"}") : Json(Listing()));
         var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(handler), new Secrets());
 

@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using allstarr.Services;
 using allstarr.Models.Search;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
@@ -16,7 +15,6 @@ using allstarr.Core.Protocols.Jellyfin;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Identity;
 using allstarr.Core.Settings;
 using System.Collections.Immutable;
@@ -4770,7 +4768,7 @@ public sealed partial class ProtocolRouteFixtureTests
             if (disposing && Directory.Exists(_database.StorageOptions.DataDirectory))
             {
                 _database.ClearHostPool();
-                _database.DisposeAsync().GetAwaiter().GetResult();
+                _database.DisposeAsync().AsTask().GetAwaiter().GetResult();
             }
             if (disposing && !_legacyOwnReads.IsEmpty)
             {

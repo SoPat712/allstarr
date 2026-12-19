@@ -1,9 +1,7 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Playback;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Downloads;
 using allstarr.Core.Jobs;
-using allstarr.Core.Matching;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;

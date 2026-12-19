@@ -4,7 +4,6 @@ using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
-using allstarr.Services;
 using Microsoft.Extensions.Configuration;
 using Moq;
 

@@ -4,8 +4,6 @@ using System.Text.Json.Nodes;
 using System.Text;
 using System.Globalization;
 using allstarr.Models.Domain;
-using allstarr.Models.Search;
-using allstarr.Models.Subsonic;
 using allstarr.Services.Common;
 using allstarr.Services.Jellyfin;
 using allstarr.Core.Music;
@@ -568,7 +566,7 @@ public partial class JellyfinController
             cancellationToken => GetLocalSearchHintsResultForCurrentRequest(cleanQuery, userId),
             (id, cancellationToken) => _proxyService.GetJsonAsync(
                 JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
-                null, Request.Headers));
+                null, Request.Headers, cancellationToken));
         // A kind the client did not ask for has a zero limit, so none of its provider rows join.
         var merged = await _musicSearch.SearchAsync(
             context,

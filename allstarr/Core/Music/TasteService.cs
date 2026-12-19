@@ -153,11 +153,11 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             // read at a time.
             if (loaded.TryGetValue(user, out var current) && !refreshingProfiles.ContainsKey(user) && (current.Plays != plays ||
                 current.Tags != tags.Changes && clock.UtcNow - current.At >= TagRefreshSpacing || clock.UtcNow - current.At >= LoadedFor))
-                _ = RefreshProfileAsync(user);
+                _ = RefreshProfileAsync(user, CancellationToken.None);
             RequestTiming.Current?.NoteCache(true);
             return known;
         }
-        try { await RefreshProfileAsync(user).WaitAsync(RankingPatience, token); }
+        try { await RefreshProfileAsync(user, CancellationToken.None).WaitAsync(RankingPatience, token); }
         catch (TimeoutException) { }
         if (Usable() is { } read) return read;
         RequestTiming.Current?.NoteCache(false);
@@ -200,7 +200,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             await db.SaveChangesAsync(token);
         }
         finally { writes.Release(); }
-        if (refresh) _ = RefreshProfileAsync(user);
+        if (refresh) _ = RefreshProfileAsync(user, CancellationToken.None);
     }
 
     public async Task<TasteProfile> GetAsync(Guid user, CancellationToken token = default) => Profile(await LoadAsync(user, token));

@@ -1,7 +1,6 @@
 using allstarr.Core.Operations;
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
-using Xunit;
 
 namespace allstarr.Tests;
 

@@ -410,7 +410,7 @@ public sealed partial class ProtocolProviderGateway
     private void NoteCooldown(ProtocolExecutionContext protocol, ProviderExecutionContext context, ProviderExternalResourceId track,
         ProviderAudioQuality quality, ProviderError? failure = null)
     {
-        if (outcomes == null || (failure ??= outcomes.GetPlaybackCooldownFailure(context, track, quality)) is not { } error) return;
+        if (outcomes == null || (failure ?? outcomes.GetPlaybackCooldownFailure(context, track, quality)) is not { } error) return;
         if (error.Kind == ProviderErrorKind.NotFound) NoteAttempt(protocol, context.ProviderId, error);
         else NoteAttempt(protocol, context.ProviderId, error, paused: true,
             wait: outcomes.GetPlaybackCooldownRemaining(context, track, quality) ?? error.RetryAfter);

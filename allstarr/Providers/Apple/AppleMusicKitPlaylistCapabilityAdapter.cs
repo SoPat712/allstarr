@@ -1,12 +1,7 @@
 using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Playlists.Sources;
-using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Storage;
 
 namespace allstarr.Core.Providers.AppleMusicKit;

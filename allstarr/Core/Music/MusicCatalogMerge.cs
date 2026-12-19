@@ -1,6 +1,5 @@
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 

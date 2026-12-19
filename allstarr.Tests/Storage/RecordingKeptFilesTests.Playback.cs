@@ -2,7 +2,6 @@ using allstarr.Core.Caching;
 using allstarr.Core.Playback;
 using System.Collections.Immutable;
 using System.Net;
-using System.Net.Http;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.ManagedFiles;

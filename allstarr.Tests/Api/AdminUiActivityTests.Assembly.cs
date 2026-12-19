@@ -6,7 +6,6 @@ using System.Text.RegularExpressions;
 using allstarr.Controllers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
-using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;

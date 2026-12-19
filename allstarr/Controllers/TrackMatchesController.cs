@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Downloads;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Providers.AppleMusicKit;
@@ -1182,9 +1181,6 @@ public sealed class TrackMatchesController(
         identity.Scope is ProviderIdentityScope.Catalog or ProviderIdentityScope.Account &&
         identity.ExternalIdHash == snapshot.ExternalIdHash &&
         identity.Verification is ProviderIdentityVerification.Verified or ProviderIdentityVerification.Pinned;
-
-    private static string CleanReason(string? reason, string fallback) =>
-        string.IsNullOrWhiteSpace(reason) ? fallback : reason.Trim()[..Math.Min(reason.Trim().Length, 500)];
 
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();

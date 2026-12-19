@@ -164,7 +164,7 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
     }
 
     /// <summary>
-    /// Whether the account these credentials signed in to is the known principal <paramref name="known"/>, which
+    /// Whether the account these credentials signed in to is the known principal <c>known</c>, which
     /// differs from the typed name only in letter case. getUser names the account as the server stores it (Navidrome
     /// answers with the signed-in user); where it is kept to administrators, the server accepting these same credentials
     /// under the known spelling decides. A server that keeps case distinct names the typed account, so its users stay

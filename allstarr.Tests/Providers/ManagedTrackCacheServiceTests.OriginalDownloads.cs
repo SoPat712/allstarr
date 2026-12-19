@@ -1,5 +1,4 @@
 using allstarr.Core.Capabilities;
-using allstarr.Core.Downloads;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 

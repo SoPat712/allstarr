@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using OtpNet;
 using allstarr.Core.Capabilities;
 using allstarr.Models.Settings;
+using System.Globalization;
 
 namespace allstarr.Core.Providers.Spotify;
 
@@ -136,7 +137,7 @@ internal sealed class SpotifyWebTokenExchange(
             if (!timeResponse.IsSuccessStatusCode || serverTime == null) return new(null, false, "spotify_time_unavailable");
 
             var transformed = secret.Secret.Select((value, index) => (byte)(value ^ ((index % 33) + 9))).ToArray();
-            var key = Encoding.UTF8.GetBytes(string.Concat(transformed.Select(value => value.ToString())));
+            var key = Encoding.UTF8.GetBytes(string.Concat(transformed.Select(value => value.ToString(CultureInfo.InvariantCulture))));
             var otp = new Totp(key, step: 30, totpSize: 6).ComputeTotp(DateTime.UnixEpoch.AddSeconds(serverTime.Value));
             var clientTime = clock.GetUtcNow().ToUnixTimeMilliseconds();
             var uri = new Uri($"{settings.TokenEndpoint}?reason=init&productType=web-player&totp={otp}&totpServer={otp}&totpVer={secret.Version}&sTime={serverTime}&cTime={clientTime}");

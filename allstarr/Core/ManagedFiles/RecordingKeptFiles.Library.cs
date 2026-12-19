@@ -4,7 +4,6 @@ using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Matching;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace allstarr.Core.ManagedFiles;
 

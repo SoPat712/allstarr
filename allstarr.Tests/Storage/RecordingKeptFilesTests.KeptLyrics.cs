@@ -1,7 +1,6 @@
 using allstarr.Core.Identity;
 using Microsoft.EntityFrameworkCore;
 using allstarr.Core.Downloads;
-using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;

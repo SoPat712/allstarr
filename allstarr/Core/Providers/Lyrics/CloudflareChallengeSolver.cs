@@ -1,8 +1,6 @@
 using allstarr.Core.Operations;
-using allstarr.Core.Providers.Lyrics;
 using System.Diagnostics;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -227,8 +225,8 @@ public sealed class CloudflareChallengeSolver(HttpClient http,
     {
         var reason = original.Method != HttpMethod.Get ? "not-attempted" : solution.Target != original.RequestUri ? "url-mismatch" :
             solution.Status != 200 ? "unexpected-content" : null;
-        var body = "";
-        var type = "";
+        string body;
+        string type;
         if (reason != null || !TryReadBody(original, solution, out body, out type, out reason))
         {
             if (diagnostic != null) diagnostic.DeliveryFailureReason = reason!;

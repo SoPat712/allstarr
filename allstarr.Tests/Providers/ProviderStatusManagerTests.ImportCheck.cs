@@ -1,5 +1,4 @@
 using allstarr.Core.Configuration;
-using allstarr.Core.Providers;
 using System.Net;
 using System.Text.Json;
 

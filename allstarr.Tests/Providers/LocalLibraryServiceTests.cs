@@ -3,8 +3,6 @@ using allstarr.Core.Downloads;
 using allstarr.Core.Capabilities;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
-using allstarr.Models.Search;
-using allstarr.Models.Subsonic;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -64,6 +62,7 @@ public class LocalLibraryServiceTests : IDisposable
         {
             Directory.Delete(_testDownloadPath, true);
         }
+        GC.SuppressFinalize(this);
     }
 
     [Fact]

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text;
-using allstarr.Services.Common;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -219,53 +218,5 @@ public partial class JellyfinController
         return recoveredTrimmed.Length > boundTrimmed.Length
             ? recoveredTrimmed
             : boundSearchTerm;
-    }
-
-    private static List<(T Item, int Score)> ScoreSearchResults<T>(
-        string query,
-        List<T> items,
-        Func<T, string> titleField,
-        Func<T, string?> artistField,
-        Func<T, string?> albumField,
-        bool isExternal = false)
-    {
-        return items.Select(item =>
-        {
-            var title = titleField(item) ?? "";
-            var artist = artistField(item) ?? "";
-            var album = albumField(item) ?? "";
-
-            var queryTokens = query.ToLower()
-                .Split(new[] { ' ', '-', '_' }, StringSplitOptions.RemoveEmptyEntries)
-                .ToList();
-
-            var fieldText = $"{title} {artist} {album}".ToLower();
-            var fieldTokens = fieldText
-                .Split(new[] { ' ', '-', '_' }, StringSplitOptions.RemoveEmptyEntries)
-                .ToList();
-
-            if (queryTokens.Count == 0) return (item, 0);
-
-            var matchedTokens = 0;
-            foreach (var queryToken in queryTokens)
-            {
-                var hasMatch = fieldTokens.Any(fieldToken =>
-                {
-                    if (fieldToken.Contains(queryToken) || queryToken.Contains(fieldToken))
-                        return true;
-
-                    var similarity = FuzzyMatcher.CalculateSimilarity(queryToken, fieldToken);
-                    return similarity >= 70;
-                });
-
-                if (hasMatch) matchedTokens++;
-            }
-
-            var baseScore = (matchedTokens * 100) / queryTokens.Count;
-
-            var finalScore = isExternal ? Math.Min(100, baseScore + 5) : baseScore;
-
-            return (item, finalScore);
-        }).ToList();
     }
 }

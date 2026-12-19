@@ -47,7 +47,7 @@ public sealed class MixCoverDiskReadConcurrencyTests(ITestOutputHelper output)
             var restarted = new MixCoverImageService(_ => throw new InvalidOperationException("Unexpected render"), async (_, _) =>
             {
                 Interlocked.Increment(ref loads);
-                await Task.Delay(1200);
+                await Task.Delay(1200, CancellationToken.None);
                 return picture;
             }, cache: disk);
             var gate = (SemaphoreSlim)typeof(FileMediaApplicationCache).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(disk)!;

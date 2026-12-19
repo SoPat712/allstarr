@@ -1,6 +1,5 @@
 using allstarr.Core.Configuration;
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;

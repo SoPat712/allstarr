@@ -33,7 +33,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
         var handler = new DelegateHttpMessageHandler(async (request, _) =>
         {
             capturedRequest = request;
-            capturedBody = request.Content is null ? null : await request.Content.ReadAsStringAsync();
+            capturedBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(_);
 
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -130,7 +130,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
         var handler = new DelegateHttpMessageHandler(async (request, _) =>
         {
             capturedRequest = request;
-            capturedBody = await request.Content!.ReadAsStringAsync();
+            capturedBody = await request.Content!.ReadAsStringAsync(_);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("""

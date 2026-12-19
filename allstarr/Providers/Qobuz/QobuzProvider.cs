@@ -1,12 +1,9 @@
 using allstarr.Core.Playlists;
 using allstarr.Models.Domain;
-using allstarr.Models.Settings;
-using allstarr.Models.Search;
 using allstarr.Models.Subsonic;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.Spotify;
-using allstarr.Services;
 using System.Net;
 using System.Globalization;
 

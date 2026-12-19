@@ -329,7 +329,7 @@ public sealed partial class PlaybackSignalPipelineTests
         Assert.Equal(ScopedPlaybackScrobbleOutcome.Ignored, ignored.State);
         Assert.Equal(0, ignored.SendCount);
         Assert.Equal(0, target.Sends);
-        Assert.DoesNotContain(await verify.Jobs.ToArrayAsync(), x => x.IdempotencyKey.StartsWith("scrobble-recover:"));
+        Assert.DoesNotContain(await verify.Jobs.ToArrayAsync(), x => x.IdempotencyKey.StartsWith("scrobble-recover:", StringComparison.Ordinal));
     }
 
     [Fact]

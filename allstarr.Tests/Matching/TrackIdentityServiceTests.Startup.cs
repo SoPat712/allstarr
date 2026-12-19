@@ -1,5 +1,4 @@
 using System.Data.Common;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

@@ -1,7 +1,6 @@
 using allstarr.Core.Caching;
 using System.Collections.Concurrent;
 using System.Data.Common;
-using System.Net.Http.Json;
 using System.Text.Json;
 using allstarr.Core.Identity;
 using allstarr.Core.Favorites;

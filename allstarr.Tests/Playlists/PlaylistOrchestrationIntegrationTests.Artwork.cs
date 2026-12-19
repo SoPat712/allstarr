@@ -1,8 +1,6 @@
 using allstarr.Core.Capabilities;
-using allstarr.Core.Configuration;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playlists;
-using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 

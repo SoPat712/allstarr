@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.WebUtilities;
 using Moq;

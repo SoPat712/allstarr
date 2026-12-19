@@ -917,7 +917,7 @@ public class JellyfinProxyServiceTests
             {
                 observedMethod = request.Method.Method;
                 observedPathAndQuery = request.RequestUri!.PathAndQuery;
-                observedBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                observedBody = request.Content!.ReadAsStringAsync(_).GetAwaiter().GetResult();
                 observedContentType = request.Content.Headers.ContentType?.ToString();
                 observedIfMatch = request.Headers.GetValues("If-Match").ToArray();
                 observedAuth = request.Headers.GetValues("Authorization").ToArray();
@@ -970,7 +970,7 @@ public class JellyfinProxyServiceTests
                 ItExpr.IsAny<HttpRequestMessage>(),
                 ItExpr.IsAny<CancellationToken>())
             .Callback<HttpRequestMessage, CancellationToken>((request, _) =>
-                observedBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult())
+                observedBody = request.Content!.ReadAsStringAsync(_).GetAwaiter().GetResult())
             .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.NoContent));
         var context = new DefaultHttpContext();
         var bodyFeature = new Mock<IHttpRequestBodyDetectionFeature>();

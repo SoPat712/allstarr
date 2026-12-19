@@ -1,4 +1,3 @@
-using allstarr.Core.Configuration;
 using allstarr.Core.Playback;
 using System.Net;
 using allstarr.Core.Capabilities;

@@ -2,7 +2,6 @@ using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using System.Text.RegularExpressions;
-using TagLib;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
 

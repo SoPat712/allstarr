@@ -7,7 +7,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Releases;
-using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 
 namespace allstarr.Core.Providers;
 
@@ -39,7 +40,7 @@ public abstract class TrackParserBase
     {
         return idElement.ValueKind switch
         {
-            JsonValueKind.Number => idElement.GetInt64().ToString(),
+            JsonValueKind.Number => idElement.GetInt64().ToString(CultureInfo.InvariantCulture),
             JsonValueKind.String => idElement.GetString() ?? string.Empty,
             _ => string.Empty
         };

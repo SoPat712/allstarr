@@ -3,6 +3,7 @@ using allstarr.Core.Favorites;
 using allstarr.Core.Health;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 namespace allstarr.Services.Admin;
 
@@ -329,9 +330,9 @@ internal static class ActivityJobPresentation
         var details = new Dictionary<string, string>
         {
             ["mode"] = summary.Mode,
-            ["passed"] = summary.Passed.ToString(),
-            ["notChecked"] = summary.Skipped.ToString(),
-            ["failed"] = summary.Failed.ToString()
+            ["passed"] = summary.Passed.ToString(CultureInfo.InvariantCulture),
+            ["notChecked"] = summary.Skipped.ToString(CultureInfo.InvariantCulture),
+            ["failed"] = summary.Failed.ToString(CultureInfo.InvariantCulture)
         };
         if (summary.FailedStep is { } failedStep) details["failedStep"] = failedStep;
         if (summary.FailureReason is { } reason) details["failureReason"] = reason;

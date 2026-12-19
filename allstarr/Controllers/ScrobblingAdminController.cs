@@ -141,8 +141,8 @@ public sealed class ScrobblingAdminController : ControllerBase
             parameters["api_sig"] = signature;
 
             var content = new FormUrlEncodedContent(parameters);
-            using var response = await _httpClient.PostAsync("https://ws.audioscrobbler.com/2.0/", content);
-            var responseBody = await response.Content.ReadAsStringAsync();
+            using var response = await _httpClient.PostAsync("https://ws.audioscrobbler.com/2.0/", content, cancellationToken);
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
             _logger.LogInformation("Last.fm authentication response status: {StatusCode}", response.StatusCode);
 
@@ -659,6 +659,7 @@ public sealed class ScrobblingAdminController : ControllerBase
         catch (Exception error) when (error is JsonException or System.Xml.XmlException) { return false; }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Last.fm defines api_sig as an MD5 digest.")]
     private static string GenerateSignature(Dictionary<string, string> parameters, string sharedSecret)
     {
         var signatureString = new StringBuilder();
