@@ -81,6 +81,30 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         }
     }
 
+    [Theory]
+    [InlineData("circuit-open", true)]
+    [InlineData("health-degraded", true)]
+    [InlineData("rate-limit-budget-exhausted", true)]
+    [InlineData("sidecar-not-ready", true)]
+    [InlineData("account-required", false)]
+    [InlineData("provider-disabled", false)]
+    [InlineData("manual-selection-required", false)]
+    public async Task OpenStream_SaysWhenToAskAgainOnlyWhenTheCauseClearsByItself(string reason, bool clears)
+    {
+        var router = new Mock<IProviderRouter>();
+        router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => new ProviderRoutePlan<IProviderStreamingCapability>(
+                request, [], new(request.CorrelationId, request.Capability, null, null,
+                    [new("deezer", null, ProviderRouteDecisionStatus.Rejected, reason, 0)])));
+        var gateway = new ProtocolProviderGateway(router.Object, MetadataRegistry(), new HttpClientFactory(), audioVerifier: FixtureAudioVerifier.Instance);
+
+        var error = await Assert.ThrowsAsync<ProtocolProviderUnavailableException>(() => gateway.OpenStreamAsync(
+            Context(), "deezer", "3135556", ProviderAudioQuality.Any, null));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, error.StatusCode);
+        Assert.Equal(clears ? ProtocolProviderGateway.TransientRetryAfter : null, error.RetryAfter);
+    }
+
     private sealed class GatewayLog : ILogger<ProtocolProviderGateway>
     {
         public System.Collections.Concurrent.ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();

@@ -220,7 +220,11 @@ public sealed class ProtocolProviderAccountAccessException()
     : UnauthorizedAccessException("This song plays from another listener's Apple Music account. Ask an administrator to share it.");
 
 public sealed class ProtocolProviderUnavailableException(ProviderError error)
-    : HttpRequestException(error.SafeMessage, null, HttpStatusCode.ServiceUnavailable);
+    : HttpRequestException(error.SafeMessage, null, HttpStatusCode.ServiceUnavailable)
+{
+    /// <summary>When the cause clears by itself (a source that is unwell or rate limited), how long to wait first.</summary>
+    public TimeSpan? RetryAfter => error.RetryAfter;
+}
 
 public sealed record ProtocolProviderStream(
     HttpResponseMessage Response,
@@ -2694,6 +2698,8 @@ public sealed partial class ProtocolProviderGateway(
         "explicit-state-unknown"
     };
 
+    internal static readonly TimeSpan TransientRetryAfter = TimeSpan.FromSeconds(15);
+
     private void ThrowRejectedRoute(ProviderRouteCandidateDecision rejection, bool quiet = false, bool playback = false)
     {
         PlaybackStartTimings.Current?.Refuse(rejection.ReasonCode);
@@ -2713,9 +2719,10 @@ public sealed partial class ProtocolProviderGateway(
             if (!quiet) logger?.Log(setUp ? LogLevel.Warning : LogLevel.Debug, "Apple download needs sign-in ({Provider})", rejection.ProviderId);
             throw new ProtocolProviderUnavailableException(ProviderError.AppleDownloadSignInRequired());
         }
+        // These clear by themselves, so an app is told when to ask again; a source that is off or has no account isn't.
         if (rejection.ReasonCode is "health-degraded" or "health-unavailable" or "health-unauthorized" or
-            "circuit-open" or "sidecar-not-ready")
-            throw new ProtocolProviderUnavailableException(new(ProviderErrorKind.CapabilityUnavailable));
+            "circuit-open" or "sidecar-not-ready" or "rate-limit-budget-exhausted")
+            throw new ProtocolProviderUnavailableException(new(ProviderErrorKind.CapabilityUnavailable, TransientRetryAfter));
         if (playback && !ListenerDenials.Contains(rejection.ReasonCode))
             throw new ProtocolProviderUnavailableException(ProviderError.NoPlayableSource());
         throw new UnauthorizedAccessException("The provider route is not available to this user.");

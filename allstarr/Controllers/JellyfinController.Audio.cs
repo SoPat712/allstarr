@@ -212,6 +212,8 @@ public partial class JellyfinController
         if (ex is ProtocolProviderUnavailableException unavailable)
         {
             _logger.LogWarning("External playback unavailable: {Reason}", unavailable.Message);
+            if (unavailable.RetryAfter is { } wait)
+                Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         else if (ex is HttpRequestException httpRequestException && httpRequestException.StatusCode.HasValue)
         {
