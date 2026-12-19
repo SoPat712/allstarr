@@ -2,7 +2,8 @@ namespace allstarr.Core.Extensions;
 
 public sealed class ExtensionSessionRenewalService(
     ExtensionRuntimeCoordinator runtime,
-    ILogger<ExtensionSessionRenewalService> logger) : BackgroundService
+    ILogger<ExtensionSessionRenewalService> logger,
+    allstarr.Core.Providers.Monochrome.MonochromePlaybackSession? monochrome = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -22,6 +23,14 @@ public sealed class ExtensionSessionRenewalService(
             catch (Exception)
             {
                 logger.LogWarning("Extension session renewal is unavailable; checks will resume next tick");
+            }
+            // Monochrome's playback session is the deployment's own, but it renews on the same clock and through the same helper.
+            if (monochrome == null) return;
+            try { await monochrome.RenewIfDueAsync(cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception)
+            {
+                logger.LogWarning("Monochrome's browser check renewal is unavailable; checks will resume next tick");
             }
         }
     }

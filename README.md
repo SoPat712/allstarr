@@ -127,7 +127,7 @@ These are the usual first-run problems, and each one is covered in [troubleshoot
 ## Optional extras
 
 - **Apple Music playback and downloads.** Upload a legally obtained Apple Music APK or APKM in **Sources → Services → Apple Music** (**Sign in to Apple Music → Advanced setup**), then run `./allstarr.sh enable apple`. Allstarr doesn't distribute any Apple code. See [Apple download provider](docs/operations/apple-download-provider.md).
-- **Automatic extension sign-in renewal.** A small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. `./allstarr.sh disable sessions` turns it off. See [session verifier](sidecars/session-verifier/README.md).
+- **Automatic extension sign-in renewal.** A small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. It also passes Monochrome's browser check so Monochrome can play. `./allstarr.sh disable sessions` turns it off. See [session verifier](sidecars/session-verifier/README.md).
 - **Adding songs to your Jellyfin library.** Mount your music folder into the container at the same path Jellyfin uses, then choose it in **Settings → Library → Where added songs go**. See [storage operations](docs/operations/storage.md).
 - **Mixes from sound.** Connect AudioMuse in **Settings → Mixes and discovery**. See [AudioMuse](docs/operations/audiomuse.md).
 - **Alerts.** **Settings → Alerts** can send problems and chosen good news to ntfy, Discord, Telegram, Gotify or a webhook. See [alerts and notifications](docs/operations/notifications.md).

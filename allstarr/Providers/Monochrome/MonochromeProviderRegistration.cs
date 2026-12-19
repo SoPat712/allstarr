@@ -1,4 +1,5 @@
 using allstarr.Core.Capabilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace allstarr.Core.Providers.Monochrome;
@@ -15,9 +16,20 @@ public static class MonochromeProviderRegistration
                 UseCookies = false,
                 UseDefaultCredentials = false
             });
+        services.TryAddSingleton(provider => new MonochromePlaybackSession(
+            provider.GetRequiredService<IDbContextFactory<allstarr.Core.Storage.AllstarrDbContext>>(),
+            provider.GetRequiredService<allstarr.Core.Secrets.EncryptedSecretStore>(),
+            () => provider.GetService<allstarr.Core.Jobs.DurableJobQueue>(),
+            provider.GetService<allstarr.Core.Extensions.ExtensionSessionVerificationClient>(),
+            () => provider.GetService<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<MonochromePlaybackSession>>(),
+            provider.GetService<allstarr.Core.Storage.DurableStorageState>(),
+            provider.GetService<IProviderCheckRequests>()));
         services.TryAddSingleton<MonochromeStreamingCapabilityAdapter>(provider => new(
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("Monochrome"),
-            provider.GetRequiredService<ILogger<MonochromeStreamingCapabilityAdapter>>()));
+            provider.GetRequiredService<ILogger<MonochromeStreamingCapabilityAdapter>>(),
+            provider.GetRequiredService<MonochromePlaybackSession>()));
         services.AddSingleton<ProviderRegistration>(provider => CreateRegistration(
             provider.GetRequiredService<MonochromeStreamingCapabilityAdapter>()));
         return services;

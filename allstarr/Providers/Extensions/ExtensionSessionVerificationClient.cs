@@ -17,6 +17,40 @@ public sealed class ExtensionSessionVerificationClient(IHttpClientFactory client
     {
         if (_endpoint == null || !Supports(challenge.VerificationUrl))
             throw new InvalidOperationException("Automatic verification is not configured for this service.");
+        var body = await PostAsync(challenge.VerificationUrl, cancellationToken);
+        using var document = JsonDocument.Parse(body);
+        if (document.RootElement.ValueKind != JsonValueKind.Object ||
+            !document.RootElement.TryGetProperty("callback_url", out var callback) || callback.ValueKind != JsonValueKind.String ||
+            callback.GetString() is not { Length: > 0 and <= 8192 } value)
+            throw new InvalidDataException("Verification did not return a callback.");
+        return value;
+    }
+
+    /// <summary>
+    /// Has the helper pass Monochrome's own Turnstile page and return the playback session Monochrome issued for it.
+    /// Monochrome needs no account, so the request carries nothing but the fixed challenge address.
+    /// </summary>
+    internal async Task<(string Session, DateTimeOffset ExpiresAt)> VerifyMonochromeAsync(CancellationToken cancellationToken)
+    {
+        if (_endpoint == null) throw new InvalidOperationException("Automatic verification is not configured for this service.");
+        var body = await PostAsync(MonochromeChallengeUrl, cancellationToken);
+        using var document = JsonDocument.Parse(body);
+        if (document.RootElement.ValueKind != JsonValueKind.Object ||
+            !document.RootElement.TryGetProperty("session", out var session) || session.ValueKind != JsonValueKind.String ||
+            session.GetString() is not { Length: >= 16 and <= 4096 } value || !value.All(IsSessionCharacter) ||
+            !document.RootElement.TryGetProperty("expires", out var expires) || expires.ValueKind != JsonValueKind.Number ||
+            !expires.TryGetInt64(out var seconds) ||
+            seconds is < 0 or > 253402300799)
+            throw new InvalidDataException("Verification did not return a session.");
+        return (value, DateTimeOffset.FromUnixTimeSeconds(seconds));
+    }
+
+    internal const string MonochromeChallengeUrl = "https://monochrome.st/challenge";
+
+    private static bool IsSessionCharacter(char value) => char.IsAsciiLetterOrDigit(value) || value is '.' or '_' or '~' or '+' or '/' or '=' or '-';
+
+    private async Task<byte[]> PostAsync(string verificationUrl, CancellationToken cancellationToken)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(120));
         try
@@ -24,7 +58,7 @@ public sealed class ExtensionSessionVerificationClient(IHttpClientFactory client
             using var client = clients.CreateClient(HttpClientName);
             using var request = new HttpRequestMessage(HttpMethod.Post, _endpoint)
             {
-                Content = new StringContent(JsonSerializer.Serialize(new { verification_url = challenge.VerificationUrl }), Encoding.UTF8, "application/json")
+                Content = new StringContent(JsonSerializer.Serialize(new { verification_url = verificationUrl }), Encoding.UTF8, "application/json")
             };
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode)
@@ -40,12 +74,7 @@ public sealed class ExtensionSessionVerificationClient(IHttpClientFactory client
                 if (body.Length + read > 16 * 1024) throw new HttpRequestException("Verification response exceeds its limit.");
                 body.Write(buffer, 0, read);
             }
-            using var document = JsonDocument.Parse(body.ToArray());
-            if (document.RootElement.ValueKind != JsonValueKind.Object ||
-                !document.RootElement.TryGetProperty("callback_url", out var callback) || callback.ValueKind != JsonValueKind.String ||
-                callback.GetString() is not { Length: > 0 and <= 8192 } value)
-                throw new InvalidDataException("Verification did not return a callback.");
-            return value;
+            return body.ToArray();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

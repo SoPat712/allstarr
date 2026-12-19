@@ -67,4 +67,52 @@ public sealed class ExtensionSessionVerificationClientTests
             return (requestLine, length, headers.GetValueOrDefault("Transfer-Encoding"), headers.GetValueOrDefault("Content-Type"), new(contents));
         }
     }
+
+    [Fact]
+    public async Task MonochromeCheckAsksForItsOwnChallengePageAndReadsTheSession()
+    {
+        string? sent = null;
+        var client = Client(request =>
+        {
+            sent = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return Json("""{"session":"fixture-session-0123456789","expires":1797000000}""");
+        });
+
+        var (session, expiresAt) = await client.VerifyMonochromeAsync(default);
+
+        Assert.Equal("""{"verification_url":"https://monochrome.st/challenge"}""", sent);
+        Assert.Equal("fixture-session-0123456789", session);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1797000000), expiresAt);
+    }
+
+    [Theory]
+    [InlineData("""{"callback_url":"spotiflac://session-grant?state=fixture&grant=fixture"}""")]
+    [InlineData("""{"session":"","expires":1797000000}""")]
+    [InlineData("""{"session":"fixture session with spaces","expires":1797000000}""")]
+    [InlineData("""{"session":"fixture-session-0123456789","expires":"soon"}""")]
+    [InlineData("""{"session":"fixture-session-0123456789"}""")]
+    public async Task MonochromeCheckRefusesAnythingButAUsableSession(string body)
+    {
+        var client = Client(_ => Json(body));
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.VerifyMonochromeAsync(default));
+    }
+
+    private static ExtensionSessionVerificationClient Client(Func<HttpRequestMessage, HttpResponseMessage> respond)
+    {
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient(ExtensionSessionVerificationClient.HttpClientName))
+            .Returns(() => new HttpClient(new Stub(respond)));
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["Extensions:SessionVerification:BaseUrl"] = "http://session-verifier.example.test:8000" }).Build();
+        return new(clients.Object, configuration);
+    }
+
+    private static HttpResponseMessage Json(string body) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed class Stub(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
 }

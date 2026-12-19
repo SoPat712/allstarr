@@ -61,6 +61,11 @@ public sealed class DurableJobContextAuthorizer
         CancellationToken cancellationToken = default,
         string? jobType = null)
     {
+        if (jobType == ExtensionSessionVerificationJobHandler.Type && ownerUserId == null && providerAccountId == null && capability == null)
+        {
+            // Monochrome's browser check: its session belongs to the deployment, so the job carries no listener or account.
+            return new(null, null, null, RedactCorrelationId(correlationId), JsonSerializer.Serialize(DeploymentSessionSnapshot()));
+        }
         if (jobType == ExtensionSessionVerificationJobHandler.Type)
         {
             if (providerAccountId == null || capability != null)
@@ -181,6 +186,12 @@ public sealed class DurableJobContextAuthorizer
                 "The durable job policy snapshot is missing or unsupported.");
         }
 
+        if (savedSnapshot.AuthorizationRule == "deployment_session_verification")
+            return claim.Type == ExtensionSessionVerificationJobHandler.Type && savedSnapshot == DeploymentSessionSnapshot() &&
+                claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
+                ? DurableJobContextAuthorization.Allow()
+                : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The browser check policy does not match this exact job.");
+
         if (claim.Type == ExtensionSessionVerificationJobHandler.Type || savedSnapshot.AuthorizationRule == "extension_session_verification")
         {
             var sessionAccount = claim.ProviderAccountId is { } accountId
@@ -298,6 +309,9 @@ public sealed class DurableJobContextAuthorizer
 
     private static DurableJobPolicySnapshot UpkeepSnapshot() =>
         new(SnapshotVersion, "household_upkeep", null, null, null);
+
+    private static DurableJobPolicySnapshot DeploymentSessionSnapshot() =>
+        new(SnapshotVersion, "deployment_session_verification", "monochrome", null, null);
 
     private static DurableJobPolicySnapshot LyricsRefreshSnapshot() =>
         new(SnapshotVersion, "household_lyrics_refresh", null, null, null);

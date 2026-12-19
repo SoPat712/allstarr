@@ -11,7 +11,8 @@ namespace allstarr.Core.Providers.Monochrome;
 
 public sealed class MonochromeStreamingCapabilityAdapter(
     HttpClient http,
-    ILogger<MonochromeStreamingCapabilityAdapter>? logger = null) : IProviderRecordingStreamingCapability, IProviderDiagnosticSampleSearch, IProviderAudioFormatSource
+    ILogger<MonochromeStreamingCapabilityAdapter>? logger = null,
+    IMonochromeSessionSource? sessions = null) : IProviderRecordingStreamingCapability, IProviderDiagnosticSampleSearch, IProviderAudioFormatSource
 {
     // The service moved its API from tracks.monochrome.st to this root and answers the old host with a 308.
     // Both hosts keep the same paths and track ids; any other host is a different contract.
@@ -39,8 +40,10 @@ public sealed class MonochromeStreamingCapabilityAdapter(
         try
         {
             var uri = new Uri(Root, "track/" + request.TrackId.Value);
-            using var probe = await SendAsync(uri, HttpMethod.Get, new RangeHeaderValue(0, 0), context.CancellationToken);
-            error = ErrorFor(probe);
+            // The playback session goes only on the wire; the lease keeps the plain address.
+            var session = sessions == null ? null : await sessions.CurrentAsync(context.CancellationToken);
+            using var probe = await SendAsync(uri, HttpMethod.Get, new RangeHeaderValue(0, 0), context.CancellationToken, session: session);
+            error = await ErrorForStreamAsync(probe, session, context.CancellationToken);
             if (error != null) return ProviderOutcome<ProviderStreamLease>.Failure(error);
             if (!IsAudio(probe) || TooLarge(probe)) return Failure<ProviderStreamLease>(ProviderErrorKind.IncompatibleMedia);
             var ranges = probe.StatusCode == HttpStatusCode.PartialContent &&
@@ -53,7 +56,7 @@ public sealed class MonochromeStreamingCapabilityAdapter(
                 probe.Content.Headers.ContentType?.MediaType == "application/octet-stream" &&
                 await FirstByteAsync(probe.Content, context.CancellationToken) != (byte)'f')
             {
-                media = await MonochromeAudioFormat.ReadAsync((range, token) => SendAsync(uri, HttpMethod.Get, range, token),
+                media = await MonochromeAudioFormat.ReadAsync((range, token) => SendAsync(uri, HttpMethod.Get, range, token, session: session),
                     context.CancellationToken);
                 if (media == null || media.Codec == "aac" && context.Policy.Quality.Minimum > ProviderAudioQuality.Lossy)
                     return Failure<ProviderStreamLease>(ProviderErrorKind.IncompatibleMedia);
@@ -147,13 +150,15 @@ public sealed class MonochromeStreamingCapabilityAdapter(
         var status = 0;
         try
         {
-            var response = await SendAsync(source, original.Method, ranges ? original.Headers.Range : null, token);
+            var session = sessions == null ? null : await sessions.CurrentAsync(token);
+            var response = await SendAsync(source, original.Method, ranges ? original.Headers.Range : null, token, session: session);
             if (original.Method == HttpMethod.Head && response.StatusCode == HttpStatusCode.MethodNotAllowed)
             {
                 response.Dispose();
-                response = await SendAsync(source, HttpMethod.Get, null, token);
+                response = await SendAsync(source, HttpMethod.Get, null, token, session: session);
             }
             status = (int)response.StatusCode;
+            if (response.StatusCode == HttpStatusCode.Unauthorized && sessions != null) await sessions.RejectedAsync(session, token);
             response.Headers.Remove("X-Allstarr-Duration-Seconds");
             if (response.IsSuccessStatusCode && (!IsAudio(response) || TooLarge(response)))
             {
@@ -185,14 +190,14 @@ public sealed class MonochromeStreamingCapabilityAdapter(
     }
 
     private async Task<HttpResponseMessage> SendAsync(Uri uri, HttpMethod method, RangeHeaderValue? range,
-        CancellationToken token, bool json = false)
+        CancellationToken token, bool json = false, string? session = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         for (var hop = 0; ; hop++)
         {
             if (!SafeUri(uri)) throw new HttpRequestException("The provider target is unavailable.");
-            using var request = new HttpRequestMessage(method, uri);
+            using var request = new HttpRequestMessage(method, session == null ? uri : WithSession(uri, session));
             if (range != null && method == HttpMethod.Get) request.Headers.Range = range;
             if (json) request.Headers.Accept.Add(new("application/json"));
             var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
@@ -206,6 +211,24 @@ public sealed class MonochromeStreamingCapabilityAdapter(
             // either fail as a generic network error or reach an API with other ids.
             if (!SafeUri(uri)) throw new ContractChangedException();
         }
+    }
+
+    // Monochrome's web player sends its playback session as the `s` query value on stream addresses; a session already
+    // on a redirect target is replaced rather than repeated.
+    internal static Uri WithSession(Uri uri, string session)
+    {
+        var query = string.Join('&', uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(part => part != "s" && !part.StartsWith("s=", StringComparison.Ordinal))
+            .Append("s=" + Uri.EscapeDataString(session)));
+        return new UriBuilder(uri) { Query = query }.Uri;
+    }
+
+    private async Task<ProviderError?> ErrorForStreamAsync(HttpResponseMessage response, string? session, CancellationToken token)
+    {
+        var error = ErrorFor(response);
+        // A stream that asks for a session queues the helper's check; the session source spaces the requests out.
+        if (response.StatusCode == HttpStatusCode.Unauthorized && sessions != null) await sessions.RejectedAsync(session, token);
+        return error;
     }
 
     private static async Task<int> FirstByteAsync(HttpContent content, CancellationToken token)
@@ -252,8 +275,9 @@ public sealed class MonochromeStreamingCapabilityAdapter(
         HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited,
             response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date is { } date ?
                 TimeSpan.FromSeconds(Math.Max(0, (date - DateTimeOffset.UtcNow).TotalSeconds)) : TimeSpan.FromSeconds(30))),
-        // Monochrome needs no account, so a 401 means it now asks for a session Allstarr cannot hold: since late 2026
-        // its streams answer {"error":"SESSION_REQUIRED"} until a person passes a check in a web browser.
+        // Monochrome needs no account, so a 401 means its playback session is missing or spent: since late 2026 its
+        // streams answer {"error":"SESSION_REQUIRED"} until a browser passes its Turnstile check. The session helper
+        // passes it for this deployment; until it has, the source reports the browser check.
         HttpStatusCode.Unauthorized => ProviderError.BrowserCheckRequired(),
         HttpStatusCode.Forbidden => new(ProviderErrorKind.Forbidden),
         HttpStatusCode.RequestTimeout or >= HttpStatusCode.InternalServerError => new(ProviderErrorKind.TransientFailure),

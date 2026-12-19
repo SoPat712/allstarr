@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Monochrome moved its API to a new address and now asks for a check in a web browser before it plays songs. Allstarr uses the new address and its source check now says **Needs a browser check** instead of reporting a passing service failure. If a source's API moves again, its check says **Source changed its API**.
+- Monochrome moved its API to a new address and now asks for a check in a web browser before it plays songs. Allstarr uses the new address, and the session helper passes Monochrome's check the same way it signs Mornye extensions in: it keeps one encrypted playback session for the whole server and renews it before it ends. Without the helper, Monochrome's source check says **Needs a browser check** instead of reporting a passing service failure. If a source's API moves again, its check says **Source changed its API**.
 - Lyrics sources that listeners often pick when the shown lyrics are wrong rank a little higher for every song. The lift is small on purpose: it settles close calls and never beats better timing.
 - In the client API, a library album read names the service album that holds all of its songs and lists the songs the library is missing (session feature `albumTwins`), and album summaries carry `songCount`.
 - Album views in Jellyfin and Subsonic apps list only the service songs a source can actually play for you. A song no source can play right now answers 503 instead of 403, with `Retry-After` when the cause clears by itself. Jellyfin apps see the Playlists view next to Music again.

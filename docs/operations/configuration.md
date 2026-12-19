@@ -16,7 +16,7 @@ Allstarr keeps its settings in its database, and you change them in the dashboar
 | `ADMIN_TRUSTED_SUBNETS` | empty | Comma-separated networks allowed to open the dashboard, for example `192.168.1.0/24`. |
 | `ADMIN_BASE_PATH` | empty | Path prefix when the dashboard sits behind a reverse proxy, for example `/allstarr`. |
 | `BACKEND_TYPE`, `JELLYFIN_URL`, `SUBSONIC_URL` | `Jellyfin`, empty, empty | Optional start-up defaults for the media server. A connection saved in first-run setup takes precedence. |
-| `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the [extension sign-in helper](../../sidecars/session-verifier/README.md). Empty turns its use off. |
+| `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the [session helper](../../sidecars/session-verifier/README.md) that signs extensions in and passes Monochrome's browser check. Empty turns its use off. |
 | `SESSION_VERIFIER_INSTANCES` | `1` | `0` stops the sign-in helper's container. |
 
 The sign-in helper runs by default. If you want it off, set both `SESSION_VERIFIER_INSTANCES=0` and an empty `SESSION_VERIFIER_URL=`, or run `./allstarr.sh disable sessions`, which writes both lines for you. Compose hands the address to Allstarr as `Extensions__SessionVerification__BaseUrl`.
