@@ -52,7 +52,9 @@
   import {
     accountSettings,
     accountSubtitle,
+    accountAudience,
     accountDisplayLabel,
+    retryLine,
     accountOwnershipLabel,
     leftoverReasons,
     providerDisplayName,
@@ -449,12 +451,24 @@
         (kind === "all" || item.categories?.includes(kind)),
     ),
   );
+  // Accounts are sign-ins someone added. Connections an extension makes for itself belong to its service, not here.
+  const listedAccounts = $derived(accounts.filter(account => !account.automatic));
   const filteredAccounts = $derived(
-    accounts.filter(account =>
+    listedAccounts
+      .filter(account =>
       `${providerDisplayName(providers, account.providerId)} ${account.displayName} ${account.ownerDisplayName ?? ""}`
         .toLowerCase()
-        .includes(search.trim().toLowerCase()),
-    ),
+          .includes(search.trim().toLowerCase()),
+      )
+      .toSorted(
+        (left, right) =>
+          Number(Boolean(left.leftover)) - Number(Boolean(right.leftover)) ||
+          providerDisplayName(providers, left.providerId).localeCompare(
+            providerDisplayName(providers, right.providerId),
+          ) ||
+          Number(provider(left.providerId)?.implementationOrigin === "extension") -
+            Number(provider(right.providerId)?.implementationOrigin === "extension"),
+      ),
   );
   const kinds = $derived([...new Set(providers.flatMap(item => item.categories ?? []))].sort());
 
@@ -493,7 +507,7 @@
       item.useMode === "off" || state === "disabled"
         ? "Not used"
         : problem
-          ? workSentence(sourceWork(item).working, sourceWork(item).failing) || problem
+          ? workSentence(sourceWork(item).working, sourceWork(item).failing, sourceWork(item).paused) || problem
           : state === "needs_verification"
             ? "Sign in again to use it"
             : state === "needs_config"
@@ -552,38 +566,20 @@
       item => (!item.providerAccountId || item.providerAccountId === account.id) && !item.stale,
     );
     if (checks.some(item => item.providerAccountId === account.id && item.signInExpired)) return "Sign in needed";
-    const { working, failing } = workSplit(checks);
-    if (failing.length) return working.length ? "Partly working" : "Not working";
+    const { working, failing, paused } = workSplit(checks);
+    if (failing.length || paused.length) return working.length ? "Partly working" : "Not working";
     return working.length ? "Working" : "Not checked yet";
   }
   // What an account can and can't do, in one sentence.
   function accountWork(account: ProviderAccount, capabilities: ProviderHealth[]) {
+    // The server's failing list doesn't say why; a retry time means the service paused them.
     const split =
       account.working || account.failing
-        ? { working: account.working ?? [], failing: account.failing ?? [] }
+        ? account.retryAt
+          ? { working: account.working ?? [], failing: [], paused: account.failing ?? [] }
+          : { working: account.working ?? [], failing: account.failing ?? [], paused: [] }
         : workSplit(capabilities);
-    return workSentence(split.working, split.failing);
-  }
-  // A service row with several accounts shows the word of the account that most needs a person. Leftover accounts
-  // only count when nothing else is there.
-  const stateOrder = [
-    "Sign in needed",
-    "Not working",
-    "Partly working",
-    "Not checked yet",
-    "Working",
-    "Off",
-    "Not used",
-  ];
-  function groupState(group: ProviderAccount[]) {
-    const inUse = group.filter(account => !account.leftover);
-    const states = (inUse.length ? inUse : group).map(accountState);
-    const waiting = states.find(state => state.endsWith(" waiting"));
-    const worst =
-      (waiting && !states.includes("Sign in needed") ? waiting : undefined) ??
-      stateOrder.find(state => states.includes(state)) ??
-      states[0];
-    return { worst, text: worst };
+    return workSentence(split.working, split.failing, split.paused);
   }
   const panelIndex = $derived(
     panelAccount
@@ -848,13 +844,22 @@
           : null;
       let message = capability
         ? `${name} ${checkName(capability)} ${passed ? "works" : "isn't working"}.`
-        : parts && (parts.working.length || parts.failing.length)
-          ? `${name}: ${workSentence(parts.working, parts.failing)}`
+        : parts && (parts.working.length || parts.failing.length || parts.paused.length)
+          ? `${name}: ${workSentence(parts.working, parts.failing, parts.paused)}`
           : `${name} ${passed ? "works" : "isn't working"}.`;
       if (result.seekRung)
         message += ` Playback: ${humanize(result.seekRung)}${result.sampleBytes ? ` (${countLabel(result.sampleBytes, "byte")} sampled)` : ""}.`;
       if (result.reasonCode) message += ` ${diagnosticFailureMessage({ ...result, capability })}`;
-      if (diagnosticIsNeutral(result))
+      // Only paused or neutral results: say that, never "isn't working".
+      const pausedOnly = Boolean(parts?.paused.length && !parts.failing.length);
+      if (pausedOnly) {
+        const retryAt = result.capabilities?.find(item => item.retryAt)?.retryAt;
+        checkNotification(
+          key,
+          `${name}: ${workSentence(parts!.working, [], parts!.paused)}${retryAt ? ` ${retryLine(retryAt).replace("The service asked Allstarr to slow down. ", "")}` : ""}`,
+          "info",
+        );
+      } else if (diagnosticIsNeutral(result))
         checkNotification(key, diagnosticFailureMessage({ ...result, capability }), "info");
       else checkNotification(key, message, (result.healthy ?? result.success) ? "success" : "error");
       await refresh();
@@ -1071,97 +1076,59 @@
 
 {#snippet accountList()}
   {#if filteredAccounts.length}
-    {@const serviceName = (account: ProviderAccount) => providerDisplayName(providers, account.providerId)}
-    {@const groups = [...new Set(filteredAccounts.map(serviceName))]
-      .toSorted((left, right) => left.localeCompare(right))
-      .map(name => filteredAccounts.filter(account => serviceName(account) === name))}
-    {@const labels = new Map(
-      filteredAccounts.map(item => [
-        item.id,
-        accountDisplayLabel(item, providerDisplayName(providers, item.providerId)),
-      ]),
-    )}
-    {@const hasLabels = [...labels.values()].some(Boolean)}
     <div class="accounts-table-wrap">
       <table class="accounts-table" aria-label="Accounts">
         <thead>
           <tr>
-            <th>Service</th>{#if hasLabels}<th>Account</th>{/if}<th>Owner</th><th class="shared-column">
-              Who can use it
-            </th><th>State</th><th><span class="sr-only">Actions</span></th>
+            <th>Account</th><th class="shared-column">Who can use it</th><th>State</th><th
+              ><span class="sr-only">Actions</span></th
+            >
           </tr>
         </thead><tbody>
-          {#each groups as group (serviceName(group[0]))}
-            {@const account = group[0]}
-            <tr class:account-selected={group.some(item => focusAccount === item.id)} id={`connection-${account.id}`}>
-              <td data-label="Service">
+          {#each filteredAccounts as account (account.id)}
+            {@const name = providerDisplayName(providers, account.providerId)}
+            {@const definition = provider(account.providerId)}
+            {@const state = accountState(account)}
+            {@const detail = [
+              accountDisplayLabel(account, name),
+              definition?.implementationOrigin === "extension" ? "Extension" : "",
+              account.creatorDisplayName && account.scope === "Shared" ? `added by ${account.creatorDisplayName}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            <tr class:account-selected={focusAccount === account.id} id={`connection-${account.id}`}>
+              <td data-label="Account">
                 <a
                   class="account-opener"
                   href={servicePath(account.providerId, account.id)}
                   data-sveltekit-keepfocus
                   data-sveltekit-noscroll
-                  aria-label={`Open ${providerDisplayName(providers, account.providerId)} account`}
+                  aria-label={`Open ${name} account${detail ? `, ${detail}` : ""}`}
                 >
-                  <ProviderArtwork
-                    id={account.providerId}
-                    definition={provider(account.providerId)}
-                    decorative
-                  /><strong>
-                    {providerDisplayName(providers, account.providerId)}{group.length > 1
-                      ? ` · ${countLabel(group.length, "account")}`
-                      : ""}
-                  </strong>
+                  <ProviderArtwork id={account.providerId} {definition} decorative /><span class="account-name"
+                    ><strong>{name}</strong>{#if detail}<small>{detail}</small>{/if}</span
+                  >
                 </a>
               </td>
-              {#if hasLabels}{@const accountLabels = [
-                  ...new Set(group.map(item => labels.get(item.id)).filter(Boolean)),
-                ].join(", ")}<td data-label={accountLabels ? "Account" : undefined}>{accountLabels}</td>{/if}
-              <td data-label="Owner">
-                {[
-                  ...new Set(
-                    group
-                      .map(
-                        item =>
-                          item.ownerDisplayName ||
-                          item.creatorDisplayName ||
-                          (item.scope === "Shared" ? "Household" : ""),
-                      )
-                      .filter(Boolean),
-                  ),
-                ].join(", ")}
-              </td>
-              <td data-label="Who can use it">
-                {[
-                  ...new Set(
-                    group
-                      .filter(item => !item.leftover)
-                      .map(item =>
-                        item.scope === "Shared"
-                          ? "Everyone in the household"
-                          : item.ownerUserId === currentUserId
-                            ? "Only you"
-                            : `Only ${item.ownerDisplayName || "you"}`,
-                      ),
-                  ),
-                ].join(", ")}
-              </td>
+              <td data-label="Who can use it">{account.leftover ? "" : accountAudience(account, currentUserId)}</td>
               <td data-label="State">
-                {#each [groupState(group)] as state}<StatePill
-                    tone={sourceWordTone(state.worst)}
-                    text={state.text}
-                  />{#if state.worst.endsWith(" waiting")}<small class="waiting-detail">
-                      {waitingDetail(group)}
-                    </small>{:else if group.every(item => !item.enabled) && importReasons[account.providerId.toLowerCase()]}<small
-                      class="waiting-detail"
-                    >
-                      Left off after the Allstarr 2 import: {importReasons[account.providerId.toLowerCase()]}
-                    </small>{/if}{/each}
+                <StatePill tone={sourceWordTone(state)} text={state} />{#if state.endsWith(" waiting")}<small
+                    class="waiting-detail"
+                  >
+                    {waitingDetail([account])}
+                  </small>{:else if account.retryAt && state !== "Working"}<small class="waiting-detail">
+                    {retryLine(account.retryAt)}
+                  </small>{:else if !account.enabled && importReasons[account.providerId.toLowerCase()]}<small
+                    class="waiting-detail"
+                  >
+                    Left off after the Allstarr 2 import: {importReasons[account.providerId.toLowerCase()]}
+                  </small>{/if}
               </td>
               <td>
                 <div class="account-menus">
-                  {#if group.some(item => item.canManage || item.canChangeAudience)}{@render accountMenu(
-                      group.filter(item => item.canManage || item.canChangeAudience),
-                      serviceName(account),
+                  {#if account.canManage || account.canChangeAudience}{@render accountMenu(
+                      [account],
+                      name,
                     )}{:else}<span class="muted">Read only</span>{/if}
                 </div>
               </td>
@@ -1171,8 +1138,8 @@
       </table>
     </div>
   {:else}<EmptyState
-      title={accounts.length ? "No accounts in this view" : "No accounts connected"}
-      description={accounts.length
+      title={listedAccounts.length ? "No accounts in this view" : "No accounts connected"}
+      description={listedAccounts.length
         ? "Try a different search."
         : "Connect an account to use your subscriptions and send listens."}
     />{/if}
@@ -1380,9 +1347,11 @@
           <div>
             <h3 id="service-accounts-title">Accounts</h3>
             <small>
-              {sourceNeedsAccount(source)
-                ? "This service needs an account to work."
-                : "Optional accounts unlock more of this service."}
+              {sourceAccounts.length && sourceAccounts.every(account => account.automatic || account.leftover)
+                ? "Nobody signs in to this service; Allstarr connects by itself."
+                : sourceNeedsAccount(source)
+                  ? "This service needs an account to work."
+                  : "Optional accounts unlock more of this service."}
             </small>
           </div>
         </header>
@@ -1426,8 +1395,16 @@
             >
               <header>
                 <span class="service-account-title">
-                  <strong>{accountDisplayLabel(account, source.name) || source.name}</strong>
-                  <small>{accountOwnershipLabel(account, currentUserId)}</small>
+                  <strong
+                    >{account.automatic
+                      ? "Automatic connection"
+                      : accountDisplayLabel(account, source.name) || source.name}</strong
+                  >
+                  <small
+                    >{account.automatic
+                      ? "Allstarr connects to this service by itself. There's nothing to sign in to."
+                      : accountOwnershipLabel(account, currentUserId)}</small
+                  >
                 </span>
                 <StatePill tone={sourceWordTone(word)} text={word} />
               </header>
@@ -1725,7 +1702,7 @@
         label={accountsPage ? "Accounts status" : "Services status"}
         items={accountsPage
           ? [
-              { label: countLabel(accounts.length, "account") },
+              { label: countLabel(listedAccounts.length, "account") },
               ...(deliverySummary.waiting
                 ? [{ label: `${countLabel(deliverySummary.waiting, "listen")} waiting`, tone: "warn" as const }]
                 : []),
@@ -2137,10 +2114,7 @@
     table-layout: fixed;
   }
   .accounts-table th:first-child {
-    width: 30%;
-  }
-  .accounts-table th:nth-child(5) {
-    width: 8rem;
+    width: 40%;
   }
   .account-menus {
     display: flex;
@@ -2157,6 +2131,13 @@
   .accounts-table td[data-label="State"] :global(.state-pill) {
     max-width: 100%;
     white-space: normal;
+  }
+  .account-name {
+    display: grid;
+    min-width: 0;
+  }
+  .account-name small {
+    font-size: var(--text-xs);
   }
   .account-opener strong {
     min-width: 0;

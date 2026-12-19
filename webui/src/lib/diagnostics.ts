@@ -1,4 +1,4 @@
-import { checkGuide } from "./sources";
+import { checkGuide, retryLine } from "./sources";
 
 export type DiagnosticFailure = {
   stage?: string;
@@ -7,11 +7,21 @@ export type DiagnosticFailure = {
   error?: string | null;
   metric?: string;
   capability?: string | null;
-  failedCapabilities?: { capability: string; reasonCode?: string | null }[];
+  retryAt?: string | null;
+  failedCapabilities?: { capability: string; reasonCode?: string | null; retryAt?: string | null }[];
 };
+// The service asked Allstarr to wait: a pause, not a fault.
+const rateLimitCodes = ["ratelimited", "rate-limited", "rate_limited", "http-429", "http_429"];
+const isRateLimited = (result: DiagnosticFailure) =>
+  rateLimitCodes.includes((result.failureCode ?? result.reasonCode ?? result.error ?? "").toLowerCase()) ||
+  Boolean(result.failedCapabilities?.length && result.failedCapabilities.every(isRateLimited));
+
 export function diagnosticIsNeutral(result: DiagnosticFailure) {
-  return ["probe_not_available", "download-not-verified", "sample-unavailable"].includes(
-    (result.failureCode ?? result.reasonCode ?? result.error ?? "").toLowerCase(),
+  return (
+    isRateLimited(result) ||
+    ["probe_not_available", "download-not-verified", "sample-unavailable"].includes(
+      (result.failureCode ?? result.reasonCode ?? result.error ?? "").toLowerCase(),
+    )
   );
 }
 
@@ -19,6 +29,10 @@ export function diagnosticFailureMessage(result: DiagnosticFailure) {
   const failed = result.metric === "api-latency" ? result.failedCapabilities?.[0] : undefined;
   if (failed) return diagnosticFailureMessage({ ...failed, metric: "api-latency" });
   const code = (result.failureCode ?? result.reasonCode ?? result.error ?? "").toLowerCase();
+  if (isRateLimited(result)) {
+    const retryAt = result.retryAt ?? result.failedCapabilities?.find(item => item.retryAt)?.retryAt;
+    return retryAt ? retryLine(retryAt) : checkGuide("rate-limited")!.step;
+  }
   if (code === "probe_not_available" || code === "download-not-verified" || code === "sample-unavailable")
     return checkGuide(code)!.step;
   if (

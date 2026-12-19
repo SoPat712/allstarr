@@ -94,6 +94,13 @@ public sealed record ProviderRuntimeStatus
 
     public bool CircuitOpen { get; init; }
 
+    /// <summary>
+    /// When the service rate-limited this capability: the time Allstarr uses it again, from the pause it is in. Never
+    /// stored with a check result, since the pause lives only in memory.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTimeOffset? RetryAt { get; init; }
+
     // Readiness requires evidence; best-effort routing below also permits untested capabilities.
     public bool IsReady =>
         IsSupported &&

@@ -47,7 +47,7 @@ public class ProviderStatusManager
     private readonly record struct ProbeOutcome(
         bool Success,
         string? ReasonCode = null,
-        bool MeasuresLatency = true, bool IsNeutral = false);
+        bool MeasuresLatency = true, bool IsNeutral = false, TimeSpan? RetryAfter = null);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
     // The built-in Tidal source is frozen for 3.0 (TidalProviderRegistration.Offered): while it is, it isn't a known provider.
     private static readonly (string Provider, string Capability, ProviderAccountRequirement AccountRequirement)[] KnownCapabilities =
@@ -493,6 +493,7 @@ public class ProviderStatusManager
                 VerificationMeasurementId = recorded.Status.VerificationMeasurementId,
                 VerificationMethod = recorded.Status.VerificationMethod,
                 CircuitOpen = runtime.CircuitOpen,
+                RetryAt = RateLimitRetryAt(runtime),
                 ReasonCode = BaselineReasonTakesPrecedence(baseline) ? baseline.ReasonCode :
                     health == ProviderHealthState.Healthy &&
                         key.Capability is ProviderCapabilities.Streaming or ProviderCapabilities.Download ? null : recorded.Status.ReasonCode
@@ -506,11 +507,17 @@ public class ProviderStatusManager
             TestedAt = observation.Health == ProviderHealthState.Testing ? null : observation.ObservedAt,
             LatencyMilliseconds = observation.LatencyMilliseconds,
             CircuitOpen = runtime.CircuitOpen,
+            RetryAt = RateLimitRetryAt(runtime),
             ReasonCode = BaselineReasonTakesPrecedence(baseline) ? baseline.ReasonCode :
                 runtime.CircuitOpen && !observation.ReauthenticationRequired && !tryHealth.HasValue ? "circuit_open" : observedHealth == ProviderHealthState.Healthy &&
                     key.Capability is ProviderCapabilities.Streaming or ProviderCapabilities.Download ? null : observation.ReasonCode
         };
     }
+
+    // A rate limit pauses the capability until the wait Allstarr took from the service (capped where the source's
+    // adapter caps it); the pause's end is when Allstarr uses it again.
+    private static DateTimeOffset? RateLimitRetryAt(ProviderRuntimeEvidenceSnapshot runtime) =>
+        runtime is { CircuitOpen: true, AutomaticPauseReasonCode: "rate-limited" } ? runtime.AutomaticRetryAt : null;
 
     internal ProviderHealthState GetCurrentCheckHealth(ProviderCheckResult result) =>
         CurrentMediaHealth(result.Key, _health.GetForDisplay(result.Key, result.Revision), result.Status.Health);
@@ -636,7 +643,10 @@ public class ProviderStatusManager
                 ReasonCode = probe.Success ? null : probe.ReasonCode ?? failureReason
             };
 
-            _health.Record(key, accountRevision, probe.Success, latencyMilliseconds, result.ReasonCode);
+            // A rate limit carries the service's wait, so the check pauses the capability like real use does.
+            _health.Record(key, accountRevision, probe.Success, latencyMilliseconds, result.ReasonCode,
+                retryAfter: probe.Success ? null : probe.RetryAfter);
+            result = result with { RetryAt = RateLimitRetryAt(GetCurrentRuntimeEvidence(key, accountRevision, result)) };
             if (_recordedChecks.ContainsKey(key)) RestoreCheckResult(key, accountRevision, result);
             _logger.LogInformation(
                 "Provider capability probe result: {Provider}/{Capability} => {Health} ({ReasonCode})",
@@ -1118,7 +1128,8 @@ public class ProviderStatusManager
         if (prepared.Context == null) return new(false, prepared.ReasonCode);
         var outcome = await operations.ProbeAsync(prepared.Context, ProviderRegistry!.GetRequired(provider), kind);
         cancellationToken.ThrowIfCancellationRequested();
-        return linked.IsCancellationRequested ? new(false, "timeout") : new(outcome.Succeeded, outcome.ReasonCode);
+        return linked.IsCancellationRequested ? new(false, "timeout")
+            : new(outcome.Succeeded, outcome.ReasonCode, RetryAfter: outcome.RetryAfter);
     }
 
     private static async Task<ProbeOutcome> AsOutcome(Task<bool> probe) => new(await probe);

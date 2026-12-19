@@ -92,6 +92,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 automaticPausedAt = runtimeEvidence.AutomaticPausedAt,
                 failureCount = runtimeEvidence.FailureCount,
                 automaticPauseReasonCode = runtimeEvidence.AutomaticPauseReasonCode,
+                retryAt = status.RetryAt,
                 canTest = statusManager.CanTestCapability(status.Provider, status.Capability)
             });
         }
@@ -170,6 +171,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                     automaticPausedAt = runtimeEvidence.AutomaticPausedAt,
                     failureCount = runtimeEvidence.FailureCount,
                     automaticPauseReasonCode = runtimeEvidence.AutomaticPauseReasonCode,
+                    retryAt = account.Enabled ? status.RetryAt : null,
                     canTest = statusManager.CanTestCapability(status.Provider, status.Capability)
                 });
             }
@@ -405,7 +407,8 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 bars = ConnectivityQuality.Bars(accountFreeLatencyMs, testedAccountFree.Health == allstarr.Core.Providers.ProviderHealthState.Healthy, ConnectivityMetric.ApiLatency),
                 metric = "api-latency",
                 testedAt = testedAccountFree.TestedAt,
-                reasonCode = testedAccountFree.ReasonCode
+                reasonCode = testedAccountFree.ReasonCode,
+                retryAt = testedAccountFree.RetryAt
             });
         }
 
@@ -496,7 +499,8 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                     health = item.Health.ToString().ToLowerInvariant(),
                     reasonCode = item.ReasonCode,
                     checkedAt = item.TestedAt,
-                    latencyMs = item.LatencyMilliseconds
+                    latencyMs = item.LatencyMilliseconds,
+                    retryAt = item.RetryAt
                 })
             });
         }
@@ -538,7 +542,8 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
             bars = ConnectivityQuality.Bars(capabilityLatencyMs, tested.Health == allstarr.Core.Providers.ProviderHealthState.Healthy, ConnectivityMetric.ApiLatency),
             metric = "api-latency",
             testedAt = tested.TestedAt,
-            reasonCode = tested.ReasonCode
+            reasonCode = tested.ReasonCode,
+            retryAt = tested.RetryAt
         });
     }
 

@@ -118,6 +118,79 @@ public sealed partial class ProviderAccountsControllerTests
             .Select(item => item.GetProperty("Id").GetGuid()));
     }
 
+    // The connection Allstarr made for the extension says so; one a person added does not. A rate limit on the
+    // automatic one says when Allstarr uses it again, on its account and on the capability's status row.
+    [Fact]
+    public async Task SourceOverview_AutomaticConnectionAndRateLimitRetryTime()
+    {
+        var automatic = SignedAccount("Fixture signed", """{"__extensionSessionSource":"local"}""");
+        automatic.CreatedByUserId = null;
+        var added = SignedAccount("Fixture signed, added", """{"__extensionSessionSource":"local"}""");
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.ProviderAccounts.AddRange(automatic, added);
+            db.ExtensionPackages.Add(SignedPackage(ExtensionPackageState.Active));
+            await db.SaveChangesAsync();
+        }
+        var registry = SignedRegistry();
+        var health = new allstarr.Core.Health.ProviderRuntimeHealth();
+        var status = new ProviderStatusManager(
+            new ConfigurationBuilder().Build(), Mock.Of<IHttpClientFactory>(), NullLogger<ProviderStatusManager>.Instance,
+            Options.Create(new SpotifyApiSettings()), Options.Create(new AppleDownloadSettings()),
+            Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()), health: health,
+            services: new ServiceCollection().AddSingleton<IProviderRegistry>(registry).BuildServiceProvider());
+        var key = ProviderRuntimeStatusKey.CreateManaged(SignedExtension, "playlist", automatic.Id);
+        health.Record(key, automatic.Revision, false, 10, "rate-limited", retryAfter: TimeSpan.FromHours(1));
+        var retryAt = health.Get(key, automatic.Revision)!.RetryAfter!.Value;
+        var sessions = new Mock<IProviderSessionViews>();
+        sessions.Setup(item => item.ReadAsync(SignedExtension, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProviderAccountSession(ProviderAccountSession.SignedIn, "2099-01-01T00:00:00Z", true, RenewedAt));
+        await using var services = new ServiceCollection()
+            .AddSingleton<IDbContextFactory<AllstarrDbContext>>(_factory)
+            .AddSingleton(status)
+            .AddSingleton(new ProviderAccountOverviewReader(status, _factory, _secretStore, registry, sessions.Object))
+            .BuildServiceProvider();
+
+        var accountsController = Controller(Session(_userId, administrator: true), providerRegistry: registry);
+        accountsController.ControllerContext.HttpContext.RequestServices = services;
+        using var list = JsonDocument.Parse(JsonSerializer.Serialize(
+            Assert.IsType<OkObjectResult>(await accountsController.List()).Value));
+        var accounts = list.RootElement.GetProperty("accounts").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("Id").GetGuid());
+        Assert.True(accounts[automatic.Id].GetProperty("automatic").GetBoolean());
+        Assert.Equal(retryAt, accounts[automatic.Id].GetProperty("retryAt").GetDateTimeOffset());
+        Assert.Equal(TimeSpan.Zero, accounts[automatic.Id].GetProperty("retryAt").GetDateTimeOffset().Offset);
+        Assert.False(accounts[added.Id].GetProperty("automatic").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, accounts[added.Id].GetProperty("retryAt").ValueKind);
+
+        var http = new DefaultHttpContext { RequestServices = services };
+        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, administrator: true);
+        var connection = new ProviderConnectionController(NullLogger<ProviderConnectionController>.Instance)
+        { ControllerContext = new ControllerContext { HttpContext = http } };
+        using var rows = JsonDocument.Parse(JsonSerializer.Serialize(
+            Assert.IsType<OkObjectResult>(await connection.GetProvidersStatus()).Value));
+        var automaticRows = rows.RootElement.EnumerateArray()
+            .Where(item => item.GetProperty("providerAccountId").ValueKind == JsonValueKind.String &&
+                item.GetProperty("providerAccountId").GetGuid() == automatic.Id)
+            .ToDictionary(item => item.GetProperty("capability").GetString()!);
+        Assert.Equal(retryAt, automaticRows["playlist"].GetProperty("retryAt").GetDateTimeOffset());
+        Assert.Equal(JsonValueKind.Null, automaticRows["metadata"].GetProperty("retryAt").ValueKind);
+    }
+
+    [Fact]
+    public void AutomaticConnection_IsOnlyOneNobodyCreatedOrConfigured()
+    {
+        var automatic = SignedAccount("Fixture signed", """{"__extensionSessionSource":"local"}""");
+        automatic.CreatedByUserId = null;
+        Assert.True(ExtensionAccountLeftovers.IsAutomatic(automatic));
+        Assert.False(ExtensionAccountLeftovers.IsAutomatic(SignedAccount("Fixture signed", automatic.SettingsJson)));
+        automatic.SecretReferenceId = Guid.NewGuid();
+        Assert.False(ExtensionAccountLeftovers.IsAutomatic(automatic));
+        var withoutSource = SignedAccount("Fixture signed", "{}");
+        withoutSource.CreatedByUserId = null;
+        Assert.False(ExtensionAccountLeftovers.IsAutomatic(withoutSource));
+    }
+
     private ProviderAccountRecord SignedAccount(string name, string settings) => new()
     {
         Id = Guid.CreateVersion7(),

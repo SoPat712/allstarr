@@ -34,7 +34,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
     private readonly object _runtimeMutationLock = new();
     private readonly SemaphoreSlim _runtimeGate = new(1, 1);
     private readonly SemaphoreSlim _sessionAccountGate = new(1, 1);
-    private const string SessionSourceSetting = "__extensionSessionSource";
+    private const string SessionSourceSetting = ExtensionAccountLeftovers.SessionSourceSetting;
     private readonly allstarr.Core.Providers.IProviderCheckRequests? _checkRequests;
     private int _startupRenewalAttempted;
     private readonly ExtensionSessionVerificationClient? _sessionVerification;

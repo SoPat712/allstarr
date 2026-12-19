@@ -30,14 +30,19 @@ public sealed record ProviderAccountSession(string State, string? ExpiresAt, boo
     }, view.ExpiresAt, view.RenewsAutomatically, view.RenewedAt);
 }
 
-/// <summary>One account's checks summed up in a word, with the capabilities that work and those that don't.</summary>
+/// <summary>
+/// One account's checks summed up in a word, with the capabilities that work and those that don't. RetryAt is set when
+/// the service rate-limited the account and nothing else is failing: the soonest time Allstarr uses a paused capability
+/// again.
+/// </summary>
 public sealed record ProviderAccountOverview(
     string Summary,
     IReadOnlyList<string> Working,
     IReadOnlyList<string> Failing,
     DateTimeOffset? CheckedAt,
     ProviderAccountSession? Session,
-    string? LeftoverReason)
+    string? LeftoverReason,
+    DateTimeOffset? RetryAt = null)
 {
     public bool Leftover => LeftoverReason != null;
 }
@@ -79,11 +84,15 @@ public static class ProviderAccountSummary
         var working = new List<string>();
         var failing = new List<string>();
         var signIn = usesSignedSession && session is { State: not ProviderAccountSession.SignedIn };
+        DateTimeOffset? retryAt = null;
+        var failsOtherwise = false;
         foreach (var status in supported.Where(item => item.IsEnabled))
         {
+            if (status.RetryAt is { } paused && (retryAt == null || paused < retryAt)) retryAt = paused;
             if (status.Configuration == ProviderConfigurationState.NeedsConfiguration)
             {
                 failing.Add(status.Capability);
+                failsOtherwise = true;
                 continue;
             }
             var shown = ForDisplay(status, session);
@@ -94,6 +103,7 @@ public static class ProviderAccountSummary
             {
                 failing.Add(shown.Capability);
                 signIn |= IsSignInFailure(shown);
+                failsOtherwise |= shown.RetryAt == null && shown.ReasonCode != "rate-limited";
             }
         }
         var summary = signIn ? SignIn
@@ -101,7 +111,7 @@ public static class ProviderAccountSummary
             : failing.Count > 0 ? Failing
             : working.Count > 0 ? Working
             : Unchecked;
-        return new(summary, working, failing, checkedAt, session, leftoverReason);
+        return new(summary, working, failing, checkedAt, session, leftoverReason, signIn || failsOtherwise ? null : retryAt);
     }
 }
 

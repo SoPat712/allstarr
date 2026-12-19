@@ -126,6 +126,9 @@ public sealed class ProviderTryResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("media")]
     public object? Media { get; set; }
+    // The wait a rate-limited service asked for; a connection check pauses the capability for it.
+    [JsonIgnore]
+    public TimeSpan? RetryAfter { get; set; }
 
     public static ProviderTryResult Failure(string reason, string? message = null) => new()
     {

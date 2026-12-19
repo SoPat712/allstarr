@@ -121,9 +121,10 @@ checkGuides.NotFound = {
   label: "Test song unavailable",
   step: "The service couldn't play the song it picked. It is checked again every 6 hours.",
 };
+// "Too many requests" means the service asked Allstarr to wait. Nothing is broken and nothing needs doing.
 checkGuides.RateLimited = {
-  label: "Rate limited",
-  step: "The service is limiting requests. Wait a few minutes, then use Test.",
+  label: "Paused by the service",
+  step: "The service asked Allstarr to slow down for a while. Allstarr waits and tries again by itself; other sources fill in until then.",
 };
 checkGuides["rate-limited"] = checkGuides.RateLimited;
 checkGuides["account-needs-reauthentication"] = checkGuides["verification-required"] = checkGuides.sign_in_needed;
@@ -317,6 +318,16 @@ export function accountAudience(
   return account.ownerDisplayName ? `Only ${account.ownerDisplayName}` : "Only you";
 }
 
+// A service that said "too many requests" isn't broken: it asked Allstarr to wait, and Allstarr tries again on its own.
+export function retryLine(retryAt: string, now = new Date()) {
+  const at = new Date(retryAt);
+  if (Number.isNaN(at.getTime()) || at <= now) return "The service asked Allstarr to slow down. Allstarr tries again soon.";
+  const sameDay = at.toDateString() === now.toDateString();
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = sameDay ? "" : `${at.toLocaleDateString([], { weekday: "long" })} `;
+  return `The service asked Allstarr to slow down. Allstarr tries again ${day ? `${day}at ` : "at "}${time}.`;
+}
+
 export function accountSubtitle(
   account: {
     scope: string;
@@ -379,14 +390,16 @@ export function sourceWordTone(word: string): "ok" | "stop" | "warn" | "neutral"
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** "Streaming isn't working. Metadata and Playlists work." from what works and what doesn't. */
-export function workSentence(working: string[], failing: string[]) {
+export function workSentence(working: string[], failing: string[], paused: string[] = []) {
   const names = (ids: string[]) => listLabel([...new Set(ids.map(checkName))]);
   const parts: string[] = [];
+  if (paused.length)
+    parts.push(`The service paused ${names(paused)} for a while.`);
   if (failing.length)
     parts.push(`${capitalized(names(failing))} ${failing.length === 1 ? "isn't" : "aren't"} working.`);
   if (working.length)
     parts.push(
-      failing.length
+      failing.length || paused.length
         ? `${capitalized(names(working))} ${working.length === 1 ? "works" : "work"}.`
         : `${capitalized(names(working))} ${working.length === 1 ? "works" : "all work"}.`,
     );
@@ -395,20 +408,25 @@ export function workSentence(working: string[], failing: string[]) {
 
 // Results that say nothing about whether the service works, matching diagnosticIsNeutral.
 const neutralReasons = new Set(["probe_not_available", "download-not-verified", "sample-unavailable"]);
+// The service asked Allstarr to wait: the capability is paused, not broken.
+export const pausedReasons = new Set(["ratelimited", "rate-limited", "rate_limited", "http-429", "http_429"]);
 
-/** Splits an account's or service's checks into what works and what doesn't; neutral and stale rows count for neither. */
+/** Splits an account's or service's checks into what works, what the service paused and what doesn't work; neutral and
+ * stale rows count for none. */
 export function workSplit(
   checks: { capability: string; ready: boolean; health: string; reasonCode?: string | null; stale?: boolean }[],
 ) {
   const working: string[] = [];
   const failing: string[] = [];
+  const paused: string[] = [];
   for (const check of checks) {
     if (check.stale) continue;
+    const reason = (check.reasonCode ?? "").toLowerCase();
     if (check.ready && check.health === "healthy") working.push(check.capability);
-    else if (check.health === "degraded" && !neutralReasons.has((check.reasonCode ?? "").toLowerCase()))
-      failing.push(check.capability);
+    else if (check.health === "degraded" && pausedReasons.has(reason)) paused.push(check.capability);
+    else if (check.health === "degraded" && !neutralReasons.has(reason)) failing.push(check.capability);
   }
-  return { working, failing };
+  return { working, failing, paused };
 }
 
 export const leftoverReasons: Record<string, string> = {

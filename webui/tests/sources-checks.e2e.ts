@@ -929,25 +929,29 @@ test("Sources history load errors stay recoverable", async ({ page }) => {
   await expect(page.getByText("No checks yet", { exact: true })).toBeVisible();
 });
 
-test("Account rows group duplicate services and keep account names separate from owners", async ({ page }) => {
+test("Account rows list each sign-in on its own and leave out connections an extension makes by itself", async ({
+  page,
+}) => {
   await fixture(page);
   await page.route("**/api/admin/provider-accounts", route =>
     route.fulfill({
       json: {
         accounts: [
-          ["apple-musickit", "Morning"],
-          ["apple-musickit", "Evening"],
-          ["qobuz", "Main"],
-        ].map(([providerId, name], index) => ({
+          ["apple-musickit", "Morning", false],
+          ["apple-musickit", "Evening", false],
+          ["qobuz", "Main", false],
+          ["qobuz", "Qobuz", true],
+        ].map(([providerId, name, automatic], index) => ({
           id: `account-${index}`,
           providerId,
           displayName: name,
-          ownerDisplayName: "Listener",
+          creatorDisplayName: "Listener",
           scope: "Shared",
           canManage: true,
           enabled: true,
+          automatic,
           revision: 1,
-          secret: { configured: true, revoked: false },
+          secret: { configured: !automatic, revoked: false },
           createdAt: "2026-11-01T12:00:00Z",
         })),
         audienceUsers: [],
@@ -956,11 +960,13 @@ test("Account rows group duplicate services and keep account names separate from
   );
   await page.goto("/#/sources/accounts");
   const table = page.getByRole("table", { name: "Accounts", exact: true });
-  await expect(table.getByRole("columnheader", { name: "Owner", exact: true })).toBeVisible();
-  await expect(table.locator("tbody tr")).toHaveCount(2);
-  await expect(table).toContainText("Apple Music · 2 accounts");
-  await expect(table.locator('[data-label="Account"]').first()).toHaveText("Morning, Evening");
-  await expect(table.locator('[data-label="Owner"]').first()).toHaveText("Listener");
+  await expect(table.getByRole("columnheader", { name: "Owner", exact: true })).toHaveCount(0);
+  await expect(table.locator("tbody tr")).toHaveCount(3);
+  await expect(page.getByRole("region", { name: "Accounts status" })).toContainText("3 accounts");
+  await expect(table).not.toContainText("2 accounts");
+  await expect(table.locator('[data-label="Account"]').nth(0)).toContainText("Morning · added by Listener");
+  await expect(table.locator('[data-label="Account"]').nth(1)).toContainText("Evening");
+  await expect(table.locator('[data-label="Who can use it"]').first()).toHaveText("Everyone in the household");
   await expect(table.locator("tbody tr").last()).toContainText("Not working");
   await page.getByRole("button", { name: "Connect account", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect an account", exact: true });

@@ -255,7 +255,8 @@ for (const width of [1280, 390]) {
       );
       await page.goto("/#/sources/accounts");
       const table = page.getByRole("table", { name: "Accounts", exact: true });
-      await expect(table.locator('[data-label="Account"]').first()).toHaveText("Evening account, Family account");
+      await expect(table.locator('[data-label="Account"]').nth(1)).toContainText("Evening account");
+      await expect(table.locator('[data-label="Account"]').nth(2)).toContainText("Family account");
       await expect(table).not.toContainText("Not provided");
       await expect(table.locator("tbody tr").filter({ hasText: "Qobuz" })).not.toContainText("Evening account");
       // Nobody signed in both ways: the hearts card stays hidden.

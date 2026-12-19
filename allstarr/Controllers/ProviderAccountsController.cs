@@ -764,7 +764,11 @@ public sealed partial class ProviderAccountsController : ControllerBase
                 : null,
             sessionRenewedAt = overview?.Session?.RenewedAt,
             leftover = overview?.Leftover ?? false,
-            leftoverReason = overview?.LeftoverReason
+            leftoverReason = overview?.LeftoverReason,
+            // Made by Allstarr for an installed extension, not added by a person.
+            automatic = allstarr.Core.Extensions.ExtensionAccountLeftovers.IsAutomatic(account),
+            // When the service rate-limited the account and nothing else fails: when Allstarr uses it again.
+            retryAt = overview?.RetryAt
         };
 
     private async Task<Dictionary<Guid, AccountConfigurationSummary>> ReadAccountConfigurationsAsync(

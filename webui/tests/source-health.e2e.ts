@@ -36,7 +36,7 @@ for (const width of [320, 390, 1280]) {
       await expect(routing).toContainText("Paused from automatic use after repeated failures");
       await expect(routing).toContainText("Household account");
       await expect(routing).toContainText("Public access");
-      await expect(routing).toContainText("Rate limited");
+      await expect(routing).toContainText("Paused by the service");
       await expect(routing).toContainText("Retry after");
       const panel = page.getByRole("dialog", { name: "Lumen Audio", exact: true });
       // Source-use settings load above the history; wait for their final layout before clicking.

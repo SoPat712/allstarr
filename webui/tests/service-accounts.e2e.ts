@@ -171,11 +171,11 @@ test("provider readiness separates provider names from account labels", async ({
   );
   await page.goto("#/sources/accounts");
   const rows = page.getByRole("table", { name: "Accounts", exact: true }).locator("tbody tr");
-  await expect(rows.locator('td[data-label="Service"] strong')).toHaveText(
+  await expect(rows.locator('td[data-label="Account"] strong')).toHaveText(
     definitions.map(provider => provider.name).toSorted((left, right) => left.localeCompare(right)),
   );
   const deezer = rows.filter({ hasText: "Deezer" });
-  await expect(deezer.locator('td[data-label="Account"]')).toHaveText("Road trip");
+  await expect(deezer.locator('td[data-label="Account"] small')).toContainText("Road trip");
   await expect(deezer.locator('td[data-label="Who can use it"]')).toHaveText("Everyone in the household");
   await expect(rows.filter({ hasText: "Last.fm" }).locator('td[data-label="Who can use it"]')).toHaveText(
     /^Only (you|Tester)$/,
@@ -232,11 +232,13 @@ test("Sources gives each account one word and sets leftover accounts apart", asy
   );
   await page.goto("#/sources/accounts");
   const rows = page.getByRole("table", { name: "Accounts", exact: true }).locator("tbody tr");
-  // The leftover account's old "sign in" doesn't drag the service down: the account in use decides.
-  await expect(rows.filter({ hasText: "Qobuz" }).locator('td[data-label="State"]')).toHaveText("Partly working");
-  await expect(rows.filter({ hasText: "Qobuz" }).locator('td[data-label="Who can use it"]')).toHaveText(
-    "Everyone in the household",
-  );
+  // Each account is its own row; the leftover sits last and says it isn't used instead of asking for a sign-in.
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1).locator('td[data-label="Account"]')).toContainText("QobuzExtension");
+  await expect(rows.nth(1).locator('td[data-label="State"]')).toHaveText("Partly working");
+  await expect(rows.nth(1).locator('td[data-label="Who can use it"]')).toHaveText("Everyone in the household");
+  await expect(rows.nth(2).locator('td[data-label="Account"]')).toContainText("Old catalog");
+  await expect(rows.nth(2).locator('td[data-label="State"]')).toHaveText("Not used");
   await expect(rows.filter({ hasText: "Deezer" }).locator('td[data-label="State"]')).toHaveText("Sign in needed");
   await expect(page.getByText(/of \d+ ready|sign-ins expired|Service down|Needs attention/)).toHaveCount(0);
 
@@ -275,10 +277,10 @@ test("account titles use provider definitions and keep custom labels in subtitle
   );
   await page.goto("#/integrations/accounts");
   const row = page.getByRole("table", { name: "Accounts", exact: true }).locator("tbody tr").first();
-  await expect(row.locator('td[data-label="Service"] strong')).toHaveText("Lumen Audio");
-  await expect(row.locator('td[data-label="Account"]')).toHaveText("Road trip");
+  await expect(row.locator('td[data-label="Account"] strong')).toHaveText("Lumen Audio");
+  await expect(row.locator('td[data-label="Account"] small')).toContainText("Road trip");
   await expect(row.locator('td[data-label="Who can use it"]')).toHaveText("Everyone in the household");
-  await row.getByRole("link", { name: "Open Lumen Audio account", exact: true }).click();
+  await row.getByRole("link", { name: /^Open Lumen Audio account, Road trip/ }).click();
   await expect(page.getByRole("heading", { name: "Lumen Audio", level: 2 })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Lumen Audio", exact: true }).locator(".source-facts")).toContainText(
     "Everyone in the household · Road trip",

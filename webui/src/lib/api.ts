@@ -701,6 +701,10 @@ export type ProviderAccount = {
   // Left from an older catalog or a removed connection: Allstarr doesn't use it, and only a person removes it.
   leftover?: boolean;
   leftoverReason?: "older-catalog" | "removed-connection" | "extension-uninstalled" | null;
+  // Made by Allstarr for an installed extension (to hold its sign-in), not added by a person.
+  automatic?: boolean;
+  // Set when the service rate-limited the account and nothing else is failing: when Allstarr uses it again (UTC).
+  retryAt?: string | null;
 };
 
 export type AccountSummary = "working" | "partly" | "sign-in" | "failing" | "off" | "unchecked";
@@ -735,6 +739,8 @@ export type ProviderHealth = {
   sessionRenewedAt?: string | null;
   accountSummary?: AccountSummary | null;
   accountLeftover?: boolean;
+  // Set while the service has this capability rate-limited: when Allstarr uses it again (UTC).
+  retryAt?: string | null;
 };
 
 export type ProviderCapabilityScore = {
@@ -807,6 +813,8 @@ export type ConnectivityResult = {
     reasonCode?: string | null;
     checkedAt?: string | null;
     latencyMs?: number | null;
+    // Set when the check was rate-limited: when Allstarr uses the capability again (UTC).
+    retryAt?: string | null;
   }[];
   health?: string;
   latencyMs?: number;
@@ -814,6 +822,8 @@ export type ConnectivityResult = {
   metric?: string;
   testedAt?: string;
   reasonCode?: string | null;
+  // A single-capability check that was rate-limited: when Allstarr uses the capability again (UTC).
+  retryAt?: string | null;
   seekRung?: "byte-range" | "provider-seek" | "sequential" | "unavailable";
   sampleBytes?: number;
 };

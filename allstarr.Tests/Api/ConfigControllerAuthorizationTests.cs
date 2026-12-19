@@ -1137,6 +1137,9 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         Assert.Contains(ProviderCapabilities.Metadata, capabilities.Keys);
         Assert.Equal("healthy", capabilities[ProviderCapabilities.Streaming]);
         Assert.Equal("unknown", capabilities[ProviderCapabilities.Download]);
+        // Nothing was rate-limited, so no capability has a time Allstarr waits for.
+        Assert.All(document.RootElement.GetProperty("capabilities").EnumerateArray(),
+            item => Assert.Equal(JsonValueKind.Null, item.GetProperty("retryAt").ValueKind));
         streaming.VerifyNoOtherCalls();
     }
 

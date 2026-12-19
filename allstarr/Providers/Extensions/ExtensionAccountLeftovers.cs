@@ -66,6 +66,14 @@ public static class ExtensionAccountLeftovers
 
     internal static string SessionSource(Guid? registryId) => registryId?.ToString("N") ?? "local";
 
+    /// <summary>
+    /// A connection Allstarr made by itself for an installed extension, to hold its sign-in: it carries a session
+    /// source but nobody created it and it has no stored settings. Once a person creates or configures it, it is theirs.
+    /// </summary>
+    public static bool IsAutomatic(ProviderAccountRecord account) =>
+        account.CreatedByUserId == null && account.SecretReferenceId == null &&
+        ProviderAccountSettings.ReadText(account.SettingsJson, SessionSourceSetting) != null;
+
     private static bool ReadFlag(string settingsJson, string key)
     {
         try

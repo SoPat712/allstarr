@@ -194,6 +194,7 @@ public sealed class ProviderTryOperations(IProviderRegistry providers, SpicyLyri
             capability == ProviderCapabilityKind.Download && !Has(capability, "checkAvailability"))
             return ProviderTryResult.Failure("probe_not_available");
         ProviderTryResult? last = null;
+        TimeSpan? rateLimitWait = null;
         var triedIds = new HashSet<string>(StringComparer.Ordinal);
         var result = await _diagnosticSamples.CheckAsync($"{descriptor.Id}:{context.Account?.AccountId}:{capability}",
             ProviderDiagnosticSamples.Recordings(descriptor.Id), async (recording, token) =>
@@ -202,11 +203,14 @@ public sealed class ProviderTryOperations(IProviderRegistry providers, SpicyLyri
                 try { last = await ProbeSampleAsync(execution, descriptor, capability, recording, triedIds); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception) { last = ProviderTryResult.Failure("provider_error"); }
+                if (last.RetryAfter > rateLimitWait.GetValueOrDefault()) rateLimitWait = last.RetryAfter;
                 return new ProviderSampleCheck(last.Succeeded || last.ReasonCode == "download-not-verified", last.ReasonCode,
                     last.ReasonCode is "not_found" or "not-found" or "incompatible-media" or "sample-unavailable");
             }, DiscoverAsync, context.CancellationToken);
-        return result.Success && last != null ? last : ProviderTryResult.Failure(result.SampleUnavailable
-            ? "sample-unavailable" : result.ReasonCode ?? "sample-unavailable");
+        if (result.Success && last != null) return last;
+        var failed = ProviderTryResult.Failure(result.SampleUnavailable ? "sample-unavailable" : result.ReasonCode ?? "sample-unavailable");
+        if (failed.ReasonCode == "rate-limited") failed.RetryAfter = rateLimitWait;
+        return failed;
 
         async IAsyncEnumerable<ProviderDiagnosticSample> DiscoverAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
         {
@@ -269,8 +273,12 @@ public sealed class ProviderTryOperations(IProviderRegistry providers, SpicyLyri
         "high-resolution" => ProviderAudioQuality.HighResolution,
         _ => ProviderAudioQuality.Any
     };
-    public static ProviderTryResult Failure(ProviderError error) => ProviderTryResult.Failure(
-        error.Kind == ProviderErrorKind.NotFound ? "not_found" : error.Code, error.SafeMessage);
+    public static ProviderTryResult Failure(ProviderError error)
+    {
+        var result = ProviderTryResult.Failure(error.Kind == ProviderErrorKind.NotFound ? "not_found" : error.Code, error.SafeMessage);
+        if (error.Kind == ProviderErrorKind.RateLimited) result.RetryAfter = error.RetryAfter;
+        return result;
+    }
     private static ProviderTryResult Tracks(IEnumerable<ProviderTrackMetadata> tracks)
     {
         var items = tracks.Select(Track).ToArray();

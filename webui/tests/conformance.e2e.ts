@@ -182,10 +182,11 @@ test("Accounts omit unavailable labels while retaining source and owner", async 
   );
   await page.goto("/#/sources/accounts");
   const table = page.getByRole("table", { name: "Accounts", exact: true });
-  await expect(table.getByText("Spotify · 2 accounts", { exact: true })).toBeVisible();
-  await expect(table.getByRole("columnheader", { name: "Account", exact: true })).toHaveCount(0);
-  await expect(table.locator('[data-label="Account"]')).toHaveCount(0);
-  await expect(table.locator('[data-label="Owner"]')).toHaveText("Listener");
+  // Each sign-in is its own row, so two Spotify accounts are two rows, never one merged "2 accounts" row.
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  await expect(table.getByText("Spotify · 2 accounts", { exact: true })).toHaveCount(0);
+  await expect(table.getByRole("columnheader", { name: "Owner", exact: true })).toHaveCount(0);
+  await expect(table.locator('[data-label="Who can use it"]').first()).toHaveText("Only Listener");
   await expect(page.getByRole("region", { name: "Scrobble delivery", exact: true })).toBeHidden();
   const before = deliveryReads;
   await page.locator(".sources-heading-actions").getByRole("button", { name: "Refresh", exact: true }).click();

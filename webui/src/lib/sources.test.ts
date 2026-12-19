@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderAccount, ProviderDefinition, ProviderHealth, ProviderScore } from "./api";
 import {
+  retryLine,
   sourceHasChecks,
   supportedAudiences,
   sharingDescription,
@@ -762,7 +763,26 @@ describe("one word for what works", () => {
         { capability: "streaming", ready: false, health: "degraded", reasonCode: "auth_expired", stale: true },
         { capability: "playlist", ready: false, health: "degraded", reasonCode: "service_unavailable" },
       ]),
-    ).toEqual({ working: ["metadata"], failing: ["playlist"] });
+    ).toEqual({ working: ["metadata"], failing: ["playlist"], paused: [] });
+  });
+
+  it("calls a rate limit a pause the service asked for, not a fault", () => {
+    const split = workSplit([
+      { capability: "metadata", ready: true, health: "healthy" },
+      { capability: "download", ready: false, health: "degraded", reasonCode: "RateLimited" },
+    ]);
+    expect(split).toEqual({ working: ["metadata"], failing: [], paused: ["download"] });
+    expect(workSentence(split.working, split.failing, split.paused)).toBe(
+      "The service paused Downloads for a while. Metadata works.",
+    );
+    const now = new Date(2026, 11, 19, 12, 0);
+    expect(retryLine(new Date(2026, 11, 19, 18, 30).toISOString(), now)).toMatch(
+      /^The service asked Allstarr to slow down\. Allstarr tries again at 6:30\sPM\.$/,
+    );
+    expect(retryLine(new Date(2026, 11, 20, 9, 0).toISOString(), now)).toMatch(/tries again Sunday at 9:00\sAM\.$/);
+    expect(retryLine(new Date(2026, 11, 19, 11, 0).toISOString(), now)).toBe(
+      "The service asked Allstarr to slow down. Allstarr tries again soon.",
+    );
   });
 
   it("maps every account summary to one word and tone", () => {

@@ -90,6 +90,29 @@ public sealed class ProviderAccountSummaryTests
             [Status("playlist", ProviderHealthState.Degraded, "account-needs-reauthentication")], null, false, null).Summary);
     }
 
+    // A rate limit says when the account is used again, but only while nothing else is wrong with it.
+    [Fact]
+    public void RateLimitedAccount_SaysTheSoonestRetryOnlyWhenNothingElseFails()
+    {
+        var soon = SignedInAt.AddMinutes(20);
+        var later = SignedInAt.AddHours(1);
+        var paused = Status("metadata", ProviderHealthState.Degraded, "rate-limited") with { RetryAt = later };
+        var pausedWhileWorking = Status("playlist", ProviderHealthState.Healthy, "circuit_open") with { RetryAt = soon };
+
+        var limited = ProviderAccountSummary.Summarize(true, [paused, pausedWhileWorking], SignedIn(), usesSignedSession: true,
+            leftoverReason: null);
+        Assert.Equal(soon, limited.RetryAt);
+
+        var alsoBroken = ProviderAccountSummary.Summarize(true,
+            [paused, Status("download", ProviderHealthState.Degraded, "timeout")], SignedIn(), usesSignedSession: true, leftoverReason: null);
+        Assert.Null(alsoBroken.RetryAt);
+        var signedOut = ProviderAccountSummary.Summarize(true, [paused],
+            new ProviderAccountSession(ProviderAccountSession.Expired, null, false, null), usesSignedSession: true, leftoverReason: null);
+        Assert.Null(signedOut.RetryAt);
+        Assert.Null(ProviderAccountSummary.Summarize(false, [paused], null, false, null).RetryAt);
+        Assert.Null(ProviderAccountSummary.Summarize(true, [Status("metadata", ProviderHealthState.Healthy)], null, false, null).RetryAt);
+    }
+
     private static ProviderAccountSession SignedIn() =>
         new(ProviderAccountSession.SignedIn, "2099-01-01T00:00:00Z", true, SignedInAt);
 

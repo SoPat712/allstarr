@@ -125,7 +125,7 @@ const screens = [
   {
     name: "sources-accounts",
     url: "/#/sources/accounts",
-    opener: 'a[aria-label="Open Apple Music account"]',
+    opener: 'a[aria-label^="Open Apple Music account"]',
     title: "Apple Music",
   },
   {
