@@ -1538,22 +1538,11 @@ public partial class JellyfinController : ControllerBase
                 return await GetPlaylistTracks(playlistItemsRequestId);
             }
 
-            if (_spotifySettings.Enabled)
+            // A playlist still named in the SpotifyImport:Playlists setting reads through its durable playlist link.
+            if (_spotifySettings.Enabled && _spotifySettings.IsSpotifyPlaylist(playlistItemsRequestId))
             {
-                _logger.LogDebug("=== PLAYLIST REQUEST ===");
-                _logger.LogInformation("Playlist ID: {PlaylistId}", playlistItemsRequestId);
-                _logger.LogInformation("Spotify Enabled: {Enabled}", _spotifySettings.Enabled);
-                _logger.LogInformation("Configured Playlists: {Playlists}", string.Join(", ", _spotifySettings.Playlists.Select(p => $"{p.Name}:{p.Id}")));
-                _logger.LogInformation("Is configured: {IsConfigured}", _spotifySettings.IsSpotifyPlaylist(playlistItemsRequestId));
-
-                if (_spotifySettings.IsSpotifyPlaylist(playlistItemsRequestId))
-                {
-                    _logger.LogInformation("========================================");
-                    _logger.LogInformation("=== INTERCEPTING SPOTIFY PLAYLIST ===");
-                    _logger.LogInformation("Playlist ID: {PlaylistId}", playlistItemsRequestId);
-                    _logger.LogInformation("========================================");
-                    return await GetPlaylistTracks(playlistItemsRequestId);
-                }
+                _logger.LogDebug("Reading configured Spotify playlist {PlaylistId} through its playlist link", playlistItemsRequestId);
+                return await GetPlaylistTracks(playlistItemsRequestId);
             }
 
             var durable = await _virtualPlaylistProtocolAdapter.ReadItemsAsync(
