@@ -46,6 +46,22 @@ public sealed partial class BackendSetupService(IDbContextFactory<AllstarrDbCont
         var verified = await verifier.VerifyAsync(backend, endpoint, request.Username.Trim(), request.Password, token);
         if (verified?.IsAdministrator != true)
             throw new BackendSetupException("administrator_required", "The media server did not verify an active administrator. Check the address and credentials.");
+        var kept = false;
+        try
+        {
+            kept = await SaveVerifiedAsync(request, backend, endpoint, verified, token);
+        }
+        finally
+        {
+            // The check signed in to the media server; unless that session became the saved scan access, it is closed.
+            if (!kept) await verifier.EndSessionAsync(backend, endpoint, verified, CancellationToken.None);
+        }
+    }
+
+    // Saves the verified connection; true when the verification's own session was kept for library scans.
+    private async Task<bool> SaveVerifiedAsync(BackendSetupRequest request, BackendType backend, string endpoint,
+        AdminOidcBackendUser verified, CancellationToken token)
+    {
         await using var db = await factory.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         if (await db.RuntimeSettings.AnyAsync(item => item.OwnerUserId == null && item.Key == "Backend:Type", token))
@@ -54,7 +70,8 @@ public sealed partial class BackendSetupService(IDbContextFactory<AllstarrDbCont
         {
             new("Backend:Type", backend.ToString()), new("Backend:Url", endpoint), new("Identity:BackendInstanceId", "primary")
         };
-        if (request.UseForLibraryScans && backend == BackendType.Jellyfin && !string.IsNullOrWhiteSpace(verified.AccessToken))
+        var keepsSession = request.UseForLibraryScans && backend == BackendType.Jellyfin && !string.IsNullOrWhiteSpace(verified.AccessToken);
+        if (keepsSession)
         {
             var bytes = Encoding.UTF8.GetBytes(verified.AccessToken);
             try
@@ -84,6 +101,7 @@ public sealed partial class BackendSetupService(IDbContextFactory<AllstarrDbCont
         await transaction.CommitAsync(token);
         configuration["Setup:BackendConfigured"] = "true";
         configuration["Setup:BackendRestartRequired"] = "true";
+        return keepsSession;
     }
 
     // A Subsonic server answers only to a listener's own password, so the library index needs the administrator's

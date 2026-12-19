@@ -42,6 +42,8 @@ public sealed partial class BackendSetupServiceTests : IAsyncLifetime
         secrets = new(factory, ring, options, clock);
         storage = new(database.StorageOptions);
         storage.Set(DurableStorageReadiness.Ready, "fixture");
+        verifier.Setup(item => item.EndSessionAsync(It.IsAny<BackendType>(), It.IsAny<string>(), It.IsAny<AdminOidcBackendUser>(),
+            It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
     }
 
     private BackendSetupService Service() => new(factory, configuration, storage, settings, secrets, verifier.Object, clock);
@@ -85,6 +87,9 @@ public sealed partial class BackendSetupServiceTests : IAsyncLifetime
         Assert.Equal(scans ? "user-token" : null, restarted["Jellyfin:ServiceCredentialKind"]);
         if (scans) Assert.Equal("principal-fixture", restarted["Jellyfin:UserId"]);
         verifier.Verify(item => item.VerifyAsync(It.IsAny<BackendType>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        // The check's own sign-in is signed out again unless it became the saved scan access, so no session is left behind.
+        verifier.Verify(item => item.EndSessionAsync(BackendType.Jellyfin, "http://backend-fixture:8096",
+            It.Is<AdminOidcBackendUser>(user => user.AccessToken == "private-token-fixture"), It.IsAny<CancellationToken>()), scans ? Times.Never() : Times.Once());
     }
 
     [Theory]

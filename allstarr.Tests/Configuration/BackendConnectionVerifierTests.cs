@@ -40,6 +40,28 @@ public sealed class BackendConnectionVerifierTests
             : Json(new { Id = different ? "other-principal" : "principal-fixture", Name = "Administrator", Policy = new { IsAdministrator = true, IsDisabled = disabled } }));
         Assert.Null(await new BackendConnectionVerifier(new Clients(handler)).VerifyAsync(BackendType.Jellyfin,
             "http://backend.test", "administrator", "private-password-fixture", default));
+        // The session that sign-in opened is never used, so it is signed out at once.
+        var logout = handler.Requests[^1];
+        Assert.Equal(("POST", "http://backend.test/Sessions/Logout"), (logout.Method, logout.Address));
+        Assert.Contains("private-token-fixture", logout.Authorization, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Jellyfin_EndSessionSignsOutTheVerifiedToken_AndIgnoresAnUnreachableServer()
+    {
+        var handler = new Handler(_ => new(HttpStatusCode.NoContent));
+        var verified = new allstarr.Services.Admin.AdminOidcBackendUser("principal-fixture", "Administrator", true, "private-token-fixture");
+        await new BackendConnectionVerifier(new Clients(handler)).EndSessionAsync(BackendType.Jellyfin, "http://backend.test", verified, default);
+        var logout = Assert.Single(handler.Requests);
+        Assert.Equal(("POST", "http://backend.test/Sessions/Logout"), (logout.Method, logout.Address));
+        Assert.Contains("private-token-fixture", logout.Authorization, StringComparison.Ordinal);
+
+        // Subsonic has no session to end; a server that is gone leaves nothing to do.
+        await new BackendConnectionVerifier(new Clients(handler)).EndSessionAsync(BackendType.Subsonic, "http://backend.test", verified, default);
+        Assert.Single(handler.Requests);
+        var unreachable = new Handler(_ => throw new HttpRequestException("unreachable fixture"));
+        await new BackendConnectionVerifier(new Clients(unreachable)).EndSessionAsync(BackendType.Jellyfin, "http://backend.test", verified, default);
+        Assert.Single(unreachable.Requests);
     }
 
     [Theory]

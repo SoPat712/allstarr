@@ -26,6 +26,13 @@ public interface IBackendConnectionVerifier
     /// </summary>
     Task<IReadOnlyList<AdminOidcBackendUser>?> ReadAdministratorsAsync(string endpoint, string credential, CancellationToken token) =>
         Task.FromResult<IReadOnlyList<AdminOidcBackendUser>?>(null);
+
+    /// <summary>
+    /// Signs out the media-server session a verification opened, for a caller that does not keep its token. Best effort:
+    /// a server that cannot be reached keeps the session until it expires there.
+    /// </summary>
+    Task EndSessionAsync(BackendType backend, string endpoint, AdminOidcBackendUser verified, CancellationToken token) =>
+        Task.CompletedTask;
 }
 
 public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBackendConnectionVerifier
@@ -152,12 +159,44 @@ public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBac
         if (!root.TryGetProperty("AccessToken", out var access) || string.IsNullOrWhiteSpace(access.GetString()) ||
             !root.TryGetProperty("User", out var userObject) || !userObject.TryGetProperty("Id", out var userId) ||
             string.IsNullOrWhiteSpace(userId.GetString())) return null;
-        using var verify = new HttpRequestMessage(HttpMethod.Get, endpoint + "/Users/Me");
-        verify.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(access.GetString()!));
-        using var verified = await client.SendAsync(verify, token);
-        if (!verified.IsSuccessStatusCode) return null;
-        using var identity = JsonDocument.Parse(await verified.Content.ReadAsByteArrayAsync(token));
-        return AdminBackendIdentity.TryReadJellyfin(identity.RootElement, userId.GetString()!, access.GetString()!, out var administrator)
-            ? administrator : null;
+        var accessToken = access.GetString()!;
+        AdminOidcBackendUser? administrator = null;
+        try
+        {
+            using var verify = new HttpRequestMessage(HttpMethod.Get, endpoint + "/Users/Me");
+            verify.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(accessToken));
+            using var verified = await client.SendAsync(verify, token);
+            if (!verified.IsSuccessStatusCode) return null;
+            using var identity = JsonDocument.Parse(await verified.Content.ReadAsByteArrayAsync(token));
+            return AdminBackendIdentity.TryReadJellyfin(identity.RootElement, userId.GetString()!, accessToken, out administrator)
+                ? administrator : null;
+        }
+        finally
+        {
+            // A sign-in that did not verify an administrator is never used, so its session is closed at once.
+            if (administrator is not { IsAdministrator: true })
+                await LogoutAsync(client, endpoint, accessToken, CancellationToken.None);
+        }
+    }
+
+    public async Task EndSessionAsync(BackendType backend, string endpoint, AdminOidcBackendUser verified, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(verified);
+        if (backend != BackendType.Jellyfin || string.IsNullOrWhiteSpace(verified.AccessToken)) return;
+        using var client = clients.CreateClient(HttpClientName);
+        client.Timeout = TimeSpan.FromSeconds(15);
+        await LogoutAsync(client, endpoint, verified.AccessToken, token);
+    }
+
+    // Jellyfin keeps a device entry for every session; the setup checks sign out of theirs when the token is not kept.
+    private static async Task LogoutAsync(HttpClient client, string endpoint, string accessToken, CancellationToken token)
+    {
+        try
+        {
+            using var logout = new HttpRequestMessage(HttpMethod.Post, endpoint + "/Sessions/Logout");
+            logout.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(accessToken));
+            using var response = await client.SendAsync(logout, token);
+        }
+        catch (Exception error) when (error is HttpRequestException || error is TaskCanceledException && !token.IsCancellationRequested) { }
     }
 }

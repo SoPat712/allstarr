@@ -55,48 +55,62 @@ public sealed partial class BackendSetupService
                 throw new ArgumentException("Enter your media-server administrator username and password.");
             verified = await verifier.VerifyAsync(BackendType.Jellyfin, endpoint, request.Username.Trim(), request.Password, token);
             if (verified is not { IsAdministrator: true, AccessToken.Length: > 0 } || verified.UserId != actor.UserId)
+            {
+                if (verified != null) await verifier.EndSessionAsync(BackendType.Jellyfin, endpoint, verified, CancellationToken.None);
                 throw new UnauthorizedAccessException("Verify the same active media-server administrator that is signed in.");
+            }
         }
-        await using var db = await factory.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        await AdminSettingsAccess.RequireActiveAsync(db, actor, token);
-        var current = await ReadAccessAsync(db, token);
-        if (AccessSnapshot(current).Revision != snapshot.Revision)
-            throw new RuntimeSettingConflictException("Media-server access changed during verification. Reload before saving.");
-        var purpose = StartupConfiguration.ServicePurpose("Jellyfin", endpoint);
-        var oldReference = current.TryGetValue("Backend:ServiceCredentialReference", out var previous) &&
-            Guid.TryParse(DurableRuntimeSettingsService.ProjectStoredRecord(previous).NormalizedValue, out var old) ? old : (Guid?)null;
-        var reusable = oldReference.HasValue && await db.SecretReferences.AnyAsync(item => item.Id == oldReference &&
-            item.UserId == null && item.Purpose == purpose && item.RevokedAt == null, token) ? oldReference : null;
-        Guid? reference = null;
-        if (request.Enabled)
+        var stored = false;
+        try
         {
-            var bytes = Encoding.UTF8.GetBytes(verified!.AccessToken!);
-            try { reference = (await secrets.StoreWithinTransactionAsync(db, null, purpose, bytes, reusable, token)).Id; }
-            finally { CryptographicOperations.ZeroMemory(bytes); }
+            await using var db = await factory.CreateDbContextAsync(token);
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await AdminSettingsAccess.RequireActiveAsync(db, actor, token);
+            var current = await ReadAccessAsync(db, token);
+            if (AccessSnapshot(current).Revision != snapshot.Revision)
+                throw new RuntimeSettingConflictException("Media-server access changed during verification. Reload before saving.");
+            var purpose = StartupConfiguration.ServicePurpose("Jellyfin", endpoint);
+            var oldReference = current.TryGetValue("Backend:ServiceCredentialReference", out var previous) &&
+                Guid.TryParse(DurableRuntimeSettingsService.ProjectStoredRecord(previous).NormalizedValue, out var old) ? old : (Guid?)null;
+            var reusable = oldReference.HasValue && await db.SecretReferences.AnyAsync(item => item.Id == oldReference &&
+                item.UserId == null && item.Purpose == purpose && item.RevokedAt == null, token) ? oldReference : null;
+            Guid? reference = null;
+            if (request.Enabled)
+            {
+                var bytes = Encoding.UTF8.GetBytes(verified!.AccessToken!);
+                try { reference = (await secrets.StoreWithinTransactionAsync(db, null, purpose, bytes, reusable, token)).Id; }
+                finally { CryptographicOperations.ZeroMemory(bytes); }
+            }
+            else if (reusable.HasValue)
+            {
+                var revoked = await db.SecretReferences.SingleAsync(item => item.Id == reusable, token);
+                revoked.RevokedAt ??= clock.UtcNow;
+            }
+            RuntimeSettingWrite Write(string key, string value) => new(key, value, current.TryGetValue(key, out var row) ? row.Revision : null);
+            await settings.StageBatchAsync(db, [Write("Backend:ServiceCredentialReference", reference?.ToString("D") ?? ""),
+                Write("Backend:ServiceUserId", verified?.UserId ?? ""),
+                Write("Backend:ServiceCredentialKind", reference.HasValue ? "user-token" : "")], "backend-access", actor.AllstarrUserId, token);
+            db.AuditEvents.Add(new AuditEventRecord
+            {
+                Id = Guid.CreateVersion7(),
+                ActorUserId = actor.AllstarrUserId,
+                Category = "onboarding",
+                Action = "backend.service-access",
+                Outcome = "succeeded",
+                CorrelationId = "backend-access",
+                DetailsJson = request.Enabled ? "{\"enabled\":true}" : "{\"enabled\":false}",
+                CreatedAt = clock.UtcNow
+            });
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            stored = verified != null;
         }
-        else if (reusable.HasValue)
+        finally
         {
-            var revoked = await db.SecretReferences.SingleAsync(item => item.Id == reusable, token);
-            revoked.RevokedAt ??= clock.UtcNow;
+            // The check's sign-in becomes the saved access; when nothing was saved, its session is closed.
+            if (verified != null && !stored)
+                await verifier.EndSessionAsync(BackendType.Jellyfin, endpoint, verified, CancellationToken.None);
         }
-        RuntimeSettingWrite Write(string key, string value) => new(key, value, current.TryGetValue(key, out var row) ? row.Revision : null);
-        await settings.StageBatchAsync(db, [Write("Backend:ServiceCredentialReference", reference?.ToString("D") ?? ""),
-            Write("Backend:ServiceUserId", verified?.UserId ?? ""),
-            Write("Backend:ServiceCredentialKind", reference.HasValue ? "user-token" : "")], "backend-access", actor.AllstarrUserId, token);
-        db.AuditEvents.Add(new AuditEventRecord
-        {
-            Id = Guid.CreateVersion7(),
-            ActorUserId = actor.AllstarrUserId,
-            Category = "onboarding",
-            Action = "backend.service-access",
-            Outcome = "succeeded",
-            CorrelationId = "backend-access",
-            DetailsJson = request.Enabled ? "{\"enabled\":true}" : "{\"enabled\":false}",
-            CreatedAt = clock.UtcNow
-        });
-        await db.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
     }
 
     private BackendServiceAccessSnapshot AccessSnapshot(Dictionary<string, RuntimeSettingRecord> rows) => new(

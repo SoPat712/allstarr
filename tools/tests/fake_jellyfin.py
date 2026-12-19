@@ -24,9 +24,9 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 ID = re.compile(r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", re.IGNORECASE)
 TOKEN = re.compile(r'Token="([^"]*)"', re.IGNORECASE)
-# Writes Allstarr may send during sign-in and import: the sign-in itself, and the empty add Jellyfin playlist
-# targets use to check write permission without changing membership.
-ALLOWED_WRITES = {"POST /Users/AuthenticateByName", "POST /Playlists/{playlistId}/Items (no Ids)"}
+# Writes Allstarr may send during sign-in and import: the sign-in itself, signing out of a check's own session, and
+# the empty add Jellyfin playlist targets use to check write permission without changing membership.
+ALLOWED_WRITES = {"POST /Users/AuthenticateByName", "POST /Sessions/Logout", "POST /Playlists/{playlistId}/Items (no Ids)"}
 
 
 def same_id(left, right):
@@ -229,7 +229,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.answer(404, None)
 
-    def authentication(self, query):
+    def request_token(self, query):
         token = self.headers.get("X-Emby-Token") or self.headers.get("X-MediaBrowser-Token")
         if not token:
             for name in ("Authorization", "X-Emby-Authorization"):
@@ -237,7 +237,10 @@ class Handler(BaseHTTPRequestHandler):
                 if match and match.group(1):
                     token = match.group(1)
                     break
-        token = token or query.get("api_key") or query.get("apikey") or query.get("access_token")
+        return token or query.get("api_key") or query.get("apikey") or query.get("access_token")
+
+    def authentication(self, query):
+        token = self.request_token(query)
         if not token:
             return "none"
         if token == self.fixture.api_key:
@@ -276,6 +279,13 @@ class Handler(BaseHTTPRequestHandler):
                 "AccessToken": token,
                 "ServerId": fixture.server["id"],
             }
+        if method == "POST" and lower == "/sessions/logout":
+            # Like Jellyfin, signing out ends only the session whose token the request carries.
+            token = self.request_token(query)
+            if signed_in:
+                with fixture.lock:
+                    fixture.tokens.discard(token)
+            return guarded("POST /Sessions/Logout", (204, None))
         if method == "GET" and lower == "/users/me":
             if auth == "service":
                 return "GET /Users/Me", 400, None
