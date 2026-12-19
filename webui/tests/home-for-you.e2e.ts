@@ -673,7 +673,7 @@ test("Home omits unavailable setup details without inventing counts", async ({ p
   await page.goto("/#/");
   await expect(page.locator(".setup-tile")).toHaveCount(6);
   await expect(page.locator(".setup-tile").filter({ hasText: "Library" }).locator("p")).toHaveCount(0);
-  await expect(page.locator(".home-setup > header")).toHaveText("Your setupJellyfin");
+  await expect(page.locator(".home-setup > header")).toHaveText(/^Your setup\s*Jellyfin$/);
   await expect(page.locator(".setup-tile").filter({ hasText: "Background work" })).not.toContainText("Next:");
   const storage = page.locator(".setup-tile").filter({ hasText: "Storage" });
   await expect(storage.locator(".tile-value")).toHaveText("600 MB cached");

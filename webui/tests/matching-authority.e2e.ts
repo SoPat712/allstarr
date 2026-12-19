@@ -465,7 +465,7 @@ for (const width of [390, 1280])
       for (let index = 0; index < 2; index++) await expect(rows.nth(index)).toContainText("95%");
       await expect(rows.nth(2)).toContainText("99%");
       const evidence = dialog.locator(".target-evidence").first();
-      await expect(evidence).toContainText("Source ISRCNot provided");
+      await expect(evidence).toContainText(/Source ISRC\s*Not provided/);
       await expect(evidence).toContainText("the delivered format can differ");
       if (width === 390) await expectContainedMobileGeometry(page);
       const bounds = await dialog.boundingBox();
