@@ -94,7 +94,7 @@ public sealed class ProviderAccountCheckRunner(
                     .Where(item => accountId == null && (providerId == null || string.Equals(item.Provider, providerId, StringComparison.OrdinalIgnoreCase)))
                     .Select(item => (Status: item, Account: (ProviderAccountRecord?)null)))
                 .Where(item => item.Status.IsEnabled && status.CanTestCapability(item.Status.Provider, item.Status.Capability)).ToArray();
-            if (providerId == null)
+            if (providerId == null && accountId == null)
             {
                 var used = await UsedAutomaticallyAsync(db, token);
                 targets = targets.Where(item => used(item.Status.Provider)).ToArray();
