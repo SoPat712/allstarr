@@ -70,6 +70,7 @@ nunit-*.xml
 /.env.before-*
 /.allstarr-profiles
 /.allstarr-mode
+/v2-qualification.*/
 /.apple-provider/
 /secrets/
 /data/

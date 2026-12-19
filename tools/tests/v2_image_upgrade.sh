@@ -13,7 +13,10 @@ V2_IMAGE=ghcr.io/sopat712/allstarr:2.0.4
 # 2.0.4 stopped at start in Subsonic mode; 2.0.5 runs there, so the Subsonic installation is made by version 2 itself.
 V2_SUBSONIC_IMAGE=ghcr.io/sopat712/allstarr:2.0.5
 V3_IMAGE=allstarr-v2-qualification:current
-WORK="$(mktemp -d)"
+# Version 3 refuses a data or cache folder on tmpfs, as /tmp is on some hosts, so the folders never default to /tmp:
+# they go under ALLSTARR_QUALIFICATION_DIR, else the CI runner's temp folder, else TMPDIR, else this checkout.
+WORK_ROOT="${ALLSTARR_QUALIFICATION_DIR:-${RUNNER_TEMP:-${TMPDIR:-$ROOT}}}"
+WORK="$(mktemp -d "$WORK_ROOT/v2-qualification.XXXXXX")"
 # The Subsonic installation's folders; the same compose project, so every cleanup below also removes its container.
 SWORK="$WORK/subsonic"
 # A new installation: version 3's own compose file and an empty data folder, in a compose project of its own.

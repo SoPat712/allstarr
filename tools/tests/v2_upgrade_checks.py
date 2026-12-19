@@ -679,10 +679,11 @@ def subsonic_database(fixture, work, stage):
 
 
 def setup_body(fixture, out):
-    # What the first-run page sends with its defaults: Jellyfin, the address and an administrator's sign-in.
+    # What the first-run page sends with its defaults: Jellyfin, the address, an administrator's sign-in and the
+    # ticked "Let Allstarr tell Jellyfin when it adds songs" box, which keeps that sign-in's session for library scans.
     pathlib.Path(out).write_text(json.dumps({
         "backend": "Jellyfin", "url": ENV_URL, "username": fixture["user"]["name"],
-        "password": fixture["user"]["password"], "useForLibraryScans": False}))
+        "password": fixture["user"]["password"], "useForLibraryScans": True}))
 
 
 def setup_status(response, expected):
