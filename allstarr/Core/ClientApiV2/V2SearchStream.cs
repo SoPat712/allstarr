@@ -625,6 +625,8 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 };
                 if (library != null) parameters["ParentId"] = library;
                 AskForTracks(parameters, queryTypes);
+                // An album hit says how many of its songs the library holds.
+                if (queryTypes.Contains("MusicAlbum", StringComparer.OrdinalIgnoreCase)) parameters["Fields"] += ",ChildCount";
                 var (body, status) = await proxy.GetJsonAsync(JellyfinItemRoutes.Items(context.VerifiedBackendPrincipalId),
                     parameters, headers, token);
                 using (body)

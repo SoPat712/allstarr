@@ -74,7 +74,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 {
                     Albums =
                     [
-                        new Album { Id = "ext-deezer-album-charli", Title = "Charli", Artist = "Charli XCX" },
+                        new Album { Id = "ext-deezer-album-charli", Title = "Charli", Artist = "Charli XCX", SongCount = 14 },
                         new Album { Id = "ext-deezer-album-fresh", Title = "Fresh", Artist = "Charli XCX" }
                     ],
                     Artists = [new Artist { Id = "ext-deezer-artist-charli", Name = "Charli XCX" }]
@@ -108,5 +108,10 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(3, deezer.Length);
         Assert.All(deezer, hit => Assert.Equal("deezer", hit["source"]!.GetValue<string>()));
         Assert.All(albums.Concat(artists), hit => Assert.False(string.IsNullOrWhiteSpace(hit["sourceName"]!.GetValue<string>())));
+        // Album hits say how many songs they have when that is known: the library's from the songs it holds.
+        int? Songs(string id) => albums.Single(hit => hit["id"]!.GetValue<string>() == V2Ids.Album(id))["album"]!["songCount"]?.GetValue<int>();
+        Assert.Equal(15, Songs("native-charli"));
+        Assert.Equal(14, Songs("ext-deezer-album-charli"));
+        Assert.Null(Songs("ext-deezer-album-fresh"));
     }
 }

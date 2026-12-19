@@ -67,6 +67,8 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["artistCandidates"] = true,
                 ["artistIdentity"] = true,
                 ["albumIdentity"] = true,
+                // Album summaries (search, artist pages, album reads) carry songCount when it is known.
+                ["albumSongCount"] = true,
                 // A service song's measured loudness arrives as trackGainDb, announced by track.updated with changed ["loudness"].
                 ["trackLoudness"] = true,
                 // Tracks carry measured fade points as transitions, announced by track.updated with changed ["transitions"].

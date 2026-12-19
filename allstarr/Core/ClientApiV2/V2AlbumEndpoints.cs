@@ -134,13 +134,14 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
             artists = [new(V2Ids.ArtistRef(album.ArtistId), album.Artist)];
         return new(V2Ids.Album(source), album.Title, artists, album.Year, true,
             V2ArtworkUrls.For(source, JellyfinItemArtwork.AlbumImageTag(source, false)))
-        { Explicit = album.IsExplicit };
+        { Explicit = album.IsExplicit, SongCount = album.SongCount is > 0 ? album.SongCount : album.Songs.Count is > 0 and var listed ? listed : null };
     }
 
     internal async Task<IReadOnlyList<V2AlbumSummary>> LibraryAlbumsAsync(HttpContext http, ProtocolExecutionContext execution,
         Dictionary<string, string> query, int limit = 20)
     {
         query["includeItemTypes"] = "MusicAlbum";
+        query.TryAdd("fields", "ChildCount");
         query["limit"] = limit.ToString(System.Globalization.CultureInfo.InvariantCulture);
         using var document = await LibraryAsync(http, execution, query);
         return LibraryAlbums(document);
@@ -150,7 +151,8 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
     internal static IReadOnlyList<V2AlbumSummary> LibraryAlbums(JsonDocument? document) =>
         Items(document).Where(item => String(item, "Type") == "MusicAlbum" && String(item, "Id") is { } id && V2Ids.IsValidSource(id, V2IdKind.Album))
             .Select(item => new V2AlbumSummary(V2Ids.Album(String(item, "Id")!), String(item, "Name") ?? "", Refs(item, "AlbumArtists"),
-                Int(item, "ProductionYear"), false, V2ArtworkUrls.For(String(item, "Id"), item.TryGetProperty("ImageTags", out var tags) ? String(tags, "Primary") : null))).ToArray();
+                Int(item, "ProductionYear"), false, V2ArtworkUrls.For(String(item, "Id"), item.TryGetProperty("ImageTags", out var tags) ? String(tags, "Primary") : null))
+            { SongCount = Int(item, "ChildCount") is > 0 and var songs ? songs : null }).ToArray();
 
     internal async Task<JsonDocument?> LibraryAsync(HttpContext http, ProtocolExecutionContext execution, Dictionary<string, string> query)
     {

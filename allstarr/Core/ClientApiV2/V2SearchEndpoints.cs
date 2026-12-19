@@ -380,7 +380,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             {
                 Album = new(id, row.Edition == null ? name : $"{name} ({row.Edition})", V2TrackReader.Refs(item, "AlbumArtists"),
                     V2TrackReader.Int(item, "ProductionYear"), external, artwork)
-                { Explicit = row.Album?.IsExplicit },
+                { Explicit = row.Album?.IsExplicit, SongCount = V2TrackReader.Int(item, "ChildCount") is > 0 and var songs ? songs : null },
                 AlsoOn = Copies(V2IdKind.Album, V2Ids.Album)
             },
             "artist" => hit with

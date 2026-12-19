@@ -11235,6 +11235,14 @@
             ],
             "description": "True for a service\u0027s explicit edition, false for its clean one; absent when unknown."
           },
+          "songCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "How many songs the album has: for a library album, how many of its songs the library holds. Absent when unknown.",
+            "format": "int32"
+          },
           "type": {
             "type": [
               "null",

@@ -178,6 +178,10 @@ public sealed record V2AlbumSummary(
      Description("True for a service's explicit edition, false for its clean one; absent when unknown.")]
     public bool? Explicit { get; init; }
 
+    [JsonPropertyName("songCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("How many songs the album has: for a library album, how many of its songs the library holds. Absent when unknown.")]
+    public int? SongCount { get; init; }
+
     [JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), AllowedValues("album", "ep", "single", null),
      Description("On an artist page: what kind of release it is, as a service says or, when none does, by its number of songs.")]
     public string? Type { get; init; }
