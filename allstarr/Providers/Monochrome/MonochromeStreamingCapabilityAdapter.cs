@@ -196,8 +196,9 @@ public sealed class MonochromeStreamingCapabilityAdapter(
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         for (var hop = 0; ; hop++)
         {
-            if (!SafeUri(uri)) throw new HttpRequestException("The provider target is unavailable.");
-            using var request = new HttpRequestMessage(method, session == null ? uri : WithSession(uri, session));
+            if (!SafeUri(uri) && !(hop > 0 && StorageUri(uri))) throw new HttpRequestException("The provider target is unavailable.");
+            // The session is Monochrome's own: it never goes to the storage its streams redirect to.
+            using var request = new HttpRequestMessage(method, session == null || !SafeUri(uri) ? uri : WithSession(uri, session));
             if (range != null && method == HttpMethod.Get) request.Headers.Range = range;
             if (json) request.Headers.Accept.Add(new("application/json"));
             var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
@@ -209,7 +210,7 @@ public sealed class MonochromeStreamingCapabilityAdapter(
             uri = new Uri(uri, location);
             // A redirect away from the known hosts means the service moved again; following it blindly would
             // either fail as a generic network error or reach an API with other ids.
-            if (!SafeUri(uri)) throw new ContractChangedException();
+            if (!SafeUri(uri) && !StorageUri(uri)) throw new ContractChangedException();
         }
     }
 
@@ -242,6 +243,12 @@ public sealed class MonochromeStreamingCapabilityAdapter(
 
     private static bool SafeUri(Uri uri) => OutboundRequestGuard.TryCreateSafeHttpUri(uri.AbsoluteUri, out var safe, out _) &&
         safe!.Scheme == Uri.UriSchemeHttps && safe.Port == 443 && Hosts.Contains(safe.Host, StringComparer.OrdinalIgnoreCase) && string.IsNullOrEmpty(safe.Fragment);
+    // With a session, Monochrome answers a stream with a short-lived signed link to its files on Cloudflare R2
+    // (<account>.r2.cloudflarestorage.com). That host is followed only as a redirect from Monochrome, never asked first.
+    internal static bool StorageUri(Uri uri) => OutboundRequestGuard.TryCreateSafeHttpUri(uri.AbsoluteUri, out var safe, out _) &&
+        safe!.Scheme == Uri.UriSchemeHttps && safe.Port == 443 && string.IsNullOrEmpty(safe.Fragment) &&
+        safe.Host.EndsWith(".r2.cloudflarestorage.com", StringComparison.OrdinalIgnoreCase) &&
+        safe.Host[..^".r2.cloudflarestorage.com".Length] is { Length: 32 } account && account.All(char.IsAsciiHexDigit);
     private static bool IsNativeId(string id) => id.Length is >= 17 and <= 20 && id.All(char.IsAsciiDigit);
     private static bool IsAudio(HttpResponseMessage response) => response.Content.Headers.ContentType?.MediaType is "audio/flac" or "audio/x-flac" or "application/octet-stream" or "audio/mp4" or "application/mp4";
     private static bool TooLarge(HttpResponseMessage response) => response.Content.Headers.ContentLength is > MaximumAudioBytes || response.Content.Headers.ContentRange?.Length is > MaximumAudioBytes;

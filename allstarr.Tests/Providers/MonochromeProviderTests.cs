@@ -139,6 +139,10 @@ public sealed partial class MonochromeProviderTests
     [InlineData("http://tracks.monochrome.st/audio", false)]
     [InlineData("https://tracks.monochrome.st:444/audio", false)]
     [InlineData("https://127.0.0.1/audio", false)]
+    [InlineData("https://2db153428079c2dafbe3f03b29fb6c7e.r2.cloudflarestorage.com/mono/node1/file?X-Amz-Signature=fixture", true)]
+    [InlineData("https://other.r2.cloudflarestorage.com/mono/node1/file", false)]
+    [InlineData("https://2db153428079c2dafbe3f03b29fb6c7e.r2.cloudflarestorage.com.example/file", false)]
+    [InlineData("http://2db153428079c2dafbe3f03b29fb6c7e.r2.cloudflarestorage.com/file", false)]
     public async Task Stream_RestrictsRedirectsToReferenceHost(string location, bool allowed)
     {
         var calls = 0;
