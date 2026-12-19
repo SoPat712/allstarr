@@ -3,7 +3,7 @@
   import { ApiError } from "$lib/api-client";
   import { toast } from "$lib/toasts";
   import { libraryBetterCopies, type BetterCopy, type BetterCopyList } from "$lib/library-better-copies";
-  import { approvalPlan, comparison, evidence, fileName, filterCopies, filterCounts, filterLabels, firstFilter, qualityChange, scanLine,
+  import { approvalPlan, comparison, evidence, filterCopies, filterCounts, filterLabels, firstFilter, qualityChange, scanLine,
     stateChip, statusItems, subtitle, type BetterCopyFilter } from "$lib/library-better-copies-presentation";
   import PageStatus from "./patterns/PageStatus.svelte";
   import FilterSegments from "./patterns/FilterSegments.svelte";

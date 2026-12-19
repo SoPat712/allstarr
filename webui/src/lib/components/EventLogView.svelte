@@ -10,14 +10,14 @@
   import { liveUpdates } from "$lib/live-updates.svelte";
 
   let { administrator = false, currentUserId = "", initialView = "history", initialReportId = "", initialJobId = "" }: { administrator?: boolean; currentUserId?: string; initialView?: string; initialReportId?: string; initialJobId?: string } = $props();
-  let view = $state("history");
+  // Follows the requested view; choosing another tab overrides it until the request changes.
+  let view = $derived(["history", "plays", ...(administrator ? ["jobs", "tasks", "reports"] : [])].includes(initialView) ? initialView : "history");
   let scope = $state<ActivityScope>("mine");
   let ready = $state(false);
   let attention = $state(false);
   let mineButton = $state<HTMLButtonElement>();
   let everyoneButton = $state<HTMLButtonElement>();
   let scopeFocus = $state<ActivityScope | null>(null);
-  $effect(() => { view = ["history", "plays", ...(administrator ? ["jobs", "tasks", "reports"] : [])].includes(initialView) ? initialView : "history"; });
   onMount(() => {
     scope = readActivityScope(administrator);
     ready = true;

@@ -3,7 +3,6 @@
   import { countLabel } from "$lib/count-label";
   import type { CacheDiagnostics, CacheMaintenancePreview, CacheTierUsage } from "$lib/api";
   import { humanize } from "$lib/sources";
-  import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { ChevronDown } from "@lucide/svelte";
 

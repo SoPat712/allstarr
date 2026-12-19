@@ -4,7 +4,7 @@ function readAdminBasePath(): string {
   const dom = (globalThis as typeof globalThis & { document?: Document }).document;
   if (!dom) return "";
 
-  let configured = "";
+  let configured: string;
   try {
     configured = dom
       .querySelector('meta[name="allstarr-base-path"]')

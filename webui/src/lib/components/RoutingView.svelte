@@ -52,7 +52,6 @@
   let orders = $state<Record<string, string[]>>({});
   let loading = $state(true);
   let refreshing = $state(false);
-  let action = $state("");
   let error = $state("");
   let dragging = $state<{ groupId: string; index: number } | null>(null);
   let dirtyOrderIds = $state<string[]>([]);
@@ -157,7 +156,7 @@
     return () => {
       unsubscribe();
       refreshScheduler.cancel();
-      orderSave.flush();
+      void orderSave.flush();
     };
   });
 </script>

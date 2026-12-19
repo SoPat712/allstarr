@@ -773,7 +773,7 @@ async function mockSignedSessionExtension(page: Page, initial: Record<string, un
 async function expectRecordingLyricsGeometry(page: Page, picker: Locator, width: number) {
   if (width === 390) await expectContainedMobileGeometry(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-  const audit = await picker.evaluate((element, phone) => {
+  const audit = await picker.evaluate((element, _phone) => {
     const failures: string[] = [];
     for (const child of element.querySelectorAll<HTMLElement>("*")) {
       const rect = child.getBoundingClientRect();

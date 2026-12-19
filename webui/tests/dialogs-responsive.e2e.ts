@@ -1,6 +1,6 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { openOtherPlaylistSources, viewports, clickWhenStable, waitForSettledOptions, schema, responses, routeRelease, mockApi, routes, stateRoutes } from "./app-api-mocks";
+import { openOtherPlaylistSources, viewports, clickWhenStable, waitForSettledOptions, responses, routeRelease, mockApi, routes, stateRoutes } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
 
@@ -565,22 +565,6 @@ test("Contextual dialog tabs scroll inside their panels at narrow widths", async
   if (screenshotTheme === "light" || screenshotTheme === "dark")
     await page.addInitScript((theme) => localStorage.setItem("allstarr.theme", theme), screenshotTheme);
   await mockApi(page);
-
-  const expectContainedActiveTab = async (tabs: Locator) => {
-    await expect(tabs).toHaveCSS("overflow-x", "auto");
-    const items = tabs.getByRole("tab");
-    const heights = await items.evaluateAll((elements) =>
-      elements.map((element) => element.getBoundingClientRect().height));
-    expect(heights.every((height) => height >= 44)).toBe(true);
-    await items.last().click();
-    await expect.poll(() => tabs.evaluate((element) => {
-      const active = element.querySelector<HTMLElement>('[aria-selected="true"]');
-      if (!active) return false;
-      const container = element.getBoundingClientRect();
-      const item = active.getBoundingClientRect();
-      return item.left >= container.left - 1 && item.right <= container.right + 1;
-    })).toBe(true);
-  };
 
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();

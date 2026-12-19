@@ -10,7 +10,7 @@ const providers = [
 async function fixture(page: Page, definitions = providers) {
   let granted = true, revision = 1;
   const useModes = new Map(definitions.map(provider => [provider.id, "automatic"]));
-  let accounts = ["apple-musickit", "listenbrainz"].map((providerId, i) => ({ id: `account-${i}`, providerId, displayName: "Listener", ownerDisplayName: "Listener", ownerUserId: "listener", scope: i ? "Personal" : "Shared", canManage: true, canChangeAudience: true, revision: 1, enabled: true, secret: { configured: true, revoked: false }, createdAt: "2026-10-28T12:00:00Z", configuredFields: ["token"] }));
+  const accounts = ["apple-musickit", "listenbrainz"].map((providerId, i) => ({ id: `account-${i}`, providerId, displayName: "Listener", ownerDisplayName: "Listener", ownerUserId: "listener", scope: i ? "Personal" : "Shared", canManage: true, canChangeAudience: true, revision: 1, enabled: true, secret: { configured: true, revoked: false }, createdAt: "2026-10-28T12:00:00Z", configuredFields: ["token"] }));
   let listens = ["First song", "Second song"].map((title, index) => ({ id: `listen-${index}`, revision: 1, targetId: "listenbrainz", state: "permanentfailure", kind: "completed", canResend: true, canConfirm: true, canDismiss: false, providerCode: "destination-unbound", suggestedDestinationAccountId: "account-1", availableDestinationAccountIds: ["account-1"], requiresReauthentication: false, sendCount: 0, safeMessage: "The destination needs confirming", updatedAt: "2026-11-03T12:00:00Z", submission: { title, artist: "An artist", occurredAt: "2026-11-03T12:00:00Z" } }));
   const writes: { path: string; body: Record<string, unknown> }[] = [];
   await page.route("**/*", async route => {

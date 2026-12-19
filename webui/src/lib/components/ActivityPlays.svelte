@@ -170,7 +170,7 @@
       scheduler.schedule();
     } catch (cause) {
       await actionFailed(cause, play);
-      throw new Error(playActionError(cause));
+      throw new Error(playActionError(cause), { cause });
     } finally { actionBusy = false; }
   }
   async function reviewMatch() {

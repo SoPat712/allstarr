@@ -8,7 +8,6 @@
   import { Switch } from "$lib/components/ui/switch";
   import ActivityStatusIcon from "$lib/components/ActivityStatusIcon.svelte";
   import { ArrowRight } from "@lucide/svelte";
-  import { adminUrl } from "$lib/admin-url";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
@@ -32,7 +31,6 @@
     jobState,
     activityText,
     activityDuration,
-    activityCategory,
     isRoutineActivity,
     activityIcon,
     dayLabel,
@@ -120,8 +118,6 @@
   function unique(values: Array<string | null | undefined>) {
     return [...new Set(values.filter((value): value is string => Boolean(value)))].toSorted();
   }
-
-  const provider = (providerId?: string | null) => findProviderDefinition(providers, providerId);
 
   function providerName(providerId?: string | null) {
     if (!providerId) return "System";

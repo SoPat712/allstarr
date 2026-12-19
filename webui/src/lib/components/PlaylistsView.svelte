@@ -4,7 +4,6 @@
   import { countLabel, countNoun } from "$lib/count-label";
   import { toast } from "$lib/toasts";
   import { onMount } from "svelte";
-  import { Dialog } from "$lib/components/ui/dialog";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
   import { Popover } from "$lib/components/ui/popover";
@@ -17,7 +16,6 @@
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import PlaylistSyncSettings from "$lib/components/PlaylistSyncSettings.svelte";
-  import { Badge } from "$lib/components/ui/badge";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import { ChevronDown, MoreHorizontal, Server } from "@lucide/svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
@@ -26,7 +24,6 @@
 
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import MixCover from "$lib/components/MixCover.svelte";
-  import ProviderMark from "$lib/components/ProviderMark.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import TrackRoutes from "$lib/components/TrackRoutes.svelte";
@@ -72,7 +69,7 @@
     type TrackSort,
   } from "$lib/playlists";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
-  import { findProviderDefinition, providerDisplayName } from "$lib/sources";
+  import { providerDisplayName } from "$lib/sources";
 
   let { initialId = "", currentUserId = "" }: { initialId?: string; currentUserId?: string } = $props();
 
@@ -158,7 +155,6 @@
   let songsOpen = $state(true);
   $effect(() => { if (addOpen && !LoadedAddDialog) void import("$lib/components/AddPlaylistDialog.svelte").then(module => LoadedAddDialog = module.default).catch(() => { addOpen = false; toast.error("The import dialog could not load. Try again."); }); });
   let operationJobId = $state("");
-  let bulkProgress = $state("");
   let matchOpen = $state(false);
   let LoadedMatchDialog = $state<typeof import("$lib/components/MatchDialog.svelte").default | null>(null);
   let selectedMatch = $state<MatchReviewItem | null>(null);
@@ -329,8 +325,6 @@
       if (returnFocus?.isConnected) returnFocus.focus();
     });
   });
-
-  const provider = (providerId: string) => findProviderDefinition(providers, providerId);
 
   function providerName(providerId?: string | null) {
     // A playlist imported from a file has no service behind it.
@@ -552,18 +546,12 @@
     if (action || refreshing || !ids.length) return;
     action = "refresh-sources";
     const started = performance.now();
-    const results = await runBounded(
-      ids,
-      3,
-      async (id) => { await playlistLinks.refresh(id); },
-      (completed, total) => bulkProgress = `${completed}/${total}`,
-    );
+    const results = await runBounded(ids, 3, async (id) => { await playlistLinks.refresh(id); });
     const failed = results.filter((result) => result.status === "rejected").length;
     const elapsed = ((performance.now() - started) / 1_000).toFixed(1);
     toast.show(failed
       ? `${countLabel(ids.length - failed, "playlist")} refreshed; ${failed} failed in ${elapsed}s.`
       : `${countLabel(ids.length, "playlist")} refreshed in ${elapsed}s.`, failed ? "error" : "success");
-    bulkProgress = "";
     action = "";
     await refresh();
   }

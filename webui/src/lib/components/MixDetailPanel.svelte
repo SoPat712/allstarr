@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { ApiError, activityWork, mixes, taste, type MixCard, type MixDetail, type MixSong } from "$lib/api";
-  import { appsWaiting, mixDescription, mixExclusions, mixName, mixNextStep, shortReadiness } from "$lib/for-you";
+  import { appsWaiting, mixDescription, mixExclusions, mixName, mixNextStep } from "$lib/for-you";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
@@ -22,10 +22,9 @@
   import UiIcon from "$lib/components/UiIcon.svelte";
   let { id, administrator = false }: { id: string; administrator?: boolean } = $props();
   let detail = $state<MixDetail | null>(null), error = $state(""), busy = $state(false), throttled = $state(false);
-  let appsChecked = $state(false);
   // An added mix that is still being prepared keeps its switch on; the label says it isn't in the apps yet.
   const showsInApps = (mix: MixCard) => mix.inApps || mix.added === true;
-  $effect(() => { appsChecked = detail ? showsInApps(detail.mix) : false; });
+  let appsChecked = $derived(detail ? showsInApps(detail.mix) : false);
   async function showInApps(checked: boolean) {
     const target = id;
     await perform(value => checked ? mixes.add(value) : mixes.remove(value));

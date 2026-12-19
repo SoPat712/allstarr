@@ -133,7 +133,7 @@ test("An administrator saves a streaming version for everyone", async ({ page })
 
 test("Looking for a song again requires confirmation", async ({ page }) => {
   const fixture = await mockPlays(page);
-  const row = await openPlay(page);
+  await openPlay(page);
   await playAction(page, "Look for it again");
   const confirmation = page.getByRole("alertdialog", { name: "Look for this song again?" });
   await expect(confirmation).toBeVisible();
@@ -151,7 +151,7 @@ test("Looking for a song again requires confirmation", async ({ page }) => {
 
 test("A failed rematch closes confirmation and allows a fresh retry", async ({ page }) => {
   const fixture = await mockPlays(page, { forgetRetry: true });
-  const row = await openPlay(page);
+  await openPlay(page);
   const confirmation = page.getByRole("alertdialog", { name: "Look for this song again?" });
   await playAction(page, "Look for it again");
   await confirmation.getByRole("button", { name: "Look for it again", exact: true }).click();
@@ -167,7 +167,7 @@ test("A failed rematch closes confirmation and allows a fresh retry", async ({ p
 
 test("Looking for an automatically matched song again sends no saved authority", async ({ page }) => {
   const fixture = await mockPlays(page, { automatic: true });
-  const row = await openPlay(page);
+  await openPlay(page);
   await playAction(page, "Look for it again");
   await page.getByRole("alertdialog").getByRole("button", { name: "Look for it again", exact: true }).click();
   await expect.poll(() => fixture.writes.length).toBe(1);
@@ -176,7 +176,7 @@ test("Looking for an automatically matched song again sends no saved authority",
 
 test("A report preserves its note and request reference when retried", async ({ page }) => {
   const fixture = await mockPlays(page, { reportRetry: true });
-  const row = await openPlay(page);
+  await openPlay(page);
   await playAction(page, "Report a problem");
   const form = page.getByRole("form", { name: "Report a problem" });
   await expect(form.getByLabel("Note (optional)")).toHaveAttribute("maxlength", "500");

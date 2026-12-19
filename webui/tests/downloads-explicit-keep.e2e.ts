@@ -46,7 +46,7 @@ const baseFile = {
 
 async function mockDownloadsApp(page: Page, queued = true, keptActions = false): Promise<DownloadFixture> {
   const fixture: DownloadFixture = { keepHeaders: [], keepRequests: 0, releaseRequests: 0, releaseStorage: [] };
-  let cacheFile = { ...baseFile };
+  const cacheFile = { ...baseFile };
   let moved = false;
   let keptFile = {
     ...baseFile,

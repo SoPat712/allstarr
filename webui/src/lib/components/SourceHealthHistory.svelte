@@ -242,7 +242,6 @@
   {:else}
     <div class="check-strip-anchor">
       <!-- One tab stop describes the current check while arrow keys explore the group. -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <CheckStrip bind:element={strip} tabindex={0} label={stripSummary}
         aria-describedby={activeSlot !== null ? cardId : `${cardId}-help`}
         onfocus={() => { focused = true; void showSlot(keyboardSlot); }}

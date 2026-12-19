@@ -57,7 +57,6 @@
     providerDisplayName,
     ctsMeasurementLabel,
     humanize,
-    providerReadinessLabel,
     checkName,
     checkGuide,
     checkStatusLabel,
@@ -218,7 +217,6 @@
   let configureOpen = $state(false);
   let accessOpen = $state(false);
   let selectedAccount = $state<ProviderAccount | null>(null);
-  let selectedSource = $state<ProviderDefinition | null>(null);
   let listFilter = $state("attention");
   let moreOpen = $state(false);
   let moreSourceId = "";
@@ -311,10 +309,6 @@
   const pageId = $derived(serviceId || (initialSource && !(initialConnect && mode === "accounts") ? initialSource : ""));
   const pageSource = $derived(pageId ? provider(pageId) ?? null : null);
   const backHref = $derived(accountsPage ? "#/sources/accounts" : "#/sources/services");
-
-  $effect(() => {
-    selectedSource = pageSource;
-  });
 
   function servicePath(id: string, account?: string) {
     const query = new URLSearchParams();

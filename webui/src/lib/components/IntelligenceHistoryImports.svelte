@@ -90,7 +90,7 @@
           try { listed.push(await historyImports.get(id)); }
           catch (failure) { if (failure instanceof ApiError && failure.status === 404) { delete batches[id]; saveBatches(); } else throw failure; }
         }
-        const next = await Promise.all(listed.map(item => active(item) ? historyImports.get(item.importId) : item));
+        const next = await Promise.all(listed.map(item => active(item) ? historyImports.get(item.importId) : Promise.resolve(item)));
         if (disposed) return;
         for (const item of next) {
           const previous = items.find(row => row.importId === item.importId);

@@ -28,7 +28,7 @@ test("measure access and consistency", async ({ browser }, testInfo) => {
   let states = 0;
   await mkdir(directory, { recursive: true });
   const routeSource = await readFile("src/routes/[...path]/+page.svelte", "utf8");
-  const seeds = [...new Set([...routeSource.matchAll(/href:\s*"(#\/[^\"]*)"/g)].map(match => match[1]))];
+  const seeds = [...new Set([...routeSource.matchAll(/href:\s*"(#\/[^"]*)"/g)].map(match => match[1]))];
   const configurations = [1280, 390].flatMap(width => ["light", "dark"].flatMap(theme => [true, false].map(admin => ({ width, theme, admin, fixture: "base" }))));
   // Run the optional, most expensive theme last so it is the first coverage cut.
   configurations.sort((a, b) => Number(a.width === 390 && a.theme === "dark") - Number(b.width === 390 && b.theme === "dark"));

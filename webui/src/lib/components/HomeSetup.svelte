@@ -4,7 +4,7 @@
   import type { ActivityTask, MatchReviewResponse, StorageOverview } from "$lib/api";
   import type { HomeSnapshot } from "$lib/home";
   import { homeSourceHealth, nextScheduledWork, summarizeHome } from "$lib/home";
-  import { providerDisplayName, type sourceCounts } from "$lib/sources";
+  import type { sourceCounts } from "$lib/sources";
   import { Button } from "$lib/components/ui/button";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import { Skeleton } from "$lib/components/ui/skeleton";
@@ -26,7 +26,6 @@
   const total = $derived(summary.playable + summary.unresolved);
   const next = $derived(nextScheduledWork(tasks));
   const stats = $derived(snapshot.stats);
-  const name = (id: string) => providerDisplayName(snapshot.providerCatalog ?? [], id);
   function bytes(value: number) {
     const units = ["B", "KB", "MB", "GB"];
     const index = Math.min(3, Math.floor(Math.log(Math.max(1, value)) / Math.log(1024)));

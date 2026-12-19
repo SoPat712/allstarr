@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatLocalDateTime } from "$lib/dates";
   import { onMount } from "svelte";
-  import { CalendarClock } from "@lucide/svelte";
   import { playlistLinks, type ActivityTask, type PlaylistDetails, type PlaylistLink, type PlaylistSchedule, type ProviderDefinition } from "$lib/api";
   import { providerDisplayName } from "$lib/sources";
   import { internalActivityLink, taskLastResult } from "$lib/activity";

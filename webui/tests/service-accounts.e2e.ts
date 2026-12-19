@@ -769,12 +769,12 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width, height: 844 });
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
     await mockApi(page);
-    const mock = await mockSignedSessionExtension(page, { state: "signed_in", accountId: "account" });
+    await mockSignedSessionExtension(page, { state: "signed_in", accountId: "account" });
     await page.route("**/api/admin/ui/schema", route => route.fulfill({ json: { ...schema,
       providers: [...schema.providers, { id: "signed-audio", name: "Signed Audio", categories: ["streaming"], accountSettings: [] }],
     } }));
     const fixture = responses["/api/admin/provider-accounts"] as { accounts: Record<string, unknown>[]; audienceUsers: object[] };
-    let accounts: Record<string, unknown>[] = [{ ...fixture.accounts[0], providerId: "signed-audio", displayName: "Signed Audio",
+    const accounts: Record<string, unknown>[] = [{ ...fixture.accounts[0], providerId: "signed-audio", displayName: "Signed Audio",
       scope: "Shared", ownerUserId: null, supportedAudiences: ["Personal", "Shared"] }];
     const audienceWrites: Record<string, unknown>[] = [];
     await page.route("**/api/admin/provider-accounts", route => {

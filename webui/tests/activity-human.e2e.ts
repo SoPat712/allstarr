@@ -159,7 +159,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
   await page.getByRole("tab", { name: "Jobs", exact: true }).click();
   const jobs = page.locator(".job-row"); await expect(jobs).toHaveCount(3);
   const colors = [];
-  for (const [index, tone] of ["success", "danger", "accent"].entries()) {
+  for (const tone of ["success", "danger", "accent"]) {
     const row = jobs.filter({ has: page.locator(`.badge-${tone}`) });
     colors.push(await expectOutcome(row.locator(".row-pill [data-slot=badge]"), tone));
     await expect(row.locator(".activity-status-icon")).toHaveAttribute("data-tone", tone);

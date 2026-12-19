@@ -3,7 +3,7 @@
   import { tick, untrack } from "svelte";
   import { Dialog } from "$lib/components/ui/dialog";
   import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Check, ChevronDown, CircleAlert, CircleCheck, Download, Music2, Play, ScrollText, Search, SearchX, X } from "@lucide/svelte";
+  import { ChevronDown, CircleAlert, CircleCheck, Download, Music2, Play, ScrollText, Search, SearchX, X } from "@lucide/svelte";
   import { adminUrl } from "$lib/admin-url";
   import {
     ApiError,
@@ -610,7 +610,6 @@
                   <span class="try-media-icon" aria-hidden="true">{#if media.kind === "download"}<Download size={20} />{:else}<Music2 size={20} />{/if}</span>
                   <strong>{media.fileName ?? picks[tab]?.[0]?.title ?? "Sample song"}</strong>
                 </div>
-                <!-- svelte-ignore a11y_media_has_caption -->
                 <audio controls preload="metadata" src={adminUrl(media.url)}></audio>
                 <dl class="try-media-facts">
                   {#each audioFacts(media) as [label, value]}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}

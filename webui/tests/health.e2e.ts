@@ -114,7 +114,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
 test("Health runs while schedule is off, polls pending work and shows failure and recovery", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-  let view = snapshot(true);
+  const view = snapshot(true);
   let runs = 0;
   let polls = 0;
   let reads = 0;

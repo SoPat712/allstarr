@@ -53,6 +53,6 @@ export function playComparison(play: Pick<PlayTrace, "request" | "resolution" | 
 export function playActionError(error: unknown): string {
   const message = error instanceof ApiError && error.details && typeof error.details === "object"
     ? (error.details as { error?: unknown }).error : null;
-  return typeof message === "string" && message.length <= 300 && /^[\p{L}][\p{L}\p{N} ,.'’?!():\-]*[\p{L}\p{N}.!?)]$/u.test(message) && /\s/.test(message)
+  return typeof message === "string" && message.length <= 300 && /^[\p{L}][\p{L}\p{N} ,.'’?!():-]*[\p{L}\p{N}.!?)]$/u.test(message) && /\s/.test(message)
     ? message : "That didn't work. Try again.";
 }

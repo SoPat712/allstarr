@@ -55,7 +55,7 @@ it("flushes pending orders when leaving the view", async () => {
   const save = vi.fn(async () => {});
   const orders = createOrderSave({ save, saved: vi.fn(), failed: vi.fn() });
   orders.change("search", ["b", "a"], ["a", "b"]);
-  orders.flush();
+  void orders.flush();
   await vi.advanceTimersByTimeAsync(0);
   expect(save).toHaveBeenCalledExactlyOnceWith("search", ["b", "a"]);
 });

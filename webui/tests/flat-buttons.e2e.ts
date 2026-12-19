@@ -82,24 +82,6 @@ async function mockViews(page: Page) {
   });
 }
 
-async function expectOutline(control: Locator) {
-  await expect(control).toBeVisible();
-  await expect.poll(() => control.evaluate(element => {
-    const style = getComputedStyle(element);
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const context = canvas.getContext("2d")!;
-    return ["Top", "Right", "Bottom", "Left"].every(side => {
-      const width = style.getPropertyValue(`border-${side.toLowerCase()}-width`);
-      const kind = style.getPropertyValue(`border-${side.toLowerCase()}-style`);
-      context.clearRect(0, 0, 1, 1);
-      context.fillStyle = style.getPropertyValue(`border-${side.toLowerCase()}-color`);
-      context.fillRect(0, 0, 1, 1);
-      return parseFloat(width) > 0 && !["none", "hidden"].includes(kind) && context.getImageData(0, 0, 1, 1).data[3] > 0;
-    });
-  }), { message: "Each outline edge has width, a visible style and nontransparent color" }).toBe(true);
-}
-
 async function expectSignalText(control: Locator) {
   await expect(control).toBeVisible();
   await expect.poll(() => control.evaluate(element => {

@@ -31,7 +31,6 @@
   type Removal = { kind: "one" | "release"; file: ManagedDownload } | { kind: "all" }
     | { kind: "delete-kept"; file: ManagedDownload; preview: KeptCopyDeletionPreview; requestId: string };
   type Sort = DownloadSort | "lifecycle";
-  type SongGroup = { key: string; files: ManagedDownload[] };
   const id = $props.id();
 
   let data = $state<DownloadsResponse | null>(null);

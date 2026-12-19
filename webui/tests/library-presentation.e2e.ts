@@ -103,13 +103,6 @@ async function fixture(page: Page, options: { needs?: boolean; administrator?: b
   return writes;
 }
 
-async function openSong(page: Page, title = "Song One") {
-  const row = page.locator(".mapping-row").filter({ has: page.getByText(title, { exact: true }) });
-  const opener = row.locator(".open-match:visible, .row-action:visible");
-  await opener.click();
-  return { panel: page.getByRole("dialog", { name: title, exact: true }), opener };
-}
-
  return fixture(page);
 }
 
@@ -308,10 +301,6 @@ async function mockImport(page: Page, accounts = [account], withCollections = fa
   return fixture;
 }
 
-async function focusRefresh(page: Page) { await page.evaluate(() => window.dispatchEvent(new Event("focus"))); }
-async function liveRefresh(page: Page) {
-  await page.evaluate(id => (window as unknown as { __emitMigrationUpdate: (id: string) => void }).__emitMigrationUpdate(id), jobId);
-}
 
  return mockImport(page);
 }
