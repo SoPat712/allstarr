@@ -110,6 +110,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 Artist = "Grimes",
                 Songs = [ProviderSong("ext-deezer-song-1", "Oblivion"), ProviderSong("ext-deezer-song-2", "Genesis")]
             });
+        gateway.Setup(item => item.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs);
         var observed = new List<ObservedRequest>();
         using var factory = CatalogFactory(observed, gateway.Object, _ => CatalogNative(format, NativeAlbumJson, NativeAlbumXml));
         using var client = factory.CreateClient();

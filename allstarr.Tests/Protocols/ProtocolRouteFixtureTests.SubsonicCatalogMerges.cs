@@ -89,6 +89,8 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(new SearchResult { Albums = [CatalogAlbum("r1", "Visions")] });
         gateway.Setup(service => service.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "r1"))
             .ReturnsAsync(new Album { Title = "Visions", Artist = "Grimes", Songs = [last, first] });
+        gateway.Setup(service => service.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs);
         using var factory = CatalogFactory([], gateway.Object, _ => CatalogNative(format,
             """{"subsonic-response":{"status":"ok","album":{"id":"native-album","name":"Visions","artist":"Grimes","song":[{"id":"disc-two","title":"Third","discNumber":2,"track":1,"futureField":"kept"},{"id":"disc-one","title":"Second","track":2,"futureField":"kept"}]}}}""",
             """<subsonic-response xmlns="http://subsonic.org/restapi" status="ok"><album id="native-album" name="Visions" artist="Grimes"><song id="disc-two" title="Third" discNumber="2" track="1" futureField="kept"/><song id="disc-one" title="Second" track="2" futureField="kept"/></album></subsonic-response>"""));

@@ -71,6 +71,24 @@ public sealed partial class ProtocolProviderGateway
         return false;
     }
 
+    public async Task<IReadOnlyList<Song>> ListPlayableSongsAsync(ProtocolExecutionContext protocol, IReadOnlyList<Song> songs)
+    {
+        ArgumentNullException.ThrowIfNull(protocol);
+        ArgumentNullException.ThrowIfNull(songs);
+        if (songs.All(song => song.IsLocal)) return songs;
+        var actor = protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null);
+        var policy = await ResolveEffectivePolicyAsync(protocol);
+        // The same decision search makes: a source that streams to this listener now, and a song it plays in full.
+        var playable = (await ResolvePlayableProviderOrderAsync(protocol, actor,
+            ResolveProviderOrder(ProviderCapabilityKind.Streaming, policy))).ToHashSet(StringComparer.Ordinal);
+        return songs.Where(song => song.IsLocal || !string.IsNullOrWhiteSpace(song.ExternalProvider) &&
+            playable.Contains(NormalizeProvider(song.ExternalProvider)) && IsListable(song, policy)).ToList();
+    }
+
+    /// <summary>Whether a song from a playable source is listed: the listener's settings allow it and it plays in full.</summary>
+    private bool IsListable(Song song, EffectiveProviderPolicySnapshot? policy) =>
+        policy?.Includes(song) != false && unplayableSongs?.Contains(song) != true;
+
     private IReadOnlyList<string> StoredStreamingOrder(EffectiveProviderPolicySnapshot? policy)
     {
         var definition = ProviderOrderPolicyCatalog.Find(ProviderCapabilityKind.Streaming)!;

@@ -139,6 +139,10 @@ public sealed partial class ProtocolRouteFixtureTests
                         new Song { Id = "ext-deezer-song-missing", Title = "Genesis", Artist = "Grimes", ExternalProvider = "deezer", ExternalId = "missing" }
                     ]
                 });
+        // Every song added to the album can be played in these fixtures.
+        if (!empty && kind == "album")
+            gateway.Setup(item => item.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+                .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs);
         return gateway;
     }
 

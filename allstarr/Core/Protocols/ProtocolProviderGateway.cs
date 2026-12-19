@@ -92,6 +92,13 @@ public interface IProtocolProviderGateway
 
     Task<bool> CanPlaySongAsync(ProtocolExecutionContext protocol, Song song);
 
+    /// <summary>
+    /// The songs search would list for this listener: library songs, and service songs from a source that can stream
+    /// to them now. Lists built from a service's catalog use it so they never offer a song nothing available can play.
+    /// </summary>
+    Task<IReadOnlyList<Song>> ListPlayableSongsAsync(ProtocolExecutionContext protocol, IReadOnlyList<Song> songs) =>
+        Task.FromResult(songs);
+
     Task<Song?> GetStoredSongAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>
         Task.FromResult<Song?>(null);
 
@@ -1699,7 +1706,8 @@ public sealed partial class ProtocolProviderGateway(
                     item.ProviderId.Equals(providerId, StringComparison.Ordinal) &&
                     item.ReasonCode is not ("capability-unavailable" or "verified-identity-required")))
             {
-                ThrowRejectedRoute(plan.Decision.Candidates.First(item => item.ProviderId == providerId), protocol.IsPreparation);
+                ThrowRejectedRoute(plan.Decision.Candidates.First(item => item.ProviderId == providerId), protocol.IsPreparation,
+                    playback: true);
             }
 
             var isTranslationMiss = plan.Decision.Candidates.Any(item =>
@@ -2677,7 +2685,16 @@ public sealed partial class ProtocolProviderGateway(
         cancellationToken: cancellationToken,
         purpose: purpose);
 
-    private void ThrowRejectedRoute(ProviderRouteCandidateDecision rejection, bool quiet = false)
+    // Refusals that mean this listener may not use the source or the song at all; any other refusal of a song to play
+    // means no source can play it right now (its account is off or missing, the source is turned off or unwell).
+    private static readonly HashSet<string> ListenerDenials = new(StringComparer.Ordinal)
+    {
+        "account-personal-to-another-listener", "account-not-authorized", "account-scope-denied", "public-read-not-allowed",
+        "execution-policy-denied", "provider-not-allowed", "provider-terms-denied", "explicit-content-denied",
+        "explicit-state-unknown"
+    };
+
+    private void ThrowRejectedRoute(ProviderRouteCandidateDecision rejection, bool quiet = false, bool playback = false)
     {
         PlaybackStartTimings.Current?.Refuse(rejection.ReasonCode);
         if (rejection.ProviderId == ProviderIds.AppleMusicKit &&
@@ -2697,6 +2714,8 @@ public sealed partial class ProtocolProviderGateway(
         if (rejection.ReasonCode is "health-degraded" or "health-unavailable" or "health-unauthorized" or
             "circuit-open" or "sidecar-not-ready")
             throw new ProtocolProviderUnavailableException(new(ProviderErrorKind.CapabilityUnavailable));
+        if (playback && !ListenerDenials.Contains(rejection.ReasonCode))
+            throw new ProtocolProviderUnavailableException(ProviderError.NoPlayableSource());
         throw new UnauthorizedAccessException("The provider route is not available to this user.");
     }
 

@@ -260,6 +260,22 @@ public sealed class MusicCatalogMergeTests
     }
 
     [Fact]
+    public async Task AlbumSongs_LeaveOutSongsNoSourceCanPlayForTheListener()
+    {
+        var gateway = AlbumGateway(
+            [new Album { Title = "Visions", Artist = "Grimes", ExternalProvider = "deezer", ExternalId = "9" }],
+            [ProviderSong("1", "Oblivion"), ProviderSong("2", "Genesis"), ProviderSong("4", "Skin")]);
+        gateway.Setup(item => item.ListPlayableSongsAsync(_context, It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> found) => found.Where(song => song.ExternalId == "4").ToList());
+
+        var songs = await new MusicCatalogMerge(gateway.Object).MissingAlbumSongsAsync(_context, "Visions", "Grimes", ["Oblivion"]);
+
+        Assert.Equal(["ext-deezer-song-4"], songs.Select(song => song.Id));
+        gateway.Verify(item => item.ListPlayableSongsAsync(_context, It.Is<IReadOnlyList<Song>>(found =>
+            found.Select(song => song.ExternalId).SequenceEqual(new[] { "2", "4" }))), Times.Once);
+    }
+
+    [Fact]
     public async Task AlbumSongs_SkipCandidatesWithoutProviderIdentity()
     {
         var gateway = AlbumGateway(
@@ -337,6 +353,8 @@ public sealed class MusicCatalogMergeTests
             .ReturnsAsync(new SearchResult { Albums = candidates });
         gateway.Setup(item => item.GetAlbumAsync(_context, "deezer", "9"))
             .ReturnsAsync(new Album { Title = "Visions", Artist = "Grimes", Songs = songs });
+        gateway.Setup(item => item.ListPlayableSongsAsync(_context, It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> found) => found);
         return gateway;
     }
 

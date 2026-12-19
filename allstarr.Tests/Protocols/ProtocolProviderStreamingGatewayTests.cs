@@ -7,6 +7,7 @@ using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using Microsoft.Extensions.Configuration;
 using Moq;
 
@@ -33,6 +34,46 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, error.StatusCode);
         Assert.Equal(message, error.Message);
+    }
+
+    [Theory]
+    [InlineData("account-required", true)]
+    [InlineData("account-disabled", true)]
+    [InlineData("account-stale", true)]
+    [InlineData("provider-disabled", true)]
+    [InlineData("manual-selection-required", true)]
+    [InlineData("transient-failure", true)]
+    [InlineData("account-not-authorized", false)]
+    [InlineData("account-scope-denied", false)]
+    [InlineData("provider-not-allowed", false)]
+    [InlineData("explicit-content-denied", false)]
+    public async Task OpenStream_ASongNoSourceCanPlayIsUnavailable_WhileARefusedListenerIsStillDenied(string reason, bool unavailable)
+    {
+        var router = new Mock<IProviderRouter>();
+        router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => new ProviderRoutePlan<IProviderStreamingCapability>(
+                request, [], new(request.CorrelationId, request.Capability, null, null,
+                    [new("deezer", null, ProviderRouteDecisionStatus.Rejected, reason, 0)])));
+        var gateway = new ProtocolProviderGateway(router.Object, MetadataRegistry(), new HttpClientFactory(), audioVerifier: FixtureAudioVerifier.Instance);
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => gateway.OpenStreamAsync(
+            Context(), "deezer", "3135556", ProviderAudioQuality.Any, null));
+
+        var subsonic = allstarr.Filters.SubsonicExceptionFilter.Map(error);
+        var jellyfin = allstarr.Controllers.JellyfinController.MapExternalStreamException(error);
+        if (unavailable)
+        {
+            // An account that is off or missing, or a source that is off or unwell, is no authorization failure.
+            Assert.IsType<ProtocolProviderUnavailableException>(error);
+            Assert.Equal((0, "No source can play this song right now.", 503), subsonic);
+            Assert.Equal((503, "No source can play this song right now."), jellyfin);
+        }
+        else
+        {
+            Assert.IsType<UnauthorizedAccessException>(error);
+            Assert.Equal((50, 403), (subsonic.Code, subsonic.StatusCode));
+            Assert.Equal(403, jellyfin.statusCode);
+        }
     }
 
     [Theory]
@@ -754,7 +795,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     [Fact]
-    public async Task PlayableSearch_ExcludesProviderWithoutAUsablePlaybackAccount()
+    public async Task PlayableSearchAndListedSongs_ExcludeProviderWithoutAUsablePlaybackAccount()
     {
         var metadata = new Mock<IProviderMetadataCapability>();
         metadata.SetupGet(item => item.ProviderId).Returns("qobuz");
@@ -816,10 +857,17 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             Context(), "Track Artist", 10);
 
         Assert.Empty(songs);
-        var listenerA = Context().RequireActor();
+        var listening = Context();
+        var listenerA = listening.RequireActor();
         var listenerB = new ProviderActorContext(ProviderActorKind.User,
             Guid.CreateVersion7(), listenerA.BackendPrincipal);
         Assert.Empty(await gateway.GetPlayableProviderOrderAsync(listenerA));
+        // Songs added to a library album are listed like search results: a library song always, a service song only
+        // while a source can stream it to this listener.
+        var librarySong = new Song { Id = "library-1", Title = "Owned", IsLocal = true };
+        var serviceSong = new Song { Id = "ext-qobuz-song-7", Title = "Missing", ExternalProvider = "qobuz", ExternalId = "7" };
+        Assert.Equal(["library-1"], (await gateway.ListPlayableSongsAsync(listening, [librarySong, serviceSong]))
+            .Select(song => song.Id));
         var privateAccount = new ProviderAccountContext(Guid.CreateVersion7(), "qobuz", ProviderAccountScope.Personal,
             1, true, listenerA.EffectiveUserId, "personal-account");
         accounts.Setup(item => item.ResolveAsync(It.IsAny<ProviderRouteAccountRequest>(), It.IsAny<CancellationToken>()))
@@ -828,6 +876,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     ? new ProviderRouteAccountResolution(privateAccount, 1) : null);
         Assert.Equal(["qobuz"], await gateway.GetPlayableProviderOrderAsync(listenerA));
         Assert.Empty(await gateway.GetPlayableProviderOrderAsync(listenerB));
+        Assert.Equal(["library-1", "ext-qobuz-song-7"], (await gateway.ListPlayableSongsAsync(listening, [librarySong, serviceSong]))
+            .Select(song => song.Id));
     }
 
     [Fact]

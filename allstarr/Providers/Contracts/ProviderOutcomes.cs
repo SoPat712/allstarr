@@ -140,6 +140,10 @@ public sealed record ProviderError
 
     public bool IsAccountDowngrade => Code is AccountPreviewsOnlyCode or AccountLowerQualityCode;
 
+    // A song whose sources are all off, missing an account or unwell for this listener: nothing refuses them the song.
+    public static ProviderError NoPlayableSource() => new(ProviderErrorKind.CapabilityUnavailable,
+        "no-playable-source", "No source can play this song right now.");
+
     public static ProviderError AudioProfileUnavailable() => new(ProviderErrorKind.NotSupported,
         "audio-profile-unavailable", "No source can satisfy this audio profile.");
 

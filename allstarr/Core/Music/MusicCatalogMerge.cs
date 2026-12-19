@@ -31,7 +31,8 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
 
     /// <summary>
     /// Provider songs missing from a library album: the provider album must have the same
-    /// title, or the same title with an edition suffix, and be led by the same artist.
+    /// title, or the same title with an edition suffix, and be led by the same artist. Only songs a source available
+    /// to the listener can play are added.
     /// </summary>
     public Task<IReadOnlyList<Song>> MissingAlbumSongsAsync(
         ProtocolExecutionContext context,
@@ -138,7 +139,9 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
         var full = await providers.GetAlbumAsync(context, match.ExternalProvider!, match.ExternalId!);
         if (full == null) return [];
         var owned = librarySongTitles.Select(FuzzyMatcher.NormalizeForMatching).ToHashSet(StringComparer.Ordinal);
-        return full.Songs.Where(song => owned.Add(FuzzyMatcher.NormalizeForMatching(song.Title))).ToList();
+        var missing = full.Songs.Where(song => owned.Add(FuzzyMatcher.NormalizeForMatching(song.Title))).ToList();
+        // A library album only gains songs this listener can play, as search lists them; the rest would fail in the app.
+        return missing.Count == 0 ? missing : await providers.ListPlayableSongsAsync(context, missing);
     }
 
     // "Visions" matches "Visions (Deluxe Edition)" but not "Starhand Visions" or "Visions of Gideon".
