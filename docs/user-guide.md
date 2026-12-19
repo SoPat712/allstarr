@@ -163,7 +163,7 @@ Allstarr tries each song again by itself: right away, then after 4 hours, a day 
 
 ### Import
 
-**Import** (**Bring your music**) moves a Spotify or Apple Music collection into Allstarr. Nothing changes in Apple Music or Spotify.
+**Move your music** moves a Spotify or Apple Music collection into Allstarr. Nothing changes in Apple Music or Spotify.
 
 1. Pick **Apple Music** or **Spotify** and your connected account. If you haven't connected one yet, do that in **Sources** first.
 2. Under **Choose what to bring**, pick **Liked Songs** (on Apple Music: **Library songs**), **Playlists**, **Albums** and **Artists**. Liked songs become hearts, albums get hearted, and artists get hearted and followed in **New releases**. **Make playlists in** your media server puts each playlist in your apps. **Choose individual collections** lets you pick single playlists and mark each one **Keep in sync**.
@@ -181,7 +181,7 @@ Allstarr tries each song again by itself: right away, then after 4 hours, a day 
 
 **For you** shows your mixes: **Made for you**, **Moods**, **Your mixes**, **From your services** and a shelf of **New releases**. Mixes refresh every morning. Made for you also holds a mix for this time of day (**Your Mornings**, **Your Afternoons**, **Your Evenings** or **Your Late Nights**, rebuilt as each part of the day begins), **This Week in** an earlier year once that week has enough of your listening, and **Your** year: your most played songs of the year from December, and of the year before until then. **Long Lost** brings back songs you played a lot, and hearted songs you played before, once you haven't played them for six months. **Together with** another listener shows up once you've both agreed to share a mix. Each song says whose pick it is, and either of you can stop sharing any time.
 
-- Open a mix and turn on **Show in my apps** to see it as a playlist in your music apps; **✓ In your apps** confirms it. **Manage in Playlists** removes it. If you see "Your admin hasn't allowed adding mixes", an administrator turned this off for the household.
+- Use the **+** on a mix, or **Add to apps** in its panel, to see it as a playlist in your music apps; a check mark means it's **In your apps**. **Remove from apps** takes it out, and the toast offers **Undo**. **Add all to apps** adds a whole shelf. If you see "Your admin hasn't allowed adding mixes", an administrator turned this off for the household.
 - **Update now** refreshes a mix. Its last songs stay available while it refreshes, and if a refresh fails, you keep them.
 - Playlists a connected service suggests appear under **From your services** before you add them. Allstarr looks for their songs on your services in the background, a few at a time, so a newly suggested one can take a while to fill up.
 - **Start a mix** builds your own mix around a song or artist. It shows up under **Your mixes**.
@@ -192,7 +192,7 @@ Each recipe draws on your own listening and fills in from your services when it 
 
 ### New releases
 
-**New releases** lists new music from artists you follow. Use **Follow more artists** to find artists, or the menu for **Follow my top artists** and **Follow artists from my hearts**. Filter by **Albums**, **EPs** or **Singles**. Open a release for **Add to apps** or **Dismiss release**. Just Dropped collects new releases every Friday.
+**New releases** lists new music from artists you follow. Open **Following** to see and find artists, or use the menu for **Follow my top artists** and **Follow artists from my hearts**. Filter by **Albums**, **EPs** or **Singles**. Open a release for **Add to apps** or **Dismiss release**. Just Dropped collects new releases every Friday.
 
 The list is kept short on purpose. Deluxe, clean and remastered editions of a release are shown once, under the standard edition (open **other editions** on its card to see them). A single whose songs you already have on an album or in your library is left out. Live, remix and compilation releases are left out too, unless the household turns them on with the `Releases:IncludeLive`, `Releases:IncludeRemixes` and `Releases:IncludeCompilations` settings.
 
@@ -252,9 +252,9 @@ Delivery and repair are covered in [scrobble delivery and recovery](operations/s
 
 **Activity** shows what Allstarr has been up to for you.
 
-![Activity → History: today's finished work, such as a playlist update, a kept song, a scrobble, a match and a mix refresh, each with its time](images/guide-activity.webp)
+![Activity → Events: today's finished work, such as a playlist update, a kept song, a scrobble, a match and a mix refresh, each with its time](images/guide-activity.webp)
 
-- **History** lists finished work by song or playlist, with its source and result. Routine upkeep only shows up when it fails. Open an entry for its details and what to do next.
+- **Events** lists finished work by song or playlist, with its source and result. Routine upkeep only shows up when it fails. Open an entry for its details and what to do next.
 - **Plays** lists what you played, where it played from and how long it took to start. Filter by **Played**, **Stopped**, **Problems** or **Slow starts**. Open a play for **Wrong song?**, **Look for it again**, **Report a problem** or **Copy diagnostics**.
 
 Administrators also see **Jobs** (running, waiting, failed and finished work, with **Cancel job…**), **Tasks** (playlist schedules, health checks and backups, with **Run now**) and **Reports**. **Mine** and **Everyone** switch between your own work and the household's.
@@ -515,7 +515,7 @@ Under **Tests**, **Test media pipeline** and **Test playlist readiness** run one
 
 ### Problem reports
 
-**Activity → Reports** collects listeners' reports. Filter **New**, **Seen**, **Fixed** or **All**. Opening a report doesn't change its status; pick a **Status** and **Save status**, or **Mark fixed**. **Review match** and **Review lyrics** open the song's match or lyrics when the report has them. Saving a match from a new report marks it **Seen**.
+**Activity → Reports** collects listeners' reports. Filter **New**, **Seen**, **Fixed** or **All**. Pick a **Status** and it saves straight away; a row's menu also has **Mark fixed**. **Review match** and **Review lyrics** open the song's match or lyrics when the report has them. Saving a match from a new report marks it **Seen**.
 
 ## Safety and recovery
 
