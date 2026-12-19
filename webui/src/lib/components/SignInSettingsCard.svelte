@@ -38,8 +38,9 @@
         passwordOn = signIn.settings.passwordSignIn;
         csrf = signIn.csrfToken;
       }
-    } catch (cause) {
-      loadError = cause instanceof Error ? cause.message : "Sign-in settings are unavailable. Reload to retry.";
+    } catch {
+      // A fixed sentence: a raw server message means nothing to the person reading Settings.
+      loadError = "Couldn't load the sign-in settings. Reload the page to try again.";
     }
   }
 

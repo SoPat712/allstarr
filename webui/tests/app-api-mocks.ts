@@ -267,6 +267,7 @@ const responses: Record<string, unknown> = {
     },
     csrfToken: "fixture",
   },
+  "/api/admin/auth/oidc/status": { enabled: false, linked: false, passwordSignIn: true },
   "/api/admin/access/oidc": {
     settings: {
       enabled: false,
