@@ -54,7 +54,12 @@
     accountSubtitle,
     accountDisplayLabel,
     accountOwnershipLabel,
+    leftoverReasons,
     providerDisplayName,
+    sourceWordTone,
+    summaryWords,
+    workSentence,
+    workSplit,
     ctsMeasurementLabel,
     humanize,
     checkName,
@@ -65,7 +70,6 @@
     checkStatusState,
     groupSourceChecks,
     type SourceCheck,
-    sourceMetrics,
     sourceHasChecks,
     sourceNeedsAccount,
     sourceOriginLabel,
@@ -76,7 +80,6 @@
     sourceStartTimeLabel,
     settingDefault,
     sourceServerFields,
-    supportsPlaybackDiagnostic,
     sourceDescription,
   } from "$lib/sources";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
@@ -172,17 +175,20 @@
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     panel.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
     const action = [...panel.querySelectorAll<HTMLButtonElement>("button:not([disabled])")].find(button =>
-      /Reconnect|Start verification|Get a new link/.test(button.textContent ?? ""),
+      /Sign in|Start verification|Get a new link/.test(button.textContent ?? ""),
     );
     action?.focus({ preventScroll: true });
   }
   // One banner per account says what needs a sign-in, instead of the same sentence on every check.
   function accountSignIn(account: ProviderAccount, capabilities: ProviderHealth[]) {
+    if (account.leftover || !account.enabled) return null;
+    // A session extension's sign-in is its session: an older check that said "sign in" doesn't count once it's signed in.
+    if (provider(account.providerId)?.usesSignedSession && account.session?.state === "signed-in") return null;
     const needing = capabilities
-      .filter(item => !item.ready && checkGuide(item.reasonCode)?.signIn)
+      .filter(item => !item.stale && !item.ready && checkGuide(item.reasonCode)?.signIn)
       .map(item => checkName(item.capability));
     const state = accountState(account);
-    if (!needing.length && state !== "Sign-in expired" && state !== "Sign in again") return null;
+    if (!needing.length && state !== "Sign in needed") return null;
     const name = providerDisplayName(providers, account.providerId);
     const missing = !provider(account.providerId)?.usesSignedSession && !account.secret.configured;
     return {
@@ -215,7 +221,7 @@
       ? "An administrator manages sign-in"
       : !appleStatus
         ? appleStatusError
-          ? "Needs attention"
+          ? "Couldn't check"
           : "Checking setup…"
         : !appleStatus.staged || !appleStatus.daemon_running || !appleStatus.wrapper_healthy
           ? "Not set up"
@@ -480,7 +486,6 @@
     }
   }
   function sourceFact(item: ProviderDefinition) {
-    const metrics = sourceMetrics(item, providerHealth(item.id));
     const problem = sourceProblemLabel(item, accounts, health);
     const state = sourceStatus(item, accounts, health);
     const timing = sourceTimingLabel(item, summary(item.id));
@@ -488,9 +493,9 @@
       item.useMode === "off" || state === "disabled"
         ? "Not used"
         : problem
-          ? `${problem}${metrics.total ? ` · ${metrics.passing} of ${countLabel(metrics.total, "check")} passed` : ""}`
+          ? workSentence(sourceWork(item).working, sourceWork(item).failing) || problem
           : state === "needs_verification"
-            ? "Sign in again"
+            ? "Sign in again to use it"
             : state === "needs_config"
               ? accountOff(item)
                 ? "Sign in again to switch the account on"
@@ -505,9 +510,10 @@
   function sourceLabel(item: ProviderDefinition) {
     const state = sourceStatus(item, accounts, health);
     if (item.useMode === "off" || state === "disabled") return "Off";
-    if (state === "needs_config" && accountOff(item)) return "Account off";
+    if (state === "needs_config" && accountOff(item)) return "Off";
     if (item.useMode === "manualOnly") return "Manual only";
-    if (state === "degraded") return "Failing";
+    if (state === "needs_verification") return "Sign in needed";
+    if (state === "degraded") return sourceWork(item).working.length ? "Partly working" : "Not working";
     if (state === "healthy") return "Working";
     // Connected but not checked since the server started: nothing yet says it works.
     if (state === "configured") return "Not checked yet";
@@ -515,13 +521,11 @@
   }
   function sourceTone(item: ProviderDefinition): "ok" | "stop" | "warn" | "neutral" {
     const label = sourceLabel(item);
-    return label === "Working"
-      ? "ok"
-      : label === "Failing"
-        ? "stop"
-        : ["Off", "Manual only", "Available", "Not checked yet"].includes(label)
-          ? "neutral"
-          : "warn";
+    return ["Off", "Manual only", "Available", "Not checked yet"].includes(label) ? "neutral" : sourceWordTone(label);
+  }
+  // What works and what doesn't for a service, from its accounts in use (leftovers don't count) and its own checks.
+  function sourceWork(item: ProviderDefinition) {
+    return workSplit(providerHealth(item.id).filter(check => !check.accountLeftover));
   }
   const deliveriesFor = (account: ProviderAccount) =>
     deliveries.filter(
@@ -534,45 +538,52 @@
   }
   // Why a row's listens are waiting, so "35 waiting" says what kind of problem it is.
   const waitingDetail = (group: ProviderAccount[]) => deliveryBreakdown(group.flatMap(deliveriesFor));
-  function accountState(account: ProviderAccount) {
+  // One word per account, the same everywhere on the page: Working, Partly working, Sign in needed, Not working, Off or
+  // Not checked yet. Listens waiting to be sent say so instead.
+  function accountState(account: ProviderAccount): string {
+    if (account.leftover) return "Not used";
     if (!account.enabled) return "Off";
     const waiting = waitingFor(account);
     if (waiting) return `${waiting} waiting`;
+    if (account.summary) return summaryWords[account.summary];
     if (!provider(account.providerId)?.usesSignedSession && (!account.secret.configured || account.secret.revoked))
-      return "Sign in again";
+      return "Sign in needed";
     const checks = providerHealth(account.providerId).filter(
-      item => !item.providerAccountId || item.providerAccountId === account.id,
+      item => (!item.providerAccountId || item.providerAccountId === account.id) && !item.stale,
     );
-    // The service refused this account's own sign-in (an expired ARL, a revoked session): reconnecting fixes it.
-    if (checks.some(item => item.providerAccountId === account.id && item.signInExpired)) return "Sign-in expired";
-    if (
-      checks.some(item => item.health === "degraded" && item.reasonCode?.replaceAll("-", "_") === "service_unavailable")
-    )
-      return "Service down";
-    return checks.some(item => item.health === "degraded") ? "Needs attention" : "Working";
+    if (checks.some(item => item.providerAccountId === account.id && item.signInExpired)) return "Sign in needed";
+    const { working, failing } = workSplit(checks);
+    if (failing.length) return working.length ? "Partly working" : "Not working";
+    return working.length ? "Working" : "Not checked yet";
   }
-  // A service row with several accounts shows one state: the most urgent one and how many accounts it covers.
-  const urgentStates = ["Service down", "Sign-in expired", "Sign in again", "Needs attention"];
-  const statePhrases: Record<string, string> = {
-    "Service down": "can't reach the service",
-    "Sign-in expired": "sign-ins expired",
-    "Sign in again": "need signing in",
-    "Needs attention": "need attention",
-    Off: "off",
-  };
+  // What an account can and can't do, in one sentence.
+  function accountWork(account: ProviderAccount, capabilities: ProviderHealth[]) {
+    const split =
+      account.working || account.failing
+        ? { working: account.working ?? [], failing: account.failing ?? [] }
+        : workSplit(capabilities);
+    return workSentence(split.working, split.failing);
+  }
+  // A service row with several accounts shows the word of the account that most needs a person. Leftover accounts
+  // only count when nothing else is there.
+  const stateOrder = [
+    "Sign in needed",
+    "Not working",
+    "Partly working",
+    "Not checked yet",
+    "Working",
+    "Off",
+    "Not used",
+  ];
   function groupState(group: ProviderAccount[]) {
-    const states = group.map(accountState);
-    if (new Set(states).size === 1) return { worst: states[0], text: states[0] };
+    const inUse = group.filter(account => !account.leftover);
+    const states = (inUse.length ? inUse : group).map(accountState);
+    const waiting = states.find(state => state.endsWith(" waiting"));
     const worst =
-      urgentStates.find(state => states.includes(state)) ??
-      states.find(state => state.endsWith(" waiting")) ??
-      states.find(state => state !== "Working" && state !== "Connected") ??
-      "Working";
-    if (worst.endsWith(" waiting")) return { worst, text: worst };
-    return {
-      worst,
-      text: `${states.filter(state => state === worst).length} of ${group.length} ${statePhrases[worst] ?? worst.toLowerCase()}`,
-    };
+      (waiting && !states.includes("Sign in needed") ? waiting : undefined) ??
+      stateOrder.find(state => states.includes(state)) ??
+      states[0];
+    return { worst, text: worst };
   }
   const panelIndex = $derived(
     panelAccount
@@ -600,7 +611,9 @@
     );
   }
   async function checkSource(item: ProviderDefinition) {
-    const account = providerAccounts(item.id).find(account => account.enabled && account.canManage);
+    const account = providerAccounts(item.id).find(
+      account => account.enabled && account.canManage && !account.leftover,
+    );
     if (account) await test(account);
     else {
       const check = item.runtimeCapabilities?.find(check => check.canTest);
@@ -625,9 +638,6 @@
   function summary(id: string) {
     return summaries.find(item => item.providerId.toLowerCase() === id.toLowerCase());
   }
-
-  const readinessClass = (ready: boolean, health?: string | null) =>
-    ready ? "healthy" : health === "degraded" ? "degraded" : "suggested";
 
   let followUps: ReturnType<typeof setTimeout>[] = [];
   // Signing in or changing an account starts checks in the background; pick up their results as they finish.
@@ -821,14 +831,26 @@
     if (action) return;
     action = key;
     try {
-      const slow =
-        capability === "streaming" || (!capability && supportsPlaybackDiagnostic(providerHealth(account.providerId)));
+      const name = provider(account.providerId)?.name ?? account.providerId;
+      // A whole-account check runs every capability side by side and stops after 30 seconds; only a streaming check
+      // on its own times a real play.
       const pending = toast.progress(
-        `Testing ${provider(account.providerId)?.name ?? account.providerId} ${capability ? humanize(capability) : "connection"}…${slow ? " Playback checks can take a few minutes." : ""}`,
+        capability
+          ? `Checking ${name} ${checkName(capability)}…${capability === "streaming" ? " Playing a sample can take a minute." : ""}`
+          : `Checking ${name}…`,
       );
       const result = await sources.test(account, capability).finally(() => toast.dismiss(pending));
       testResults = { ...testResults, [key]: result };
-      let message = `${provider(account.providerId)?.name ?? account.providerId} ${capability ? humanize(capability) : "connection"} ${(result.healthy ?? result.success) ? "passed" : "needs attention"}.`;
+      const passed = result.healthy ?? result.success;
+      const parts =
+        result.capabilities?.length && !capability
+          ? workSplit(result.capabilities.map(item => ({ ...item, ready: item.health === "healthy" })))
+          : null;
+      let message = capability
+        ? `${name} ${checkName(capability)} ${passed ? "works" : "isn't working"}.`
+        : parts && (parts.working.length || parts.failing.length)
+          ? `${name}: ${workSentence(parts.working, parts.failing)}`
+          : `${name} ${passed ? "works" : "isn't working"}.`;
       if (result.seekRung)
         message += ` Playback: ${humanize(result.seekRung)}${result.sampleBytes ? ` (${countLabel(result.sampleBytes, "byte")} sampled)` : ""}.`;
       if (result.reasonCode) message += ` ${diagnosticFailureMessage({ ...result, capability })}`;
@@ -850,7 +872,7 @@
     action = key;
     try {
       const pending = toast.progress(
-        `Testing ${source.name} ${humanize(capability)}…${capability === "streaming" ? " Playback checks can take a few minutes." : ""}`,
+        `Checking ${source.name} ${checkName(capability)}…${capability === "streaming" ? " Playing a sample can take a minute." : ""}`,
       );
       const result = await sources.testWithoutAccount(source.id, capability).finally(() => toast.dismiss(pending));
       testResults = { ...testResults, [key]: result };
@@ -860,7 +882,7 @@
       else
         checkNotification(
           key,
-          `${source.name} ${humanize(capability)} ${passed ? "passed" : "needs attention"}.${result.reasonCode ? ` ${diagnosticFailureMessage({ ...result, capability })}` : ""}`,
+          `${source.name} ${checkName(capability)} ${passed ? "works" : "isn't working"}.${result.reasonCode ? ` ${diagnosticFailureMessage({ ...result, capability })}` : ""}`,
           passed ? "success" : "error",
         );
       await refresh();
@@ -998,16 +1020,22 @@
     Account details
   </DropdownMenu.Item>
   {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => configure(account)}>
-      Reconnect
+      Sign in again
     </DropdownMenu.Item>{/if}
   {#if account.canChangeAudience}<DropdownMenu.Item class="bits-menu-item" onSelect={() => manageAccess(account)}>
       Edit access
     </DropdownMenu.Item>{/if}
-  {#if administrator && account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => void test(account)}>
-      Test connection
+  {#if administrator && account.canManage && !account.leftover}<DropdownMenu.Item
+      class="bits-menu-item"
+      onSelect={() => void test(account)}
+    >
+      Check again
     </DropdownMenu.Item>{/if}
-  {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => void toggle(account)}>
-      {account.enabled ? "Pause" : "Enable"}
+  {#if account.canManage && !account.leftover}<DropdownMenu.Item
+      class="bits-menu-item"
+      onSelect={() => void toggle(account)}
+    >
+      {account.enabled ? "Turn off" : "Turn on"}
     </DropdownMenu.Item><DropdownMenu.Separator /><DropdownMenu.Item
       class="bits-menu-item danger-item"
       onSelect={() => {
@@ -1059,7 +1087,7 @@
         <thead>
           <tr>
             <th>Service</th>{#if hasLabels}<th>Account</th>{/if}<th>Owner</th><th class="shared-column">
-              Shared with
+              Who can use it
             </th><th>State</th><th><span class="sr-only">Actions</span></th>
           </tr>
         </thead><tbody>
@@ -1102,24 +1130,24 @@
                   ),
                 ].join(", ")}
               </td>
-              <td data-label="Shared with">
+              <td data-label="Who can use it">
                 {[
                   ...new Set(
-                    group.map(item =>
-                      item.scope === "Shared" ? "Everyone" : `Just ${item.ownerDisplayName || "you"}`,
-                    ),
+                    group
+                      .filter(item => !item.leftover)
+                      .map(item =>
+                        item.scope === "Shared"
+                          ? "Everyone in the household"
+                          : item.ownerUserId === currentUserId
+                            ? "Only you"
+                            : `Only ${item.ownerDisplayName || "you"}`,
+                      ),
                   ),
                 ].join(", ")}
               </td>
               <td data-label="State">
                 {#each [groupState(group)] as state}<StatePill
-                    tone={state.worst === "Working"
-                      ? "ok"
-                      : state.worst === "Service down"
-                        ? "stop"
-                        : ["Off", "Connected"].includes(state.worst)
-                          ? "neutral"
-                          : "warn"}
+                    tone={sourceWordTone(state.worst)}
                     text={state.text}
                   />{#if state.worst.endsWith(" waiting")}<small class="waiting-detail">
                       {waitingDetail(group)}
@@ -1361,142 +1389,169 @@
         {#each sourceAccounts as account (account.id)}
           {@const capabilities = health.filter(item => item.providerAccountId === account.id)}
           {@const accountCts = measurements.find(item => item.providerAccountId === account.id)}
-          {@const ready = capabilities.filter(item => item.ready).length}
           {@const signInNeeded = accountSignIn(account, capabilities)}
-          <article class="service-account" id={`connection-${account.id}`} class:focused={account.id === focusAccount}>
-            <header>
-              <span class="service-account-title">
-                <strong>{providerDisplayName(providers, account.providerId)}</strong>
-                <small>{accountOwnershipLabel(account)}</small>
-              </span>
-              <Badge
-                state={!account.enabled
-                  ? "disabled"
-                  : readinessClass(
-                      capabilities.length > 0 && capabilities.every(item => item.ready),
-                      capabilities.some(item => item.health === "degraded") ? "degraded" : null,
-                    )}
-              >
-                {!account.enabled
-                  ? "Turned off"
-                  : capabilities.length && ready === capabilities.length
-                    ? "Working"
-                    : `${ready} of ${capabilities.length} ready`}
-              </Badge>
-            </header>
-            {#if signInNeeded && account.enabled}
-              <div class="account-sign-in" role="status">
-                <LockKeyhole size={20} aria-hidden="true" />
-                <div><strong>{signInNeeded.title}</strong> <small>{signInNeeded.detail}</small></div>
-                {#if account.canManage}<Button size="sm" onclick={() => signIn(account)}>Sign in</Button>{/if}
-              </div>
-            {/if}
-            {#if capabilities.length}
-              <ul class="service-checks" aria-label={`Checks for ${account.displayName}`}>
-                {#each capabilities as capability}
-                  {@render checkRow(
-                    checkName(capability.capability),
-                    capability,
-                    testResults[`${account.id}:${capability.capability}`],
-                    () => void test(account, capability.capability),
-                    administrator && capability.canTest && account.canManage && account.enabled,
-                    `${account.id}:${capability.capability}`,
-                    administrator &&
-                      account.canManage &&
-                      account.enabled &&
-                      tryable.has(capability.capability.toLowerCase())
-                      ? () => openTry(source, account, capability.capability)
-                      : undefined,
-                    Boolean(signInNeeded),
-                  )}
-                {/each}
-              </ul>
-            {/if}
-            {#if capabilities.some(item => item.reasonCode === "apple-web-token-unavailable")}
-              <p class="service-note" role="status">
-                Apple's web-player token couldn't be fetched. Run this account's test again later.
-              </p>
-            {/if}
-            {#if fields.length || accountCts}
-              <dl class="service-settings">
-                {#each fields as field}
-                  <div>
-                    <dt>{field.label}</dt>
-                    <dd>{accountSettingValue(account, field)}</dd>
-                  </div>
-                {/each}
-                {#if accountCts}<div>
-                    <dt>Click to stream</dt>
-                    <dd>{ctsMeasurementLabel(accountCts)} · {relativeTime(accountCts.testedAt)}</dd>
-                  </div>{/if}
-              </dl>
-            {/if}
-            {#if account.providerId === "spotify" && account.scope === "Personal" && account.enabled && account.ownerUserId === currentUserId}
-              <Button variant="secondary" href={`#/library/import?account=${encodeURIComponent(account.id)}`}>
-                Move your Spotify collection
-              </Button>
-            {/if}
-            <div class="service-account-actions">
-              {#if administrator && account.canManage}<Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={!account.enabled || Boolean(action)}
-                  onclick={() => void test(account)}
-                >
-                  {action === `${account.id}:all` ? "Testing…" : "Test connection"}
-                </Button>{/if}
-              {#if administrator && account.canManage && streams}<Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={!account.enabled || Boolean(action)}
-                  onclick={() => void measure(account)}
-                >
-                  {action === `${account.id}:cts` ? "Measuring…" : "Measure start time"}
-                </Button>{/if}
-              {#if account.canManage}<Button variant="text" size="sm" onclick={() => configure(account)}>
-                  Edit configuration
-                </Button>{/if}
-              {#if account.canManage || account.canChangeAudience}
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger
-                    class="icon-button"
+          {@const word = accountState(account)}
+          {#if account.leftover}
+            <article
+              class="service-account leftover"
+              id={`connection-${account.id}`}
+              class:focused={account.id === focusAccount}
+            >
+              <header>
+                <span class="service-account-title">
+                  <strong>{accountDisplayLabel(account, source.name) || source.name}</strong>
+                  <small>{leftoverReasons[account.leftoverReason ?? ""] ?? "Allstarr doesn't use it."}</small>
+                </span>
+                <StatePill tone="neutral" text="Not used" />
+              </header>
+              {#if account.canManage}<div class="service-account-actions">
+                  <Button
+                    variant="outline"
+                    size="sm"
                     disabled={Boolean(action)}
-                    aria-label={`Actions for ${account.displayName}`}
+                    onclick={() => {
+                      removal = account;
+                      removeOpen = true;
+                    }}
                   >
-                    <MoreHorizontal size={18} aria-hidden="true" />
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-                      {#if account.canChangeAudience}<DropdownMenu.Item
-                          class="bits-menu-item"
-                          onSelect={() => manageAccess(account)}
-                        >
-                          Edit access
-                        </DropdownMenu.Item>{/if}
-                      {#if account.canManage}<DropdownMenu.Item
-                          class="bits-menu-item"
-                          disabled={Boolean(action)}
-                          onSelect={() => void toggle(account)}
-                        >
-                          {account.enabled ? "Disable" : "Enable"}
-                        </DropdownMenu.Item>{/if}
-                      <DropdownMenu.Separator />
-                      {#if account.canManage}<DropdownMenu.Item
-                          class="bits-menu-item danger-item"
-                          disabled={Boolean(action)}
-                          onSelect={() => {
-                            removal = account;
-                            removeOpen = true;
-                          }}
-                        >
-                          Remove
-                        </DropdownMenu.Item>{/if}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
+                    Remove…
+                  </Button>
+                </div>{/if}
+            </article>
+          {:else}
+            <article
+              class="service-account"
+              id={`connection-${account.id}`}
+              class:focused={account.id === focusAccount}
+            >
+              <header>
+                <span class="service-account-title">
+                  <strong>{accountDisplayLabel(account, source.name) || source.name}</strong>
+                  <small>{accountOwnershipLabel(account, currentUserId)}</small>
+                </span>
+                <StatePill tone={sourceWordTone(word)} text={word} />
+              </header>
+              {#if account.enabled && (accountWork(account, capabilities) || account.checkedAt)}
+                <p class="service-account-work">
+                  {accountWork(account, capabilities)}{#if account.checkedAt}{" "}Checked {relativeTime(
+                      account.checkedAt,
+                    )}.{/if}
+                </p>
               {/if}
-            </div>
-          </article>
+              {#if signInNeeded && account.enabled}
+                <div class="account-sign-in" role="status">
+                  <LockKeyhole size={20} aria-hidden="true" />
+                  <div><strong>{signInNeeded.title}</strong> <small>{signInNeeded.detail}</small></div>
+                  {#if account.canManage}<Button size="sm" onclick={() => signIn(account)}>Sign in</Button>{/if}
+                </div>
+              {/if}
+              {#if capabilities.length}
+                <ul class="service-checks" aria-label={`Checks for ${account.displayName}`}>
+                  {#each capabilities as capability}
+                    {@render checkRow(
+                      checkName(capability.capability),
+                      capability,
+                      testResults[`${account.id}:${capability.capability}`],
+                      () => void test(account, capability.capability),
+                      administrator && capability.canTest && account.canManage && account.enabled,
+                      `${account.id}:${capability.capability}`,
+                      administrator &&
+                        account.canManage &&
+                        account.enabled &&
+                        tryable.has(capability.capability.toLowerCase())
+                        ? () => openTry(source, account, capability.capability)
+                        : undefined,
+                      Boolean(signInNeeded),
+                    )}
+                  {/each}
+                </ul>
+              {/if}
+              {#if capabilities.some(item => item.reasonCode === "apple-web-token-unavailable")}
+                <p class="service-note" role="status">
+                  Apple's web-player token couldn't be fetched. Run this account's test again later.
+                </p>
+              {/if}
+              {#if fields.length || accountCts}
+                <dl class="service-settings">
+                  {#each fields as field}
+                    <div>
+                      <dt>{field.label}</dt>
+                      <dd>{accountSettingValue(account, field)}</dd>
+                    </div>
+                  {/each}
+                  {#if accountCts}<div>
+                      <dt>Click to stream</dt>
+                      <dd>{ctsMeasurementLabel(accountCts)} · {relativeTime(accountCts.testedAt)}</dd>
+                    </div>{/if}
+                </dl>
+              {/if}
+              {#if account.providerId === "spotify" && account.scope === "Personal" && account.enabled && account.ownerUserId === currentUserId}
+                <Button variant="secondary" href={`#/library/import?account=${encodeURIComponent(account.id)}`}>
+                  Move your Spotify collection
+                </Button>
+              {/if}
+              <div class="service-account-actions">
+                {#if administrator && account.canManage && sourceAccounts.filter(item => !item.leftover).length > 1}<Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!account.enabled || Boolean(action)}
+                    onclick={() => void test(account)}
+                  >
+                    {action === `${account.id}:all` ? "Checking…" : "Check this account"}
+                  </Button>{/if}
+                {#if administrator && account.canManage && streams}<Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!account.enabled || Boolean(action)}
+                    onclick={() => void measure(account)}
+                  >
+                    {action === `${account.id}:cts` ? "Measuring…" : "Measure playback start"}
+                  </Button>{/if}
+                {#if account.canManage}<Button variant="text" size="sm" onclick={() => configure(account)}>
+                    Edit configuration
+                  </Button>{/if}
+                {#if account.canManage || account.canChangeAudience}
+                  <DropdownMenu.Root>
+                    <DropdownMenu.Trigger
+                      class="icon-button"
+                      disabled={Boolean(action)}
+                      aria-label={`Actions for ${account.displayName}`}
+                    >
+                      <MoreHorizontal size={18} aria-hidden="true" />
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
+                        {#if account.canChangeAudience}<DropdownMenu.Item
+                            class="bits-menu-item"
+                            onSelect={() => manageAccess(account)}
+                          >
+                            Edit access
+                          </DropdownMenu.Item>{/if}
+                        {#if account.canManage}<DropdownMenu.Item
+                            class="bits-menu-item"
+                            disabled={Boolean(action)}
+                            onSelect={() => void toggle(account)}
+                          >
+                            {account.enabled ? "Turn off" : "Turn on"}
+                          </DropdownMenu.Item>{/if}
+                        <DropdownMenu.Separator />
+                        {#if account.canManage}<DropdownMenu.Item
+                            class="bits-menu-item danger-item"
+                            disabled={Boolean(action)}
+                            onSelect={() => {
+                              removal = account;
+                              removeOpen = true;
+                            }}
+                          >
+                            Remove
+                          </DropdownMenu.Item>{/if}
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
+                {/if}
+              </div>
+            </article>
+          {/if}
         {:else}
           <p class="service-empty">
             No accounts connected yet.{#if fields.length}{" "}These settings are saved with an account.{/if}
@@ -1570,7 +1625,7 @@
                 {!appleAccount
                   ? "Not connected"
                   : !appleAccount.secret.configured || appleAccount.secret.revoked
-                    ? "Needs attention"
+                    ? "Sign in needed"
                     : `Connected (${String(appleAccount.configuration?.storefront || "us")})`}
               </Badge>
             </div>
@@ -1685,12 +1740,10 @@
                 : []),
             ]
           : [
-              { label: `${mySources.length - needsSetup.length} working` },
-              {
-                label: `${countLabel(needsSetup.length, "needs", "need")} attention`,
-                tone: needsSetup.length ? "stop" : "neutral",
-              },
-              { label: `${mySources.length} in use of ${providers.length}` },
+              { label: `${mySources.length - needsSetup.length} of ${mySources.length} working` },
+              ...(needsSetup.length
+                ? [{ label: `${countLabel(needsSetup.length, "needs", "need")} a look`, tone: "stop" as const }]
+                : []),
               // Song details and lyrics services work without any account; say so when none of the sources plays music.
               ...(mySources.length && !counts.playing.length
                 ? [{ label: "None plays music you don't own yet", tone: "info" as const }]
@@ -1746,7 +1799,7 @@
           label="Filter sources"
           bind:value={listFilter}
           options={[
-            { id: "attention", label: "Needs attention", count: needsSetup.length },
+            { id: "attention", label: "Needs a look", count: needsSetup.length },
             { id: "in-use", label: "In use", count: mySources.length },
             { id: "off", label: "Off", count: offSources.length },
             { id: "all", label: "All", count: providers.length },
@@ -1824,8 +1877,8 @@
             <dl class="source-facts">
               <dt>Owner</dt>
               <dd>{panelAccount.ownerDisplayName || panelAccount.creatorDisplayName || "Unknown"}</dd>
-              <dt>Shared with</dt>
-              <dd>{accountSubtitle(panelAccount)}</dd>
+              <dt>Who can use it</dt>
+              <dd>{accountSubtitle(panelAccount, currentUserId)}</dd>
               <dt>Connected</dt>
               <dd>{new Date(panelAccount.createdAt).toLocaleDateString()}</dd>
               {#each accountSettings(pageSource ?? { id: panelAccount.providerId, name: panelAccount.displayName }) as field}<dt>
@@ -1840,7 +1893,7 @@
                     {["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId)
                       ? "Send listens"
                       : "Use this account"}
-                  </strong> <small>Pause without removing this account</small>
+                  </strong> <small>Turn it off without removing it</small>
                 </div>
                 <Switch
                   checked={panelAccount.enabled}
@@ -1852,7 +1905,7 @@
                   }}
                 />
               </div>
-              <Button variant="outline" onclick={() => configure(panelAccount)}>Reconnect</Button>
+              <Button variant="outline" onclick={() => configure(panelAccount)}>Sign in again</Button>
             {/if}
             {#if panelAccount.canChangeAudience}<Button variant="text" onclick={() => manageAccess(panelAccount)}>
                 Edit access
@@ -1939,7 +1992,7 @@
                 disabled={Boolean(action) || (panelAccount ? !panelAccount.canManage : !canCheckSource(pageSource))}
                 onclick={() => (panelAccount ? void test(panelAccount) : void checkSource(pageSource!))}
               >
-                {action ? "Checking…" : "Check now"}
+                {action ? "Checking…" : "Check again"}
               </Button>{/if}
           </div>
         {/snippet}
@@ -2356,7 +2409,7 @@
   /* Beside a docked panel the table keeps its rows and drops the audience column; only phones get stacked rows. */
   @container (min-width: 600px) and (max-width: 700px) {
     .accounts-table .shared-column,
-    .accounts-table td[data-label="Shared with"] {
+    .accounts-table td[data-label="Who can use it"] {
       display: none;
     }
   }

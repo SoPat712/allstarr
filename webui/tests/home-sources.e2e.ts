@@ -96,12 +96,9 @@ test("Home counts sources the way the Services page does", async ({ page }) => {
   await expect(sources.locator(".tile-number")).toBeVisible();
   const working = (await sources.locator(".tile-number").textContent())?.trim();
   const inUse = (await sources.locator(".tile-label").textContent())?.match(/of (\d+) working/)?.[1];
-  const detail = (await sources.locator("p").first().textContent())?.trim();
   await page.goto("#/sources/services");
   const status = page.getByRole("region", { name: "Services status" });
-  await expect(status).toContainText(`${working} working`);
-  await expect(status).toContainText(`${inUse} in use of`);
-  await expect(status).toContainText(detail ?? "missing");
+  await expect(status).toContainText(`${working} of ${inUse} working`);
 });
 
 test("Home stays inside runtime and request budgets", async ({ page }) => {

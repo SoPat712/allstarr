@@ -20,7 +20,7 @@ test("Playback diagnostic errors stay readable and persistent", async ({ page })
   );
   await page.goto("#/integrations/services/lumen-audio");
   await page.locator(".source-more > summary").click();
-  await page.getByRole("button", { name: "Measure start time", exact: true }).click();
+  await page.getByRole("button", { name: "Measure playback start", exact: true }).click();
   const notification = page.getByRole("alert").filter({ hasText: "audio" });
   await expect(notification).toBeVisible();
   await expect(page.getByText("raw-private-provider-payload")).toHaveCount(0);
@@ -50,10 +50,10 @@ test("A running source test shows progress until its result arrives", async ({ p
   await row.getByRole("button", { name: "Test", exact: true }).click();
   const region = page.getByRole("region", { name: "Notifications" });
   await expect(row.getByRole("button", { name: "Testing…" })).toBeDisabled();
-  await expect(region.getByRole("status")).toContainText("Testing Lumen Audio Metadata…");
+  await expect(region.getByRole("status")).toContainText("Checking Lumen Audio Metadata…");
   await expect(region.locator(".toast-busy")).toHaveCount(1);
   finish();
-  await expect(region.getByRole("alert")).toContainText("Lumen Audio Metadata needs attention.");
+  await expect(region.getByRole("alert")).toContainText("Lumen Audio Metadata isn't working.");
   await expect(region.getByRole("status")).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Test", exact: true })).toBeEnabled();
 });
@@ -332,7 +332,7 @@ test("Sources without an account can be tested in detail", async ({ page }) => {
   const row = page.locator(".service-check").filter({ hasText: "Lyrics" });
   await row.getByRole("button", { name: "Test", exact: true }).click();
   await expect.poll(() => tested).toBe(1);
-  await expect(page.getByRole("status").filter({ hasText: "LRCLIB Lyrics passed." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "LRCLIB Lyrics works." })).toBeVisible();
   await row.getByRole("button", { name: "Open Lyrics tests" }).click({ trial: true, timeout: 5000 });
   await row.getByRole("button", { name: "Open Lyrics tests" }).click();
   const dialog = page.getByRole("dialog", { name: "Test LRCLIB" });
@@ -403,14 +403,14 @@ test("Lyrics-only source checks show lyrics outcomes and no playback controls", 
   await openSourceSettings(page, "Verse");
   const row = page.locator(".service-check").filter({ hasText: "Lyrics" });
   await row.getByRole("button", { name: "Test", exact: true }).click();
-  const failure = page.getByRole("alert").filter({ hasText: "Verse Lyrics needs attention." });
+  const failure = page.getByRole("alert").filter({ hasText: "Verse Lyrics isn't working." });
   await expect(failure).toContainText("The lyrics upstream is busy or timed out.");
   await expect(failure).not.toContainText("Playback");
   await failure.getByRole("button", { name: "Dismiss notification" }).click();
   healthy = true;
   await expect(page.locator(".source-more")).toHaveAttribute("open", "");
   await row.getByRole("button", { name: "Test", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Verse Lyrics passed." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Verse Lyrics works." })).toBeVisible();
   await row.getByRole("button", { name: "Test", exact: true }).click({ trial: true, timeout: 5000 });
   unavailable = true;
   await row.getByRole("button", { name: "Test", exact: true }).click();

@@ -326,8 +326,8 @@ for (const [width, theme] of [
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
     const writes = await fixture(page);
     await page.goto("#/sources/services");
-    await expect(page.getByRole("region", { name: "Services status" })).toContainText("1 needs attention");
-    await expect(page.getByRole("radio", { name: "Needs attention 1" })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("region", { name: "Services status" })).toContainText("1 needs a look");
+    await expect(page.getByRole("radio", { name: "Needs a look 1" })).toHaveAttribute("aria-checked", "true");
     await expect(page.locator(".source-row")).toHaveCount(1);
     await capture(page, `services-${width}-${theme}`);
     await page.getByRole("radio", { name: "All 3", exact: true }).click();
@@ -506,12 +506,15 @@ for (const count of [1, 2, 32]) {
   });
 }
 
-test("Sources check counts use singular in rows and the panel", async ({ page }) => {
+test("Sources rows and the panel say what isn't working in words", async ({ page }) => {
   await fixture(page);
   await page.goto("#/sources/services");
-  await expect(page.locator(".source-row").filter({ hasText: "Qobuz" })).toContainText("0 of 1 check passed");
+  // Rows say what doesn't work in words, never as a count of checks.
+  const row = page.locator(".source-row").filter({ hasText: "Qobuz" });
+  await expect(row).toContainText("Streaming isn't working.");
+  await expect(row).not.toContainText(/of \d+ checks? passed/);
   await page.getByRole("link", { name: "Open Qobuz", exact: true }).click();
-  await expect(page.locator(".source-summary")).toContainText("0 of 1 check passed");
+  await expect(page.locator(".source-summary")).toContainText("Streaming isn't working.");
 });
 
 for (const width of [1280, 390]) {
@@ -958,7 +961,7 @@ test("Account rows group duplicate services and keep account names separate from
   await expect(table).toContainText("Apple Music · 2 accounts");
   await expect(table.locator('[data-label="Account"]').first()).toHaveText("Morning, Evening");
   await expect(table.locator('[data-label="Owner"]').first()).toHaveText("Listener");
-  await expect(table.locator("tbody tr").last()).toContainText("Service down");
+  await expect(table.locator("tbody tr").last()).toContainText("Not working");
   await page.getByRole("button", { name: "Connect account", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Connect an account", exact: true });
   await expect(dialog.getByLabel("Connection steps", { exact: true })).toBeVisible();

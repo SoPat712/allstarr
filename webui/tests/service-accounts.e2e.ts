@@ -176,13 +176,82 @@ test("provider readiness separates provider names from account labels", async ({
   );
   const deezer = rows.filter({ hasText: "Deezer" });
   await expect(deezer.locator('td[data-label="Account"]')).toHaveText("Road trip");
-  await expect(deezer.locator('td[data-label="Shared with"]')).toHaveText("Everyone");
-  await expect(rows.filter({ hasText: "Last.fm" }).locator('td[data-label="Shared with"]')).toHaveText("Just Tester");
-  await expect(rows.locator('td[data-label="State"]')).toHaveText(Array(5).fill("Working"));
+  await expect(deezer.locator('td[data-label="Who can use it"]')).toHaveText("Everyone in the household");
+  await expect(rows.filter({ hasText: "Last.fm" }).locator('td[data-label="Who can use it"]')).toHaveText(
+    /^Only (you|Tester)$/,
+  );
+  // Nothing has checked these accounts yet, so none claims to work.
+  await expect(rows.locator('td[data-label="State"]')).toHaveText(Array(5).fill("Not checked yet"));
   if (process.env.ALLSTARR_SCREENSHOT_DIR)
     await page
       .getByRole("table", { name: "Accounts", exact: true })
       .screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/provider-readiness.png` });
+});
+
+test("Sources gives each account one word and sets leftover accounts apart", async ({ page }) => {
+  await mockApi(page);
+  const definitions = [
+    { id: "qobuz", name: "Qobuz", implementationOrigin: "extension", usesSignedSession: true },
+    { id: "deezer", name: "Deezer" },
+  ];
+  await page.route("**/api/admin/ui/schema", route => route.fulfill({ json: { ...schema, providers: definitions } }));
+  const accountResponse = responses["/api/admin/provider-accounts"] as { accounts: Record<string, unknown>[] };
+  const base = accountResponse.accounts[0];
+  await page.route("**/api/admin/provider-accounts", route =>
+    route.fulfill({
+      json: {
+        ...accountResponse,
+        accounts: [
+          {
+            ...base,
+            id: "qobuz-current",
+            providerId: "qobuz",
+            displayName: "Qobuz",
+            scope: "Shared",
+            summary: "partly",
+            working: ["metadata", "playlist"],
+            failing: ["streaming"],
+            checkedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+            session: { state: "signed-in", expiresAt: "2099-01-01T00:00:00Z", renewsAutomatically: true },
+          },
+          {
+            ...base,
+            id: "qobuz-old",
+            providerId: "qobuz",
+            displayName: "Qobuz",
+            customLabel: "Old catalog",
+            scope: "Shared",
+            summary: "sign-in",
+            leftover: true,
+            leftoverReason: "older-catalog",
+          },
+          { ...base, id: "deezer-mine", providerId: "deezer", displayName: "Deezer", summary: "sign-in" },
+        ],
+      },
+    }),
+  );
+  await page.goto("#/sources/accounts");
+  const rows = page.getByRole("table", { name: "Accounts", exact: true }).locator("tbody tr");
+  // The leftover account's old "sign in" doesn't drag the service down: the account in use decides.
+  await expect(rows.filter({ hasText: "Qobuz" }).locator('td[data-label="State"]')).toHaveText("Partly working");
+  await expect(rows.filter({ hasText: "Qobuz" }).locator('td[data-label="Who can use it"]')).toHaveText(
+    "Everyone in the household",
+  );
+  await expect(rows.filter({ hasText: "Deezer" }).locator('td[data-label="State"]')).toHaveText("Sign in needed");
+  await expect(page.getByText(/of \d+ ready|sign-ins expired|Service down|Needs attention/)).toHaveCount(0);
+
+  await page.goto("#/sources/services/qobuz");
+  const accounts = page.locator(".service-accounts");
+  const current = accounts.locator("#connection-qobuz-current");
+  await expect(current).toContainText("Partly working");
+  await expect(current).toContainText("Streaming isn't working. Metadata and Playlists work.");
+  await expect(current).not.toContainText("Sign in to Qobuz again");
+  const leftover = accounts.locator("#connection-qobuz-old");
+  await expect(leftover).toContainText("Left over from an older catalog. Allstarr doesn't use it.");
+  await expect(leftover).toContainText("Not used");
+  await expect(leftover.getByRole("button", { name: "Remove…" })).toBeVisible();
+  if (process.env.ALLSTARR_SCREENSHOT_DIR)
+    await accounts.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/source-account-words.png` });
 });
 
 test("account titles use provider definitions and keep custom labels in subtitles", async ({ page }) => {
@@ -208,13 +277,13 @@ test("account titles use provider definitions and keep custom labels in subtitle
   const row = page.getByRole("table", { name: "Accounts", exact: true }).locator("tbody tr").first();
   await expect(row.locator('td[data-label="Service"] strong')).toHaveText("Lumen Audio");
   await expect(row.locator('td[data-label="Account"]')).toHaveText("Road trip");
-  await expect(row.locator('td[data-label="Shared with"]')).toHaveText("Everyone");
+  await expect(row.locator('td[data-label="Who can use it"]')).toHaveText("Everyone in the household");
   await row.getByRole("link", { name: "Open Lumen Audio account", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Lumen Audio", level: 2 })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Lumen Audio", exact: true }).locator(".source-facts")).toContainText(
-    "Shared with everyone · Road trip",
+    "Everyone in the household · Road trip",
   );
-  await expect(page.locator(".service-account.focused")).toContainText("Shared with everyone · Road trip");
+  await expect(page.locator(".service-account.focused")).toContainText("Everyone in the household · Road trip");
 });
 
 test("Service settings actions keep phone touch targets", async ({ page }) => {
@@ -300,7 +369,7 @@ test("Apple accounts explain public web-token failures without asking for a deve
   ).toBeVisible();
   await expect(page.getByLabel(/Developer token/i)).toHaveCount(0);
   await expectContainedMobileGeometry(page);
-  await page.locator(".service-account").getByRole("button", { name: "Measure start time" }).click();
+  await page.locator(".service-account").getByRole("button", { name: "Measure playback start" }).click();
   await expect(page.getByText("Apple Music click-to-stream measured.")).toBeVisible();
   expect(appleCtsRequest).toEqual({ providerId: "apple-musickit", providerAccountId: "account", quality: 0 });
 });
@@ -370,7 +439,7 @@ test("Integrations keep primary actions visible and report scoped degradation", 
   await expect(page.locator(".source-row").filter({ hasText: "Apple Music" })).toHaveCount(0);
   await page.getByRole("radio", { name: /^All / }).click();
   await page.locator(".source-row").filter({ hasText: "Apple Music" }).getByRole("link").first().click();
-  await expect(page.getByRole("button", { name: "Measure start time" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Measure playback start" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Apple Music setup" })).toBeVisible();
   await page.getByText("Advanced server settings", { exact: true }).click();
   await expect(page.getByLabel("Optional playback gateway URL")).toBeVisible();
@@ -402,7 +471,7 @@ test("Integrations keep primary actions visible and report scoped degradation", 
   await page.goto("#/integrations/accounts");
   await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
   const accountDetails = page.locator(".service-account.focused");
-  await expect(accountDetails.getByRole("button", { name: "Test connection" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check again", exact: true })).toBeVisible();
   await expect(accountDetails.getByRole("button", { name: "Edit configuration" })).toBeVisible();
   const metadataCapability = accountDetails.locator(".service-check").filter({ hasText: "Metadata" });
   await expect(metadataCapability.locator('[data-slot="badge"]')).toHaveText("Ready");
@@ -567,7 +636,7 @@ test("Sources keeps never-connected built-ins in the available catalog", async (
   await expect(page.getByRole("radio", { name: /^In use/ })).toHaveAttribute("aria-checked", "true");
   for (const name of ["Koito", "Multi-scrobbler", "Qobuz"])
     await expect(services.getByText(name, { exact: true })).toHaveCount(0);
-  await page.getByRole("radio", { name: /^Needs attention/ }).click();
+  await page.getByRole("radio", { name: /^Needs a look/ }).click();
   for (const name of ["Koito", "Multi-scrobbler", "Qobuz"])
     await expect(services.getByText(name, { exact: true })).toHaveCount(0);
   await page.getByRole("radio", { name: /^Off/ }).click();
@@ -694,7 +763,7 @@ test("Source deep links are consumed once and account actions expose their pendi
   await page.goto("#/integrations/accounts");
   const actions = page.getByRole("button", { name: "Actions for Lumen account" });
   await actions.click();
-  await page.getByRole("menuitem", { name: /^(Disable|Pause)$/ }).click();
+  await page.getByRole("menuitem", { name: "Turn off", exact: true }).click();
   await expect(actions).toBeDisabled();
   toggleAccount.release();
   await expect(actions).toBeEnabled();
@@ -812,15 +881,13 @@ for (const width of [390, 1280])
       needsAttention = true;
       state = "authenticated";
       await page.reload();
-      await expect(checklist.getByText("Needs attention", { exact: true })).toBeVisible();
+      await expect(checklist.getByText("Sign in needed", { exact: true })).toBeVisible();
       await expect(checklist).toContainText("j***@example.test");
       await page.getByText("Advanced server settings", { exact: true }).click();
       await expect(page.locator(".source-configuration-form output")).toHaveText("http://bundled-gateway.test");
       await expect(page.locator('input[name="APPLE_DOWNLOAD_URL"]')).toHaveCount(0);
       await expect(page.getByText("Configured by deployment.", { exact: true })).toBeVisible();
-      await expect(page.locator(".service-account-title")).toContainText(
-        "Personal · belongs to Allstarr (added by Avery)",
-      );
+      await expect(page.locator(".service-account-title")).toContainText("Only Allstarr · added by Avery");
       await expectContainedMobileGeometry(page);
       const gaps = await page.locator(".service-page").evaluate(element => {
         const cards = [...element.children].filter(item => item.classList.contains("settings-card"));
@@ -897,7 +964,9 @@ for (const width of [390, 1280])
       await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
       await page.goto("#/integrations/services/lumen-audio");
       await page.locator(".source-more > summary").click();
-      const action = page.locator(".service-account").getByRole("button", { name: "Measure start time", exact: true });
+      const action = page
+        .locator(".service-account")
+        .getByRole("button", { name: "Measure playback start", exact: true });
       const region = page.getByRole("region", { name: "Notifications" });
       const panel = page.getByRole("dialog", { name: "Lumen Audio", exact: true });
       await expect(action).toBeEnabled();
@@ -1187,7 +1256,7 @@ for (const width of [390, 1280])
 
 for (const width of [390, 1280])
   for (const theme of ["light", "dark"]) {
-    test(`A source waiting for sign-in says so and leads to Reconnect at ${width}px ${theme}`, async ({ page }) => {
+    test(`A source waiting for sign-in says so and leads to Sign in at ${width}px ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
       await mockApi(page);
@@ -1259,7 +1328,7 @@ for (const width of [390, 1280])
       );
       await page.goto("#/integrations/services/signed-audio");
       const panel = page.getByRole("dialog", { name: "Signed Audio", exact: true });
-      await expect(panel.locator(".source-summary .state-pill")).toHaveText("Needs sign-in");
+      await expect(panel.locator(".source-summary .state-pill")).toHaveText("Sign in needed");
       await expect(panel.locator(".panel-title")).toContainText("Extension");
       await expect(page.getByText("Degraded", { exact: true })).toHaveCount(0);
       await expect(page.getByText(/Setup needed/)).toHaveCount(0);
@@ -1273,7 +1342,7 @@ for (const width of [390, 1280])
       await page.screenshot({ path: `test-results/needs-verification-${width}-${theme}.png`, fullPage: true });
       await banner.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(
-        page.locator(".extension-session").getByRole("button", { name: "Reconnect", exact: true }),
+        page.locator(".extension-session").getByRole("button", { name: "Sign in", exact: true }),
       ).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });

@@ -25,9 +25,9 @@ export function sessionSummary(session: ExtensionSession, locale?: string): Sess
       };
     case "expired":
       return {
-        label: "Sign-in expired",
+        label: "Sign in needed",
         badge: "degraded",
-        detail: "Reconnect to keep using this extension's service.",
+        detail: "Sign in again to keep using this service.",
       };
     default:
       return {
@@ -63,7 +63,7 @@ export function renewalFailureText(reasonCode?: string | null, expiresAt?: strin
     return `This service limits how long a sign-in lasts, so it can't be renewed ${limit}. Sign in again before then to avoid an interruption.`;
   }
   if (reasonCode === "verification_required")
-    return "The sign-in reached the service's time limit and needs verifying again. Use Reconnect to sign in.";
+    return "The sign-in reached the service's time limit and needs verifying again. Use Sign in to do that.";
   const reasons: Record<string, string> = {
     provider_unavailable: "The sign-in service is unavailable.",
     renewal_rejected: "The sign-in service refused renewal.",

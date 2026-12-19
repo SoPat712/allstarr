@@ -11,6 +11,10 @@ import {
   providerDisplayName,
   lyricsSourceDisplayName,
   audienceLabel,
+  sourceWordTone,
+  summaryWords,
+  workSentence,
+  workSplit,
   ctsMeasurementLabel,
   sourceMetrics,
   sourceNeedsAccount,
@@ -385,9 +389,11 @@ describe("source presentation", () => {
     expect(lyricsSourceDisplayName([{ id: "lrclib", name: "LRCLIB" }], "lrclib")).toBe("LRCLIB");
   });
   it("shows audience and only an explicitly supplied custom label", () => {
-    expect(accountSubtitle({ scope: "Personal", customLabel: null })).toBe("Personal");
-    expect(accountSubtitle({ scope: "Shared" })).toBe("Shared with everyone");
-    expect(accountSubtitle({ scope: "Shared", customLabel: "Road trip" })).toBe("Shared with everyone · Road trip");
+    expect(accountSubtitle({ scope: "Personal", customLabel: null })).toBe("Only you");
+    expect(accountSubtitle({ scope: "Shared" })).toBe("Everyone in the household");
+    expect(accountSubtitle({ scope: "Shared", customLabel: "Road trip" })).toBe(
+      "Everyone in the household · Road trip",
+    );
   });
   it("uses stored account labels and existing public usernames without credential fallbacks", () => {
     expect(
@@ -569,9 +575,10 @@ describe("source presentation", () => {
   });
 
   it("labels audiences without revealing credentials", () => {
-    expect(audienceLabel({ ...account("Shared") })).toBe("Shared");
-    expect(audienceLabel({ ...account(), ownerDisplayName: "Alex" })).toBe("Personal · Alex");
-    expect(audienceLabel({ ...account() })).toBe("Personal · you");
+    expect(audienceLabel({ ...account("Shared") })).toBe("Everyone in the household");
+    expect(audienceLabel({ ...account(), ownerDisplayName: "Alex" })).toBe("Only Alex");
+    expect(audienceLabel({ ...account(), ownerUserId: "me", ownerDisplayName: "Alex" }, "me")).toBe("Only you");
+    expect(audienceLabel({ ...account() })).toBe("Only you");
   });
 
   it("uses schema-defined extension account settings", () => {
@@ -704,7 +711,7 @@ it("account cards distinguish the owner from the creator", () => {
       createdByUserId: "admin",
       creatorDisplayName: "Admin",
     }),
-  ).toBe("Personal · belongs to Listener (added by Admin)");
+  ).toBe("Only Listener · added by Admin");
   expect(
     accountOwnershipLabel({
       ...account(),
@@ -713,8 +720,10 @@ it("account cards distinguish the owner from the creator", () => {
       createdByUserId: "owner",
       creatorDisplayName: "Listener",
     }),
-  ).toBe("Personal · Listener");
-  expect(accountOwnershipLabel(account())).toBe("Personal · Unknown user");
+  ).toBe("Only Listener");
+  expect(accountOwnershipLabel({ ...account(), ownerUserId: "owner", ownerDisplayName: "Listener" }, "owner")).toBe(
+    "Only you",
+  );
 });
 
 describe("account audience choices", () => {
@@ -734,4 +743,39 @@ it("labels an automatic lyrics timeout with a lyrics-specific next step", () => 
   const reasonCode = "lyrics-upstream-busy-or-timed-out";
   expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode })).toBe("Lyrics upstream busy or timed out");
   expect(checkGuide(reasonCode)?.step).toBe("The lyrics upstream is busy or timed out. Try another lyrics source.");
+});
+
+describe("one word for what works", () => {
+  it("says what doesn't work before what does", () => {
+    expect(workSentence(["metadata", "playlist"], ["streaming"])).toBe(
+      "Streaming isn't working. Metadata and Playlists work.",
+    );
+    expect(workSentence(["metadata", "streaming"], [])).toBe("Metadata and Streaming all work.");
+    expect(workSentence([], ["download", "streaming"])).toBe("Downloads and Streaming aren't working.");
+  });
+
+  it("leaves neutral and stale results out", () => {
+    expect(
+      workSplit([
+        { capability: "metadata", ready: true, health: "healthy" },
+        { capability: "download", ready: false, health: "degraded", reasonCode: "download-not-verified" },
+        { capability: "streaming", ready: false, health: "degraded", reasonCode: "auth_expired", stale: true },
+        { capability: "playlist", ready: false, health: "degraded", reasonCode: "service_unavailable" },
+      ]),
+    ).toEqual({ working: ["metadata"], failing: ["playlist"] });
+  });
+
+  it("maps every account summary to one word and tone", () => {
+    expect(Object.values(summaryWords)).toEqual([
+      "Working",
+      "Partly working",
+      "Sign in needed",
+      "Not working",
+      "Off",
+      "Not checked yet",
+    ]);
+    expect(sourceWordTone("Partly working")).toBe("warn");
+    expect(sourceWordTone("Not working")).toBe("stop");
+    expect(sourceWordTone("3 waiting")).toBe("warn");
+  });
 });

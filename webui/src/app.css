@@ -6434,6 +6434,17 @@
     font-size: 0.8125rem;
   }
 
+  .service-account-work {
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: 0.875rem;
+  }
+
+  .service-account.leftover .service-account-title strong {
+    color: var(--color-ink-muted);
+    font-weight: 500;
+  }
+
   .service-account-actions {
     display: flex;
     grid-column: 1 / -1;

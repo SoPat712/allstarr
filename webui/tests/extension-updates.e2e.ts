@@ -677,7 +677,7 @@ test("extension sign-in goes to the sign-in helper without opening the verificat
     panel.getByText("Allstarr's sign-in helper is signing in. This usually takes under a minute."),
   ).toBeVisible();
   await expect(panel.getByRole("link", { name: "Open verification page" })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Check now" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Refresh" })).toBeVisible();
   expect(mock.writes.at(-1)).toEqual({ action: "start", body: { expectedRevision: 1 } });
 });
 
@@ -777,10 +777,10 @@ test("extension sign-in recovers from expiry, cancellation and package changes o
   await page.unroute("**/api/admin/extensions/packages/signed/session**");
   const expired = await mockSignedSessionExtension(page, { state: "expired", expiresAt: "2026-01-01T00:00:00Z" });
   await panel.getByRole("button", { name: "Check again" }).click();
-  await expect(panel.getByText("Sign-in expired")).toBeVisible();
+  await expect(panel.getByText("Sign in needed")).toBeVisible();
   expect(mock.writes).toHaveLength(0);
 
-  const reconnect = panel.getByRole("button", { name: "Reconnect" });
+  const reconnect = panel.getByRole("button", { name: "Sign in" });
   await reconnect.focus();
   await page.keyboard.press("Enter");
   await expect(panel.getByRole("link", { name: "Open verification page" })).toBeFocused();

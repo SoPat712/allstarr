@@ -395,7 +395,7 @@ for (const viewport of viewports) {
         .locator(".service-account")
         .getByRole("button", { name: /^Actions for / })
         .click();
-      await expect(page.getByRole("menuitem", { name: /^(Disable|Pause)$/ })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: "Turn off", exact: true })).toBeVisible();
       await expect(page.getByRole("menuitem", { name: "Edit access" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       shared = true;
@@ -944,11 +944,11 @@ for (const theme of ["light", "dark"]) {
     expect(footer!.y + footer!.height).toBeCloseTo(667, 0);
     await page.setViewportSize({ width: 390, height: 667 });
     await expect(navigation).toHaveAttribute("inert", "");
-    await panel.getByRole("button", { name: "Check now", exact: true }).focus();
+    await panel.getByRole("button", { name: "Check again", exact: true }).focus();
     await page.keyboard.press("Tab");
     expect(await panel.evaluate(element => element.contains(document.activeElement))).toBe(true);
     await page.keyboard.press("Shift+Tab");
-    await expect(panel.getByRole("button", { name: "Check now", exact: true })).toBeFocused();
+    await expect(panel.getByRole("button", { name: "Check again", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
     await expect(opener).toBeFocused();
@@ -987,7 +987,7 @@ for (const width of [390, 1280]) {
     await page.goto("#/integrations/services/lumen-audio");
     const panel = page.getByRole("dialog", { name: "Lumen Audio", exact: true });
     await panel.locator(".source-more > summary").click();
-    const action = panel.getByRole("button", { name: "Measure start time", exact: true });
+    const action = panel.getByRole("button", { name: "Measure playback start", exact: true });
     await action.evaluate(element => element.scrollIntoView({ block: "start" }));
     await expect(action).toBeInViewport();
     await expect(panel.getByRole("heading", { name: "Lumen Audio", exact: true })).toBeInViewport();
@@ -1017,7 +1017,7 @@ for (const width of [390, 1280]) {
     const region = page.getByRole("region", { name: "Notifications" });
     await page.locator(".source-more > summary").click();
     await panel.getByRole("button", { name: "Actions for Lumen account" }).click();
-    await page.getByRole("menuitem", { name: "Disable", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Turn off", exact: true }).click();
     const undo = region.getByRole("button", { name: "Undo", exact: true });
     await undo.focus();
     await expect(undo).toBeFocused();
@@ -1027,7 +1027,7 @@ for (const width of [390, 1280]) {
     await expect(panel).toBeVisible();
 
     await panel.getByRole("button", { name: "Actions for Lumen account" }).click();
-    await page.getByRole("menuitem", { name: "Disable", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Turn off", exact: true }).click();
     await expect(undo).toBeVisible();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
     await expect(panel).toHaveCount(0);

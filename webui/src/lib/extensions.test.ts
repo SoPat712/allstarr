@@ -180,14 +180,14 @@ describe("extension sign-in", () => {
     expect(renewalFailureText("token=private")).not.toContain("private");
     expect(renewalFailureText("renewal_capped", "2026-10-17T16:11:00Z")).toContain("Sign in again before then");
     expect(renewalFailureText("renewal_capped")).toContain("renewed any further");
-    expect(renewalFailureText("verification_required")).toContain("Reconnect");
+    expect(renewalFailureText("verification_required")).toContain("Use Sign in");
     expect(renewalFailureText(null)).toBe("");
   });
   it("names every session state in words, not only color", () => {
     expect(sessionSummary({ state: "signed_out" })).toMatchObject({ label: "Not signed in", badge: "suggested" });
     expect(sessionSummary({ state: "verification_pending" })).toMatchObject({ label: "Verification needed" });
     expect(sessionSummary({ state: "expired", expiresAt: "2026-01-01T00:00:00Z" })).toMatchObject({
-      label: "Sign-in expired",
+      label: "Sign in needed",
       badge: "degraded",
     });
     const signedIn = sessionSummary({ state: "signed_in", expiresAt: "2099-06-15T12:00:00Z" }, "en-US");

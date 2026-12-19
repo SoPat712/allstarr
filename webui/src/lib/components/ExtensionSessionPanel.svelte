@@ -312,7 +312,7 @@
         disabled={Boolean(busy)}
         onclick={() => void refreshSession()}
       >
-        Check now
+        Refresh
       </Button>
     </div>
   {:else if session && helper === "failed"}
@@ -333,7 +333,7 @@
         {busy === "start"
           ? "Starting…"
           : session.state === "expired"
-            ? "Reconnect"
+            ? "Sign in"
             : helper
               ? "Sign in"
               : "Start verification"}

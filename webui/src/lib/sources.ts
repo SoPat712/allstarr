@@ -1,4 +1,5 @@
 import type {
+  AccountSummary,
   CtsMeasurement,
   ProviderAccount,
   ProviderDefinition,
@@ -91,7 +92,7 @@ const checkGuides: Record<string, CheckGuide> = {
   },
   "browser-check-required": {
     label: "Needs a browser check",
-    step: "The service now asks for a check in a web browser before it plays songs. Allstarr runs on a server and can't complete it, so its songs come from other sources until the service changes.",
+    step: "The service asks for a check in a web browser before it plays songs. The session helper that comes with Allstarr passes it and renews it by itself; if the helper is off or still working on it, songs come from your other sources until it's done.",
   },
   service_unavailable: {
     label: "Source service unavailable",
@@ -306,8 +307,26 @@ export const lyricsSourceDisplayName = (providers: ProviderDefinition[], id: str
       ? "Kept LRC"
       : providerDisplayName(providers, id, humanize(id));
 
-export function accountSubtitle(account: { scope: string; customLabel?: string | null }) {
-  const audience = account.scope === "Shared" ? "Shared with everyone" : "Personal";
+// Who can use an account, in the words the whole page uses: the household, the listener reading, or one named person.
+export function accountAudience(
+  account: { scope: string; ownerUserId?: string | null; ownerDisplayName?: string | null },
+  currentUserId = "",
+) {
+  if (account.scope === "Shared") return "Everyone in the household";
+  if (currentUserId && account.ownerUserId === currentUserId) return "Only you";
+  return account.ownerDisplayName ? `Only ${account.ownerDisplayName}` : "Only you";
+}
+
+export function accountSubtitle(
+  account: {
+    scope: string;
+    customLabel?: string | null;
+    ownerUserId?: string | null;
+    ownerDisplayName?: string | null;
+  },
+  currentUserId = "",
+) {
+  const audience = accountAudience(account, currentUserId);
   return account.customLabel ? `${audience} · ${account.customLabel}` : audience;
 }
 
@@ -322,27 +341,81 @@ export function accountDisplayLabel(account: ProviderAccount, serviceName: strin
   return "";
 }
 
-export function audienceLabel(account: ProviderAccount) {
-  if (account.scope === "Shared") return "Shared";
-  return account.ownerDisplayName ? `Personal · ${account.ownerDisplayName}` : "Personal · you";
+export function audienceLabel(account: ProviderAccount, currentUserId = "") {
+  return accountAudience(account, currentUserId);
 }
 
-export function accountOwnershipLabel(account: ProviderAccount) {
-  const owner = account.ownerDisplayName || "Unknown user";
+export function accountOwnershipLabel(account: ProviderAccount, currentUserId = "") {
   const differentCreator =
     account.scope === "Personal" &&
     account.creatorDisplayName &&
     (account.createdByUserId && account.ownerUserId
       ? account.createdByUserId !== account.ownerUserId
-      : account.creatorDisplayName !== owner);
-  const label =
-    account.scope === "Shared"
-      ? "Shared with everyone"
-      : differentCreator
-        ? `Personal · belongs to ${owner} (added by ${account.creatorDisplayName})`
-        : `Personal · ${owner}`;
+      : account.creatorDisplayName !== account.ownerDisplayName);
+  const audience = accountAudience(account, currentUserId);
+  const label = differentCreator ? `${audience} · added by ${account.creatorDisplayName}` : audience;
   return account.customLabel ? `${label} · ${account.customLabel}` : label;
 }
+
+/** The one word the Sources page, Home and the accounts table use for an account or a service. */
+export type SourceWord = "Working" | "Partly working" | "Sign in needed" | "Not working" | "Off" | "Not checked yet";
+
+export const summaryWords: Record<AccountSummary, SourceWord> = {
+  working: "Working",
+  partly: "Partly working",
+  "sign-in": "Sign in needed",
+  failing: "Not working",
+  off: "Off",
+  unchecked: "Not checked yet",
+};
+
+export function sourceWordTone(word: string): "ok" | "stop" | "warn" | "neutral" {
+  if (word === "Working") return "ok";
+  if (word === "Not working") return "stop";
+  if (word === "Partly working" || word === "Sign in needed" || word.endsWith(" waiting")) return "warn";
+  return "neutral";
+}
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "Streaming isn't working. Metadata and Playlists work." from what works and what doesn't. */
+export function workSentence(working: string[], failing: string[]) {
+  const names = (ids: string[]) => listLabel([...new Set(ids.map(checkName))]);
+  const parts: string[] = [];
+  if (failing.length)
+    parts.push(`${capitalized(names(failing))} ${failing.length === 1 ? "isn't" : "aren't"} working.`);
+  if (working.length)
+    parts.push(
+      failing.length
+        ? `${capitalized(names(working))} ${working.length === 1 ? "works" : "work"}.`
+        : `${capitalized(names(working))} ${working.length === 1 ? "works" : "all work"}.`,
+    );
+  return parts.join(" ");
+}
+
+// Results that say nothing about whether the service works, matching diagnosticIsNeutral.
+const neutralReasons = new Set(["probe_not_available", "download-not-verified", "sample-unavailable"]);
+
+/** Splits an account's or service's checks into what works and what doesn't; neutral and stale rows count for neither. */
+export function workSplit(
+  checks: { capability: string; ready: boolean; health: string; reasonCode?: string | null; stale?: boolean }[],
+) {
+  const working: string[] = [];
+  const failing: string[] = [];
+  for (const check of checks) {
+    if (check.stale) continue;
+    if (check.ready && check.health === "healthy") working.push(check.capability);
+    else if (check.health === "degraded" && !neutralReasons.has((check.reasonCode ?? "").toLowerCase()))
+      failing.push(check.capability);
+  }
+  return { working, failing };
+}
+
+export const leftoverReasons: Record<string, string> = {
+  "older-catalog": "Left over from an older catalog. Allstarr doesn't use it.",
+  "removed-connection": "Left over from a removed connection. Allstarr doesn't use it.",
+  "extension-uninstalled": "Its extension isn't installed any more. Allstarr doesn't use it.",
+};
 
 export function sourceStatus(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
   if (provider.status === "disabled") return "disabled";

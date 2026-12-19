@@ -687,7 +687,23 @@ export type ProviderAccount = {
   };
   createdAt: string;
   updatedAt: string;
+  // One word for the account from its own checks and sign-in; absent from servers older than 3.0.0-rc.2.
+  summary?: AccountSummary | null;
+  working?: string[];
+  failing?: string[];
+  checkedAt?: string | null;
+  session?: {
+    state: "signed-in" | "expired" | "needs-verification" | "signed-out";
+    expiresAt?: string | null;
+    renewsAutomatically?: boolean;
+  } | null;
+  sessionRenewedAt?: string | null;
+  // Left from an older catalog or a removed connection: Allstarr doesn't use it, and only a person removes it.
+  leftover?: boolean;
+  leftoverReason?: "older-catalog" | "removed-connection" | "extension-uninstalled" | null;
 };
+
+export type AccountSummary = "working" | "partly" | "sign-in" | "failing" | "off" | "unchecked";
 
 export type ProviderHealth = {
   provider: string;
@@ -713,6 +729,12 @@ export type ProviderHealth = {
   automaticPausedAt?: string | null;
   failureCount?: number | null;
   automaticPauseReasonCode?: string | null;
+  checkedAt?: string | null;
+  // The check said "sign in" before the latest sign-in, so it no longer applies.
+  stale?: boolean;
+  sessionRenewedAt?: string | null;
+  accountSummary?: AccountSummary | null;
+  accountLeftover?: boolean;
 };
 
 export type ProviderCapabilityScore = {
@@ -778,6 +800,14 @@ export type ConnectivityResult = {
   error?: string | null;
   success?: boolean;
   healthy?: boolean;
+  // Each capability of a whole-account check, probed side by side.
+  capabilities?: {
+    capability: string;
+    health: string;
+    reasonCode?: string | null;
+    checkedAt?: string | null;
+    latencyMs?: number | null;
+  }[];
   health?: string;
   latencyMs?: number;
   bars?: number;
