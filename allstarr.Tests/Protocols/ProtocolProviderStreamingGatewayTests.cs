@@ -103,6 +103,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, error.StatusCode);
         Assert.Equal(clears ? ProtocolProviderGateway.TransientRetryAfter : null, error.RetryAfter);
+        Assert.Equal(!clears, error.Lasting);
     }
 
     private sealed class GatewayLog : ILogger<ProtocolProviderGateway>

@@ -214,6 +214,8 @@ public partial class JellyfinController
             _logger.LogWarning("External playback unavailable: {Reason}", unavailable.Message);
             if (unavailable.RetryAfter is { } wait)
                 Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // A proxy's or a restarting server's 503 says nothing, so an app can tell this one from them and skip the song.
+            else if (unavailable.Lasting) Response.Headers["X-Allstarr-Playback"] = "unplayable";
         }
         else if (ex is HttpRequestException httpRequestException && httpRequestException.StatusCode.HasValue)
         {

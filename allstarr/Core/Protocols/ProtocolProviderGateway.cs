@@ -224,6 +224,13 @@ public sealed class ProtocolProviderUnavailableException(ProviderError error)
 {
     /// <summary>When the cause clears by itself (a source that is unwell or rate limited), how long to wait first.</summary>
     public TimeSpan? RetryAfter => error.RetryAfter;
+
+    /// <summary>
+    /// The song can't play until someone changes a setting: no source may play it (each is off, manual-only or has no
+    /// account), or Apple needs a sign-in or a gateway update. Asking again soon won't help, so apps can skip it.
+    /// </summary>
+    public bool Lasting => error.Code is "no-playable-source" || error.Code == ProviderError.AppleDownloadSignInRequired().Code ||
+        error.Code == ProviderError.AppleDownloadGatewayUpdateRequired().Code;
 }
 
 public sealed record ProtocolProviderStream(

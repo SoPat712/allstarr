@@ -12,7 +12,7 @@ public sealed class AllstarrCorsPolicyProvider(IOptions<CorsOptions> options, Cl
     {
         var policy = await _defaults.GetPolicyAsync(context, policyName);
         if (policy == null || !await availability.IsEnabledAsync(context)) return policy;
-        var builder = new CorsPolicyBuilder(policy).WithExposedHeaders("X-Allstarr-Playback-Request");
+        var builder = new CorsPolicyBuilder(policy).WithExposedHeaders("X-Allstarr-Playback-Request", "X-Allstarr-Playback");
         if (policy.AllowAnyHeader) return builder.Build();
         var headers = context.Request.Headers.AccessControlRequestHeaders.ToString().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Where(header => header.StartsWith("X-Allstarr-", StringComparison.OrdinalIgnoreCase) ||
