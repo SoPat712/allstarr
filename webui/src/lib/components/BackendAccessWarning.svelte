@@ -2,7 +2,6 @@
   import { Button } from "$lib/components/ui/button";
   import { onMount } from "svelte";
   import { setupAccess } from "$lib/access-api";
-  import { settings as config } from "$lib/api";
   // "new": access was never given (a fresh install, or one set up without scan access); "broken": saved access stopped
   // working, or version 2's access waits to be restored from the import.
   let missing = $state<"" | "new" | "broken">("");
@@ -15,7 +14,8 @@
       const restorable =
         settings.connectionSaved &&
         !settings.configured &&
-        (await config.migrationStatus().catch(() => null))?.serviceAccessAvailable === true;
+        (await import("$lib/api").then(({ settings: config }) => config.migrationStatus()).catch(() => null))
+          ?.serviceAccessAvailable === true;
       if (active) missing = settings.connectionSaved && (settings.configured || restorable) ? "broken" : "new";
     })().catch(() => {});
     return () => {
