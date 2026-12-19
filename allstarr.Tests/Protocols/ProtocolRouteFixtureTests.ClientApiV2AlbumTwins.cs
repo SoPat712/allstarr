@@ -171,6 +171,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(4, twin["songCount"]!.GetValue<int>());
         Assert.Equal("titles", twin["by"]!.GetValue<string>());
         Assert.False(twin.ContainsKey("libraryId"), text);
+        Assert.Equal("ext-deezer-album-7", Assert.Single(twin["aliases"]!.AsArray())!.GetValue<string>());
         Assert.False(twin.ContainsKey("reason"), text);
 
         // The songs the library lacks, in album order, each with its place on the service album.
@@ -225,6 +226,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("deezer", could["provider"]!["id"]!.GetValue<string>());
         Assert.Equal(4, could["songCount"]!.GetValue<int>());
         Assert.Equal(reason, could["reason"]!.GetValue<string>());
+        Assert.Equal("ext-deezer-album-7", Assert.Single(could["aliases"]!.AsArray())!.GetValue<string>());
         Assert.False(could.ContainsKey("by"), text);
     }
 

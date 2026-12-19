@@ -209,6 +209,10 @@ public sealed record V2AlbumTwinRef(
      Description("The media server album, which library album pages open by. Absent for a service album.")]
     public string? LibraryId => V2Ids.LibrarySource(Id, V2IdKind.Album);
 
+    [JsonPropertyName("aliases"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("The older service id of a service album, which the media-server routes accept. Absent for a library album.")]
+    public IReadOnlyList<string>? Aliases => V2Ids.ServiceSource(Id, V2IdKind.Album) is { } source ? [source] : null;
+
     [JsonPropertyName("provider"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("The service of a service album; absent for a library album.")]
     public V2Provider? Provider { get; init; }

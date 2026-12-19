@@ -11327,6 +11327,16 @@
             ],
             "description": "The media server album, which library album pages open by. Absent for a service album."
           },
+          "aliases": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The older service id of a service album, which the media-server routes accept. Absent for a library album."
+          },
           "provider": {
             "type": [
               "null",
