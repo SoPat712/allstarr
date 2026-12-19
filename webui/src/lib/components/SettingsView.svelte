@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { countLabel } from "$lib/count-label";
   import { storageSegments as measuredStorageSegments } from "$lib/storage-usage";
@@ -206,7 +207,8 @@
     const setting = query.get("setting");
     if (initialPanel || (setting && settingPage(setting) === "health")) {
       const rest = query.toString();
-      window.location.replace(`#/settings/health${rest ? `?${rest}` : ""}`);
+      // Through the router, so its own handling of the first address can't put the old one back.
+      void goto(`#/settings/health${rest ? `?${rest}` : ""}`, { replaceState: true, keepFocus: true, noScroll: true });
     }
   });
   const href = (id: string) => `#/settings/${id}`;
