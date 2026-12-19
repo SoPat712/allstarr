@@ -123,12 +123,17 @@ public sealed partial class OnboardingStateService(
             cancellationToken);
     }
 
+    /// <summary>
+    /// Records an import in the guide. An administrator's own import also reviews the "Review previous settings" step;
+    /// one that ran by itself leaves the step open until an administrator acknowledges its result.
+    /// </summary>
     internal static async Task<OnboardingStateRecord> MarkLegacyImportAsync(
         AllstarrDbContext db,
         Guid userId,
         bool backendIdentityReady,
         DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool reviewed = true)
     {
         var state = await db.OnboardingStates.SingleOrDefaultAsync(
             item => item.UserId == userId,
@@ -140,7 +145,8 @@ public sealed partial class OnboardingStateService(
         }
 
         var steps = ReadSteps(state).Where(step => step != "skip:" + LegacyEnvironmentStep &&
-            (!backendIdentityReady || step != "skip:" + BackendIdentityStep)).Append(LegacyEnvironmentStep);
+            (!backendIdentityReady || step != "skip:" + BackendIdentityStep));
+        if (reviewed) steps = steps.Append(LegacyEnvironmentStep);
         if (backendIdentityReady)
         {
             steps = steps.Append(BackendIdentityStep);
@@ -150,6 +156,27 @@ public sealed partial class OnboardingStateService(
         state.UpdatedAt = now;
         state.Revision++;
         return state;
+    }
+
+    /// <summary>An administrator acknowledged an import's result: the guide's review step is done for them.</summary>
+    internal static async Task MarkLegacyReviewedAsync(
+        AllstarrDbContext db,
+        Guid userId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!await db.Users.AnyAsync(item => item.Id == userId, cancellationToken)) return;
+        var state = await db.OnboardingStates.SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        if (state == null)
+        {
+            state = Create(userId, "legacy-env-import", now);
+            db.OnboardingStates.Add(state);
+        }
+        var steps = ReadSteps(state);
+        if (steps.Contains(LegacyEnvironmentStep, StringComparer.Ordinal)) return;
+        SetSteps(state, steps.Where(step => step != "skip:" + LegacyEnvironmentStep).Append(LegacyEnvironmentStep));
+        state.UpdatedAt = now;
+        state.Revision++;
     }
 
     private static async Task<OnboardingStateRecord> GetOrCreateAsync(

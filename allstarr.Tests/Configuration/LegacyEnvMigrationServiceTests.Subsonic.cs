@@ -180,6 +180,10 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var status = await service.GetStatusAsync();
         Assert.False(status.NeedsReview);
         Assert.NotNull(first);
+        // Acknowledging the result is what reviews the guide's "Review previous settings" step.
+        await using (var db = await _factory.CreateDbContextAsync())
+            Assert.Contains($"\"{OnboardingStateService.LegacyEnvironmentStep}\"",
+                (await db.OnboardingStates.SingleAsync(item => item.UserId == _userId)).CompletedStepsJson, StringComparison.Ordinal);
         Assert.Equal(first, status.LastResult!.AcknowledgedAt);
         // The receipt is still read as the import's result: running the same file again replays it, not a second import.
         Assert.Equal(1, status.LastResult.SettingsImported);

@@ -161,6 +161,8 @@ public sealed partial class LegacyEnvMigrationService
         node[SummaryProperty] = JsonSerializer.SerializeToNode(
             summary with { AcknowledgedAt = _clock.UtcNow, AcknowledgedByUserId = administratorUserId }, JsonOptions);
         receipt.ResultJson = node.ToJsonString(JsonOptions);
+        // An import that ran by itself left the guide's review step open until now.
+        await OnboardingStateService.MarkLegacyReviewedAsync(db, administratorUserId, _clock.UtcNow, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return true;
     }

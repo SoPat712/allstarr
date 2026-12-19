@@ -29,7 +29,7 @@ If you'd rather review the import before anything is saved, add `Setup__Automati
 8. Check the imported playlists in **Library → Playlists**, and the file check in **Activity → Jobs** (**Import existing media**).
 9. Create and download a verified backup in **Settings → Backups and health**.
 
-Importing marks the **Review previous settings** step as reviewed, but it doesn't finish the whole guide.
+Importing from this step marks **Review previous settings** as reviewed, but it doesn't finish the whole guide. After an import that ran by itself, the step stays open until an administrator reviews it, which also marks **What was imported** as read.
 
 One hard rule: version 2 and version 3 must never run against the same cache, download, kept or library folder at the same time.
 

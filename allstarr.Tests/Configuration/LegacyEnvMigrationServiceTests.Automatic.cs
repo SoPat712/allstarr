@@ -37,7 +37,10 @@ public sealed partial class LegacyEnvMigrationServiceTests
         await using (var db = await _factory.CreateDbContextAsync())
         {
             Assert.Single(await db.LegacyEnvImports.ToArrayAsync());
-            Assert.Equal(_userId, (await db.OnboardingStates.SingleAsync()).UserId);
+            var onboarding = await db.OnboardingStates.SingleAsync();
+            Assert.Equal(_userId, onboarding.UserId);
+            // Nobody has looked at what the import did yet, so the guide's review step stays open.
+            Assert.DoesNotContain(OnboardingStateService.LegacyEnvironmentStep, onboarding.CompletedStepsJson, StringComparison.Ordinal);
             Assert.Equal("30", (await db.RuntimeSettings.SingleAsync(item => item.Key == "Cache:LyricsDays")).ValueJson.Trim('"'));
             Assert.Single(await db.SecretReferences.ToArrayAsync());
             Assert.Single(await db.Users.ToArrayAsync());

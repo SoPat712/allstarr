@@ -951,7 +951,8 @@ public sealed partial class LegacyEnvMigrationService
                         state.ActorUserId.Value,
                         identityPlan.Ready,
                         appliedAt,
-                        cancellationToken);
+                        cancellationToken,
+                        reviewed: !state.Automatic);
                 }
                 var importId = Guid.CreateVersion7();
                 var waiting = WaitingForAdministrator(state);
