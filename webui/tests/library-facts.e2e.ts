@@ -127,7 +127,10 @@ for (const width of [1280, 390]) {
         "You and 1 other",
       );
       await expect(rows.nth(1).locator(width === 1280 ? ".lifecycle-cell" : ".phone-facts")).toContainText("♥ avery");
-      await expect(rows.last().locator(".lifecycle-cell")).toHaveText("");
+      // Nobody recorded as keeping it reads as a dash in the column, and adds nothing to the phone line.
+      await expect(rows.last().locator('.lifecycle-cell [aria-hidden="true"]')).toHaveText("—");
+      await expect(rows.last().locator(".lifecycle-cell .sr-only")).toHaveText("Nobody");
+      await expect(rows.last().locator(".phone-facts")).not.toContainText("—");
       const actions = rows.first().locator(".download-actions");
       const menu = actions.getByRole("button", { name: "Actions for Evening song", exact: true });
       const bounds = (await actions.boundingBox())!,

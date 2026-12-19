@@ -336,15 +336,18 @@ for (const width of [390, 1280])
       const fixture = await mockJellyfin(page, { granted: true });
       await page.goto("/#/library/playlists");
       const row = page.locator(".playlist-row").filter({ hasText: playlist.name });
-      await expect(row.getByText("Order fixing", { exact: true })).toBeVisible();
+      await expect(row.getByText("Updating order", { exact: true })).toBeVisible();
+      // Allstarr puts the order back by itself, so the playlist counts as healthy.
+      await expect(page.getByRole("radio", { name: "Healthy 1", exact: true })).toBeVisible();
+      await expect(page.getByRole("radio", { name: "Needs a look 0", exact: true })).toBeVisible();
       const panel = await openPanel(page);
-      await expect(panel).toContainText("Fixing order at the next update");
+      await expect(panel).toContainText("Updating the order at the next sync");
       await expect(row.getByRole("link", { name: "Allow editing" })).toHaveCount(0);
       await expect(row.getByRole("button", { name: "Rebuild", exact: true })).toHaveCount(0);
       await expect(panel).toContainText("Nothing is missing; only the order is off.");
       await screenshot(page, `playlist-fixing-${width}-${theme}`);
       await panel.getByRole("button", { name: "Fix now", exact: true }).click();
-      await expect(row.getByText("Fixing order at the next update", { exact: true })).toHaveCount(0);
+      await expect(row.getByText("Updating the order at the next sync", { exact: true })).toHaveCount(0);
       expect(fixture.writes).toEqual([
         { method: "POST", path: `/api/admin/playlist-links/${playlist.id}/run`, body: {} },
       ]);
@@ -364,8 +367,8 @@ test("An expired grant keeps the expired sign-in warning even with an order code
 test("Playlist order status accepts spaced outcome codes", async ({ page }) => {
   await mockJellyfin(page, { granted: true, lastRunCode: " order , removal " });
   await page.goto("/#/library/playlists");
-  await expect(page.locator(".playlist-row").getByText("Order fixing", { exact: true })).toBeVisible();
-  await expect(await openPanel(page)).toContainText("Fixing order at the next update");
+  await expect(page.locator(".playlist-row").getByText("Updating order", { exact: true })).toBeVisible();
+  await expect(await openPanel(page)).toContainText("Updating the order at the next sync");
 });
 
 test("Opening a panel menu keeps the page scrollable and the panel width", async ({ page }) => {

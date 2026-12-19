@@ -230,7 +230,11 @@
               currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
             }
           : route === "/library/playlists"
-            ? { initialId: routeQuery.get("playlist") ?? "", currentUserId: session?.user?.allstarrUserId ?? "" }
+            ? {
+                initialId: routeQuery.get("playlist") ?? "",
+                currentUserId: session?.user?.allstarrUserId ?? "",
+                administrator,
+              }
             : route === "/library/mappings"
               ? {
                   initialSearch: routeQuery.get("search") ?? "",

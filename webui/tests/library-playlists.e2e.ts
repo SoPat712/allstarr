@@ -142,12 +142,14 @@ for (const [width, theme] of [
         page.locator(".library-search"),
         page.getByRole("radiogroup", { includeHidden: true, name: "Playlist filters" }),
       );
-    await page.getByRole("radio", { name: /Healthy/ }).click();
+    // Allstarr may edit the Jellyfin copy and fixes the order itself, so the playlist is healthy, not one to look at.
+    await page.getByRole("radio", { name: /Needs a look/ }).click();
     await expect(page.getByText("No playlists match these filters")).toBeVisible();
     await expect(page.getByRole("button", { name: "Clear filters", exact: true })).toBeVisible();
-    await page.getByRole("radio", { name: /Needs a look/ }).click();
+    await page.getByRole("radio", { name: /Healthy/ }).click();
     await page.reload();
-    await expect(page.getByRole("radio", { name: /Needs a look/ })).toBeChecked();
+    await expect(page.getByRole("radio", { name: /Healthy/ })).toBeChecked();
+    await expect(page.locator(".playlist-row").getByText("Updating order", { exact: true })).toBeVisible();
     await mkdir("test-results/ui-library", { recursive: true });
     await page.screenshot({ path: `test-results/ui-library/playlists-${width}-${theme}.png`, fullPage: true });
     await page.getByRole("button", { name: "Open Evening mix playlist details" }).click();
@@ -168,9 +170,22 @@ for (const [width, theme] of [
         page.getByRole("radiogroup", { includeHidden: true, name: "Playlist filters" }),
       );
     await page.screenshot({ path: `test-results/ui-library/playlist-panel-${width}-${theme}.png`, fullPage: true });
+    // A listener picks from plain times; the raw schedule is an administrator's tool.
+    await expect(panel.getByText("Cron schedule")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Edit schedule" })).toHaveCount(0);
+    await panel.getByRole("button", { name: "Sync time", exact: true }).click();
+    await expect(page.getByRole("option", { name: "Daily at 4:00 AM", exact: true })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Custom time…" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    const removal = panel.locator(".setting").filter({ hasText: "Songs removed in" });
+    await expect(removal.locator(".locked")).toHaveText("Always");
+    await expect(removal.locator(".locked")).toHaveAttribute("title", /always leave/);
     await panel.getByRole("switch", { name: "Keep in sync", exact: true }).click();
     await expect.poll(() => writes.filter(item => item.path.endsWith("/schedules/schedule")).length).toBe(1);
     expect(writes.at(-1)?.body.enabled).toBe(false);
+    const when = panel.locator(".setting").filter({ hasText: "When" });
+    await expect(when).toContainText("Turned off");
+    await expect(when.getByRole("button", { name: "Sync time" })).toHaveCount(0);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(panel.getByRole("switch", { name: "Keep in sync", exact: true })).toBeChecked();
     await panel.getByRole("button", { name: "Close", exact: true }).click();

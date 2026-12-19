@@ -141,7 +141,7 @@
   const breakdown = $derived([
     { label: "Matched by Allstarr", value: counts.automatic, color: "var(--color-signal)" },
     { label: "Chosen by you", value: counts.manual, color: "var(--md-sys-color-tertiary)" },
-    { label: "Unsure", value: data?.stats.review ?? 0, color: "var(--warning)" },
+    { label: "Needs a look", value: data?.stats.review ?? 0, color: "var(--warning)" },
     { label: "No match", value: data?.stats.unresolved ?? 0, color: "var(--danger)" },
   ]);
 
@@ -784,15 +784,15 @@
       <header class="mapping-heading">
         <div class="match-title">
           <h2>Matches</h2>
-          {#if administrator}<MatchKindSwitch active="songs" />{/if}<Button
-            class="match-title-action"
-            variant="outline"
-            size="sm"
-            disabled={Boolean(action) || refreshing}
-            onclick={() => (rematchAllOpen = true)}
-          >
-            Rematch all
-          </Button>
+          {#if administrator}<MatchKindSwitch active="songs" /><Button
+              class="match-title-action"
+              variant="outline"
+              size="sm"
+              disabled={Boolean(action) || refreshing}
+              onclick={() => (rematchAllOpen = true)}
+            >
+              Rematch songs
+            </Button>{/if}
         </div>
         <PageStatus
           items={[
@@ -829,7 +829,7 @@
             { id: "needs", label: "Needs a look", count: counts.needs },
             { id: "automatic", label: "Matched by Allstarr", count: counts.automatic },
             { id: "manual", label: "Chosen by you", count: counts.manual },
-            { id: "rejected", label: "Rejected", count: counts.rejected },
+            { id: "rejected", label: "No match", count: counts.rejected },
             { id: "all", label: "All", count: counts.all },
           ]}
           value={view}
@@ -996,15 +996,9 @@
                     </td>
                     <td class="desktop-cell actions-cell">
                       <div class="row-actions">
-                        {@render rowMenu(match)}<Button
-                          variant="text"
-                          size="icon"
-                          class="row-chevron"
-                          aria-label={`Show match for ${match.title || "song"}`}
-                          onclick={() => openMatch(match)}
-                        >
-                          <ChevronRight size={16} aria-hidden="true" />
-                        </Button>
+                        {@render rowMenu(match)}<span class="row-chevron" aria-hidden="true">
+                          <ChevronRight size={16} />
+                        </span>
                       </div>
                     </td>
                   {/if}
@@ -1394,6 +1388,15 @@
     height: 32px;
     min-height: var(--touch-target-min, 32px);
     padding: 0;
+    color: var(--color-ink-muted);
+  }
+  /* A cue only: the row's own button, which covers the row, opens the match. */
+  .row-chevron {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    align-items: center;
+    justify-content: center;
     color: var(--color-ink-muted);
   }
   .check-cell {

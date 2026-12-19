@@ -11,6 +11,7 @@ import {
   groupChip,
   groupPlan,
   groupSubtitle,
+  heldEntries,
   heldState,
   heldSubtitle,
   heldWhen,
@@ -86,15 +87,15 @@ describe("duplicate presentation", () => {
   it("labels each planned action and treats an unknown one as left alone", () => {
     expect(copyAction("keep")).toEqual({ label: "Keep", tone: "ok" });
     expect(copyAction("quarantine")).toEqual({ label: "Move aside", tone: "info" });
-    expect(copyAction("manual")).toEqual({ label: "Leave for you", tone: "warn" });
-    expect(copyAction("delete").label).toBe("Leave for you");
+    expect(copyAction("manual")).toEqual({ label: "For you to decide", tone: "warn" });
+    expect(copyAction("delete").label).toBe("For you to decide");
   });
 
   it("counts what Allstarr can move and what is left for you", () => {
     expect(groupPlan(group([kept, movable, manual]))).toEqual({ movable: 1, manual: 1 });
-    expect(groupChip(group([kept, movable, manual])).label).toBe("1 to move, 1 for you");
+    expect(groupChip(group([kept, movable, manual])).label).toBe("1 to move, 1 for you to decide");
     expect(groupChip(group([kept, movable, { ...movable, libraryTrackId: "t4" }])).label).toBe("2 to move aside");
-    expect(groupChip(group([kept, manual]))).toEqual({ label: "Left for you", tone: "warn" });
+    expect(groupChip(group([kept, manual]))).toEqual({ label: "Kept for you to decide", tone: "warn" });
     expect(groupSubtitle(group([kept, manual]))).toBe("North · 2 copies");
     expect(groupSubtitle(group([kept, manual], { artist: "" }))).toBe("Unknown artist · 2 copies");
   });
@@ -111,6 +112,11 @@ describe("duplicate presentation", () => {
     expect(filterGroups(groups, "manual").map(item => item.key)).toEqual(["b", "c"]);
     expect(filterGroups(groups, "all")).toHaveLength(3);
     expect(filterGroups(groups, "held")).toEqual([]);
+    // Held copies lists exactly what it counts; restored copies show only under All.
+    expect(heldEntries(entries, "held").map(item => item.id)).toHaveLength(filterCounts(groups, entries).held);
+    expect(heldEntries(entries, "held").every(item => !item.restoredAt)).toBe(true);
+    expect(heldEntries(entries, "all").map(item => item.id)).toEqual(["h2"]);
+    expect(heldEntries(entries, "movable")).toEqual([]);
   });
 
   it("describes a copy with its path, format, length, origin and playlist uses", () => {
@@ -183,7 +189,7 @@ describe("duplicate presentation", () => {
     expect(statusItems({ groups: 2, canQuarantine: 1, leftForYou: 3, held: 0 }).map(item => item.label)).toEqual([
       "2 songs with more than one copy",
       "1 copy Allstarr can move aside",
-      "3 copies left for you",
+      "3 copies kept for you to decide",
     ]);
     expect(statusItems({ groups: 1, canQuarantine: 0, leftForYou: 0, held: 4 }).at(-1)?.label).toBe(
       "4 in the holding folder",

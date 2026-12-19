@@ -185,7 +185,7 @@ for (const width of [390, 1280])
       await expect(status).toContainText("Matches above 88% are accepted on their own");
       await expect(page.getByRole("img", { name: /^Matched by Allstarr:/ })).toHaveAttribute(
         "aria-label",
-        "Matched by Allstarr: 2, Chosen by you: 0, Unsure: 2, No match: 1",
+        "Matched by Allstarr: 2, Chosen by you: 0, Needs a look: 2, No match: 1",
       );
       await expect(page.getByRole("radio", { name: "Needs a look 3", exact: true })).toHaveAttribute(
         "aria-checked",
@@ -491,7 +491,7 @@ test("Matches keeps desktop status, rows and panel controls compact", async ({ p
   expect(bar!.width).toBeCloseTo(headingBounds!.width, 0);
   const rematchBounds = await page
     .locator(".match-title")
-    .getByRole("button", { name: "Rematch all", exact: true })
+    .getByRole("button", { name: "Rematch songs", exact: true })
     .boundingBox();
   expect(rematchBounds!.x + rematchBounds!.width).toBeCloseTo(headingBounds!.x + headingBounds!.width, 0);
   const ink = await page.locator(".mapping-queue").evaluate(element => getComputedStyle(element).color);
@@ -499,7 +499,10 @@ test("Matches keeps desktop status, rows and panel controls compact", async ({ p
   await expect(row.locator(".source-copy strong")).toHaveCSS("color", ink);
   await expect(row.locator(".plays-as > span")).toHaveCSS("color", ink);
   const menu = row.getByRole("button", { name: "More actions for Song One", exact: true });
-  const chevron = row.getByRole("button", { name: "Show match for Song One", exact: true });
+  // One button opens the match; the chevron is only a cue.
+  await expect(row.getByRole("button", { name: /^(Open|Show) match for Song One$/ })).toHaveCount(1);
+  await expect(row.getByRole("button", { name: "Open match for Song One", exact: true })).toHaveCount(1);
+  const chevron = row.locator(".row-chevron");
   const menuBounds = await menu.boundingBox(),
     chevronBounds = await chevron.boundingBox();
   expect(menuBounds!.width).toBe(32);
@@ -687,7 +690,7 @@ test("Match status and legend format large counts and put rematch before filters
   await expect(page.getByRole("region", { name: "Page status", exact: true })).toContainText("4,999 songs");
   await expect(page.getByRole("region", { name: "Page status", exact: true })).toContainText("1 needs a look");
   await expect(page.locator(".match-legend")).toContainText("4,991");
-  const rematch = await page.getByRole("button", { name: "Rematch all", exact: true }).boundingBox();
+  const rematch = await page.getByRole("button", { name: "Rematch songs", exact: true }).boundingBox();
   const filters = await page.getByRole("radiogroup", { name: "Match filters", exact: true }).boundingBox();
   expect(rematch!.y).toBeLessThan(filters!.y);
   await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveClass(

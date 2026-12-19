@@ -12,6 +12,7 @@
     filterCounts,
     filterGroups,
     filterLabels,
+    heldEntries,
     groupChip,
     groupPlan,
     groupSubtitle,
@@ -55,6 +56,7 @@
   let revision = 0;
 
   const visible = $derived(filterGroups(groups ?? [], filter));
+  const heldShown = $derived(heldEntries(held ?? [], filter));
   const selected = $derived(groups?.find(group => group.key === selectedKey) ?? null);
   const selectedIndex = $derived(visible.findIndex(group => group.key === selectedKey));
   const tabCounts = $derived(filterCounts(groups ?? [], held ?? []));
@@ -176,6 +178,13 @@
         `Restored ${entry.title} to ${entry.originalPath}. The media server lists it again after its next library scan.`,
       );
       await refresh();
+      // The restored copy leaves Held copies, so focus moves to the next copy to restore, or back to the filters.
+      await tick();
+      document
+        .querySelector<HTMLElement>(
+          '[aria-label="Held copies"] [aria-label^="Restore "], [aria-label="Duplicate filters"] [aria-checked="true"]',
+        )
+        ?.focus();
     } catch (cause) {
       const csrfExpired =
         cause instanceof ApiError && (cause.details as { code?: string } | null)?.code === "duplicates_csrf_required";
@@ -219,35 +228,38 @@
       label="Duplicate filters"
       options={filterLabels.map(item => ({ id: item.id, label: item.label, count: tabCounts[item.id] }))}
     />{/if}
+  {#snippet heldList(entries: QuarantineEntry[], label: string)}
+    <div class="dupe-list" role="list" aria-label={label}>
+      {#each entries as entry (entry.id)}{@const state = heldState(entry)}
+        <div role="listitem">
+          <ItemRow title={entry.title} subtitle={heldSubtitle(entry)}>
+            {#snippet chips()}<span class="dupe-meta">{entry.originalPath}</span><span class="dupe-meta">
+                {heldWhen(entry)}
+              </span>{/snippet}
+            {#snippet pill()}<StatePill filled compact tone={state.tone} text={state.label} />{/snippet}
+            {#snippet trailing()}{#if !entry.restoredAt}<Button
+                  size="sm"
+                  variant="outline"
+                  class="rounded-full"
+                  disabled={restoring.has(entry.id)}
+                  aria-label={`Restore ${entry.title}`}
+                  onclick={() => void restore(entry)}
+                >
+                  {restoring.has(entry.id) ? "Restoring…" : "Restore"}
+                </Button>{/if}{/snippet}
+          </ItemRow>
+        </div>
+      {/each}
+    </div>
+  {/snippet}
   {#if filter === "held"}
     {#if heldError}<ErrorState
         title="The holding folder list is unavailable"
         detail={heldError}
         onretry={loadHeld}
       />{/if}
-    {#if held?.length}
-      <div class="dupe-list" role="list" aria-label="Held copies">
-        {#each held as entry (entry.id)}{@const state = heldState(entry)}
-          <div role="listitem">
-            <ItemRow title={entry.title} subtitle={heldSubtitle(entry)}>
-              {#snippet chips()}<span class="dupe-meta">{entry.originalPath}</span><span class="dupe-meta">
-                  {heldWhen(entry)}
-                </span>{/snippet}
-              {#snippet pill()}<StatePill filled compact tone={state.tone} text={state.label} />{/snippet}
-              {#snippet trailing()}{#if !entry.restoredAt}<Button
-                    size="sm"
-                    variant="outline"
-                    class="rounded-full"
-                    disabled={restoring.has(entry.id)}
-                    aria-label={`Restore ${entry.title}`}
-                    onclick={() => void restore(entry)}
-                  >
-                    {restoring.has(entry.id) ? "Restoring…" : "Restore"}
-                  </Button>{/if}{/snippet}
-            </ItemRow>
-          </div>
-        {/each}
-      </div>
+    {#if heldShown.length}
+      {@render heldList(heldShown, "Held copies")}
       <p class="dupe-note">
         Restoring puts the file back where it was. Playlists, plays and hearts stay with the copy that was kept. Delete
         a held copy yourself from the holding folder once you're sure you don't want it.
@@ -255,7 +267,7 @@
     {:else if held && !heldError}
       <EmptyState
         title="Nothing in the holding folder"
-        description="Copies you move aside wait here, in a hidden folder inside your library folder, until you restore them or delete them yourself."
+        description="Copies you move aside wait here, in a hidden folder inside your library folder, until you restore them or delete them yourself. Restored copies are listed under All."
       />
     {/if}
   {:else}
@@ -292,6 +304,10 @@
           description="Your library holds each song once. Allstarr compares recording codes (ISRC), MusicBrainz recordings, the audio itself, and title, artist and length. Live takes, remixes, other parts and other discs never count as duplicates."
         />{/if}
     {/if}
+    {#if heldShown.length}<section class="dupe-restored" aria-labelledby={`${id}-restored`}>
+        <h3 class="sec-label" id={`${id}-restored`}>Restored copies ({heldShown.length.toLocaleString()})</h3>
+        {@render heldList(heldShown, "Restored copies")}
+      </section>{/if}
   {/if}
 </section>
 
@@ -341,7 +357,7 @@
         {planned.movable
           ? `Allstarr can move ${planned.movable === 1 ? "1 copy" : `${planned.movable} copies`} aside.`
           : "Allstarr can't move any of these copies."}{planned.manual
-          ? ` ${planned.manual === 1 ? "1 copy is" : `${planned.manual} copies are`} left for you to remove.`
+          ? ` ${planned.manual === 1 ? "1 copy is" : `${planned.manual} copies are`} kept for you to decide on.`
           : ""}
       </p>
       <section aria-labelledby={`${id}-copies`}>
@@ -455,6 +471,11 @@
     .dupe-meta + .dupe-meta::before {
       content: "· ";
     }
+  }
+  .dupe-restored {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-2);
   }
   .dupe-note {
     max-width: 44rem;

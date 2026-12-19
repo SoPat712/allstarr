@@ -256,6 +256,21 @@ for (const width of [320, 390])
     });
   }
 
+test("A cached song past its leaving date says it is leaving soon", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockLibrary(page);
+  await page.clock.setSystemTime(new Date("2026-11-20T12:00:00Z"));
+  await page.goto("/#/library/cached");
+  const table = page.locator(".downloads-table-scroll > .library-downloads-table");
+  const leaves = table.locator("tbody > .download-row .lifecycle-cell");
+  await expect(leaves.first()).toHaveText("Leaving soon");
+  await expect(leaves.filter({ hasText: /ago/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = table.locator("tbody > .download-row .phone-facts");
+  await expect(phone.first()).toContainText("Leaving soon");
+  await expect(phone.filter({ hasText: /ago|Leaves Leaving/ })).toHaveCount(0);
+});
+
 for (const viewport of [
   { width: 1280, theme: "light" },
   { width: 1280, theme: "dark" },

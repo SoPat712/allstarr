@@ -1011,7 +1011,7 @@ for (const [width, theme] of [
           /No match: 1/,
         );
         await expect(
-          page.locator(".match-title").getByRole("button", { name: "Rematch all", exact: true }),
+          page.locator(".match-title").getByRole("button", { name: "Rematch songs", exact: true }),
         ).toBeVisible();
         await expect(page.locator(".mapping-pagination")).toHaveCount(0);
       }

@@ -6,6 +6,7 @@
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import LibraryDownloadActions from "$lib/components/LibraryDownloadActions.svelte";
   import { relativeTime } from "$lib/activity";
+  import { cacheLeavesSentence } from "$lib/downloads";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
 
@@ -124,7 +125,7 @@
         <small>{file.artist || "Unknown artist"}{file.album ? ` · ${file.album}` : ""}</small>
         {#if inLibrary}<span class="song-status"><StatePill compact filled tone="ok" text="In library" /></span>{/if}
         <small class="phone-facts">
-          {storage === "cache" ? `Leaves ${lifecycle}` : lifecycle}{lifecycle
+          {storage === "cache" ? cacheLeavesSentence(lifecycle) : lifecycle}{lifecycle
             ? " · "
             : ""}{quality}{#if storage === "kept" && lowerQuality}
             · Below CD quality{/if}
@@ -152,9 +153,12 @@
     {#if storage === "kept" && lowerQuality}<span class="quality-check-badge">Below CD quality</span>{/if}
   </td>
   <td class="lifecycle-cell">
-    <span title={lifecycle}>{lifecycle}</span>{#if file.publicationState === "Imported"}<small>
-        Imported original · read-only
-      </small>{/if}
+    <!-- Nobody recorded as keeping it reads as a dash, like other empty cells. -->
+    {#if lifecycle}<span title={lifecycle}>{lifecycle}</span>{:else}<span aria-hidden="true">—</span><span
+        class="sr-only"
+      >
+        Nobody
+      </span>{/if}{#if file.publicationState === "Imported"}<small> Imported original · read-only </small>{/if}
   </td>
   <td class="size-cell"><span>{size}</span><span class="sr-only">Updated {relativeTime(file.lastModified)}</span></td>
   <td class="download-actions library-download-actions">

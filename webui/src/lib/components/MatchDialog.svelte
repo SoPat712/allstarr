@@ -129,7 +129,7 @@
     title_decorators_ignored: "Title matches without release labels",
     title_fuzzy: "Fuzzy title comparison",
     semantic_version_mismatch: "Different recording version",
-    semantic_version_mismatch_review: "Different version needs review",
+    semantic_version_mismatch_review: "Different version needs a look",
     limited_recording_metadata: "Missing duration and matching album evidence limit this score",
   };
 

@@ -7,6 +7,8 @@ import {
   formatDownloadSize,
   groupDownloadSongs,
   keptByText,
+  cacheLeaves,
+  cacheLeavesSentence,
   qualityDetails,
   qualityWarning,
 } from "./downloads";
@@ -39,6 +41,15 @@ describe("managed download presentation", () => {
     expect(formatDownloadSize(0)).toBe("0 B");
     expect(formatDownloadSize(512)).toBe("512 B");
     expect(formatDownloadSize(3 * 1024 ** 2)).toBe("3 MB");
+  });
+  it("says a cached song past its date is leaving soon, not that it left days ago", () => {
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    expect(cacheLeaves("2026-01-09T12:00:00Z", now)).toBe("Leaving soon");
+    expect(cacheLeaves(null, now)).toBe("No expiry set");
+    expect(cacheLeaves("not a date", now)).toBe("No expiry set");
+    expect(cacheLeavesSentence("Leaving soon")).toBe("Leaving soon");
+    expect(cacheLeavesSentence("No expiry set")).toBe("No expiry set");
+    expect(cacheLeavesSentence("in 3 days")).toBe("Leaves in 3 days");
   });
   it("formats real keepers, multiple people and restricted names", () => {
     expect(keptByText(undefined)).toBe("");

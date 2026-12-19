@@ -26,6 +26,7 @@
   import SearchField from "$lib/components/SearchField.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import {
+    cacheLeaves,
     downloadQualityLabel as qualityLine,
     filterDownloads,
     groupDownloadSongs,
@@ -36,7 +37,6 @@
   } from "$lib/downloads";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { pathValue } from "$lib/settings";
-  import { relativeTime } from "$lib/activity";
   import { newReportRequestId as newRequestId } from "$lib/support";
   import { findProviderDefinition, providerDisplayName } from "$lib/sources";
 
@@ -162,7 +162,7 @@
   function lifecycle(files: ManagedDownload[]) {
     if (cached) {
       const next = files.toSorted((left, right) => expiry(left) - expiry(right))[0];
-      return next.expiresAt ? relativeTime(next.expiresAt) : "No expiry set";
+      return cacheLeaves(next.expiresAt);
     }
     const references = Math.max(...files.map(file => file.referenceCount ?? 0));
     if (!files.some(file => file.explicitlyKept) && !references)

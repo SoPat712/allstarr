@@ -238,7 +238,10 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
   await expect(details.getByText("Test song", { exact: true })).toBeVisible();
   await expect(details).toHaveCSS("overflow", "clip");
   await expect(details.locator(".track-scroll")).toHaveCSS("overflow", "auto");
-  await expect(details.locator(".sync-settings .locked")).toHaveText("Off");
+  // Removal isn't forced here, so the value says so and carries no lock; its tooltip says the same.
+  await expect(details.locator(".sync-settings .locked")).toHaveText("Never");
+  await expect(details.locator(".sync-settings .locked")).toHaveAttribute("title", /stay in the Jellyfin copy/);
+  await expect(details.locator(".sync-settings .locked svg")).toHaveCount(0);
 
   const exactTarget = page.waitForRequest(request =>
     request.url().includes("/api/admin/media-targets/22222222-2222-2222-2222-222222222222/playlists"),
@@ -441,18 +444,20 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   );
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   await page.getByRole("button", { name: "Actions", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Review account rematch", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rematch playlist songs", exact: true }).click();
   await rematchPreview;
-  const rematchDialog = page.getByRole("dialog", { name: "Review full rematch" });
-  await expect(rematchDialog.getByText("1 track needs review")).toBeVisible();
-  await expect(rematchDialog.getByText("Generic external").locator("..")).toContainText("0");
-  await rematchDialog.getByRole("checkbox", { name: /I reviewed these counts/ }).check();
+  const rematchDialog = page.getByRole("dialog", { name: "Rematch playlist songs" });
+  await expect(rematchDialog).toContainText("Allstarr will look again at the 1 song in your playlists");
+  await expect(rematchDialog).toContainText("Songs you chose yourself stay as they are.");
+  await expect(rematchDialog.getByText("Not matched yet", { exact: true }).locator("..")).toContainText("1");
+  await expect(rematchDialog.getByRole("checkbox")).toHaveCount(0);
+  await expect(rematchDialog).not.toContainText(/track|Generic external|Protected manual/);
   const rematchApply = page.waitForRequest(
     item => item.method() === "POST" && item.url().endsWith("/api/admin/playlist-links/rematch/apply"),
   );
-  await rematchDialog.getByRole("button", { name: "Rematch 1 track" }).click();
+  await rematchDialog.getByRole("button", { name: "Rematch 1 song" }).click();
   await rematchApply;
-  await expect(page.getByText("Controlled rematch queued.")).toBeVisible();
+  await expect(page.getByText("Rematching your playlist songs.")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   const openPlaylist = page.getByRole("button", { name: "Open Test playlist playlist details", exact: true });
   await expect(openPlaylist).toBeVisible();
@@ -467,10 +472,10 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await expect(dialog.locator(".coverage-bar")).toHaveCount(0);
   await expect(dialog).not.toContainText("Where songs play from");
   await expect(dialog).not.toContainText("Songs keep their original order.");
-  await expect(dialog.getByText("Needs review", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Needs a look", { exact: true })).toBeVisible();
   await expect(dialog.getByText("No automatic updates", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Show 1 track needing review" }).click();
-  await expect(dialog.getByRole("button", { name: "Track route" })).toContainText("To review (1)");
+  await dialog.getByRole("button", { name: "Show 1 song that needs a look" }).click();
+  await expect(dialog.getByRole("button", { name: "Plays from" })).toContainText("Needs a look (1)");
   const mobileReview = dialog.getByRole("button", { name: "Open mapping details for Test song" });
   await expect.poll(async () => (await mobileReview.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
   await mobileReview.click();
@@ -482,11 +487,11 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await expect(mobileReview).toBeFocused();
   await dialog.getByRole("button", { name: "Close" }).click();
   await openPlaylist.click();
-  await expect(dialog.getByRole("button", { name: "Track route" })).toContainText("All routes");
+  await expect(dialog.getByRole("button", { name: "Plays from" })).toContainText("Plays from anywhere");
   await expect(dialog.getByRole("button", { name: "Actions" })).toBeInViewport();
   await dialog.getByRole("button", { name: "Actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Update now" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Review account rematch" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Rematch playlist songs" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Refresh source" })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1280, height: 800 });

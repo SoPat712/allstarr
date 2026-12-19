@@ -86,7 +86,16 @@ describe("match differences", () => {
         "Live Remix Acoustic Instrumental Sped up Slowed Single Version Radio Edit Remastered Taylor’s Version",
       ),
     ).toHaveLength(10);
-    expect(differenceChips({ ...song, title: "Song (Acoustic)" }, song)).toContain("Not Acoustic");
+    expect(differenceChips({ ...song, title: "Song (Acoustic)" }, song)).toContain(
+      "Original, not the acoustic version",
+    );
+    expect(differenceChips({ ...song, title: "Song (Remix)" }, song)).toContain("Original, not the remix");
+    expect(differenceChips({ ...song, title: "Song (Live)" }, song)).toContain("Original, not the live version");
+    // A match with a version of its own isn't the original, so it only says what it isn't.
+    expect(differenceChips({ ...song, title: "Song (Remix)" }, { ...song, title: "Song (Live)" })).toEqual([
+      "Live",
+      "Not the remix",
+    ]);
   });
   it("never calls missing metadata the same and uses a close length verdict", () => {
     expect(comparisonRows(song, null).every(row => row.verdict === "Can't compare")).toBe(true);
@@ -130,7 +139,7 @@ describe("match confidence presentation", () => {
       text: "By you",
       tone: "neutral",
     });
-    expect(matchPill({ ...match("rejected"), confidence: 1 })).toEqual({ text: "Rejected", tone: "stop" });
+    expect(matchPill({ ...match("rejected"), confidence: 1 })).toEqual({ text: "No match", tone: "stop" });
     expect(matchPill({ ...match("unresolved"), confidence: 0.967, threshold: 0.9 })).toEqual({
       text: "No match",
       tone: "stop",

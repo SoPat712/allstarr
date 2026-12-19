@@ -623,7 +623,9 @@ async function openCollections(page: Page) {
 
 async function discover(page: Page) {
   await page.goto(`/#/library/import?account=${accountId}`);
-  await expect(page.getByRole("heading", { name: "Bring your music", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Move your music from Spotify or Apple Music", exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Spotify account", exact: true })).toHaveText("My Spotify");
   await expect(page.getByRole("navigation", { name: "Music service", exact: true }).getByRole("tab")).toHaveCount(2);
   await expect(page.getByRole("region", { name: "Import status" })).toBeVisible();
@@ -797,7 +799,7 @@ test("Import says which source to reconnect when it can't read the account", asy
   fixture.reconnect = true;
   await page.goto(`/#/library/import?account=${accountId}`);
   await expect(page.getByRole("alert")).toContainText("Reconnect Spotify to see your music.");
-  await expect(page.getByRole("link", { name: "Reconnect in Sources", exact: true })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Sign in again in Sources", exact: true })).toHaveAttribute(
     "href",
     "#/sources/accounts",
   );
@@ -810,7 +812,7 @@ test("Import says a busy service should be tried again rather than reconnected",
   fixture.busy = true;
   await page.goto(`/#/library/import?account=${accountId}`);
   await expect(page.getByRole("alert")).toContainText("Spotify is busy right now. Try again in a few minutes.");
-  await expect(page.getByRole("link", { name: "Reconnect in Sources", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Sign in again in Sources", exact: true })).toHaveCount(0);
   fixture.busy = false;
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(page.getByText("Account verified", { exact: true })).toBeVisible();
@@ -865,13 +867,20 @@ test("Import explains when no supported account is connected", async ({ page }) 
   const fixture = await mockImport(page, []);
   await page.goto("/#/library/import");
   await expect(page.getByText("Connect Spotify first.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Connect an account", exact: true })).toHaveAttribute(
+  // The hint is information, not a success, and goes straight to that service's own page.
+  await expect(page.locator(".import-page .empty-icon .lucide-info")).toBeVisible();
+  await expect(page.locator(".import-page .empty-icon .lucide-check")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Connect Spotify", exact: true })).toHaveAttribute(
     "href",
-    "#/integrations/services",
+    "#/integrations/services/spotify",
   );
   await expect(page.getByRole("navigation", { name: "Music service", exact: true }).getByRole("tab")).toHaveCount(2);
   await page.getByRole("tab", { name: "Apple Music", exact: true }).click();
   await expect(page.getByText("Connect Apple Music first.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connect Apple Music", exact: true })).toHaveAttribute(
+    "href",
+    "#/integrations/services/apple-musickit",
+  );
   expect(fixture.writes).toEqual([]);
 });
 

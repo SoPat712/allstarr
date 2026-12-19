@@ -1,4 +1,20 @@
 import type { ManagedDownload } from "./api";
+import { relativeTime } from "./activity";
+
+const leavingSoon = "Leaving soon",
+  noExpiry = "No expiry set";
+
+/** When a cached song leaves. A date already past means it goes at the next cleanup, not "314 days ago". */
+export function cacheLeaves(expiresAt?: string | null, now = Date.now()) {
+  const at = expiresAt ? new Date(expiresAt).getTime() : Number.NaN;
+  if (!Number.isFinite(at)) return noExpiry;
+  return at <= now ? leavingSoon : relativeTime(expiresAt);
+}
+
+/** The same, as a sentence on its own (the phone layout has no "Leaves cache" column heading). */
+export function cacheLeavesSentence(text: string) {
+  return text === leavingSoon || text === noExpiry ? text : `Leaves ${text}`;
+}
 
 export function keptByText(keepers: ManagedDownload["keptBy"]) {
   if (!keepers?.length) return "";

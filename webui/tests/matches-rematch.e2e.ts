@@ -6,25 +6,35 @@ test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
 });
 
-test("Full rematch replaces automatic decisions in durable batches and protects manual choices", async ({ page }) => {
+test("Rematch songs looks again at automatic matches and keeps the ones you chose", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockApi(page);
   await page.goto("#/library/mappings");
 
-  await page.getByRole("button", { name: "Rematch all" }).click();
-  const dialog = page.getByRole("dialog", { name: "Rematch every automatic decision" });
+  await page.getByRole("button", { name: "Rematch songs", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Rematch songs" });
   await expect(dialog).toBeVisible();
   const dialogBox = await dialog.boundingBox();
   expect(dialogBox).toBeTruthy();
   expect(dialogBox!.x).toBeLessThanOrEqual(1);
   expect(Math.abs(dialogBox!.width - 390)).toBeLessThanOrEqual(1);
   expect(dialogBox!.height).toBeLessThanOrEqual(844 * 0.92 + 1);
-  await expect(dialog).toContainText("115 tracks will be reprocessed");
-  await expect(dialog).toContainText("25 tracks at a time");
-  await expect(dialog.getByText("Protected manual").locator("..").getByRole("definition")).toHaveText("5");
-  const apply = dialog.getByRole("button", { name: "Rematch 115 tracks" });
-  await expect(apply).toBeDisabled();
-  await dialog.getByRole("checkbox").check();
+  await expect(dialog).toContainText(
+    "Allstarr will look again at the 115 songs it matched by itself. Songs you chose yourself stay as they are.",
+  );
+  await expect(dialog).toContainText("It runs in the background; you can keep using Allstarr.");
+  await expect(dialog.getByText("Will be rematched", { exact: true }).locator("..").getByRole("definition")).toHaveText(
+    "115",
+  );
+  await expect(dialog.getByText("You chose", { exact: true }).locator("..").getByRole("definition")).toHaveText("5");
+  await expect(dialog.getByText("Not matched yet", { exact: true }).locator("..").getByRole("definition")).toHaveText(
+    "25",
+  );
+  await expect(dialog.getByRole("definition")).toHaveCount(3);
+  // Plain words only: no algorithm name, worker details or confirmation checkbox.
+  await expect(dialog).not.toContainText(/priority-windows|durable|batches|authoritative|audit|Protected|track/i);
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  const apply = dialog.getByRole("button", { name: "Rematch 115 songs" });
   await expect(apply).toBeEnabled();
   await expect(apply).toBeInViewport();
   const request = page.waitForRequest(
@@ -33,10 +43,25 @@ test("Full rematch replaces automatic decisions in durable batches and protects 
   await apply.click();
   expect((await request).postDataJSON()).toEqual({ confirmationId: "b".repeat(64) });
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Rematching 115 tracks in durable batches.")).toBeVisible();
+  await expect(page.getByText("Rematching 115 songs.")).toBeVisible();
 });
 
-test("Manual and Rejected tabs expose explicit rematch and delete controls", async ({ page }) => {
+test("Only administrators can rematch every song", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/admin/auth/me", route =>
+    route.fulfill({
+      json: {
+        ...(responses["/api/admin/auth/me"] as object),
+        user: { id: "listener", name: "Listener", isAdministrator: false },
+      },
+    }),
+  );
+  await page.goto("#/library/mappings");
+  await expect(page.getByRole("radiogroup", { name: "Match filters" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Rematch (songs|all)$/ })).toHaveCount(0);
+});
+
+test("Chosen by you and No match tabs expose explicit rematch and delete controls", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockApi(page);
   await page.route("**/api/admin/track-matches?*", route => {
@@ -145,8 +170,8 @@ test("Manual and Rejected tabs expose explicit rematch and delete controls", asy
     authorityScope: "personal",
   });
 
-  await page.getByRole("radio", { name: "Rejected 1", exact: true }).click();
-  await expect(page.locator(".mapping-row .state-pill")).toHaveText("Rejected");
+  await page.getByRole("radio", { name: "No match 1", exact: true }).click();
+  await expect(page.locator(".mapping-row .state-pill")).toHaveText("No match");
   await expect(page.locator(".mapping-row .state-pill")).toHaveAttribute("data-tone", "stop");
   await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
   const manualRejection = page.locator(".manual-authority-row");
@@ -329,7 +354,7 @@ test("Mappings keep phone filters, differences and menus readable", async ({ pag
     )
     .toBe(true);
   const row = page.locator(".mapping-row").first();
-  await expect(row.locator(".item-row")).toContainText("Not Remix");
+  await expect(row.locator(".item-row")).toContainText("Original, not the remix");
   const more = row.getByRole("button", { name: "More actions for Test song - Remix" });
   await expect(more).toBeInViewport();
   await more.click();

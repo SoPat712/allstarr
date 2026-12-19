@@ -25,7 +25,7 @@ export function sourceArtwork(match: MatchReviewItem) {
   return providerCover(own) ? match.localTrack?.artworkUrl || match.target?.artworkUrl || own : own;
 }
 export function matchPill(match: MatchReviewItem): { text: string; tone: "ok" | "warn" | "stop" | "neutral" } {
-  if (match.state === "rejected") return { text: "Rejected", tone: "stop" };
+  if (match.state === "rejected") return { text: "No match", tone: "stop" };
   if (match.manualAuthorities?.some(item => item.effective && item.kind !== "rejection") || match.state === "pinned")
     return { text: "By you", tone: "neutral" };
   if (isExact(match)) return { text: "Exact", tone: "ok" };
@@ -58,6 +58,22 @@ const versions: [string, RegExp][] = [
 ];
 export const versionWords = (title?: string | null) =>
   versions.filter(([, pattern]) => pattern.test(title ?? "")).map(([label]) => label);
+// How the playlist's version reads when the match lacks it: "the remix", "the live version".
+const versionNames: Record<string, string> = {
+  Live: "the live version",
+  Remix: "the remix",
+  Acoustic: "the acoustic version",
+  Instrumental: "the instrumental",
+  "Sped up": "sped up",
+  Slowed: "slowed",
+  "Single Version": "the single version",
+  "Radio Edit": "the radio edit",
+  Remastered: "the remaster",
+  "Taylor's Version": "Taylor's Version",
+};
+// The match has none of the playlist's version words, so it is the original; otherwise only what it isn't.
+const missingVersion = (word: string, matchIsOriginal: boolean) =>
+  `${matchIsOriginal ? "Original, not" : "Not"} ${versionNames[word] ?? word.toLocaleLowerCase()}`;
 
 export function differenceChips(source: SongFacts, target: SongFacts | null): string[] {
   if (!target) return [];
@@ -67,7 +83,7 @@ export function differenceChips(source: SongFacts, target: SongFacts | null): st
     source.title?.trim() && target.title?.trim()
       ? [
           ...to.filter(word => !from.includes(word)),
-          ...from.filter(word => !to.includes(word)).map(word => `Not ${word}`),
+          ...from.filter(word => !to.includes(word)).map(word => missingVersion(word, !to.length)),
         ]
       : [];
   if (source.album && target.album && normalized(source.album) !== normalized(target.album))

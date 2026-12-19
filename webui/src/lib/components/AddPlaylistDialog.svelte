@@ -278,7 +278,9 @@
 
   function accountDetail(account: PlaylistSourceAccount) {
     const title = accountTitle(account);
-    return [account.displayName === title ? "" : account.displayName, account.ownerDisplayName, account.accessLabel]
+    // A Shared account has no owner; say who it belongs to rather than the account type.
+    const access = account.scope === "shared" ? "An account the household shares" : account.accessLabel;
+    return [account.displayName === title ? "" : account.displayName, account.ownerDisplayName, access]
       .filter(Boolean)
       .join(" · ");
   }
@@ -1398,8 +1400,8 @@
                 : `${countLabel(sourceCount, "song")} from ${sourceName}`}
             </strong>
             <p class="pl-help">
-              Allstarr checks songs against your library and connected services after you start. Unsure songs go to
-              Matches for you to review.
+              Allstarr checks songs against your library and connected services after you start. Songs that need a look
+              go to Matches.
             </p>
           </section>
           <div class="pl-summary" role="status">

@@ -3,7 +3,7 @@
   import { countLabel } from "$lib/count-label";
   import { newUuid } from "$lib/uuid";
   import { onMount, tick } from "svelte";
-  import { Check } from "@lucide/svelte";
+  import { Check, Info } from "@lucide/svelte";
   import {
     ApiError,
     home,
@@ -563,7 +563,7 @@
 
 <section class="settings-content import-page" aria-label="Move your music collection">
   <header class="import-heading">
-    <div><h2>Bring your music</h2></div>
+    <div><h2>Move your music from Spotify or Apple Music</h2></div>
     {#if runId}<RefreshButton label="Refresh import progress" onrefresh={refresh} />{/if}
   </header>
   <div class="import-toolbar">
@@ -586,12 +586,14 @@
         onretry={!accounts.length ? load : runId && runState !== "choosing" ? refresh : findMusic}
       />
       {#if reconnect}<div class="import-actions">
-          <Button variant="outline" href="#/sources/accounts">Reconnect in Sources</Button>
+          <Button variant="outline" href="#/sources/accounts">Sign in again in Sources</Button>
         </div>{/if}{/if}
     {#if !providerAccounts.length && !runId && !error}
       <EmptyState title={`Connect ${providerName} first.`}>
-        {#snippet icon()}<Check size={24} />{/snippet}{#snippet action()}<Button href="#/integrations/services">
-            Connect an account
+        {#snippet icon()}<Info size={24} />{/snippet}{#snippet action()}<Button
+            href={`#/integrations/services/${encodeURIComponent(providerId)}`}
+          >
+            Connect {providerName}
           </Button>{/snippet}
       </EmptyState>
     {:else if accounts.length || runId}
@@ -769,7 +771,7 @@
           </span>
           <div class="import-step-content">
             <h3>Match</h3>
-            <small>Allstarr finds each song; you review only the unsure ones</small>
+            <small>Allstarr finds each song; you look only at the ones it isn't sure about</small>
           </div>
         </li>
         <li class="import-step" class:current={step === 3} aria-current={step === 3 ? "step" : undefined}>
@@ -807,7 +809,7 @@
             items={[
               { label: `${countLabel(status.total.selected, "song")} checked`, emphasis: true },
               {
-                label: `${status.total.accepted} found · ${status.total.review} unsure · ${status.total.unmatched} missing so far`,
+                label: `${status.total.accepted} found · ${status.total.review} ${status.total.review === 1 ? "needs" : "need"} a look · ${status.total.unmatched} missing so far`,
               },
             ]}
           />
@@ -827,8 +829,8 @@
                 />{/if}
             </div>
           {/each}
-          {#if status.total.review > 0}<section class="import-unsure" aria-label="Unsure so far">
-              <h3>Unsure so far</h3>
+          {#if status.total.review > 0}<section class="import-unsure" aria-label="Needs a look so far">
+              <h3>Needs a look so far</h3>
               {#each collections as collection}{#each (pages[collection.id] ?? []).filter(song => Boolean(song.preview) && needsReview(song)) as song (song.sourceEntryId)}
                   <ItemRow
                     title={song.metadata.title ?? "Untitled"}

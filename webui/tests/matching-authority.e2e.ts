@@ -258,7 +258,7 @@ for (const width of [390, 1280])
     });
     await page.goto("#/library/mappings");
     const row = page.locator(".mapping-row");
-    await expect(row).not.toContainText(/Metadata unavailable|Details unavailable|Same song|Not Live/);
+    await expect(row).not.toContainText(/Metadata unavailable|Details unavailable|Same song|[Nn]ot the live version/);
     if (width < 900) await expect(row.locator(".row-copy p")).toHaveText("Qobuz");
     else {
       await expect(row.locator(".plays-as")).toContainText("Qobuz");

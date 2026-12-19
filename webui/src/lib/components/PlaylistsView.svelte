@@ -48,6 +48,7 @@
   import {
     canFixOrderWithNewCopy,
     canRemovePlaylistFromApps,
+    syncsToJellyfin,
     filterPlaylists,
     filterTracks,
     formatDuration,
@@ -71,7 +72,11 @@
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { providerDisplayName } from "$lib/sources";
 
-  let { initialId = "", currentUserId = "" }: { initialId?: string; currentUserId?: string } = $props();
+  let {
+    initialId = "",
+    currentUserId = "",
+    administrator = false,
+  }: { initialId?: string; currentUserId?: string; administrator?: boolean } = $props();
 
   let playlists = $state<PlaylistLink[]>([]);
   let consent = $state<PlaylistConsentStatus | null>(null);
@@ -212,7 +217,7 @@
     { id: "position", label: "Playlist number" },
     { id: "artist", label: "Artist" },
     { id: "album", label: "Album" },
-    { id: "route", label: "Route" },
+    { id: "route", label: "Plays from" },
     { id: "duration", label: "Duration" },
   ] as const;
   type TrackColumn = (typeof trackColumnOptions)[number]["id"];
@@ -244,9 +249,7 @@
     playlists.filter(item => item.enabled && !needsLook(item)).length +
       keptMixes.filter(item => item.publication?.status === "healthy").length,
   );
-  const orderCount = $derived(
-    playlists.filter(item => Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId)))).length,
-  );
+  const orderCount = $derived(playlists.filter(item => orderUpdating(item) && !needsLook(item)).length);
   const totalSongs = $derived(allPlaylists.reduce((sum, item) => sum + (item.trackCount ?? 0), 0));
   const visiblePlaylists = $derived(
     filterPlaylists<PlaylistLink | PlaylistMix>(allPlaylists, query, "all", sort).filter(
@@ -269,6 +272,16 @@
     const counts = item.countsTowardLibrary ?? own;
     return own === counts ? "" : counts ? " · Songs in your library" : " · Playlist only";
   }
+  // Allstarr may edit the Jellyfin copy and puts its order back at the next sync, so nothing needs you.
+  function orderUpdating(item: PlaylistLink) {
+    const codes = item.lastRunCode?.split(",").map(code => code.trim()) ?? [];
+    return (
+      syncsToJellyfin(item) &&
+      codes.includes("order") &&
+      !codes.includes("credential_expired") &&
+      Boolean(consent?.granted && !consent.needsSignIn)
+    );
+  }
   function needsLook(item: PlaylistLink | PlaylistMix) {
     if (isPlaylistMix(item)) return !item.publication || item.publication.status === "needsLook";
     return (
@@ -277,7 +290,7 @@
       item.metrics.review > 0 ||
       item.unmatchedCount > 0 ||
       item.metrics.rejected > 0 ||
-      Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) ||
+      (Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) && !orderUpdating(item)) ||
       item.lastRunCode === "backend_access_missing"
     );
   }
@@ -299,13 +312,8 @@
     if (!item.enabled) return "Paused";
     if (item.firstSync) return item.firstSync.state === "failed" ? "First sync failed" : "First sync";
     if (item.lastRunCode === "backend_access_missing") return "Access needed";
-    if (jellyfinPlaylistWarning(item, providerName(item.sourceProviderId)))
-      return consent?.granted &&
-        !consent.needsSignIn &&
-        item.lastRunCode?.split(",").some(code => code.trim() === "order")
-        ? "Order fixing"
-        : "Needs a look";
-    return needsLook(item) ? "Needs a look" : "Healthy";
+    if (needsLook(item)) return "Needs a look";
+    return orderUpdating(item) ? "Updating order" : "Healthy";
   }
   // Playlists you made first, then the ones a service makes for you, then ones followed from someone else.
   const playlistGroups = $derived(
@@ -851,8 +859,7 @@
           ...(orderCount
             ? [
                 {
-                  label: `${countLabel(orderCount, "order fixing", "orders fixing")} on the next sync`,
-                  tone: "warn" as const,
+                  label: `Updating the order of ${countLabel(orderCount, "playlist")} at the next sync`,
                 },
               ]
             : []),
@@ -959,7 +966,11 @@
               >
                 {#snippet leading()}<MediaArtwork class="playlist-art" url={playlist.artworkUrl} />{/snippet}
                 {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill
-                      tone={needsLook(playlist) ? "warn" : playlist.firstSync ? "info" : "ok"}
+                      tone={needsLook(playlist)
+                        ? "warn"
+                        : playlist.firstSync || orderUpdating(playlist)
+                          ? "info"
+                          : "ok"}
                       text={rowState(playlist)}
                     />{/if}{/snippet}
                 {#snippet menu()}{#if isServiceMix(playlist) || canRemovePlaylistFromApps(playlist)}
@@ -1049,7 +1060,7 @@
                     rematchOpen = true;
                   }}
                 >
-                  Review account rematch
+                  Rematch playlist songs
                 </DropdownMenu.Item>
                 {#if selected.importMode === "linked"}<DropdownMenu.Item
                     class="bits-menu-item"
@@ -1179,12 +1190,14 @@
           </div>
         {/if}
         {@const editingWarning = jellyfinPlaylistWarning(selected, providerName(selected.sourceProviderId))}
-        {#if editingWarning}<div class="playlist-warning" role="status">
+        {#if editingWarning}<div class="playlist-warning" class:updating={orderUpdating(selected)} role="status">
             <strong>{consent?.needsSignIn ? "Saved Jellyfin sign-in expired" : editingWarning}.</strong>
             {#if consent?.granted && !consent.needsSignIn && selected.lastRunCode
                 ?.split(",")
-                .some(code => code.trim() === "order")}Nothing is missing; only the order is off. Fixing order at the
-              next update{#if details.schedule?.nextRunAt}{` · ${relativeTime(details.schedule.nextRunAt)}`}{/if}. <Button
+                .some(code => code.trim() === "order")}Nothing is missing; only the order is off. Updating the order at
+              the next sync{#if details.schedule?.nextRunAt && Date.parse(details.schedule.nextRunAt) > Date.now()}{` · ${relativeTime(
+                  details.schedule.nextRunAt,
+                )}`}{/if}. <Button
                 variant="text"
                 size="sm"
                 disabled={Boolean(action) || !selected.enabled}
@@ -1223,6 +1236,7 @@
         </div>
         {#key selected.id}<PlaylistSyncSettings
             playlist={selected}
+            {administrator}
             schedule={details.schedule ?? null}
             sourceName={providerName(selected.sourceProviderId)}
             {targetName}
@@ -1252,10 +1266,11 @@
                   type="button"
                   class="review-filter-button"
                   class:active={routeFilter === "review"}
-                  aria-label={`Show ${countLabel(details.reviewCount, "track")} needing review`}
+                  aria-label={`Show ${countLabel(details.reviewCount, "song that needs", "songs that need")} a look`}
                   onclick={() => (routeFilter = "review")}
                 >
-                  {details.reviewCount} to review
+                  {details.reviewCount}
+                  {details.reviewCount === 1 ? "needs" : "need"} a look
                 </button>
               </div>
             {/if}
@@ -1282,7 +1297,7 @@
                   {:else}
                     <strong>No automatic updates</strong>
                   {/if}
-                  {#if selected.importMode === "linked"}<Popover.Root bind:open={scheduleEditorOpen}>
+                  {#if selected.importMode === "linked" && administrator}<Popover.Root bind:open={scheduleEditorOpen}>
                       <Popover.Trigger class="schedule-edit-button" onclick={editSchedule}>
                         {details.schedule ? "Edit schedule" : "Set schedule"}
                       </Popover.Trigger>
@@ -1346,13 +1361,13 @@
               <SearchField bind:value={trackQuery} label="Filter tracks" placeholder="Filter tracks" hiddenLabel />
               <SelectField
                 bind:value={routeFilter}
-                label="Track route"
+                label="Plays from"
                 options={[
-                  { value: "all", label: "All routes" },
+                  { value: "all", label: "Plays from anywhere" },
                   { value: "local", label: providerName(details.targetProtocol) },
                   { value: "external", label: "External" },
-                  { value: "unmatched", label: "Unresolved" },
-                  { value: "review", label: `To review (${details.reviewCount})` },
+                  { value: "unmatched", label: "No match" },
+                  { value: "review", label: `Needs a look (${details.reviewCount})` },
                 ]}
               />
               <SelectField
@@ -1411,7 +1426,7 @@
                       <th scope="col">Track</th>
                       {#if trackColumns.artist}<th scope="col">Artist</th>{/if}
                       {#if trackColumns.album}<th scope="col">Album</th>{/if}
-                      {#if trackColumns.route}<th scope="col">Playback routes</th>{/if}
+                      {#if trackColumns.route}<th scope="col">Plays from</th>{/if}
                       {#if trackColumns.duration}<th scope="col" class="track-duration">Time</th>{/if}
                       <th scope="col"><span class="sr-only">Details</span></th>
                     </tr>
@@ -1441,7 +1456,7 @@
                               <strong class="track-title-static">{track.title}</strong>
                             {/if}
                             {#if isReviewTrack(track)}
-                              <small class="track-review-badge">Needs review</small>
+                              <small class="track-review-badge">Needs a look</small>
                             {/if}
                           </span>
                         </th>
@@ -1802,6 +1817,11 @@
     background: color-mix(in srgb, var(--warning) 12%, var(--color-panel));
     color: var(--warning);
     font-size: var(--text-sm);
+  }
+  /* Allstarr is already fixing the order, so this is a note rather than a warning. */
+  .playlist-warning.updating {
+    background: color-mix(in srgb, var(--color-info) 10%, var(--color-panel));
+    color: var(--color-ink);
   }
   .playlist-kpis {
     display: grid;

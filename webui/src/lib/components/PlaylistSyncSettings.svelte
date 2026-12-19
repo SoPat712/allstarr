@@ -1,5 +1,4 @@
 <script lang="ts">
-  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { playlistLinks, type PlaylistLink, type PlaylistSchedule } from "$lib/api";
   import { LockKeyhole } from "@lucide/svelte";
   import { toast } from "$lib/toasts";
@@ -12,6 +11,7 @@
     schedule,
     sourceName,
     targetName,
+    administrator = false,
     onPlaylist,
     onSchedule,
   }: {
@@ -19,13 +19,28 @@
     schedule: PlaylistSchedule | null;
     sourceName: string;
     targetName: string;
+    administrator?: boolean;
     onPlaylist: (value: PlaylistLink) => void;
     onSchedule: (value: PlaylistSchedule, playlistId: string) => void;
   } = $props();
   let saving = $state(false);
   let error = $state("");
-  let customOpen = $state(false);
+  let customChosen = $state(false);
   const times = ["0 4 * * *", "0 3 * * *", "0 * * * *", "0 3 * * 1"];
+  const syncing = $derived(schedule?.enabled ?? false);
+  const cron = $derived(schedule?.cronExpression ?? "0 4 * * *");
+  // A raw schedule is an administrator's tool: they set one through "Custom time…"; listeners only see that one is set.
+  const custom = $derived(!times.includes(cron));
+  const customOpen = $derived(administrator && (customChosen || custom));
+  const cadence = $derived(
+    custom && !administrator && scheduleCadence(cron).startsWith("Custom") ? "A custom time" : scheduleCadence(cron),
+  );
+  const removalForced = $derived(playlist.mirrorStaleEntries !== false);
+
+  function chooseTime(value: string) {
+    customChosen = value === "custom";
+    if (!customChosen && value !== cron) void changeSchedule({ cronExpression: value });
+  }
 
   async function changeSchedule(
     changes: { enabled?: boolean; cronExpression?: string; timeZoneId?: string },
@@ -176,33 +191,29 @@
     <div class="setting">
       <div>
         <strong>When</strong>
-        <small>{schedule ? scheduleCadence(schedule.cronExpression) : "Choose when to check"}</small>
+        <small>{syncing ? cadence : "Turned off"}</small>
       </div>
-      <SelectField
-        bind:value={
-          () => schedule?.cronExpression ?? "0 4 * * *", cronExpression => void changeSchedule({ cronExpression })
-        }
-        label="Sync time"
-        disabled={saving}
-        options={[
-          { value: "0 4 * * *", label: "Daily at 4:00 AM" },
-          { value: "0 3 * * *", label: "Daily at 3:00 AM" },
-          { value: "0 * * * *", label: "Every hour" },
-          { value: "0 3 * * 1", label: "Mondays at 3:00 AM" },
-          ...(schedule && !times.includes(schedule.cronExpression)
-            ? [{ value: schedule.cronExpression, label: scheduleCadence(schedule.cronExpression) }]
-            : []),
-        ]}
-      />
+      {#if syncing}<SelectField
+          value={customOpen ? "custom" : cron}
+          label="Sync time"
+          disabled={saving}
+          onchange={chooseTime}
+          options={[
+            { value: "0 4 * * *", label: "Daily at 4:00 AM" },
+            { value: "0 3 * * *", label: "Daily at 3:00 AM" },
+            { value: "0 * * * *", label: "Every hour" },
+            { value: "0 3 * * 1", label: "Mondays at 3:00 AM" },
+            ...(administrator
+              ? [{ value: "custom", label: "Custom time…" }]
+              : custom
+                ? [{ value: cron, label: cadence }]
+                : []),
+          ]}
+        />{/if}
     </div>
-    <div class="setting">
-      <div><strong>Songs removed in {sourceName}</strong> <small>Also leave the {targetName} copy</small></div>
-      <span class="locked" title="This playlist requires removed source songs to leave its copy.">
-        <LockKeyhole size={14} aria-hidden="true" />{playlist.mirrorStaleEntries === false ? "Off" : "On"}
-      </span>
-    </div>
-    <AdvancedFold placement="flush" class="sync-advanced" bind:open={customOpen}>
-      <form
+    {#if syncing && customOpen}<form
+        class="sync-custom"
+        aria-label="Custom time"
         onsubmit={event => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -212,10 +223,9 @@
         <label class="field">
           <span>Cron schedule</span><input
             name="cron"
-            bind:value={
-              () => schedule?.cronExpression ?? "0 4 * * *", cronExpression => void changeSchedule({ cronExpression })
-            }
+            value={cron}
             required
+            spellcheck="false"
             onchange={event => void changeSchedule({ cronExpression: event.currentTarget.value })}
           />
         </label><label class="field">
@@ -223,11 +233,22 @@
             name="zone"
             value={schedule?.timeZoneId ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
             required
+            spellcheck="false"
             onchange={event => void changeSchedule({ timeZoneId: event.currentTarget.value })}
           />
         </label>
-      </form>
-    </AdvancedFold>
+      </form>{/if}
+    <div class="setting">
+      <div><strong>Songs removed in {sourceName}</strong> <small>Also leave the {targetName} copy</small></div>
+      {#if removalForced}<span
+          class="locked"
+          title={`A playlist kept in sync matches ${sourceName}, so songs removed there always leave the ${targetName} copy.`}
+        >
+          <LockKeyhole size={14} aria-hidden="true" />Always
+        </span>{:else}<span class="locked" title={`Songs removed in ${sourceName} stay in the ${targetName} copy.`}>
+          Never
+        </span>{/if}
+    </div>
   {:else}<p>Imported once. Later changes in {sourceName} are ignored.</p>{/if}
   <div class="setting">
     <div><strong>Show songs in my library</strong> <small>{kindNote}</small></div>
@@ -293,15 +314,11 @@
     font-size: var(--text-xs);
     padding-inline: var(--space-2);
   }
-  /* The rows above draw their own dividers, so the fold closes with one instead. */
-  .sync-settings > :global(.sync-advanced) {
-    border-top: 0;
-    border-bottom: 1px solid var(--color-edge);
-  }
-  form {
+  .sync-custom {
     display: grid;
     gap: var(--space-2);
     padding-block: var(--space-3);
+    border-bottom: 1px solid var(--color-edge);
   }
   p {
     font-size: var(--text-sm);

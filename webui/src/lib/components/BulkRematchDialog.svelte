@@ -2,9 +2,7 @@
   import { countLabel } from "$lib/count-label";
   import { type PlaylistRematchPreview, type TrackRematchAllPreview, playlistLinks } from "$lib/api";
   import { bulkTrackRematch } from "$lib/matching-api";
-  import { Badge } from "$lib/components/ui/badge";
   import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Checkbox } from "$lib/components/ui/checkbox";
   import { Dialog } from "$lib/components/ui/dialog";
   import { X } from "@lucide/svelte";
 
@@ -25,7 +23,6 @@
   let prepared = $state(false);
   let loading = $state(false);
   let applying = $state(false);
-  let confirmed = $state(false);
   let error = $state("");
   let preview = $state<Preview | null>(null);
   let copy = $derived(presentation(preview));
@@ -35,7 +32,6 @@
       prepared = false;
       loading = false;
       applying = false;
-      confirmed = false;
       error = "";
       preview = null;
       return;
@@ -45,44 +41,34 @@
     void loadPreview();
   });
 
-  function tracks(count: number) {
-    return countLabel(count, "track");
+  function songs(count: number) {
+    return countLabel(count, "song");
   }
 
   function presentation(value: Preview | null) {
+    const background = "It runs in the background; you can keep using Allstarr.";
     if (kind === "playlist") {
       const item = value as PlaylistRematchPreview | null;
       const canApply = item?.canApply ?? false;
       const count = item?.uniqueTracksToRematch ?? 0;
       return {
-        title: "Review full rematch",
-        description: "Inspect the current account before Allstarr writes any new match decisions.",
-        closeLabel: "Close rematch preview",
-        loading: "Checking linked playlists, libraries, and protected choices…",
-        errorTitle: "The rematch preview could not be prepared",
-        consequenceTitle: canApply ? `${tracks(count)} ${count === 1 ? "needs" : "need"} review` : "No rematch needed",
-        badge: canApply ? "Ready to queue" : "Current",
-        consequence: item
-          ? `Allstarr checked ${countLabel(item.playlistCount, "linked playlist")} across ${countLabel(item.libraryCount, "library", "libraries")}. Only missing or stale decisions are eligible.`
-          : "",
+        title: "Rematch playlist songs",
+        closeLabel: "Close rematch",
+        loading: "Counting the songs in your playlists…",
+        errorTitle: "Allstarr couldn't count the songs to rematch",
+        summary: canApply
+          ? `Allstarr will look again at the ${songs(count)} in your playlists that have no match or an out-of-date one. Songs you chose yourself stay as they are.`
+          : "Every song in your playlists is already matched. Songs you chose yourself stay as they are.",
+        note: canApply ? background : "",
         counts: item
           ? ([
-              { label: "Local", value: item.localRows },
-              { label: "Exact provider", value: item.exactProviderRows },
-              { label: "Generic external", value: item.genericExternalRows },
-              { label: "Unresolved", value: item.unresolvedRows },
-              { label: "Protected manual", value: item.confirmedManualRows },
-              { label: "Stale revision", value: item.staleRevisionRows },
-              { label: "Conflicting", value: item.conflictingRows },
-              { label: "Rows to rematch", value: item.rowsToRematch },
+              { label: "Will be rematched", value: count },
+              { label: "You chose", value: item.confirmedManualRows },
+              { label: "Not matched yet", value: item.unresolvedRows },
             ] satisfies Count[])
           : [],
-        countsLabel: "Rematch preview counts",
-        safety:
-          "Playlist order, repeated songs, manual choices, and saved provider routes stay intact. This job never downloads or plays media. Rows that change after this preview are skipped.",
-        confirmation: "I reviewed these counts and want to queue this exact rematch.",
-        applyingLabel: "Queueing rematch…",
-        actionLabel: `Rematch ${tracks(count)}`,
+        applyingLabel: "Starting…",
+        actionLabel: `Rematch ${songs(count)}`,
         canApply,
       };
     }
@@ -91,81 +77,62 @@
     const canApply = item?.canApply ?? false;
     const count = item?.tracksToRematch ?? 0;
     return {
-      title: "Rematch every automatic decision",
-      description: "Replace resolved and unresolved automatic choices with the current algorithm.",
-      closeLabel: "Close full rematch preview",
-      loading: "Checking automatic decisions and protected manual choices…",
-      errorTitle: "The full rematch preview could not be prepared",
-      consequenceTitle: canApply ? `${tracks(count)} will be reprocessed` : "No automatic decisions to rematch",
-      badge: canApply ? (item?.algorithmVersion ?? "Current algorithm") : "Manual choices only",
-      consequence:
-        "The durable worker handles 25 tracks at a time and yields between batches, so playback and other jobs remain responsive.",
+      title: "Rematch songs",
+      closeLabel: "Close rematch",
+      loading: "Counting the songs Allstarr matched…",
+      errorTitle: "Allstarr couldn't count the songs to rematch",
+      summary: canApply
+        ? `Allstarr will look again at the ${songs(count)} it matched by itself. Songs you chose yourself stay as they are.`
+        : "There's nothing to rematch: you chose every match yourself, and those stay as they are.",
+      note: canApply ? background : "",
       counts: item
         ? ([
-            { label: "All tracks", value: item.totalTracks },
-            { label: "Resolved", value: item.resolvedTracks },
-            { label: "Needs review", value: item.reviewTracks },
-            { label: "Unresolved", value: item.unresolvedTracks },
-            { label: "Auto decisions replaced", value: item.automaticDecisionsToReplace },
-            { label: "Protected manual", value: item.protectedManualTracks },
+            { label: "Will be rematched", value: count },
+            { label: "You chose", value: item.protectedManualTracks },
+            { label: "Not matched yet", value: item.unresolvedTracks },
           ] satisfies Count[])
         : [],
-      countsLabel: "Full rematch preview counts",
-      safety:
-        "Manual pins, rejections, and manually selected provider routes stay authoritative. Earlier automatic decisions remain in audit history, but each successful replacement becomes the current decision.",
-      confirmation: "I reviewed these counts and want to rematch every automatic decision.",
-      applyingLabel: "Queueing full rematch…",
-      actionLabel: `Rematch ${tracks(count)}`,
+      applyingLabel: "Starting…",
+      actionLabel: `Rematch ${songs(count)}`,
       canApply,
     };
   }
 
   async function loadPreview() {
     loading = true;
-    confirmed = false;
     error = "";
     preview = null;
     try {
       preview = kind === "playlist" ? await playlistLinks.previewRematch() : await bulkTrackRematch.preview();
     } catch (cause) {
-      error =
-        cause instanceof Error
-          ? cause.message
-          : kind === "playlist"
-            ? "Allstarr could not inspect the current match state."
-            : "Allstarr could not inspect the current match decisions.";
+      error = cause instanceof Error ? cause.message : "Check your connection and try again.";
     } finally {
       loading = false;
     }
   }
 
   async function applyRematch() {
-    if (!preview?.canApply || !confirmed || applying) return;
+    if (!preview?.canApply || applying) return;
     applying = true;
     error = "";
     try {
       if (kind === "playlist") {
         const result = await playlistLinks.applyRematch(preview.confirmationId);
         open = false;
-        await onQueued(result.jobId, result.created ? "Controlled rematch queued." : "This rematch is already queued.");
+        await onQueued(
+          result.jobId,
+          result.created ? "Rematching your playlist songs." : "Allstarr is already rematching these songs.",
+        );
       } else {
         const result = await bulkTrackRematch.apply(preview.confirmationId);
         open = false;
         await onQueued(
           result.jobId,
-          result.created
-            ? `Rematching ${tracks(result.trackCount)} in durable batches.`
-            : "This full rematch is already queued.",
+          result.created ? `Rematching ${songs(result.trackCount)}.` : "Allstarr is already rematching these songs.",
         );
       }
     } catch (cause) {
-      error =
-        cause instanceof Error
-          ? cause.message
-          : kind === "playlist"
-            ? "The match state changed. Review the preview again."
-            : "The match state changed. Review the current counts and try again.";
-      confirmed = false;
+      error = cause instanceof Error ? cause.message : "Some songs changed since Allstarr counted them. Try again.";
     } finally {
       applying = false;
     }
@@ -179,7 +146,6 @@
       <header>
         <div>
           <Dialog.Title>{copy.title}</Dialog.Title>
-          <Dialog.Description>{copy.description}</Dialog.Description>
         </div>
         <Dialog.Close class="icon-button" aria-label={copy.closeLabel}>
           <X size={18} aria-hidden="true" />
@@ -196,15 +162,11 @@
             <Button variant="secondary" onclick={() => void loadPreview()}>Try again</Button>
           </div>
         {:else if preview}
-          <section class="bulk-rematch-consequence">
-            <div>
-              <strong>{copy.consequenceTitle}</strong>
-              <Badge state={copy.canApply ? "suggested" : "healthy"}>{copy.badge}</Badge>
-            </div>
-            <p>{copy.consequence}</p>
-          </section>
+          <Dialog.Description class="bulk-rematch-summary">
+            {copy.summary}{#if copy.note}<span>{copy.note}</span>{/if}
+          </Dialog.Description>
 
-          <dl class:playlist={kind === "playlist"} class="bulk-rematch-counts" aria-label={copy.countsLabel}>
+          <dl class="bulk-rematch-counts" aria-label="Songs to rematch">
             {#each copy.counts as count}
               <div>
                 <dt>{count.label}</dt>
@@ -212,22 +174,13 @@
               </div>
             {/each}
           </dl>
-
-          <p class="bulk-rematch-safety">{copy.safety}</p>
-
-          {#if copy.canApply}
-            <label class="bulk-rematch-confirm">
-              <Checkbox class="mt-0.5" bind:checked={confirmed} />
-              <span>{copy.confirmation}</span>
-            </label>
-          {/if}
         {/if}
       </div>
 
       <footer class="dialog-actions dialog-actions--stacked">
         <Dialog.Close class={buttonVariants({ variant: "text" })}>{copy.canApply ? "Cancel" : "Close"}</Dialog.Close>
         {#if copy.canApply}
-          <Button disabled={!confirmed || applying} onclick={() => void applyRematch()}>
+          <Button disabled={applying} onclick={() => void applyRematch()}>
             {applying ? copy.applyingLabel : copy.actionLabel}
           </Button>
         {/if}
@@ -250,37 +203,22 @@
     padding: var(--surface-gutter);
   }
 
-  .bulk-rematch-consequence {
+  :global(.bulk-rematch-summary) {
     display: grid;
     gap: var(--space-2);
-  }
-
-  .bulk-rematch-consequence > div {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-
-  .bulk-rematch-consequence strong {
-    font-size: 1.1rem;
-  }
-
-  .bulk-rematch-consequence p,
-  .bulk-rematch-safety {
     margin: 0;
-    color: var(--color-ink-muted);
+    color: var(--color-ink);
     line-height: 1.55;
+  }
+
+  :global(.bulk-rematch-summary) span {
+    color: var(--color-ink-muted);
   }
 
   .bulk-rematch-counts {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin: 0;
-  }
-
-  .bulk-rematch-counts.playlist {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .bulk-rematch-counts div {
@@ -301,24 +239,5 @@
     margin: 0;
     font-size: 1.15rem;
     font-weight: 700;
-  }
-
-  .bulk-rematch-confirm {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: 0.625rem;
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-surface-raised);
-    cursor: pointer;
-    padding: 0.875rem;
-  }
-
-  @media (max-width: 620px) {
-    .bulk-rematch-counts,
-    .bulk-rematch-counts.playlist {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 </style>

@@ -551,8 +551,20 @@ const responses: Record<string, unknown> = {
         accessLabel: "Personal account",
       },
       { id: "lumen", providerId: "lumen-audio", displayName: "Lumen", accessLabel: "Personal account" },
-      { id: "subsonic", providerId: "subsonic", displayName: "Subsonic", accessLabel: "Library-shared account" },
-      { id: "jellyfin", providerId: "jellyfin", displayName: "Jellyfin", accessLabel: "Library-shared account" },
+      {
+        id: "subsonic",
+        providerId: "subsonic",
+        displayName: "Subsonic",
+        accessLabel: "Shared account",
+        scope: "shared",
+      },
+      {
+        id: "jellyfin",
+        providerId: "jellyfin",
+        displayName: "Jellyfin",
+        accessLabel: "Shared account",
+        scope: "shared",
+      },
     ],
     blockedAccounts: [],
     providers: [

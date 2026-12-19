@@ -673,12 +673,13 @@ for (const [width, theme] of themeVariants) {
       (await bounds(panel.locator(".panel-body"))).x + 16,
       0,
     );
-    const advanced = panel.locator(".sync-advanced");
-    await expectFold(advanced, "flush");
-    await openFold(advanced);
-    await expect(advanced.getByText("Cron schedule", { exact: true })).toBeVisible();
-    expect(await css(advanced.locator("summary"), "font-size")).toBe("14px");
-    await advanced.scrollIntoViewIfNeeded();
+    // An administrator reaches the raw schedule only through the "Custom time…" choice.
+    await expect(panel.getByText("Cron schedule", { exact: true })).toHaveCount(0);
+    await panel.getByRole("button", { name: "Sync time", exact: true }).click();
+    await page.getByRole("option", { name: "Custom time…", exact: true }).click();
+    const custom = panel.getByRole("form", { name: "Custom time", exact: true });
+    await expect(custom.getByText("Cron schedule", { exact: true })).toBeVisible();
+    await custom.scrollIntoViewIfNeeded();
     await themeShot(page, "05-playlist-advanced", width, theme);
     await openFold(songs);
     await songs.scrollIntoViewIfNeeded();

@@ -229,7 +229,7 @@ test("Lists duplicate songs with their evidence, plan and counts, and filters th
   const status = page.getByRole("region", { name: "Duplicate totals", exact: true });
   await expect(status).toContainText("3 songs with more than one copy");
   await expect(status).toContainText("2 copies Allstarr can move aside");
-  await expect(status).toContainText("2 copies left for you");
+  await expect(status).toContainText("2 copies kept for you to decide");
   await expect(status).toContainText("1 in the holding folder");
   await expect(rows(page)).toHaveCount(3);
   const blue = rows(page).filter({ hasText: "Blue morning" });
@@ -239,12 +239,12 @@ test("Lists duplicate songs with their evidence, plan and counts, and filters th
   await expect(blue).toContainText("1 to move, 1 for you");
   await expect(rows(page).filter({ hasText: "Golden hour" })).toContainText("Identical audio");
   await expect(rows(page).filter({ hasText: "Golden hour" })).toContainText("Same MusicBrainz recording");
-  await expect(rows(page).filter({ hasText: "A very long song title" })).toContainText("Left for you");
+  await expect(rows(page).filter({ hasText: "A very long song title" })).toContainText("Kept for you to decide");
 
   const filters = page.getByRole("radiogroup", { name: "Duplicate filters" });
   await filters.getByRole("radio", { name: /Can move aside/ }).click();
   await expect(rows(page)).toHaveCount(2);
-  await filters.getByRole("radio", { name: /Left for you/ }).click();
+  await filters.getByRole("radio", { name: /Kept for you to decide/ }).click();
   await expect(rows(page)).toHaveCount(2);
   await expect(page.getByRole("list", { name: "Songs with more than one copy" })).not.toContainText("Golden hour");
   await filters.getByRole("radio", { name: /^All/ }).click();
@@ -260,7 +260,7 @@ test("A group's panel shows every copy, and moving copies aside asks first and s
   const panel = page.getByRole("dialog", { name: "Blue morning" });
   await expect(panel).toContainText("North · 3 copies");
   await expect(panel).toContainText("The files carry the same recording code (ISRC).");
-  await expect(panel).toContainText("Allstarr can move 1 copy aside. 1 copy is left for you to remove.");
+  await expect(panel).toContainText("Allstarr can move 1 copy aside. 1 copy is kept for you to decide on.");
   const copies = panel.locator(".dupe-copy");
   await expect(copies).toHaveCount(3);
   await expect(copies.nth(0)).toContainText("Keep");
@@ -270,7 +270,7 @@ test("A group's panel shows every copy, and moving copies aside asks first and s
   await expect(copies.nth(1)).toContainText("Move aside");
   await expect(copies.nth(1)).toContainText("/music/North/Blue morning/01 Blue morning.m4a");
   await expect(copies.nth(1)).toContainText("M4A · 3:35 · Added by Allstarr");
-  await expect(copies.nth(2)).toContainText("Leave for you");
+  await expect(copies.nth(2)).toContainText("For you to decide");
   await expect(copies.nth(2)).toContainText("delete or move /music/Singles/Blue morning.mp3 yourself");
 
   await panel.getByRole("button", { name: "Move 1 copy aside…" }).click();
@@ -294,7 +294,7 @@ test("A group's panel shows every copy, and moving copies aside asks first and s
   expect(state.quarantined).toEqual([{ key: "blue", csrf: token }]);
   await expect(panel).toHaveCount(0);
   await expect(rows(page).filter({ hasText: "Blue morning" })).toContainText("North · 2 copies");
-  await expect(rows(page).filter({ hasText: "Blue morning" })).toContainText("Left for you");
+  await expect(rows(page).filter({ hasText: "Blue morning" })).toContainText("Kept for you to decide");
   await expect(page.getByRole("region", { name: "Duplicate totals" })).toContainText("2 in the holding folder");
 });
 
@@ -323,27 +323,30 @@ test("Held copies list what was moved aside and restore one", async ({ page }) =
     ],
   });
   await page.goto("/#/library/duplicates");
-  await page
-    .getByRole("radiogroup", { name: "Duplicate filters" })
-    .getByRole("radio", { name: /Held copies/ })
-    .click();
+  const filters = page.getByRole("radiogroup", { name: "Duplicate filters" });
+  // Restored copies are history: they show under All, never in Held copies.
+  const restored = page.getByRole("list", { name: "Restored copies" }).getByRole("listitem");
+  await expect(restored).toHaveCount(1);
+  await expect(restored.filter({ hasText: "Open road" })).toContainText("Restored");
+  await expect(restored.getByRole("button")).toHaveCount(0);
+  await filters.getByRole("radio", { name: /Held copies/ }).click();
+  await expect(filters.getByRole("radio", { name: "Held copies 2", exact: true })).toBeVisible();
   const held = page.getByRole("list", { name: "Held copies" }).getByRole("listitem");
-  await expect(held).toHaveCount(3);
+  await expect(held).toHaveCount(2);
+  await expect(held.filter({ hasText: "Open road" })).toHaveCount(0);
   const night = held.filter({ hasText: "Night swim" });
   await expect(night).toContainText("Cedar · Tides");
   await expect(night).toContainText("/music/Cedar/Tides/02 Night swim.flac");
   await expect(night).toContainText("Moved aside");
   await expect(night).toContainText("Held");
-  const open = held.filter({ hasText: "Open road" });
-  await expect(open).toContainText("Restored");
-  await expect(open.getByRole("button")).toHaveCount(0);
   await page.getByRole("button", { name: "Restore Night swim" }).click();
   await expect(
     page.getByText("Restored Night swim to /music/Cedar/Tides/02 Night swim.flac.", { exact: false }),
   ).toBeVisible();
   expect(state.restored).toEqual([{ id: "a0000000-0000-4000-8000-000000000001", csrf: token }]);
   await expect(page.getByRole("button", { name: "Restore Night swim" })).toHaveCount(0);
-  await expect(night).toContainText("Restored");
+  await expect(held).toHaveCount(1);
+  await expect(filters.getByRole("radio", { name: "Held copies 1", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Restore Taken place" }).click();
   await expect(
     page.getByText("Another file now has this copy's place in the library, or the held copy is missing."),
@@ -446,7 +449,7 @@ for (const width of [360, 768, 1280])
         .getByRole("radiogroup", { name: "Duplicate filters" })
         .getByRole("radio", { name: /Held copies/ })
         .click();
-      await expect(page.getByRole("list", { name: "Held copies" }).getByRole("listitem")).toHaveCount(2);
+      await expect(page.getByRole("list", { name: "Held copies" }).getByRole("listitem")).toHaveCount(1);
       expect(await fits()).toBe(true);
       if (width === 360) await expectContainedMobileGeometry(page);
       await page.screenshot({ path: `${shots}/duplicates-held-${width}-${theme}.png`, fullPage: true });

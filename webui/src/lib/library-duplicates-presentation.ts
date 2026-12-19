@@ -27,10 +27,10 @@ export function duplicateEvidence(group: Pick<DuplicateGroup, "evidence">) {
 const actions: Record<DuplicateAction, { label: string; tone: Tone }> = {
   keep: { label: "Keep", tone: "ok" },
   quarantine: { label: "Move aside", tone: "info" },
-  manual: { label: "Leave for you", tone: "warn" },
+  manual: { label: "For you to decide", tone: "warn" },
 };
 
-/** The planned action's chip. Anything this version doesn't know reads as left for you, the one that changes nothing. */
+/** The planned action's chip. Anything this version doesn't know is yours to decide, the one that changes nothing. */
 export function copyAction(action: string) {
   return actions[action as DuplicateAction] ?? actions.manual;
 }
@@ -44,9 +44,9 @@ export function groupPlan(group: Pick<DuplicateGroup, "copies">) {
 /** The row chip: what Allstarr can do for this song, or that the rest is up to you. */
 export function groupChip(group: Pick<DuplicateGroup, "copies">): { label: string; tone: Tone } {
   const { movable, manual } = groupPlan(group);
-  if (movable && manual) return { label: `${movable} to move, ${manual} for you`, tone: "info" };
+  if (movable && manual) return { label: `${movable} to move, ${manual} for you to decide`, tone: "info" };
   if (movable) return { label: movable === 1 ? "1 to move aside" : `${movable} to move aside`, tone: "info" };
-  return { label: "Left for you", tone: "warn" };
+  return { label: "Kept for you to decide", tone: "warn" };
 }
 
 export function groupSubtitle(group: Pick<DuplicateGroup, "artist" | "copies">) {
@@ -68,9 +68,15 @@ export function filterCounts(
 export const filterLabels: { id: DuplicateFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "movable", label: "Can move aside" },
-  { id: "manual", label: "Left for you" },
+  { id: "manual", label: "Kept for you to decide" },
   { id: "held", label: "Held copies" },
 ];
+
+/** Held copies still wait in the holding folder; restored ones are history, listed under All only. */
+export function heldEntries(held: readonly QuarantineEntry[], filter: DuplicateFilter) {
+  if (filter === "held") return held.filter(entry => !entry.restoredAt);
+  return filter === "all" ? held.filter(entry => entry.restoredAt) : [];
+}
 
 export function filterGroups(groups: readonly DuplicateGroup[], filter: DuplicateFilter) {
   if (filter === "movable") return groups.filter(group => groupPlan(group).movable > 0);
@@ -176,7 +182,7 @@ export function statusItems(counts: { groups: number; canQuarantine: number; lef
   return [
     { label: `${countLabel(counts.groups, "song")} with more than one copy`, emphasis: true },
     { label: `${countLabel(counts.canQuarantine, "copy", "copies")} Allstarr can move aside` },
-    { label: `${countLabel(counts.leftForYou, "copy", "copies")} left for you` },
+    { label: `${countLabel(counts.leftForYou, "copy", "copies")} kept for you to decide` },
     ...(counts.held ? [{ label: `${counts.held.toLocaleString()} in the holding folder` }] : []),
   ];
 }
