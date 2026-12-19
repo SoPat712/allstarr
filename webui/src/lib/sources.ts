@@ -17,8 +17,11 @@ export const sourceHasChecks = (provider: ProviderDefinition, checks: ProviderHe
   checks.some(check => check.supported && check.canTest);
 
 export const providerReadinessLabel = (reason: string) =>
-  reason === "apple-download-sign-in-required" ? "Apple download needs sign-in" :
-    reason === "apple-download-gateway-update-required" ? "Apple download gateway needs an update" : humanize(reason);
+  reason === "apple-download-sign-in-required"
+    ? "Apple download needs sign-in"
+    : reason === "apple-download-gateway-update-required"
+      ? "Apple download gateway needs an update"
+      : humanize(reason);
 
 export interface SourceCheck {
   id: string;
@@ -37,16 +40,37 @@ export interface CheckGuide {
 // Plain labels and one next step for the reasons automatic checks report.
 const checkGuides: Record<string, CheckGuide> = {
   probe_not_available: { label: "Not checked yet", step: "This capability has no automatic check." },
-  "download-not-verified": { label: "Not verified", step: "Downloads have not been verified. Run a playback check to verify the download path." },
+  "download-not-verified": {
+    label: "Not verified",
+    step: "Downloads have not been verified. Run a playback check to verify the download path.",
+  },
   "sample-unavailable": { label: "Sample unavailable", step: "Sample unavailable, retrying another recording." },
-  "authentication-required": { label: "Source requires authentication", step: "The source endpoint requires authentication. Check its sign-in." },
+  "authentication-required": {
+    label: "Source requires authentication",
+    step: "The source endpoint requires authentication. Check its sign-in.",
+  },
   "access-denied": { label: "Source denied access", step: "The source endpoint denied access. Try again later." },
-  "playlist-not-found": { label: "Test playlist unavailable", step: "The source returned no test playlist. Try again later." },
-  "playlist-empty": { label: "Test playlist is empty", step: "The source returned a playlist without songs. Try again later." },
-  "playlist-invalid": { label: "Invalid playlist response", step: "The source returned unusable playlist data. Try again later." },
+  "playlist-not-found": {
+    label: "Test playlist unavailable",
+    step: "The source returned no test playlist. Try again later.",
+  },
+  "playlist-empty": {
+    label: "Test playlist is empty",
+    step: "The source returned a playlist without songs. Try again later.",
+  },
+  "playlist-invalid": {
+    label: "Invalid playlist response",
+    step: "The source returned unusable playlist data. Try again later.",
+  },
   "metadata-not-found": { label: "Test song unavailable", step: "The source returned no test song. Try again later." },
-  "metadata-invalid": { label: "Invalid song response", step: "The source returned unusable song data. Try again later." },
-  "probe-limit-exceeded": { label: "Check limit reached", step: "The source exceeded the check's request or time limit. Try again later." },
+  "metadata-invalid": {
+    label: "Invalid song response",
+    step: "The source returned unusable song data. Try again later.",
+  },
+  "probe-limit-exceeded": {
+    label: "Check limit reached",
+    step: "The source exceeded the check's request or time limit. Try again later.",
+  },
   sign_in_needed: { label: "Needs sign-in", step: "Sign in again.", signIn: true },
   verification_required: { label: "Needs sign-in", step: "Sign in again.", signIn: true },
   "track-selection": {
@@ -61,11 +85,20 @@ const checkGuides: Record<string, CheckGuide> = {
     label: "Blocked by a Cloudflare check",
     step: "This source is behind a Cloudflare check. Add a FlareSolverr or Byparr URL in Settings to use it.",
   },
-  service_unavailable: { label: "Source service unavailable", step: "The source service is unavailable. Try again later." },
-  "lyrics-upstream-busy-or-timed-out": { label: "Lyrics upstream busy or timed out", step: "The lyrics upstream is busy or timed out. Try another lyrics source." },
+  service_unavailable: {
+    label: "Source service unavailable",
+    step: "The source service is unavailable. Try again later.",
+  },
+  "lyrics-upstream-busy-or-timed-out": {
+    label: "Lyrics upstream busy or timed out",
+    step: "The lyrics upstream is busy or timed out. Try another lyrics source.",
+  },
   timeout: { label: "Timed out", step: "The service took too long to answer. It is checked again every 6 hours." },
   unreachable: { label: "Can't reach the service", step: "Check the server's internet connection, then use Test." },
-  administrator_required: { label: "Needs an administrator", step: "Add an administrator in Settings so checks can run." },
+  administrator_required: {
+    label: "Needs an administrator",
+    step: "Add an administrator in Settings so checks can run.",
+  },
   "lastfm-pro-required": {
     label: "Reads need Last.fm Pro",
     step: "Since 1 December 2026 Last.fm answers reads only for API keys whose owner has Last.fm Pro. Scrobbling is not affected; similar songs and tags come from the other sources until then.",
@@ -75,16 +108,27 @@ const checkGuides: Record<string, CheckGuide> = {
 checkGuides.TransientFailure = checkGuides["transient-failure"] = checkGuides.service_unavailable;
 for (let status = 500; status < 600; status++) checkGuides[`http-${status}`] = checkGuides.service_unavailable;
 checkGuides.AccountNeedsReauthentication = checkGuides.Unauthorized = checkGuides.sign_in_needed;
-checkGuides.NotFound = { label: "Test song unavailable", step: "The service couldn't play the song it picked. It is checked again every 6 hours." };
-checkGuides.RateLimited = { label: "Rate limited", step: "The service is limiting requests. Wait a few minutes, then use Test." };
+checkGuides.NotFound = {
+  label: "Test song unavailable",
+  step: "The service couldn't play the song it picked. It is checked again every 6 hours.",
+};
+checkGuides.RateLimited = {
+  label: "Rate limited",
+  step: "The service is limiting requests. Wait a few minutes, then use Test.",
+};
 checkGuides["rate-limited"] = checkGuides.RateLimited;
 checkGuides["account-needs-reauthentication"] = checkGuides["verification-required"] = checkGuides.sign_in_needed;
 // An account test that passed only on checks that work without the account: nothing usable is saved for its sign-in.
-checkGuides.missing_provider_account_secret = { label: "Sign-in missing", step: "No working sign-in is saved for this account. Sign in again.", signIn: true };
-checkGuides.account_needs_configuration = checkGuides["account-needs-configuration"] = checkGuides.missing_provider_account_secret;
+checkGuides.missing_provider_account_secret = {
+  label: "Sign-in missing",
+  step: "No working sign-in is saved for this account. Sign in again.",
+  signIn: true,
+};
+checkGuides.account_needs_configuration = checkGuides["account-needs-configuration"] =
+  checkGuides.missing_provider_account_secret;
 
 export const checkGuide = (reasonCode?: string | null): CheckGuide | null =>
-  reasonCode ? checkGuides[reasonCode] ?? null : null;
+  reasonCode ? (checkGuides[reasonCode] ?? null) : null;
 
 /** The plain reason a source is failing, for its status badge instead of a generic "Degraded". */
 /**
@@ -92,18 +136,31 @@ export const checkGuide = (reasonCode?: string | null): CheckGuide | null =>
  * It is not failing; it is simply not in use yet.
  */
 export function sourceNotSetUp(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
-  if (accounts.some((item) => item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled)) return false;
-  const failing = sourceChecks(provider, health).filter(isChecked)
-    .filter((item) => item.health === "degraded" || item.health === "unavailable");
-  return failing.length > 0 && failing.every((item) => item.reasonCode === "invalid_or_missing_endpoint");
+  if (accounts.some(item => item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled)) return false;
+  const failing = sourceChecks(provider, health)
+    .filter(isChecked)
+    .filter(item => item.health === "degraded" || item.health === "unavailable");
+  return failing.length > 0 && failing.every(item => item.reasonCode === "invalid_or_missing_endpoint");
 }
 
-export function sourceProblemLabel(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
+export function sourceProblemLabel(
+  provider: ProviderDefinition,
+  accounts: ProviderAccount[],
+  health: ProviderHealth[],
+) {
   if (sourceNotSetUp(provider, accounts, health)) return null;
-  const ids = new Set(accounts.filter((item) =>
-    item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled).map((item) => item.id));
-  const failing = health.filter((item) => isChecked(item) && item.health === "degraded" &&
-    (item.providerAccountId != null && ids.has(item.providerAccountId) || item.provider?.toLowerCase() === provider.id.toLowerCase()));
+  const ids = new Set(
+    accounts
+      .filter(item => item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled)
+      .map(item => item.id),
+  );
+  const failing = health.filter(
+    item =>
+      isChecked(item) &&
+      item.health === "degraded" &&
+      ((item.providerAccountId != null && ids.has(item.providerAccountId)) ||
+        item.provider?.toLowerCase() === provider.id.toLowerCase()),
+  );
   for (const item of failing) {
     const guide = checkGuide(item.reasonCode);
     if (guide) return guide.label;
@@ -162,9 +219,10 @@ const listLabel = (items: string[]) =>
 export function groupSourceChecks<T extends SourceCheck>(checks: T[]) {
   const groups: { label: string; checks: T[] }[] = [];
   for (const check of checks) {
-    const group = !check.ready && check.reasonCode
-      ? groups.find((item) => !item.checks[0].ready && item.checks[0].reasonCode === check.reasonCode)
-      : undefined;
+    const group =
+      !check.ready && check.reasonCode
+        ? groups.find(item => !item.checks[0].ready && item.checks[0].reasonCode === check.reasonCode)
+        : undefined;
     if (group) group.checks.push(check);
     else groups.push({ label: "", checks: [check] });
   }
@@ -178,26 +236,30 @@ export function groupSourceChecks<T extends SourceCheck>(checks: T[]) {
   return groups;
 }
 
-export const canonicalProviderId = (id: string) => ["apple-download", "applemusic", "apple-music", "apple_music"].includes(id.toLowerCase())
-  ? "apple-musickit" : id.toLowerCase();
+export const canonicalProviderId = (id: string) =>
+  ["apple-download", "applemusic", "apple-music", "apple_music"].includes(id.toLowerCase())
+    ? "apple-musickit"
+    : id.toLowerCase();
 
-export const findProviderDefinition = (
-  providers: ProviderDefinition[],
-  providerId?: string | null,
-) => providerId
-  ? providers.find((provider) => canonicalProviderId(provider.id) === canonicalProviderId(providerId))
-  : undefined;
+export const findProviderDefinition = (providers: ProviderDefinition[], providerId?: string | null) =>
+  providerId
+    ? providers.find(provider => canonicalProviderId(provider.id) === canonicalProviderId(providerId))
+    : undefined;
 
 export const providerDisplayName = (
   providers: ProviderDefinition[],
   providerId?: string | null,
   fallback = "Unknown source",
-) => providerId ? findProviderDefinition(providers, providerId)?.name ?? fallback : fallback;
+) => (providerId ? (findProviderDefinition(providers, providerId)?.name ?? fallback) : fallback);
 
 export function formatPlaybackSource(
   providers: Pick<ProviderDefinition, "id" | "name">[],
   providerId?: string | null,
-  { cached = false, confirmed = true, libraryName }: {
+  {
+    cached = false,
+    confirmed = true,
+    libraryName,
+  }: {
     cached?: boolean | null;
     confirmed?: boolean;
     libraryName?: string | null;
@@ -205,22 +267,36 @@ export function formatPlaybackSource(
 ) {
   if (cached && confirmed) return { label: "Saved copy", text: "from a saved copy" };
   const key = canonicalProviderId(providerId?.trim() ?? "");
-  const readableName = (value?: string | null) => value?.trim() && !/^unknown source$/i.test(value.trim()) ? value.trim() : "";
+  const readableName = (value?: string | null) =>
+    value?.trim() && !/^unknown source$/i.test(value.trim()) ? value.trim() : "";
   const catalogName = readableName(providers.find(provider => canonicalProviderId(provider.id) === key)?.name);
   const local = ["library", "local", "jellyfin", "subsonic", "jellyfin-local", "subsonic-local"].includes(key);
   const serviceNames: Record<string, string> = {
-    "apple-musickit": "Apple Music", spotify: "Spotify", tidal: "Tidal", qobuz: "Qobuz",
-    deezer: "Deezer", youtube: "YouTube",
+    "apple-musickit": "Apple Music",
+    spotify: "Spotify",
+    tidal: "Tidal",
+    qobuz: "Qobuz",
+    deezer: "Deezer",
+    youtube: "YouTube",
   };
   const name = local ? readableName(libraryName) || catalogName : catalogName || serviceNames[key] || "";
-  const label = local && (!name || /^(?:your library|local library|library|jellyfin|subsonic)$/i.test(name))
-    ? "Your library" : name;
+  const label =
+    local && (!name || /^(?:your library|local library|library|jellyfin|subsonic)$/i.test(name))
+      ? "Your library"
+      : name;
   const sentenceName = label === "Your library" ? "your library" : label;
-  return { label, text: !label ? "" : confirmed ? `from ${sentenceName}` : `catalog: ${sentenceName} (playback unconfirmed)` };
+  return {
+    label,
+    text: !label ? "" : confirmed ? `from ${sentenceName}` : `catalog: ${sentenceName} (playback unconfirmed)`,
+  };
 }
 
 export const lyricsSourceDisplayName = (providers: ProviderDefinition[], id: string) =>
-  id === "backend" ? "Media server lyrics" : id === "kept" ? "Kept LRC" : providerDisplayName(providers, id, humanize(id));
+  id === "backend"
+    ? "Media server lyrics"
+    : id === "kept"
+      ? "Kept LRC"
+      : providerDisplayName(providers, id, humanize(id));
 
 export function accountSubtitle(account: { scope: string; customLabel?: string | null }) {
   const audience = account.scope === "Shared" ? "Shared with everyone" : "Personal";
@@ -228,8 +304,12 @@ export function accountSubtitle(account: { scope: string; customLabel?: string |
 }
 
 export function accountDisplayLabel(account: ProviderAccount, serviceName: string) {
-  for (const value of [account.customLabel, account.configuration?.username, account.configuration?.userName,
-    account.displayName !== serviceName ? account.displayName : ""])
+  for (const value of [
+    account.customLabel,
+    account.configuration?.username,
+    account.configuration?.userName,
+    account.displayName !== serviceName ? account.displayName : "",
+  ])
     if (typeof value === "string" && value.trim()) return value.trim();
   return "";
 }
@@ -241,30 +321,35 @@ export function audienceLabel(account: ProviderAccount) {
 
 export function accountOwnershipLabel(account: ProviderAccount) {
   const owner = account.ownerDisplayName || "Unknown user";
-  const differentCreator = account.scope === "Personal" && account.creatorDisplayName &&
-    (account.createdByUserId && account.ownerUserId ? account.createdByUserId !== account.ownerUserId : account.creatorDisplayName !== owner);
-  const label = account.scope === "Shared" ? "Shared with everyone" : differentCreator
-    ? `Personal · belongs to ${owner} (added by ${account.creatorDisplayName})` : `Personal · ${owner}`;
+  const differentCreator =
+    account.scope === "Personal" &&
+    account.creatorDisplayName &&
+    (account.createdByUserId && account.ownerUserId
+      ? account.createdByUserId !== account.ownerUserId
+      : account.creatorDisplayName !== owner);
+  const label =
+    account.scope === "Shared"
+      ? "Shared with everyone"
+      : differentCreator
+        ? `Personal · belongs to ${owner} (added by ${account.creatorDisplayName})`
+        : `Personal · ${owner}`;
   return account.customLabel ? `${label} · ${account.customLabel}` : label;
 }
 
-export function sourceStatus(
-  provider: ProviderDefinition,
-  accounts: ProviderAccount[],
-  health: ProviderHealth[],
-) {
+export function sourceStatus(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
   if (provider.status === "disabled") return "disabled";
   if (sourceNotSetUp(provider, accounts, health)) return "needs_config";
-  const connected = accounts.filter((item) =>
-    item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled);
+  const connected = accounts.filter(
+    item => item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled,
+  );
   const checks = sourceChecks(provider, health).filter(isChecked);
-  const failing = checks.filter((item) => item.health === "degraded" || item.health === "unavailable");
-  if (failing.some((item) => checkGuide(item.reasonCode)?.signIn)) return "needs_verification";
+  const failing = checks.filter(item => item.health === "degraded" || item.health === "unavailable");
+  if (failing.some(item => checkGuide(item.reasonCode)?.signIn)) return "needs_verification";
   if (failing.length) return "degraded";
-  if (checks.some((item) => item.health === "healthy")) return "healthy";
+  if (checks.some(item => item.health === "healthy")) return "healthy";
   if (connected.length) {
     // Signed extensions keep their sign-in outside the credential store; the sign-in panel shows its state.
-    return provider.usesSignedSession || connected.every((item) => item.secret.configured && !item.secret.revoked)
+    return provider.usesSignedSession || connected.every(item => item.secret.configured && !item.secret.revoked)
       ? "configured"
       : "needs_config";
   }
@@ -273,10 +358,14 @@ export function sourceStatus(
 }
 
 export function sourceIsInUse(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
-  return provider.implementationOrigin === "extension" ||
+  return (
+    provider.implementationOrigin === "extension" ||
     accounts.some(account => account.providerId.toLowerCase() === provider.id.toLowerCase()) ||
-    !sourceNotSetUp(provider, accounts, health) && provider.status !== "needs_config" && (["partial_config", "degraded"].includes(provider.status ?? "") ||
-      sourceStatus(provider, accounts, health) !== "needs_config");
+    (!sourceNotSetUp(provider, accounts, health) &&
+      provider.status !== "needs_config" &&
+      (["partial_config", "degraded"].includes(provider.status ?? "") ||
+        sourceStatus(provider, accounts, health) !== "needs_config"))
+  );
 }
 
 /**
@@ -284,15 +373,28 @@ export function sourceIsInUse(provider: ProviderDefinition, accounts: ProviderAc
  * that need attention, and the rest, which are working.
  */
 export function sourceCounts(providers: ProviderDefinition[], accounts: ProviderAccount[], health: ProviderHealth[]) {
-  const inUse = providers.filter(item => sourceIsInUse(item, accounts, health) && item.useMode !== "off" &&
-    sourceStatus(item, accounts, health) !== "disabled");
+  const inUse = providers.filter(
+    item =>
+      sourceIsInUse(item, accounts, health) &&
+      item.useMode !== "off" &&
+      sourceStatus(item, accounts, health) !== "disabled",
+  );
   const attention = inUse.filter(item =>
-    ["degraded", "needs_verification", "needs_config", "partial_config"].includes(sourceStatus(item, accounts, health)));
+    ["degraded", "needs_verification", "needs_config", "partial_config"].includes(sourceStatus(item, accounts, health)),
+  );
   // Sources that can play music nobody here owns: in use, with a streaming check that is set up and switched on.
   // Song details and lyrics services count as working without being one of these.
-  const playing = inUse.filter(item => health.some(check => check.provider.toLowerCase() === item.id.toLowerCase() &&
-    check.capability.toLowerCase() === "streaming" && check.enabled !== false && check.supported !== false &&
-    check.configuration !== "missing" && check.configuration !== "not_configured"));
+  const playing = inUse.filter(item =>
+    health.some(
+      check =>
+        check.provider.toLowerCase() === item.id.toLowerCase() &&
+        check.capability.toLowerCase() === "streaming" &&
+        check.enabled !== false &&
+        check.supported !== false &&
+        check.configuration !== "missing" &&
+        check.configuration !== "not_configured",
+    ),
+  );
   return { inUse, attention, working: inUse.length - attention.length, total: providers.length, playing };
 }
 
@@ -307,48 +409,62 @@ export function sourceUpdateNeedsRefresh(update: UpdateEvent) {
 }
 
 const isNeutralCheck = (check: { reasonCode?: string | null }) =>
-  check.reasonCode === "probe_not_available" || check.reasonCode === "download-not-verified" ||
+  check.reasonCode === "probe_not_available" ||
+  check.reasonCode === "download-not-verified" ||
   check.reasonCode === "sample-unavailable";
 
-const isChecked = (check: { health?: string | null; reasonCode?: string | null; canTest?: boolean; supported?: boolean; enabled?: boolean }) =>
-  check.enabled !== false && check.supported !== false && check.canTest !== false && !isNeutralCheck(check) &&
+const isChecked = (check: {
+  health?: string | null;
+  reasonCode?: string | null;
+  canTest?: boolean;
+  supported?: boolean;
+  enabled?: boolean;
+}) =>
+  check.enabled !== false &&
+  check.supported !== false &&
+  check.canTest !== false &&
+  !isNeutralCheck(check) &&
   ["healthy", "degraded", "unavailable"].includes(check.health ?? "");
 
 function sourceChecks(provider: ProviderDefinition, health: ProviderHealth[]) {
-  const checks = health.filter((item) =>
-    item.provider.toLowerCase() === provider.id.toLowerCase());
-  return checks.length ? checks.filter((item) => item.enabled !== false) : provider.runtimeCapabilities ?? [];
+  const checks = health.filter(item => item.provider.toLowerCase() === provider.id.toLowerCase());
+  return checks.length ? checks.filter(item => item.enabled !== false) : (provider.runtimeCapabilities ?? []);
 }
 
-export function sourceMetrics(
-  provider: ProviderDefinition,
-  health: ProviderHealth[],
-) {
+export function sourceMetrics(provider: ProviderDefinition, health: ProviderHealth[]) {
   const checks = sourceChecks(provider, health).filter(isChecked);
   return {
     total: checks.length,
-    passing: checks.filter((item) => item.health === "healthy").length,
-    failed: checks.filter((item) => item.health === "degraded" || item.health === "unavailable").length,
+    passing: checks.filter(item => item.health === "healthy").length,
+    failed: checks.filter(item => item.health === "degraded" || item.health === "unavailable").length,
     checkedAt:
-      checks.map((item) => item.testedAt).filter(Boolean).toSorted().at(-1) ??
-      null,
+      checks
+        .map(item => item.testedAt)
+        .filter(Boolean)
+        .toSorted()
+        .at(-1) ?? null,
   };
 }
 
 export const supportsPlaybackDiagnostic = (health: ProviderHealth[]) =>
-  health.some((item) => ["streaming", "download"].includes(item.capability.toLowerCase()) && item.supported);
+  health.some(item => ["streaming", "download"].includes(item.capability.toLowerCase()) && item.supported);
 
 // Times past a second read better in seconds.
 export const durationLabel = (milliseconds: number) =>
-  milliseconds < 1000 ? `${Number(milliseconds.toFixed(1))} ms` : `${(milliseconds / 1000).toFixed(milliseconds < 10_000 ? 1 : 0)} s`;
+  milliseconds < 1000
+    ? `${Number(milliseconds.toFixed(1))} ms`
+    : `${(milliseconds / 1000).toFixed(milliseconds < 10_000 ? 1 : 0)} s`;
 
 // Some extensions describe themselves in terms of the app they were written for.
 export const sourceDescription = (text: string) =>
   text.replace(/\s+for (?:Mornye|SpotiFLAC)(?: Mobile)?\b/gi, "").replace(/\s+\(https?:\/\/[^)]+\)/g, "");
 
 export const ctsMeasurementLabel = (measurement: CtsMeasurement) =>
-  measurement.health === "healthy" ? durationLabel(measurement.latencyMs) :
-    measurement.health === "degraded" ? checkGuide(measurement.failureCode)?.label ?? "Failed" : "Not measured yet";
+  measurement.health === "healthy"
+    ? durationLabel(measurement.latencyMs)
+    : measurement.health === "degraded"
+      ? (checkGuide(measurement.failureCode)?.label ?? "Failed")
+      : "Not measured yet";
 
 export function sourceStartTimeLabel(measurement?: CtsMeasurement, score?: ProviderScore) {
   const parts = score?.capabilities.find(item => item.capability === "streaming")?.parts;
@@ -362,16 +478,14 @@ export const sourceOriginLabel = (provider: ProviderDefinition) =>
   provider.implementationOrigin === "extension" ? "Extension" : provider.originName || "Built-in";
 
 export function sourceTimingLabel(provider: ProviderDefinition, summary?: ProviderSummary) {
-  if (summary?.p95LatencyMilliseconds != null)
-    return `${durationLabel(summary.p95LatencyMilliseconds)} typical`;
+  if (summary?.p95LatencyMilliseconds != null) return `${durationLabel(summary.p95LatencyMilliseconds)} typical`;
   const latest = (provider.runtimeCapabilities ?? [])
-    .filter((item) => item.latencyMilliseconds != null)
+    .filter(item => item.latencyMilliseconds != null)
     .toSorted((left, right) => String(right.testedAt ?? "").localeCompare(String(left.testedAt ?? "")))[0];
   if (latest?.latencyMilliseconds != null) return `${durationLabel(latest.latencyMilliseconds)} at last check`;
-  if ((provider.runtimeCapabilities ?? []).some((item) => item.canTest && item.testedAt))
-    return "Checked";
-  if ((provider.runtimeCapabilities ?? []).some((item) => item.canTest)) return "Not measured yet";
-  if ((provider.categories ?? []).some((item) => ["streaming", "download"].includes(item.toLowerCase())))
+  if ((provider.runtimeCapabilities ?? []).some(item => item.canTest && item.testedAt)) return "Checked";
+  if ((provider.runtimeCapabilities ?? []).some(item => item.canTest)) return "Not measured yet";
+  if ((provider.categories ?? []).some(item => ["streaming", "download"].includes(item.toLowerCase())))
     return "Not measured yet";
   return "Not applicable";
 }
@@ -379,28 +493,38 @@ export function sourceTimingLabel(provider: ProviderDefinition, summary?: Provid
 function listeningServiceSettings(required: boolean, tokenLabel = "Listening service token"): ProviderSetting[] {
   return [
     { key: "token", label: tokenLabel, type: "password", sensitive: true, required: true },
-    { key: "baseUrl", label: required ? "Listening address" : "Listening address (optional)", type: "url", required,
-      helpText: required ? "Paste the complete ListenBrainz-compatible base URL, including /1/. HTTPS is required outside your private network."
-        : "Leave blank for ListenBrainz. A compatible server can use HTTPS, or HTTP on your private network." },
+    {
+      key: "baseUrl",
+      label: required ? "Listening address" : "Listening address (optional)",
+      type: "url",
+      required,
+      helpText: required
+        ? "Paste the complete ListenBrainz-compatible base URL, including /1/. HTTPS is required outside your private network."
+        : "Leave blank for ListenBrainz. A compatible server can use HTTPS, or HTTP on your private network.",
+    },
   ];
 }
 
 const builtInSettings: Record<string, ProviderSetting[]> = {
-  spotify: [{
-    key: "sessionCookie",
-    label: "Spotify browser session (sp_dc)",
-    type: "password",
-    sensitive: true,
-    required: true,
-    helpText: "Paste the sp_dc value or full Cookie header.",
-  }],
-  deezer: [{
-    key: "arl",
-    label: "ARL cookie",
-    type: "password",
-    sensitive: true,
-    required: true,
-  }],
+  spotify: [
+    {
+      key: "sessionCookie",
+      label: "Spotify browser session (sp_dc)",
+      type: "password",
+      sensitive: true,
+      required: true,
+      helpText: "Paste the sp_dc value or full Cookie header.",
+    },
+  ],
+  deezer: [
+    {
+      key: "arl",
+      label: "ARL cookie",
+      type: "password",
+      sensitive: true,
+      required: true,
+    },
+  ],
   qobuz: [
     { key: "userAuthToken", label: "User auth token", type: "password", sensitive: true, required: true },
     { key: "userId", label: "User ID", type: "text", required: true },
@@ -409,8 +533,14 @@ const builtInSettings: Record<string, ProviderSetting[]> = {
     { key: "apiKey", label: "Application API key", type: "password", sensitive: true, required: true },
     { key: "sharedSecret", label: "Application shared secret", type: "password", sensitive: true, required: true },
     { key: "username", label: "Last.fm username", type: "text", required: true },
-    { key: "password", label: "Last.fm password", type: "password", sensitive: true, required: true,
-      helpText: "Used once to request a session and never stored." },
+    {
+      key: "password",
+      label: "Last.fm password",
+      type: "password",
+      sensitive: true,
+      required: true,
+      helpText: "Used once to request a session and never stored.",
+    },
   ],
   listenbrainz: listeningServiceSettings(false, "ListenBrainz token"),
   "multi-scrobbler": listeningServiceSettings(true),
@@ -420,7 +550,9 @@ const builtInSettings: Record<string, ProviderSetting[]> = {
 export function accountSettings(provider: ProviderDefinition) {
   return provider.accountSettings?.length
     ? provider.accountSettings
-    : provider.implementationOrigin === "extension" ? [] : builtInSettings[provider.id] ?? [];
+    : provider.implementationOrigin === "extension"
+      ? []
+      : (builtInSettings[provider.id] ?? []);
 }
 
 export function settingDefault(field: ProviderSetting) {
@@ -442,17 +574,18 @@ export function sourceServerFields(provider: ProviderDefinition) {
 }
 
 export const sourceNeedsAccount = (provider: ProviderDefinition) =>
-  accountSettings(provider).some((field) => field.required);
+  accountSettings(provider).some(field => field.required);
 
 export function secretFromForm(provider: ProviderDefinition, data: FormData) {
-  return Object.fromEntries(accountSettings(provider)
-    .filter((field) => !(provider.id === "lastfm" && field.key === "password"))
-    .map((field) => [
-      field.key,
-      field.type === "toggle" ? data.get(field.key) === "on" : String(data.get(field.key) ?? ""),
-    ]));
+  return Object.fromEntries(
+    accountSettings(provider)
+      .filter(field => !(provider.id === "lastfm" && field.key === "password"))
+      .map(field => [
+        field.key,
+        field.type === "toggle" ? data.get(field.key) === "on" : String(data.get(field.key) ?? ""),
+      ]),
+  );
 }
-
 
 export function supportedAudiences(source: { supportedAudiences?: ("Personal" | "Shared")[] }) {
   return source.supportedAudiences ?? ["Personal", "Shared"];

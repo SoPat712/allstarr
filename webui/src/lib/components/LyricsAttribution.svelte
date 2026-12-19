@@ -9,13 +9,27 @@
 
 {#if credits}
   <section class="settings-impact break-words" aria-label="Lyrics credits">
-    <p>Provided by <a href="https://spicylyrics.org/" target="_blank" rel="noopener noreferrer">SpicyLyrics</a>. Lyrics source: {credits.catalog}.</p>
+    <p>
+      Provided by <a href="https://spicylyrics.org/" target="_blank" rel="noopener noreferrer">SpicyLyrics</a>. Lyrics
+      source: {credits.catalog}.
+    </p>
     {#if credits.contributors.length}
-      <div class="panel-heading-actions" style="display: flex; flex-direction: column; align-items: start; justify-content: start">
+      <div
+        class="panel-heading-actions"
+        style="display: flex; flex-direction: column; align-items: start; justify-content: start"
+      >
         {#each credits.contributors as contributor}
           {#if contributor.url}
-            <Button variant="link" href={contributor.url} target="_blank" rel="noopener noreferrer"
-              style="height: auto; white-space: normal; overflow-wrap: anywhere; text-align: start; justify-content: start">{contributor.role} {contributor.name}</Button>
+            <Button
+              variant="link"
+              href={contributor.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              style="height: auto; white-space: normal; overflow-wrap: anywhere; text-align: start; justify-content: start"
+            >
+              {contributor.role}
+              {contributor.name}
+            </Button>
           {:else}
             <span style="max-width: 100%; overflow-wrap: anywhere">{contributor.role} {contributor.name}</span>
           {/if}

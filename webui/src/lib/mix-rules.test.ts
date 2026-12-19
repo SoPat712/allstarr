@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { filterPlaylistRows, foldedPlaylistRows, seasonalSummary, tastePlaylistRows, togetherStatus } from "./mix-rules";
+import {
+  filterPlaylistRows,
+  foldedPlaylistRows,
+  seasonalSummary,
+  tastePlaylistRows,
+  togetherStatus,
+} from "./mix-rules";
 
 describe("playlists that count toward taste", () => {
   const playlists = [
@@ -16,7 +22,12 @@ describe("playlists that count toward taste", () => {
     ]);
   });
   it("folds the list but keeps left-out and just-changed playlists in sight", () => {
-    const rows = Array.from({ length: 9 }, (_, index) => ({ id: `p${index}`, name: `P${index}`, songs: 1, counted: index !== 7 }));
+    const rows = Array.from({ length: 9 }, (_, index) => ({
+      id: `p${index}`,
+      name: `P${index}`,
+      songs: 1,
+      counted: index !== 7,
+    }));
     expect(foldedPlaylistRows(rows, new Set(["p8"]), 3).map(row => row.id)).toEqual(["p0", "p1", "p2", "p7", "p8"]);
   });
   it("keeps a left-out playlist the media server no longer lists", () => {

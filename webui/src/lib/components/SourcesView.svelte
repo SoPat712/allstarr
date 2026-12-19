@@ -121,21 +121,42 @@
   let connectProviderId = $state("");
   let appleDownloadOpen = $state(false);
   let tryOpen = $state(false);
-  let tryTarget = $state<{ provider: ProviderDefinition; account: ProviderAccount | null; capability: string } | null>(null);
+  let tryTarget = $state<{ provider: ProviderDefinition; account: ProviderAccount | null; capability: string } | null>(
+    null,
+  );
   const checkToasts = new Map<string, number>();
   const lyricSearchSources = $derived.by(() => {
     const ordered = schema?.priorityGroups?.find(group => group.id === "metadata")?.providers ?? [];
-    const candidates = schema?.providers.filter(item => item.useMode !== "off" && item.status !== "disabled" &&
-      (item.categories?.includes("metadata") || item.runtimeCapabilities?.some(capability => capability.id === "metadata" && capability.canAttempt))) ?? [];
-    return candidates.toSorted((a, b) => {
-      const rank = (id: string) => ordered.includes(id) ? ordered.indexOf(id) : ordered.length;
-      return rank(a.id) - rank(b.id);
-    }).map(provider => ({ provider, account: accounts.find(item => item.providerId === provider.id && item.enabled && item.ownerUserId === currentUserId) ??
-      accounts.find(item => item.providerId === provider.id && item.enabled && item.scope === "Shared") ?? null }));
+    const candidates =
+      schema?.providers.filter(
+        item =>
+          item.useMode !== "off" &&
+          item.status !== "disabled" &&
+          (item.categories?.includes("metadata") ||
+            item.runtimeCapabilities?.some(capability => capability.id === "metadata" && capability.canAttempt)),
+      ) ?? [];
+    return candidates
+      .toSorted((a, b) => {
+        const rank = (id: string) => (ordered.includes(id) ? ordered.indexOf(id) : ordered.length);
+        return rank(a.id) - rank(b.id);
+      })
+      .map(provider => ({
+        provider,
+        account:
+          accounts.find(
+            item => item.providerId === provider.id && item.enabled && item.ownerUserId === currentUserId,
+          ) ??
+          accounts.find(item => item.providerId === provider.id && item.enabled && item.scope === "Shared") ??
+          null,
+      }));
   });
   const tryable = new Set(["metadata", "lyrics", "playlist", "streaming", "download", "scrobbling"]);
 
-  function openTry(providerDefinition: ProviderDefinition | undefined, account: ProviderAccount | null, capability: string) {
+  function openTry(
+    providerDefinition: ProviderDefinition | undefined,
+    account: ProviderAccount | null,
+    capability: string,
+  ) {
     if (!providerDefinition) return;
     const key = `${account?.id ?? providerDefinition.id}:${capability}`;
     const notification = checkToasts.get(key);
@@ -150,20 +171,25 @@
     if (!panel) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     panel.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
-    const action = [...panel.querySelectorAll<HTMLButtonElement>("button:not([disabled])")]
-      .find((button) => /Reconnect|Start verification|Get a new link/.test(button.textContent ?? ""));
+    const action = [...panel.querySelectorAll<HTMLButtonElement>("button:not([disabled])")].find(button =>
+      /Reconnect|Start verification|Get a new link/.test(button.textContent ?? ""),
+    );
     action?.focus({ preventScroll: true });
   }
   // One banner per account says what needs a sign-in, instead of the same sentence on every check.
   function accountSignIn(account: ProviderAccount, capabilities: ProviderHealth[]) {
-    const needing = capabilities.filter(item => !item.ready && checkGuide(item.reasonCode)?.signIn).map(item => checkName(item.capability));
+    const needing = capabilities
+      .filter(item => !item.ready && checkGuide(item.reasonCode)?.signIn)
+      .map(item => checkName(item.capability));
     const state = accountState(account);
     if (!needing.length && state !== "Sign-in expired" && state !== "Sign in again") return null;
     const name = providerDisplayName(providers, account.providerId);
     const missing = !provider(account.providerId)?.usesSignedSession && !account.secret.configured;
     return {
       title: missing ? `${name} isn't signed in` : `Sign in to ${name} again`,
-      detail: needing.length ? `${new Intl.ListFormat("en", { type: "conjunction" }).format(needing)} ${needing.length === 1 ? "needs" : "need"} it.` : "Its checks can't run until then.",
+      detail: needing.length
+        ? `${new Intl.ListFormat("en", { type: "conjunction" }).format(needing)} ${needing.length === 1 ? "needs" : "need"} it.`
+        : "Its checks can't run until then.",
     };
   }
   function signIn(account: ProviderAccount) {
@@ -174,21 +200,52 @@
   let appleStatusError = $state("");
   let applePlaybackResult = $state("");
   let appleRequest = 0;
-  const appleAccount = $derived(accounts.find(account => account.providerId === "apple-musickit" && account.enabled && account.ownerUserId === currentUserId)
-    ?? accounts.find(account => account.providerId === "apple-musickit" && account.enabled));
-  const appleLoginState = $derived(String(appleStatus?.login_state || appleStatus?.account?.state || "").toLowerCase().replaceAll("-", "_"));
-  const appleSessionLabel = $derived(!administrator ? "An administrator manages sign-in" : !appleStatus ? appleStatusError ? "Needs attention" : "Checking setup…"
-    : !appleStatus.staged || !appleStatus.daemon_running || !appleStatus.wrapper_healthy ? "Not set up"
-    : appleLoginState.includes("mismatch") ? "Use the same Apple account"
-    : ["awaiting_2fa", "awaiting2fa", "needs_2fa", "2fa_required", "two_factor_required"].includes(appleLoginState) ? "Waiting for 2FA code"
-    : appleStatus.logged_in ? "Signed in" : "Signed out");
+  const appleAccount = $derived(
+    accounts.find(
+      account => account.providerId === "apple-musickit" && account.enabled && account.ownerUserId === currentUserId,
+    ) ?? accounts.find(account => account.providerId === "apple-musickit" && account.enabled),
+  );
+  const appleLoginState = $derived(
+    String(appleStatus?.login_state || appleStatus?.account?.state || "")
+      .toLowerCase()
+      .replaceAll("-", "_"),
+  );
+  const appleSessionLabel = $derived(
+    !administrator
+      ? "An administrator manages sign-in"
+      : !appleStatus
+        ? appleStatusError
+          ? "Needs attention"
+          : "Checking setup…"
+        : !appleStatus.staged || !appleStatus.daemon_running || !appleStatus.wrapper_healthy
+          ? "Not set up"
+          : appleLoginState.includes("mismatch")
+            ? "Use the same Apple account"
+            : ["awaiting_2fa", "awaiting2fa", "needs_2fa", "2fa_required", "two_factor_required"].includes(
+                  appleLoginState,
+                )
+              ? "Waiting for 2FA code"
+              : appleStatus.logged_in
+                ? "Signed in"
+                : "Signed out",
+  );
 
   async function loadAppleStatus() {
     const current = ++appleRequest;
-    try { const result = await appleDownload.status(); if (current === appleRequest) { appleStatus = result; appleStatusError = ""; } }
-    catch { if (current === appleRequest) appleStatusError = "Apple Music setup could not be checked. Open step 2 and refresh status."; }
+    try {
+      const result = await appleDownload.status();
+      if (current === appleRequest) {
+        appleStatus = result;
+        appleStatusError = "";
+      }
+    } catch {
+      if (current === appleRequest)
+        appleStatusError = "Apple Music setup could not be checked. Open step 2 and refresh status.";
+    }
   }
-  $effect(() => { if (administrator && pageId === "apple-musickit") void loadAppleStatus(); });
+  $effect(() => {
+    if (administrator && pageId === "apple-musickit") void loadAppleStatus();
+  });
   // Why an account brought over from Allstarr 2 was left off: the last import's check result, by service. Read once,
   // only when an administrator has an account that is off.
   let importReasons = $state<Record<string, string>>({});
@@ -196,22 +253,33 @@
   $effect(() => {
     if (!administrator || importReasonsRead || !accounts.some(account => !account.enabled)) return;
     importReasonsRead = true;
-    void settings.migrationStatus().then(status => {
-      // The latest check of each account across every import, so a later import doesn't hide an earlier one's reasons.
-      const checks = status.accountChecks ?? status.lastResult?.accountChecks ?? [];
-      // The reasons were written for the import report; here, on Accounts itself, "in Sources → Accounts" points nowhere.
-      importReasons = Object.fromEntries(checks.filter(check => !check.enabled && check.reason).map(check => [check.providerId.toLowerCase(),
-        check.reason.replace(/\s+(?:in|under) Sources\s*[›→>]\s*Accounts/gi, "").replace(/\s+\./g, ".")]));
-    }).catch(() => {});
+    void settings
+      .migrationStatus()
+      .then(status => {
+        // The latest check of each account across every import, so a later import doesn't hide an earlier one's reasons.
+        const checks = status.accountChecks ?? status.lastResult?.accountChecks ?? [];
+        // The reasons were written for the import report; here, on Accounts itself, "in Sources → Accounts" points nowhere.
+        importReasons = Object.fromEntries(
+          checks
+            .filter(check => !check.enabled && check.reason)
+            .map(check => [
+              check.providerId.toLowerCase(),
+              check.reason.replace(/\s+(?:in|under) Sources\s*[›→>]\s*Accounts/gi, "").replace(/\s+\./g, "."),
+            ]),
+        );
+      })
+      .catch(() => {});
   });
   function diagnosticError(cause: unknown, capability?: string) {
-    const details = cause instanceof ApiError ? normalizeResponse(cause.details) as DiagnosticFailure : {};
+    const details = cause instanceof ApiError ? (normalizeResponse(cause.details) as DiagnosticFailure) : {};
     return diagnosticFailureMessage({ ...details, capability });
   }
   async function testApplePlayback() {
     if (!appleAccount?.canManage || action) return;
     const result = await test(appleAccount);
-    if (result?.metric === "cts") applePlaybackResult = result.healthy ?? result.success ? "Playback test passed." : diagnosticFailureMessage(result);
+    if (result?.metric === "cts")
+      applePlaybackResult =
+        (result.healthy ?? result.success) ? "Playback test passed." : diagnosticFailureMessage(result);
     else await measure(appleAccount);
   }
   let configureOpen = $state(false);
@@ -232,7 +300,10 @@
   $effect(() => {
     if (initialSection === "scrobble-problems" && deliverySection) {
       const section = deliverySection;
-      void tick().then(() => { section.focus({ preventScroll: true }); section.scrollIntoView({ block: "start" }); });
+      void tick().then(() => {
+        section.focus({ preventScroll: true });
+        section.scrollIntoView({ block: "start" });
+      });
     }
   });
   let deliveryRefresh = $state(0);
@@ -250,31 +321,48 @@
 
   $effect(() => {
     if ((connectOpen || configureOpen) && !ConnectSourceDialog)
-      void import("$lib/components/ConnectSourceDialog.svelte").then(module => { ConnectSourceDialog = module.default; }).catch(() => {
-        connectOpen = false; configureOpen = false;
-        toast.error("The connection form could not be loaded. Try again.");
-      });
+      void import("$lib/components/ConnectSourceDialog.svelte")
+        .then(module => {
+          ConnectSourceDialog = module.default;
+        })
+        .catch(() => {
+          connectOpen = false;
+          configureOpen = false;
+          toast.error("The connection form could not be loaded. Try again.");
+        });
   });
   $effect(() => {
     if (accessOpen && !AccountAccessDialog)
-      void import("$lib/components/AccountAccessDialog.svelte").then(module => { AccountAccessDialog = module.default; }).catch(() => {
-        accessOpen = false;
-        toast.error("The access editor could not be loaded. Try again.");
-      });
+      void import("$lib/components/AccountAccessDialog.svelte")
+        .then(module => {
+          AccountAccessDialog = module.default;
+        })
+        .catch(() => {
+          accessOpen = false;
+          toast.error("The access editor could not be loaded. Try again.");
+        });
   });
   $effect(() => {
     if (appleDownloadOpen && !AppleDownloadDialog)
-      void import("$lib/components/AppleDownloadDialog.svelte").then(module => { AppleDownloadDialog = module.default; }).catch(() => {
-        appleDownloadOpen = false;
-        toast.error("Apple Music sign-in could not be loaded. Try again.");
-      });
+      void import("$lib/components/AppleDownloadDialog.svelte")
+        .then(module => {
+          AppleDownloadDialog = module.default;
+        })
+        .catch(() => {
+          appleDownloadOpen = false;
+          toast.error("Apple Music sign-in could not be loaded. Try again.");
+        });
   });
   $effect(() => {
     if (tryOpen && !ProviderTryDialog)
-      void import("$lib/components/ProviderTryDialog.svelte").then(module => { ProviderTryDialog = module.default; }).catch(() => {
-        tryOpen = false;
-        toast.error("Source tests could not be loaded. Try again.");
-      });
+      void import("$lib/components/ProviderTryDialog.svelte")
+        .then(module => {
+          ProviderTryDialog = module.default;
+        })
+        .catch(() => {
+          tryOpen = false;
+          toast.error("Source tests could not be loaded. Try again.");
+        });
   });
 
   const providers = $derived(
@@ -282,23 +370,42 @@
       const section = (item: ProviderDefinition) =>
         sourceStatus(item, accounts, health) === "disabled"
           ? 2
-          : !sourceNeedsAccount(item) ||
-              providerAccounts(item.id).some((account) => account.enabled) ? 0 : 1;
-      const order = { degraded: 0, needs_verification: 1, needs_config: 1, partial_config: 1, available: 2, configured: 3, healthy: 4, disabled: 5 };
-      return section(left) - section(right) ||
+          : !sourceNeedsAccount(item) || providerAccounts(item.id).some(account => account.enabled)
+            ? 0
+            : 1;
+      const order = {
+        degraded: 0,
+        needs_verification: 1,
+        needs_config: 1,
+        partial_config: 1,
+        available: 2,
+        configured: 3,
+        healthy: 4,
+        disabled: 5,
+      };
+      return (
+        section(left) - section(right) ||
         (order[sourceStatus(left, accounts, health) as keyof typeof order] ?? 2) -
-        (order[sourceStatus(right, accounts, health) as keyof typeof order] ?? 2) ||
-        left.name.localeCompare(right.name);
+          (order[sourceStatus(right, accounts, health) as keyof typeof order] ?? 2) ||
+        left.name.localeCompare(right.name)
+      );
     }),
   );
   let scores = $state<ProviderScore[]>([]);
-  const scoreOf = (id: string) => scores.find((item) => item.providerId.toLowerCase() === id.toLowerCase())?.score ?? null;
-  const qualityOf = (id: string) => scores.find((item) => item.providerId.toLowerCase() === id.toLowerCase())?.quality?.typical;
+  const scoreOf = (id: string) =>
+    scores.find(item => item.providerId.toLowerCase() === id.toLowerCase())?.score ?? null;
+  const qualityOf = (id: string) =>
+    scores.find(item => item.providerId.toLowerCase() === id.toLowerCase())?.quality?.typical;
   let scoresRequested = false;
   $effect(() => {
     if (!administrator || scoresRequested) return;
     scoresRequested = true;
-    void sources.scores().then((result) => { scores = result.providers ?? []; }).catch(() => {});
+    void sources
+      .scores()
+      .then(result => {
+        scores = result.providers ?? [];
+      })
+      .catch(() => {});
   });
 
   const canConnectAccounts = $derived(administrator || listenersCanConnectOwnAccounts);
@@ -306,8 +413,10 @@
   const counts = $derived(sourceCounts(providers, accounts, health));
   const mySources = $derived(counts.inUse);
   const needsSetup = $derived(counts.attention);
-  const pageId = $derived(serviceId || (initialSource && !(initialConnect && mode === "accounts") ? initialSource : ""));
-  const pageSource = $derived(pageId ? provider(pageId) ?? null : null);
+  const pageId = $derived(
+    serviceId || (initialSource && !(initialConnect && mode === "accounts") ? initialSource : ""),
+  );
+  const pageSource = $derived(pageId ? (provider(pageId) ?? null) : null);
   const backHref = $derived(accountsPage ? "#/sources/accounts" : "#/sources/services");
 
   function servicePath(id: string, account?: string) {
@@ -317,19 +426,45 @@
     const search = query.toString();
     return `#/sources/services/${encodeURIComponent(id)}${search ? `?${search}` : ""}`;
   }
-  const offSources = $derived(providers.filter(item => item.useMode === "off" || sourceStatus(item, accounts, health) === "disabled"));
-  const filteredSources = $derived((listFilter === "attention" ? needsSetup : listFilter === "in-use" ? mySources : listFilter === "off" ? offSources : providers)
-    .filter(item => item.name.toLowerCase().includes(search.trim().toLowerCase()) && (kind === "all" || item.categories?.includes(kind))));
-  const filteredAccounts = $derived(accounts.filter(account => `${providerDisplayName(providers, account.providerId)} ${account.displayName} ${account.ownerDisplayName ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())));
+  const offSources = $derived(
+    providers.filter(item => item.useMode === "off" || sourceStatus(item, accounts, health) === "disabled"),
+  );
+  const filteredSources = $derived(
+    (listFilter === "attention"
+      ? needsSetup
+      : listFilter === "in-use"
+        ? mySources
+        : listFilter === "off"
+          ? offSources
+          : providers
+    ).filter(
+      item =>
+        item.name.toLowerCase().includes(search.trim().toLowerCase()) &&
+        (kind === "all" || item.categories?.includes(kind)),
+    ),
+  );
+  const filteredAccounts = $derived(
+    accounts.filter(account =>
+      `${providerDisplayName(providers, account.providerId)} ${account.displayName} ${account.ownerDisplayName ?? ""}`
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+    ),
+  );
   const kinds = $derived([...new Set(providers.flatMap(item => item.categories ?? []))].sort());
 
   $effect(() => {
     if (!pageSource || moreSourceId === pageSource.id) return;
     moreSourceId = pageSource.id;
-    moreOpen = initialSection === "configuration" || Boolean(pageSource.usesSignedSession) || pageSource.id === "apple-musickit" || pageSource.connectionKind === "operator_managed";
+    moreOpen =
+      initialSection === "configuration" ||
+      Boolean(pageSource.usesSignedSession) ||
+      pageSource.id === "apple-musickit" ||
+      pageSource.connectionKind === "operator_managed";
   });
 
-  function closePanel() { void goto(backHref, { keepFocus: true, noScroll: true }); }
+  function closePanel() {
+    void goto(backHref, { keepFocus: true, noScroll: true });
+  }
   async function undoSourceSetting() {
     if (!sourceUndo || undoing) return;
     const change = sourceUndo;
@@ -338,19 +473,30 @@
       await change.run();
       if (sourceUndo === change) sourceUndo = null;
       toast.success("Source setting restored.");
-    } catch (cause) { toast.error(cause instanceof Error ? cause.message : "The source setting could not be restored."); }
-    finally { undoing = false; }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "The source setting could not be restored.");
+    } finally {
+      undoing = false;
+    }
   }
   function sourceFact(item: ProviderDefinition) {
     const metrics = sourceMetrics(item, providerHealth(item.id));
     const problem = sourceProblemLabel(item, accounts, health);
     const state = sourceStatus(item, accounts, health);
     const timing = sourceTimingLabel(item, summary(item.id));
-    const fact = item.useMode === "off" || state === "disabled" ? "Not used" : problem
-      ? `${problem}${metrics.total ? ` · ${metrics.passing} of ${countLabel(metrics.total, "check")} passed` : ""}`
-      : state === "needs_verification" ? "Sign in again" : state === "needs_config"
-        ? accountOff(item) ? "Sign in again to switch the account on" : "Connect an account to use this source"
-      : [qualityOf(item.id), timing === "Not applicable" ? "" : timing].filter(Boolean).join(" · ") || (sourceNeedsAccount(item) ? "Account connected" : "No account needed");
+    const fact =
+      item.useMode === "off" || state === "disabled"
+        ? "Not used"
+        : problem
+          ? `${problem}${metrics.total ? ` · ${metrics.passing} of ${countLabel(metrics.total, "check")} passed` : ""}`
+          : state === "needs_verification"
+            ? "Sign in again"
+            : state === "needs_config"
+              ? accountOff(item)
+                ? "Sign in again to switch the account on"
+                : "Connect an account to use this source"
+              : [qualityOf(item.id), timing === "Not applicable" ? "" : timing].filter(Boolean).join(" · ") ||
+                (sourceNeedsAccount(item) ? "Account connected" : "No account needed");
     return `${sourceOriginLabel(item)} · ${fact}`;
   }
   // An account that is connected but switched off (an imported one whose sign-in failed) is not missing setup.
@@ -369,10 +515,20 @@
   }
   function sourceTone(item: ProviderDefinition): "ok" | "stop" | "warn" | "neutral" {
     const label = sourceLabel(item);
-    return label === "Working" ? "ok" : label === "Failing" ? "stop" : ["Off", "Manual only", "Available", "Not checked yet"].includes(label) ? "neutral" : "warn";
+    return label === "Working"
+      ? "ok"
+      : label === "Failing"
+        ? "stop"
+        : ["Off", "Manual only", "Available", "Not checked yet"].includes(label)
+          ? "neutral"
+          : "warn";
   }
   const deliveriesFor = (account: ProviderAccount) =>
-    deliveries.filter(item => item.destinationAccountId === account.id || !item.destinationAccountId && item.suggestedDestinationAccountId === account.id);
+    deliveries.filter(
+      item =>
+        item.destinationAccountId === account.id ||
+        (!item.destinationAccountId && item.suggestedDestinationAccountId === account.id),
+    );
   function waitingFor(account: ProviderAccount) {
     return deliveriesFor(account).length;
   }
@@ -382,24 +538,47 @@
     if (!account.enabled) return "Off";
     const waiting = waitingFor(account);
     if (waiting) return `${waiting} waiting`;
-    if (!provider(account.providerId)?.usesSignedSession && (!account.secret.configured || account.secret.revoked)) return "Sign in again";
-    const checks = providerHealth(account.providerId).filter(item => !item.providerAccountId || item.providerAccountId === account.id);
+    if (!provider(account.providerId)?.usesSignedSession && (!account.secret.configured || account.secret.revoked))
+      return "Sign in again";
+    const checks = providerHealth(account.providerId).filter(
+      item => !item.providerAccountId || item.providerAccountId === account.id,
+    );
     // The service refused this account's own sign-in (an expired ARL, a revoked session): reconnecting fixes it.
     if (checks.some(item => item.providerAccountId === account.id && item.signInExpired)) return "Sign-in expired";
-    if (checks.some(item => item.health === "degraded" && item.reasonCode?.replaceAll("-", "_") === "service_unavailable")) return "Service down";
+    if (
+      checks.some(item => item.health === "degraded" && item.reasonCode?.replaceAll("-", "_") === "service_unavailable")
+    )
+      return "Service down";
     return checks.some(item => item.health === "degraded") ? "Needs attention" : "Working";
   }
   // A service row with several accounts shows one state: the most urgent one and how many accounts it covers.
   const urgentStates = ["Service down", "Sign-in expired", "Sign in again", "Needs attention"];
-  const statePhrases: Record<string, string> = { "Service down": "can't reach the service", "Sign-in expired": "sign-ins expired", "Sign in again": "need signing in", "Needs attention": "need attention", Off: "off" };
+  const statePhrases: Record<string, string> = {
+    "Service down": "can't reach the service",
+    "Sign-in expired": "sign-ins expired",
+    "Sign in again": "need signing in",
+    "Needs attention": "need attention",
+    Off: "off",
+  };
   function groupState(group: ProviderAccount[]) {
     const states = group.map(accountState);
     if (new Set(states).size === 1) return { worst: states[0], text: states[0] };
-    const worst = urgentStates.find(state => states.includes(state)) ?? states.find(state => state.endsWith(" waiting")) ?? states.find(state => state !== "Working" && state !== "Connected") ?? "Working";
+    const worst =
+      urgentStates.find(state => states.includes(state)) ??
+      states.find(state => state.endsWith(" waiting")) ??
+      states.find(state => state !== "Working" && state !== "Connected") ??
+      "Working";
     if (worst.endsWith(" waiting")) return { worst, text: worst };
-    return { worst, text: `${states.filter(state => state === worst).length} of ${group.length} ${statePhrases[worst] ?? worst.toLowerCase()}` };
+    return {
+      worst,
+      text: `${states.filter(state => state === worst).length} of ${group.length} ${statePhrases[worst] ?? worst.toLowerCase()}`,
+    };
   }
-  const panelIndex = $derived(panelAccount ? filteredAccounts.findIndex(account => account.id === panelAccount.id) : filteredSources.findIndex(item => item.id === pageId));
+  const panelIndex = $derived(
+    panelAccount
+      ? filteredAccounts.findIndex(account => account.id === panelAccount.id)
+      : filteredSources.findIndex(item => item.id === pageId),
+  );
   const panelCount = $derived(panelAccount ? filteredAccounts.length : filteredSources.length);
 
   function panelNavigate(offset: number) {
@@ -414,7 +593,11 @@
     }
   }
   function canCheckSource(item: ProviderDefinition) {
-    return providerAccounts(item.id).some(account => account.enabled && account.canManage) || item.runtimeCapabilities?.some(check => check.canTest) || providerHealth(item.id).some(check => check.canTest);
+    return (
+      providerAccounts(item.id).some(account => account.enabled && account.canManage) ||
+      item.runtimeCapabilities?.some(check => check.canTest) ||
+      providerHealth(item.id).some(check => check.canTest)
+    );
   }
   async function checkSource(item: ProviderDefinition) {
     const account = providerAccounts(item.id).find(account => account.enabled && account.canManage);
@@ -428,22 +611,19 @@
   const canManageAllAccounts = $derived(administrator);
 
   function provider(id: string) {
-    return providers.find((item) => item.id.toLowerCase() === id.toLowerCase());
+    return providers.find(item => item.id.toLowerCase() === id.toLowerCase());
   }
 
   function providerAccounts(id: string) {
-    return accounts.filter((account) =>
-      account.providerId.toLowerCase() === id.toLowerCase());
+    return accounts.filter(account => account.providerId.toLowerCase() === id.toLowerCase());
   }
 
   function providerHealth(id: string) {
-    return health.filter((item) =>
-      item.provider.toLowerCase() === id.toLowerCase());
+    return health.filter(item => item.provider.toLowerCase() === id.toLowerCase());
   }
 
   function summary(id: string) {
-    return summaries.find((item) =>
-      item.providerId.toLowerCase() === id.toLowerCase());
+    return summaries.find(item => item.providerId.toLowerCase() === id.toLowerCase());
   }
 
   const readinessClass = (ready: boolean, health?: string | null) =>
@@ -454,15 +634,20 @@
   async function refreshAndFollow() {
     await refresh();
     for (const timer of followUps) clearTimeout(timer);
-    followUps = [5_000, 15_000, 45_000].map((delay) => setTimeout(() => void refresh(), delay));
+    followUps = [5_000, 15_000, 45_000].map(delay => setTimeout(() => void refresh(), delay));
   }
 
-  $effect(() => () => { for (const timer of followUps) clearTimeout(timer); });
+  $effect(() => () => {
+    for (const timer of followUps) clearTimeout(timer);
+  });
 
   let refreshTask: Promise<void> | null = null;
 
   function refresh(): Promise<void> {
-    if (!refreshTask) refreshTask = loadSources().finally(() => { refreshTask = null; });
+    if (!refreshTask)
+      refreshTask = loadSources().finally(() => {
+        refreshTask = null;
+      });
     return refreshTask;
   }
 
@@ -492,10 +677,13 @@
         measurements = (results[4].value as { measurements: CtsMeasurement[] }).measurements;
       if (results[5]?.status === "fulfilled") config = results[5].value as Record<string, unknown>;
     }
-    const failed = results.filter((result) => result.status === "rejected");
+    const failed = results.filter(result => result.status === "rejected");
     if (failed.length)
       error = failed[0].reason instanceof Error ? failed[0].reason.message : "Source state is unavailable.";
-    if (!filterInitialized && schema) { listFilter = needsSetup.length ? "attention" : "in-use"; filterInitialized = true; }
+    if (!filterInitialized && schema) {
+      listFilter = needsSetup.length ? "attention" : "in-use";
+      filterInitialized = true;
+    }
     if (accountsPage) deliveryRefresh++;
     loading = false;
   }
@@ -504,7 +692,9 @@
   const scheduleRefresh = refreshScheduler.schedule;
 
   async function completed(message: string) {
-    connectOpen = false; configureOpen = false; accessOpen = false;
+    connectOpen = false;
+    configureOpen = false;
+    accessOpen = false;
     toast.success(message);
     await refresh();
   }
@@ -521,8 +711,7 @@
     }
     const link = `${initialSource}\0${initialConnect}`;
     if (!schema || consumedSourceLink === link || !canConnectAccounts) return;
-    const item = schema.providers.find((provider) =>
-      provider.id.toLowerCase() === initialSource.toLowerCase());
+    const item = schema.providers.find(provider => provider.id.toLowerCase() === initialSource.toLowerCase());
     if (!item) return;
     consumedSourceLink = link;
     connectProviderId = item.id;
@@ -544,15 +733,14 @@
       scrobbling: "scrobbling",
       intelligence: "recommendations",
     };
-    const purposes = (item.categories ?? []).map((category) => uses[category.toLowerCase()]).filter(Boolean);
+    const purposes = (item.categories ?? []).map(category => uses[category.toLowerCase()]).filter(Boolean);
     if (!purposes.length) return "Open to see what this service provides.";
     const list = purposes.length === 1 ? purposes[0] : `${purposes.slice(0, -1).join(", ")} and ${purposes.at(-1)}`;
     return `Used for ${list}.`;
   }
 
   function accountSettingValue(account: ProviderAccount, field: ProviderSetting) {
-    if (field.sensitive)
-      return account.configuredFields?.includes(field.key) ? "Stored" : "Not set";
+    if (field.sensitive) return account.configuredFields?.includes(field.key) ? "Stored" : "Not set";
     const saved = account.configuration?.[field.key];
     const value = saved ?? settingDefault(field);
     if (value === "" || value == null) return "Not set";
@@ -567,14 +755,24 @@
     try {
       await settings.save({ [field.key]: value });
       await refresh();
-      if (!undo) toast.success(`${field.label} saved.`, field.sensitive ? undefined : { label: "Undo", run: () => saveServerValue(field, previous, true) });
-    } catch (cause) { toast.error(cause instanceof Error ? cause.message : "The setting could not be saved."); }
-    finally { action = ""; }
+      if (!undo)
+        toast.success(
+          `${field.label} saved.`,
+          field.sensitive ? undefined : { label: "Undo", run: () => saveServerValue(field, previous, true) },
+        );
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "The setting could not be saved.");
+    } finally {
+      action = "";
+    }
   }
 
   function resetServerField(event: MouseEvent, field: ConfigField) {
     const input = (event.currentTarget as HTMLButtonElement).form?.elements.namedItem(field.key);
-    if (input instanceof HTMLInputElement) { input.value = String(settingDefault(field)); void saveServerValue(field, input.value); }
+    if (input instanceof HTMLInputElement) {
+      input.value = String(settingDefault(field));
+      void saveServerValue(field, input.value);
+    }
   }
 
   function manageAccess(account: ProviderAccount) {
@@ -589,9 +787,22 @@
       await sources.setEnabled(account, !account.enabled);
       await refresh();
       const saved = accounts.find(item => item.id === account.id);
-      toast.success(`${account.sourceDisplayName || account.displayName} ${account.enabled ? "paused" : "enabled"}.`, saved ? { label: "Undo", run: async () => {
-        try { await sources.setEnabled(saved, account.enabled); await refresh(); } catch (cause) { toast.error(cause instanceof Error ? cause.message : "The account could not be updated."); }
-      } } : undefined);
+      toast.success(
+        `${account.sourceDisplayName || account.displayName} ${account.enabled ? "paused" : "enabled"}.`,
+        saved
+          ? {
+              label: "Undo",
+              run: async () => {
+                try {
+                  await sources.setEnabled(saved, account.enabled);
+                  await refresh();
+                } catch (cause) {
+                  toast.error(cause instanceof Error ? cause.message : "The account could not be updated.");
+                }
+              },
+            }
+          : undefined,
+      );
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "The connection could not be updated.");
     } finally {
@@ -610,15 +821,20 @@
     if (action) return;
     action = key;
     try {
-      const slow = capability === "streaming" || !capability && supportsPlaybackDiagnostic(providerHealth(account.providerId));
-      const pending = toast.progress(`Testing ${provider(account.providerId)?.name ?? account.providerId} ${capability ? humanize(capability) : "connection"}…${slow ? " Playback checks can take a few minutes." : ""}`);
+      const slow =
+        capability === "streaming" || (!capability && supportsPlaybackDiagnostic(providerHealth(account.providerId)));
+      const pending = toast.progress(
+        `Testing ${provider(account.providerId)?.name ?? account.providerId} ${capability ? humanize(capability) : "connection"}…${slow ? " Playback checks can take a few minutes." : ""}`,
+      );
       const result = await sources.test(account, capability).finally(() => toast.dismiss(pending));
       testResults = { ...testResults, [key]: result };
-      let message = `${provider(account.providerId)?.name ?? account.providerId} ${capability ? humanize(capability) : "connection"} ${result.healthy ?? result.success ? "passed" : "needs attention"}.`;
-      if (result.seekRung) message += ` Playback: ${humanize(result.seekRung)}${result.sampleBytes ? ` (${countLabel(result.sampleBytes, "byte")} sampled)` : ""}.`;
+      let message = `${provider(account.providerId)?.name ?? account.providerId} ${capability ? humanize(capability) : "connection"} ${(result.healthy ?? result.success) ? "passed" : "needs attention"}.`;
+      if (result.seekRung)
+        message += ` Playback: ${humanize(result.seekRung)}${result.sampleBytes ? ` (${countLabel(result.sampleBytes, "byte")} sampled)` : ""}.`;
       if (result.reasonCode) message += ` ${diagnosticFailureMessage({ ...result, capability })}`;
-      if (diagnosticIsNeutral(result)) checkNotification(key, diagnosticFailureMessage({ ...result, capability }), "info");
-      else checkNotification(key, message, result.healthy ?? result.success ? "success" : "error");
+      if (diagnosticIsNeutral(result))
+        checkNotification(key, diagnosticFailureMessage({ ...result, capability }), "info");
+      else checkNotification(key, message, (result.healthy ?? result.success) ? "success" : "error");
       await refresh();
       return result;
     } catch (cause) {
@@ -633,12 +849,20 @@
     if (action) return;
     action = key;
     try {
-      const pending = toast.progress(`Testing ${source.name} ${humanize(capability)}…${capability === "streaming" ? " Playback checks can take a few minutes." : ""}`);
+      const pending = toast.progress(
+        `Testing ${source.name} ${humanize(capability)}…${capability === "streaming" ? " Playback checks can take a few minutes." : ""}`,
+      );
       const result = await sources.testWithoutAccount(source.id, capability).finally(() => toast.dismiss(pending));
       testResults = { ...testResults, [key]: result };
       const passed = result.healthy ?? result.success ?? false;
-      if (diagnosticIsNeutral(result)) checkNotification(key, diagnosticFailureMessage({ ...result, capability }), "info");
-      else checkNotification(key, `${source.name} ${humanize(capability)} ${passed ? "passed" : "needs attention"}.${result.reasonCode ? ` ${diagnosticFailureMessage({ ...result, capability })}` : ""}`, passed ? "success" : "error");
+      if (diagnosticIsNeutral(result))
+        checkNotification(key, diagnosticFailureMessage({ ...result, capability }), "info");
+      else
+        checkNotification(
+          key,
+          `${source.name} ${humanize(capability)} ${passed ? "passed" : "needs attention"}.${result.reasonCode ? ` ${diagnosticFailureMessage({ ...result, capability })}` : ""}`,
+          passed ? "success" : "error",
+        );
       await refresh();
     } catch (cause) {
       checkNotification(key, diagnosticError(cause, capability ?? "connection"), "error");
@@ -652,14 +876,21 @@
     if (action) return;
     action = key;
     try {
-      const pending = toast.progress(`Measuring ${provider(account.providerId)?.name ?? account.providerId} click-to-stream… This can take a few minutes.`);
+      const pending = toast.progress(
+        `Measuring ${provider(account.providerId)?.name ?? account.providerId} click-to-stream… This can take a few minutes.`,
+      );
       const result = await sources.deepStream(account.providerId, account.id).finally(() => toast.dismiss(pending));
-      testResults = { ...testResults, [key]: {
-        ...result,
-        latencyMs: result.clickToStreamMilliseconds ?? result.latencyMs,
-      } };
+      testResults = {
+        ...testResults,
+        [key]: {
+          ...result,
+          latencyMs: result.clickToStreamMilliseconds ?? result.latencyMs,
+        },
+      };
       const passed = result.succeeded ?? result.healthy ?? result.success ?? false;
-      const message = passed ? `${provider(account.providerId)?.name ?? account.providerId} click-to-stream measured${result.seekRung ? `: ${humanize(result.seekRung)}` : ""}.` : diagnosticFailureMessage(result);
+      const message = passed
+        ? `${provider(account.providerId)?.name ?? account.providerId} click-to-stream measured${result.seekRung ? `: ${humanize(result.seekRung)}` : ""}.`
+        : diagnosticFailureMessage(result);
       toast.show(message, passed ? "success" : diagnosticIsNeutral(result) ? "info" : "error");
       if (account.providerId === "apple-musickit") applePlaybackResult = passed ? "Playback test passed." : message;
       await refresh();
@@ -680,7 +911,10 @@
       const pending = toast.progress(`Measuring ${item.name} click-to-stream… This can take a few minutes.`);
       const result = await sources.deepStream(item.id).finally(() => toast.dismiss(pending));
       const passed = result.succeeded ?? result.healthy ?? result.success ?? false;
-      toast.show(passed ? `${item.name} click-to-stream measured.` : diagnosticFailureMessage(result), passed ? "success" : diagnosticIsNeutral(result) ? "info" : "error");
+      toast.show(
+        passed ? `${item.name} click-to-stream measured.` : diagnosticFailureMessage(result),
+        passed ? "success" : diagnosticIsNeutral(result) ? "info" : "error",
+      );
       await refresh();
     } catch (cause) {
       toast.error(diagnosticError(cause));
@@ -705,7 +939,12 @@
   }
 
   onMount(() => {
-    try { search = localStorage.getItem("allstarr.sources.search") ?? ""; kind = localStorage.getItem("allstarr.sources.kind") ?? "all"; } catch { /* use the default filters */ }
+    try {
+      search = localStorage.getItem("allstarr.sources.search") ?? "";
+      kind = localStorage.getItem("allstarr.sources.kind") ?? "all";
+    } catch {
+      /* use the default filters */
+    }
     void refresh();
     const unsubscribe = liveUpdates.subscribe(update => {
       if (sourceUpdateNeedsRefresh(update)) scheduleRefresh();
@@ -716,133 +955,413 @@
     };
   });
   $effect(() => {
-    try { localStorage.setItem("allstarr.sources.search", search); localStorage.setItem("allstarr.sources.kind", kind); } catch { /* filters work without storage */ }
+    try {
+      localStorage.setItem("allstarr.sources.search", search);
+      localStorage.setItem("allstarr.sources.kind", kind);
+    } catch {
+      /* filters work without storage */
+    }
   });
 </script>
 
 {#snippet sourceUseAndFacts(source: ProviderDefinition)}
-  <SourceUseSettings providerId={source.id} {administrator} onSaved={refresh} onUndo={(providerId, run) => sourceUndo = { providerId, run }} />
-  <dl class="source-facts"><dt>Quality</dt><dd>{qualityOf(source.id) || "Not measured yet"}</dd><dt>Score</dt><dd>{scoreOf(source.id) ?? "Not measured yet"}</dd><dt>Accounts</dt><dd>{providerAccounts(source.id).filter(account => account.enabled).length} of {providerAccounts(source.id).length} on</dd><dt>Start time</dt><dd>{sourceStartTimeLabel(measurements.find(item => item.providerId === source.id), scores.find(item => item.providerId.toLowerCase() === source.id.toLowerCase()))}</dd></dl>
+  <SourceUseSettings
+    providerId={source.id}
+    {administrator}
+    onSaved={refresh}
+    onUndo={(providerId, run) => (sourceUndo = { providerId, run })}
+  />
+  <dl class="source-facts">
+    <dt>Quality</dt>
+    <dd>{qualityOf(source.id) || "Not measured yet"}</dd>
+    <dt>Score</dt>
+    <dd>{scoreOf(source.id) ?? "Not measured yet"}</dd>
+    <dt>Accounts</dt>
+    <dd>
+      {providerAccounts(source.id).filter(account => account.enabled).length} of {providerAccounts(source.id).length} on
+    </dd>
+    <dt>Start time</dt>
+    <dd>
+      {sourceStartTimeLabel(
+        measurements.find(item => item.providerId === source.id),
+        scores.find(item => item.providerId.toLowerCase() === source.id.toLowerCase()),
+      )}
+    </dd>
+  </dl>
 {/snippet}
 
 {#snippet accountItems(account: ProviderAccount)}
-      <DropdownMenu.Item class="bits-menu-item" onSelect={() => window.location.hash = servicePath(account.providerId, account.id)}>Account details</DropdownMenu.Item>
-      {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => configure(account)}>Reconnect</DropdownMenu.Item>{/if}
-      {#if account.canChangeAudience}<DropdownMenu.Item class="bits-menu-item" onSelect={() => manageAccess(account)}>Edit access</DropdownMenu.Item>{/if}
-      {#if administrator && account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => void test(account)}>Test connection</DropdownMenu.Item>{/if}
-      {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => void toggle(account)}>{account.enabled ? "Pause" : "Enable"}</DropdownMenu.Item><DropdownMenu.Separator /><DropdownMenu.Item class="bits-menu-item danger-item" onSelect={() => { removal = account; removeOpen = true; }}>Remove…</DropdownMenu.Item>{/if}
+  <DropdownMenu.Item
+    class="bits-menu-item"
+    onSelect={() => (window.location.hash = servicePath(account.providerId, account.id))}
+  >
+    Account details
+  </DropdownMenu.Item>
+  {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => configure(account)}>
+      Reconnect
+    </DropdownMenu.Item>{/if}
+  {#if account.canChangeAudience}<DropdownMenu.Item class="bits-menu-item" onSelect={() => manageAccess(account)}>
+      Edit access
+    </DropdownMenu.Item>{/if}
+  {#if administrator && account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => void test(account)}>
+      Test connection
+    </DropdownMenu.Item>{/if}
+  {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => void toggle(account)}>
+      {account.enabled ? "Pause" : "Enable"}
+    </DropdownMenu.Item><DropdownMenu.Separator /><DropdownMenu.Item
+      class="bits-menu-item danger-item"
+      onSelect={() => {
+        removal = account;
+        removeOpen = true;
+      }}
+    >
+      Remove…
+    </DropdownMenu.Item>{/if}
 {/snippet}
 
 {#snippet accountMenu(group: ProviderAccount[], label: string)}
   <DropdownMenu.Root>
-    <DropdownMenu.Trigger class="icon-button" aria-label={`Actions for ${group.length > 1 ? `${label} accounts` : group[0].displayName}`} disabled={Boolean(action)}><MoreHorizontal size={18} aria-hidden="true" /></DropdownMenu.Trigger>
-    <DropdownMenu.Portal><DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-      {#if group.length === 1}{@render accountItems(group[0])}
-      {:else}{#each group as item, index (item.id)}{#if index}<DropdownMenu.Separator />{/if}<DropdownMenu.Group><DropdownMenu.GroupHeading class="bits-menu-heading">{item.displayName}</DropdownMenu.GroupHeading>{@render accountItems(item)}</DropdownMenu.Group>{/each}{/if}
-    </DropdownMenu.Content></DropdownMenu.Portal>
+    <DropdownMenu.Trigger
+      class="icon-button"
+      aria-label={`Actions for ${group.length > 1 ? `${label} accounts` : group[0].displayName}`}
+      disabled={Boolean(action)}
+    >
+      <MoreHorizontal size={18} aria-hidden="true" />
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
+        {#if group.length === 1}{@render accountItems(group[0])}
+        {:else}{#each group as item, index (item.id)}{#if index}<DropdownMenu.Separator />{/if}<DropdownMenu.Group>
+              <DropdownMenu.GroupHeading class="bits-menu-heading">
+                {item.displayName}
+              </DropdownMenu.GroupHeading>{@render accountItems(item)}
+            </DropdownMenu.Group>{/each}{/if}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
   </DropdownMenu.Root>
 {/snippet}
 
 {#snippet accountList()}
   {#if filteredAccounts.length}
     {@const serviceName = (account: ProviderAccount) => providerDisplayName(providers, account.providerId)}
-    {@const groups = [...new Set(filteredAccounts.map(serviceName))].toSorted((left, right) => left.localeCompare(right)).map(name => filteredAccounts.filter(account => serviceName(account) === name))}
-    {@const labels = new Map(filteredAccounts.map(item => [item.id, accountDisplayLabel(item, providerDisplayName(providers, item.providerId))]))}
+    {@const groups = [...new Set(filteredAccounts.map(serviceName))]
+      .toSorted((left, right) => left.localeCompare(right))
+      .map(name => filteredAccounts.filter(account => serviceName(account) === name))}
+    {@const labels = new Map(
+      filteredAccounts.map(item => [
+        item.id,
+        accountDisplayLabel(item, providerDisplayName(providers, item.providerId)),
+      ]),
+    )}
     {@const hasLabels = [...labels.values()].some(Boolean)}
-    <div class="accounts-table-wrap"><table class="accounts-table" aria-label="Accounts"><thead><tr><th>Service</th>{#if hasLabels}<th>Account</th>{/if}<th>Owner</th><th class="shared-column">Shared with</th><th>State</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
-      {#each groups as group (serviceName(group[0]))}
-        {@const account = group[0]}
-        <tr class:account-selected={group.some(item => focusAccount === item.id)} id={`connection-${account.id}`}>
-          <td data-label="Service"><a class="account-opener" href={servicePath(account.providerId, account.id)} data-sveltekit-keepfocus data-sveltekit-noscroll aria-label={`Open ${providerDisplayName(providers, account.providerId)} account`}><ProviderArtwork id={account.providerId} definition={provider(account.providerId)} decorative /><strong>{providerDisplayName(providers, account.providerId)}{group.length > 1 ? ` · ${countLabel(group.length, "account")}` : ""}</strong></a></td>
-          {#if hasLabels}{@const accountLabels = [...new Set(group.map(item => labels.get(item.id)).filter(Boolean))].join(", ")}<td data-label={accountLabels ? "Account" : undefined}>{accountLabels}</td>{/if}
-          <td data-label="Owner">{[...new Set(group.map(item => item.ownerDisplayName || item.creatorDisplayName || (item.scope === "Shared" ? "Household" : "")).filter(Boolean))].join(", ")}</td>
-          <td data-label="Shared with">{[...new Set(group.map(item => item.scope === "Shared" ? "Everyone" : `Just ${item.ownerDisplayName || "you"}`))].join(", ")}</td>
-          <td data-label="State">{#each [groupState(group)] as state}<StatePill tone={state.worst === "Working" ? "ok" : state.worst === "Service down" ? "stop" : ["Off", "Connected"].includes(state.worst) ? "neutral" : "warn"} text={state.text} />{#if state.worst.endsWith(" waiting")}<small class="waiting-detail">{waitingDetail(group)}</small>{:else if group.every(item => !item.enabled) && importReasons[account.providerId.toLowerCase()]}<small class="waiting-detail">Left off after the Allstarr 2 import: {importReasons[account.providerId.toLowerCase()]}</small>{/if}{/each}</td>
-          <td><div class="account-menus">{#if group.some(item => item.canManage || item.canChangeAudience)}{@render accountMenu(group.filter(item => item.canManage || item.canChangeAudience), serviceName(account))}{:else}<span class="muted">Read only</span>{/if}</div></td>
-        </tr>
-      {/each}
-    </tbody></table></div>
-  {:else}<EmptyState title={accounts.length ? "No accounts in this view" : "No accounts connected"} description={accounts.length ? "Try a different search." : "Connect an account to use your subscriptions and send listens."} />{/if}
+    <div class="accounts-table-wrap">
+      <table class="accounts-table" aria-label="Accounts">
+        <thead>
+          <tr>
+            <th>Service</th>{#if hasLabels}<th>Account</th>{/if}<th>Owner</th><th class="shared-column">
+              Shared with
+            </th><th>State</th><th><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead><tbody>
+          {#each groups as group (serviceName(group[0]))}
+            {@const account = group[0]}
+            <tr class:account-selected={group.some(item => focusAccount === item.id)} id={`connection-${account.id}`}>
+              <td data-label="Service">
+                <a
+                  class="account-opener"
+                  href={servicePath(account.providerId, account.id)}
+                  data-sveltekit-keepfocus
+                  data-sveltekit-noscroll
+                  aria-label={`Open ${providerDisplayName(providers, account.providerId)} account`}
+                >
+                  <ProviderArtwork
+                    id={account.providerId}
+                    definition={provider(account.providerId)}
+                    decorative
+                  /><strong>
+                    {providerDisplayName(providers, account.providerId)}{group.length > 1
+                      ? ` · ${countLabel(group.length, "account")}`
+                      : ""}
+                  </strong>
+                </a>
+              </td>
+              {#if hasLabels}{@const accountLabels = [
+                  ...new Set(group.map(item => labels.get(item.id)).filter(Boolean)),
+                ].join(", ")}<td data-label={accountLabels ? "Account" : undefined}>{accountLabels}</td>{/if}
+              <td data-label="Owner">
+                {[
+                  ...new Set(
+                    group
+                      .map(
+                        item =>
+                          item.ownerDisplayName ||
+                          item.creatorDisplayName ||
+                          (item.scope === "Shared" ? "Household" : ""),
+                      )
+                      .filter(Boolean),
+                  ),
+                ].join(", ")}
+              </td>
+              <td data-label="Shared with">
+                {[
+                  ...new Set(
+                    group.map(item =>
+                      item.scope === "Shared" ? "Everyone" : `Just ${item.ownerDisplayName || "you"}`,
+                    ),
+                  ),
+                ].join(", ")}
+              </td>
+              <td data-label="State">
+                {#each [groupState(group)] as state}<StatePill
+                    tone={state.worst === "Working"
+                      ? "ok"
+                      : state.worst === "Service down"
+                        ? "stop"
+                        : ["Off", "Connected"].includes(state.worst)
+                          ? "neutral"
+                          : "warn"}
+                    text={state.text}
+                  />{#if state.worst.endsWith(" waiting")}<small class="waiting-detail">
+                      {waitingDetail(group)}
+                    </small>{:else if group.every(item => !item.enabled) && importReasons[account.providerId.toLowerCase()]}<small
+                      class="waiting-detail"
+                    >
+                      Left off after the Allstarr 2 import: {importReasons[account.providerId.toLowerCase()]}
+                    </small>{/if}{/each}
+              </td>
+              <td>
+                <div class="account-menus">
+                  {#if group.some(item => item.canManage || item.canChangeAudience)}{@render accountMenu(
+                      group.filter(item => item.canManage || item.canChangeAudience),
+                      serviceName(account),
+                    )}{:else}<span class="muted">Read only</span>{/if}
+                </div>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {:else}<EmptyState
+      title={accounts.length ? "No accounts in this view" : "No accounts connected"}
+      description={accounts.length
+        ? "Try a different search."
+        : "Connect an account to use your subscriptions and send listens."}
+    />{/if}
 {/snippet}
 
-{#snippet checkRow(label: string, check: Omit<SourceCheck, "id">, result?: ConnectivityResult, onTest?: () => void, canTest = false, testKey = "", onTry?: () => void, signInBanner = false)}
+{#snippet checkRow(
+  label: string,
+  check: Omit<SourceCheck, "id">,
+  result?: ConnectivityResult,
+  onTest?: () => void,
+  canTest = false,
+  testKey = "",
+  onTry?: () => void,
+  signInBanner = false,
+)}
   {@const guide = check.ready ? null : checkGuide(check.reasonCode)}
   {@const apple = check.reasonCode === "apple-download-sign-in-required"}
   <li class="service-check">
     <span class="service-check-name">{label}</span>
     <span class="service-check-status"><Badge state={checkStatusState(check)}>{checkStatusLabel(check)}</Badge></span>
-    {#if result?.bars != null}<ConnectivityBars bars={result.healthy ?? result.success ? result.bars : 0} latency={result.latencyMs} />{:else}<span></span>{/if}
+    {#if result?.bars != null}<ConnectivityBars
+        bars={(result.healthy ?? result.success) ? result.bars : 0}
+        latency={result.latencyMs}
+      />{:else}<span></span>{/if}
     {#if (canTest && onTest) || onTry}
       <span class="service-check-actions">
-        {#if canTest && onTest}<Button variant="secondary" size="sm" class={onTry ? "rounded-e-none" : ""} disabled={Boolean(action)} onclick={onTest}>{action && action === testKey ? "Testing…" : "Test"}</Button>{/if}
-        {#if onTry}<Button variant="secondary" size="sm" class={canTest && onTest ? "rounded-s-none px-1.5" : ""} aria-label={`Open ${label} tests`} title={`Open ${label} tests`} onclick={onTry}>{#if canTest && onTest}<ChevronRight aria-hidden="true" />{:else}Test<ChevronRight aria-hidden="true" />{/if}</Button>{/if}
+        {#if canTest && onTest}<Button
+            variant="secondary"
+            size="sm"
+            class={onTry ? "rounded-e-none" : ""}
+            disabled={Boolean(action)}
+            onclick={onTest}
+          >
+            {action && action === testKey ? "Testing…" : "Test"}
+          </Button>{/if}
+        {#if onTry}<Button
+            variant="secondary"
+            size="sm"
+            class={canTest && onTest ? "rounded-s-none px-1.5" : ""}
+            aria-label={`Open ${label} tests`}
+            title={`Open ${label} tests`}
+            onclick={onTry}
+          >
+            {#if canTest && onTest}<ChevronRight aria-hidden="true" />{:else}Test<ChevronRight
+                aria-hidden="true"
+              />{/if}
+          </Button>{/if}
       </span>
     {:else}<span></span>{/if}
     <!-- Sign-in problems are explained once, in the account's banner. -->
-    {#if (guide && !(guide.signIn && signInBanner)) || apple}<p class="service-check-reason">{#if guide && !(guide.signIn && signInBanner)}{guide.step}{#if guide.signIn}{" "}<button type="button" class="text-button" onclick={goToSignIn}>Sign in</button>{/if}{/if}{#if apple}{#if administrator}<button type="button" class="text-button" onclick={() => appleDownloadOpen = true}>Open step 2: Apple Music sign-in</button>{:else}<a href="#/sources/services/apple-musickit">See step 2: Apple Music sign-in</a>{/if}{/if}</p>{/if}
+    {#if (guide && !(guide.signIn && signInBanner)) || apple}<p class="service-check-reason">
+        {#if guide && !(guide.signIn && signInBanner)}{guide.step}{#if guide.signIn}{" "}<button
+              type="button"
+              class="text-button"
+              onclick={goToSignIn}
+            >
+              Sign in
+            </button>{/if}{/if}{#if apple}{#if administrator}<button
+              type="button"
+              class="text-button"
+              onclick={() => (appleDownloadOpen = true)}
+            >
+              Open step 2: Apple Music sign-in
+            </button>{:else}<a href="#/sources/services/apple-musickit">See step 2: Apple Music sign-in</a>{/if}{/if}
+      </p>{/if}
   </li>
 {/snippet}
 
 {#snippet serverFields(source: ProviderDefinition, fields: ConfigField[])}
-            {#each fields as field}
-              <div class="settings-row setting-field" class:read-only={field.readOnly || field.ownership === "deployment" || source.id === "apple-musickit" && (config.appleDownload as { endpointManagedByDeployment?: boolean })?.endpointManagedByDeployment}>
-                <div><label for={field.key}><strong>{source.id === "apple-musickit" ? "Optional playback gateway URL" : field.label}</strong></label>{#if source.id === "apple-musickit"}<small>{(config.appleDownload as { endpointManagedByDeployment?: boolean })?.endpointManagedByDeployment ? "Configured by deployment." : "Leave blank to use the bundled gateway."}</small>{:else if field.helpText}<small>{field.helpText}</small>{/if}{#if field.ownership === "deployment"}<small>Deployment-owned</small>{/if}</div>
-                {#if field.readOnly || field.ownership === "deployment" || source.id === "apple-musickit" && (config.appleDownload as { endpointManagedByDeployment?: boolean })?.endpointManagedByDeployment}
-                  <output><LockKeyhole size={14} aria-label="Managed by deployment" /> {field.sensitive ? "Stored" : String(fieldValue(config, field))}</output>
-                {:else if field.type === "select"}
-                  <SelectField name={field.key} label={source.id === "apple-musickit" ? "Optional playback gateway URL" : field.label} value={field.sensitive ? "" : String(fieldValue(config, field))} options={field.options ?? []} disabled={Boolean(action)} onchange={value => void saveServerValue(field, value)} />
-                {:else if field.type === "toggle"}
-                  <span class="settings-toggle"><Checkbox id={field.key} name={field.key} checked={Boolean(fieldValue(config, field))} disabled={Boolean(action)} onCheckedChange={value => void saveServerValue(field, String(value))} /></span>
-                {:else}
-                  <div class="source-setting-control">
-                  <input
-                    id={field.key}
-                    name={field.key}
-                    type={field.sensitive ? "password" : field.type === "number" ? "number" : field.type === "url" ? "url" : "text"}
-                    value={field.sensitive ? "" : String(fieldValue(config, field))}
-                    min={field.min ?? undefined}
-                    max={field.max ?? undefined}
-                    required={field.required}
-                    autocomplete="off"
-                    disabled={Boolean(action)}
-                    onchange={event => { if (event.currentTarget.checkValidity()) void saveServerValue(field, event.currentTarget.value); }}
-                  />
-                  {#if field.defaultValueJson != null && !field.sensitive}
-                    <Button type="button" variant="secondary" size="sm" disabled={Boolean(action)} aria-label={`Reset ${field.label} to default`} onclick={(event) => resetServerField(event, field)}>Reset to default</Button>
-                  {/if}
-                  </div>
-                {/if}
-              </div>
-            {/each}
+  {#each fields as field}
+    <div
+      class="settings-row setting-field"
+      class:read-only={field.readOnly ||
+        field.ownership === "deployment" ||
+        (source.id === "apple-musickit" &&
+          (config.appleDownload as { endpointManagedByDeployment?: boolean })?.endpointManagedByDeployment)}
+    >
+      <div>
+        <label for={field.key}>
+          <strong>{source.id === "apple-musickit" ? "Optional playback gateway URL" : field.label}</strong>
+        </label>{#if source.id === "apple-musickit"}<small>
+            {(config.appleDownload as { endpointManagedByDeployment?: boolean })?.endpointManagedByDeployment
+              ? "Configured by deployment."
+              : "Leave blank to use the bundled gateway."}
+          </small>{:else if field.helpText}<small>
+            {field.helpText}
+          </small>{/if}{#if field.ownership === "deployment"}<small>Deployment-owned</small>{/if}
+      </div>
+      {#if field.readOnly || field.ownership === "deployment" || (source.id === "apple-musickit" && (config.appleDownload as { endpointManagedByDeployment?: boolean })?.endpointManagedByDeployment)}
+        <output>
+          <LockKeyhole size={14} aria-label="Managed by deployment" />
+          {field.sensitive ? "Stored" : String(fieldValue(config, field))}
+        </output>
+      {:else if field.type === "select"}
+        <SelectField
+          name={field.key}
+          label={source.id === "apple-musickit" ? "Optional playback gateway URL" : field.label}
+          value={field.sensitive ? "" : String(fieldValue(config, field))}
+          options={field.options ?? []}
+          disabled={Boolean(action)}
+          onchange={value => void saveServerValue(field, value)}
+        />
+      {:else if field.type === "toggle"}
+        <span class="settings-toggle">
+          <Checkbox
+            id={field.key}
+            name={field.key}
+            checked={Boolean(fieldValue(config, field))}
+            disabled={Boolean(action)}
+            onCheckedChange={value => void saveServerValue(field, String(value))}
+          />
+        </span>
+      {:else}
+        <div class="source-setting-control">
+          <input
+            id={field.key}
+            name={field.key}
+            type={field.sensitive
+              ? "password"
+              : field.type === "number"
+                ? "number"
+                : field.type === "url"
+                  ? "url"
+                  : "text"}
+            value={field.sensitive ? "" : String(fieldValue(config, field))}
+            min={field.min ?? undefined}
+            max={field.max ?? undefined}
+            required={field.required}
+            autocomplete="off"
+            disabled={Boolean(action)}
+            onchange={event => {
+              if (event.currentTarget.checkValidity()) void saveServerValue(field, event.currentTarget.value);
+            }}
+          />
+          {#if field.defaultValueJson != null && !field.sensitive}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={Boolean(action)}
+              aria-label={`Reset ${field.label} to default`}
+              onclick={event => resetServerField(event, field)}
+            >
+              Reset to default
+            </Button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/each}
 {/snippet}
 
 {#snippet servicePage(source: ProviderDefinition)}
   {@const sourceAccounts = providerAccounts(source.id)}
   {@const fields = accountSettings(source)}
-  {@const streams = source.categories?.some((item) => ["streaming", "download"].includes(item.toLowerCase())) ?? false}
+  {@const streams = source.categories?.some(item => ["streaming", "download"].includes(item.toLowerCase())) ?? false}
   {@const usesAccounts = sourceNeedsAccount(source) || fields.length > 0 || sourceAccounts.length > 0}
   <section class="service-page service-advanced" aria-label={`${source.name} settings and tests`}>
     <p class="service-description">{sourcePurpose(source)}</p>
     <div class="panel-secondary-actions">
-      {#if administrator && streams && !sourceNeedsAccount(source)}<Button variant="outline" size="sm" disabled={Boolean(action)} onclick={() => void measureSource(source)}>Measure start time</Button>{/if}
-      {#if canConnectAccounts && usesAccounts}<Button variant="outline" size="sm" onclick={() => { connectProviderId = source.id; connectOpen = true; }}>Connect account</Button>{/if}
+      {#if administrator && streams && !sourceNeedsAccount(source)}<Button
+          variant="outline"
+          size="sm"
+          disabled={Boolean(action)}
+          onclick={() => void measureSource(source)}
+        >
+          Measure start time
+        </Button>{/if}
+      {#if canConnectAccounts && usesAccounts}<Button
+          variant="outline"
+          size="sm"
+          onclick={() => {
+            connectProviderId = source.id;
+            connectOpen = true;
+          }}
+        >
+          Connect account
+        </Button>{/if}
     </div>
     {#if source.id === "spicylyrics"}
       <section class="settings-card" aria-label="SpicyLyrics setup">
         <div class="settings-row">
-          <div><strong>Connect a free server key</strong> <small>Create your own key, then choose Connect account. Allstarr stores the key encrypted. Testing needs only a Spotify track link.</small></div>
-          <Button variant="secondary" href="https://developers.spicylyrics.org/docs/keys" target="_blank" rel="noopener noreferrer">Get a free API key</Button>
+          <div>
+            <strong>Connect a free server key</strong>
+            <small>
+              Create your own key, then choose Connect account. Allstarr stores the key encrypted. Testing needs only a
+              Spotify track link.
+            </small>
+          </div>
+          <Button
+            variant="secondary"
+            href="https://developers.spicylyrics.org/docs/keys"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Get a free API key
+          </Button>
         </div>
       </section>
     {/if}
 
     {#if usesAccounts}
       <section class="settings-card service-accounts" aria-labelledby="service-accounts-title">
-        <header><div><h3 id="service-accounts-title">Accounts</h3><small>{sourceNeedsAccount(source) ? "This service needs an account to work." : "Optional accounts unlock more of this service."}</small></div></header>
+        <header>
+          <div>
+            <h3 id="service-accounts-title">Accounts</h3>
+            <small>
+              {sourceNeedsAccount(source)
+                ? "This service needs an account to work."
+                : "Optional accounts unlock more of this service."}
+            </small>
+          </div>
+        </header>
         {#each sourceAccounts as account (account.id)}
-          {@const capabilities = health.filter((item) => item.providerAccountId === account.id)}
-          {@const accountCts = measurements.find((item) => item.providerAccountId === account.id)}
-          {@const ready = capabilities.filter((item) => item.ready).length}
+          {@const capabilities = health.filter(item => item.providerAccountId === account.id)}
+          {@const accountCts = measurements.find(item => item.providerAccountId === account.id)}
+          {@const ready = capabilities.filter(item => item.ready).length}
           {@const signInNeeded = accountSignIn(account, capabilities)}
           <article class="service-account" id={`connection-${account.id}`} class:focused={account.id === focusAccount}>
             <header>
@@ -850,8 +1369,19 @@
                 <strong>{providerDisplayName(providers, account.providerId)}</strong>
                 <small>{accountOwnershipLabel(account)}</small>
               </span>
-              <Badge state={!account.enabled ? "disabled" : readinessClass(capabilities.length > 0 && capabilities.every((item) => item.ready), capabilities.some((item) => item.health === "degraded") ? "degraded" : null)}>
-                {!account.enabled ? "Turned off" : capabilities.length && ready === capabilities.length ? "Working" : `${ready} of ${capabilities.length} ready`}
+              <Badge
+                state={!account.enabled
+                  ? "disabled"
+                  : readinessClass(
+                      capabilities.length > 0 && capabilities.every(item => item.ready),
+                      capabilities.some(item => item.health === "degraded") ? "degraded" : null,
+                    )}
+              >
+                {!account.enabled
+                  ? "Turned off"
+                  : capabilities.length && ready === capabilities.length
+                    ? "Working"
+                    : `${ready} of ${capabilities.length} ready`}
               </Badge>
             </header>
             {#if signInNeeded && account.enabled}
@@ -864,81 +1394,217 @@
             {#if capabilities.length}
               <ul class="service-checks" aria-label={`Checks for ${account.displayName}`}>
                 {#each capabilities as capability}
-                  {@render checkRow(checkName(capability.capability), capability, testResults[`${account.id}:${capability.capability}`], () => void test(account, capability.capability), administrator && capability.canTest && account.canManage && account.enabled, `${account.id}:${capability.capability}`, administrator && account.canManage && account.enabled && tryable.has(capability.capability.toLowerCase()) ? () => openTry(source, account, capability.capability) : undefined, Boolean(signInNeeded))}
+                  {@render checkRow(
+                    checkName(capability.capability),
+                    capability,
+                    testResults[`${account.id}:${capability.capability}`],
+                    () => void test(account, capability.capability),
+                    administrator && capability.canTest && account.canManage && account.enabled,
+                    `${account.id}:${capability.capability}`,
+                    administrator &&
+                      account.canManage &&
+                      account.enabled &&
+                      tryable.has(capability.capability.toLowerCase())
+                      ? () => openTry(source, account, capability.capability)
+                      : undefined,
+                    Boolean(signInNeeded),
+                  )}
                 {/each}
               </ul>
             {/if}
-            {#if capabilities.some((item) => item.reasonCode === "apple-web-token-unavailable")}
-              <p class="service-note" role="status">Apple's web-player token couldn't be fetched. Run this account's test again later.</p>
+            {#if capabilities.some(item => item.reasonCode === "apple-web-token-unavailable")}
+              <p class="service-note" role="status">
+                Apple's web-player token couldn't be fetched. Run this account's test again later.
+              </p>
             {/if}
             {#if fields.length || accountCts}
               <dl class="service-settings">
                 {#each fields as field}
-                  <div><dt>{field.label}</dt><dd>{accountSettingValue(account, field)}</dd></div>
+                  <div>
+                    <dt>{field.label}</dt>
+                    <dd>{accountSettingValue(account, field)}</dd>
+                  </div>
                 {/each}
-                {#if accountCts}<div><dt>Click to stream</dt><dd>{ctsMeasurementLabel(accountCts)} · {relativeTime(accountCts.testedAt)}</dd></div>{/if}
+                {#if accountCts}<div>
+                    <dt>Click to stream</dt>
+                    <dd>{ctsMeasurementLabel(accountCts)} · {relativeTime(accountCts.testedAt)}</dd>
+                  </div>{/if}
               </dl>
             {/if}
             {#if account.providerId === "spotify" && account.scope === "Personal" && account.enabled && account.ownerUserId === currentUserId}
-              <Button variant="secondary" href={`#/library/import?account=${encodeURIComponent(account.id)}`}>Move your Spotify collection</Button>
+              <Button variant="secondary" href={`#/library/import?account=${encodeURIComponent(account.id)}`}>
+                Move your Spotify collection
+              </Button>
             {/if}
             <div class="service-account-actions">
-                {#if administrator && account.canManage}<Button variant="secondary" size="sm" disabled={!account.enabled || Boolean(action)} onclick={() => void test(account)}>{action === `${account.id}:all` ? "Testing…" : "Test connection"}</Button>{/if}
-                {#if administrator && account.canManage && streams}<Button variant="secondary" size="sm" disabled={!account.enabled || Boolean(action)} onclick={() => void measure(account)}>{action === `${account.id}:cts` ? "Measuring…" : "Measure start time"}</Button>{/if}
-                {#if account.canManage}<Button variant="text" size="sm" onclick={() => configure(account)}>Edit configuration</Button>{/if}
-                {#if account.canManage || account.canChangeAudience}
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger class="icon-button" disabled={Boolean(action)} aria-label={`Actions for ${account.displayName}`}><MoreHorizontal size={18} aria-hidden="true" /></DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                      <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-                        {#if account.canChangeAudience}<DropdownMenu.Item class="bits-menu-item" onSelect={() => manageAccess(account)}>Edit access</DropdownMenu.Item>{/if}
-                        {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => void toggle(account)}>{account.enabled ? "Disable" : "Enable"}</DropdownMenu.Item>{/if}
-                        <DropdownMenu.Separator />
-                        {#if account.canManage}<DropdownMenu.Item class="bits-menu-item danger-item" disabled={Boolean(action)} onSelect={() => { removal = account; removeOpen = true; }}>Remove</DropdownMenu.Item>{/if}
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
-                  </DropdownMenu.Root>
-                {/if}
+              {#if administrator && account.canManage}<Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!account.enabled || Boolean(action)}
+                  onclick={() => void test(account)}
+                >
+                  {action === `${account.id}:all` ? "Testing…" : "Test connection"}
+                </Button>{/if}
+              {#if administrator && account.canManage && streams}<Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!account.enabled || Boolean(action)}
+                  onclick={() => void measure(account)}
+                >
+                  {action === `${account.id}:cts` ? "Measuring…" : "Measure start time"}
+                </Button>{/if}
+              {#if account.canManage}<Button variant="text" size="sm" onclick={() => configure(account)}>
+                  Edit configuration
+                </Button>{/if}
+              {#if account.canManage || account.canChangeAudience}
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger
+                    class="icon-button"
+                    disabled={Boolean(action)}
+                    aria-label={`Actions for ${account.displayName}`}
+                  >
+                    <MoreHorizontal size={18} aria-hidden="true" />
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
+                      {#if account.canChangeAudience}<DropdownMenu.Item
+                          class="bits-menu-item"
+                          onSelect={() => manageAccess(account)}
+                        >
+                          Edit access
+                        </DropdownMenu.Item>{/if}
+                      {#if account.canManage}<DropdownMenu.Item
+                          class="bits-menu-item"
+                          disabled={Boolean(action)}
+                          onSelect={() => void toggle(account)}
+                        >
+                          {account.enabled ? "Disable" : "Enable"}
+                        </DropdownMenu.Item>{/if}
+                      <DropdownMenu.Separator />
+                      {#if account.canManage}<DropdownMenu.Item
+                          class="bits-menu-item danger-item"
+                          disabled={Boolean(action)}
+                          onSelect={() => {
+                            removal = account;
+                            removeOpen = true;
+                          }}
+                        >
+                          Remove
+                        </DropdownMenu.Item>{/if}
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+              {/if}
             </div>
           </article>
         {:else}
-          <p class="service-empty">No accounts connected yet.{#if fields.length}{" "}These settings are saved with an account.{/if}</p>
+          <p class="service-empty">
+            No accounts connected yet.{#if fields.length}{" "}These settings are saved with an account.{/if}
+          </p>
         {/each}
       </section>
     {/if}
 
     {#if !panelAccount && ["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(source.id)}
-      {#key source.id}{#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups {accounts} targetId={source.id} onConfigure={configure} />{/await}{/key}
+      {#key source.id}{#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups
+            {accounts}
+            targetId={source.id}
+            onConfigure={configure}
+          />{/await}{/key}
     {/if}
 
     {#if (source.runtimeCapabilities ?? []).length && !sourceAccounts.length}
       <section class="settings-card" aria-labelledby="service-checks-title">
-        <header><div><h3 id="service-checks-title">Checks</h3><small>What this service can do right now.</small></div></header>
+        <header>
+          <div>
+            <h3 id="service-checks-title">Checks</h3>
+            <small>What this service can do right now.</small>
+          </div>
+        </header>
         <ul class="service-checks">
           {#each groupSourceChecks(source.runtimeCapabilities ?? []) as group}
             {@const check = group.checks[0]}
             {@const single = group.checks.length === 1}
-            {@render checkRow(group.label, check, testResults[`${source.id}:${check.id}`], () => void testWithoutAccount(source, check.id), administrator && single && Boolean(check.canTest), `${source.id}:${check.id}`, administrator && single && tryable.has(check.id.toLowerCase()) ? () => openTry(source, null, check.id) : undefined)}
+            {@render checkRow(
+              group.label,
+              check,
+              testResults[`${source.id}:${check.id}`],
+              () => void testWithoutAccount(source, check.id),
+              administrator && single && Boolean(check.canTest),
+              `${source.id}:${check.id}`,
+              administrator && single && tryable.has(check.id.toLowerCase())
+                ? () => openTry(source, null, check.id)
+                : undefined,
+            )}
           {/each}
         </ul>
-        {#if (source.runtimeCapabilities ?? []).some((item) => item.reasonCode === "apple-download-gateway-update-required")}
-          <p class="service-note" role="status">The Apple download gateway runs an older version than Allstarr supports. Update the gateway, then refresh this page. Catalog and playlists keep working meanwhile.</p>
+        {#if (source.runtimeCapabilities ?? []).some(item => item.reasonCode === "apple-download-gateway-update-required")}
+          <p class="service-note" role="status">
+            The Apple download gateway runs an older version than Allstarr supports. Update the gateway, then refresh
+            this page. Catalog and playlists keep working meanwhile.
+          </p>
         {/if}
       </section>
     {/if}
 
     {#if source.id === "apple-musickit"}
       <section class="settings-card apple-checklist" aria-label="Apple Music setup">
-        <header><div><h3>Apple Music setup</h3><small>Use the same Apple account for steps 1 and 2.</small></div></header>
+        <header>
+          <div>
+            <h3>Apple Music setup</h3>
+            <small>Use the same Apple account for steps 1 and 2.</small>
+          </div>
+        </header>
         <ol>
-          <li><div><strong>1. Apple Music account</strong><p>Media User Token and storefront enable catalog, search and playlists.</p><Badge state={!appleAccount ? "suggested" : !appleAccount.secret.configured || appleAccount.secret.revoked ? "degraded" : "healthy"}>{!appleAccount ? "Not connected" : !appleAccount.secret.configured || appleAccount.secret.revoked ? "Needs attention" : `Connected (${String(appleAccount.configuration?.storefront || "us")})`}</Badge></div></li>
-          <li id="apple-playback-sign-in"><div><strong>2. Apple Music sign-in for playback</strong><p>The Apple ID session enables streaming, downloads and synced lyrics.</p><Badge state={appleStatus?.logged_in ? "healthy" : "suggested"}>{appleSessionLabel}</Badge>
-            {#if appleStatus?.account?.maskedIdentifier}<p>Signed-in account: {appleStatus.account.maskedIdentifier}</p>{/if}
-            {#if appleLoginState.includes("mismatch")}<p class="notice-error">Use the same Apple account for steps 1 and 2, then test again.</p>{/if}
-            {#if appleStatusError}<p class="service-note">{appleStatusError}</p>{/if}
-          </div>{#if administrator}<Button variant="secondary" onclick={() => appleDownloadOpen = true}>{appleStatus?.logged_in ? "Manage Apple Music sign-in" : "Sign in to Apple Music"}</Button>{/if}</li>
-          <li><div><strong>3. Test playback</strong><p>Check the saved account and measure how quickly its audio starts.</p>{#if applePlaybackResult}<p role="status">{applePlaybackResult}</p>{/if}</div>
-            {#if administrator}<Button variant="outline" disabled={!appleAccount?.canManage || Boolean(action)} onclick={() => void testApplePlayback()}>Test playback</Button>{/if}
+          <li>
+            <div>
+              <strong>1. Apple Music account</strong>
+              <p>Media User Token and storefront enable catalog, search and playlists.</p>
+              <Badge
+                state={!appleAccount
+                  ? "suggested"
+                  : !appleAccount.secret.configured || appleAccount.secret.revoked
+                    ? "degraded"
+                    : "healthy"}
+              >
+                {!appleAccount
+                  ? "Not connected"
+                  : !appleAccount.secret.configured || appleAccount.secret.revoked
+                    ? "Needs attention"
+                    : `Connected (${String(appleAccount.configuration?.storefront || "us")})`}
+              </Badge>
+            </div>
+          </li>
+          <li id="apple-playback-sign-in">
+            <div>
+              <strong>2. Apple Music sign-in for playback</strong>
+              <p>The Apple ID session enables streaming, downloads and synced lyrics.</p>
+              <Badge state={appleStatus?.logged_in ? "healthy" : "suggested"}>{appleSessionLabel}</Badge>
+              {#if appleStatus?.account?.maskedIdentifier}<p>
+                  Signed-in account: {appleStatus.account.maskedIdentifier}
+                </p>{/if}
+              {#if appleLoginState.includes("mismatch")}<p class="notice-error">
+                  Use the same Apple account for steps 1 and 2, then test again.
+                </p>{/if}
+              {#if appleStatusError}<p class="service-note">{appleStatusError}</p>{/if}
+            </div>
+            {#if administrator}<Button variant="secondary" onclick={() => (appleDownloadOpen = true)}>
+                {appleStatus?.logged_in ? "Manage Apple Music sign-in" : "Sign in to Apple Music"}
+              </Button>{/if}
+          </li>
+          <li>
+            <div>
+              <strong>3. Test playback</strong>
+              <p>Check the saved account and measure how quickly its audio starts.</p>
+              {#if applePlaybackResult}<p role="status">{applePlaybackResult}</p>{/if}
+            </div>
+            {#if administrator}<Button
+                variant="outline"
+                disabled={!appleAccount?.canManage || Boolean(action)}
+                onclick={() => void testApplePlayback()}
+              >
+                Test playback
+              </Button>{/if}
           </li>
         </ol>
       </section>
@@ -946,113 +1612,335 @@
 
     {#if (source.connectionKind === "operator_managed" || source.id === "apple-musickit") && source.configSchema?.length}
       {#if administrator}
-        <form class="settings-card source-configuration-form" aria-label={`${source.name} settings`} onsubmit={event => { event.preventDefault(); if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur(); }}>
-          <header><div><h3>Server settings</h3><small>Shared by everyone. Changes save as you make them.</small></div></header>
+        <form
+          class="settings-card source-configuration-form"
+          aria-label={`${source.name} settings`}
+          onsubmit={event => {
+            event.preventDefault();
+            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+          }}
+        >
+          <header>
+            <div>
+              <h3>Server settings</h3>
+              <small>Shared by everyone. Changes save as you make them.</small>
+            </div>
+          </header>
           {#if source.id === "apple-musickit"}
-            <AdvancedFold label="Advanced server settings">{@render serverFields(source, source.configSchema ?? [])}</AdvancedFold>
+            <AdvancedFold label="Advanced server settings">
+              {@render serverFields(source, source.configSchema ?? [])}
+            </AdvancedFold>
           {:else}
             {@const fields = sourceServerFields(source)}
             {@render serverFields(source, fields.standard)}
-            {#if fields.advanced.length}<AdvancedFold>{@render serverFields(source, fields.advanced)}</AdvancedFold>{/if}
+            {#if fields.advanced.length}<AdvancedFold>
+                {@render serverFields(source, fields.advanced)}
+              </AdvancedFold>{/if}
           {/if}
-
         </form>
       {:else}
         <p class="service-empty">Only an administrator can change this service's server settings.</p>
       {/if}
     {/if}
 
-    {#if administrator}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView view="package" extensionId={source.id} onchanged={refreshAndFollow} />{/await}{/if}
+    {#if administrator}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView
+          view="package"
+          extensionId={source.id}
+          onchanged={refreshAndFollow}
+        />{/await}{/if}
   </section>
 {/snippet}
 
 {#if loading}
-  <section aria-label={accountsPage ? "Loading Accounts" : "Loading Services"} aria-busy="true"><RowsSkeleton count={6} /></section>
+  <section aria-label={accountsPage ? "Loading Accounts" : "Loading Services"} aria-busy="true">
+    <RowsSkeleton count={6} />
+  </section>
 {:else if !schema}
-  <ErrorState title={`${accountsPage ? "Accounts" : "Services"} could not be loaded`} detail={error} onretry={refresh} />
+  <ErrorState
+    title={`${accountsPage ? "Accounts" : "Services"} could not be loaded`}
+    detail={error}
+    onretry={refresh}
+  />
 {:else}
   <section class="sources-redesign" class:panel-open={Boolean(pageId)} aria-busy={refreshing}>
     <header class="sources-heading">
       <h2 class="sr-only">{accountsPage ? "Accounts" : "Services"}</h2>
-      <PageStatus separated={accountsPage} label={accountsPage ? "Accounts status" : "Services status"} items={accountsPage
-        ? [{ label: countLabel(accounts.length, "account") }, ...(deliverySummary.waiting ? [{ label: `${countLabel(deliverySummary.waiting, "listen")} waiting`, tone: "warn" as const }] : []), ...(deliverySummary.unsendable ? [{ label: `${countLabel(deliverySummary.unsendable, "listen")} can't be sent`, tone: "stop" as const, href: "#/sources/accounts?section=scrobble-problems" }] : [])]
-        : [{ label: `${mySources.length - needsSetup.length} working` }, { label: `${countLabel(needsSetup.length, "needs", "need")} attention`, tone: needsSetup.length ? "stop" : "neutral" }, { label: `${mySources.length} in use of ${providers.length}` },
-          // Song details and lyrics services work without any account; say so when none of the sources plays music.
-          ...(mySources.length && !counts.playing.length ? [{ label: "None plays music you don't own yet", tone: "info" as const }] : [])]} />
-      <div class="sources-heading-actions"><RefreshButton onrefresh={async () => { await refresh(); if (accountsPage) deliveryRefresh++; }} />
-        {#if accountsPage}{#if canConnectAccounts}<Button onclick={() => { connectProviderId = ""; connectOpen = true; }}><Plus size={16} aria-hidden="true" />Connect account</Button>{/if}
-        {:else if administrator}<Button onclick={() => addSourceOpen = true}><PackagePlus size={16} aria-hidden="true" />Add extension</Button>{/if}
+      <PageStatus
+        separated={accountsPage}
+        label={accountsPage ? "Accounts status" : "Services status"}
+        items={accountsPage
+          ? [
+              { label: countLabel(accounts.length, "account") },
+              ...(deliverySummary.waiting
+                ? [{ label: `${countLabel(deliverySummary.waiting, "listen")} waiting`, tone: "warn" as const }]
+                : []),
+              ...(deliverySummary.unsendable
+                ? [
+                    {
+                      label: `${countLabel(deliverySummary.unsendable, "listen")} can't be sent`,
+                      tone: "stop" as const,
+                      href: "#/sources/accounts?section=scrobble-problems",
+                    },
+                  ]
+                : []),
+            ]
+          : [
+              { label: `${mySources.length - needsSetup.length} working` },
+              {
+                label: `${countLabel(needsSetup.length, "needs", "need")} attention`,
+                tone: needsSetup.length ? "stop" : "neutral",
+              },
+              { label: `${mySources.length} in use of ${providers.length}` },
+              // Song details and lyrics services work without any account; say so when none of the sources plays music.
+              ...(mySources.length && !counts.playing.length
+                ? [{ label: "None plays music you don't own yet", tone: "info" as const }]
+                : []),
+            ]}
+      />
+      <div class="sources-heading-actions">
+        <RefreshButton
+          onrefresh={async () => {
+            await refresh();
+            if (accountsPage) deliveryRefresh++;
+          }}
+        />
+        {#if accountsPage}{#if canConnectAccounts}<Button
+              onclick={() => {
+                connectProviderId = "";
+                connectOpen = true;
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />Connect account
+            </Button>{/if}
+        {:else if administrator}<Button onclick={() => (addSourceOpen = true)}>
+            <PackagePlus size={16} aria-hidden="true" />Add extension
+          </Button>{/if}
       </div>
     </header>
     {#if error}<ErrorState title="Source readiness may be stale." detail={error} onretry={refresh} />{/if}
     {#if accountsPage}
-      <div id="scrobble-problems" bind:this={deliverySection} tabindex="-1">{#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups {accounts} showRefresh={false} onConfigure={configure} refreshKey={String(deliveryRefresh)} onloaded={(items, complete) => { deliveries = items; deliveryCountComplete = complete; }} onchanged={() => deliveryRefresh++} />{/await}</div>
+      <div id="scrobble-problems" bind:this={deliverySection} tabindex="-1">
+        {#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups
+            {accounts}
+            showRefresh={false}
+            onConfigure={configure}
+            refreshKey={String(deliveryRefresh)}
+            onloaded={(items, complete) => {
+              deliveries = items;
+              deliveryCountComplete = complete;
+            }}
+            onchanged={() => deliveryRefresh++}
+          />{/await}
+      </div>
       <PlaylistConsent {backend} focus={initialSection === "playlist-editing"} />
       <SearchField hiddenLabel bind:value={search} label="Search accounts" placeholder="Search accounts" />
       {@render accountList()}
-      <p class="source-filter-note">Personal accounts belong to one person; shared accounts work for everyone. Passwords and tokens are never shown again after you save them.</p>
+      <p class="source-filter-note">
+        Personal accounts belong to one person; shared accounts work for everyone. Passwords and tokens are never shown
+        again after you save them.
+      </p>
     {:else}
       <div class="source-toolbar">
-        <FilterSegments storageKey="allstarr.sources.filter" label="Filter sources" bind:value={listFilter} options={[
-          { id: "attention", label: "Needs attention", count: needsSetup.length }, { id: "in-use", label: "In use", count: mySources.length },
-          { id: "off", label: "Off", count: offSources.length }, { id: "all", label: "All", count: providers.length },
-        ]} />
+        <FilterSegments
+          storageKey="allstarr.sources.filter"
+          label="Filter sources"
+          bind:value={listFilter}
+          options={[
+            { id: "attention", label: "Needs attention", count: needsSetup.length },
+            { id: "in-use", label: "In use", count: mySources.length },
+            { id: "off", label: "Off", count: offSources.length },
+            { id: "all", label: "All", count: providers.length },
+          ]}
+        />
         <SearchField hiddenLabel bind:value={search} label="Search sources" placeholder="Search sources" />
-        <SelectField bind:value={kind} label="Source kind" options={[{ value: "all", label: "All kinds" }, ...kinds.map(value => ({ value, label: humanize(value) }))]} />
+        <SelectField
+          bind:value={kind}
+          label="Source kind"
+          options={[{ value: "all", label: "All kinds" }, ...kinds.map(value => ({ value, label: humanize(value) }))]}
+        />
       </div>
       <div class="service-rows" role="list" aria-label="Services" data-sveltekit-keepfocus data-sveltekit-noscroll>
         {#each filteredSources as item (item.id)}
           <div class="source-row" role="listitem">
-            <ItemRow title={item.name} subtitle={sourceFact(item)} href={servicePath(item.id)} actionLabel={`Open ${item.name}`} selected={pageId === item.id} attention={needsSetup.includes(item)}>
+            <ItemRow
+              title={item.name}
+              subtitle={sourceFact(item)}
+              href={servicePath(item.id)}
+              actionLabel={`Open ${item.name}`}
+              selected={pageId === item.id}
+              attention={needsSetup.includes(item)}
+            >
               {#snippet leading()}<ProviderArtwork id={item.id} definition={item} decorative />{/snippet}
               {#snippet pill()}<StatePill tone={sourceTone(item)} text={sourceLabel(item)} />{/snippet}
             </ItemRow>
           </div>
-        {:else}<EmptyState title={providers.length ? "No sources in this view" : "No services connected"} description={providers.length ? "Choose another filter or search for a source." : "Connect a service so Allstarr can find songs you don't have."}>{#snippet icon()}<Radio size={24} />{/snippet}</EmptyState>{/each}
+        {:else}<EmptyState
+            title={providers.length ? "No sources in this view" : "No services connected"}
+            description={providers.length
+              ? "Choose another filter or search for a source."
+              : "Connect a service so Allstarr can find songs you don't have."}
+          >
+            {#snippet icon()}<Radio size={24} />{/snippet}
+          </EmptyState>{/each}
       </div>
-      {#if administrator}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView view="attention" extensionId={pageId} onchanged={refresh} />{/await}{/if}
+      {#if administrator}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView
+            view="attention"
+            extensionId={pageId}
+            onchanged={refresh}
+          />{/await}{/if}
     {/if}
   </section>
 
   {#if pageId}
     {#await import("$lib/components/patterns/SidePanel.svelte") then { default: SidePanel }}
-      <SidePanel open={true} title={panelAccount ? providerDisplayName(providers, panelAccount.providerId) : pageSource?.name ?? "Source unavailable"}
-        description={panelAccount ? `${panelAccount.scope === "Personal" ? "Personal account" : "Shared account"} · ${panelAccount.ownerDisplayName || panelAccount.displayName}` : pageSource ? `${sourceOriginLabel(pageSource)} · ${(pageSource.categories ?? []).map(humanize).join(", ")}` : "This source may have been removed"}
-        onclose={closePanel} previousLabel={panelAccount ? "Previous account" : "Previous source"} nextLabel={panelAccount ? "Next account" : "Next source"} onPrevious={panelIndex > 0 ? () => panelNavigate(-1) : undefined} onNext={panelIndex < panelCount - 1 ? () => panelNavigate(1) : undefined}>
+      <SidePanel
+        open={true}
+        title={panelAccount
+          ? providerDisplayName(providers, panelAccount.providerId)
+          : (pageSource?.name ?? "Source unavailable")}
+        description={panelAccount
+          ? `${panelAccount.scope === "Personal" ? "Personal account" : "Shared account"} · ${panelAccount.ownerDisplayName || panelAccount.displayName}`
+          : pageSource
+            ? `${sourceOriginLabel(pageSource)} · ${(pageSource.categories ?? []).map(humanize).join(", ")}`
+            : "This source may have been removed"}
+        onclose={closePanel}
+        previousLabel={panelAccount ? "Previous account" : "Previous source"}
+        nextLabel={panelAccount ? "Next account" : "Next source"}
+        onPrevious={panelIndex > 0 ? () => panelNavigate(-1) : undefined}
+        onNext={panelIndex < panelCount - 1 ? () => panelNavigate(1) : undefined}
+      >
         {#snippet artwork()}<ProviderArtwork id={pageId} definition={pageSource ?? undefined} decorative />{/snippet}
         <div class="source-panel-content">
           {#if panelAccount}
             {#if ["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId)}
-              {#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups {accounts} accountId={panelAccount.id} onConfigure={configure} refreshKey={String(deliveryRefresh)} onchanged={() => deliveryRefresh++} />{/await}
+              {#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups
+                  {accounts}
+                  accountId={panelAccount.id}
+                  onConfigure={configure}
+                  refreshKey={String(deliveryRefresh)}
+                  onchanged={() => deliveryRefresh++}
+                />{/await}
             {/if}
-            <dl class="source-facts"><dt>Owner</dt><dd>{panelAccount.ownerDisplayName || panelAccount.creatorDisplayName || "Unknown"}</dd><dt>Shared with</dt><dd>{accountSubtitle(panelAccount)}</dd><dt>Connected</dt><dd>{new Date(panelAccount.createdAt).toLocaleDateString()}</dd>
-              {#each accountSettings(pageSource ?? { id: panelAccount.providerId, name: panelAccount.displayName }) as field}<dt>{field.label}</dt><dd>{accountSettingValue(panelAccount, field)}</dd>{/each}
+            <dl class="source-facts">
+              <dt>Owner</dt>
+              <dd>{panelAccount.ownerDisplayName || panelAccount.creatorDisplayName || "Unknown"}</dd>
+              <dt>Shared with</dt>
+              <dd>{accountSubtitle(panelAccount)}</dd>
+              <dt>Connected</dt>
+              <dd>{new Date(panelAccount.createdAt).toLocaleDateString()}</dd>
+              {#each accountSettings(pageSource ?? { id: panelAccount.providerId, name: panelAccount.displayName }) as field}<dt>
+                  {field.label}
+                </dt>
+                <dd>{accountSettingValue(panelAccount, field)}</dd>{/each}
             </dl>
             {#if panelAccount.canManage}
-              <div class="account-send-setting"><div><strong>{["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId) ? "Send listens" : "Use this account"}</strong> <small>Pause without removing this account</small></div><Switch checked={panelAccount.enabled} aria-label="Use this account" disabled={Boolean(action)} onclick={event => { event.preventDefault(); void toggle(panelAccount); }} /></div>
+              <div class="account-send-setting">
+                <div>
+                  <strong>
+                    {["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId)
+                      ? "Send listens"
+                      : "Use this account"}
+                  </strong> <small>Pause without removing this account</small>
+                </div>
+                <Switch
+                  checked={panelAccount.enabled}
+                  aria-label="Use this account"
+                  disabled={Boolean(action)}
+                  onclick={event => {
+                    event.preventDefault();
+                    void toggle(panelAccount);
+                  }}
+                />
+              </div>
               <Button variant="outline" onclick={() => configure(panelAccount)}>Reconnect</Button>
             {/if}
-            {#if panelAccount.canChangeAudience}<Button variant="text" onclick={() => manageAccess(panelAccount)}>Edit access</Button>{/if}
-            {#if panelAccount.providerId === "spotify" && panelAccount.scope === "Personal" && panelAccount.enabled && panelAccount.ownerUserId === currentUserId}<Button variant="outline" href={`#/library/import?account=${encodeURIComponent(panelAccount.id)}`}>Move your Spotify collection</Button>{/if}
-            {#if pageSource}<AdvancedFold placement="flush" class="source-more" label="Settings and tests" open>{@render servicePage(pageSource)}</AdvancedFold>{/if}
+            {#if panelAccount.canChangeAudience}<Button variant="text" onclick={() => manageAccess(panelAccount)}>
+                Edit access
+              </Button>{/if}
+            {#if panelAccount.providerId === "spotify" && panelAccount.scope === "Personal" && panelAccount.enabled && panelAccount.ownerUserId === currentUserId}<Button
+                variant="outline"
+                href={`#/library/import?account=${encodeURIComponent(panelAccount.id)}`}
+              >
+                Move your Spotify collection
+              </Button>{/if}
+            {#if pageSource}<AdvancedFold placement="flush" class="source-more" label="Settings and tests" open>
+                {@render servicePage(pageSource)}
+              </AdvancedFold>{/if}
           {:else if pageSource}
-            <div class="source-summary" data-tone={sourceTone(pageSource)} role="status"><StatePill tone={sourceTone(pageSource)} text={sourceLabel(pageSource)} /><p>{sourceFact(pageSource)}</p>{#if needsSetup.includes(pageSource)}<p>{providerHealth(pageSource.id).some(check => !check.canAttempt && check.enabled && check.supported) ? "Playback skips this source while it is paused. Other sources can still play." : "Playback can use other available sources. Open the latest checks for the next step."}</p>{/if}</div>
+            <div class="source-summary" data-tone={sourceTone(pageSource)} role="status">
+              <StatePill tone={sourceTone(pageSource)} text={sourceLabel(pageSource)} />
+              <p>{sourceFact(pageSource)}</p>
+              {#if needsSetup.includes(pageSource)}<p>
+                  {providerHealth(pageSource.id).some(check => !check.canAttempt && check.enabled && check.supported)
+                    ? "Playback skips this source while it is paused. Other sources can still play."
+                    : "Playback can use other available sources. Open the latest checks for the next step."}
+                </p>{/if}
+            </div>
             {#if administrator}
-              {#key pageSource.id}{#await import("$lib/components/SourceHealthHistory.svelte") then { default: SourceHealthHistory }}<SourceHealthHistory checksSupported={sourceHasChecks(pageSource, providerHealth(pageSource.id))} providerId={pageSource.id} statuses={providerHealth(pageSource.id)} automatic={pageSource.useMode !== "manualOnly" && pageSource.useMode !== "off"} refreshKey={JSON.stringify(providerHealth(pageSource.id))} onRetryWindow={refresh}>{#snippet afterStrip()}{@render sourceUseAndFacts(pageSource!)}{/snippet}</SourceHealthHistory>{/await}{/key}
+              {#key pageSource.id}{#await import("$lib/components/SourceHealthHistory.svelte") then { default: SourceHealthHistory }}<SourceHealthHistory
+                    checksSupported={sourceHasChecks(pageSource, providerHealth(pageSource.id))}
+                    providerId={pageSource.id}
+                    statuses={providerHealth(pageSource.id)}
+                    automatic={pageSource.useMode !== "manualOnly" && pageSource.useMode !== "off"}
+                    refreshKey={JSON.stringify(providerHealth(pageSource.id))}
+                    onRetryWindow={refresh}
+                  >
+                    {#snippet afterStrip()}{@render sourceUseAndFacts(pageSource!)}{/snippet}
+                  </SourceHealthHistory>{/await}{/key}
             {:else}{@render sourceUseAndFacts(pageSource)}{/if}
 
-            <AdvancedFold placement="flush" class="source-more" label="Settings, accounts and tests" bind:open={moreOpen}>{@render servicePage(pageSource)}</AdvancedFold>
-          {:else}<EmptyState title="This source isn't available" description="It may have been removed or turned off." />{#if administrator}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView view="package" extensionId={pageId} onchanged={refreshAndFollow} />{/await}{/if}{/if}
+            <AdvancedFold
+              placement="flush"
+              class="source-more"
+              label="Settings, accounts and tests"
+              bind:open={moreOpen}
+            >
+              {@render servicePage(pageSource)}
+            </AdvancedFold>
+          {:else}<EmptyState
+              title="This source isn't available"
+              description="It may have been removed or turned off."
+            />{#if administrator}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView
+                  view="package"
+                  extensionId={pageId}
+                  onchanged={refreshAndFollow}
+                />{/await}{/if}{/if}
         </div>
         {#snippet footer()}
-          {#if sourceUndo}<div class="source-setting-undo" role="status"><span>{providerDisplayName(providers, sourceUndo.providerId)} setting saved.</span><Button variant="text" disabled={undoing} onclick={() => void undoSourceSetting()}>{undoing ? "Restoring…" : "Undo"}</Button></div>{/if}
+          {#if sourceUndo}<div class="source-setting-undo" role="status">
+              <span>{providerDisplayName(providers, sourceUndo.providerId)} setting saved.</span><Button
+                variant="text"
+                disabled={undoing}
+                onclick={() => void undoSourceSetting()}
+              >
+                {undoing ? "Restoring…" : "Undo"}
+              </Button>
+            </div>{/if}
           <div class="source-panel-footer">
-            {#if panelAccount?.canManage}<Button variant="text" class="source-remove" onclick={() => { removal = panelAccount ?? null; removeOpen = true; }}>Remove…</Button>{/if}
+            {#if panelAccount?.canManage}<Button
+                variant="text"
+                class="source-remove"
+                onclick={() => {
+                  removal = panelAccount ?? null;
+                  removeOpen = true;
+                }}
+              >
+                Remove…
+              </Button>{/if}
             {#if !panelAccount && pageSource}
-              {#if administrator && pageSource.implementationOrigin === "extension"}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView view="remove" extensionId={pageSource.id} onchanged={refreshAndFollow} />{/await}{/if}
+              {#if administrator && pageSource.implementationOrigin === "extension"}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView
+                    view="remove"
+                    extensionId={pageSource.id}
+                    onchanged={refreshAndFollow}
+                  />{/await}{/if}
               <Button variant="outline" href="#/sources/accounts">Accounts</Button>
             {/if}
-            {#if administrator && pageSource && (!panelAccount || !["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId))}<Button disabled={Boolean(action) || (panelAccount ? !panelAccount.canManage : !canCheckSource(pageSource))} onclick={() => panelAccount ? void test(panelAccount) : void checkSource(pageSource!)}>{action ? "Checking…" : "Check now"}</Button>{/if}
+            {#if administrator && pageSource && (!panelAccount || !["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId))}<Button
+                disabled={Boolean(action) || (panelAccount ? !panelAccount.canManage : !canCheckSource(pageSource))}
+                onclick={() => (panelAccount ? void test(panelAccount) : void checkSource(pageSource!))}
+              >
+                {action ? "Checking…" : "Check now"}
+              </Button>{/if}
           </div>
         {/snippet}
       </SidePanel>
@@ -1060,109 +1948,477 @@
   {/if}
 
   {#if ConnectSourceDialog}
-    <ConnectSourceDialog bind:open={connectOpen} {providers} administrator={canManageAllAccounts} users={audienceUsers} {currentUserId} testConnection={administrator} initialProviderId={connectProviderId} onSaved={completed} />
-    <ConnectSourceDialog bind:open={configureOpen} {providers} administrator={canManageAllAccounts} users={audienceUsers} {currentUserId} testConnection={administrator} account={selectedAccount} onSaved={completed} />
+    <ConnectSourceDialog
+      bind:open={connectOpen}
+      {providers}
+      administrator={canManageAllAccounts}
+      users={audienceUsers}
+      {currentUserId}
+      testConnection={administrator}
+      initialProviderId={connectProviderId}
+      onSaved={completed}
+    />
+    <ConnectSourceDialog
+      bind:open={configureOpen}
+      {providers}
+      administrator={canManageAllAccounts}
+      users={audienceUsers}
+      {currentUserId}
+      testConnection={administrator}
+      account={selectedAccount}
+      onSaved={completed}
+    />
   {/if}
-  {#if ProviderTryDialog && tryTarget}<ProviderTryDialog bind:open={tryOpen} provider={tryTarget.provider} account={tryTarget.account} capability={tryTarget.capability} searchSources={lyricSearchSources} providerDefinitions={providers} />{/if}
-  {#if AppleDownloadDialog}<AppleDownloadDialog bind:open={appleDownloadOpen} onStatus={(status) => { appleRequest++; appleStatus = status; appleStatusError = ""; }} />{/if}
-  {#if administrator && addSourceOpen}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView view="catalog" bind:open={addSourceOpen} onchanged={refresh} />{/await}{/if}
-  {#if AccountAccessDialog}<AccountAccessDialog bind:open={accessOpen} account={selectedAccount} users={audienceUsers} onSaved={completed} />{/if}
+  {#if ProviderTryDialog && tryTarget}<ProviderTryDialog
+      bind:open={tryOpen}
+      provider={tryTarget.provider}
+      account={tryTarget.account}
+      capability={tryTarget.capability}
+      searchSources={lyricSearchSources}
+      providerDefinitions={providers}
+    />{/if}
+  {#if AppleDownloadDialog}<AppleDownloadDialog
+      bind:open={appleDownloadOpen}
+      onStatus={status => {
+        appleRequest++;
+        appleStatus = status;
+        appleStatusError = "";
+      }}
+    />{/if}
+  {#if administrator && addSourceOpen}{#await import("$lib/components/ExtensionsView.svelte") then { default: ExtensionsView }}<ExtensionsView
+        view="catalog"
+        bind:open={addSourceOpen}
+        onchanged={refresh}
+      />{/await}{/if}
+  {#if AccountAccessDialog}<AccountAccessDialog
+      bind:open={accessOpen}
+      account={selectedAccount}
+      users={audienceUsers}
+      onSaved={completed}
+    />{/if}
 
   <ConfirmDialog
     bind:open={removeOpen}
     title={`Remove ${removal?.sourceDisplayName || removal?.displayName || "this account"}?`}
     description="This account stops being used. Your listening history stays. You can connect it again later."
-    confirmLabel="Remove account" disabled={Boolean(action)} closeOnConfirm={false}
+    confirmLabel="Remove account"
+    disabled={Boolean(action)}
+    closeOnConfirm={false}
     onConfirm={remove}
   />
 {/if}
 
 <style>
-  :global(.bits-menu-heading) { padding: .5rem .7rem .25rem; color: var(--color-ink-muted); font-size: .6875rem; font-weight: 500; }
-  #scrobble-problems:has(:global(.delivery-groups[hidden])) { display: none; }
-  .sources-redesign { display: grid; min-width: 0; gap: var(--space-4); }
-  .sources-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
-  .sources-heading :global(.status-items [data-tone="stop"]), .sources-heading :global(.status-items [data-tone="stop"] strong) { color: var(--danger); }
-  .sources-heading-actions, .panel-secondary-actions { min-width: 0; max-width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-  .sources-heading-actions :global([data-slot="button"]) { min-width: 44px; min-height: 44px; max-width: 100%; }
-  .source-toolbar { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
-  .source-toolbar :global(.search-field) { flex: 1; min-width: 10rem; }
-  .service-rows, .accounts-table-wrap { overflow: hidden; border: 1px solid var(--color-edge); border-radius: var(--radius-lg); }
-  .accounts-table-wrap { container-type: inline-size; }
-  .service-rows .source-row { display: block; padding: 0; border: 0; }
-  .source-row + .source-row { border-top: 1px solid var(--color-edge); }
-  .accounts-table { width: 100%; border-collapse: collapse; background: var(--color-panel); font-size: var(--text-sm); table-layout: fixed; }
-  .accounts-table th:first-child { width: 30%; }
-  .accounts-table th:nth-child(5) { width: 8rem; }
-  .account-menus { display: flex; flex-wrap: wrap; position: relative; z-index: 1; }
-  .accounts-table th:last-child { width: calc(44px + var(--space-3) * 2); }
-  .accounts-table td { overflow-wrap: anywhere; }
-  .accounts-table td[data-label="State"] :global(.state-pill) { max-width: 100%; white-space: normal; }
-  .account-opener strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .accounts-table th { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 500; text-align: left; }
-  .accounts-table th, .accounts-table td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-edge); }
-  .accounts-table tbody tr { position: relative; }
-  .accounts-table tbody tr:last-child td { border-bottom: 0; }
-  .accounts-table tbody tr:hover, .account-selected { background: var(--color-panel-raised); }
-  .account-opener { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; color: var(--color-ink); }
-  .account-opener::after { position: absolute; inset: 0; content: ""; }
-  .accounts-table td:last-child { position: relative; pointer-events: none; }
-  .accounts-table td:last-child :global(button) { pointer-events: auto; }
-  .account-opener :global(.provider-art) { width: 28px; height: 28px; flex-shrink: 0; }
-  .accounts-table small { display: block; color: var(--color-ink-muted); }
-  .accounts-table .waiting-detail { margin-top: var(--space-1); font-size: var(--text-xs); }
-  .source-filter-note, .muted { color: var(--color-ink-muted); font-size: var(--text-xs); }
-  .source-panel-content { display: grid; min-width: 0; gap: var(--space-5); }
-  .source-summary { display: grid; gap: var(--space-2); border-radius: var(--radius-md); padding: var(--space-3); background: var(--color-panel-raised); }
-  .source-summary[data-tone="stop"] { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
-  .source-summary[data-tone="warn"] { background: var(--warning-container); color: var(--on-warning-container); }
-  .source-summary[data-tone="stop"] p, .source-summary[data-tone="warn"] p { color: inherit; }
-  .source-summary p { margin: 0; font-size: var(--text-sm); color: var(--color-ink-muted); }
-  .source-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: var(--space-3); margin: 0; font-size: var(--text-sm); }
-  .source-facts dt { color: var(--color-ink-muted); }.source-facts dd { margin: 0; overflow-wrap: anywhere; }
-  .source-setting-undo { display: flex; width: 100%; min-width: 0; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--text-sm); }
-  .source-setting-undo span { overflow-wrap: anywhere; }
-  .source-panel-footer { display: flex; width: 100%; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
-  .source-panel-footer :global(.source-remove) { margin-right: auto; color: var(--danger); }
-  .account-send-setting { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; }
-  .account-send-setting strong, .account-send-setting small { display: block; font-size: var(--text-sm); }.account-send-setting small { color: var(--color-ink-muted); }
-  .service-advanced { padding: var(--space-3) 0 0; min-width: 0; display: grid; gap: var(--space-3); }
+  :global(.bits-menu-heading) {
+    padding: 0.5rem 0.7rem 0.25rem;
+    color: var(--color-ink-muted);
+    font-size: 0.6875rem;
+    font-weight: 500;
+  }
+  #scrobble-problems:has(:global(.delivery-groups[hidden])) {
+    display: none;
+  }
+  .sources-redesign {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-4);
+  }
+  .sources-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+  .sources-heading :global(.status-items [data-tone="stop"]),
+  .sources-heading :global(.status-items [data-tone="stop"] strong) {
+    color: var(--danger);
+  }
+  .sources-heading-actions,
+  .panel-secondary-actions {
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .sources-heading-actions :global([data-slot="button"]) {
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+  }
+  .source-toolbar {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+  .source-toolbar :global(.search-field) {
+    flex: 1;
+    min-width: 10rem;
+  }
+  .service-rows,
+  .accounts-table-wrap {
+    overflow: hidden;
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-lg);
+  }
+  .accounts-table-wrap {
+    container-type: inline-size;
+  }
+  .service-rows .source-row {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .source-row + .source-row {
+    border-top: 1px solid var(--color-edge);
+  }
+  .accounts-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--color-panel);
+    font-size: var(--text-sm);
+    table-layout: fixed;
+  }
+  .accounts-table th:first-child {
+    width: 30%;
+  }
+  .accounts-table th:nth-child(5) {
+    width: 8rem;
+  }
+  .account-menus {
+    display: flex;
+    flex-wrap: wrap;
+    position: relative;
+    z-index: 1;
+  }
+  .accounts-table th:last-child {
+    width: calc(44px + var(--space-3) * 2);
+  }
+  .accounts-table td {
+    overflow-wrap: anywhere;
+  }
+  .accounts-table td[data-label="State"] :global(.state-pill) {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .account-opener strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .accounts-table th {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    text-align: left;
+  }
+  .accounts-table th,
+  .accounts-table td {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-edge);
+  }
+  .accounts-table tbody tr {
+    position: relative;
+  }
+  .accounts-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .accounts-table tbody tr:hover,
+  .account-selected {
+    background: var(--color-panel-raised);
+  }
+  .account-opener {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 44px;
+    color: var(--color-ink);
+  }
+  .account-opener::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+  .accounts-table td:last-child {
+    position: relative;
+    pointer-events: none;
+  }
+  .accounts-table td:last-child :global(button) {
+    pointer-events: auto;
+  }
+  .account-opener :global(.provider-art) {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+  }
+  .accounts-table small {
+    display: block;
+    color: var(--color-ink-muted);
+  }
+  .accounts-table .waiting-detail {
+    margin-top: var(--space-1);
+    font-size: var(--text-xs);
+  }
+  .source-filter-note,
+  .muted {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+  .source-panel-content {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-5);
+  }
+  .source-summary {
+    display: grid;
+    gap: var(--space-2);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+    background: var(--color-panel-raised);
+  }
+  .source-summary[data-tone="stop"] {
+    background: var(--md-sys-color-error-container);
+    color: var(--md-sys-color-on-error-container);
+  }
+  .source-summary[data-tone="warn"] {
+    background: var(--warning-container);
+    color: var(--on-warning-container);
+  }
+  .source-summary[data-tone="stop"] p,
+  .source-summary[data-tone="warn"] p {
+    color: inherit;
+  }
+  .source-summary p {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--color-ink-muted);
+  }
+  .source-facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: var(--space-3);
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+  .source-facts dt {
+    color: var(--color-ink-muted);
+  }
+  .source-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .source-setting-undo {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+  .source-setting-undo span {
+    overflow-wrap: anywhere;
+  }
+  .source-panel-footer {
+    display: flex;
+    width: 100%;
+    gap: var(--space-2);
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .source-panel-footer :global(.source-remove) {
+    margin-right: auto;
+    color: var(--danger);
+  }
+  .account-send-setting {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+  }
+  .account-send-setting strong,
+  .account-send-setting small {
+    display: block;
+    font-size: var(--text-sm);
+  }
+  .account-send-setting small {
+    color: var(--color-ink-muted);
+  }
+  .service-advanced {
+    padding: var(--space-3) 0 0;
+    min-width: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
   /* Each card in a service's settings is outlined like its server settings, so card padding never reads as a stray indent. */
-  .service-advanced > :global(.settings-card) { border: 1px solid var(--color-edge); border-radius: var(--radius-md); }
-  .service-description { margin: 0; font-size: var(--text-sm); color: var(--color-ink-muted); }
-  .source-panel-content :global(.settings-row) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-  .source-panel-content :global(.settings-card) { min-width: 0; }
-  :global(.side-panel:has(.source-panel-content) .panel-controls button) { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
-  :global(.side-panel:has(.source-panel-content) .panel-footer) { flex-wrap: wrap; gap: var(--space-2); }
-  .source-panel-content :global(.service-account-actions) { flex-wrap: wrap; }
+  .service-advanced > :global(.settings-card) {
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-md);
+  }
+  .service-description {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--color-ink-muted);
+  }
+  .source-panel-content :global(.settings-row) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .source-panel-content :global(.settings-card) {
+    min-width: 0;
+  }
+  :global(.side-panel:has(.source-panel-content) .panel-controls button) {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  :global(.side-panel:has(.source-panel-content) .panel-footer) {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .source-panel-content :global(.service-account-actions) {
+    flex-wrap: wrap;
+  }
   /* One sign-in banner per account, in place of a sentence on every check. */
-  .account-sign-in { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--warning-container); color: var(--on-warning-container, var(--color-ink)); }
-  .account-sign-in > div { display: grid; min-width: 0; gap: 2px; }
-  .account-sign-in strong { font-size: var(--text-sm); font-weight: 600; }
-  .account-sign-in small { font-size: var(--text-xs); opacity: .9; }
-  .source-panel-content :global(.extension-row) { display: flex; flex-wrap: wrap; }
-  .source-panel-footer :global(.extension-remove-link) { margin-right: auto; }
-  .source-panel-content :global(output) { display: flex; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
+  .account-sign-in {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--warning-container);
+    color: var(--on-warning-container, var(--color-ink));
+  }
+  .account-sign-in > div {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+  }
+  .account-sign-in strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  .account-sign-in small {
+    font-size: var(--text-xs);
+    opacity: 0.9;
+  }
+  .source-panel-content :global(.extension-row) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .source-panel-footer :global(.extension-remove-link) {
+    margin-right: auto;
+  }
+  .source-panel-content :global(output) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    overflow-wrap: anywhere;
+  }
   @media (max-width: 899px) {
-    .source-toolbar :global(.search-field) { flex: 1 1 10rem; min-width: min(10rem, 100%); }
-    .source-toolbar :global(.search-field input) { width: 100%; min-width: 0; }
+    .source-toolbar :global(.search-field) {
+      flex: 1 1 10rem;
+      min-width: min(10rem, 100%);
+    }
+    .source-toolbar :global(.search-field input) {
+      width: 100%;
+      min-width: 0;
+    }
   }
   @media (max-width: 650px) {
-    .sources-heading-actions { display: grid; width: 100%; grid-template-columns: 48px minmax(0, 1fr); }
-    .sources-heading-actions :global([data-slot="button"]) { width: 100%; white-space: normal; }
-    .sources-heading-actions :global(button) { min-height: 40px; }
+    .sources-heading-actions {
+      display: grid;
+      width: 100%;
+      grid-template-columns: 48px minmax(0, 1fr);
+    }
+    .sources-heading-actions :global([data-slot="button"]) {
+      width: 100%;
+      white-space: normal;
+    }
+    .sources-heading-actions :global(button) {
+      min-height: 40px;
+    }
   }
-  @media (max-width: 380px) { .sources-heading-actions { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 380px) {
+    .sources-heading-actions {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   /* Beside a docked panel the table keeps its rows and drops the audience column; only phones get stacked rows. */
-  @container (min-width: 600px) and (max-width: 700px) { .accounts-table .shared-column, .accounts-table td[data-label="Shared with"] { display: none; } }
-  @container (max-width: 599px) {
-    .accounts-table, .accounts-table tbody, .accounts-table tr, .accounts-table td { display: block; }
-    .accounts-table td:empty { display: none; }
-    .accounts-table thead { display: none; }.accounts-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: var(--space-3); border-bottom: 1px solid var(--color-edge); }
-    .accounts-table tr:last-child { border: 0; }.accounts-table td { padding: var(--space-1); border: 0; min-width: 0; }.accounts-table td:first-child { grid-column: 1; }.accounts-table td:nth-child(2), .accounts-table td:nth-child(3), .accounts-table td:nth-child(4) { grid-column: 1; padding-left: calc(28px + var(--space-4)); color: var(--color-ink-muted); font-size: var(--text-xs); }
-    .accounts-table td:nth-child(5) { grid-column: 2; grid-row: 1; align-self: center; }.accounts-table td:last-child { grid-column: 2; grid-row: 2 / 5; justify-self: end; }
+  @container (min-width: 600px) and (max-width: 700px) {
+    .accounts-table .shared-column,
+    .accounts-table td[data-label="Shared with"] {
+      display: none;
+    }
   }
-  @media (max-width: 599px) { .source-toolbar { align-items: stretch; }.source-toolbar :global(.seg.filter-segments) { width: 100%; flex-wrap: nowrap; overflow-x: auto; } }
+  @container (max-width: 599px) {
+    .accounts-table,
+    .accounts-table tbody,
+    .accounts-table tr,
+    .accounts-table td {
+      display: block;
+    }
+    .accounts-table td:empty {
+      display: none;
+    }
+    .accounts-table thead {
+      display: none;
+    }
+    .accounts-table tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding: var(--space-3);
+      border-bottom: 1px solid var(--color-edge);
+    }
+    .accounts-table tr:last-child {
+      border: 0;
+    }
+    .accounts-table td {
+      padding: var(--space-1);
+      border: 0;
+      min-width: 0;
+    }
+    .accounts-table td:first-child {
+      grid-column: 1;
+    }
+    .accounts-table td:nth-child(2),
+    .accounts-table td:nth-child(3),
+    .accounts-table td:nth-child(4) {
+      grid-column: 1;
+      padding-left: calc(28px + var(--space-4));
+      color: var(--color-ink-muted);
+      font-size: var(--text-xs);
+    }
+    .accounts-table td:nth-child(5) {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: center;
+    }
+    .accounts-table td:last-child {
+      grid-column: 2;
+      grid-row: 2 / 5;
+      justify-self: end;
+    }
+  }
+  @media (max-width: 599px) {
+    .source-toolbar {
+      align-items: stretch;
+    }
+    .source-toolbar :global(.seg.filter-segments) {
+      width: 100%;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+    }
+  }
   .source-setting-control {
     display: flex;
     min-width: 0;

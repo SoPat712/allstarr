@@ -4,10 +4,7 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
-const versionSource = readFileSync(
-  fileURLToPath(new URL("../allstarr/AppVersion.cs", import.meta.url)),
-  "utf8",
-);
+const versionSource = readFileSync(fileURLToPath(new URL("../allstarr/AppVersion.cs", import.meta.url)), "utf8");
 const appVersion = versionSource.match(/Version = "([^"]+)"/)?.[1];
 
 if (!appVersion) {

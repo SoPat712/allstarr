@@ -1,6 +1,7 @@
 import { json } from "./api-client";
 
-export type WantedCause = "noMatch" | "needsReview" | "rejected" | "unavailable" | "additionFailed" | "additionNeedsLook";
+export type WantedCause =
+  "noMatch" | "needsReview" | "rejected" | "unavailable" | "additionFailed" | "additionNeedsLook";
 
 /** A song that could not be played or added, with when it is tried again (at once, 4 h, 24 h, 7 days, then weekly). */
 export type WantedSong = {
@@ -28,5 +29,6 @@ const owner = (userId?: string) => (userId ? `?${new URLSearchParams({ userId })
 
 export const wantedSongs = {
   list: (userId?: string) => json<{ songs: WantedSong[] }>(`${base}${owner(userId)}`),
-  retry: (id: string, userId?: string) => json<WantedSong>(`${base}/${encodeURIComponent(id)}/retry${owner(userId)}`, { method: "POST" }),
+  retry: (id: string, userId?: string) =>
+    json<WantedSong>(`${base}/${encodeURIComponent(id)}/retry${owner(userId)}`, { method: "POST" }),
 };

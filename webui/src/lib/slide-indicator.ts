@@ -18,12 +18,23 @@ export function slideIndicator(container: HTMLElement, selector: string) {
     indicator.style.setProperty("--w", `${selected.offsetWidth}px`);
     indicator.style.setProperty("--h", `${selected.offsetHeight}px`);
   };
-  const schedule = () => { frame ||= requestAnimationFrame(place); };
+  const schedule = () => {
+    frame ||= requestAnimationFrame(place);
+  };
   place();
-  const ready = requestAnimationFrame(() => requestAnimationFrame(() => { indicator.dataset.ready = ""; }));
+  const ready = requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      indicator.dataset.ready = "";
+    }),
+  );
 
   const changes = new MutationObserver(schedule);
-  changes.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "aria-current", "aria-selected"] });
+  changes.observe(container, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["class", "aria-current", "aria-selected"],
+  });
   const sizes = new ResizeObserver(schedule);
   sizes.observe(container);
   void document.fonts?.ready.then(schedule);

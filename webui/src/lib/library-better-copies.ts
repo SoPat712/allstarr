@@ -58,7 +58,13 @@ export type BetterCopy = {
   updatedAt: string;
 };
 
-export type BetterCopyScan = { lastScanAt: string | null; lastScanState: string | null; running: boolean; nextScanAt: string | null; jobId: string | null };
+export type BetterCopyScan = {
+  lastScanAt: string | null;
+  lastScanState: string | null;
+  running: boolean;
+  nextScanAt: string | null;
+  jobId: string | null;
+};
 
 export type BetterCopyList = {
   proposals: BetterCopy[];
@@ -73,7 +79,11 @@ export type BetterCopyBatch = { done: BetterCopy[]; refused: { id: string; code:
 const base = "/api/admin/library/better-copies";
 
 function post(csrf: string, body: unknown = {}) {
-  return { method: "POST", headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrf }, body: JSON.stringify(body) };
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrf },
+    body: JSON.stringify(body),
+  };
 }
 
 export const libraryBetterCopies = {

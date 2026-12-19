@@ -6,4 +6,5 @@
   // The server picks the cover's songs (four from different albums), so the page shows what apps show.
   const references = $derived(artworkFor(mix, songs));
 </script>
+
 <MixArtwork {references} gradient={coverFor(mix)} />

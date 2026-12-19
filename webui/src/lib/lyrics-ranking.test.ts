@@ -3,8 +3,13 @@ import type { RecordingLyricsSource } from "./api";
 import { defaultLyricsSourceId, rankedLyricsSources } from "./lyrics-ranking";
 
 const source = (sourceId: string, values: Partial<RecordingLyricsSource> = {}): RecordingLyricsSource => ({
-  sourceId, available: true, format: "plain", preview: "Words", previewRevision: "preview",
-  truncated: false, ...values,
+  sourceId,
+  available: true,
+  format: "plain",
+  preview: "Words",
+  previewRevision: "preview",
+  truncated: false,
+  ...values,
 });
 
 describe("lyrics source ranking", () => {
@@ -18,10 +23,20 @@ describe("lyrics source ranking", () => {
   });
 
   it("orders ranked sources before null and missing ranks", () => {
-    const sources = [source("missing"), source("third", { rank: 3 }), source("null", { rank: null }),
-      source("best", { rank: 1 }), source("second", { rank: 2 })];
-    expect(rankedLyricsSources(sources).map(value => value.sourceId))
-      .toEqual(["best", "second", "third", "missing", "null"]);
+    const sources = [
+      source("missing"),
+      source("third", { rank: 3 }),
+      source("null", { rank: null }),
+      source("best", { rank: 1 }),
+      source("second", { rank: 2 }),
+    ];
+    expect(rankedLyricsSources(sources).map(value => value.sourceId)).toEqual([
+      "best",
+      "second",
+      "third",
+      "missing",
+      "null",
+    ]);
     expect(defaultLyricsSourceId(sources)).toBe("best");
   });
 
@@ -36,8 +51,12 @@ describe("lyrics source ranking", () => {
   });
 
   it("skips unavailable choices and ranked sources when selecting a preview", () => {
-    const sources = [source("legacy", { rank: null }), source("offline", { rank: 1, available: false }),
-      source("ready", { rank: 2 }), source("saved", { rank: 3, available: false })];
+    const sources = [
+      source("legacy", { rank: null }),
+      source("offline", { rank: 1, available: false }),
+      source("ready", { rank: 2 }),
+      source("saved", { rank: 3, available: false }),
+    ];
     expect(rankedLyricsSources(sources).map(value => value.sourceId)).toEqual(["offline", "ready", "saved", "legacy"]);
     expect(defaultLyricsSourceId(sources, "saved")).toBe("ready");
     expect(defaultLyricsSourceId(sources, null)).toBe("ready");

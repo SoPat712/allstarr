@@ -5,7 +5,10 @@ let surface: EventTarget & { location: { hash: string } };
 let remove: () => void;
 const querySelector = vi.fn();
 
-function press(target: { tagName?: string; isContentEditable?: boolean; closest?: (selector: string) => unknown } = {}, modifiers = {}) {
+function press(
+  target: { tagName?: string; isContentEditable?: boolean; closest?: (selector: string) => unknown } = {},
+  modifiers = {},
+) {
   const event = Object.assign(new Event("keydown", { cancelable: true }), { key: "/", ...modifiers });
   Object.defineProperty(event, "target", { value: target });
   surface.dispatchEvent(event);
@@ -34,13 +37,15 @@ it("remembers slash before the search field mounts and consumes the request once
   expect(takeMatchSearchRequest()).toBe(false);
 });
 
-it.each(["INPUT", "TEXTAREA", "SELECT"])("leaves slash available for typing in %s", (tagName) => {
+it.each(["INPUT", "TEXTAREA", "SELECT"])("leaves slash available for typing in %s", tagName => {
   expect(press({ tagName }).defaultPrevented).toBe(false);
   expect(takeMatchSearchRequest()).toBe(false);
 });
 
 it("requests search when a filter radio has focus", () => {
-  expect(press({ closest: (selector: string) => selector.includes('[role="radiogroup"]') }).defaultPrevented).toBe(true);
+  expect(press({ closest: (selector: string) => selector.includes('[role="radiogroup"]') }).defaultPrevented).toBe(
+    true,
+  );
   expect(takeMatchSearchRequest()).toBe(true);
 });
 

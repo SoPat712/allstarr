@@ -35,7 +35,14 @@ export type OnboardingState = {
   schemaVersion: string;
   completedSteps: string[];
   skippedSteps?: string[];
-  steps?: Array<{ id: string; title: string; explanation: string; href: string | null; required: boolean; state: string }>;
+  steps?: Array<{
+    id: string;
+    title: string;
+    explanation: string;
+    href: string | null;
+    required: boolean;
+    state: string;
+  }>;
   completionSource: string;
   completedAt?: string | null;
   reopenedAt?: string | null;
@@ -55,8 +62,12 @@ export type OnboardingState = {
     waitingForAdministrator?: Array<{ part: string; reason: string; count: number; items?: string[] }>;
   };
   /** Subsonic only: whether the library index can run, and what lets it when it can't. */
-  libraryIndex?: { state: "ready" | "waiting_for_subsonic_access"; reason?: string | null; message?: string | null;
-    action?: { kind: string; href: string } | null } | null;
+  libraryIndex?: {
+    state: "ready" | "waiting_for_subsonic_access";
+    reason?: string | null;
+    message?: string | null;
+    action?: { kind: string; href: string } | null;
+  } | null;
 };
 
 export type RuntimeStatus = {
@@ -141,23 +152,82 @@ export type JobProgress = {
   createdAt: string;
 };
 
-export type JobResponse = { jobs: Job[]; progress: JobProgress[]; hasMore?: boolean; nextCursor?: string | null; nextCursorId?: string | null };
-export type JobAttempt = { attemptNumber: number; startedAt: string; completedAt?: string | null; outcome?: string | null; errorCode?: string | null; errorMessage?: string | null };
-export type JobDetail = { job: Job; progress: JobProgress[]; attempts: JobAttempt[]; hasMore: boolean; nextCursor?: string | null; nextCursorId?: string | null };
-export type ActivityTask = { id: string; name: string; kind: string; state: string; enabled: boolean; ownerName?: string | null; cadence: string; detail?: string; lastRunAt?: string | null; nextRunAt?: string | null; runPlaylistLinkId?: string | null; runEndpoint?: string | null; actionHref?: string | null; actionLabel?: string | null };
+export type JobResponse = {
+  jobs: Job[];
+  progress: JobProgress[];
+  hasMore?: boolean;
+  nextCursor?: string | null;
+  nextCursorId?: string | null;
+};
+export type JobAttempt = {
+  attemptNumber: number;
+  startedAt: string;
+  completedAt?: string | null;
+  outcome?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+};
+export type JobDetail = {
+  job: Job;
+  progress: JobProgress[];
+  attempts: JobAttempt[];
+  hasMore: boolean;
+  nextCursor?: string | null;
+  nextCursorId?: string | null;
+};
+export type ActivityTask = {
+  id: string;
+  name: string;
+  kind: string;
+  state: string;
+  enabled: boolean;
+  ownerName?: string | null;
+  cadence: string;
+  detail?: string;
+  lastRunAt?: string | null;
+  nextRunAt?: string | null;
+  runPlaylistLinkId?: string | null;
+  runEndpoint?: string | null;
+  actionHref?: string | null;
+  actionLabel?: string | null;
+};
 
 export type PlayTrace = {
   id: string;
   listenerId?: string | null;
   startedAt: string;
   outcome: string;
-  request: { itemId?: string | null; presented: { title?: string | null; artist?: string | null; album?: string | null; durationMilliseconds?: number | null; artwork?: string | null } };
-  resolution: { provider?: string | null; cached?: boolean | null; state?: string | null; externalSnapshotId?: string | null;
-    authorityScope?: MatchAuthorityScope | "automatic"; authorityId?: string | null; authorityRevision?: number | null };
-  received?: { tags?: { title?: string | null; artist?: string | null; album?: string | null } | null; durationSeconds?: number | null } | null;
+  request: {
+    itemId?: string | null;
+    presented: {
+      title?: string | null;
+      artist?: string | null;
+      album?: string | null;
+      durationMilliseconds?: number | null;
+      artwork?: string | null;
+    };
+  };
+  resolution: {
+    provider?: string | null;
+    cached?: boolean | null;
+    state?: string | null;
+    externalSnapshotId?: string | null;
+    authorityScope?: MatchAuthorityScope | "automatic";
+    authorityId?: string | null;
+    authorityRevision?: number | null;
+  };
+  received?: {
+    tags?: { title?: string | null; artist?: string | null; album?: string | null } | null;
+    durationSeconds?: number | null;
+  } | null;
   differences?: string[];
-  timing: { elapsedMs: number; firstByteMs?: number | null; headersMs?: number | null; omittedPhases: number;
-    phases: { phase: string; provider?: string | null; startedMs: number; elapsedMs: number }[] };
+  timing: {
+    elapsedMs: number;
+    firstByteMs?: number | null;
+    headersMs?: number | null;
+    omittedPhases: number;
+    phases: { phase: string; provider?: string | null; startedMs: number; elapsedMs: number }[];
+  };
 };
 
 export type PlayTraceChoice =
@@ -432,14 +502,35 @@ export type EnvMigrationPreview = {
     valuePreview?: string | null;
     warning?: string | null;
   }>;
-  playlistHandoffs?: Array<{ name: string; sourcePlaylistId: string; action: string; reason: string; syncSchedule?: string | null }>;
+  playlistHandoffs?: Array<{
+    name: string;
+    sourcePlaylistId: string;
+    action: string;
+    reason: string;
+    syncSchedule?: string | null;
+  }>;
   source?: "file" | "environment" | null;
   sourceNotice?: string | null;
-  media?: { files: number; identified: number; needsIdentification: number; notices: string[]; moreThanOnePass?: boolean; alreadyRecorded?: number; problemCount?: number; problems?: Array<{ mount: string; path: string; reason: string }> };
+  media?: {
+    files: number;
+    identified: number;
+    needsIdentification: number;
+    notices: string[];
+    moreThanOnePass?: boolean;
+    alreadyRecorded?: number;
+    problemCount?: number;
+    problems?: Array<{ mount: string; path: string; reason: string }>;
+  };
   previouslyImported?: boolean;
   nothingMissing?: boolean;
   notices?: string[];
-  backend?: { backend: string; endpoint: string; savesConnection: boolean; serviceAccessAction?: string; explanation: string };
+  backend?: {
+    backend: string;
+    endpoint: string;
+    savesConnection: boolean;
+    serviceAccessAction?: string;
+    explanation: string;
+  };
   providerAccounts?: Array<{ providerId: string; reason: string; enabledAfterImport: boolean; action?: string }>;
   conflicts: string[];
   warnings: string[];
@@ -452,7 +543,13 @@ export type EnvMigrationResult = {
   requiresRestart?: boolean;
   playlistLinksCreated?: number;
   playlistLinksPaused?: number;
-  playlistResults?: Array<{ name: string; sourcePlaylistId?: string; outcome: string; enabled: boolean; reason?: string | null }>;
+  playlistResults?: Array<{
+    name: string;
+    sourcePlaylistId?: string;
+    outcome: string;
+    enabled: boolean;
+    reason?: string | null;
+  }>;
   mediaMoreThanOnePass?: boolean;
   mediaResumed?: boolean;
   mediaFilesQueued?: number;
@@ -461,8 +558,15 @@ export type EnvMigrationResult = {
 };
 
 // What the last import that changed anything did, kept so it can be read again after the restart.
-export type EnvMigrationLastResult = Pick<EnvMigrationResult,
-  "playlistLinksCreated" | "playlistLinksPaused" | "playlistResults" | "mediaMoreThanOnePass" | "mediaFilesQueued" | "accountChecks"> & {
+export type EnvMigrationLastResult = Pick<
+  EnvMigrationResult,
+  | "playlistLinksCreated"
+  | "playlistLinksPaused"
+  | "playlistResults"
+  | "mediaMoreThanOnePass"
+  | "mediaFilesQueued"
+  | "accountChecks"
+> & {
   settingsImported: number;
   providerAccountsCreated: number;
   schedulesCreated: number;
@@ -685,7 +789,8 @@ export type ConnectivityResult = {
 };
 
 export type ProviderTryCapability = "metadata" | "lyrics" | "playlist" | "streaming" | "download" | "scrobbling";
-export type ProviderTryInput = "query" | "kind" | "id" | "isrc" | "url" | "title" | "artist" | "album" | "durationSeconds" | "trackId" | "quality";
+export type ProviderTryInput =
+  "query" | "kind" | "id" | "isrc" | "url" | "title" | "artist" | "album" | "durationSeconds" | "trackId" | "quality";
 export type ProviderTrySearchKind = "tracks" | "albums" | "artists";
 
 export type ProviderTryCatalog = {
@@ -752,7 +857,14 @@ export type ProviderTryResult = {
   reasonCode: string | null;
   message: string | null;
   tracks?: ProviderTryTrack[];
-  albums?: { id: string; title: string; artists: string[]; year: number | null; trackCount: number | null; artworkUrl: string | null }[];
+  albums?: {
+    id: string;
+    title: string;
+    artists: string[];
+    year: number | null;
+    trackCount: number | null;
+    artworkUrl: string | null;
+  }[];
   artists?: { id: string; name: string; artworkUrl: string | null }[];
   playlist?: ProviderTryPlaylist;
   playlists?: ProviderTryPlaylist[];
@@ -804,14 +916,27 @@ export type PlaylistLinkMetrics = {
   snapshotVersion?: number | null;
 };
 
-export type PlaylistCopy = { id: string; name: string; originalPlaylistId: string; originalTargetPlaylistId?: string | null; backendInstanceId: string; createdAt: string };
+export type PlaylistCopy = {
+  id: string;
+  name: string;
+  originalPlaylistId: string;
+  originalTargetPlaylistId?: string | null;
+  backendInstanceId: string;
+  createdAt: string;
+};
 
 export type PlaylistRemovalPreview = {
   userAddedSongs: { backendItemId: string; name: string; artist: string | null }[];
 };
 
 // Set while a playlist has not finished its first sync; its counts are unknown until then.
-export type PlaylistFirstSync = { state: "running" | "queued" | "failed" | "notSynced"; scheduledAt?: string | null; startedAt?: string | null; failureCode?: string | null; failedAt?: string | null };
+export type PlaylistFirstSync = {
+  state: "running" | "queued" | "failed" | "notSynced";
+  scheduledAt?: string | null;
+  startedAt?: string | null;
+  failureCode?: string | null;
+  failedAt?: string | null;
+};
 
 export type PlaylistLink = {
   firstSync?: PlaylistFirstSync | null;
@@ -1169,8 +1294,19 @@ export type MatchReviewItem = {
   playlistNames?: string[];
 };
 
-export type MatchSelectionItem = Pick<MatchReviewItem,
-  "externalSnapshotId" | "providerId" | "title" | "artist" | "target" | "localTrack" | "providerIdentities" | "candidates" | "manualAuthorities" | "allowedAuthorityScopes">;
+export type MatchSelectionItem = Pick<
+  MatchReviewItem,
+  | "externalSnapshotId"
+  | "providerId"
+  | "title"
+  | "artist"
+  | "target"
+  | "localTrack"
+  | "providerIdentities"
+  | "candidates"
+  | "manualAuthorities"
+  | "allowedAuthorityScopes"
+>;
 
 export type MatchReviewResponse = {
   matches: MatchReviewItem[];
@@ -1312,14 +1448,35 @@ export type DownloadsResponse = {
 };
 
 export type AudioMuseConnection = { baseUrl: string; keyConfigured: boolean; revision: number | null };
-export type AudioMuseStatus = { reason: string | null; accessibleLibrarySongs: number; analyzedSongs: number; coverageComplete: boolean };
+export type AudioMuseStatus = {
+  reason: string | null;
+  accessibleLibrarySongs: number;
+  analyzedSongs: number;
+  coverageComplete: boolean;
+};
 export type AudioMuseSong = { id: string; title: string; artist: string; album: string | null };
-export type AudioMusePreview = { reason: string | null; tracks: AudioMuseSong[]; eligibleCount: number; previewId: string | null; recipeVersion: string | null };
+export type AudioMusePreview = {
+  reason: string | null;
+  tracks: AudioMuseSong[];
+  eligibleCount: number;
+  previewId: string | null;
+  recipeVersion: string | null;
+};
 export type TasteStrength = { name: string; strength: number; value: number };
 export type TasteLayer = { tags: TasteStrength[]; artists: TasteStrength[] };
-export type TasteNudge = { kind: "tag" | "artist" | "song"; name: string; mode: "more" | "less" | "never"; expiresAt: string | null };
+export type TasteNudge = {
+  kind: "tag" | "artist" | "song";
+  name: string;
+  mode: "more" | "less" | "never";
+  expiresAt: string | null;
+};
 export type TasteProfile = {
-  lately: TasteLayer; usually: TasteLayer; latelyWeight: number; nudges: TasteNudge[]; paused: boolean; useImportedHistory?: boolean;
+  lately: TasteLayer;
+  usually: TasteLayer;
+  latelyWeight: number;
+  nudges: TasteNudge[];
+  paused: boolean;
+  useImportedHistory?: boolean;
   // Playlists whose songs don't count toward mixes, taste and Recap.
   uncountedPlaylists?: Array<{ id: string; name: string; songs: number }>;
   // Song keys marked seasonal (true) or ordinary all year (false).
@@ -1327,15 +1484,80 @@ export type TasteProfile = {
 };
 export type TogetherListener = { id: string; name: string; youShare: boolean; theyShare: boolean };
 
-export type MixSong = { mixId: string; generation: number; source: string; reason: string; score: number; song: { id: string; canonicalRecordingId: string | null; title: string; artist: string; album: string; genre?: string | null; genres?: string[] | null } };
-export type MixRecipeEvidence = {
-  recipe: { version: string; sentence: string; inputs: string; filters: string; order: string; target: number; artistLimit: number; cadence: string; shortfall: string };
-  livePlays: number; importedPlays: number; listeningFrom: string | null; listeningTo: string | null; historicalWindow: string | null;
-  primaryPlays: number; fallbackPlays: number; candidates: number; qualified: number; shown: number; fromMusic: number; fromServices: number;
-  excluded: Record<string, number>; providerReads: number | null; providerFailures: number | null; shortfall: string | null; releaseInboxEntries?: number | null;
+export type MixSong = {
+  mixId: string;
+  generation: number;
+  source: string;
+  reason: string;
+  score: number;
+  song: {
+    id: string;
+    canonicalRecordingId: string | null;
+    title: string;
+    artist: string;
+    album: string;
+    genre?: string | null;
+    genres?: string[] | null;
+  };
 };
-export type MixPublicationStatus = { status: "healthy" | "updating" | "needsLook"; lastPublishedAt: string | null; reason: string | null };
-export type MixCard = { publication?: MixPublicationStatus | null; savedFrom?: string | null; source?: string | null; sourcePlaylistId?: string | null; songCount?: number | null; evidence?: MixRecipeEvidence | null; id: string; kind: string; name: string; description: string; section: "madeForYou" | "moods" | "custom" | "yourServices"; sortOrder: number; sourceLabel: string | null; recipeVersion: string | null; updatedAt: string | null; readiness: { ready: boolean; message: string }; inApps: boolean; added?: boolean; appsUnavailableReason?: string | null; appsAllowed: boolean; coverArtwork: string[] };
+export type MixRecipeEvidence = {
+  recipe: {
+    version: string;
+    sentence: string;
+    inputs: string;
+    filters: string;
+    order: string;
+    target: number;
+    artistLimit: number;
+    cadence: string;
+    shortfall: string;
+  };
+  livePlays: number;
+  importedPlays: number;
+  listeningFrom: string | null;
+  listeningTo: string | null;
+  historicalWindow: string | null;
+  primaryPlays: number;
+  fallbackPlays: number;
+  candidates: number;
+  qualified: number;
+  shown: number;
+  fromMusic: number;
+  fromServices: number;
+  excluded: Record<string, number>;
+  providerReads: number | null;
+  providerFailures: number | null;
+  shortfall: string | null;
+  releaseInboxEntries?: number | null;
+};
+export type MixPublicationStatus = {
+  status: "healthy" | "updating" | "needsLook";
+  lastPublishedAt: string | null;
+  reason: string | null;
+};
+export type MixCard = {
+  publication?: MixPublicationStatus | null;
+  savedFrom?: string | null;
+  source?: string | null;
+  sourcePlaylistId?: string | null;
+  songCount?: number | null;
+  evidence?: MixRecipeEvidence | null;
+  id: string;
+  kind: string;
+  name: string;
+  description: string;
+  section: "madeForYou" | "moods" | "custom" | "yourServices";
+  sortOrder: number;
+  sourceLabel: string | null;
+  recipeVersion: string | null;
+  updatedAt: string | null;
+  readiness: { ready: boolean; message: string };
+  inApps: boolean;
+  added?: boolean;
+  appsUnavailableReason?: string | null;
+  appsAllowed: boolean;
+  coverArtwork: string[];
+};
 export type MixDetail = { mix: MixCard; songs: MixSong[] };
 export type MixPreview = { previewId: string; songs: MixSong[]; readiness: MixCard["readiness"] };
 export type MixSeed = { id: string; title: string; artist: string; artworkUrl: string | null; kind: "song" | "artist" };
@@ -1350,7 +1572,13 @@ export type ListeningStats = {
   firstPlayAt?: string | null;
   estimatedTimeFromSongLengthsMilliseconds: number;
   coverage: { unknownSongIdentityCount: number; unknownDurationCount: number };
-  topSongs: Array<{ title: string; artist: string; album: string | null; playCount: number; artworkUrl?: string | null }>;
+  topSongs: Array<{
+    title: string;
+    artist: string;
+    album: string | null;
+    playCount: number;
+    artworkUrl?: string | null;
+  }>;
   topArtists: Array<{ artist: string; playCount: number; artworkUrl?: string | null }>;
   topAlbums: Array<{ album: string; artist: string; playCount: number; artworkUrl?: string | null }>;
   uniqueSongs?: number;
@@ -1363,7 +1591,13 @@ export type ListeningStats = {
   topGenres?: Array<{ genre: string; plays: number }>;
   newArtistCount?: number;
   newArtists?: Array<{ artist: string; playCount: number }>;
-  firstSong?: { title: string; artist: string; album?: string | null; playCount: number; artworkUrl?: string | null } | null;
+  firstSong?: {
+    title: string;
+    artist: string;
+    album?: string | null;
+    playCount: number;
+    artworkUrl?: string | null;
+  } | null;
   topMonth?: { key: string; plays: number } | null;
 };
 
@@ -1385,23 +1619,123 @@ export type HistoryImport = {
   preview: ListeningHistoryImportPreview & { songs: number };
 };
 
-export type FollowedReleaseArtist = { providerId: string; artistId: string; displayName: string; musicBrainzArtistId?: string | null; libraryArtistId?: string | null; libraryImageTag?: string | null; listenerConfirmed?: boolean; resolutionReason?: string | null; rule?: ReleaseFollowRule | null; ruleSince?: string | null };
+export type FollowedReleaseArtist = {
+  providerId: string;
+  artistId: string;
+  displayName: string;
+  musicBrainzArtistId?: string | null;
+  libraryArtistId?: string | null;
+  libraryImageTag?: string | null;
+  listenerConfirmed?: boolean;
+  resolutionReason?: string | null;
+  rule?: ReleaseFollowRule | null;
+  ruleSince?: string | null;
+};
 export type ReleaseFollowTarget = Pick<FollowedReleaseArtist, "providerId" | "artistId" | "libraryArtistId">;
 /** What happens to a followed artist's new releases; a follow without one uses the household default. */
-export type ReleaseFollowRule = { action: "notify" | "addToLibrary"; types: Array<"album" | "ep" | "single">; includeLive: boolean; includeRemixes: boolean; includeCompilations: boolean };
-export type ReleaseRulePreviewItem = { title: string; type: string; releaseDate: string | null; reason?: string | null };
-export type ReleaseRulePreview = { rule: ReleaseFollowRule; added: ReleaseRulePreviewItem[]; skipped: ReleaseRulePreviewItem[]; status: "known" | "unavailable" };
-export type UpcomingRelease = { id: string; title: string; artist: string; releaseDate: string; datePrecision: "day" | "month"; type: string; source: string; providerId?: string | null; albumId?: string | null; musicBrainzReleaseGroupId?: string | null; secondaryTypes: string[]; preAdded: boolean };
+export type ReleaseFollowRule = {
+  action: "notify" | "addToLibrary";
+  types: Array<"album" | "ep" | "single">;
+  includeLive: boolean;
+  includeRemixes: boolean;
+  includeCompilations: boolean;
+};
+export type ReleaseRulePreviewItem = {
+  title: string;
+  type: string;
+  releaseDate: string | null;
+  reason?: string | null;
+};
+export type ReleaseRulePreview = {
+  rule: ReleaseFollowRule;
+  added: ReleaseRulePreviewItem[];
+  skipped: ReleaseRulePreviewItem[];
+  status: "known" | "unavailable";
+};
+export type UpcomingRelease = {
+  id: string;
+  title: string;
+  artist: string;
+  releaseDate: string;
+  datePrecision: "day" | "month";
+  type: string;
+  source: string;
+  providerId?: string | null;
+  albumId?: string | null;
+  musicBrainzReleaseGroupId?: string | null;
+  secondaryTypes: string[];
+  preAdded: boolean;
+};
 export type ReleaseCalendarAddress = { path: string; url?: string | null };
-export type FollowedReleaseLabel = { musicBrainzLabelId: string; name: string; country?: string | null; disambiguation?: string | null };
-export type FollowedReleaseLabelStatus = { label: FollowedReleaseLabel; status: string; checkedAt: string | null; releases: number };
-export type ReleaseArtistCandidate = { providerId: string; artistId: string; displayName: string; serviceName: string; imageUrl: string | null; hints: string[] };
-export type ReleaseArtistCandidates = { artist: FollowedReleaseArtist; candidates: ReleaseArtistCandidate[]; currentChoice?: ReleaseArtistCandidate | null };
-export type ReleaseSource = { providerId: string; albumId: string; title: string; artist: string; releaseDate: string | null; datePrecision: string; type: string; isExplicit: boolean | null; edition: string; upc: string | null; isrcs: string[]; aliases: string[]; exclusionReason: string | null; label?: string | null };
-export type ReleaseInboxEntry = { id: string; title: string; artist: string; releaseDate: string | null; datePrecision: string; type: string; isExplicit: boolean | null; edition: string; exclusionReason: string | null; sources: ReleaseSource[]; artworkUrl: string; editions?: ReleaseInboxEntry[] };
-export type ReleaseTrack = { number: number; title: string; artists: string; durationMs: number | null; isExplicit: boolean };
+export type FollowedReleaseLabel = {
+  musicBrainzLabelId: string;
+  name: string;
+  country?: string | null;
+  disambiguation?: string | null;
+};
+export type FollowedReleaseLabelStatus = {
+  label: FollowedReleaseLabel;
+  status: string;
+  checkedAt: string | null;
+  releases: number;
+};
+export type ReleaseArtistCandidate = {
+  providerId: string;
+  artistId: string;
+  displayName: string;
+  serviceName: string;
+  imageUrl: string | null;
+  hints: string[];
+};
+export type ReleaseArtistCandidates = {
+  artist: FollowedReleaseArtist;
+  candidates: ReleaseArtistCandidate[];
+  currentChoice?: ReleaseArtistCandidate | null;
+};
+export type ReleaseSource = {
+  providerId: string;
+  albumId: string;
+  title: string;
+  artist: string;
+  releaseDate: string | null;
+  datePrecision: string;
+  type: string;
+  isExplicit: boolean | null;
+  edition: string;
+  upc: string | null;
+  isrcs: string[];
+  aliases: string[];
+  exclusionReason: string | null;
+  label?: string | null;
+};
+export type ReleaseInboxEntry = {
+  id: string;
+  title: string;
+  artist: string;
+  releaseDate: string | null;
+  datePrecision: string;
+  type: string;
+  isExplicit: boolean | null;
+  edition: string;
+  exclusionReason: string | null;
+  sources: ReleaseSource[];
+  artworkUrl: string;
+  editions?: ReleaseInboxEntry[];
+};
+export type ReleaseTrack = {
+  number: number;
+  title: string;
+  artists: string;
+  durationMs: number | null;
+  isExplicit: boolean;
+};
 export type ReleaseTracks = { providerId: string | null; tracks: ReleaseTrack[] };
-export type ReleaseInbox = { entries: ReleaseInboxEntry[]; excluded: ReleaseInboxEntry[]; coverage: Array<{ artist: FollowedReleaseArtist; status: string; checkedAt: string | null; reason?: string | null }>; upcoming?: UpcomingRelease[] };
+export type ReleaseInbox = {
+  entries: ReleaseInboxEntry[];
+  excluded: ReleaseInboxEntry[];
+  coverage: Array<{ artist: FollowedReleaseArtist; status: string; checkedAt: string | null; reason?: string | null }>;
+  upcoming?: UpcomingRelease[];
+};
 
 export type ListeningHistoryImportPreview = {
   format: string;
@@ -1428,45 +1762,85 @@ export type ListeningHistoryImportPreview = {
 };
 
 export type ProviderFavoriteMember = {
-  userId: string; displayName: string; protocol: "jellyfin" | "subsonic"; instanceLabel: string;
-  profileCode: string; identityFingerprint: string; lastSeenAt: string | null;
+  userId: string;
+  displayName: string;
+  protocol: "jellyfin" | "subsonic";
+  instanceLabel: string;
+  profileCode: string;
+  identityFingerprint: string;
+  lastSeenAt: string | null;
   participation: "available" | "active" | "disabled" | "synthetic" | "identity_changed";
   linkId: string | null;
 };
 export type ProviderFavoriteLink = {
-  id: string; jellyfin: ProviderFavoriteMember; subsonic: ProviderFavoriteMember;
-  state: "merging" | "shared" | "needs_attention"; createdAt: string; revision: number;
-  union: { jobId: string; state: "pending" | "running" | "retry_scheduled" | "succeeded" | "failed" | "cancelled";
-    processedRows: number; seededItems: number; completedAt: string | null; errorCode: string | null; canRetry: boolean };
+  id: string;
+  jellyfin: ProviderFavoriteMember;
+  subsonic: ProviderFavoriteMember;
+  state: "merging" | "shared" | "needs_attention";
+  createdAt: string;
+  revision: number;
+  union: {
+    jobId: string;
+    state: "pending" | "running" | "retry_scheduled" | "succeeded" | "failed" | "cancelled";
+    processedRows: number;
+    seededItems: number;
+    completedAt: string | null;
+    errorCode: string | null;
+    canRetry: boolean;
+  };
 };
-export type FavoriteLinkPair = { jellyfinUserId: string; jellyfinFingerprint: string;
-  subsonicUserId: string; subsonicFingerprint: string };
-export type FavoriteLinkPreview = { jellyfin: ProviderFavoriteMember; subsonic: ProviderFavoriteMember;
-  confirmationVersion: number; existingLinkId: string | null };
+export type FavoriteLinkPair = {
+  jellyfinUserId: string;
+  jellyfinFingerprint: string;
+  subsonicUserId: string;
+  subsonicFingerprint: string;
+};
+export type FavoriteLinkPreview = {
+  jellyfin: ProviderFavoriteMember;
+  subsonic: ProviderFavoriteMember;
+  confirmationVersion: number;
+  existingLinkId: string | null;
+};
 export type FavoriteLinkReceipt = { linkId: string; jobId: string; created: boolean; replayed: boolean };
 export const providerFavoriteLinks = {
   members: (protocol: "jellyfin" | "subsonic", cursor?: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ protocol, limit: "200" });
     if (cursor) query.set("cursor", cursor);
     return json<{ activeProtocol: string; items: ProviderFavoriteMember[]; nextCursor: string | null }>(
-      `/api/admin/provider-favorite-links/members?${query}`, { signal });
+      `/api/admin/provider-favorite-links/members?${query}`,
+      { signal },
+    );
   },
   list: (cursor?: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ limit: "50" });
     if (cursor) query.set("cursor", cursor);
     return json<{ activeProtocol: string; items: ProviderFavoriteLink[]; nextCursor: string | null }>(
-      `/api/admin/provider-favorite-links?${query}`, { signal });
+      `/api/admin/provider-favorite-links?${query}`,
+      { signal },
+    );
   },
-  detail: (id: string, signal?: AbortSignal) => json<ProviderFavoriteLink>(
-    `/api/admin/provider-favorite-links/${encodeURIComponent(id)}`, { signal }),
-  preview: (pair: FavoriteLinkPair) => json<FavoriteLinkPreview>("/api/admin/provider-favorite-links/preview", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pair) }),
-  create: (input: FavoriteLinkPair & { requestId: string; confirmedSamePerson: boolean; confirmationVersion: number }) =>
+  detail: (id: string, signal?: AbortSignal) =>
+    json<ProviderFavoriteLink>(`/api/admin/provider-favorite-links/${encodeURIComponent(id)}`, { signal }),
+  preview: (pair: FavoriteLinkPair) =>
+    json<FavoriteLinkPreview>("/api/admin/provider-favorite-links/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(pair),
+    }),
+  create: (
+    input: FavoriteLinkPair & { requestId: string; confirmedSamePerson: boolean; confirmationVersion: number },
+  ) =>
     json<FavoriteLinkReceipt>("/api/admin/provider-favorite-links", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }),
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
   retry: (id: string, input: { requestId: string; expectedRevision: number }) =>
     json<FavoriteLinkReceipt>(`/api/admin/provider-favorite-links/${encodeURIComponent(id)}/retry`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }),
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
 };
 
 const intelligenceBody = (value: object, method = "POST") => ({
@@ -1477,8 +1851,7 @@ const intelligenceBody = (value: object, method = "POST") => ({
 
 export const home = {
   overview: () => json<HomeOverview>("/api/admin/ui/home"),
-  schema: () =>
-    json<UiSchema>("/api/admin/ui/schema"),
+  schema: () => json<UiSchema>("/api/admin/ui/schema"),
   jobs: () => json<JobResponse>("/api/admin/jobs?limit=100"),
   cancelJob: (id: string) =>
     json<{ jobId: string; state: string }>(`/api/admin/jobs/${encodeURIComponent(id)}/cancel`, {
@@ -1514,83 +1887,184 @@ export type ScrobbleDelivery = {
 };
 
 export const scrobbling = {
-  deliveries: (before?: string, targetId?: string) => json<{ items: ScrobbleDelivery[] }>(
-    `/api/admin/scrobbling/deliveries?attentionOnly=true${targetId ? `&targetId=${encodeURIComponent(targetId)}` : ""}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
-  resolve: (delivery: ScrobbleDelivery, action: "retry" | "confirm-delivered" | "dismiss", accountRevision?: number, destinationAccountId?: string) =>
+  deliveries: (before?: string, targetId?: string) =>
+    json<{ items: ScrobbleDelivery[] }>(
+      `/api/admin/scrobbling/deliveries?attentionOnly=true${targetId ? `&targetId=${encodeURIComponent(targetId)}` : ""}${before ? `&before=${encodeURIComponent(before)}` : ""}`,
+    ),
+  resolve: (
+    delivery: ScrobbleDelivery,
+    action: "retry" | "confirm-delivered" | "dismiss",
+    accountRevision?: number,
+    destinationAccountId?: string,
+  ) =>
     json(`/api/admin/scrobbling/deliveries/${delivery.id}/resolve`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision: delivery.revision, action, accountRevision, destinationAccountId }),
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: delivery.revision, action, accountRevision, destinationAccountId }),
     }),
 };
 
 export type MigrationCounts = {
-  selected: number; local: number; streamed: number; accepted: number;
-  review: number; unmatched: number; unsupported: number; skipped: number;
+  selected: number;
+  local: number;
+  streamed: number;
+  accepted: number;
+  review: number;
+  unmatched: number;
+  unsupported: number;
+  skipped: number;
 };
-export type MigrationChoice = { sourceId: string; name: string; count: number | null; kind: string; artworkUrl?: string | null };
+export type MigrationChoice = {
+  sourceId: string;
+  name: string;
+  count: number | null;
+  kind: string;
+  artworkUrl?: string | null;
+};
 export type MigrationCollectionStatus = {
-  id: string; sourceId: string; unread: number | null; counts: MigrationCounts;
-  collection: { kind: string; name: string; expected: number | null; read: number; state: string;
-    keepInSync: boolean; error: string | null; receiptRunId?: string | null };
+  id: string;
+  sourceId: string;
+  unread: number | null;
+  counts: MigrationCounts;
+  collection: {
+    kind: string;
+    name: string;
+    expected: number | null;
+    read: number;
+    state: string;
+    keepInSync: boolean;
+    error: string | null;
+    receiptRunId?: string | null;
+  };
 };
 export type MigrationStatus = {
-  id: string; run: { providerId: string; providerAccountId: string; state: string; phase: string; jobId: string | null; makePlaylists?: boolean };
-  collections: MigrationCollectionStatus[]; total: MigrationCounts; provisional: boolean;
+  id: string;
+  run: {
+    providerId: string;
+    providerAccountId: string;
+    state: string;
+    phase: string;
+    jobId: string | null;
+    makePlaylists?: boolean;
+  };
+  collections: MigrationCollectionStatus[];
+  total: MigrationCounts;
+  provisional: boolean;
 };
 export type MigrationResourceCandidate = {
-  providerId: string; resourceId: string; title: string; artist: string | null;
-  year: number | null; trackCount: number | null; artworkUrl: string | null; albums: string[];
+  providerId: string;
+  resourceId: string;
+  title: string;
+  artist: string | null;
+  year: number | null;
+  trackCount: number | null;
+  artworkUrl: string | null;
+  albums: string[];
 };
 export type MigrationReviewItem = {
-  collectionId: string; sourceEntryId: string; position: number; externalSnapshotId: string;
-  metadata: { title?: string | null; artists?: string[]; artworkUrl?: string | null; year?: number | null; trackCount?: number | null };
+  collectionId: string;
+  sourceEntryId: string;
+  position: number;
+  externalSnapshotId: string;
+  metadata: {
+    title?: string | null;
+    artists?: string[];
+    artworkUrl?: string | null;
+    year?: number | null;
+    trackCount?: number | null;
+  };
   preview: { state: number; status: number; resolvedRoute: { kind: number } | null } | null;
   receipt: { outcome: number; outcomeCode?: string | null } | null;
-  resource?: { kind: "saved-albums" | "followed-artists"; state: "accepted" | "review" | "unmatched" | "skipped";
-    candidates: MigrationResourceCandidate[]; chosen: MigrationResourceCandidate | null; applied: boolean } | null;
+  resource?: {
+    kind: "saved-albums" | "followed-artists";
+    state: "accepted" | "review" | "unmatched" | "skipped";
+    candidates: MigrationResourceCandidate[];
+    chosen: MigrationResourceCandidate | null;
+    applied: boolean;
+  } | null;
 };
 export const migrations = {
-  preview: (providerAccountId: string, cursor?: string) => json<{ items: MigrationChoice[]; nextCursor: string | null; unsupported?: { kind: string }[] }>(
-    `/api/admin/migrations/preview?${new URLSearchParams({ providerAccountId, ...(cursor ? { cursor } : {}) })}`),
-  start: (providerAccountId: string, requestKey: string) => json<{ id: string }>("/api/admin/migrations", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ProviderAccountId: providerAccountId, RequestKey: requestKey }),
-  }),
-  status: (id: string, summary = false) => json<MigrationStatus>(`/api/admin/migrations/${encodeURIComponent(id)}${summary ? "/summary" : ""}`),
-  discover: (id: string, cursor?: string) => json<{ items: MigrationChoice[]; nextCursor: string | null; unsupported?: { kind: string }[] }>(
-    `/api/admin/migrations/${encodeURIComponent(id)}/discover${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`),
-  choose: (id: string, collections: { SourceId: string; KeepInSync: boolean }[], makePlaylists = true) => request(`/api/admin/migrations/${encodeURIComponent(id)}/choose`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Collections: collections, MakePlaylists: makePlaylists }),
-  }),
-  change: (id: string, action: "apply" | "resume" | "cancel") => request(`/api/admin/migrations/${encodeURIComponent(id)}/${action}`, { method: "POST" }),
-  chooseResource: (id: string, collectionId: string, entryId: string, choice: { providerId: string; resourceId: string } | { skip: true }) => request(
-    `/api/admin/migrations/${encodeURIComponent(id)}/review/${encodeURIComponent(collectionId)}/${encodeURIComponent(entryId)}/choose`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(choice),
+  preview: (providerAccountId: string, cursor?: string) =>
+    json<{ items: MigrationChoice[]; nextCursor: string | null; unsupported?: { kind: string }[] }>(
+      `/api/admin/migrations/preview?${new URLSearchParams({ providerAccountId, ...(cursor ? { cursor } : {}) })}`,
+    ),
+  start: (providerAccountId: string, requestKey: string) =>
+    json<{ id: string }>("/api/admin/migrations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ProviderAccountId: providerAccountId, RequestKey: requestKey }),
     }),
-  review: (id: string, collectionId: string, offset = 0) => json<MigrationReviewItem[]>(
-    `/api/admin/migrations/${encodeURIComponent(id)}/review?collectionId=${encodeURIComponent(collectionId)}&offset=${offset}&limit=50`),
+  status: (id: string, summary = false) =>
+    json<MigrationStatus>(`/api/admin/migrations/${encodeURIComponent(id)}${summary ? "/summary" : ""}`),
+  discover: (id: string, cursor?: string) =>
+    json<{ items: MigrationChoice[]; nextCursor: string | null; unsupported?: { kind: string }[] }>(
+      `/api/admin/migrations/${encodeURIComponent(id)}/discover${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+    ),
+  choose: (id: string, collections: { SourceId: string; KeepInSync: boolean }[], makePlaylists = true) =>
+    request(`/api/admin/migrations/${encodeURIComponent(id)}/choose`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Collections: collections, MakePlaylists: makePlaylists }),
+    }),
+  change: (id: string, action: "apply" | "resume" | "cancel") =>
+    request(`/api/admin/migrations/${encodeURIComponent(id)}/${action}`, { method: "POST" }),
+  chooseResource: (
+    id: string,
+    collectionId: string,
+    entryId: string,
+    choice: { providerId: string; resourceId: string } | { skip: true },
+  ) =>
+    request(
+      `/api/admin/migrations/${encodeURIComponent(id)}/review/${encodeURIComponent(collectionId)}/${encodeURIComponent(entryId)}/choose`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(choice),
+      },
+    ),
+  review: (id: string, collectionId: string, offset = 0) =>
+    json<MigrationReviewItem[]>(
+      `/api/admin/migrations/${encodeURIComponent(id)}/review?collectionId=${encodeURIComponent(collectionId)}&offset=${offset}&limit=50`,
+    ),
 };
 
 export const sources = {
   accounts: () =>
     json<{
       listenersCanConnectOwnAccounts?: boolean;
-      audienceUsers: { id: string; displayName: string; isAdministrator?: boolean; isTrustedListener: boolean; lastActiveAt?: string | null; playsThisWeek?: number; playlistEditingAllowed?: boolean; recentPlays?: { title: string | null; artist: string | null; playedAt: string }[] }[];
+      audienceUsers: {
+        id: string;
+        displayName: string;
+        isAdministrator?: boolean;
+        isTrustedListener: boolean;
+        lastActiveAt?: string | null;
+        playsThisWeek?: number;
+        playlistEditingAllowed?: boolean;
+        recentPlays?: { title: string | null; artist: string | null; playedAt: string }[];
+      }[];
       accounts: ProviderAccount[];
     }>("/api/admin/provider-accounts"),
   setListenerTrust: (id: string, isTrustedListener: boolean) =>
-    json<{ id: string; isTrustedListener: boolean }>(`/api/admin/provider-accounts/listeners/${encodeURIComponent(id)}/trust`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isTrustedListener }),
-    }),
+    json<{ id: string; isTrustedListener: boolean }>(
+      `/api/admin/provider-accounts/listeners/${encodeURIComponent(id)}/trust`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isTrustedListener }),
+      },
+    ),
   health: () => json<ProviderHealth[]>("/api/admin/providers/status"),
   scores: () => json<{ providers: ProviderScore[]; qualityTarget?: string }>("/api/admin/providers/scores"),
   history: (provider: string, signal?: AbortSignal) =>
-    json<ProviderCheckHistory>(`/api/admin/providers/${encodeURIComponent(provider)}/health-history?limit=24`, { signal }),
+    json<ProviderCheckHistory>(`/api/admin/providers/${encodeURIComponent(provider)}/health-history?limit=24`, {
+      signal,
+    }),
   resume: (provider: string, capability: string, accountId?: string | null) =>
-    json(`/api/admin/providers/${encodeURIComponent(provider)}/resume/${encodeURIComponent(capability)}${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`, { method: "POST" }),
-  cts: () =>
-    json<{ measurements: CtsMeasurement[] }>("/api/admin/provider-diagnostics/deep-stream/latest"),
+    json(
+      `/api/admin/providers/${encodeURIComponent(provider)}/resume/${encodeURIComponent(capability)}${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`,
+      { method: "POST" },
+    ),
+  cts: () => json<{ measurements: CtsMeasurement[] }>("/api/admin/provider-diagnostics/deep-stream/latest"),
   create: (input: {
     providerId: string;
     displayName: string;
@@ -1598,11 +2072,12 @@ export const sources = {
     ownerUserId?: string | null;
     enabled: boolean;
     secret?: Record<string, unknown>;
-  }) => json<ProviderAccount>("/api/admin/provider-accounts", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  }),
+  }) =>
+    json<ProviderAccount>("/api/admin/provider-accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
   authenticateLastFm: (accountId: string, username: string, password: string) =>
     json<{ success: boolean }>("/api/admin/scrobbling/lastfm/authenticate", {
       method: "POST",
@@ -1621,18 +2096,13 @@ export const sources = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ secret }),
     }),
-  setAudience: (
-    account: ProviderAccount,
-    scope: "Personal" | "Shared",
-    ownerUserId?: string | null,
-  ) =>
+  setAudience: (account: ProviderAccount, scope: "Personal" | "Shared", ownerUserId?: string | null) =>
     json<ProviderAccount>(`/api/admin/provider-accounts/${account.id}/audience`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ scope, ownerUserId, expectedRevision: account.revision }),
     }),
-  remove: (id: string) =>
-    json<void>(`/api/admin/provider-accounts/${id}`, { method: "DELETE" }),
+  remove: (id: string) => json<void>(`/api/admin/provider-accounts/${id}`, { method: "DELETE" }),
   test: (account: ProviderAccount, capability?: string) =>
     json<ConnectivityResult>(
       `/api/admin/providers/test/${encodeURIComponent(account.providerId)}${capability ? `/${encodeURIComponent(capability)}` : ""}?accountId=${encodeURIComponent(account.id)}`,
@@ -1656,14 +2126,16 @@ export const sources = {
       signal,
     }),
   deepStream: (providerId: string, providerAccountId?: string | null, quality = 0) =>
-    json<ConnectivityResult & {
-      clickToStreamMilliseconds?: number;
-      firstByteMilliseconds?: number;
-      sampleBytes?: number;
-      throughputKbps?: number;
-      cacheState?: string;
-      trackLabel?: string;
-    }>("/api/admin/provider-diagnostics/deep-stream", {
+    json<
+      ConnectivityResult & {
+        clickToStreamMilliseconds?: number;
+        firstByteMilliseconds?: number;
+        sampleBytes?: number;
+        throughputKbps?: number;
+        cacheState?: string;
+        trackLabel?: string;
+      }
+    >("/api/admin/provider-diagnostics/deep-stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1735,51 +2207,67 @@ export const settings = {
       body: JSON.stringify({ updates }),
     }),
   storage: () => json<StorageOverview>("/api/admin/storage"),
-  backup: () => json<{ jobId: string; created: boolean; message?: string }>("/api/admin/storage/backups", { method: "POST" }),
+  backup: () =>
+    json<{ jobId: string; created: boolean; message?: string }>("/api/admin/storage/backups", { method: "POST" }),
   saveBackupPolicy: (input: BackupPolicyInput & { expectedRevision: string }) =>
     json<{ backupPolicy: BackupPolicy; backupStatus: BackupStatus }>("/api/admin/storage/backups/configuration", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
     }),
   restore: (file: File) => {
     const body = new FormData();
     body.append("backup", file);
     return json<{ restartRequired: true; message: string }>("/api/admin/storage/restore", { method: "POST", body });
   },
-  removeBackup: (id: string) => json<void>(`/api/admin/storage/backups/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  backupDownloadUrl: (id: string) =>
-    adminUrl(`/api/admin/storage/backups/${encodeURIComponent(id)}/download`),
+  removeBackup: (id: string) =>
+    json<void>(`/api/admin/storage/backups/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  backupDownloadUrl: (id: string) => adminUrl(`/api/admin/storage/backups/${encodeURIComponent(id)}/download`),
   cache: () => json<CacheDiagnostics>("/api/admin/cache"),
   cachePreview: () => json<CacheMaintenancePreview>("/api/admin/cache/maintenance/preview"),
   cleanCache: () => json<{ deleted: number }>("/api/admin/cache/maintenance", { method: "POST" }),
   purgeCache: (scope: "metadata" | "media" | "all") =>
     json<{ deleted: number }>(`/api/admin/cache/${scope}`, { method: "DELETE" }),
   purgeCacheCategory: (category: string) =>
-    json<{ category: string; deleted: number }>(
-      `/api/admin/cache/categories/${encodeURIComponent(category)}`,
-      { method: "DELETE" },
-    ),
+    json<{ category: string; deleted: number }>(`/api/admin/cache/categories/${encodeURIComponent(category)}`, {
+      method: "DELETE",
+    }),
   mediaProbe: () => json<{ success: boolean; code: string; message: string }>("/api/admin/media-probe"),
   playlistProbe: () => json<{ success: boolean; code: string; message: string }>("/api/admin/playlist-readiness"),
-  migrationStatus: () => json<{
-    available: boolean;
-    completed: boolean;
-    sourcePresent: boolean;
-    source?: "file" | "environment" | null;
-    serviceAccessAvailable?: boolean;
-    firstRun: boolean;
-    lastAppliedAt?: string | null;
-    lastResult?: EnvMigrationLastResult | null;
-    /** Each imported account's latest check across every import, so an account left off by an earlier import keeps its reason. */
-    accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean; code?: string | null }>;
-    /** Earlier imports that changed something, newest first, in counts only. */
-    earlierImports?: Array<{ appliedAt: string; automatic: boolean; settingsImported: number; providerAccountsCreated: number; playlistLinksCreated: number }>;
-    /** An automatic import that no administrator has looked at yet. */
-    needsReview?: boolean;
-    /** Parts held for an administrator: on Subsonic, personal accounts, playlists and kept files. */
-    waitingForAdministrator?: Array<{ part: "personal_accounts" | "playlists" | "kept_files" | string; reason: string; count: number; items?: string[] }>;
-  }>("/api/admin/config/migration/status"),
-  previewServiceAccess: () => json<EnvMigrationPreview>("/api/admin/config/migration/preview-service-access", { method: "POST" }),
-  previewMountedMigration: () => json<EnvMigrationPreview>("/api/admin/config/migration/preview-mounted", { method: "POST" }),
+  migrationStatus: () =>
+    json<{
+      available: boolean;
+      completed: boolean;
+      sourcePresent: boolean;
+      source?: "file" | "environment" | null;
+      serviceAccessAvailable?: boolean;
+      firstRun: boolean;
+      lastAppliedAt?: string | null;
+      lastResult?: EnvMigrationLastResult | null;
+      /** Each imported account's latest check across every import, so an account left off by an earlier import keeps its reason. */
+      accountChecks?: Array<{ providerId: string; reason: string; enabled: boolean; code?: string | null }>;
+      /** Earlier imports that changed something, newest first, in counts only. */
+      earlierImports?: Array<{
+        appliedAt: string;
+        automatic: boolean;
+        settingsImported: number;
+        providerAccountsCreated: number;
+        playlistLinksCreated: number;
+      }>;
+      /** An automatic import that no administrator has looked at yet. */
+      needsReview?: boolean;
+      /** Parts held for an administrator: on Subsonic, personal accounts, playlists and kept files. */
+      waitingForAdministrator?: Array<{
+        part: "personal_accounts" | "playlists" | "kept_files" | string;
+        reason: string;
+        count: number;
+        items?: string[];
+      }>;
+    }>("/api/admin/config/migration/status"),
+  previewServiceAccess: () =>
+    json<EnvMigrationPreview>("/api/admin/config/migration/preview-service-access", { method: "POST" }),
+  previewMountedMigration: () =>
+    json<EnvMigrationPreview>("/api/admin/config/migration/preview-mounted", { method: "POST" }),
   previewMigration: (file: File) => {
     const body = new FormData();
     body.append("file", file);
@@ -1839,14 +2327,25 @@ const recordingLyricsPath = (id: string) => `/api/admin/recordings/${encodeURICo
 export const recordingLyrics = {
   get: (id: string, scope: MatchAuthorityScope, signal?: AbortSignal) =>
     json<RecordingLyricsReview>(`${recordingLyricsPath(id)}?scope=${scope}`, { signal }),
-  choose: (id: string, sourceId: string, scope: MatchAuthorityScope, expectedRevision: LyricsChoiceRevision,
-    previewRevision: string, signal?: AbortSignal) => json<RecordingLyricsChoiceLayers>(recordingLyricsPath(id), {
-      method: "PUT", headers: { "Content-Type": "application/json" }, signal,
+  choose: (
+    id: string,
+    sourceId: string,
+    scope: MatchAuthorityScope,
+    expectedRevision: LyricsChoiceRevision,
+    previewRevision: string,
+    signal?: AbortSignal,
+  ) =>
+    json<RecordingLyricsChoiceLayers>(recordingLyricsPath(id), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      signal,
       body: JSON.stringify({ sourceId, scope, expectedRevision, previewRevision }),
     }),
   clear: (id: string, scope: MatchAuthorityScope, expectedRevision: LyricsChoiceRevision, signal?: AbortSignal) =>
     json<RecordingLyricsChoiceLayers>(recordingLyricsPath(id), {
-      method: "DELETE", headers: { "Content-Type": "application/json" }, signal,
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      signal,
       body: JSON.stringify({ scope, expectedRevision }),
     }),
 };
@@ -1855,13 +2354,21 @@ export type ProviderUseMode = "automatic" | "manualOnly" | "off";
 export type ProviderUseSettings = {
   personalRevision: string;
   householdRevision: string;
-  providers: { providerId: string; householdMode: ProviderUseMode; personalMode: ProviderUseMode | null; effectiveMode: ProviderUseMode; canChoosePersonal: boolean }[];
+  providers: {
+    providerId: string;
+    householdMode: ProviderUseMode;
+    personalMode: ProviderUseMode | null;
+    effectiveMode: ProviderUseMode;
+    canChoosePersonal: boolean;
+  }[];
 };
 export const providerUse = {
   get: () => json<ProviderUseSettings>("/api/admin/providers/use"),
   save: (providerId: string, mode: ProviderUseMode | null, scope: "personal" | "household", expectedRevision: string) =>
     json<ProviderUseSettings>(`/api/admin/providers/use/${encodeURIComponent(providerId)}`, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, scope, expectedRevision }),
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, scope, expectedRevision }),
     }),
 };
 
@@ -1872,19 +2379,29 @@ export type StartingArtists = { names: string[]; maximum: number; revision: numb
 export const listeningPreferences = {
   get: () => json<PersonalListeningPreferences>("/api/admin/preferences"),
   libraries: () => json<MyLibraries>("/api/admin/preferences/libraries"),
-  saveLibraries: (selected: string[] | null) => json<MyLibraries>("/api/admin/preferences/libraries", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selected }),
-  }),
+  saveLibraries: (selected: string[] | null) =>
+    json<MyLibraries>("/api/admin/preferences/libraries", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selected }),
+    }),
   startingArtists: () => json<StartingArtists>("/api/admin/preferences/starting-artists"),
-  saveStartingArtists: (names: string[]) => json<StartingArtists>("/api/admin/preferences/starting-artists", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names }),
-  }),
-  lock: (userId: string) => json<PersonalListeningPreferences>(`/api/admin/preferences/users/${encodeURIComponent(userId)}/clean-only-lock`),
+  saveStartingArtists: (names: string[]) =>
+    json<StartingArtists>("/api/admin/preferences/starting-artists", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ names }),
+    }),
+  lock: (userId: string) =>
+    json<PersonalListeningPreferences>(`/api/admin/preferences/users/${encodeURIComponent(userId)}/clean-only-lock`),
   saveLock: (userId: string, locked: boolean, expectedRevision: string) =>
     json<PersonalListeningPreferences>(`/api/admin/preferences/users/${encodeURIComponent(userId)}/clean-only-lock`, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locked, expectedRevision }),
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ locked, expectedRevision }),
     }),
-  copies: (userId: string) => json<ListenerPlaylistCopy[]>(`/api/admin/listeners/${encodeURIComponent(userId)}/playlist-forks`),
+  copies: (userId: string) =>
+    json<ListenerPlaylistCopy[]>(`/api/admin/listeners/${encodeURIComponent(userId)}/playlist-forks`),
   save: (values: {
     qualityLimit?: string;
     explicitFilter: ExplicitFilter;
@@ -1892,11 +2409,12 @@ export const listeningPreferences = {
     showExplicitLabel: boolean;
     playbackStart?: PlaybackStart;
     expectedRevision: string;
-  }) => json<PersonalListeningPreferences>("/api/admin/preferences", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(values),
-  }),
+  }) =>
+    json<PersonalListeningPreferences>("/api/admin/preferences", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+    }),
   reset: (expectedRevision: string) =>
     json<PersonalListeningPreferences>("/api/admin/preferences", {
       method: "DELETE",
@@ -2008,7 +2526,10 @@ export const extensions = {
       method: "DELETE",
     }),
   packages: () => json<ExtensionPackage[]>("/api/admin/extensions/packages"),
-  store: () => json<{ items: ExtensionStoreItem[]; errors: Array<{ repository: string; message: string }> }>("/api/admin/extensions/store"),
+  store: () =>
+    json<{ items: ExtensionStoreItem[]; errors: Array<{ repository: string; message: string }> }>(
+      "/api/admin/extensions/store",
+    ),
   logs: () => json<ExtensionLog[]>("/api/admin/extensions/logs?limit=100"),
   install: (item: Pick<ExtensionStoreItem, "id" | "downloadUrl" | "sha256" | "registryId">) =>
     json<{ packageId: string; message: string }>("/api/admin/extensions/install", {
@@ -2016,8 +2537,7 @@ export const extensions = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(item),
     }),
-  permissions: (id: string) =>
-    json<ExtensionPermission[]>(`/api/admin/extensions/packages/${id}/permissions`),
+  permissions: (id: string) => json<ExtensionPermission[]>(`/api/admin/extensions/packages/${id}/permissions`),
   review: (item: ExtensionPackage, decisions: Array<{ kind: string; value: string; approved: boolean }>) =>
     json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/review`, {
       method: "POST",
@@ -2038,11 +2558,14 @@ export const extensions = {
       method: "DELETE",
     }),
   session: (item: ExtensionPackage, accountId?: string) =>
-    json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`),
+    json<ExtensionSession>(
+      `/api/admin/extensions/packages/${item.id}/session${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`,
+    ),
   // Hands the sign-in to the sign-in helper when it runs; manual opens the verification page instead.
   startSession: (item: ExtensionPackage, accountId?: string, manual = false) =>
     json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/start`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ expectedRevision: item.revision, accountId, ...(manual ? { manual: true } : {}) }),
     }),
   completeSession: (item: ExtensionPackage, grant: string, accountId?: string) =>
@@ -2053,7 +2576,8 @@ export const extensions = {
     }),
   clearSession: (item: ExtensionPackage, accountId?: string) =>
     json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session`, {
-      method: "DELETE", headers: { "Content-Type": "application/json" },
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ expectedRevision: item.revision, accountId }),
     }),
 };
@@ -2068,17 +2592,25 @@ export const eventLog = {
 };
 
 export const downloads = {
-  previewKeptDeletion: (path: string) => json<KeptCopyDeletionPreview>("/api/admin/downloads/kept/delete-preview", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }),
-  }),
+  previewKeptDeletion: (path: string) =>
+    json<KeptCopyDeletionPreview>("/api/admin/downloads/kept/delete-preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    }),
   deleteKeptCopy: (preview: KeptCopyDeletionPreview, requestId: string) =>
     json<{ jobId: string; queued: boolean }>("/api/admin/downloads/kept/delete", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ managedFileId: preview.managedFileId, revision: preview.revision,
-        referenceFingerprint: preview.referenceFingerprint, confirmation: "Delete kept copy", requestId }),
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        managedFileId: preview.managedFileId,
+        revision: preview.revision,
+        referenceFingerprint: preview.referenceFingerprint,
+        confirmation: "Delete kept copy",
+        requestId,
+      }),
     }),
-  list: (storage: "cache" | "kept") =>
-    json<DownloadsResponse>(`/api/admin/downloads?storage=${storage}`),
+  list: (storage: "cache" | "kept") => json<DownloadsResponse>(`/api/admin/downloads?storage=${storage}`),
   keep: (path: string) =>
     json<{ success: boolean; queued: boolean; jobId: string; message: string }>(
       `/api/admin/downloads/promote?path=${encodeURIComponent(path)}`,
@@ -2097,10 +2629,7 @@ export const downloads = {
       skippedUnknown: number;
       skippedReferenced: number;
       message?: string;
-    }>(
-      `/api/admin/downloads/all?storage=${storage}`,
-      { method: "DELETE" },
-    ),
+    }>(`/api/admin/downloads/all?storage=${storage}`, { method: "DELETE" }),
   fileUrl: (path: string, storage: "cache" | "kept") =>
     adminUrl(`/api/admin/downloads/file?path=${encodeURIComponent(path)}&storage=${storage}`),
 };
@@ -2108,23 +2637,37 @@ export const downloads = {
 export const audioMuse = {
   status: () => json<AudioMuseStatus>("/api/admin/audiomuse/status"),
   connection: () => json<AudioMuseConnection>("/api/admin/audiomuse/connection"),
-  configure: (baseUrl: string, apiKey: string, revision: number | null) => json<AudioMuseConnection>("/api/admin/audiomuse/connection", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ baseUrl, ...(apiKey ? { apiKey } : {}), revision }),
-  }),
+  configure: (baseUrl: string, apiKey: string, revision: number | null) =>
+    json<AudioMuseConnection>("/api/admin/audiomuse/connection", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ baseUrl, ...(apiKey ? { apiKey } : {}), revision }),
+    }),
   seeds: (query: string) => json<AudioMusePreview>(`/api/admin/audiomuse/seeds?${new URLSearchParams({ query })}`),
-  similar: (seedId: string) => json<AudioMusePreview>("/api/admin/audiomuse/similar", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seedId, n: 25 }),
-  }),
-  mood: (mood: "calm" | "workout") => json<AudioMusePreview>("/api/admin/audiomuse/mood", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mood, n: 25 }),
-  }),
-  save: (previewId: string, name: string) => json<{ reason: string | null; playlistId: string | null }>("/api/admin/audiomuse/save", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ previewId, name }),
-  }),
+  similar: (seedId: string) =>
+    json<AudioMusePreview>("/api/admin/audiomuse/similar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seedId, n: 25 }),
+    }),
+  mood: (mood: "calm" | "workout") =>
+    json<AudioMusePreview>("/api/admin/audiomuse/mood", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mood, n: 25 }),
+    }),
+  save: (previewId: string, name: string) =>
+    json<{ reason: string | null; playlistId: string | null }>("/api/admin/audiomuse/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ previewId, name }),
+    }),
 };
 
 function mixSeed(row: MatchTarget): MixSeed {
-  const id = row.backendItemId || (row.externalProvider && row.externalId ? `ext-${row.externalProvider}-song-${row.externalId}` : "");
+  const id =
+    row.backendItemId ||
+    (row.externalProvider && row.externalId ? `ext-${row.externalProvider}-song-${row.externalId}` : "");
   return { id, title: row.title, artist: row.artist ?? "", artworkUrl: row.artworkUrl ?? null, kind: "song" };
 }
 // The first row for an id stays, so rows already on screen never move or change.
@@ -2135,186 +2678,361 @@ function uniqueSeeds(rows: MixSeed[]) {
 
 /** The last answer of a similar-song and tag-chart source, in the order Allstarr asks them. */
 export type SimilarSourceState = {
-  id: "lastfm" | "listenbrainz" | "deezer"; name: string; enabled: boolean; needsAccount: boolean;
-  state: "ok" | "empty" | "refused" | "token-required" | "rate-limited" | "unavailable" | "timeout" | "disabled" | "not-set-up" | "not-used-yet" | string;
-  checkedAt: string | null; detail: string | null;
+  id: "lastfm" | "listenbrainz" | "deezer";
+  name: string;
+  enabled: boolean;
+  needsAccount: boolean;
+  state:
+    | "ok"
+    | "empty"
+    | "refused"
+    | "token-required"
+    | "rate-limited"
+    | "unavailable"
+    | "timeout"
+    | "disabled"
+    | "not-set-up"
+    | "not-used-yet"
+    | string;
+  checkedAt: string | null;
+  detail: string | null;
 };
 export const similarSources = () => json<SimilarSourceState[]>("/api/admin/similar-sources");
 
 export const mixes = {
-  list: () => json<MixCard[]>(`/api/admin/mixes?${new URLSearchParams({ timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
-  get: (id: string) => json<MixDetail>(`/api/admin/mixes/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(20_000) }),
-  refresh: (id: string) => json<{ jobId: string }>(`/api/admin/mixes/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
+  list: () =>
+    json<MixCard[]>(
+      `/api/admin/mixes?${new URLSearchParams({ timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone })}`,
+    ),
+  get: (id: string) =>
+    json<MixDetail>(`/api/admin/mixes/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(20_000) }),
+  refresh: (id: string) =>
+    json<{ jobId: string }>(`/api/admin/mixes/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
   add: (id: string) => json<unknown>(`/api/admin/mixes/${encodeURIComponent(id)}/in-apps`, { method: "POST" }),
   remove: (id: string) => json<unknown>(`/api/admin/mixes/${encodeURIComponent(id)}/in-apps`, { method: "DELETE" }),
-  feedback: (id: string, songId: string, kind: "moreLikeThis" | "notForMe" | "neverArtist" | "seasonal", todayOnly = false) => json<{ removed: string }>(`/api/admin/mixes/${encodeURIComponent(id)}/feedback`, intelligenceBody({ songId, kind, todayOnly })),
-  start: (seed: MixSeed, length: number) => json<MixPreview>("/api/admin/mixes/start", intelligenceBody({ seedKind: seed.kind, seedId: seed.id, length })),
-  save: (id: string, name: string) => json<{ id: string }>(`/api/admin/mixes/start/${encodeURIComponent(id)}/save`, intelligenceBody({ name })),
+  feedback: (
+    id: string,
+    songId: string,
+    kind: "moreLikeThis" | "notForMe" | "neverArtist" | "seasonal",
+    todayOnly = false,
+  ) =>
+    json<{ removed: string }>(
+      `/api/admin/mixes/${encodeURIComponent(id)}/feedback`,
+      intelligenceBody({ songId, kind, todayOnly }),
+    ),
+  start: (seed: MixSeed, length: number) =>
+    json<MixPreview>("/api/admin/mixes/start", intelligenceBody({ seedKind: seed.kind, seedId: seed.id, length })),
+  save: (id: string, name: string) =>
+    json<{ id: string }>(`/api/admin/mixes/start/${encodeURIComponent(id)}/save`, intelligenceBody({ name })),
   delete: (id: string) => json<unknown>(`/api/admin/mixes/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  external: (source: string, kind: string) => json<MixCard & { initialJobId: string }>("/api/admin/mixes/external", intelligenceBody({ source, kind })),
+  external: (source: string, kind: string) =>
+    json<MixCard & { initialJobId: string }>("/api/admin/mixes/external", intelligenceBody({ source, kind })),
   publishSetting: () => json<{ enabled: boolean }>("/api/admin/mixes/publish-setting"),
-  setPublishSetting: (enabled: boolean) => json<unknown>("/api/admin/mixes/publish-setting", intelligenceBody({ enabled }, "PUT")),
+  setPublishSetting: (enabled: boolean) =>
+    json<unknown>("/api/admin/mixes/publish-setting", intelligenceBody({ enabled }, "PUT")),
   together: () => json<{ listeners: TogetherListener[] }>("/api/admin/mixes/together"),
-  setTogether: (listenerId: string, enabled: boolean) => json<{ listeners: TogetherListener[] }>(`/api/admin/mixes/together/${encodeURIComponent(listenerId)}`, intelligenceBody({ enabled }, "PUT")),
+  setTogether: (listenerId: string, enabled: boolean) =>
+    json<{ listeners: TogetherListener[] }>(
+      `/api/admin/mixes/together/${encodeURIComponent(listenerId)}`,
+      intelligenceBody({ enabled }, "PUT"),
+    ),
   // The library answers in a moment while services can take seconds, so library rows are handed to onLibrary first.
   // The full list keeps those rows in place and adds service rows after them.
   seeds: async (query: string, onLibrary?: (rows: MixSeed[]) => void): Promise<MixSeed[]> => {
     // The library answers first; it keeps half the list so songs from services always have room.
-    const library = matchReview.searchLocal(query, "").then(result => { const rows = uniqueSeeds(result.tracks.map(mixSeed)).slice(0, 4); onLibrary?.(rows); return rows; });
+    const library = matchReview.searchLocal(query, "").then(result => {
+      const rows = uniqueSeeds(result.tracks.map(mixSeed)).slice(0, 4);
+      onLibrary?.(rows);
+      return rows;
+    });
     const services = matchReview.searchProviders(query, "", false, true).then(result => result.tracks.map(mixSeed));
     const results = await Promise.allSettled([library, services]);
     if (results.every(result => result.status === "rejected")) throw new Error("Search unavailable");
-    return uniqueSeeds(results.flatMap(result => result.status === "fulfilled" ? result.value : []));
+    return uniqueSeeds(results.flatMap(result => (result.status === "fulfilled" ? result.value : [])));
   },
 };
 
 export type SoundTrait = { name: string; difference: number; lean: number | null };
 export type SoundProfile = {
-  songs: number; skippedSongs: number; librarySongs: number; traits: SoundTrait[]; tempo: number | null; libraryTempo: number | null; at: string;
+  songs: number;
+  skippedSongs: number;
+  librarySongs: number;
+  traits: SoundTrait[];
+  tempo: number | null;
+  libraryTempo: number | null;
+  at: string;
 };
 
 export const taste = {
   get: () => json<TasteProfile>("/api/admin/taste"),
   sound: () => json<{ profile: SoundProfile | null }>("/api/admin/taste/sound"),
-  nudge: (kind: TasteNudge["kind"], name: string, mode: TasteNudge["mode"], todayOnly: boolean, timeZoneId: string) => json<TasteProfile>("/api/admin/taste/nudge", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, name, mode, todayOnly, timeZoneId }),
-  }),
-  remove: (kind: TasteNudge["kind"], name: string) => json<TasteProfile>(`/api/admin/taste/nudge?${new URLSearchParams({ kind, name })}`, { method: "DELETE" }),
+  nudge: (kind: TasteNudge["kind"], name: string, mode: TasteNudge["mode"], todayOnly: boolean, timeZoneId: string) =>
+    json<TasteProfile>("/api/admin/taste/nudge", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, name, mode, todayOnly, timeZoneId }),
+    }),
+  remove: (kind: TasteNudge["kind"], name: string) =>
+    json<TasteProfile>(`/api/admin/taste/nudge?${new URLSearchParams({ kind, name })}`, { method: "DELETE" }),
   pause: (paused: boolean) => json<TasteProfile>(`/api/admin/taste/${paused ? "pause" : "resume"}`, { method: "POST" }),
-  playlistCounted: (playlistId: string, counted: boolean) => json<TasteProfile>(`/api/admin/taste/playlists/${encodeURIComponent(playlistId)}`, {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ counted }),
-  }),
-  seasonal: (songKey: string, seasonal: boolean | null) => json<TasteProfile>("/api/admin/taste/seasonal", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ songKey, seasonal }),
-  }),
-  importedHistory: (enabled: boolean) => json<TasteProfile>("/api/admin/taste/imported-history", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }),
-  }),
-  reset: (clearNudges: boolean) => json<TasteProfile>("/api/admin/taste/reset", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clearNudges }),
-  }),
+  playlistCounted: (playlistId: string, counted: boolean) =>
+    json<TasteProfile>(`/api/admin/taste/playlists/${encodeURIComponent(playlistId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ counted }),
+    }),
+  seasonal: (songKey: string, seasonal: boolean | null) =>
+    json<TasteProfile>("/api/admin/taste/seasonal", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ songKey, seasonal }),
+    }),
+  importedHistory: (enabled: boolean) =>
+    json<TasteProfile>("/api/admin/taste/imported-history", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    }),
+  reset: (clearNudges: boolean) =>
+    json<TasteProfile>("/api/admin/taste/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clearNudges }),
+    }),
 };
 
 export const listeningStats = {
-  get: (period = "30d", year = "") => json<ListeningStats>(`/api/admin/stats?${new URLSearchParams({ ...(year ? { year } : { period }), timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
+  get: (period = "30d", year = "") =>
+    json<ListeningStats>(
+      `/api/admin/stats?${new URLSearchParams({ ...(year ? { year } : { period }), timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone })}`,
+    ),
 };
 
 export type HistoryRecheckSong = {
-  recordingId: string; title: string; artist: string | null; album: string | null;
-  matchedTitle: string; matchedArtist: string | null; matchedAlbum: string | null; verdict: string; plays: number;
+  recordingId: string;
+  title: string;
+  artist: string | null;
+  album: string | null;
+  matchedTitle: string;
+  matchedArtist: string | null;
+  matchedAlbum: string | null;
+  verdict: string;
+  plays: number;
 };
-export type HistoryRecheck = { songs: number; unchecked: number; doubtful: number; doubtfulPlays: number; examples: HistoryRecheckSong[] };
+export type HistoryRecheck = {
+  songs: number;
+  unchecked: number;
+  doubtful: number;
+  doubtfulPlays: number;
+  examples: HistoryRecheckSong[];
+};
 
 export const historyImports = {
   list: () => json<HistoryImport[]>("/api/admin/history/imports"),
   recheck: () => json<HistoryRecheck>("/api/admin/history/imports/recheck"),
-  unmatch: (song: HistoryRecheckSong) => json<{ unmatched: number }>("/api/admin/history/imports/recheck/unmatch", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ recordingId: song.recordingId, title: song.title, artist: song.artist }),
-  }),
+  unmatch: (song: HistoryRecheckSong) =>
+    json<{ unmatched: number }>("/api/admin/history/imports/recheck/unmatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recordingId: song.recordingId, title: song.title, artist: song.artist }),
+    }),
   get: (id: string) => json<HistoryImport>(`/api/admin/history/imports/${encodeURIComponent(id)}`),
-  confirm: (item: HistoryImport) => json<HistoryImport>(`/api/admin/history/imports/${encodeURIComponent(item.importId)}/confirm`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision: item.revision }),
-  }),
-  remove: (item: HistoryImport) => json<{ removedListens: number }>(`/api/admin/history/imports/${encodeURIComponent(item.importId)}?${new URLSearchParams({ revision: item.revision })}`, { method: "DELETE" }),
-  upload: (file: File, progress: (bytes: number) => void, signal: AbortSignal) => new Promise<HistoryImport>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const abort = () => xhr.abort();
-    xhr.open("POST", adminUrl(`/api/admin/history/imports?${new URLSearchParams({ fileName: file.name })}`));
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.responseType = "json";
-    xhr.upload.onprogress = event => progress(event.loaded);
-    xhr.onload = () => {
-      const body = normalizeResponse(xhr.response);
-      if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body as HistoryImport);
-      else reject(new ApiError(xhr.status, xhr.statusText, body));
-    };
-    xhr.onerror = () => reject(new Error("Upload failed"));
-    xhr.onabort = () => reject(new Error("Upload cancelled"));
-    xhr.onloadend = () => signal.removeEventListener("abort", abort);
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) { signal.removeEventListener("abort", abort); reject(new Error("Upload cancelled")); }
-    else xhr.send(file);
-  }),
+  confirm: (item: HistoryImport) =>
+    json<HistoryImport>(`/api/admin/history/imports/${encodeURIComponent(item.importId)}/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: item.revision }),
+    }),
+  remove: (item: HistoryImport) =>
+    json<{ removedListens: number }>(
+      `/api/admin/history/imports/${encodeURIComponent(item.importId)}?${new URLSearchParams({ revision: item.revision })}`,
+      { method: "DELETE" },
+    ),
+  upload: (file: File, progress: (bytes: number) => void, signal: AbortSignal) =>
+    new Promise<HistoryImport>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const abort = () => xhr.abort();
+      xhr.open("POST", adminUrl(`/api/admin/history/imports?${new URLSearchParams({ fileName: file.name })}`));
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.responseType = "json";
+      xhr.upload.onprogress = event => progress(event.loaded);
+      xhr.onload = () => {
+        const body = normalizeResponse(xhr.response);
+        if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body as HistoryImport);
+        else reject(new ApiError(xhr.status, xhr.statusText, body));
+      };
+      xhr.onerror = () => reject(new Error("Upload failed"));
+      xhr.onabort = () => reject(new Error("Upload cancelled"));
+      xhr.onloadend = () => signal.removeEventListener("abort", abort);
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) {
+        signal.removeEventListener("abort", abort);
+        reject(new Error("Upload cancelled"));
+      } else xhr.send(file);
+    }),
 };
 
 export type HistoryPlay = {
-  id: string; title: string | null; artist: string | null; album: string | null; playedAt: string; source: string; matched: boolean;
+  id: string;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  playedAt: string;
+  source: string;
+  matched: boolean;
 };
 export type HistoryPlayEdit = { title?: string; artist?: string; album?: string; playedAt?: string };
 
 /** The listener's own plays, one at a time: list newest first, correct or remove one. */
-export type PlaylistFileMapping = { title?: number; artist?: number; album?: number; duration?: number; isrc?: number; link?: number };
-export type PlaylistFileSong = { position: number; title: string; artists: string[]; album: string | null; durationMs: number | null; isrc: string | null; sourceUrl: string | null };
+export type PlaylistFileMapping = {
+  title?: number;
+  artist?: number;
+  album?: number;
+  duration?: number;
+  isrc?: number;
+  link?: number;
+};
+export type PlaylistFileSong = {
+  position: number;
+  title: string;
+  artists: string[];
+  album: string | null;
+  durationMs: number | null;
+  isrc: string | null;
+  sourceUrl: string | null;
+};
 export type PlaylistFilePreview = {
-  uploadId: string; name: string; format: string; columns: string[]; mapping: PlaylistFileMapping | null;
-  songCount: number; songs: PlaylistFileSong[]; unreadable: string[];
+  uploadId: string;
+  name: string;
+  format: string;
+  columns: string[];
+  mapping: PlaylistFileMapping | null;
+  songCount: number;
+  songs: PlaylistFileSong[];
+  unreadable: string[];
 };
 
 /** A playlist file: read and previewed on the server, its columns chosen again if needed, then imported. */
 export const playlistFiles = {
-  preview: async (file: File) => json<PlaylistFilePreview>(`/api/admin/playlist-links/file-preview?${new URLSearchParams({ fileName: file.name })}`, {
-    method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
-  }),
-  map: (uploadId: string, mapping: PlaylistFileMapping) => json<PlaylistFilePreview>(`/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/mapping`, {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mapping),
-  }),
-  import: (uploadId: string, name?: string) => json<{ id: string; virtualPlaylistId: string; initialJobId?: string | null }>(
-    `/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/import`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+  preview: async (file: File) =>
+    json<PlaylistFilePreview>(
+      `/api/admin/playlist-links/file-preview?${new URLSearchParams({ fileName: file.name })}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file,
+      },
+    ),
+  map: (uploadId: string, mapping: PlaylistFileMapping) =>
+    json<PlaylistFilePreview>(`/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/mapping`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(mapping),
     }),
+  import: (uploadId: string, name?: string) =>
+    json<{ id: string; virtualPlaylistId: string; initialJobId?: string | null }>(
+      `/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/import`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      },
+    ),
 };
 
 export const historyPlays = {
-  list: (before = "", limit = 50) => json<{ plays: HistoryPlay[]; next: string | null }>(
-    `/api/admin/history/plays?${new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) })}`),
-  edit: (id: string, edit: HistoryPlayEdit) => json<HistoryPlay>(`/api/admin/history/plays/${encodeURIComponent(id)}`, {
-    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit),
-  }),
+  list: (before = "", limit = 50) =>
+    json<{ plays: HistoryPlay[]; next: string | null }>(
+      `/api/admin/history/plays?${new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) })}`,
+    ),
+  edit: (id: string, edit: HistoryPlayEdit) =>
+    json<HistoryPlay>(`/api/admin/history/plays/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(edit),
+    }),
   remove: (id: string) => json<void>(`/api/admin/history/plays/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 export const releaseInbox = {
   get: () => json<ReleaseInbox>("/api/admin/releases"),
   artists: () => json<FollowedReleaseArtist[]>("/api/admin/releases/artists"),
-  artistCandidates: (libraryArtistId: string) => json<ReleaseArtistCandidates>(`/api/admin/releases/artists/candidates?${new URLSearchParams({ libraryArtistId })}`),
-  chooseArtist: (libraryArtistId: string, providerId: string | null, artistId: string | null) => json<FollowedReleaseArtist>("/api/admin/releases/artists/choice", {
-    method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ libraryArtistId, providerId, artistId }),
-  }),
+  artistCandidates: (libraryArtistId: string) =>
+    json<ReleaseArtistCandidates>(`/api/admin/releases/artists/candidates?${new URLSearchParams({ libraryArtistId })}`),
+  chooseArtist: (libraryArtistId: string, providerId: string | null, artistId: string | null) =>
+    json<FollowedReleaseArtist>("/api/admin/releases/artists/choice", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ libraryArtistId, providerId, artistId }),
+    }),
   checkNow: () => json<{ checking: boolean }>("/api/admin/releases/check", { method: "POST" }),
   followFromHearts: () => json<{ followed: number }>("/api/admin/releases/artists/from-hearts", { method: "POST" }),
   followFromHistory: () => json<{ followed: number }>("/api/admin/releases/artists/from-history", { method: "POST" }),
-  search: (query: string) => json<FollowedReleaseArtist[]>(`/api/admin/releases/artists/search?${new URLSearchParams({ query })}`),
-  follow: (artist: FollowedReleaseArtist) => json<void>("/api/admin/releases/artists", {
-    method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ providerId: artist.providerId, artistId: artist.artistId, displayName: artist.displayName }),
-  }),
-  unfollow: (providerId: string, artistId: string, libraryArtistId?: string | null) => json<void>(`/api/admin/releases/artists/${encodeURIComponent(providerId)}/${encodeURIComponent(artistId)}${libraryArtistId ? `?${new URLSearchParams({ libraryArtistId })}` : ""}`, { method: "DELETE" }),
+  search: (query: string) =>
+    json<FollowedReleaseArtist[]>(`/api/admin/releases/artists/search?${new URLSearchParams({ query })}`),
+  follow: (artist: FollowedReleaseArtist) =>
+    json<void>("/api/admin/releases/artists", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        providerId: artist.providerId,
+        artistId: artist.artistId,
+        displayName: artist.displayName,
+      }),
+    }),
+  unfollow: (providerId: string, artistId: string, libraryArtistId?: string | null) =>
+    json<void>(
+      `/api/admin/releases/artists/${encodeURIComponent(providerId)}/${encodeURIComponent(artistId)}${libraryArtistId ? `?${new URLSearchParams({ libraryArtistId })}` : ""}`,
+      { method: "DELETE" },
+    ),
   dismiss: (id: string) => json<void>(`/api/admin/releases/${encodeURIComponent(id)}`, { method: "DELETE" }),
   tracks: (id: string) => json<ReleaseTracks>(`/api/admin/releases/${encodeURIComponent(id)}/tracks`),
-  addToApps: (id: string) => json<{ mixId: string; songCount: number }>(`/api/admin/releases/${encodeURIComponent(id)}/apps`, { method: "POST" }),
-  keep: (id: string) => json<{ queued: number; skipped: number }>(`/api/admin/releases/${encodeURIComponent(id)}/keep`, { method: "POST" }),
+  addToApps: (id: string) =>
+    json<{ mixId: string; songCount: number }>(`/api/admin/releases/${encodeURIComponent(id)}/apps`, {
+      method: "POST",
+    }),
+  keep: (id: string) =>
+    json<{ queued: number; skipped: number }>(`/api/admin/releases/${encodeURIComponent(id)}/keep`, { method: "POST" }),
   defaultRule: () => json<ReleaseFollowRule>("/api/admin/releases/rules/default"),
-  setRule: (artist: ReleaseFollowTarget, rule: ReleaseFollowRule | null) => json<FollowedReleaseArtist>("/api/admin/releases/artists/rule", {
-    method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ providerId: artist.providerId, artistId: artist.artistId, libraryArtistId: artist.libraryArtistId ?? null, rule }),
-  }),
-  previewRule: (artist: ReleaseFollowTarget, rule: ReleaseFollowRule | null) => json<ReleaseRulePreview>("/api/admin/releases/artists/rule/preview", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ providerId: artist.providerId, artistId: artist.artistId, libraryArtistId: artist.libraryArtistId ?? null, rule }),
-  }),
-  preAdd: (id: string) => json<UpcomingRelease>(`/api/admin/releases/upcoming/${encodeURIComponent(id)}/pre-add`, { method: "PUT" }),
-  cancelPreAdd: (id: string) => json<UpcomingRelease>(`/api/admin/releases/upcoming/${encodeURIComponent(id)}/pre-add`, { method: "DELETE" }),
+  setRule: (artist: ReleaseFollowTarget, rule: ReleaseFollowRule | null) =>
+    json<FollowedReleaseArtist>("/api/admin/releases/artists/rule", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        providerId: artist.providerId,
+        artistId: artist.artistId,
+        libraryArtistId: artist.libraryArtistId ?? null,
+        rule,
+      }),
+    }),
+  previewRule: (artist: ReleaseFollowTarget, rule: ReleaseFollowRule | null) =>
+    json<ReleaseRulePreview>("/api/admin/releases/artists/rule/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        providerId: artist.providerId,
+        artistId: artist.artistId,
+        libraryArtistId: artist.libraryArtistId ?? null,
+        rule,
+      }),
+    }),
+  preAdd: (id: string) =>
+    json<UpcomingRelease>(`/api/admin/releases/upcoming/${encodeURIComponent(id)}/pre-add`, { method: "PUT" }),
+  cancelPreAdd: (id: string) =>
+    json<UpcomingRelease>(`/api/admin/releases/upcoming/${encodeURIComponent(id)}/pre-add`, { method: "DELETE" }),
   calendar: () => json<ReleaseCalendarAddress>("/api/admin/releases/calendar"),
   resetCalendar: () => json<ReleaseCalendarAddress>("/api/admin/releases/calendar/reset", { method: "POST" }),
   labels: () => json<FollowedReleaseLabelStatus[]>("/api/admin/releases/labels"),
-  searchLabels: (query: string) => json<FollowedReleaseLabel[]>(`/api/admin/releases/labels/search?${new URLSearchParams({ query })}`),
-  followLabel: (label: FollowedReleaseLabel) => json<void>("/api/admin/releases/labels", {
-    method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(label),
-  }),
-  unfollowLabel: (labelId: string) => json<void>(`/api/admin/releases/labels/${encodeURIComponent(labelId)}`, { method: "DELETE" }),
+  searchLabels: (query: string) =>
+    json<FollowedReleaseLabel[]>(`/api/admin/releases/labels/search?${new URLSearchParams({ query })}`),
+  followLabel: (label: FollowedReleaseLabel) =>
+    json<void>("/api/admin/releases/labels", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(label),
+    }),
+  unfollowLabel: (labelId: string) =>
+    json<void>(`/api/admin/releases/labels/${encodeURIComponent(labelId)}`, { method: "DELETE" }),
 };
 
 export const playlistLinks = {
@@ -2326,14 +3044,25 @@ export const playlistLinks = {
     for (const [key, value] of Object.entries(song)) {
       if (value != null && value !== "") query.set(key, value);
     }
-    return json<{ playlists: Array<{ id: string; name: string }> }>(`/api/admin/playlist-links/membership?${query}`, { signal });
+    return json<{ playlists: Array<{ id: string; name: string }> }>(`/api/admin/playlist-links/membership?${query}`, {
+      signal,
+    });
   },
   unlink: (id: string) =>
-    json<{ unlinked: true; playlistName: string; keptSongs: number; revision: number }>(`/api/admin/playlist-links/${encodeURIComponent(id)}/unlink`, { method: "POST" }),
+    json<{ unlinked: true; playlistName: string; keptSongs: number; revision: number }>(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}/unlink`,
+      { method: "POST" },
+    ),
   libraryAdditions: (id: string, signal?: AbortSignal) =>
-    json<{ count: number; songs: Array<{ title: string; artist: string; album: string | null; itemId: string }> }>(`/api/admin/playlist-links/${encodeURIComponent(id)}/library-additions`, { signal }),
+    json<{ count: number; songs: Array<{ title: string; artist: string; album: string | null; itemId: string }> }>(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}/library-additions`,
+      { signal },
+    ),
   addToLibrary: (id: string) =>
-    json<{ queued: number; alreadyThere: number; skipped: number; jobId: string | null }>(`/api/admin/playlist-links/${encodeURIComponent(id)}/library-additions`, { method: "POST" }),
+    json<{ queued: number; alreadyThere: number; skipped: number; jobId: string | null }>(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}/library-additions`,
+      { method: "POST" },
+    ),
   removeFromApps: (id: string, expectedRevision: number) =>
     json<{ inApps: false; revision: number }>(`/api/admin/playlist-links/${encodeURIComponent(id)}/in-apps`, {
       method: "DELETE",
@@ -2348,19 +3077,21 @@ export const playlistLinks = {
     }),
   rebuild: (id: string) =>
     json<PlaylistLink>(`/api/admin/playlist-links/${encodeURIComponent(id)}/rebuild`, { method: "POST" }),
-  copies: (listenerId: string) => json<PlaylistCopy[]>(`/api/admin/listeners/${encodeURIComponent(listenerId)}/playlist-forks`),
+  copies: (listenerId: string) =>
+    json<PlaylistCopy[]>(`/api/admin/listeners/${encodeURIComponent(listenerId)}/playlist-forks`),
   details: (id: string, projectionMode?: "resolved" | "source" | "target", signal?: AbortSignal) =>
-    json<PlaylistDetails>(`/api/admin/playlist-links/${encodeURIComponent(id)}${projectionMode ? `?projectionMode=${projectionMode}` : ""}`, { signal }),
-  refresh: (id: string) =>
-    json(`/api/admin/playlist-links/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
+    json<PlaylistDetails>(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}${projectionMode ? `?projectionMode=${projectionMode}` : ""}`,
+      { signal },
+    ),
+  refresh: (id: string) => json(`/api/admin/playlist-links/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
   run: (id: string, snapshotId?: string) =>
     json<{ jobId: string; created: boolean }>(`/api/admin/playlist-links/${encodeURIComponent(id)}/run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(snapshotId ? { snapshotId } : {}),
     }),
-  previewRematch: () =>
-    json<PlaylistRematchPreview>("/api/admin/playlist-links/rematch/preview"),
+  previewRematch: () => json<PlaylistRematchPreview>("/api/admin/playlist-links/rematch/preview"),
   applyRematch: (confirmationId: string) =>
     json<{ jobId: string; created: boolean }>("/api/admin/playlist-links/rematch/apply", {
       method: "POST",
@@ -2368,9 +3099,7 @@ export const playlistLinks = {
       body: JSON.stringify({ confirmationId }),
     }),
   previewSourceUpdate: (id: string) =>
-    json<PlaylistSourceUpdatePreview>(
-      `/api/admin/playlist-links/${encodeURIComponent(id)}/source-update/preview`,
-    ),
+    json<PlaylistSourceUpdatePreview>(`/api/admin/playlist-links/${encodeURIComponent(id)}/source-update/preview`),
   applySourceUpdate: (id: string, expectedRevision: number, confirmationId: string) =>
     json<{ jobId: string; created: boolean }>(
       `/api/admin/playlist-links/${encodeURIComponent(id)}/source-update/apply`,
@@ -2398,20 +3127,23 @@ export const playlistLinks = {
         body: JSON.stringify({ expectedRevision, countsTowardLibrary }),
       },
     ),
-  sources: () => json<{
-    accounts: PlaylistSourceAccount[];
-    blockedAccounts: PlaylistSourceAccount[];
-    providers: Array<{ id: string; displayName: string; supportsPublicRead?: boolean }>;
-  }>("/api/admin/playlist-sources"),
+  sources: () =>
+    json<{
+      accounts: PlaylistSourceAccount[];
+      blockedAccounts: PlaylistSourceAccount[];
+      providers: Array<{ id: string; displayName: string; supportsPublicRead?: boolean }>;
+    }>("/api/admin/playlist-sources"),
   missingSongs: async (id: string, format: "csv" | "json") => {
-    const response = await request(`/api/admin/playlist-links/${encodeURIComponent(id)}/missing-songs?format=${format}`);
+    const response = await request(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}/missing-songs?format=${format}`,
+    );
     return response.blob();
   },
   exportPlaylist: async (id: string, format: "m3u8" | "csv" | "json") => {
     const response = await request(`/api/admin/playlist-links/${encodeURIComponent(id)}/export?format=${format}`);
     return response.blob();
   },
-  publicUserPlaylists:(providerId: string, sourceUserId: string, cursor = "") => {
+  publicUserPlaylists: (providerId: string, sourceUserId: string, cursor = "") => {
     const params = new URLSearchParams({ limit: "100", sourceUserId });
     if (cursor) params.set("cursor", cursor);
     return json<{ items: PlaylistDiscoveryItem[]; nextCursor?: string; isPartial: boolean }>(
@@ -2474,51 +3206,68 @@ export const playlistLinks = {
     syncName: boolean;
     syncDescription: boolean;
     syncArtwork: boolean;
-  }) => json<{ id: string; initialJobId?: string | null; scheduleId?: string | null; skippedItemCount?: number; restoredToApps?: boolean }>("/api/admin/playlist-links", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  }),
-  update: (id: string, input: {
-    expectedRevision: number;
-    mode: "virtual" | "materialized" | "hybrid";
-    projectionMode: "resolved" | "source" | "target";
-    materializationMode: "reconcile" | "recreate";
-    importMode?: "oneTime" | "linked";
-    trackRetention?: "onDemand" | "keepAll";
-    scheduleId?: string | null;
-    targetPlaylistId?: string | null;
-    targetCredentialReferenceId?: string | null;
-    mirrorStaleEntries: boolean;
-    preserveManualEntries: boolean;
-    syncName: boolean;
-    syncDescription: boolean;
-    syncArtwork: boolean;
-    ruleVersion?: string;
-    policyVersion?: string;
-  }) => json<PlaylistLink & { retentionQueued?: number | null }>(`/api/admin/playlist-links/${encodeURIComponent(id)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  }),
-  createSchedule: (id: string, input: {
-    cronExpression: string;
-    timeZoneId: string;
-    overlapPolicy: "skip" | "queue";
-    misfirePolicy: "skip" | "runOnce";
-    enabled?: boolean;
-  }) => json<PlaylistSchedule>(`/api/admin/playlist-links/${encodeURIComponent(id)}/schedules`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  }),
-  updateSchedule: (schedule: PlaylistSchedule, input: {
-    cronExpression: string;
-    timeZoneId: string;
-    enabled: boolean;
-  }) => json<PlaylistSchedule>(
-    `/api/admin/playlist-links/schedules/${encodeURIComponent(schedule.id)}`,
-    {
+  }) =>
+    json<{
+      id: string;
+      initialJobId?: string | null;
+      scheduleId?: string | null;
+      skippedItemCount?: number;
+      restoredToApps?: boolean;
+    }>("/api/admin/playlist-links", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  update: (
+    id: string,
+    input: {
+      expectedRevision: number;
+      mode: "virtual" | "materialized" | "hybrid";
+      projectionMode: "resolved" | "source" | "target";
+      materializationMode: "reconcile" | "recreate";
+      importMode?: "oneTime" | "linked";
+      trackRetention?: "onDemand" | "keepAll";
+      scheduleId?: string | null;
+      targetPlaylistId?: string | null;
+      targetCredentialReferenceId?: string | null;
+      mirrorStaleEntries: boolean;
+      preserveManualEntries: boolean;
+      syncName: boolean;
+      syncDescription: boolean;
+      syncArtwork: boolean;
+      ruleVersion?: string;
+      policyVersion?: string;
+    },
+  ) =>
+    json<PlaylistLink & { retentionQueued?: number | null }>(`/api/admin/playlist-links/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  createSchedule: (
+    id: string,
+    input: {
+      cronExpression: string;
+      timeZoneId: string;
+      overlapPolicy: "skip" | "queue";
+      misfirePolicy: "skip" | "runOnce";
+      enabled?: boolean;
+    },
+  ) =>
+    json<PlaylistSchedule>(`/api/admin/playlist-links/${encodeURIComponent(id)}/schedules`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  updateSchedule: (
+    schedule: PlaylistSchedule,
+    input: {
+      cronExpression: string;
+      timeZoneId: string;
+      enabled: boolean;
+    },
+  ) =>
+    json<PlaylistSchedule>(`/api/admin/playlist-links/schedules/${encodeURIComponent(schedule.id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2527,13 +3276,25 @@ export const playlistLinks = {
         misfirePolicy: schedule.misfirePolicy,
         expectedRevision: schedule.revision,
       }),
-    },
-  ),
+    }),
 };
 
 export const matchReview = {
-  current: (externalSnapshotId: string, copy?: { providerId: string; externalId: string } | null) => json<{ externalSnapshotId: string; target: (Omit<NonNullable<MatchReviewItem["target"]>, "providerId" | "externalId"> & { providerId?: string | null; externalId?: string | null; isLocal?: boolean; libraryTrackId?: string | null; backendItemId?: string | null }) | null }>(
-    `/api/admin/track-matches/${encodeURIComponent(externalSnapshotId)}/current${copy ? `?${new URLSearchParams(copy)}` : ""}`),
+  current: (externalSnapshotId: string, copy?: { providerId: string; externalId: string } | null) =>
+    json<{
+      externalSnapshotId: string;
+      target:
+        | (Omit<NonNullable<MatchReviewItem["target"]>, "providerId" | "externalId"> & {
+            providerId?: string | null;
+            externalId?: string | null;
+            isLocal?: boolean;
+            libraryTrackId?: string | null;
+            backendItemId?: string | null;
+          })
+        | null;
+    }>(
+      `/api/admin/track-matches/${encodeURIComponent(externalSnapshotId)}/current${copy ? `?${new URLSearchParams(copy)}` : ""}`,
+    ),
   list: (params: {
     page?: number;
     pageSize?: number;
@@ -2551,11 +3312,7 @@ export const matchReview = {
   },
   get: async (externalSnapshotId: string) =>
     (await matchReview.list({ externalSnapshotId, pageSize: 1 })).matches[0] ?? null,
-  selection: (params: {
-    search?: string;
-    state?: string;
-    backendLibraryId?: string;
-  }) => {
+  selection: (params: { search?: string; state?: string; backendLibraryId?: string }) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       if (value !== undefined && value !== "") query.set(key, String(value));
@@ -2585,14 +3342,11 @@ export const matchReview = {
       expectedAuthority: ExpectedMatchAuthority;
     },
   ) =>
-    json<{ success: boolean }>(
-      `/api/admin/track-matches/${encodeURIComponent(externalSnapshotId)}/resolve`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(target),
-      },
-    ),
+    json<{ success: boolean }>(`/api/admin/track-matches/${encodeURIComponent(externalSnapshotId)}/resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(target),
+    }),
   rematch: (externalSnapshotId: string) =>
     json<{ rematched: boolean; state: string }>(
       `/api/admin/track-matches/${encodeURIComponent(externalSnapshotId)}/rematch`,
@@ -2605,10 +3359,10 @@ export const appleDownload = {
   setup: (file: File) => {
     const body = new FormData();
     body.append("file", file, file.name);
-    return json<{ message?: string; fileName?: string; sizeBytes?: number }>(
-      "/api/admin/apple-download/setup",
-      { method: "POST", body },
-    );
+    return json<{ message?: string; fileName?: string; sizeBytes?: number }>("/api/admin/apple-download/setup", {
+      method: "POST",
+      body,
+    });
   },
   login: (username: string, password: string) =>
     json<AppleDownloadStatus>("/api/admin/apple-download/login", {
@@ -2624,77 +3378,204 @@ export const appleDownload = {
     }),
 };
 
-
 export const playTraces = {
-  list: (before = "") => readActivity<PlayTrace[]>(`/api/admin/play-traces?limit=50${before ? `&before=${encodeURIComponent(before)}` : ""}`),
+  list: (before = "") =>
+    readActivity<PlayTrace[]>(
+      `/api/admin/play-traces?limit=50${before ? `&before=${encodeURIComponent(before)}` : ""}`,
+    ),
   detail: (id: string) => readActivity<PlayTrace>(`/api/admin/play-traces/${encodeURIComponent(id)}`),
-  diagnostics: async (id: string) => (await request(`/api/admin/play-traces/${encodeURIComponent(id)}/diagnostics`)).text(),
-  report: (id: string, body: PlayTraceReportRequest) => json<{ replayed: boolean }>(`/api/admin/play-traces/${encodeURIComponent(id)}/report`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  }),
-  version: (id: string, body: PlayTraceChoice & PlayTraceAuthority) => json<unknown>(`/api/admin/play-traces/${encodeURIComponent(id)}/version`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  }),
-  forget: (id: string, body: PlayTraceAuthority) => json<unknown>(`/api/admin/play-traces/${encodeURIComponent(id)}/forget`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  }),
+  diagnostics: async (id: string) =>
+    (await request(`/api/admin/play-traces/${encodeURIComponent(id)}/diagnostics`)).text(),
+  report: (id: string, body: PlayTraceReportRequest) =>
+    json<{ replayed: boolean }>(`/api/admin/play-traces/${encodeURIComponent(id)}/report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  version: (id: string, body: PlayTraceChoice & PlayTraceAuthority) =>
+    json<unknown>(`/api/admin/play-traces/${encodeURIComponent(id)}/version`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  forget: (id: string, body: PlayTraceAuthority) =>
+    json<unknown>(`/api/admin/play-traces/${encodeURIComponent(id)}/forget`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
 };
 
 export const activityWork = {
-  jobs: (view: "queue" | "history", state = "", type = "", before = "", beforeId = "", scope: "mine" | "everyone" = "mine") => {
+  jobs: (
+    view: "queue" | "history",
+    state = "",
+    type = "",
+    before = "",
+    beforeId = "",
+    scope: "mine" | "everyone" = "mine",
+  ) => {
     const query = new URLSearchParams({ view, limit: "50", scope });
     if (state) query.set("state", state);
     if (type) query.set("type", type);
-    if (before && beforeId) { query.set("before", before); query.set("beforeId", beforeId); }
+    if (before && beforeId) {
+      query.set("before", before);
+      query.set("beforeId", beforeId);
+    }
     return readActivity<JobResponse>(`/api/admin/jobs?${query}`);
   },
   detail: (id: string, before = "", beforeId = "", signal?: AbortSignal) => {
     const query = new URLSearchParams({ limit: "25" });
-    if (before && beforeId) { query.set("before", before); query.set("beforeId", beforeId); }
+    if (before && beforeId) {
+      query.set("before", before);
+      query.set("beforeId", beforeId);
+    }
     const url = `/api/admin/jobs/${encodeURIComponent(id)}?${query}`;
     return signal ? json<JobDetail>(url, { signal }) : readActivity<JobDetail>(url);
   },
-  tasks: (scope: "mine" | "everyone" = "mine") => readActivity<{ items: ActivityTask[]; hasMore?: boolean }>(scope === "mine" ? "/api/admin/activity/tasks" : `/api/admin/activity/tasks?scope=${scope}`),
+  tasks: (scope: "mine" | "everyone" = "mine") =>
+    readActivity<{ items: ActivityTask[]; hasMore?: boolean }>(
+      scope === "mine" ? "/api/admin/activity/tasks" : `/api/admin/activity/tasks?scope=${scope}`,
+    ),
   run: (endpoint: string) => json<{ jobId: string; created: boolean }>(endpoint, { method: "POST" }),
 };
 
-export type OidcAccess = { enabled: boolean; authority: string; clientId: string; publicUrl: string; displayName: string; hasClientSecret: boolean; needsReview: boolean; revision: string };
-export type OidcAccessDraft = Pick<OidcAccess, "enabled" | "authority" | "clientId" | "publicUrl" | "displayName"> & { clientSecret: string; removeClientSecret: boolean };
-export type BackendAccess = { credentialKind?: string; supported: boolean; connectionSaved: boolean; configured: boolean; needsReview: boolean; revision: string };
-export type FileVerification = { available: boolean; pending: boolean; needsReview: boolean; jobId?: string; jobState?: string; verifiedAt?: string; files: number };
+export type OidcAccess = {
+  enabled: boolean;
+  authority: string;
+  clientId: string;
+  publicUrl: string;
+  displayName: string;
+  hasClientSecret: boolean;
+  needsReview: boolean;
+  revision: string;
+};
+export type OidcAccessDraft = Pick<OidcAccess, "enabled" | "authority" | "clientId" | "publicUrl" | "displayName"> & {
+  clientSecret: string;
+  removeClientSecret: boolean;
+};
+export type BackendAccess = {
+  credentialKind?: string;
+  supported: boolean;
+  connectionSaved: boolean;
+  configured: boolean;
+  needsReview: boolean;
+  revision: string;
+};
+export type FileVerification = {
+  available: boolean;
+  pending: boolean;
+  needsReview: boolean;
+  jobId?: string;
+  jobState?: string;
+  verifiedAt?: string;
+  files: number;
+};
 export type AlertChannelKind = "ntfy" | "discord" | "webhook" | "telegram" | "gotify";
-export type AlertChannel = { id: string; displayName: string; kind: AlertChannelKind; enabled: boolean; household: boolean; hasDestination: boolean; revision: number;
+export type AlertChannel = {
+  id: string;
+  displayName: string;
+  kind: AlertChannelKind;
+  enabled: boolean;
+  household: boolean;
+  hasDestination: boolean;
+  revision: number;
   /** Every event by name with whether this channel sends it (its own choice or the default). */
-  events: Record<string, boolean> };
+  events: Record<string, boolean>;
+};
 /** `destination` is the address (for Telegram an optional Bot API server, for Gotify the server); `token` is Telegram's bot
  *  token or Gotify's application token; `chatId` is Telegram's chat. Leave all three out to keep the saved destination.
  *  `events` changes only the events named. */
-export type AlertChannelInput = { displayName: string; kind: AlertChannelKind; enabled: boolean; household: boolean; destination?: string;
-  token?: string; chatId?: string; events?: Record<string, boolean>; expectedRevision: number };
-export type AlertDelivery = { id: string; channelId: string; incidentId?: string | null; event?: string; kind?: string; severity?: string;
-  status: string; attempt?: number; nextAttemptAt?: string | null; safeError?: string | null; createdAt: string;
+export type AlertChannelInput = {
+  displayName: string;
+  kind: AlertChannelKind;
+  enabled: boolean;
+  household: boolean;
+  destination?: string;
+  token?: string;
+  chatId?: string;
+  events?: Record<string, boolean>;
+  expectedRevision: number;
+};
+export type AlertDelivery = {
+  id: string;
+  channelId: string;
+  incidentId?: string | null;
+  event?: string;
+  kind?: string;
+  severity?: string;
+  status: string;
+  attempt?: number;
+  nextAttemptAt?: string | null;
+  safeError?: string | null;
+  createdAt: string;
   /** Pieces of good news batched into this delivery (0 for problem alerts and tests). */
-  items?: number; canResend?: boolean };
-export type NotificationEventInfo = { kind: string; group: "problem" | "good-news"; heading: string; defaults: { household: boolean; personal: boolean } };
+  items?: number;
+  canResend?: boolean;
+};
+export type NotificationEventInfo = {
+  kind: string;
+  group: "problem" | "good-news";
+  heading: string;
+  defaults: { household: boolean; personal: boolean };
+};
 export type NotificationSettings = { events: NotificationEventInfo[] };
-export type AlertIncident = { id: string; kind: string; severity: string; state: string; openedAt?: string | null;
-  resolvedAt?: string | null; lastObservedAt?: string; revision?: number; resource?: string; message: string; action: string };
-export type ProblemAlertThresholds = { warningBytes: number; warningPercent: number; criticalBytes: number; criticalPercent: number;
-  hysteresisBytes: number; hysteresisPercent: number; cooldownMinutes: number };
-export type AlertSettings = { channels: AlertChannel[]; deliveries: AlertDelivery[]; thresholds: ProblemAlertThresholds | null;
-  permittedDestinations: string[] | null; revision: number };
+export type AlertIncident = {
+  id: string;
+  kind: string;
+  severity: string;
+  state: string;
+  openedAt?: string | null;
+  resolvedAt?: string | null;
+  lastObservedAt?: string;
+  revision?: number;
+  resource?: string;
+  message: string;
+  action: string;
+};
+export type ProblemAlertThresholds = {
+  warningBytes: number;
+  warningPercent: number;
+  criticalBytes: number;
+  criticalPercent: number;
+  hysteresisBytes: number;
+  hysteresisPercent: number;
+  cooldownMinutes: number;
+};
+export type AlertSettings = {
+  channels: AlertChannel[];
+  deliveries: AlertDelivery[];
+  thresholds: ProblemAlertThresholds | null;
+  permittedDestinations: string[] | null;
+  revision: number;
+};
 export const problemAlerts = {
   read: () => json<AlertSettings>("/api/admin/alerts"),
   incidents: () => json<AlertIncident[]>("/api/admin/alerts/incidents"),
-  saveChannel: (id: string | null, input: AlertChannelInput) => json<AlertChannel>(
-    id ? `/api/admin/alerts/channels/${encodeURIComponent(id)}` : "/api/admin/alerts/channels",
-    { method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }),
-  test: (id: string, kind?: string) => json<{ deliveryId: string; preview: { message: string; action: string } | null }>(
-    `/api/admin/alerts/channels/${encodeURIComponent(id)}/test${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`, { method: "POST" }),
-  resend: (deliveryId: string) => json<AlertSettings>(`/api/admin/alerts/deliveries/${encodeURIComponent(deliveryId)}/resend`, { method: "POST" }),
+  saveChannel: (id: string | null, input: AlertChannelInput) =>
+    json<AlertChannel>(id ? `/api/admin/alerts/channels/${encodeURIComponent(id)}` : "/api/admin/alerts/channels", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  test: (id: string, kind?: string) =>
+    json<{ deliveryId: string; preview: { message: string; action: string } | null }>(
+      `/api/admin/alerts/channels/${encodeURIComponent(id)}/test${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`,
+      { method: "POST" },
+    ),
+  resend: (deliveryId: string) =>
+    json<AlertSettings>(`/api/admin/alerts/deliveries/${encodeURIComponent(deliveryId)}/resend`, { method: "POST" }),
   notifications: () => json<NotificationSettings>("/api/admin/alerts/notifications"),
-  thresholds: (thresholds: ProblemAlertThresholds, expectedRevision: number) => json<AlertSettings>("/api/admin/alerts/thresholds",
-    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds, expectedRevision }) }),
-  destinations: (permittedDestinations: string[], expectedRevision: number) => json<AlertSettings>("/api/admin/alerts/destinations",
-    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permittedDestinations, expectedRevision }) }),
+  thresholds: (thresholds: ProblemAlertThresholds, expectedRevision: number) =>
+    json<AlertSettings>("/api/admin/alerts/thresholds", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ thresholds, expectedRevision }),
+    }),
+  destinations: (permittedDestinations: string[], expectedRevision: number) =>
+    json<AlertSettings>("/api/admin/alerts/destinations", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ permittedDestinations, expectedRevision }),
+    }),
 };

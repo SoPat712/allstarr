@@ -5,6 +5,8 @@
 </script>
 
 <span class="disclosure-label">
-  <span><strong>{title}</strong>{#if description}<small>{description}</small>{/if}</span>
+  <span>
+    <strong>{title}</strong>{#if description}<small>{description}</small>{/if}
+  </span>
   <ChevronDown class="disclosure-chevron" size={16} aria-hidden="true" />
 </span>

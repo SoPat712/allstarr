@@ -10,7 +10,9 @@ describe("taste presentation", () => {
   });
 
   it("labels nudges and their duration", () => {
-    expect(nudgeLabel({ kind: "tag", name: "R&B", mode: "more", expiresAt: "2026-10-29T04:00:00Z" })).toBe("More R&B · today only");
+    expect(nudgeLabel({ kind: "tag", name: "R&B", mode: "more", expiresAt: "2026-10-29T04:00:00Z" })).toBe(
+      "More R&B · today only",
+    );
     expect(nudgeLabel({ kind: "tag", name: "EDM", mode: "less", expiresAt: null })).toBe("Less EDM");
     expect(nudgeLabel({ kind: "artist", name: "Artist X", mode: "never", expiresAt: null })).toBe("Never: Artist X");
   });

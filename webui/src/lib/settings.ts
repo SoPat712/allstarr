@@ -18,12 +18,16 @@ export const playbackStartLabel = (value?: PlaybackStart | null) =>
   playbackStartOptions.find(option => option.value === value)?.label ?? "Balanced";
 
 export function pathValue(source: Record<string, unknown>, path?: string | null): unknown {
-  return path?.split(".").reduce<unknown>(
-    (value, key) => value && typeof value === "object"
-      ? (value as Record<string, unknown>)[key] ?? (value as Record<string, unknown>)[key.charAt(0).toLowerCase() + key.slice(1)]
-      : undefined,
-    source,
-  );
+  return path
+    ?.split(".")
+    .reduce<unknown>(
+      (value, key) =>
+        value && typeof value === "object"
+          ? ((value as Record<string, unknown>)[key] ??
+            (value as Record<string, unknown>)[key.charAt(0).toLowerCase() + key.slice(1)])
+          : undefined,
+      source,
+    );
 }
 
 export function fieldValue(source: Record<string, unknown>, field: ConfigField) {
@@ -33,10 +37,14 @@ export function fieldValue(source: Record<string, unknown>, field: ConfigField) 
 
 export function routingOrder(config: Record<string, unknown>, group: PriorityGroup) {
   const providers = pathValue(config, `providers.${group.id}Order`);
-  const configured = typeof providers === "string"
-    ? providers.split(",").map((value) => value.trim()).filter(Boolean)
-    : [];
-  return [...configured, ...group.providers.filter((provider) => !configured.includes(provider))];
+  const configured =
+    typeof providers === "string"
+      ? providers
+          .split(",")
+          .map(value => value.trim())
+          .filter(Boolean)
+      : [];
+  return [...configured, ...group.providers.filter(provider => !configured.includes(provider))];
 }
 
 export function mergeRoutingOrders(
@@ -46,12 +54,12 @@ export function mergeRoutingOrders(
   dirtyGroupIds: string[],
 ) {
   const dirty = new Set(dirtyGroupIds);
-  return Object.fromEntries(groups.map((group) => [
-    group.id,
-    dirty.has(group.id) && current[group.id]
-      ? current[group.id]
-      : routingOrder(config, group),
-  ]));
+  return Object.fromEntries(
+    groups.map(group => [
+      group.id,
+      dirty.has(group.id) && current[group.id] ? current[group.id] : routingOrder(config, group),
+    ]),
+  );
 }
 
 export function move<T>(items: T[], index: number, direction: -1 | 1) {

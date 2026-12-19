@@ -18,10 +18,14 @@ export const adminOidc = {
       headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrfToken },
       body: JSON.stringify({ username, password, rememberMe, linkOidc: true, managePlaylists }),
     }),
-  unlink: (csrfToken: string) => json<{ success: boolean }>("/api/admin/auth/oidc/link", {
-    method: "DELETE", headers: { "X-Allstarr-CSRF": csrfToken },
-  }),
-  cancel: (csrfToken: string) => json<{ success: boolean }>("/api/admin/auth/oidc/pending", {
-    method: "DELETE", headers: { "X-Allstarr-CSRF": csrfToken },
-  }),
+  unlink: (csrfToken: string) =>
+    json<{ success: boolean }>("/api/admin/auth/oidc/link", {
+      method: "DELETE",
+      headers: { "X-Allstarr-CSRF": csrfToken },
+    }),
+  cancel: (csrfToken: string) =>
+    json<{ success: boolean }>("/api/admin/auth/oidc/pending", {
+      method: "DELETE",
+      headers: { "X-Allstarr-CSRF": csrfToken },
+    }),
 };

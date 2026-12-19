@@ -1,4 +1,10 @@
-import type { FollowedReleaseLabelStatus, ReleaseFollowRule, ReleaseInboxEntry, ReleaseRulePreview, UpcomingRelease } from "$lib/api";
+import type {
+  FollowedReleaseLabelStatus,
+  ReleaseFollowRule,
+  ReleaseInboxEntry,
+  ReleaseRulePreview,
+  UpcomingRelease,
+} from "$lib/api";
 import { countLabel } from "$lib/count-label";
 import { relativeTime } from "$lib/activity";
 
@@ -23,21 +29,39 @@ function list(names: string[]) {
 export function ruleSummary(rule: ReleaseFollowRule) {
   if (rule.action !== "addToLibrary") return "Lists new releases";
   const kinds = releaseKinds.filter(kind => rule.types.includes(kind.id)).map(kind => kind.plural);
-  return kinds.length === releaseKinds.length ? "Adds every new release to your library" : `Adds new ${list(kinds)} to your library`;
+  return kinds.length === releaseKinds.length
+    ? "Adds every new release to your library"
+    : `Adds new ${list(kinds)} to your library`;
 }
 
 export function sameRule(a: ReleaseFollowRule | null | undefined, b: ReleaseFollowRule | null | undefined) {
   if (!a || !b) return a == b;
-  return a.action === b.action && a.includeLive === b.includeLive && a.includeRemixes === b.includeRemixes &&
-    a.includeCompilations === b.includeCompilations && releaseKinds.every(kind => a.types.includes(kind.id) === b.types.includes(kind.id));
+  return (
+    a.action === b.action &&
+    a.includeLive === b.includeLive &&
+    a.includeRemixes === b.includeRemixes &&
+    a.includeCompilations === b.includeCompilations &&
+    releaseKinds.every(kind => a.types.includes(kind.id) === b.types.includes(kind.id))
+  );
 }
 
 /** Why a release would be left out of a rule's additions. */
 export function skipReason(reason?: string | null) {
-  return ({
-    type: "Type not added", edition: "Another edition", covered: "Already in your library", live: "Live recording",
-    remix: "Remix", compilation: "Compilation", reissue: "Reissue", appearance: "Guest appearance", "date-unknown": "Date unavailable",
-  } as Record<string, string>)[reason ?? ""] ?? "Left out";
+  return (
+    (
+      {
+        type: "Type not added",
+        edition: "Another edition",
+        covered: "Already in your library",
+        live: "Live recording",
+        remix: "Remix",
+        compilation: "Compilation",
+        reissue: "Reissue",
+        appearance: "Guest appearance",
+        "date-unknown": "Date unavailable",
+      } as Record<string, string>
+    )[reason ?? ""] ?? "Left out"
+  );
 }
 
 /**
@@ -49,7 +73,12 @@ export function previewGroups(preview: ReleaseRulePreview) {
     return { kept: preview.added, keptTitle: "Would be added", left: preview.skipped, leftTitle: "Would be skipped" };
   const typeOnly = preview.skipped.filter(item => item.reason === "type");
   const kept = [...preview.added, ...typeOnly].sort((a, b) => (b.releaseDate ?? "").localeCompare(a.releaseDate ?? ""));
-  return { kept, keptTitle: "Would be listed", left: preview.skipped.filter(item => item.reason !== "type"), leftTitle: "Would be left out" };
+  return {
+    kept,
+    keptTitle: "Would be listed",
+    left: preview.skipped.filter(item => item.reason !== "type"),
+    leftTitle: "Would be left out",
+  };
 }
 
 function plainDate(value: string) {
@@ -65,11 +94,17 @@ export function upcomingWhen(release: Pick<UpcomingRelease, "releaseDate" | "dat
   if (!date) return "Date to be announced";
   if (release.datePrecision === "month" || release.releaseDate.length === 7)
     return `${date.toLocaleDateString("en-US", { month: "long", year: "numeric" })}, day to be announced`;
-  return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  return date.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
 }
 
 export function upcomingType(release: Pick<UpcomingRelease, "type" | "secondaryTypes">) {
-  const base = ({ album: "Album", ep: "EP", single: "Single" } as Record<string, string>)[release.type.toLowerCase()] ?? "Release";
+  const base =
+    ({ album: "Album", ep: "EP", single: "Single" } as Record<string, string>)[release.type.toLowerCase()] ?? "Release";
   const extra = (release.secondaryTypes ?? []).map(value => value.trim()).filter(Boolean);
   return extra.length ? `${base} · ${extra.join(", ")}` : base;
 }
@@ -79,7 +114,9 @@ export function labelStatus(label: FollowedReleaseLabelStatus) {
   if (label.status === "unknown" || !label.checkedAt) return "Not checked yet";
   const checked = `checked ${relativeTime(label.checkedAt)}`;
   const releases = countLabel(label.releases, "new release");
-  return label.status === "partial" ? `${releases} so far · some couldn't be read, ${checked}` : `${releases} · ${checked}`;
+  return label.status === "partial"
+    ? `${releases} so far · some couldn't be read, ${checked}`
+    : `${releases} · ${checked}`;
 }
 
 /** A release's other editions, with a short name for each. */

@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 import { schema, mockApi, expectUnderlineTabs } from "./app-api-mocks";
 
-test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
+test.afterEach(async ({ page }) => {
+  expect(await page.pageErrors()).toEqual([]);
+});
 
 test("Slim sidebar centers navigation and profile controls", async ({ page }) => {
   await page.setViewportSize({ width: 835, height: 762 });
@@ -10,7 +12,11 @@ test("Slim sidebar centers navigation and profile controls", async ({ page }) =>
   await page.goto("#/");
   const sidebar = await page.locator(".sidebar").boundingBox();
   const home = await page.locator(".desktop-navigation").getByRole("link", { name: "Home", exact: true }).boundingBox();
-  const sourcesIcon = await page.locator(".desktop-navigation").getByRole("link", { name: "Sources" }).locator("svg").boundingBox();
+  const sourcesIcon = await page
+    .locator(".desktop-navigation")
+    .getByRole("link", { name: "Sources" })
+    .locator("svg")
+    .boundingBox();
   const profile = await page.locator(".profile .avatar").boundingBox();
   expect(sidebar && home && sourcesIcon && profile).toBeTruthy();
   const center = (box: NonNullable<typeof sidebar>) => box.x + box.width / 2;
@@ -19,47 +25,66 @@ test("Slim sidebar centers navigation and profile controls", async ({ page }) =>
   expect(Math.abs(center(profile!) - center(sidebar!))).toBeLessThanOrEqual(1);
 });
 
-for (const width of [835, 1280]) for (const theme of ["light", "dark"]) {
-  test(`Desktop navigation stays pinned while long pages scroll at ${width}px ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
-    await mockApi(page);
-    await page.route("**/api/admin/ui/schema", route => route.fulfill({ json: {
-      ...schema, configSections: [{ id: "general", label: "General", fields: Array.from({ length: 24 }, (_, i) => ({
-        key: `SCROLL_FIELD_${i}`, label: `Read-only setting ${i + 1}`, type: "text", valuePath: "deployment.backend", readOnly: true,
-      })) }],
-    } }));
-    await page.goto("#/settings/advanced");
-    await expect(page.getByText("Read-only setting 24", { exact: true })).toBeVisible();
-    await page.evaluate(() => new Promise<void>(resolve =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    await page.getByRole("heading", { name: "Settings", level: 1 }).click();
-    const sidebar = page.locator(".sidebar");
-    const initial = await sidebar.boundingBox();
-    const profile = await page.locator(".profile").boundingBox();
-    expect(initial!.height).toBe(844);
-    expect(initial!.width).toBe(width === 835 ? 80 : 200);
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(844);
-    const scrolled = await sidebar.boundingBox();
-    const scrolledProfile = await page.locator(".profile").boundingBox();
-    expect(scrolled!.y).toBe(0);
-    expect(scrolled!.height).toBe(initial!.height);
-    expect(scrolledProfile!.y).toBe(profile!.y);
-    expect((await page.locator(".workspace").boundingBox())!.x).toBe(initial!.width);
-    await expect(sidebar).toHaveCSS("position", "fixed");
-    await page.screenshot({ path: test.info().outputPath(`sidebar-page-bottom-${width}-${theme}.png`) });
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: test.info().outputPath(`sidebar-long-${width}-${theme}.png`), fullPage: true });
-    expect((await sidebar.boundingBox())!.y).toBe(0);
-    await page.getByRole("button", { name: width === 835 ? "Expand sidebar" : "Collapse sidebar", exact: true }).click();
-    await expect.poll(async () => (await sidebar.boundingBox())!.width).toBe(width === 835 ? 200 : 80);
-    await expect(page.locator(".brand > span:last-child")).toHaveCSS("opacity", width === 835 ? "1" : "0");
-    expect((await page.locator(".workspace").boundingBox())!.x).toBe(width === 835 ? 200 : 80);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: test.info().outputPath(`sidebar-scrolled-${width}-${theme}.png`) });
-  });
-}
+for (const width of [835, 1280])
+  for (const theme of ["light", "dark"]) {
+    test(`Desktop navigation stays pinned while long pages scroll at ${width}px ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
+      await mockApi(page);
+      await page.route("**/api/admin/ui/schema", route =>
+        route.fulfill({
+          json: {
+            ...schema,
+            configSections: [
+              {
+                id: "general",
+                label: "General",
+                fields: Array.from({ length: 24 }, (_, i) => ({
+                  key: `SCROLL_FIELD_${i}`,
+                  label: `Read-only setting ${i + 1}`,
+                  type: "text",
+                  valuePath: "deployment.backend",
+                  readOnly: true,
+                })),
+              },
+            ],
+          },
+        }),
+      );
+      await page.goto("#/settings/advanced");
+      await expect(page.getByText("Read-only setting 24", { exact: true })).toBeVisible();
+      await page.evaluate(
+        () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
+      await page.getByRole("heading", { name: "Settings", level: 1 }).click();
+      const sidebar = page.locator(".sidebar");
+      const initial = await sidebar.boundingBox();
+      const profile = await page.locator(".profile").boundingBox();
+      expect(initial!.height).toBe(844);
+      expect(initial!.width).toBe(width === 835 ? 80 : 200);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(844);
+      const scrolled = await sidebar.boundingBox();
+      const scrolledProfile = await page.locator(".profile").boundingBox();
+      expect(scrolled!.y).toBe(0);
+      expect(scrolled!.height).toBe(initial!.height);
+      expect(scrolledProfile!.y).toBe(profile!.y);
+      expect((await page.locator(".workspace").boundingBox())!.x).toBe(initial!.width);
+      await expect(sidebar).toHaveCSS("position", "fixed");
+      await page.screenshot({ path: test.info().outputPath(`sidebar-page-bottom-${width}-${theme}.png`) });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: test.info().outputPath(`sidebar-long-${width}-${theme}.png`), fullPage: true });
+      expect((await sidebar.boundingBox())!.y).toBe(0);
+      await page
+        .getByRole("button", { name: width === 835 ? "Expand sidebar" : "Collapse sidebar", exact: true })
+        .click();
+      await expect.poll(async () => (await sidebar.boundingBox())!.width).toBe(width === 835 ? 200 : 80);
+      await expect(page.locator(".brand > span:last-child")).toHaveCSS("opacity", width === 835 ? "1" : "0");
+      expect((await page.locator(".workspace").boundingBox())!.x).toBe(width === 835 ? 200 : 80);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`sidebar-scrolled-${width}-${theme}.png`) });
+    });
+  }
 
 for (const width of [835, 1280]) {
   test(`Short desktop navigation keeps the profile and every destination reachable at ${width}px`, async ({ page }) => {
@@ -105,7 +130,9 @@ for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(mode => localStorage.setItem("allstarr.theme", mode), theme);
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-      await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.fallback() : route.abort());
+      await page.route("**/*", route =>
+        ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.fallback() : route.abort(),
+      );
       await mockApi(page);
       for (const [href, label, next] of [
         ["#/library/playlists", "Library sections", "Matches"],
@@ -129,7 +156,9 @@ for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.addInitScript(mode => localStorage.setItem("allstarr.theme", mode), theme);
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.fallback() : route.abort());
+    await page.route("**/*", route =>
+      ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.fallback() : route.abort(),
+    );
     await mockApi(page);
     const screens = [
       ["#/sources/services/lumen-audio", "Use this source for you"],
@@ -153,23 +182,38 @@ for (const theme of ["light", "dark"] as const) {
           probe.style.color = `var(${token})`;
           return getComputedStyle(probe).color;
         };
-        const edge = color("--color-edge-strong"), ink = color("--color-ink"), muted = color("--color-ink-muted");
-        const tonal = color("--md-sys-color-secondary-container"), onTonal = color("--md-sys-color-on-secondary-container");
+        const edge = color("--color-edge-strong"),
+          ink = color("--color-ink"),
+          muted = color("--color-ink-muted");
+        const tonal = color("--md-sys-color-secondary-container"),
+          onTonal = color("--md-sys-color-on-secondary-container");
         const errors: string[] = [];
         for (const group of groups) {
           const name = group.getAttribute("aria-label") ?? group.className;
           const style = getComputedStyle(group);
           probe.style.borderRadius = group.classList.contains("wrapped") ? "var(--radius-list)" : "999px";
           const radius = getComputedStyle(probe).borderRadius;
-          if ([style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some(width => width !== "1px") || style.borderTopStyle !== "solid" || style.borderTopColor !== edge || style.borderRadius !== radius || style.columnGap !== "0px") errors.push(`${name}: outline`);
+          if (
+            [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some(
+              width => width !== "1px",
+            ) ||
+            style.borderTopStyle !== "solid" ||
+            style.borderTopColor !== edge ||
+            style.borderRadius !== radius ||
+            style.columnGap !== "0px"
+          )
+            errors.push(`${name}: outline`);
           for (const [index, control] of [...group.querySelectorAll(":scope > a, :scope > button")].entries()) {
             const selected = control.matches('[aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]');
             const item = getComputedStyle(control);
             // An empty filter reads in the muted ink when it isn't selected.
             const text = selected ? onTonal : control.classList.contains("zero") ? muted : ink;
-            if (item.backgroundColor !== (selected ? tonal : "rgba(0, 0, 0, 0)") || item.color !== text) errors.push(`${name}: ${control.textContent} colors`);
-            if (index > 0 && (item.borderInlineStartWidth !== "1px" || item.borderInlineStartColor !== edge)) errors.push(`${name}: divider`);
-            if (!["none", "normal"].includes(getComputedStyle(control, "::after").content)) errors.push(`${name}: underline`);
+            if (item.backgroundColor !== (selected ? tonal : "rgba(0, 0, 0, 0)") || item.color !== text)
+              errors.push(`${name}: ${control.textContent} colors`);
+            if (index > 0 && (item.borderInlineStartWidth !== "1px" || item.borderInlineStartColor !== edge))
+              errors.push(`${name}: divider`);
+            if (!["none", "normal"].includes(getComputedStyle(control, "::after").content))
+              errors.push(`${name}: underline`);
           }
           if (group.querySelector(".slide-indicator, .use-switch-thumb")) errors.push(`${name}: old indicator`);
         }
@@ -181,18 +225,36 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-for (const [administrator, backend] of [[true, "Jellyfin"], [false, "Navidrome"]] as const) {
-  test(`Desktop drawer groups destinations and identifies the ${administrator ? "administrator" : "listener"}`, async ({ page }) => {
+for (const [administrator, backend] of [
+  [true, "Jellyfin"],
+  [false, "Navidrome"],
+] as const) {
+  test(`Desktop drawer groups destinations and identifies the ${administrator ? "administrator" : "listener"}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockApi(page);
-    await page.route("**/api/admin/auth/me", route => route.fulfill({ json: { authenticated: true, backend, user: { id: "user", name: "Taylor", isAdministrator: administrator } } }));
+    await page.route("**/api/admin/auth/me", route =>
+      route.fulfill({
+        json: { authenticated: true, backend, user: { id: "user", name: "Taylor", isAdministrator: administrator } },
+      }),
+    );
     await page.goto("#/settings");
     const nav = page.locator(".desktop-navigation");
-    await expect(nav.getByRole("group", { name: "Main destinations", exact: true }).getByRole("link")).toHaveText(["Home", "Library", "For you", "Sources", "Activity", "Settings"]);
+    await expect(nav.getByRole("group", { name: "Main destinations", exact: true }).getByRole("link")).toHaveText([
+      "Home",
+      "Library",
+      "For you",
+      "Sources",
+      "Activity",
+      "Settings",
+    ]);
     const secondary = nav.getByRole("group", { name: "Help", exact: true });
     await expect(secondary.getByRole("link")).toHaveText(["Report a problem"]);
     await expect(secondary).toHaveCSS("border-top-width", "0px");
-    expect(await secondary.evaluate(element => Number.parseFloat(getComputedStyle(element).marginTop))).toBeGreaterThan(0);
+    expect(await secondary.evaluate(element => Number.parseFloat(getComputedStyle(element).marginTop))).toBeGreaterThan(
+      0,
+    );
     await expect(page.locator(".brand small")).toHaveText(backend);
     await expect(page.locator(".profile strong")).toHaveText("Taylor");
     await expect(page.locator(".profile small")).toHaveText(administrator ? "Administrator" : "Listener");
@@ -210,18 +272,19 @@ for (const [administrator, backend] of [[true, "Jellyfin"], [false, "Navidrome"]
 test("Shared selects and settings tabs preserve selection without remounting", async ({ page }) => {
   await mockApi(page);
   await page.goto("#/settings/general");
-  const selectedNav = page.locator(".desktop-navigation")
-    .getByRole("link", { name: "Settings", exact: true });
-  const selectedNavBackground = await selectedNav.evaluate((element) =>
-    getComputedStyle(element).backgroundColor);
+  const selectedNav = page.locator(".desktop-navigation").getByRole("link", { name: "Settings", exact: true });
+  const selectedNavBackground = await selectedNav.evaluate(element => getComputedStyle(element).backgroundColor);
   await selectedNav.hover();
   await expect(selectedNav).toHaveCSS("background-color", selectedNavBackground);
   await page.goto("#/settings/appearance");
-  await page.getByRole("radiogroup", { name: "Color theme", exact: true }).getByRole("radio", { name: "Dark", exact: true }).click();
+  await page
+    .getByRole("radiogroup", { name: "Color theme", exact: true })
+    .getByRole("radio", { name: "Dark", exact: true })
+    .click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.goto("#/library/playlists");
   const tabs = page.locator(".library-tabs");
-  await tabs.evaluate((element) => element.setAttribute("data-instance", "stable"));
+  await tabs.evaluate(element => element.setAttribute("data-instance", "stable"));
   const routing = page.getByRole("tab", { name: "Matches" });
   await routing.click();
   await expect(tabs).toHaveAttribute("data-instance", "stable");
@@ -262,7 +325,7 @@ test("Compact count-bearing route tabs stay separated and scroll the active tab 
 
   const tabs = page.getByRole("dialog", { name: "Add an extension" }).locator(".extension-tabs");
   await expect(tabs).toBeVisible();
-  const initial = await tabs.evaluate((element) => ({
+  const initial = await tabs.evaluate(element => ({
     right: element.getBoundingClientRect().right,
   }));
   expect(initial.right).toBeLessThanOrEqual(390);
@@ -270,19 +333,23 @@ test("Compact count-bearing route tabs stay separated and scroll the active tab 
   const activity = tabs.getByRole("tab", { name: /Manage catalogs/ });
   await activity.click();
   await expect(activity).toHaveAttribute("aria-selected", "true");
-  await expect.poll(() => tabs.evaluate((element) => {
-    const active = element.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!active) return false;
-    const container = element.getBoundingClientRect();
-    const item = active.getBoundingClientRect();
-    return item.left >= container.left - 1 && item.right <= container.right + 1;
-  })).toBe(true);
+  await expect
+    .poll(() =>
+      tabs.evaluate(element => {
+        const active = element.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (!active) return false;
+        const container = element.getBoundingClientRect();
+        const item = active.getBoundingClientRect();
+        return item.left >= container.left - 1 && item.right <= container.right + 1;
+      }),
+    )
+    .toBe(true);
 });
 
 test("Mobile primary navigation stays contained and moves secondary tasks into More", async ({ page }) => {
   const screenshotTheme = process.env.ALLSTARR_SCREENSHOT_THEME;
   if (screenshotTheme === "light" || screenshotTheme === "dark")
-    await page.addInitScript((theme) => localStorage.setItem("allstarr.theme", theme), screenshotTheme);
+    await page.addInitScript(theme => localStorage.setItem("allstarr.theme", theme), screenshotTheme);
   await mockApi(page);
 
   for (const viewport of [
@@ -300,9 +367,9 @@ test("Mobile primary navigation stays contained and moves secondary tasks into M
     await expect(navigation.getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
     await expect(navigation.getByRole("link", { name: "Insights" })).toHaveCount(0);
 
-    const geometry = await navigation.locator(":scope > :is(a, button)").evaluateAll((items) => {
+    const geometry = await navigation.locator(":scope > :is(a, button)").evaluateAll(items => {
       const parent = items[0].parentElement!.getBoundingClientRect();
-      return items.map((item) => {
+      return items.map(item => {
         const rect = item.getBoundingClientRect();
         const label = item.querySelector<HTMLElement>(".nav-label")!;
         return {
@@ -314,10 +381,16 @@ test("Mobile primary navigation stays contained and moves secondary tasks into M
         };
       });
     });
-    expect(geometry.every(({ contained, fillsTrack, width, height, labelContained }) =>
-      contained && fillsTrack && Math.abs(width - geometry[0].width) <= 1 && height >= 44 && labelContained)).toBe(true);
+    expect(
+      geometry.every(
+        ({ contained, fillsTrack, width, height, labelContained }) =>
+          contained && fillsTrack && Math.abs(width - geometry[0].width) <= 1 && height >= 44 && labelContained,
+      ),
+    ).toBe(true);
     if (process.env.ALLSTARR_SCREENSHOT_DIR)
-      await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/${screenshotTheme ?? "system"}-mobile-${viewport.width}-activity.png` });
+      await page.screenshot({
+        path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/${screenshotTheme ?? "system"}-mobile-${viewport.width}-activity.png`,
+      });
 
     const more = navigation.getByRole("button", { name: "More destinations" });
     await more.click();
@@ -327,12 +400,15 @@ test("Mobile primary navigation stays contained and moves secondary tasks into M
     await expect(sheet.getByRole("link", { name: /Settings/ })).toBeVisible();
     await expect(sheet.getByRole("link", { name: /Listening settings/ })).toBeVisible();
     await expect(sheet.getByRole("link", { name: /Intelligence|Insights/ })).toHaveCount(0);
-    expect(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await sheet.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     if (process.env.ALLSTARR_SCREENSHOT_DIR)
-      await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/${screenshotTheme ?? "system"}-mobile-${viewport.width}-more.png` });
+      await page.screenshot({
+        path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/${screenshotTheme ?? "system"}-mobile-${viewport.width}-more.png`,
+      });
 
-    const actionRows = await sheet.locator(".mobile-menu-actions button").evaluateAll((buttons) =>
-      buttons.map((button) => Math.round(button.getBoundingClientRect().y)));
+    const actionRows = await sheet
+      .locator(".mobile-menu-actions button")
+      .evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().y)));
     expect(new Set(actionRows).size).toBe(viewport.width <= 380 ? 2 : 1);
 
     await sheet.getByRole("link", { name: /Settings/ }).click();
@@ -344,7 +420,7 @@ test("Mobile primary navigation stays contained and moves secondary tasks into M
 
 for (const theme of ["light", "dark"] as const) {
   test(`Navigation has one visible primary menu across breakpoints in ${theme}`, async ({ page }) => {
-    await page.addInitScript((mode) => localStorage.setItem("allstarr.theme", mode), theme);
+    await page.addInitScript(mode => localStorage.setItem("allstarr.theme", mode), theme);
     await page.emulateMedia({ reducedMotion: theme === "dark" ? "reduce" : "no-preference" });
     await mockApi(page);
     await page.goto("#/library/playlists");
@@ -354,12 +430,19 @@ for (const theme of ["light", "dark"] as const) {
       await expect(primary).toHaveCount(1);
       for (const name of ["Home", "Library", "For you", "Activity"])
         await expect(primary.getByRole("link", { name, exact: true })).toHaveCount(1);
-      await expect(primary.getByRole("link", { name: "Library", exact: true }))
-        .toHaveAttribute("aria-current", "page");
+      await expect(primary.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("aria-current", "page");
       await expect(page.locator(".profile a[href='#/settings']")).toHaveCount(0);
       if (width > 760) {
         await expect(page.locator(".mobile-navigation")).toBeHidden();
-        await expect(primary.getByRole("link")).toHaveText(["Home", "Library", "For you", "Sources", "Activity", "Settings", "Report a problem"]);
+        await expect(primary.getByRole("link")).toHaveText([
+          "Home",
+          "Library",
+          "For you",
+          "Sources",
+          "Activity",
+          "Settings",
+          "Report a problem",
+        ]);
         await expect(primary.getByRole("link", { name: "Report a problem", exact: true })).toHaveCount(1);
         await expect(primary.getByRole("link", { name: "Connect apps", exact: true })).toHaveCount(0);
         await expect(primary.getByRole("link", { name: "Settings", exact: true })).toHaveCount(1);
@@ -406,11 +489,13 @@ test("More restores keyboard focus and closes when returning to desktop", async 
 
 test("Profile artwork is stable in full, slim, and mobile navigation", async ({ page }) => {
   await mockApi(page);
-  await page.route("**/api/admin/auth/me/avatar?user=user", (route) => route.fulfill({
-    status: 200,
-    contentType: "image/gif",
-    body: Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64"),
-  }));
+  await page.route("**/api/admin/auth/me/avatar?user=user", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "image/gif",
+      body: Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64"),
+    }),
+  );
 
   for (const width of [1280, 924, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -423,9 +508,13 @@ test("Profile artwork is stable in full, slim, and mobile navigation", async ({ 
     if (width === 924) {
       await page.getByRole("button", { name: "Collapse sidebar" }).click();
       await expect(page.locator(".app-shell")).toHaveClass(/slim/);
-      await expect.poll(async () =>
-        (await page.locator(".desktop-navigation").getByRole("link", { name: "Library" }).boundingBox())?.width ?? 0
-      ).toBe(40);
+      await expect
+        .poll(
+          async () =>
+            (await page.locator(".desktop-navigation").getByRole("link", { name: "Library" }).boundingBox())?.width ??
+            0,
+        )
+        .toBe(40);
       await page.getByRole("button", { name: "Expand sidebar" }).click();
       await expect(page.locator(".app-shell")).not.toHaveClass(/slim/);
     }
@@ -437,11 +526,13 @@ test("Profile artwork is stable in full, slim, and mobile navigation", async ({ 
     }
   }
 
-  await page.route("**/api/admin/auth/me/avatar?user=user", (route) => route.fulfill({ status: 404 }));
+  await page.route("**/api/admin/auth/me/avatar?user=user", route => route.fulfill({ status: 404 }));
   await page.reload();
   await page.getByRole("button", { name: "More destinations" }).click();
   await expect(page.locator(".mobile-sheet-profile .avatar > span")).toHaveText("T");
-  await expect.poll(async () => (await page.locator(".mobile-sheet-profile .avatar").boundingBox())?.width ?? 0).toBe(36);
+  await expect
+    .poll(async () => (await page.locator(".mobile-sheet-profile .avatar").boundingBox())?.width ?? 0)
+    .toBe(36);
 });
 
 test("Segmented navigation and unified provider filters support keyboard use", async ({ page }) => {
@@ -479,19 +570,23 @@ test("Responsive boundaries preserve navigation and download identity", async ({
     await page.setViewportSize({ width, height: 844 });
     const navigation = page.locator(width <= 760 ? ".mobile-navigation" : ".desktop-navigation");
     await expect(navigation.getByRole("link")).toHaveCount(width <= 760 ? 4 : 7);
-    await expect(navigation.locator(width <= 760 ? ":scope > :is(a, button)" : ".navigation-group > a")).toHaveCount(width <= 760 ? 5 : 7);
+    await expect(navigation.locator(width <= 760 ? ":scope > :is(a, button)" : ".navigation-group > a")).toHaveCount(
+      width <= 760 ? 5 : 7,
+    );
     await expect(page.locator(".sidebar")).toHaveCSS("position", "fixed");
     if (width === 900)
       await expect.poll(async () => (await page.locator(".sidebar").boundingBox())?.width ?? 0).toBe(80);
     if (width === 901)
       await expect.poll(async () => (await page.locator(".sidebar").boundingBox())?.width ?? 0).toBe(200);
     if (width === 760) {
-      const boxes = await navigation.locator(":scope > :is(a, button)").evaluateAll((links) =>
-        links.map((link) => link.getBoundingClientRect().height));
-      expect(boxes.every((height) => height >= 44)).toBe(true);
+      const boxes = await navigation
+        .locator(":scope > :is(a, button)")
+        .evaluateAll(links => links.map(link => link.getBoundingClientRect().height));
+      expect(boxes.every(height => height >= 44)).toBe(true);
     }
-    await expect.poll(() => page.evaluate(() =>
-      document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+      .toBe(true);
   }
 
   for (const width of [800, 801, 1050, 1051, 1100, 1101]) {
@@ -501,8 +596,9 @@ test("Responsive boundaries preserve navigation and download identity", async ({
     await expect(row.locator(".source-name", { hasText: "Lumen Audio" })).toBeVisible();
     await expect(row.getByRole("button", { name: "Keep", exact: true })).toBeVisible();
     await expect(row.getByRole("button", { name: /Actions for/ })).toBeVisible();
-    await expect.poll(() => page.evaluate(() =>
-      document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+      .toBe(true);
   }
 });
 
@@ -522,8 +618,7 @@ test("Sidebar uses an integrated expander and deterministic slim breakpoint", as
   expect(expanderBox!.y + expanderBox!.height).toBeGreaterThan(brandBox!.y);
   await expect(page.locator(".desktop-navigation").getByRole("link")).toHaveCount(7);
   await expect(page.locator(".desktop-navigation").getByRole("link", { name: "Intelligence" })).toHaveCount(0);
-  const libraryIcon = page.locator(".desktop-navigation")
-    .getByRole("link", { name: "Library" }).locator("svg");
+  const libraryIcon = page.locator(".desktop-navigation").getByRole("link", { name: "Library" }).locator("svg");
   const expandedMark = await expander.locator("svg").innerHTML();
   await expander.click();
   await expect(shell).toHaveClass(/slim/);
@@ -531,14 +626,15 @@ test("Sidebar uses an integrated expander and deterministic slim breakpoint", as
   await expect.poll(async () => (await page.locator(".sidebar").boundingBox())?.width ?? 0).toBe(80);
   const collapsedIcon = await libraryIcon.boundingBox();
   expect(Math.abs(collapsedIcon!.x + collapsedIcon!.width / 2 - 40)).toBeLessThanOrEqual(0.5);
-  const collapsedMark = await page.getByRole("button", { name: "Expand sidebar" })
-    .locator("svg").innerHTML();
+  const collapsedMark = await page.getByRole("button", { name: "Expand sidebar" }).locator("svg").innerHTML();
   expect(collapsedMark).not.toBe(expandedMark);
   const library = page.locator(".desktop-navigation").getByRole("link", { name: "Library" });
-  await expect.poll(async () => {
-    const [link, icon] = await Promise.all([library.boundingBox(), library.locator("svg").boundingBox()]);
-    return Math.abs((link!.y + link!.height / 2) - (icon!.y + icon!.height / 2));
-  }).toBeLessThan(0.5);
+  await expect
+    .poll(async () => {
+      const [link, icon] = await Promise.all([library.boundingBox(), library.locator("svg").boundingBox()]);
+      return Math.abs(link!.y + link!.height / 2 - (icon!.y + icon!.height / 2));
+    })
+    .toBeLessThan(0.5);
 
   await page.setViewportSize({ width: 850, height: 800 });
   await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
@@ -547,6 +643,7 @@ test("Sidebar uses an integrated expander and deterministic slim breakpoint", as
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".mobile-navigation").getByRole("link")).toHaveCount(4);
   await expect(page.locator(".mobile-navigation > :is(a, button)")).toHaveCount(5);
-  await expect.poll(() => page.evaluate(() =>
-    document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+    .toBe(true);
 });

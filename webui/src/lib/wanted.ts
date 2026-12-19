@@ -27,7 +27,13 @@ export const wantedFilterLabels: { id: WantedFilter; label: string }[] = [
 ];
 
 export function wantedFilterCounts(songs: readonly WantedSong[]) {
-  const counts: Record<WantedFilter, number> = { all: songs.length, "not-found": 0, "needs-look": 0, "cant-play": 0, failed: 0 };
+  const counts: Record<WantedFilter, number> = {
+    all: songs.length,
+    "not-found": 0,
+    "needs-look": 0,
+    "cant-play": 0,
+    failed: 0,
+  };
   for (const song of songs) counts[wantedCause(song.cause).filter]++;
   return counts;
 }
@@ -46,21 +52,32 @@ export function groupWanted(songs: readonly WantedSong[]) {
     const playlist = song.kind === "playlist";
     const key = playlist ? `playlist:${song.playlistLinkId ?? song.playlistName ?? ""}` : "addition";
     const label = playlist ? song.playlistName || "A playlist" : "Library additions";
-    const href = playlist && song.playlistLinkId ? `#/library/playlists?${new URLSearchParams({ playlist: song.playlistLinkId })}` : null;
+    const href =
+      playlist && song.playlistLinkId
+        ? `#/library/playlists?${new URLSearchParams({ playlist: song.playlistLinkId })}`
+        : null;
     const group = groups.get(key) ?? { key, label, href, songs: [] };
     group.songs.push(song);
     groups.set(key, group);
   }
   for (const group of groups.values()) group.songs.sort((a, b) => Date.parse(a.nextTryAt) - Date.parse(b.nextTryAt));
-  return [...groups.values()].sort((a, b) => a.key === "addition" ? 1 : b.key === "addition" ? -1 : a.label.localeCompare(b.label));
+  return [...groups.values()].sort((a, b) =>
+    a.key === "addition" ? 1 : b.key === "addition" ? -1 : a.label.localeCompare(b.label),
+  );
 }
 
 /** Where the song can be seen in full: its playlist, or the library addition it belongs to. */
 export function wantedSourceLink(song: WantedSong) {
   if (song.kind === "playlist" && song.playlistLinkId)
-    return { href: `#/library/playlists?${new URLSearchParams({ playlist: song.playlistLinkId })}`, label: song.playlistName ? `Open ${song.playlistName}` : "Open the playlist" };
+    return {
+      href: `#/library/playlists?${new URLSearchParams({ playlist: song.playlistLinkId })}`,
+      label: song.playlistName ? `Open ${song.playlistName}` : "Open the playlist",
+    };
   if (song.kind === "addition" && song.promotionRunId)
-    return { href: `#/library/to-library?${new URLSearchParams({ run: song.promotionRunId })}`, label: "Open the addition" };
+    return {
+      href: `#/library/to-library?${new URLSearchParams({ run: song.promotionRunId })}`,
+      label: "Open the addition",
+    };
   return null;
 }
 
@@ -91,7 +108,9 @@ export function wantedAttempts(attempts: number) {
 
 /** One quiet line under the song: how often it was tried and when the next try is, or what it waits for. */
 export function wantedSummary(song: WantedSong, names: ReadonlyMap<string, string> = new Map(), now = Date.now()) {
-  return [wantedAttempts(song.attempts), wantedWaitingOn(song.waitingOn, names) ?? wantedNextTry(song, now)].join(" · ");
+  return [wantedAttempts(song.attempts), wantedWaitingOn(song.waitingOn, names) ?? wantedNextTry(song, now)].join(
+    " · ",
+  );
 }
 
 export function wantedSubtitle(song: Pick<WantedSong, "artist" | "album">) {

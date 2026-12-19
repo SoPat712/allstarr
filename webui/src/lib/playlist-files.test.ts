@@ -4,9 +4,19 @@ import { playlistFileColumns, playlistFileFormatName, playlistFileMapping } from
 describe("playlist file columns", () => {
   it("offers every column for each fact and shows the guessed one", () => {
     const facts = playlistFileColumns({ columns: ["Song", "", "Record"], mapping: { title: 0, album: 2 } });
-    expect(facts.map(fact => [fact.id, fact.value])).toEqual([["title", "0"], ["artist", ""], ["album", "2"], ["duration", ""], ["isrc", ""], ["link", ""]]);
+    expect(facts.map(fact => [fact.id, fact.value])).toEqual([
+      ["title", "0"],
+      ["artist", ""],
+      ["album", "2"],
+      ["duration", ""],
+      ["isrc", ""],
+      ["link", ""],
+    ]);
     expect(facts[0].options).toEqual([
-      { value: "", label: "Not in this file" }, { value: "0", label: "Song" }, { value: "1", label: "Column 2" }, { value: "2", label: "Record" },
+      { value: "", label: "Not in this file" },
+      { value: "0", label: "Song" },
+      { value: "1", label: "Column 2" },
+      { value: "2", label: "Record" },
     ]);
   });
 

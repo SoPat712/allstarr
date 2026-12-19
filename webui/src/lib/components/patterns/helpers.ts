@@ -4,16 +4,20 @@ export type FilterOption = { id: string; label: string; count?: number };
 type FilterStorage = Pick<Storage, "getItem" | "setItem">;
 
 export function segmentShares(segments: readonly StatusSegment[]) {
-  const values = segments.map(segment => Number.isFinite(segment.value) ? Math.max(0, segment.value) : 0);
+  const values = segments.map(segment => (Number.isFinite(segment.value) ? Math.max(0, segment.value) : 0));
   const total = values.reduce((sum, value) => sum + value, 0);
   return segments.map((segment, index) => ({
     ...segment,
     value: values[index],
-    percentage: total ? values[index] / total * 100 : 0,
+    percentage: total ? (values[index] / total) * 100 : 0,
   }));
 }
 
-export function readFilter(key: string | undefined, ids: readonly string[], storage?: FilterStorage): string | undefined {
+export function readFilter(
+  key: string | undefined,
+  ids: readonly string[],
+  storage?: FilterStorage,
+): string | undefined {
   if (!key) return undefined;
   try {
     const saved = (storage ?? globalThis.localStorage)?.getItem(key);
@@ -43,5 +47,13 @@ export function nextFilterIndex(key: string, current: number, count: number): nu
 }
 
 export function isTypingTarget(target: EventTarget | null): boolean {
-  return typeof Element !== "undefined" && target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="listbox"], [role="menu"], [role="slider"], [role="radiogroup"]'));
+  return (
+    typeof Element !== "undefined" &&
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="listbox"], [role="menu"], [role="slider"], [role="radiogroup"]',
+      ),
+    )
+  );
 }

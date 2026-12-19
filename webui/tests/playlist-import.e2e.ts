@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { openOtherPlaylistSources, nextPlaylistOptions, responses, routeRelease, mockApi } from "./app-api-mocks";
 
-test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
+test.afterEach(async ({ page }) => {
+  expect(await page.pageErrors()).toEqual([]);
+});
 
 test("Import playlist separates source, import mode, destination, updates, and storage on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -23,8 +25,9 @@ test("Import playlist separates source, import mode, destination, updates, and s
   await expect(dialog.getByRole("radiogroup", { name: "Import from" }).getByRole("radio")).toHaveCount(5);
   await expect(dialog.getByRole("button", { name: "Choose", exact: true })).toBeDisabled();
   await expect(dialog.getByRole("button", { name: "Options and review", exact: true })).toBeDisabled();
-  const stepTops = await dialog.locator(".playlist-add-steps button").evaluateAll((buttons) =>
-    buttons.map((button) => Math.round(button.getBoundingClientRect().top)));
+  const stepTops = await dialog
+    .locator(".playlist-add-steps button")
+    .evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().top)));
   expect(new Set(stepTops).size).toBe(1);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -33,9 +36,7 @@ test("Import playlist separates source, import mode, destination, updates, and s
   await openOtherPlaylistSources(dialog);
   const sourceGroups = dialog.getByRole("radiogroup", { name: "Import from" }).locator(".pl-option-text strong");
   await expect(sourceGroups).toHaveCount(5);
-  expect(await sourceGroups.allTextContents()).toEqual([
-    "Jellyfin", "Subsonic", "Spotify", "Lumen Audio", "Qobuz",
-  ]);
+  expect(await sourceGroups.allTextContents()).toEqual(["Jellyfin", "Subsonic", "Spotify", "Lumen Audio", "Qobuz"]);
   await openOtherPlaylistSources(dialog);
   await dialog.getByRole("radio", { name: /Spotify/ }).check();
   await expect(dialog.locator(".other-sources .playlist-art > span")).toBeVisible();
@@ -44,19 +45,22 @@ test("Import playlist separates source, import mode, destination, updates, and s
   await dialog.getByRole("radio", { name: /Source Mix/ }).check();
   await nextPlaylistOptions(dialog);
   await expect(dialog.getByRole("button", { name: "Back to Choose" })).toBeEnabled();
-  await expect(dialog.getByRole("button", { name: "Options and review", exact: true })).toHaveAttribute("aria-current", "step");
+  await expect(dialog.getByRole("button", { name: "Options and review", exact: true })).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
   if (process.env.ALLSTARR_SCREENSHOT_DIR)
     await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/playlist-390-listener-choice.png` });
   await expect(dialog.getByRole("radio", { name: /Import once/ })).toBeChecked();
   await dialog.getByRole("radio", { name: /Keep in sync/ }).check();
   await nextPlaylistOptions(dialog);
-  await expect.poll(() => dialog.locator(".playlist-add-body").evaluate((body) => body.scrollTop)).toBe(0);
+  await expect.poll(() => dialog.locator(".playlist-add-body").evaluate(body => body.scrollTop)).toBe(0);
   await expect(dialog.getByRole("radio", { name: /New playlist/ })).toBeChecked();
   await dialog.getByRole("radio", { name: /Existing playlist/ }).check();
   await expect(dialog.getByRole("radio", { name: /Road trip/ })).toBeVisible();
   await dialog.getByRole("radio", { name: /Road trip/ }).check();
   if (process.env.ALLSTARR_SCREENSHOT_DIR) {
-    await dialog.locator(".playlist-add-body").evaluate((body) => body.scrollTo({ top: 0 }));
+    await dialog.locator(".playlist-add-body").evaluate(body => body.scrollTo({ top: 0 }));
     await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/playlist-390-appearance-choice.png` });
   }
   await nextPlaylistOptions(dialog);
@@ -70,10 +74,10 @@ test("Import playlist separates source, import mode, destination, updates, and s
   await dialog.getByRole("checkbox", { name: /Keep downloaded copies/ }).check();
   await expect(dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/ })).toBeInViewport();
   await expect(dialog.locator(".playlist-add-body")).toHaveCSS("overflow-y", "auto");
-  const create = page.waitForRequest((request) =>
-    request.method() === "POST" && request.url().endsWith("/api/admin/playlist-links"));
-  const scheduled = page.waitForRequest((request) =>
-    request.method() === "POST" && request.url().endsWith("/schedules"));
+  const create = page.waitForRequest(
+    request => request.method() === "POST" && request.url().endsWith("/api/admin/playlist-links"),
+  );
+  const scheduled = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/schedules"));
   await dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/ }).click();
   const input = (await create).postDataJSON();
   expect(input).toMatchObject({
@@ -102,12 +106,12 @@ for (const width of [390, 1280]) {
           await mockApi(page);
           const creates: Record<string, unknown>[] = [];
           const schedules: Record<string, unknown>[] = [];
-          await page.route("**/api/admin/playlist-links", (route) => {
+          await page.route("**/api/admin/playlist-links", route => {
             if (route.request().method() !== "POST") return route.fallback();
             creates.push(route.request().postDataJSON());
             return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "new-playlist" }) });
           });
-          await page.route("**/api/admin/playlist-links/new-playlist/schedules", (route) => {
+          await page.route("**/api/admin/playlist-links/new-playlist/schedules", route => {
             schedules.push(route.request().postDataJSON());
             return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "schedule" }) });
           });
@@ -140,15 +144,20 @@ for (const width of [390, 1280]) {
           }
           const save = dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/, exact: true });
           await expect(save).toBeInViewport();
-          expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+          expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
           await save.click();
           await expect(dialog).toBeHidden();
           expect(creates).toHaveLength(1);
           expect(creates[0]).toMatchObject({
-            importMode, targetPlaylistId: destination === "new" ? null : "jellyfin-playlist",
-            mode: "hybrid", projectionMode: "resolved", materializationMode: "reconcile",
-            mirrorStaleEntries: true, preserveManualEntries: true, trackRetention: "keepAll",
+            importMode,
+            targetPlaylistId: destination === "new" ? null : "jellyfin-playlist",
+            mode: "hybrid",
+            projectionMode: "resolved",
+            materializationMode: "reconcile",
+            mirrorStaleEntries: true,
+            preserveManualEntries: true,
+            trackRetention: "keepAll",
           });
           expect(schedules).toHaveLength(importMode === "linked" ? 1 : 0);
           if (importMode === "linked") expect(schedules[0].cronExpression).toBe("0 3 * * *");
@@ -164,12 +173,18 @@ for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await mockApi(page);
-      await page.route("**/api/admin/playlist-sources", (route) => route.fulfill({
-        contentType: "application/json", body: JSON.stringify({ accounts: [], blockedAccounts: [],
-          providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }] }),
-      }));
+      await page.route("**/api/admin/playlist-sources", route =>
+        route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            accounts: [],
+            blockedAccounts: [],
+            providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }],
+          }),
+        }),
+      );
       let created: Record<string, unknown> | undefined;
-      await page.route("**/api/admin/playlist-links", (route) => {
+      await page.route("**/api/admin/playlist-links", route => {
         if (route.request().method() !== "POST") return route.fallback();
         created = route.request().postDataJSON();
         return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "public-link" }) });
@@ -180,17 +195,26 @@ for (const width of [390, 1280]) {
       await openOtherPlaylistSources(dialog);
       await dialog.getByRole("radio", { name: /Public Spotify playlist/ }).check();
       await expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
-      await dialog.getByRole("searchbox", { name: "Playlist link, URI or ID" }).fill("https://open.spotify.com/playlist/public-mix?si=discard");
+      await dialog
+        .getByRole("searchbox", { name: "Playlist link, URI or ID" })
+        .fill("https://open.spotify.com/playlist/public-mix?si=discard");
       await dialog.getByRole("button", { name: "Use playlist" }).click();
       await expect(dialog.getByRole("button", { name: "Next" })).toBeEnabled();
-      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       if (process.env.ALLSTARR_SCREENSHOT_DIR)
-        await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/public-source-${width}-${colorScheme}.png`, fullPage: true });
+        await page.screenshot({
+          path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/public-source-${width}-${colorScheme}.png`,
+          fullPage: true,
+        });
       await nextPlaylistOptions(dialog);
       await dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/, exact: true }).click();
       await expect(dialog).toBeHidden();
-      expect(created).toMatchObject({ providerAccountId: null, sourceProviderId: "spotify",
-        sourcePlaylistId: "https://open.spotify.com/playlist/public-mix?si=discard", importMode: "oneTime" });
+      expect(created).toMatchObject({
+        providerAccountId: null,
+        sourceProviderId: "spotify",
+        sourcePlaylistId: "https://open.spotify.com/playlist/public-mix?si=discard",
+        importMode: "oneTime",
+      });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     });
   }
@@ -199,7 +223,7 @@ for (const width of [390, 1280]) {
 test("Liked Songs uses the selected Spotify account", async ({ page }) => {
   await mockApi(page);
   let created: Record<string, unknown> | undefined;
-  await page.route("**/api/admin/playlist-links", (route) => {
+  await page.route("**/api/admin/playlist-links", route => {
     if (route.request().method() !== "POST") return route.fallback();
     created = route.request().postDataJSON();
     return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "liked-link" }) });
@@ -213,7 +237,11 @@ test("Liked Songs uses the selected Spotify account", async ({ page }) => {
   await nextPlaylistOptions(dialog);
   await dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/, exact: true }).click();
   await expect(dialog).toBeHidden();
-  expect(created).toMatchObject({ providerAccountId: "spotify", sourceProviderId: "spotify", sourcePlaylistId: "liked-songs" });
+  expect(created).toMatchObject({
+    providerAccountId: "spotify",
+    sourceProviderId: "spotify",
+    sourcePlaylistId: "liked-songs",
+  });
 });
 
 for (const width of [390, 1280]) {
@@ -222,22 +250,38 @@ for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await mockApi(page);
-      await page.route("**/api/admin/playlist-sources", (route) => route.fulfill({
-        contentType: "application/json", body: JSON.stringify({ accounts: [], blockedAccounts: [],
-          providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }] }),
-      }));
+      await page.route("**/api/admin/playlist-sources", route =>
+        route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            accounts: [],
+            blockedAccounts: [],
+            providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }],
+          }),
+        }),
+      );
       const requests: URL[] = [];
-      await page.route("**/api/admin/playlist-sources/public/spotify/playlists?*", (route) => {
+      await page.route("**/api/admin/playlist-sources/public/spotify/playlists?*", route => {
         const url = new URL(route.request().url());
         requests.push(url);
         const more = url.searchParams.has("cursor");
-        return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-          items: [{ id: more ? "second" : "first", name: more ? "Followed public mix" : "First public mix", owner: "Profile owner" }],
-          nextCursor: more ? null : "1", isPartial: !more,
-        }) });
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [
+              {
+                id: more ? "second" : "first",
+                name: more ? "Followed public mix" : "First public mix",
+                owner: "Profile owner",
+              },
+            ],
+            nextCursor: more ? null : "1",
+            isPartial: !more,
+          }),
+        });
       });
       let created: Record<string, unknown> | undefined;
-      await page.route("**/api/admin/playlist-links", (route) => {
+      await page.route("**/api/admin/playlist-links", route => {
         if (route.request().method() !== "POST") return route.fallback();
         created = route.request().postDataJSON();
         return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "profile-link" }) });
@@ -255,33 +299,59 @@ for (const width of [390, 1280]) {
       expect(requests).toHaveLength(2);
       expect(requests[0].searchParams.get("sourceUserId")).toBe("spotify:user:profile-owner");
       expect(requests[1].searchParams.get("cursor")).toBe("1");
-      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       if (process.env.ALLSTARR_SCREENSHOT_DIR)
-        await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/public-profile-${width}-${colorScheme}.png`, fullPage: true });
+        await page.screenshot({
+          path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/public-profile-${width}-${colorScheme}.png`,
+          fullPage: true,
+        });
       await nextPlaylistOptions(dialog);
       await dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/, exact: true }).click();
       await expect(dialog).toBeHidden();
-      expect(created).toMatchObject({ providerAccountId: null, sourceProviderId: "spotify", sourcePlaylistId: "second" });
+      expect(created).toMatchObject({
+        providerAccountId: null,
+        sourceProviderId: "spotify",
+        sourcePlaylistId: "second",
+      });
     });
   }
 }
 
 test("Public Spotify profile edits invalidate stale discovery and selection", async ({ page }) => {
   await mockApi(page);
-  await page.route("**/api/admin/playlist-sources", (route) => route.fulfill({
-    contentType: "application/json", body: JSON.stringify({ accounts: [], blockedAccounts: [],
-      providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }] }),
-  }));
+  await page.route("**/api/admin/playlist-sources", route =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        accounts: [],
+        blockedAccounts: [],
+        providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }],
+      }),
+    }),
+  );
   let releaseOld!: () => void;
-  const oldReady = new Promise<void>((resolve) => { releaseOld = resolve; });
+  const oldReady = new Promise<void>(resolve => {
+    releaseOld = resolve;
+  });
   let sawOld!: () => void;
-  const oldStarted = new Promise<void>((resolve) => { sawOld = resolve; });
-  await page.route("**/api/admin/playlist-sources/public/spotify/playlists?*", async (route) => {
+  const oldStarted = new Promise<void>(resolve => {
+    sawOld = resolve;
+  });
+  await page.route("**/api/admin/playlist-sources/public/spotify/playlists?*", async route => {
     const old = new URL(route.request().url()).searchParams.get("sourceUserId") === "old-user";
-    if (old) { sawOld(); await oldReady; }
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-      items: [{ id: old ? "old-mix" : "new-mix", name: old ? "Stale public mix" : "Current public mix", owner: "Owner" }], isPartial: false,
-    }) });
+    if (old) {
+      sawOld();
+      await oldReady;
+    }
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [
+          { id: old ? "old-mix" : "new-mix", name: old ? "Stale public mix" : "Current public mix", owner: "Owner" },
+        ],
+        isPartial: false,
+      }),
+    });
   });
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Import playlist" }).click();
@@ -296,7 +366,9 @@ test("Public Spotify profile edits invalidate stale discovery and selection", as
   await dialog.getByRole("button", { name: "Browse playlists" }).click();
   await dialog.getByRole("radio", { name: /Current public mix/ }).check();
   await expect(dialog.getByRole("button", { name: "Next" })).toBeEnabled();
-  const oldResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("sourceUserId") === "old-user");
+  const oldResponse = page.waitForResponse(
+    response => new URL(response.url()).searchParams.get("sourceUserId") === "old-user",
+  );
   releaseOld();
   await (await oldResponse).finished();
   await expect(dialog.getByRole("radio", { name: /Stale public mix/ })).toHaveCount(0);
@@ -312,24 +384,39 @@ for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await mockApi(page);
-      if (width === 390) await page.route("**/api/admin/playlist-sources", (route) => route.fulfill({
-        contentType: "application/json", body: JSON.stringify({ accounts: [], blockedAccounts: [], providers: [] }),
-      }));
-      await page.route("**/api/admin/playlist-links/resolve-url", (route) => {
+      if (width === 390)
+        await page.route("**/api/admin/playlist-sources", route =>
+          route.fulfill({
+            contentType: "application/json",
+            body: JSON.stringify({ accounts: [], blockedAccounts: [], providers: [] }),
+          }),
+        );
+      await page.route("**/api/admin/playlist-links/resolve-url", route => {
         expect(route.request().postDataJSON()).toEqual({ url: "https://tidal.com/browse/playlist/morning" });
-        return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-          source: { id: "tidal-fixture", displayName: "Tidal" }, kind: "playlist", id: "morning",
-          providerAccountId: null, title: "Morning listening", owner: "A curator", trackCount: 42,
-          artworkUrl: null,
-        }) });
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            source: { id: "tidal-fixture", displayName: "Tidal" },
+            kind: "playlist",
+            id: "morning",
+            providerAccountId: null,
+            title: "Morning listening",
+            owner: "A curator",
+            trackCount: 42,
+            artworkUrl: null,
+          }),
+        });
       });
       const importMode = colorScheme === "dark" ? "linked" : "oneTime";
       const existing = width === 1280;
-      await page.route("**/api/admin/playlist-links/imported/schedules", (route) => route.fulfill({
-        contentType: "application/json", body: JSON.stringify({ id: "schedule" }),
-      }));
+      await page.route("**/api/admin/playlist-links/imported/schedules", route =>
+        route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({ id: "schedule" }),
+        }),
+      );
       let created: Record<string, unknown> | undefined;
-      await page.route("**/api/admin/playlist-links", (route) => {
+      await page.route("**/api/admin/playlist-links", route => {
         if (route.request().method() !== "POST") return route.fallback();
         created = route.request().postDataJSON();
         return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "imported" }) });
@@ -341,7 +428,7 @@ for (const width of [390, 1280]) {
       const input = dialog.getByRole("textbox", { name: "Paste a link" });
       await expect(input).toHaveAttribute("placeholder", "Paste a playlist or album link");
       if (colorScheme === "dark") {
-        await input.evaluate((element) => {
+        await input.evaluate(element => {
           const data = new DataTransfer();
           data.setData("text", "https://tidal.com/browse/playlist/morning");
           element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
@@ -354,8 +441,8 @@ for (const width of [390, 1280]) {
       await expect(dialog.getByText("Playlist · 42 songs · from Tidal")).toBeVisible();
       await expect(dialog.getByText("A curator", { exact: true })).toBeVisible();
       await expect(dialog.getByText("Connect your music account first")).toHaveCount(0);
-      expect(await input.evaluate((element) => getComputedStyle(element).fontSize)).toBe("16px");
-      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await input.evaluate(element => getComputedStyle(element).fontSize)).toBe("16px");
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       await page.screenshot({ path: `test-results/urlimport-${width}-${colorScheme}.png`, fullPage: true });
       await nextPlaylistOptions(dialog);
       await dialog.getByRole("radio", { name: importMode === "linked" ? /Keep in sync/ : /Import once/ }).check();
@@ -368,18 +455,32 @@ for (const width of [390, 1280]) {
       await dialog.getByRole("checkbox", { name: /Keep downloaded copies/ }).check();
       await dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/, exact: true }).click();
       await expect(dialog).toBeHidden();
-      expect(created).toMatchObject({ providerAccountId: null, sourceProviderId: "tidal-fixture",
-        sourcePlaylistId: "morning", importMode, targetPlaylistId: existing ? "jellyfin-playlist" : null, trackRetention: "keepAll" });
+      expect(created).toMatchObject({
+        providerAccountId: null,
+        sourceProviderId: "tidal-fixture",
+        sourcePlaylistId: "morning",
+        importMode,
+        targetPlaylistId: existing ? "jellyfin-playlist" : null,
+        trackRetention: "keepAll",
+      });
     });
   }
 }
 
-for (const message of ["No source can read this link.", "Turn on Tidal to import from it.", "Albums are not supported yet."]) {
+for (const message of [
+  "No source can read this link.",
+  "Turn on Tidal to import from it.",
+  "Albums are not supported yet.",
+]) {
   test(`URL import inline error: ${message}`, async ({ page }) => {
     await mockApi(page);
-    await page.route("**/api/admin/playlist-links/resolve-url", (route) => route.fulfill({
-      status: 400, contentType: "application/json", body: JSON.stringify({ error: message }),
-    }));
+    await page.route("**/api/admin/playlist-links/resolve-url", route =>
+      route.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify({ error: message }),
+      }),
+    );
     await page.goto("#/library/playlists");
     await page.getByRole("button", { name: "Import playlist" }).click();
     const dialog = page.getByRole("dialog", { name: "Import a playlist" });
@@ -395,12 +496,21 @@ for (const message of ["No source can read this link.", "Turn on Tidal to import
 test("URL import ignores a preview after the pasted link is edited", async ({ page }) => {
   await mockApi(page);
   const response = routeRelease();
-  await page.route("**/api/admin/playlist-links/resolve-url", async (route) => {
+  await page.route("**/api/admin/playlist-links/resolve-url", async route => {
     await response.promise;
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-      source: { id: "spotify", displayName: "Spotify" }, kind: "playlist", id: "old",
-      providerAccountId: null, title: "Old preview", owner: "Curator", trackCount: 1, artworkUrl: null,
-    }) });
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        source: { id: "spotify", displayName: "Spotify" },
+        kind: "playlist",
+        id: "old",
+        providerAccountId: null,
+        title: "Old preview",
+        owner: "Curator",
+        trackCount: 1,
+        artworkUrl: null,
+      }),
+    });
   });
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Import playlist" }).click();
@@ -420,16 +530,28 @@ test("URL import ignores a preview after the pasted link is edited", async ({ pa
 test("URL import keeps destinations when a link is pasted while sources load", async ({ page }) => {
   await mockApi(page);
   const sources = routeRelease();
-  await page.route("**/api/admin/playlist-sources", async (route) => {
+  await page.route("**/api/admin/playlist-sources", async route => {
     await sources.promise;
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify(responses["/api/admin/playlist-sources"]) });
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(responses["/api/admin/playlist-sources"]),
+    });
   });
-  await page.route("**/api/admin/playlist-links/resolve-url", (route) => route.fulfill({
-    contentType: "application/json", body: JSON.stringify({
-      source: { id: "spotify", displayName: "Spotify" }, kind: "playlist", id: "mix",
-      providerAccountId: null, title: "Quick preview", owner: "Curator", trackCount: 1, artworkUrl: null,
+  await page.route("**/api/admin/playlist-links/resolve-url", route =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        source: { id: "spotify", displayName: "Spotify" },
+        kind: "playlist",
+        id: "mix",
+        providerAccountId: null,
+        title: "Quick preview",
+        owner: "Curator",
+        trackCount: 1,
+        artworkUrl: null,
+      }),
     }),
-  }));
+  );
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Import playlist" }).click();
   const dialog = page.getByRole("dialog", { name: "Import a playlist" });
@@ -449,12 +571,21 @@ test("URL import keeps destinations when a link is pasted while sources load", a
 test("URL import keeps a later browsing choice when its preview arrives", async ({ page }) => {
   await mockApi(page);
   const response = routeRelease();
-  await page.route("**/api/admin/playlist-links/resolve-url", async (route) => {
+  await page.route("**/api/admin/playlist-links/resolve-url", async route => {
     await response.promise;
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-      source: { id: "spotify", displayName: "Spotify" }, kind: "playlist", id: "old",
-      providerAccountId: null, title: "Old preview", owner: "Curator", trackCount: 1, artworkUrl: null,
-    }) });
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        source: { id: "spotify", displayName: "Spotify" },
+        kind: "playlist",
+        id: "old",
+        providerAccountId: null,
+        title: "Old preview",
+        owner: "Curator",
+        trackCount: 1,
+        artworkUrl: null,
+      }),
+    });
   });
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Import playlist" }).click();

@@ -6,7 +6,11 @@ export type PlayDay = { label: string; plays: HistoryPlay[] };
 
 /** Where a play came from, in the words a listener uses. */
 export function playSourceLabel(source: string) {
-  return ({ protocol: "Played here", import: "Imported", "listenbrainz-api": "Listening app" } as Record<string, string>)[source] ?? "Other";
+  return (
+    ({ protocol: "Played here", import: "Imported", "listenbrainz-api": "Listening app" } as Record<string, string>)[
+      source
+    ] ?? "Other"
+  );
 }
 
 /** Plays arrive newest first; consecutive plays on one local day share a heading. */
@@ -23,7 +27,9 @@ export function groupPlaysByDay(plays: readonly HistoryPlay[], now = new Date())
 
 export function playTime(value: string, locale?: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(date);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(date);
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -45,15 +51,26 @@ export function fromLocalInput(value: string) {
 }
 
 export function playDraft(play: HistoryPlay): PlayDraft {
-  return { title: play.title ?? "", artist: play.artist ?? "", album: play.album ?? "", playedAt: toLocalInput(play.playedAt) };
+  return {
+    title: play.title ?? "",
+    artist: play.artist ?? "",
+    album: play.album ?? "",
+    playedAt: toLocalInput(play.playedAt),
+  };
 }
 
 /**
  * What changed between a play and the edited fields, as the request sends it; fields left alone are left out, so the
  * server keeps them as recorded. An emptied album clears it. Returns an error in words when the edit can't be saved.
  */
-export function playEdit(play: HistoryPlay, draft: PlayDraft, now = new Date()): { edit?: HistoryPlayEdit; error?: string } {
-  const title = draft.title.trim(), artist = draft.artist.trim(), album = draft.album.trim();
+export function playEdit(
+  play: HistoryPlay,
+  draft: PlayDraft,
+  now = new Date(),
+): { edit?: HistoryPlayEdit; error?: string } {
+  const title = draft.title.trim(),
+    artist = draft.artist.trim(),
+    album = draft.album.trim();
   const edit: HistoryPlayEdit = {};
   if (title !== (play.title ?? "").trim()) {
     if (!title) return { error: "Enter the song's title." };

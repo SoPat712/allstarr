@@ -15,12 +15,25 @@
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import { writeFilter } from "$lib/components/patterns/helpers";
   import {
-    downloads, home, settings, type DownloadsResponse, type ManagedDownload,
-    type KeptCopyDeletionPreview, type ProviderDefinition,
+    downloads,
+    home,
+    settings,
+    type DownloadsResponse,
+    type ManagedDownload,
+    type KeptCopyDeletionPreview,
+    type ProviderDefinition,
   } from "$lib/api";
   import SearchField from "$lib/components/SearchField.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
-  import { downloadQualityLabel as qualityLine, filterDownloads, groupDownloadSongs, formatDownloadSize as formatSize, lowerDownloadQuality as lowerQuality, qualityWarning, type DownloadSort } from "$lib/downloads";
+  import {
+    downloadQualityLabel as qualityLine,
+    filterDownloads,
+    groupDownloadSongs,
+    formatDownloadSize as formatSize,
+    lowerDownloadQuality as lowerQuality,
+    qualityWarning,
+    type DownloadSort,
+  } from "$lib/downloads";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { pathValue } from "$lib/settings";
   import { relativeTime } from "$lib/activity";
@@ -28,7 +41,9 @@
   import { findProviderDefinition, providerDisplayName } from "$lib/sources";
 
   let { storage }: { storage: "cache" | "kept" } = $props();
-  type Removal = { kind: "one" | "release"; file: ManagedDownload } | { kind: "all" }
+  type Removal =
+    | { kind: "one" | "release"; file: ManagedDownload }
+    | { kind: "all" }
     | { kind: "delete-kept"; file: ManagedDownload; preview: KeptCopyDeletionPreview; requestId: string };
   type Sort = DownloadSort | "lifecycle";
   const id = $props.id();
@@ -63,19 +78,28 @@
   const lowerQualityCount = $derived(allGroups.filter(group => group.files.some(lowerQuality)).length);
   const yourKeepsCount = $derived(allGroups.filter(group => group.files.some(file => file.explicitlyKept)).length);
   const visible = $derived.by(() => {
-    let files = filterDownloads(allFiles, query, providerFilter, sort === "lifecycle" ? "track" : sort)
-      .filter(file => segment === "all" || (segment === "leaving" && leavingSoon(file)) ||
-        (segment === "lower" && lowerQuality(file)) || (segment === "explicit" && file.explicitlyKept));
-    if (sort === "lifecycle") files = files.toSorted((left, right) => cached
-      ? expiry(left) - expiry(right)
-      : Number(right.explicitlyKept) - Number(left.explicitlyKept) || (right.referenceCount ?? 0) - (left.referenceCount ?? 0));
+    let files = filterDownloads(allFiles, query, providerFilter, sort === "lifecycle" ? "track" : sort).filter(
+      file =>
+        segment === "all" ||
+        (segment === "leaving" && leavingSoon(file)) ||
+        (segment === "lower" && lowerQuality(file)) ||
+        (segment === "explicit" && file.explicitlyKept),
+    );
+    if (sort === "lifecycle")
+      files = files.toSorted((left, right) =>
+        cached
+          ? expiry(left) - expiry(right)
+          : Number(right.explicitlyKept) - Number(left.explicitlyKept) ||
+            (right.referenceCount ?? 0) - (left.referenceCount ?? 0),
+      );
     return reversed ? files.toReversed() : files;
   });
   const visibleGroups = $derived.by(() => {
     const groups = groupSongs(visible);
     if (sort !== "size") return groups;
     return groups.toSorted((left, right) => {
-      const difference = right.files.reduce((sum, file) => sum + file.size, 0) - left.files.reduce((sum, file) => sum + file.size, 0);
+      const difference =
+        right.files.reduce((sum, file) => sum + file.size, 0) - left.files.reduce((sum, file) => sum + file.size, 0);
       return reversed ? -difference : difference;
     });
   });
@@ -86,11 +110,16 @@
   const explicitKeepCount = $derived(removableFiles.filter(file => file.explicitlyKept).length);
   const legacyRemovalCount = $derived(removableFiles.length - explicitKeepCount);
   const bulkActionCount = $derived(removableFiles.length);
-  const bulkSize = $derived(removableFiles.length === allFiles.length
-    ? data?.totalSizeFormatted ?? "0 B" : formatSize(removableFiles.reduce((sum, file) => sum + file.size, 0)));
+  const bulkSize = $derived(
+    removableFiles.length === allFiles.length
+      ? (data?.totalSizeFormatted ?? "0 B")
+      : formatSize(removableFiles.reduce((sum, file) => sum + file.size, 0)),
+  );
   // Removing cached copies only frees space: say how much, and what stays.
   const simpleCacheRemoval = $derived(cached && !explicitKeepCount);
-  const bulkSafe = $derived(simpleCacheRemoval ? "Kept songs and original library files stay. Nothing changes in your media server." : "");
+  const bulkSafe = $derived(
+    simpleCacheRemoval ? "Kept songs and original library files stay. Nothing changes in your media server." : "",
+  );
   const bulkDescription = $derived.by(() => {
     if (simpleCacheRemoval) {
       const diagnostics = data?.diagnosticCount ?? 0;
@@ -98,21 +127,37 @@
     }
     const actions: string[] = [];
     if (explicitKeepCount) actions.push(`release ${countLabel(explicitKeepCount, "explicit Keep")}`);
-    if (legacyRemovalCount) actions.push(`remove ${legacyRemovalCount} ${cached ? "cached" : "unreferenced kept"} ${legacyRemovalCount === 1 ? "copy" : "copies"}`);
+    if (legacyRemovalCount)
+      actions.push(
+        `remove ${legacyRemovalCount} ${cached ? "cached" : "unreferenced kept"} ${legacyRemovalCount === 1 ? "copy" : "copies"}`,
+      );
     const diagnostics = data?.diagnosticCount ?? 0;
     return `This will ${actions.join(" and ") || "make no changes"} (${bulkSize} in the affected copies). ${cached ? "The songs can stream or download again next time they play online. Kept songs and original library files stay. " : ""}Other household interests remain protected.${explicitKeepCount ? " If none remain after releasing a Keep, the file enters a 24-hour grace period before cleanup." : " Removed audio and lyrics cannot be restored from this copy."}${diagnostics ? ` ${diagnostics} diagnostic file${diagnostics === 1 ? " stays" : "s stay"} untouched.` : ""}`;
   });
-  const availableProviders = $derived([...new Set(allFiles.map(file => file.provider).filter((value): value is string => Boolean(value)))].toSorted());
+  const availableProviders = $derived(
+    [...new Set(allFiles.map(file => file.provider).filter((value): value is string => Boolean(value)))].toSorted(),
+  );
 
-  function groupSongs(files: ManagedDownload[]) { return groupDownloadSongs(files); }
+  function groupSongs(files: ManagedDownload[]) {
+    return groupDownloadSongs(files);
+  }
 
   function expiry(file: ManagedDownload) {
     const timestamp = file.expiresAt ? Date.parse(file.expiresAt) : NaN;
     return Number.isFinite(timestamp) ? timestamp : Number.MAX_SAFE_INTEGER;
   }
-  function leavingSoon(file: ManagedDownload) { return Boolean(file.expiresAt) && expiry(file) <= Date.now() + 24 * 60 * 60 * 1000; }
+  function leavingSoon(file: ManagedDownload) {
+    return Boolean(file.expiresAt) && expiry(file) <= Date.now() + 24 * 60 * 60 * 1000;
+  }
   function warnings(files: ManagedDownload[]) {
-    return [...new Map(files.map(qualityWarning).filter(value => value !== null).map(value => [value.label, value])).values()];
+    return [
+      ...new Map(
+        files
+          .map(qualityWarning)
+          .filter(value => value !== null)
+          .map(value => [value.label, value]),
+      ).values(),
+    ];
   }
   function lifecycle(files: ManagedDownload[]) {
     if (cached) {
@@ -120,11 +165,20 @@
       return next.expiresAt ? relativeTime(next.expiresAt) : "No expiry set";
     }
     const references = Math.max(...files.map(file => file.referenceCount ?? 0));
-    if (!files.some(file => file.explicitlyKept) && !references) return files[0].publicationState === "Imported" ? "Imported original" : "No active references";
+    if (!files.some(file => file.explicitlyKept) && !references)
+      return files[0].publicationState === "Imported" ? "Imported original" : "No active references";
     return files.some(file => file.explicitlyKept) ? "Keep · you" : "Household";
   }
-  function groupSize(files: ManagedDownload[]) { return files.length === 1 ? files[0].sizeFormatted : formatSize(files.reduce((sum, file) => sum + file.size, 0)); }
-  function toggleSort(next: Sort) { if (sort === next) reversed = !reversed; else { sort = next; reversed = false; } }
+  function groupSize(files: ManagedDownload[]) {
+    return files.length === 1 ? files[0].sizeFormatted : formatSize(files.reduce((sum, file) => sum + file.size, 0));
+  }
+  function toggleSort(next: Sort) {
+    if (sort === next) reversed = !reversed;
+    else {
+      sort = next;
+      reversed = false;
+    }
+  }
   const provider = (providerId?: string | null) => findProviderDefinition(providers, providerId);
   const providerName = (providerId?: string | null) => providerDisplayName(providers, providerId);
 
@@ -133,7 +187,9 @@
     try {
       if (!SongPanel) SongPanel = (await import("./LibrarySongPanel.svelte")).default;
       panelOpen = true;
-    } catch { toast.error("Song details could not be opened. Refresh and retry."); }
+    } catch {
+      toast.error("Song details could not be opened. Refresh and retry.");
+    }
   }
   function resetFilters() {
     query = "";
@@ -141,20 +197,26 @@
     segment = "all";
     writeFilter(`library.${storage}.filter`, "all");
   }
-  function toggleCopies(key: string) { expanded = expanded.includes(key) ? expanded.filter(value => value !== key) : [...expanded, key]; }
+  function toggleCopies(key: string) {
+    expanded = expanded.includes(key) ? expanded.filter(value => value !== key) : [...expanded, key];
+  }
 
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
     error = "";
     const [downloadsResult, schemaResult, configResult] = await Promise.allSettled([
-      downloads.list(storage), home.schema(), cached ? settings.config() : Promise.resolve(null),
+      downloads.list(storage),
+      home.schema(),
+      cached ? settings.config() : Promise.resolve(null),
     ]);
     if (downloadsResult.status === "fulfilled") {
       data = downloadsResult.value;
       movingPaths = movingPaths.filter(path => data?.files.some(file => file.path === path));
       if (selected && !data.files.some(file => file.path === selected?.path)) panelOpen = false;
-    } else error = downloadsResult.reason instanceof Error ? downloadsResult.reason.message : `${label} songs are unavailable.`;
+    } else
+      error =
+        downloadsResult.reason instanceof Error ? downloadsResult.reason.message : `${label} songs are unavailable.`;
     if (schemaResult.status === "fulfilled") providers = schemaResult.value.providers;
     if (cached && configResult.status === "fulfilled" && configResult.value) {
       storageMode = String(pathValue(configResult.value, "library.storageMode") ?? "Cache");
@@ -174,18 +236,28 @@
       toast.success(result.queued ? "Moving to Kept…" : "Moved to Kept.");
       if (result.queued) movingPaths = [...movingPaths, file.path];
       await refresh();
-    } catch (cause) { toast.error(cause instanceof Error ? cause.message : "The song could not be kept."); }
-    finally { action = ""; }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "The song could not be kept.");
+    } finally {
+      action = "";
+    }
   }
-  function confirm(next: Removal) { removalError = ""; removal = next; confirmOpen = true; }
+  function confirm(next: Removal) {
+    removalError = "";
+    removal = next;
+    confirmOpen = true;
+  }
   async function previewDeletion(file: ManagedDownload) {
     if (action) return;
     action = "preview-delete";
     try {
       const preview = await downloads.previewKeptDeletion(file.path);
       confirm({ kind: "delete-kept", file, preview, requestId: newRequestId() });
-    } catch (cause) { toast.error(cause instanceof Error ? cause.message : "The kept copy could not be checked. Refresh and retry."); }
-    finally { action = ""; }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "The kept copy could not be checked. Refresh and retry.");
+    } finally {
+      action = "";
+    }
   }
   async function remove() {
     if (!removal || action) return;
@@ -197,33 +269,69 @@
         toast.success("Kept copy deletion queued.");
       } else if (removal.kind === "all") {
         const result = await downloads.removeAll(storage);
-        toast.success(result.message || `${result.deletedCount} indexed ${label.toLowerCase()} track${result.deletedCount === 1 ? "" : "s"} removed${result.skippedUnknown ? `; ${countLabel(result.skippedUnknown, "diagnostic file")} skipped` : ""}${result.skippedReferenced ? `; ${countLabel(result.skippedReferenced, "referenced file")} protected` : ""}.`);
+        toast.success(
+          result.message ||
+            `${result.deletedCount} indexed ${label.toLowerCase()} track${result.deletedCount === 1 ? "" : "s"} removed${result.skippedUnknown ? `; ${countLabel(result.skippedUnknown, "diagnostic file")} skipped` : ""}${result.skippedReferenced ? `; ${countLabel(result.skippedReferenced, "referenced file")} protected` : ""}.`,
+        );
       } else {
         const result = await downloads.remove(removal.file.path, storage);
-        toast.success(result.message || (removal.kind === "release" ? "Keep released. Other interests remain protected." : `${removal.file.title || removal.file.fileName} removed.`));
+        toast.success(
+          result.message ||
+            (removal.kind === "release"
+              ? "Keep released. Other interests remain protected."
+              : `${removal.file.title || removal.file.fileName} removed.`),
+        );
       }
       confirmOpen = false;
       await refresh();
-    } catch (cause) { removalError = cause instanceof Error ? cause.message : "Removal failed. Refresh and retry."; }
-    finally { action = ""; }
+    } catch (cause) {
+      removalError = cause instanceof Error ? cause.message : "Removal failed. Refresh and retry.";
+    } finally {
+      action = "";
+    }
   }
   onMount(() => {
     sort = storage === "cache" ? "lifecycle" : "track";
     void refresh();
     const unsubscribe = liveUpdates.subscribe(refreshScheduler.schedule);
-    return () => { unsubscribe(); refreshScheduler.cancel(); };
+    return () => {
+      unsubscribe();
+      refreshScheduler.cancel();
+    };
   });
 </script>
 
 {#snippet songRow(file: ManagedDownload, copies: ManagedDownload[], key: string, copiesId: string)}
-  <LibraryDownloadRow {file} {copies} {storage} provider={provider(file.provider)} providerName={[...new Set(copies.map(copy => providerName(copy.provider)))].join(" + ")}
-    qualities={[...new Map(copies.map(copy => [qualityLine(copy), { label: qualityLine(copy), lower: lowerQuality(copy) }])).values()]}
-    quality={[...new Set(copies.map(qualityLine))].map((line, index) => index && line.startsWith(`${file.codec} `) ? line.slice(file.codec.length + 1) : line).join(" · ")} warnings={warnings(copies)} lowerQuality={copies.some(lowerQuality)}
-    size={groupSize(copies)} lifecycle={lifecycle(copies)} expanded={expanded.includes(key)} {copiesId}
-    selected={panelOpen && selectedFile?.path === file.path} busy={Boolean(action)} moving={movingPaths.includes(file.path)}
-    onopen={() => openSong(file)} ontoggle={copies.length > 1 ? () => toggleCopies(key) : undefined}
-    onkeep={() => void keep(file)} onrelease={() => confirm({ kind: "release", file })}
-    onremove={() => confirm({ kind: "one", file })} ondeletion={() => void previewDeletion(file)} />
+  <LibraryDownloadRow
+    {file}
+    {copies}
+    {storage}
+    provider={provider(file.provider)}
+    providerName={[...new Set(copies.map(copy => providerName(copy.provider)))].join(" + ")}
+    qualities={[
+      ...new Map(
+        copies.map(copy => [qualityLine(copy), { label: qualityLine(copy), lower: lowerQuality(copy) }]),
+      ).values(),
+    ]}
+    quality={[...new Set(copies.map(qualityLine))]
+      .map((line, index) => (index && line.startsWith(`${file.codec} `) ? line.slice(file.codec.length + 1) : line))
+      .join(" · ")}
+    warnings={warnings(copies)}
+    lowerQuality={copies.some(lowerQuality)}
+    size={groupSize(copies)}
+    lifecycle={lifecycle(copies)}
+    expanded={expanded.includes(key)}
+    {copiesId}
+    selected={panelOpen && selectedFile?.path === file.path}
+    busy={Boolean(action)}
+    moving={movingPaths.includes(file.path)}
+    onopen={() => openSong(file)}
+    ontoggle={copies.length > 1 ? () => toggleCopies(key) : undefined}
+    onkeep={() => void keep(file)}
+    onrelease={() => confirm({ kind: "release", file })}
+    onremove={() => confirm({ kind: "one", file })}
+    ondeletion={() => void previewDeletion(file)}
+  />
 {/snippet}
 
 <section class="library-downloads" class:panel-open={panelOpen} aria-busy={refreshing} aria-label={`${label} songs`}>
@@ -231,37 +339,96 @@
     <h2>{label} songs</h2>
     <div class="library-downloads-heading-actions">
       <RefreshButton class="downloads-refresh" disabled={Boolean(action)} onrefresh={refresh} />
-      {#if cached && bulkActionCount}<Button class="danger-text" variant="text" disabled={Boolean(action)} onclick={() => confirm({ kind: "all" })}>Remove all…</Button>{/if}
+      {#if cached && bulkActionCount}<Button
+          class="danger-text"
+          variant="text"
+          disabled={Boolean(action)}
+          onclick={() => confirm({ kind: "all" })}
+        >
+          Remove all…
+        </Button>{/if}
     </div>
   </header>
   {#if loading}
     <div class="downloads-loading" role="region" aria-label={`Loading ${label} tracks`}><RowsSkeleton count={6} /></div>
   {:else if error && !data}
-    <div class="downloads-state"><ErrorState title={`${label} songs are unavailable`} detail={error} onretry={refresh} /></div>
+    <div class="downloads-state">
+      <ErrorState title={`${label} songs are unavailable`} detail={error} onretry={refresh} />
+    </div>
   {:else if data}
     <div class="downloads-status">
-      <PageStatus label={`${label} totals`} items={[
-        { label: `${countLabel(allGroups.length, "song")}${allGroups.length !== data.managedCount ? ` · ${countLabel(data.managedCount, "copy", "copies")}` : ""} · ${data.totalSizeFormatted}`, emphasis: true },
-        { label: cached ? storageMode !== "Cache" ? "Playback caching is off" : cacheDurationHours ? `Cached for ${cacheDurationHours % 24 === 0 ? countLabel(cacheDurationHours / 24, "day") : countLabel(cacheDurationHours, "hour")} after the last access` : "Temporary copies saved after streaming" : "Never removed by cache cleanup" },
-        ...(cached && leavingSoonCount ? [{ label: `${countLabel(leavingSoonCount, "song leaves", "songs leave")} in the next day`, tone: "warn" as const }] : []),
-        ...(data.diagnosticCount ? [{ label: `${data.diagnosticCount} need review`, tone: "warn" as const }] : []),
-      ]} />
+      <PageStatus
+        label={`${label} totals`}
+        items={[
+          {
+            label: `${countLabel(allGroups.length, "song")}${allGroups.length !== data.managedCount ? ` · ${countLabel(data.managedCount, "copy", "copies")}` : ""} · ${data.totalSizeFormatted}`,
+            emphasis: true,
+          },
+          {
+            label: cached
+              ? storageMode !== "Cache"
+                ? "Playback caching is off"
+                : cacheDurationHours
+                  ? `Cached for ${cacheDurationHours % 24 === 0 ? countLabel(cacheDurationHours / 24, "day") : countLabel(cacheDurationHours, "hour")} after the last access`
+                  : "Temporary copies saved after streaming"
+              : "Never removed by cache cleanup",
+          },
+          ...(cached && leavingSoonCount
+            ? [
+                {
+                  label: `${countLabel(leavingSoonCount, "song leaves", "songs leave")} in the next day`,
+                  tone: "warn" as const,
+                },
+              ]
+            : []),
+          ...(data.diagnosticCount ? [{ label: `${data.diagnosticCount} need review`, tone: "warn" as const }] : []),
+        ]}
+      />
     </div>
-    {#if error}<div class="downloads-state"><ErrorState title="Managed audio may be stale" detail={error} onretry={refresh} /></div>{/if}
+    {#if error}<div class="downloads-state">
+        <ErrorState title="Managed audio may be stale" detail={error} onretry={refresh} />
+      </div>{/if}
     <div class="downloads-controls">
-      <FilterSegments bind:value={segment} storageKey={`library.${storage}.filter`} label={`${label} song filters`} options={[
-        { id: "all", label: "All", count: allGroups.length },
-        cached ? { id: "leaving", label: "Leaving soon", count: leavingSoonCount } : { id: "explicit", label: "Your Keeps", count: yourKeepsCount },
-        { id: "lower", label: "Lower quality", count: lowerQualityCount },
-      ]} />
+      <FilterSegments
+        bind:value={segment}
+        storageKey={`library.${storage}.filter`}
+        label={`${label} song filters`}
+        options={[
+          { id: "all", label: "All", count: allGroups.length },
+          cached
+            ? { id: "leaving", label: "Leaving soon", count: leavingSoonCount }
+            : { id: "explicit", label: "Your Keeps", count: yourKeepsCount },
+          { id: "lower", label: "Lower quality", count: lowerQualityCount },
+        ]}
+      />
       <div class="downloads-search-sort">
-        <SearchField bind:value={query} label={`Filter ${label.toLowerCase()} songs`} placeholder={`Search ${label.toLowerCase()} songs`} hiddenLabel />
-        <SelectField bind:value={providerFilter} label="Source" options={[{ value: "", label: "All sources" }, ...availableProviders.map(value => ({ value, label: providerName(value) }))]} />
-        <SelectField bind:value={sort} label="Sort songs" options={[
-          { value: "lifecycle", label: cached ? "Leaves soonest" : "Kept by" },
-          { value: "track", label: "Song" }, { value: "provider", label: "Source" },
-          { value: "quality", label: "Quality" }, { value: "size", label: "Size" }, { value: "updated", label: "Newest" },
-        ]} onchange={() => reversed = false} />
+        <SearchField
+          bind:value={query}
+          label={`Filter ${label.toLowerCase()} songs`}
+          placeholder={`Search ${label.toLowerCase()} songs`}
+          hiddenLabel
+        />
+        <SelectField
+          bind:value={providerFilter}
+          label="Source"
+          options={[
+            { value: "", label: "All sources" },
+            ...availableProviders.map(value => ({ value, label: providerName(value) })),
+          ]}
+        />
+        <SelectField
+          bind:value={sort}
+          label="Sort songs"
+          options={[
+            { value: "lifecycle", label: cached ? "Leaves soonest" : "Kept by" },
+            { value: "track", label: "Song" },
+            { value: "provider", label: "Source" },
+            { value: "quality", label: "Quality" },
+            { value: "size", label: "Size" },
+            { value: "updated", label: "Newest" },
+          ]}
+          onchange={() => (reversed = false)}
+        />
       </div>
     </div>
     {#if visibleGroups.length}
@@ -272,14 +439,27 @@
               {@const copiesId = `${id}-copies-${index}`}
               {@render songRow(group.files[0], group.files, group.key, copiesId)}
               {#if group.files.length > 1}
-                <tr class="copies-row" id={copiesId} hidden={!expanded.includes(group.key)}><td colspan="6">
-                  {#if expanded.includes(group.key)}
-                    <p class="copies-explanation">The row action uses the highest-quality copy. Each copy also has its own actions.</p>
-                    <LibraryDownloadTable class="copies-table" label={`Copies of ${group.files[0].title || group.files[0].fileName}`} kept={!cached} {sort} {reversed} onsort={toggleSort}>
-                      <tbody>{#each group.files as file (file.path)}{@render songRow(file, [file], "", "")}{/each}</tbody>
-                    </LibraryDownloadTable>
-                  {/if}
-                </td></tr>
+                <tr class="copies-row" id={copiesId} hidden={!expanded.includes(group.key)}>
+                  <td colspan="6">
+                    {#if expanded.includes(group.key)}
+                      <p class="copies-explanation">
+                        The row action uses the highest-quality copy. Each copy also has its own actions.
+                      </p>
+                      <LibraryDownloadTable
+                        class="copies-table"
+                        label={`Copies of ${group.files[0].title || group.files[0].fileName}`}
+                        kept={!cached}
+                        {sort}
+                        {reversed}
+                        onsort={toggleSort}
+                      >
+                        <tbody>
+                          {#each group.files as file (file.path)}{@render songRow(file, [file], "", "")}{/each}
+                        </tbody>
+                      </LibraryDownloadTable>
+                    {/if}
+                  </td>
+                </tr>
               {/if}
             {/each}
           </tbody>
@@ -290,68 +470,209 @@
         {#snippet action()}<Button variant="outline" onclick={resetFilters}>Show all songs</Button>{/snippet}
       </EmptyState>
     {:else}
-      <EmptyState title={`No ${label.toLowerCase()} songs`} description={cached ? storageMode === "Cache"
-        ? "Songs appear when their background download finishes, even if you skip the song. Incomplete or failed files are not listed."
-        : "New playback is not being added to Cached. Enable playback caching to save temporary copies."
-        : "Use Keep on a cached song to save it permanently."}>
+      <EmptyState
+        title={`No ${label.toLowerCase()} songs`}
+        description={cached
+          ? storageMode === "Cache"
+            ? "Songs appear when their background download finishes, even if you skip the song. Incomplete or failed files are not listed."
+            : "New playback is not being added to Cached. Enable playback caching to save temporary copies."
+          : "Use Keep on a cached song to save it permanently."}
+      >
         {#snippet icon()}<Download size={24} />{/snippet}
-        {#snippet action()}{#if !cached}<Button variant="outline" href="#/library/cached">Browse cached songs</Button>{/if}{/snippet}
+        {#snippet action()}{#if !cached}<Button variant="outline" href="#/library/cached">
+              Browse cached songs
+            </Button>{/if}{/snippet}
       </EmptyState>
     {/if}
-    {#if cached}<footer class="track-cache-link">{#if storageMode !== "Cache"}<span>Playback cache off</span>{/if}<Button variant="text" href="#/settings/storage">Cache settings</Button></footer>{/if}
+    {#if cached}<footer class="track-cache-link">
+        {#if storageMode !== "Cache"}<span>Playback cache off</span>{/if}<Button
+          variant="text"
+          href="#/settings/storage"
+        >
+          Cache settings
+        </Button>
+      </footer>{/if}
   {/if}
 </section>
 
 {#if selectedFile && SongPanel}
   {@const file = selectedFile}
-  <SongPanel bind:open={panelOpen} {file} {storage} provider={provider(file.provider)} providerName={providerName(file.provider)}
-    warning={qualityWarning(file)} lowerQuality={lowerQuality(file)} busy={Boolean(action)} moving={movingPaths.includes(file.path)}
+  <SongPanel
+    bind:open={panelOpen}
+    {file}
+    {storage}
+    provider={provider(file.provider)}
+    providerName={providerName(file.provider)}
+    warning={qualityWarning(file)}
+    lowerQuality={lowerQuality(file)}
+    busy={Boolean(action)}
+    moving={movingPaths.includes(file.path)}
     onPrevious={selectedIndex > 0 ? () => openSong(navigationFiles[selectedIndex - 1]) : undefined}
-    onNext={selectedIndex >= 0 && selectedIndex < navigationFiles.length - 1 ? () => openSong(navigationFiles[selectedIndex + 1]) : undefined}
-    onkeep={() => void keep(file)} onrelease={() => confirm({ kind: "release", file })}
-    onremove={() => confirm({ kind: "one", file })} ondeletion={() => void previewDeletion(file)} />
+    onNext={selectedIndex >= 0 && selectedIndex < navigationFiles.length - 1
+      ? () => openSong(navigationFiles[selectedIndex + 1])
+      : undefined}
+    onkeep={() => void keep(file)}
+    onrelease={() => confirm({ kind: "release", file })}
+    onremove={() => confirm({ kind: "one", file })}
+    ondeletion={() => void previewDeletion(file)}
+  />
 {/if}
 
-<ConfirmDialog bind:open={confirmOpen}
-  title={removal?.kind === "delete-kept" ? `Delete the kept copy of ${removal.preview.title}?` : removal?.kind === "all" ? `Remove all ${label.toLowerCase()} songs?` : removal?.kind === "release" ? "Stop keeping this song?" : "Remove this song?"}
+<ConfirmDialog
+  bind:open={confirmOpen}
+  title={removal?.kind === "delete-kept"
+    ? `Delete the kept copy of ${removal.preview.title}?`
+    : removal?.kind === "all"
+      ? `Remove all ${label.toLowerCase()} songs?`
+      : removal?.kind === "release"
+        ? "Stop keeping this song?"
+        : "Remove this song?"}
   description={removal?.kind === "delete-kept"
     ? `This removes the audio and lyrics for everyone in this household. ${countLabel(removal.preview.favoriteReferences, "favorite")}, ${countLabel(removal.preview.playlistReferences, "playlist reference")}, and ${countLabel(removal.preview.keepReferences, "explicit Keep")}${removal.preview.otherReferences ? `, and ${countLabel(removal.preview.otherReferences, "other reference")}` : ""} currently protect it. Hearts and playlist entries stay. This ends offline playback from this copy; the song will stream or download again when played online. A new Keep can save it again.`
-    : removal?.kind === "all" ? bulkDescription
-    : removal?.kind === "release" ? `This releases your Keep on ${removal.file.title || removal.file.fileName}. Other household interests stay protected. If none remain, the file enters a 24-hour grace period before cleanup.`
-    : `This deletes the indexed audio file and its lyrics sidecar for ${removal?.file.title || removal?.file.fileName || "this song"} (${removal?.file.sizeFormatted || ""}). This cannot be undone.`}
+    : removal?.kind === "all"
+      ? bulkDescription
+      : removal?.kind === "release"
+        ? `This releases your Keep on ${removal.file.title || removal.file.fileName}. Other household interests stay protected. If none remain, the file enters a 24-hour grace period before cleanup.`
+        : `This deletes the indexed audio file and its lyrics sidecar for ${removal?.file.title || removal?.file.fileName || "this song"} (${removal?.file.sizeFormatted || ""}). This cannot be undone.`}
   safe={removal?.kind === "all" ? bulkSafe : ""}
-  confirmLabel={removal?.kind === "delete-kept" ? "Delete kept copy" : removal?.kind === "all" ? `Remove ${countLabel(bulkActionCount, "copy", "copies")}` : removal?.kind === "release" ? "Stop keeping" : "Remove song"}
-  disabled={Boolean(action)} closeOnConfirm={false} error={removalError} onConfirm={remove} />
+  confirmLabel={removal?.kind === "delete-kept"
+    ? "Delete kept copy"
+    : removal?.kind === "all"
+      ? `Remove ${countLabel(bulkActionCount, "copy", "copies")}`
+      : removal?.kind === "release"
+        ? "Stop keeping"
+        : "Remove song"}
+  disabled={Boolean(action)}
+  closeOnConfirm={false}
+  error={removalError}
+  onConfirm={remove}
+/>
 
 <style>
-  .library-downloads { min-width: 0; }
-  .library-downloads-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-bottom: var(--space-3); }
-  h2 { margin: 0; font-size: var(--text-section); }
-  .library-downloads-heading-actions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); }
-  .library-downloads-heading-actions :global(.danger-text) { color: var(--danger); }
-  .downloads-status { padding-bottom: var(--space-4); }
-  .downloads-state, .downloads-loading { padding-block: var(--space-4); }
-  .downloads-controls { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; gap: var(--space-3); padding-bottom: var(--space-4); }
-  .downloads-search-sort { display: flex; flex: 1 1 360px; min-width: 0; align-items: center; gap: var(--space-2); }
-  .downloads-search-sort :global(.search-field) { flex: 1 1 0; min-width: 0; }
-  .downloads-search-sort :global(.select-root) { flex: 0 0 auto; }
-  .downloads-search-sort :global(.select-trigger) { width: auto; gap: var(--space-2); padding-inline: var(--space-2); font-size: .8125rem; white-space: nowrap; }
-  .downloads-table-scroll { container: downloads / inline-size; min-width: 0; }
-  .copies-row[hidden] { display: none; }
-  .copies-row > td { border-bottom: 1px solid var(--color-edge); padding: var(--space-3); background: var(--color-panel-raised); }
-  .copies-explanation { margin: 0 0 var(--space-2); padding-inline: var(--space-3); color: var(--color-ink-muted); font-size: var(--text-xs); }
-  .track-cache-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-top: 1px solid var(--color-edge); padding-block: var(--space-3); }
+  .library-downloads {
+    min-width: 0;
+  }
+  .library-downloads-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-bottom: var(--space-3);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--text-section);
+  }
+  .library-downloads-heading-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .library-downloads-heading-actions :global(.danger-text) {
+    color: var(--danger);
+  }
+  .downloads-status {
+    padding-bottom: var(--space-4);
+  }
+  .downloads-state,
+  .downloads-loading {
+    padding-block: var(--space-4);
+  }
+  .downloads-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: var(--space-3);
+    padding-bottom: var(--space-4);
+  }
+  .downloads-search-sort {
+    display: flex;
+    flex: 1 1 360px;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .downloads-search-sort :global(.search-field) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .downloads-search-sort :global(.select-root) {
+    flex: 0 0 auto;
+  }
+  .downloads-search-sort :global(.select-trigger) {
+    width: auto;
+    gap: var(--space-2);
+    padding-inline: var(--space-2);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+  .downloads-table-scroll {
+    container: downloads / inline-size;
+    min-width: 0;
+  }
+  .copies-row[hidden] {
+    display: none;
+  }
+  .copies-row > td {
+    border-bottom: 1px solid var(--color-edge);
+    padding: var(--space-3);
+    background: var(--color-panel-raised);
+  }
+  .copies-explanation {
+    margin: 0 0 var(--space-2);
+    padding-inline: var(--space-3);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+  .track-cache-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    border-top: 1px solid var(--color-edge);
+    padding-block: var(--space-3);
+  }
   @media (max-width: 899px) {
-    .library-downloads-heading { flex-wrap: wrap; padding-bottom: var(--space-3); }
-    h2 { font-size: var(--text-lg); }
-    .library-downloads-heading-actions { margin-left: auto; gap: var(--space-1); }
-    .downloads-controls { padding-bottom: var(--space-3); }
-    .downloads-search-sort { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; }
-    .downloads-search-sort :global(.search-field) { grid-column: 1 / -1; min-width: 0; }
-    .downloads-search-sort :global(.select-root) { min-width: 0; }
-    .downloads-search-sort :global(.select-trigger) { width: 100%; }
-    .copies-row, .copies-row > td { display: block; }
-    .copies-row > td { padding: var(--space-2); }
-    .track-cache-link { flex-wrap: wrap; }
+    .library-downloads-heading {
+      flex-wrap: wrap;
+      padding-bottom: var(--space-3);
+    }
+    h2 {
+      font-size: var(--text-lg);
+    }
+    .library-downloads-heading-actions {
+      margin-left: auto;
+      gap: var(--space-1);
+    }
+    .downloads-controls {
+      padding-bottom: var(--space-3);
+    }
+    .downloads-search-sort {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      justify-content: stretch;
+    }
+    .downloads-search-sort :global(.search-field) {
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+    .downloads-search-sort :global(.select-root) {
+      min-width: 0;
+    }
+    .downloads-search-sort :global(.select-trigger) {
+      width: 100%;
+    }
+    .copies-row,
+    .copies-row > td {
+      display: block;
+    }
+    .copies-row > td {
+      padding: var(--space-2);
+    }
+    .track-cache-link {
+      flex-wrap: wrap;
+    }
   }
 </style>

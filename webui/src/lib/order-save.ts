@@ -13,7 +13,10 @@ export function createOrderSave(options: {
   function schedule() {
     clearTimeout(timer);
     if (active) return;
-    if (!pending.size) { for (const resolve of waiting.splice(0)) resolve(); return; }
+    if (!pending.size) {
+      for (const resolve of waiting.splice(0)) resolve();
+      return;
+    }
     const delay = Math.min(...[...pending.values()].map(item => item.due)) - Date.now();
     if (delay <= 0) void write();
     else timer = setTimeout(() => void write(), delay);
@@ -22,7 +25,10 @@ export function createOrderSave(options: {
   async function write() {
     if (active) return;
     const next = [...pending].find(([, item]) => item.due <= Date.now());
-    if (!next) { schedule(); return; }
+    if (!next) {
+      schedule();
+      return;
+    }
     const [id, item] = next;
     pending.delete(id);
     active = true;
@@ -42,7 +48,11 @@ export function createOrderSave(options: {
 
   return {
     change(id: string, order: string[], previous: string[]) {
-      pending.set(id, { order: [...order], previous: pending.get(id)?.previous ?? [...previous], due: Date.now() + 800 });
+      pending.set(id, {
+        order: [...order],
+        previous: pending.get(id)?.previous ?? [...previous],
+        due: Date.now() + 800,
+      });
       schedule();
     },
     flush() {

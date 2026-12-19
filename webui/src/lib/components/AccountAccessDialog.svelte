@@ -37,7 +37,8 @@
     if (!open || !account || preparedRevision === revision) return;
     preparedRevision = revision;
     scope = supportedAudiences(account).includes(account.scope)
-      ? account.scope : supportedAudiences(account)[0] ?? account.scope;
+      ? account.scope
+      : (supportedAudiences(account)[0] ?? account.scope);
     ownerUserId = account.ownerUserId ?? users[0]?.id ?? "";
     error = "";
   });
@@ -59,8 +60,8 @@
       await sources.setAudience(account, scope, scope === "Personal" ? ownerUserId : null);
       confirmOpen = false;
       open = false;
-      const selected = users.find((user) => user.id === ownerUserId);
-      await onSaved(`Access changed to ${scope === "Shared" ? "Shared" : selected?.displayName ?? "Personal"}.`);
+      const selected = users.find(user => user.id === ownerUserId);
+      await onSaved(`Access changed to ${scope === "Shared" ? "Shared" : (selected?.displayName ?? "Personal")}.`);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Access could not be updated.";
     } finally {
@@ -80,28 +81,47 @@
             <Dialog.Title>{account.sourceDisplayName || account.displayName}</Dialog.Title>
             <Dialog.Description>Current audience: {audienceLabel(account)}</Dialog.Description>
           </div>
-          <Dialog.Close class="icon-button" aria-label="Close access editor"><X size={18} aria-hidden="true" /></Dialog.Close>
+          <Dialog.Close class="icon-button" aria-label="Close access editor">
+            <X size={18} aria-hidden="true" />
+          </Dialog.Close>
         </header>
-        <form onsubmit={(event) => { event.preventDefault(); submit(); }}>
+        <form
+          onsubmit={event => {
+            event.preventDefault();
+            submit();
+          }}
+        >
           <fieldset class="audience-options">
             <legend>Who can use this source connection?</legend>
             {#if supportedAudiences(account).includes("Personal")}
-            <label class:active={scope === "Personal"}>
-              <input bind:group={scope} type="radio" aria-label="Personal" value="Personal" />
-              <span><strong>Personal</strong> <small>Only the selected Allstarr user can use this account.</small></span>
-            </label>
+              <label class:active={scope === "Personal"}>
+                <input bind:group={scope} type="radio" aria-label="Personal" value="Personal" />
+                <span>
+                  <strong>Personal</strong> <small>Only the selected Allstarr user can use this account.</small>
+                </span>
+              </label>
             {/if}
             {#if supportedAudiences(account).includes("Shared")}
-            <label class:active={scope === "Shared"}>
-              <input bind:group={scope} type="radio" aria-label="Shared" value="Shared" />
-              <span><strong>Shared</strong> <small>{sharingDescription(account)}</small></span>
-            </label>
+              <label class:active={scope === "Shared"}>
+                <input bind:group={scope} type="radio" aria-label="Shared" value="Shared" />
+                <span><strong>Shared</strong> <small>{sharingDescription(account)}</small></span>
+              </label>
             {/if}
           </fieldset>
           {#if scope === "Personal"}
-            <label class="field"><span>Allstarr user</span><SelectField bind:value={ownerUserId} label="Allstarr user" options={users.map((user) => ({ value: user.id, label: user.displayName }))} required /></label>
+            <label class="field">
+              <span>Allstarr user</span><SelectField
+                bind:value={ownerUserId}
+                label="Allstarr user"
+                options={users.map(user => ({ value: user.id, label: user.displayName }))}
+                required
+              />
+            </label>
           {/if}
-          <p class="credential-safety">Credentials stay encrypted and hidden. Household use may consume provider limits and use this account’s supported capabilities.</p>
+          <p class="credential-safety">
+            Credentials stay encrypted and hidden. Household use may consume provider limits and use this account’s
+            supported capabilities.
+          </p>
           {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
           <footer class="dialog-actions">
             <Dialog.Close type="button" class={buttonVariants({ variant: "text" })}>Cancel</Dialog.Close>

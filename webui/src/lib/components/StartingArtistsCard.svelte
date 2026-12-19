@@ -10,32 +10,46 @@
   // Each change saves at once; the server keeps the order and drops repeats.
   let { administrator = false }: { administrator?: boolean } = $props();
   // Like the libraries card, it stays hidden when the server can't read the choice (or predates it).
-  let picked = $state<StartingArtists | null>(null), saving = $state(false);
-  let query = $state(""), found = $state<string[]>([]), searching = $state(false);
+  let picked = $state<StartingArtists | null>(null),
+    saving = $state(false);
+  let query = $state(""),
+    found = $state<string[]>([]),
+    searching = $state(false);
   let searchRequest = 0;
   const full = $derived(picked ? picked.names.length >= picked.maximum : true);
-  const has = (name: string) => picked?.names.some(item => item.localeCompare(name, undefined, { sensitivity: "accent" }) === 0) ?? false;
+  const has = (name: string) =>
+    picked?.names.some(item => item.localeCompare(name, undefined, { sensitivity: "accent" }) === 0) ?? false;
   const typed = $derived(query.trim());
 
   onMount(async () => {
     try {
       const read = await listeningPreferences.startingArtists();
       if (Array.isArray(read?.names)) picked = read;
-    } catch { picked = null; }
+    } catch {
+      picked = null;
+    }
   });
 
   // Suggests artists once typing pauses; an older answer is dropped when the search has moved on.
   $effect(() => {
     const value = query.trim();
-    if (value.length < 2) { found = []; searching = false; return; }
+    if (value.length < 2) {
+      found = [];
+      searching = false;
+      return;
+    }
     searching = true;
     const request = ++searchRequest;
     const timer = setTimeout(async () => {
       try {
         const artists = await releaseInbox.search(value);
-        if (request === searchRequest) found = [...new Set(artists.map(artist => artist.displayName.trim()).filter(Boolean))].slice(0, 6);
-      } catch { if (request === searchRequest) found = []; }
-      finally { if (request === searchRequest) searching = false; }
+        if (request === searchRequest)
+          found = [...new Set(artists.map(artist => artist.displayName.trim()).filter(Boolean))].slice(0, 6);
+      } catch {
+        if (request === searchRequest) found = [];
+      } finally {
+        if (request === searchRequest) searching = false;
+      }
     }, 350);
     return () => clearTimeout(timer);
   });
@@ -48,7 +62,9 @@
       toast.success(done);
     } catch (cause) {
       toast.error(cause instanceof Error && cause.message ? cause.message : "Your starting artists were not changed.");
-    } finally { saving = false; }
+    } finally {
+      saving = false;
+    }
   }
 
   async function add(name: string) {
@@ -57,21 +73,42 @@
     query = "";
   }
 
-  const remove = (name: string) => picked && save(picked.names.filter(item => item !== name), `${name} removed from your starting artists.`);
+  const remove = (name: string) =>
+    picked &&
+    save(
+      picked.names.filter(item => item !== name),
+      `${name} removed from your starting artists.`,
+    );
 </script>
 
 {#if picked}
   <section class="settings-card preferences-panel starting-artists" aria-label="Starting artists" aria-busy={saving}>
     <header>
-      {#if administrator}<div class="settings-card-title"><h3>Starting artists</h3><span class="scope-tag" data-scope="you">Just you</span></div>
+      {#if administrator}<div class="settings-card-title">
+          <h3>Starting artists</h3>
+          <span class="scope-tag" data-scope="you">Just you</span>
+        </div>
       {:else}<h3>Starting artists</h3>{/if}
-      <p>Discover Weekly and your mood mixes grow from the artists you play most. Until you have played enough, they start from these, up to {picked.maximum}. With none, they start from the charts.</p>
+      <p>
+        Discover Weekly and your mood mixes grow from the artists you play most. Until you have played enough, they
+        start from these, up to {picked.maximum}. With none, they start from the charts.
+      </p>
     </header>
     <div class="starting-body">
       {#if picked.names.length}
         <ul class="picked" aria-label="Your starting artists">
           {#each picked.names as name (name)}
-            <li><span>{name}</span><button type="button" class="remove" disabled={saving} aria-label={`Remove ${name}`} onclick={() => void remove(name)}><X size={14} aria-hidden="true" /></button></li>
+            <li>
+              <span>{name}</span><button
+                type="button"
+                class="remove"
+                disabled={saving}
+                aria-label={`Remove ${name}`}
+                onclick={() => void remove(name)}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </li>
           {/each}
         </ul>
       {:else}
@@ -84,11 +121,31 @@
         {#if typed.length >= 2}
           <ul class="suggestions" aria-label="Artists to add">
             {#each found as name (name)}
-              <li><span>{name}</span><Button variant="secondary" disabled={saving || has(name)} aria-label={has(name) ? `${name} is already picked` : `Add ${name}`} onclick={() => void add(name)}>{has(name) ? "Added" : "Add"}</Button></li>
+              <li>
+                <span>{name}</span><Button
+                  variant="secondary"
+                  disabled={saving || has(name)}
+                  aria-label={has(name) ? `${name} is already picked` : `Add ${name}`}
+                  onclick={() => void add(name)}
+                >
+                  {has(name) ? "Added" : "Add"}
+                </Button>
+              </li>
             {/each}
             {#if !found.some(name => name.localeCompare(typed, undefined, { sensitivity: "accent" }) === 0)}
-              <li><span class="muted">{searching ? "Searching…" : found.length ? "Not listed?" : "No artists found."}</span>
-                <Button variant="text" disabled={saving || has(typed)} aria-label={`Add “${typed}” as written`} onclick={() => void add(typed)}>Add “{typed}”</Button></li>
+              <li>
+                <span class="muted">
+                  {searching ? "Searching…" : found.length ? "Not listed?" : "No artists found."}
+                </span>
+                <Button
+                  variant="text"
+                  disabled={saving || has(typed)}
+                  aria-label={`Add “${typed}” as written`}
+                  onclick={() => void add(typed)}
+                >
+                  Add “{typed}”
+                </Button>
+              </li>
             {/if}
           </ul>
         {/if}
@@ -98,21 +155,101 @@
 {/if}
 
 <style>
-  .preferences-panel { min-width: 0; overflow: hidden; }
-  header { padding: var(--space-3) var(--space-4); }
-  h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
-  header p { margin: var(--space-1) 0 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: 1.5; }
-  .starting-body { display: grid; gap: var(--space-3); padding: 0 var(--space-4) var(--space-4); }
-  .picked { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
-  .picked li { display: inline-flex; align-items: center; gap: 0; min-height: 44px; max-width: 100%; padding: 0 var(--space-1) 0 var(--space-3);
-    border: 1px solid var(--color-edge-strong); border-radius: var(--radius-sm); font-size: var(--text-sm); }
-  .picked li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .remove { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-ink-muted); cursor: pointer; }
-  .remove:hover:not(:disabled) { background: var(--row-hover); color: var(--color-ink); }
-  .remove:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  .suggestions { display: grid; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
-  .suggestions li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; }
-  .suggestions li span { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
-  .suggestions :global(button) { flex: none; min-height: 44px; }
-  .muted { margin: 0; color: var(--color-ink-muted); font-size: var(--text-xs); line-height: 1.5; }
+  .preferences-panel {
+    min-width: 0;
+    overflow: hidden;
+  }
+  header {
+    padding: var(--space-3) var(--space-4);
+  }
+  h3 {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  header p {
+    margin: var(--space-1) 0 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+  .starting-body {
+    display: grid;
+    gap: var(--space-3);
+    padding: 0 var(--space-4) var(--space-4);
+  }
+  .picked {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .picked li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 0 var(--space-1) 0 var(--space-3);
+    border: 1px solid var(--color-edge-strong);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-sm);
+  }
+  .picked li span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .remove {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-ink-muted);
+    cursor: pointer;
+  }
+  .remove:hover:not(:disabled) {
+    background: var(--row-hover);
+    color: var(--color-ink);
+  }
+  .remove:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  .suggestions {
+    display: grid;
+    gap: var(--space-2);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .suggestions li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 44px;
+  }
+  .suggestions li span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+  }
+  .suggestions :global(button) {
+    flex: none;
+    min-height: 44px;
+  }
+  .muted {
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
 </style>

@@ -3,7 +3,9 @@ import { imageHasLoaded, reconcileImageSources } from "./image-loading";
 import { providerMarkSources } from "./provider-marks";
 
 const image = (source: string, complete = true, naturalWidth = 32) => ({
-  getAttribute: () => source, complete, naturalWidth,
+  getAttribute: () => source,
+  complete,
+  naturalWidth,
 });
 
 describe("image loading", () => {
@@ -16,7 +18,11 @@ describe("image loading", () => {
 
   it("preserves a loaded fallback and an exhausted list across equal refreshes", () => {
     for (const index of [1, 2]) {
-      const state = { ...reconcileImageSources(undefined, ["/brand.svg", "/fallback.svg"]), index, loaded: index === 1 };
+      const state = {
+        ...reconcileImageSources(undefined, ["/brand.svg", "/fallback.svg"]),
+        index,
+        loaded: index === 1,
+      };
       expect(reconcileImageSources(state, ["/brand.svg", "/fallback.svg"])).toBe(state);
     }
   });

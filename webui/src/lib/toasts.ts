@@ -6,7 +6,10 @@ export type Toast = { id: number; message: string; kind: ToastKind; action?: Toa
 const store = writable<Toast[]>([]);
 export const toasts = readonly(store);
 let sequence = 0;
-const lifetimes = new Map<number, { remaining: number; started: number; timer?: ReturnType<typeof setTimeout>; pauses: Set<string> }>();
+const lifetimes = new Map<
+  number,
+  { remaining: number; started: number; timer?: ReturnType<typeof setTimeout>; pauses: Set<string> }
+>();
 
 function dismiss(id: number) {
   clearTimeout(lifetimes.get(id)?.timer);
@@ -37,14 +40,15 @@ function show(message: string, kind: ToastKind = "info", action?: ToastAction, b
 }
 export const toast = {
   show,
-  success: (message: string, action?: ToastAction, duration = 5000) => show(message, "success", action, false, duration),
+  success: (message: string, action?: ToastAction, duration = 5000) =>
+    show(message, "success", action, false, duration),
   info: (message: string, action?: ToastAction) => show(message, "info", action),
   error: (message: string, action?: ToastAction) => show(message, "error", action),
   /** Stays until dismissed; replace it with the outcome when the work ends. */
   progress: (message: string) => show(message, "info", undefined, true),
   update: (id: number, changes: Partial<Omit<Toast, "id">>) => {
     let updated: Toast | undefined;
-    store.update(items => items.map(item => item.id === id ? (updated = { ...item, ...changes }) : item));
+    store.update(items => items.map(item => (item.id === id ? (updated = { ...item, ...changes }) : item)));
     if (!updated) return;
     clearTimeout(lifetimes.get(id)?.timer);
     lifetimes.delete(id);
@@ -56,7 +60,8 @@ export const toast = {
   dismiss,
   clear: () => {
     for (const life of lifetimes.values()) clearTimeout(life.timer);
-    lifetimes.clear(); store.set([]);
+    lifetimes.clear();
+    store.set([]);
   },
   pause: (id: number, reason: "hover" | "focus") => {
     const life = lifetimes.get(id);

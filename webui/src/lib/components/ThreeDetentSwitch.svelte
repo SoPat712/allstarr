@@ -1,7 +1,14 @@
 <script lang="ts" generics="Value extends string">
   import { nextFilterIndex } from "$lib/components/patterns/helpers";
 
-  let { value, label, options, disabled = false, name, onchange }: {
+  let {
+    value,
+    label,
+    options,
+    disabled = false,
+    name,
+    onchange,
+  }: {
     value: Value;
     label: string;
     options: readonly { value: Value; label: string }[];
@@ -31,8 +38,16 @@
 {#if name}<input type="hidden" {name} {value} />{/if}
 <div class="seg use-switch" role="radiogroup" aria-label={label} aria-disabled={disabled}>
   {#each options as item, position (item.value)}
-    <button bind:this={buttons[position]} type="button" role="radio" aria-checked={item.value === value}
-      tabindex={item.value === focusValue ? 0 : -1} {disabled} onclick={() => choose(item.value)} onkeydown={event => key(event, position)}>
+    <button
+      bind:this={buttons[position]}
+      type="button"
+      role="radio"
+      aria-checked={item.value === value}
+      tabindex={item.value === focusValue ? 0 : -1}
+      {disabled}
+      onclick={() => choose(item.value)}
+      onkeydown={event => key(event, position)}
+    >
       <span>{item.label}</span>
     </button>
   {/each}

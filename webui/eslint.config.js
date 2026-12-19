@@ -54,7 +54,10 @@ export default defineConfig(
       "@typescript-eslint/no-floating-promises": "error",
       // Event attributes and timer callbacks may be async: Svelte and the browser ignore the returned promise, and
       // these bodies handle their own errors. Conditions and spreads are still checked.
-      "@typescript-eslint/no-misused-promises": ["error", { checksVoidReturn: { attributes: false, arguments: false } }],
+      "@typescript-eslint/no-misused-promises": [
+        "error",
+        { checksVoidReturn: { attributes: false, arguments: false } },
+      ],
       "@typescript-eslint/await-thenable": "error",
       "@typescript-eslint/no-for-in-array": "error",
       "@typescript-eslint/no-implied-eval": "error",

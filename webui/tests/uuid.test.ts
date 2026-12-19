@@ -4,7 +4,10 @@ import { newUuid } from "../src/lib/uuid";
 afterEach(() => vi.unstubAllGlobals());
 
 test("UUID generation works when randomUUID is unavailable", () => {
-  const getRandomValues = vi.fn((bytes: Uint8Array) => { bytes.fill(255); return bytes; });
+  const getRandomValues = vi.fn((bytes: Uint8Array) => {
+    bytes.fill(255);
+    return bytes;
+  });
   vi.stubGlobal("crypto", { getRandomValues, randomUUID: undefined });
   expect(newUuid()).toBe("ffffffff-ffff-4fff-bfff-ffffffffffff");
   expect(getRandomValues).toHaveBeenCalledOnce();

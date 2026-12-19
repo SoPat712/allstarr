@@ -20,9 +20,23 @@
 
   const destinations = [
     { href: "#/", label: "Home", mobileLabel: "Home", icon: "home", mobile: true },
-    { href: "#/library/playlists", prefix: "/library/", label: "Library", mobileLabel: "Library", icon: "library", mobile: true },
+    {
+      href: "#/library/playlists",
+      prefix: "/library/",
+      label: "Library",
+      mobileLabel: "Library",
+      icon: "library",
+      mobile: true,
+    },
     { href: "#/for-you", label: "For you", mobileLabel: "For you", icon: "headphones", mobile: true },
-    { href: "#/sources/services", prefix: "/integrations/", label: "Sources", mobileLabel: "Sources", icon: "sources", mobile: false },
+    {
+      href: "#/sources/services",
+      prefix: "/integrations/",
+      label: "Sources",
+      mobileLabel: "Sources",
+      icon: "sources",
+      mobile: false,
+    },
     { href: "#/activity", label: "Activity", mobileLabel: "Activity", icon: "activity", mobile: true },
     { href: "#/settings", label: "Settings", mobileLabel: "Settings", icon: "settings", mobile: false },
     { href: "#/report", label: "Report a problem", mobileLabel: "Report", icon: "report", mobile: false },
@@ -45,12 +59,8 @@
     { id: "better-copies", label: "Better copies", href: "#/library/better-copies" },
     { id: "wanted", label: "Wanted", href: "#/library/wanted" },
     { id: "import", label: "Import", href: "#/library/import" },
-  ].filter((item) => BETTER_COPIES_OFFERED || item.id !== "better-copies");
-  const bootMessages = [
-    "Checking your session",
-    "Loading account access",
-    "Preparing your music control center",
-  ];
+  ].filter(item => BETTER_COPIES_OFFERED || item.id !== "better-copies");
+  const bootMessages = ["Checking your session", "Loading account access", "Preparing your music control center"];
 
   let session = $state<Session | null>(null);
   let oidc = $state<OidcStatus>({ enabled: false });
@@ -70,40 +80,80 @@
   let BackendSetupPanel = $state<Component<any>>();
   let sidebarSlim = $state(false);
   let mobileMenuOpen = $state(false);
-  let SignInView = $state<Component<any>>(), signInLoadError = $state(false);
+  let SignInView = $state<Component<any>>(),
+    signInLoadError = $state(false);
   async function loadSignIn() {
     signInLoadError = false;
-    try { SignInView = (await import("$lib/components/SignInView.svelte")).default; }
-    catch { signInLoadError = true; }
+    try {
+      SignInView = (await import("$lib/components/SignInView.svelte")).default;
+    } catch {
+      signInLoadError = true;
+    }
   }
-  $effect(() => { if (!loading && session?.backendConfigured !== false && (!session?.authenticated || oidc.linkPending) && !SignInView && !signInLoadError) void loadSignIn(); });
+  $effect(() => {
+    if (
+      !loading &&
+      session?.backendConfigured !== false &&
+      (!session?.authenticated || oidc.linkPending) &&
+      !SignInView &&
+      !signInLoadError
+    )
+      void loadSignIn();
+  });
   let mobileMenuTrigger = $state<HTMLButtonElement>();
   let sidebarExpander = $state<HTMLButtonElement>();
   let themeMode = $state<ThemeMode>("system");
   let ActiveView = $state<Component<any>>();
   let LibraryNavigation = $state<Component<any>>();
-  $effect(() => { if (route.startsWith("/library/") && !LibraryNavigation) void import("$lib/components/SegmentedNav.svelte").then(module => { LibraryNavigation = module.default; }).catch(() => { toast.error("Library navigation could not be loaded. Reload to try again."); }); });
+  $effect(() => {
+    if (route.startsWith("/library/") && !LibraryNavigation)
+      void import("$lib/components/SegmentedNav.svelte")
+        .then(module => {
+          LibraryNavigation = module.default;
+        })
+        .catch(() => {
+          toast.error("Library navigation could not be loaded. Reload to try again.");
+        });
+  });
   let loadedRoute = $state("");
   let loadedViewKey = $state("");
   let viewError = $state("");
   let viewRequest = 0;
 
-  $effect(() => { if (!session?.authenticated) toast.clear(); });
+  $effect(() => {
+    if (!session?.authenticated) toast.clear();
+  });
 
   const administrator = $derived(session?.user?.isAdministrator === true);
   const navigationDestinations = destinations;
-  const mobileDestinations = $derived(navigationDestinations.filter((item) => item.mobile));
-  const moreDestinations = $derived([preferencesDestination, ...["#/sources/services", ...(administrator ? ["#/settings"] : []), "#/report"]
-    .map(href => navigationDestinations.find(item => item.href === href)!).filter(Boolean)]);
-  const librarySections = $derived(administrator
-    ? allLibrarySections
-    : allLibrarySections.filter((item) => item.id === "playlists" || item.id === "smart" || item.id === "mappings" || item.id === "to-library" || item.id === "better-copies" || item.id === "wanted" || item.id === "import"));
+  const mobileDestinations = $derived(navigationDestinations.filter(item => item.mobile));
+  const moreDestinations = $derived([
+    preferencesDestination,
+    ...["#/sources/services", ...(administrator ? ["#/settings"] : []), "#/report"]
+      .map(href => navigationDestinations.find(item => item.href === href)!)
+      .filter(Boolean),
+  ]);
+  const librarySections = $derived(
+    administrator
+      ? allLibrarySections
+      : allLibrarySections.filter(
+          item =>
+            item.id === "playlists" ||
+            item.id === "smart" ||
+            item.id === "mappings" ||
+            item.id === "to-library" ||
+            item.id === "better-copies" ||
+            item.id === "wanted" ||
+            item.id === "import",
+        ),
+  );
 
   // Addresses read like the labels people see; the older ones still open the same pages.
   function currentRoute(path: string): string {
     if (path === "/library/matches") return "/library/mappings";
     // What a music app needs to sign in sits with the rest of a person's settings.
-    if (path === "/connect" || path === "/getting-started") return administrator ? "/settings/apps" : "/settings/listening";
+    if (path === "/connect" || path === "/getting-started")
+      return administrator ? "/settings/apps" : "/settings/listening";
     if (path.startsWith("/sources/")) return currentRoute("/integrations/" + path.slice("/sources/".length));
     if (path === "/intelligence") return "/for-you";
     if (path === "/home") return "/";
@@ -121,12 +171,23 @@
   }
 
   const route = $derived(currentRoute(`/${page.params.path ?? ""}`));
-  const forbiddenRoute = $derived(!administrator && (
-    (route.startsWith("/settings") && !["/settings", "/settings/listening", "/settings/appearance", "/settings/adding", "/settings/playback", "/settings/preferences", "/settings/alerts", "/settings/adding-to-library"].includes(route)) ||
-    route === "/library/cached" ||
-    route === "/library/kept" ||
-    route === "/library/duplicates"
-  ));
+  const forbiddenRoute = $derived(
+    !administrator &&
+      ((route.startsWith("/settings") &&
+        ![
+          "/settings",
+          "/settings/listening",
+          "/settings/appearance",
+          "/settings/adding",
+          "/settings/playback",
+          "/settings/preferences",
+          "/settings/alerts",
+          "/settings/adding-to-library",
+        ].includes(route)) ||
+        route === "/library/cached" ||
+        route === "/library/kept" ||
+        route === "/library/duplicates"),
+  );
   $effect(() => {
     if (session?.authenticated && page.params.path === "intelligence") {
       const query = new URLSearchParams(page.url.hash.split("?", 2)[1] ?? "");
@@ -138,10 +199,13 @@
   });
   const routeQuery = $derived(new URLSearchParams(page.url.hash.split("?", 2)[1] ?? ""));
   const activeDestination = $derived(
-    route === "/settings/alerts" && !administrator ? { ...preferencesDestination, label: "Alerts" } :
-    route === "/report" ? { href: "#/report", label: "Report a problem", mobileLabel: "Report", icon: "report", mobile: false } : [...navigationDestinations, ...destinations, preferencesDestination].find((item) =>
-      item.href === "#/" ? route === "/" : route.startsWith(item.prefix ?? item.href.slice(1)),
-    ) ?? destinations[0],
+    route === "/settings/alerts" && !administrator
+      ? { ...preferencesDestination, label: "Alerts" }
+      : route === "/report"
+        ? { href: "#/report", label: "Report a problem", mobileLabel: "Report", icon: "report", mobile: false }
+        : ([...navigationDestinations, ...destinations, preferencesDestination].find(item =>
+            item.href === "#/" ? route === "/" : route.startsWith(item.prefix ?? item.href.slice(1)),
+          ) ?? destinations[0]),
   );
   const moreDestinationActive = $derived(!activeDestination.mobile);
   const nextTheme = $derived<ThemeMode>(themeMode === "system" ? "light" : themeMode === "light" ? "dark" : "system");
@@ -149,7 +213,7 @@
   const initials = $derived(
     session?.user?.name
       ?.split(/\s+/)
-      .map((part) => part[0])
+      .map(part => part[0])
       .join("")
       .slice(0, 2)
       .toUpperCase() ?? "?",
@@ -158,64 +222,82 @@
     route === "/"
       ? { administrator }
       : route === "/preferences"
-      ? { administrator }
-      : route === "/library/import"
-        ? { initialAccount: routeQuery.get("account") ?? "", initialRun: routeQuery.get("run") ?? "", currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "" }
-        : route === "/library/playlists"
-        ? { initialId: routeQuery.get("playlist") ?? "", currentUserId: session?.user?.allstarrUserId ?? "" }
-        : route === "/library/mappings"
+        ? { administrator }
+        : route === "/library/import"
           ? {
-              initialSearch: routeQuery.get("search") ?? "",
-              initialReview: routeQuery.get("review") ?? "",
-              initialArtist: routeQuery.get("artist") ?? "",
-              view: routeQuery.get("view") ?? "",
-              administrator,
+              initialAccount: routeQuery.get("account") ?? "",
+              initialRun: routeQuery.get("run") ?? "",
+              currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
             }
-          : route === "/library/kept"
-            ? { administrator }
-          : route === "/library/cached"
-            ? { storage: "cache" }
-            : route === "/library/to-library"
-              ? { initialRun: routeQuery.get("run") ?? "", initialRequest: routeQuery.get("request") ?? "", initialRecording: routeQuery.get("recording") ?? "", administrator }
-            : route === "/library/wanted"
-              ? { administrator, currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "" }
-              : route === "/for-you"
-                ? {
-                    initialSection: routeQuery.get("section") ?? "for-you",
-                    administrator,
-                    initialMix: routeQuery.get("mix") ?? "",
-                    initialImport: routeQuery.get("import") === "1",
-                    initialRelease: routeQuery.get("release") ?? "",
-                    listenerId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
-                    listenerName: session?.user?.name ?? "",
-                  }
-                : route.startsWith("/integrations")
-                  ? {
-                      section: route.split("/")[2] || "services",
-                      backend: session?.backend ?? "",
-                      currentUserId: session?.user?.allstarrUserId ?? "",
-                      administrator,
-                      initialSource: routeQuery.get("source") ?? "",
-                      initialSection: routeQuery.get("section") ?? "data",
-                      initialConnect: routeQuery.get("connect") === "1",
-                      serviceId: route.split("/")[2] === "services" ? decodeURIComponent(route.split("/")[3] ?? "") : "",
-                      from: routeQuery.get("from") ?? "",
-                      focusAccount: routeQuery.get("account") ?? "",
-                    }
-                  : route.startsWith("/settings")
+          : route === "/library/playlists"
+            ? { initialId: routeQuery.get("playlist") ?? "", currentUserId: session?.user?.allstarrUserId ?? "" }
+            : route === "/library/mappings"
+              ? {
+                  initialSearch: routeQuery.get("search") ?? "",
+                  initialReview: routeQuery.get("review") ?? "",
+                  initialArtist: routeQuery.get("artist") ?? "",
+                  view: routeQuery.get("view") ?? "",
+                  administrator,
+                }
+              : route === "/library/kept"
+                ? { administrator }
+                : route === "/library/cached"
+                  ? { storage: "cache" }
+                  : route === "/library/to-library"
                     ? {
-                        section: route.split("/")[2] ?? "",
-                        initialPanel: routeQuery.get("provider") ?? "",
+                        initialRun: routeQuery.get("run") ?? "",
+                        initialRequest: routeQuery.get("request") ?? "",
+                        initialRecording: routeQuery.get("recording") ?? "",
                         administrator,
-                        onOpenSetup: reopenSetup,
-                        onboardingState,
-                        onSetupChanged: (value: OnboardingState) => { onboardingState = value; },
                       }
-                    : route === "/activity"
-                      ? { administrator, currentUserId: session?.user?.allstarrUserId ?? "", initialView: routeQuery.get("view") ?? "history", initialReportId: routeQuery.get("report") ?? "", initialJobId: routeQuery.get("job") ?? "" }
-                    : route === "/report"
-                      ? { query: routeQuery }
-                    : {},
+                    : route === "/library/wanted"
+                      ? { administrator, currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "" }
+                      : route === "/for-you"
+                        ? {
+                            initialSection: routeQuery.get("section") ?? "for-you",
+                            administrator,
+                            initialMix: routeQuery.get("mix") ?? "",
+                            initialImport: routeQuery.get("import") === "1",
+                            initialRelease: routeQuery.get("release") ?? "",
+                            listenerId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
+                            listenerName: session?.user?.name ?? "",
+                          }
+                        : route.startsWith("/integrations")
+                          ? {
+                              section: route.split("/")[2] || "services",
+                              backend: session?.backend ?? "",
+                              currentUserId: session?.user?.allstarrUserId ?? "",
+                              administrator,
+                              initialSource: routeQuery.get("source") ?? "",
+                              initialSection: routeQuery.get("section") ?? "data",
+                              initialConnect: routeQuery.get("connect") === "1",
+                              serviceId:
+                                route.split("/")[2] === "services" ? decodeURIComponent(route.split("/")[3] ?? "") : "",
+                              from: routeQuery.get("from") ?? "",
+                              focusAccount: routeQuery.get("account") ?? "",
+                            }
+                          : route.startsWith("/settings")
+                            ? {
+                                section: route.split("/")[2] ?? "",
+                                initialPanel: routeQuery.get("provider") ?? "",
+                                administrator,
+                                onOpenSetup: reopenSetup,
+                                onboardingState,
+                                onSetupChanged: (value: OnboardingState) => {
+                                  onboardingState = value;
+                                },
+                              }
+                            : route === "/activity"
+                              ? {
+                                  administrator,
+                                  currentUserId: session?.user?.allstarrUserId ?? "",
+                                  initialView: routeQuery.get("view") ?? "history",
+                                  initialReportId: routeQuery.get("report") ?? "",
+                                  initialJobId: routeQuery.get("job") ?? "",
+                                }
+                              : route === "/report"
+                                ? { query: routeQuery }
+                                : {},
   );
 
   async function loadOnboarding(current: Session) {
@@ -225,7 +307,11 @@
     try {
       onboardingState = await onboarding.status();
       // Setup opens by itself once per browser session, from Home: a reload or a bookmarked page stays where it is.
-      if (onboardingState.shouldRedirectToSetup && route === "/" && sessionStorage.getItem("allstarr.setup.opened") !== "1") {
+      if (
+        onboardingState.shouldRedirectToSetup &&
+        route === "/" &&
+        sessionStorage.getItem("allstarr.setup.opened") !== "1"
+      ) {
         sessionStorage.setItem("allstarr.setup.opened", "1");
         window.location.hash = "#/settings/setup";
       }
@@ -262,7 +348,10 @@
     const cached = viewLoads.get(key);
     if (cached) return cached;
     const pending = importView(path);
-    if (pending) { viewLoads.set(key, pending); void pending.catch(() => viewLoads.delete(key)); }
+    if (pending) {
+      viewLoads.set(key, pending);
+      void pending.catch(() => viewLoads.delete(key));
+    }
     return pending;
   }
 
@@ -275,7 +364,8 @@
     if (path === "/library/to-library") return import("$lib/components/LibraryPromotionsView.svelte");
     if (path === "/library/wanted") return import("$lib/components/WantedView.svelte");
     if (path === "/library/duplicates") return import("$lib/components/LibraryDuplicatesView.svelte");
-    if (path === "/library/better-copies" && BETTER_COPIES_OFFERED) return import("$lib/components/LibraryBetterCopiesView.svelte");
+    if (path === "/library/better-copies" && BETTER_COPIES_OFFERED)
+      return import("$lib/components/LibraryBetterCopiesView.svelte");
     if (path === "/library/smart") return import("$lib/components/SmartPlaylistsView.svelte");
     if (path === "/library/cached") {
       return import("$lib/components/DownloadsView.svelte");
@@ -288,8 +378,8 @@
     if (path.startsWith("/settings")) return import("$lib/components/SettingsView.svelte");
   }
 
-  const viewKey = (path: string) => path.startsWith("/settings") ? "/settings"
-    : path.startsWith("/integrations") ? "/integrations" : path;
+  const viewKey = (path: string) =>
+    path.startsWith("/settings") ? "/settings" : path.startsWith("/integrations") ? "/integrations" : path;
 
   $effect(() => {
     route;
@@ -324,10 +414,14 @@
           ActiveView = view;
           loadedViewKey = key;
           loadedRoute = path;
-          try { sessionStorage.removeItem(updateReloadKey); } catch { /* Browser storage is optional. */ }
+          try {
+            sessionStorage.removeItem(updateReloadKey);
+          } catch {
+            /* Browser storage is optional. */
+          }
         }
       })
-      .catch((cause) => {
+      .catch(cause => {
         if (request === viewRequest) {
           viewError = cause instanceof Error ? cause.message : "This view could not be loaded.";
           loadedRoute = path;
@@ -337,7 +431,7 @@
 
   $effect(() => {
     if (session?.backendConfigured === false && !BackendSetupPanel) {
-      void import("$lib/components/BackendSetupPanel.svelte").then(({ default: panel }) => BackendSetupPanel = panel);
+      void import("$lib/components/BackendSetupPanel.svelte").then(({ default: panel }) => (BackendSetupPanel = panel));
     }
   });
 
@@ -355,10 +449,12 @@
     error = "";
     bootMessageIndex = 0;
     try {
-      const current = session = await auth.session();
+      const current = (session = await auth.session());
       // Sign-in options and setup status don't depend on each other, so the first screen waits for one round trip, not two.
-      [oidc] = await Promise.all([adminOidc.status().catch(() => ({ enabled: false })),
-        current.authenticated ? loadOnboarding(current) : Promise.resolve()]);
+      [oidc] = await Promise.all([
+        adminOidc.status().catch(() => ({ enabled: false })),
+        current.authenticated ? loadOnboarding(current) : Promise.resolve(),
+      ]);
       if (new URLSearchParams(window.location.search).get("oidc") === "failed") {
         error = "SSO sign-in failed. Try again, or use your media-server account.";
       }
@@ -378,7 +474,9 @@
     try {
       if (sessionStorage.getItem(updateReloadKey)) return;
       sessionStorage.setItem(updateReloadKey, "1");
-    } catch { return; }
+    } catch {
+      return;
+    }
     event.preventDefault();
     location.reload();
   }
@@ -389,10 +487,18 @@
     const mobileNavigation = matchMedia("(max-width: 760px)");
     const colorScheme = matchMedia("(prefers-color-scheme: dark)");
     themeMode = readThemeMode();
-    const applySidebarBreakpoint = () => { sidebarSlim = compactSidebar.matches; };
-    const closeDesktopMenu = () => { if (!mobileNavigation.matches) mobileMenuOpen = false; };
-    const applySystemTheme = () => { if (themeMode === "system") applyThemeMode(themeMode); };
-    const unsubscribeTheme = onThemeModeChange((mode) => { themeMode = mode; });
+    const applySidebarBreakpoint = () => {
+      sidebarSlim = compactSidebar.matches;
+    };
+    const closeDesktopMenu = () => {
+      if (!mobileNavigation.matches) mobileMenuOpen = false;
+    };
+    const applySystemTheme = () => {
+      if (themeMode === "system") applyThemeMode(themeMode);
+    };
+    const unsubscribeTheme = onThemeModeChange(mode => {
+      themeMode = mode;
+    });
     applySidebarBreakpoint();
     applyThemeMode(themeMode);
     compactSidebar.addEventListener("change", applySidebarBreakpoint);
@@ -402,9 +508,11 @@
     void bootstrap();
     let mounted = true;
     let removeRipple: (() => void) | undefined;
-    void import("$lib/ripple").then(({ installRipple }) => {
-      if (mounted) removeRipple = installRipple();
-    }).catch(() => {});
+    void import("$lib/ripple")
+      .then(({ installRipple }) => {
+        if (mounted) removeRipple = installRipple();
+      })
+      .catch(() => {});
 
     return () => {
       window.removeEventListener("vite:preloadError", reloadForUpdate);
@@ -457,7 +565,13 @@
   }
 
   async function disconnectSso() {
-    if (authBusy || !confirm(`Disconnect ${oidc.displayName ?? "single sign-on"}? You can still sign in with your media-server account.`)) return;
+    if (
+      authBusy ||
+      !confirm(
+        `Disconnect ${oidc.displayName ?? "single sign-on"}? You can still sign in with your media-server account.`,
+      )
+    )
+      return;
     authBusy = true;
     authError = "";
     try {
@@ -483,18 +597,28 @@
     }
   }
   // Home's setup banner: after an automatic upgrade, the import's result until it is looked at; otherwise how far setup got.
-  const setupImportPending = $derived(Boolean(onboardingState?.migration?.needsReview || onboardingState?.migration?.completed &&
-    (onboardingState.steps ?? []).some((step) => step.id === "legacy-environment" && step.state === "pending")));
-  const setupStarted = $derived((onboardingState?.steps ?? []).some((step) => step.state !== "pending" && step.id !== "backend-identity"));
+  const setupImportPending = $derived(
+    Boolean(
+      onboardingState?.migration?.needsReview ||
+      (onboardingState?.migration?.completed &&
+        (onboardingState.steps ?? []).some(step => step.id === "legacy-environment" && step.state === "pending")),
+    ),
+  );
+  const setupStarted = $derived(
+    (onboardingState?.steps ?? []).some(step => step.state !== "pending" && step.id !== "backend-identity"),
+  );
 </script>
 
 <svelte:head>
   <!-- Before sign-in no destination is open, so the tab names the page that is: setup or sign-in. -->
-  <title>{session?.backendConfigured === false ? "Set up" : session && (!session.authenticated || oidc.linkPending) ? "Sign in" : activeDestination.label} · Allstarr</title>
-  <meta
-    name="description"
-    content="Provider-neutral music streaming and playlist management."
-  />
+  <title
+    >{session?.backendConfigured === false
+      ? "Set up"
+      : session && (!session.authenticated || oidc.linkPending)
+        ? "Sign in"
+        : activeDestination.label} · Allstarr</title
+  >
+  <meta name="description" content="Provider-neutral music streaming and playlist management." />
 </svelte:head>
 
 {#if loading}
@@ -528,9 +652,27 @@
 {:else if session?.backendConfigured === false}
   {#if BackendSetupPanel}<BackendSetupPanel onReady={bootstrap} />{/if}
 {:else if !session?.authenticated || oidc.linkPending}
-  {#if SignInView}<SignInView backend={session?.backend ?? "media server"} {oidc} bind:username bind:password bind:rememberMe bind:managePlaylists busy={authBusy} {error} onlogin={login} oncancel={cancelSsoLink} />
-  {:else if signInLoadError}<RouteError eyebrow="Sign in unavailable" title="The sign-in form could not be loaded." message="Try loading the form again." onRetry={loadSignIn} />
-  {:else}<main class="grid min-h-screen place-items-center p-6" aria-busy="true" aria-label="Loading sign in"><p>Loading sign in…</p></main>{/if}
+  {#if SignInView}<SignInView
+      backend={session?.backend ?? "media server"}
+      {oidc}
+      bind:username
+      bind:password
+      bind:rememberMe
+      bind:managePlaylists
+      busy={authBusy}
+      {error}
+      onlogin={login}
+      oncancel={cancelSsoLink}
+    />
+  {:else if signInLoadError}<RouteError
+      eyebrow="Sign in unavailable"
+      title="The sign-in form could not be loaded."
+      message="Try loading the form again."
+      onRetry={loadSignIn}
+    />
+  {:else}<main class="grid min-h-screen place-items-center p-6" aria-busy="true" aria-label="Loading sign in">
+      <p>Loading sign in…</p>
+    </main>{/if}
 {:else}
   <a class="skip-link" href="#main-workspace">Skip to main content</a>
   <div class="app-shell" class:slim={sidebarSlim}>
@@ -548,7 +690,7 @@
         type="button"
         aria-label={sidebarSlim ? "Expand sidebar" : "Collapse sidebar"}
         aria-expanded={!sidebarSlim}
-        onclick={() => sidebarSlim = !sidebarSlim}
+        onclick={() => (sidebarSlim = !sidebarSlim)}
       >
         {#if sidebarSlim}<PanelLeftOpen class="menu-icon" size={20} aria-hidden="true" />
         {:else}<PanelLeftClose class="menu-icon" size={20} aria-hidden="true" />{/if}
@@ -558,7 +700,9 @@
         {#each [destinations.filter(item => item.href !== "#/report"), destinations.filter(item => item.href === "#/report")] as group, index}
           <div class="navigation-group" role="group" aria-label={index === 0 ? "Main destinations" : "Help"}>
             {#each group as destination}
-              {@const active = activeDestination.href === destination.href || destination.href === "#/settings" && (route === "/preferences" || route.startsWith("/settings"))}
+              {@const active =
+                activeDestination.href === destination.href ||
+                (destination.href === "#/settings" && (route === "/preferences" || route.startsWith("/settings")))}
               <a
                 href={destination.href}
                 onpointerenter={() => prefetch(destination.href)}
@@ -593,7 +737,7 @@
           aria-pressed={moreDestinationActive}
           aria-haspopup="dialog"
           aria-expanded={mobileMenuOpen}
-          onclick={() => mobileMenuOpen = true}
+          onclick={() => (mobileMenuOpen = true)}
         >
           <span class="nav-icon"><UiIcon name="more" /></span>
           <span class="nav-label">More</span>
@@ -615,7 +759,12 @@
           {/if}
         </span>
         <div class="min-w-0">
-          <a class="block min-w-0 text-inherit no-underline" href="#/settings/listening" aria-label="Your listening settings" aria-current={route === "/settings/listening" ? "page" : undefined}>
+          <a
+            class="block min-w-0 text-inherit no-underline"
+            href="#/settings/listening"
+            aria-label="Your listening settings"
+            aria-current={route === "/settings/listening" ? "page" : undefined}
+          >
             <strong>{session.user?.name}</strong>
             <small>{administrator ? "Administrator" : "Listener"}</small>
           </a>
@@ -626,8 +775,19 @@
           disabled={authBusy}
           onclick={() => void logout()}
           aria-label={authBusy ? "Signing out" : "Sign out"}
-        ><UiIcon name="logout" /></button>
-        {#if oidc.linked}<button class="profile-sso" type="button" disabled={authBusy} aria-label={`Disconnect ${oidc.displayName}`} title={`Signed in with ${oidc.displayName}`} onclick={() => void disconnectSso()}>Disconnect SSO</button>{/if}
+        >
+          <UiIcon name="logout" />
+        </button>
+        {#if oidc.linked}<button
+            class="profile-sso"
+            type="button"
+            disabled={authBusy}
+            aria-label={`Disconnect ${oidc.displayName}`}
+            title={`Signed in with ${oidc.displayName}`}
+            onclick={() => void disconnectSso()}
+          >
+            Disconnect SSO
+          </button>{/if}
       </div>
     </aside>
 
@@ -637,7 +797,12 @@
           <h1>{activeDestination.label}</h1>
         </div>
         <div class="flex items-center gap-2">
-          <div class="live-state" data-state={liveUpdates.state.status} role="status" aria-label={`Live updates ${liveUpdates.state.status}`}>
+          <div
+            class="live-state"
+            data-state={liveUpdates.state.status}
+            role="status"
+            aria-label={`Live updates ${liveUpdates.state.status}`}
+          >
             <span aria-hidden="true"></span>
             {liveUpdates.state.status[0].toUpperCase() + liveUpdates.state.status.slice(1)}
           </div>
@@ -657,7 +822,11 @@
       {#if onboardingError || onboardingState?.recoveryNotices.includes("backend_identity_missing")}
         <div class="degraded-banner" role="status">
           <span aria-hidden="true">!</span>
-          <p><strong>Media server connection needs attention.</strong> {onboardingError || "The identity saved during setup is no longer available. Sign in again or review the media server connection."}</p>
+          <p>
+            <strong>Media server connection needs attention.</strong>
+            {onboardingError ||
+              "The identity saved during setup is no longer available. Sign in again or review the media server connection."}
+          </p>
         </div>
       {/if}
 
@@ -667,7 +836,12 @@
         <div class="degraded-banner" role="alert">
           <span aria-hidden="true">!</span>
           <p><strong>Sign out failed.</strong> {authError}</p>
-          <button class="icon-button" type="button" aria-label="Dismiss sign out error" onclick={() => authError = ""}>
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Dismiss sign out error"
+            onclick={() => (authError = "")}
+          >
             <X size={18} aria-hidden="true" />
           </button>
         </div>
@@ -675,20 +849,40 @@
 
       {#if route === "/" && administrator && onboardingState?.libraryIndex?.state === "waiting_for_subsonic_access"}
         <!-- Background reads of a Subsonic library need one listener's stored sign-in; until then nothing is indexed. -->
-        <section class="panel p-5 m-4 space-y-2" aria-label="Library index">
-          <h2>Your Subsonic library isn't indexed yet</h2><p>{onboardingState.libraryIndex.message ?? "Allstarr needs one listener to allow Subsonic access before it can read the library in the background."}</p>
-          <Button href={onboardingState.libraryIndex.action?.href ?? "#/sources/accounts"}>Allow Subsonic access</Button>
+        <section class="panel m-4 space-y-2 p-5" aria-label="Library index">
+          <h2>Your Subsonic library isn't indexed yet</h2>
+          <p>
+            {onboardingState.libraryIndex.message ??
+              "Allstarr needs one listener to allow Subsonic access before it can read the library in the background."}
+          </p>
+          <Button href={onboardingState.libraryIndex.action?.href ?? "#/sources/accounts"}>
+            Allow Subsonic access
+          </Button>
         </section>
       {/if}
       {#if route === "/" && administrator && onboardingState && !onboardingState.completed}
-        <section class="panel p-5 m-4 space-y-2" aria-label="Setup progress">
+        <section class="panel m-4 space-y-2 p-5" aria-label="Setup progress">
           {#if setupImportPending}
             <!-- An automatic upgrade imports version 2's settings before anyone signs in; this stays until the result is looked at. -->
-            <h2>Your Allstarr 2 settings were brought over</h2><p>{onboardingState.migration.lastAppliedAt ? `Imported ${new Date(onboardingState.migration.lastAppliedAt).toLocaleDateString(undefined, { day: "numeric", month: "long" })}. ` : ""}Some accounts or playlists may be off until you sign in to them again. See what came over and what still needs you.</p>
+            <h2>Your Allstarr 2 settings were brought over</h2>
+            <p>
+              {onboardingState.migration.lastAppliedAt
+                ? `Imported ${new Date(onboardingState.migration.lastAppliedAt).toLocaleDateString(undefined, { day: "numeric", month: "long" })}. `
+                : ""}Some accounts or playlists may be off until you sign in to them again. See what came over and what
+              still needs you.
+            </p>
             <Button href="#/settings/setup?step=legacy-environment">See what was imported</Button>
           {:else}
-            <h2>{setupStarted ? "Continue setting up Allstarr" : "Set up Allstarr"}</h2><p>{setupStarted ? "Your progress is saved." : "A few optional steps:"} Review sources, playlists and household settings when you are ready.</p>
-            <ul>{#each (onboardingState.steps ?? []).filter((step) => step.state === "pending").slice(0, 3) as step}<li>{step.title} · {step.required ? "Required" : "Optional"}</li>{/each}</ul>
+            <h2>{setupStarted ? "Continue setting up Allstarr" : "Set up Allstarr"}</h2>
+            <p>
+              {setupStarted ? "Your progress is saved." : "A few optional steps:"} Review sources, playlists and household
+              settings when you are ready.
+            </p>
+            <ul>
+              {#each (onboardingState.steps ?? []).filter(step => step.state === "pending").slice(0, 3) as step}<li>
+                  {step.title} · {step.required ? "Required" : "Optional"}
+                </li>{/each}
+            </ul>
             <Button href="#/settings/setup">{setupStarted ? "Continue setup" : "Start setup"}</Button>
           {/if}
         </section>
@@ -696,7 +890,7 @@
       {#if forbiddenRoute}
         <section class="panel empty-state" aria-labelledby="administrator-required-title">
           <span class="empty-orbit" aria-hidden="true">✦</span>
-                    <h2 id="administrator-required-title">This workspace is for administrators.</h2>
+          <h2 id="administrator-required-title">This workspace is for administrators.</h2>
           <p>Your Home, listening preferences, playlists, accounts, and personal activity remain available.</p>
           <div class="flex flex-wrap justify-center gap-2">
             <Button href="#/">Go to Home</Button>
@@ -722,7 +916,7 @@
       {:else}
         <section class="panel empty-state">
           <span class="empty-orbit" aria-hidden="true">✦</span>
-                    <h2>This Allstarr view does not exist.</h2>
+          <h2>This Allstarr view does not exist.</h2>
           <p>Use the navigation to return to a current workspace.</p>
         </section>
       {/if}
@@ -732,23 +926,32 @@
   <Dialog.Root bind:open={mobileMenuOpen}>
     <Dialog.Portal>
       <Dialog.Overlay class="dialog-overlay" />
-      <Dialog.Content class="source-dialog mobile-menu-sheet" onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        (mobileMenuTrigger?.offsetParent ? mobileMenuTrigger : sidebarExpander)?.focus();
-      }}>
+      <Dialog.Content
+        class="source-dialog mobile-menu-sheet"
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          (mobileMenuTrigger?.offsetParent ? mobileMenuTrigger : sidebarExpander)?.focus();
+        }}
+      >
         <header>
           <div>
             <Dialog.Title>More</Dialog.Title>
-            <Dialog.Description>{administrator ? "Preferences, sources, settings and your account." : "Preferences, connections and your account."}</Dialog.Description>
+            <Dialog.Description>
+              {administrator
+                ? "Preferences, sources, settings and your account."
+                : "Preferences, connections and your account."}
+            </Dialog.Description>
           </div>
-          <Dialog.Close class="icon-button" aria-label="Close more destinations"><X size={18} aria-hidden="true" /></Dialog.Close>
+          <Dialog.Close class="icon-button" aria-label="Close more destinations">
+            <X size={18} aria-hidden="true" />
+          </Dialog.Close>
         </header>
 
         <div class="mobile-menu-body">
           <section class="mobile-sheet-profile" aria-label="Signed-in account">
             <span class="avatar" aria-hidden="true">
               {#if session.user?.avatarUrl && !avatarFailed}
-                <img src={adminUrl(session.user.avatarUrl)} alt="" onerror={() => avatarFailed = true} />
+                <img src={adminUrl(session.user.avatarUrl)} alt="" onerror={() => (avatarFailed = true)} />
               {:else}
                 <span>{initials}</span>
               {/if}
@@ -765,12 +968,22 @@
                 href={destination.href}
                 class:active={activeDestination.href === destination.href}
                 aria-current={activeDestination.href === destination.href ? "page" : undefined}
-                onclick={() => mobileMenuOpen = false}
+                onclick={() => (mobileMenuOpen = false)}
               >
                 <span class="nav-icon"><UiIcon name={destination.icon} /></span>
                 <span>
                   <strong>{destination.label}</strong>
-                  <small>{destination.href === "#/settings/listening" ? "Quality, explicit songs and track labels for your account" : destination.href === "#/report" ? "Send a note to your administrator" : destination.label === "Sources" ? (administrator ? "Music services, accounts and extensions" : "Music services and your accounts") : "Deployment and operator controls"}</small>
+                  <small>
+                    {destination.href === "#/settings/listening"
+                      ? "Quality, explicit songs and track labels for your account"
+                      : destination.href === "#/report"
+                        ? "Send a note to your administrator"
+                        : destination.label === "Sources"
+                          ? administrator
+                            ? "Music services, accounts and extensions"
+                            : "Music services and your accounts"
+                          : "Deployment and operator controls"}
+                  </small>
                 </span>
               </a>
             {/each}
@@ -779,20 +992,26 @@
           <div class="mobile-menu-actions">
             <button type="button" onclick={cycleTheme}>
               <ThemeIcon aria-hidden="true" />
-              <span><strong>Appearance</strong> <small>{themeMode[0].toUpperCase() + themeMode.slice(1)} · switch to {nextTheme}</small></span>
+              <span>
+                <strong>Appearance</strong>
+                <small>{themeMode[0].toUpperCase() + themeMode.slice(1)} · switch to {nextTheme}</small>
+              </span>
             </button>
             {#if oidc.linked}<button type="button" disabled={authBusy} onclick={() => void disconnectSso()}>
-              <UiIcon name="unlink" />
-              <span><strong>Disconnect {oidc.displayName}</strong> <small>Your media-server sign-in stays</small></span>
-            </button>{/if}
+                <UiIcon name="unlink" />
+                <span>
+                  <strong>Disconnect {oidc.displayName}</strong> <small>Your media-server sign-in stays</small>
+                </span>
+              </button>{/if}
             <button type="button" disabled={authBusy} onclick={() => void logout()}>
               <UiIcon name="logout" />
-              <span><strong>{authBusy ? "Signing out…" : "Sign out"}</strong> <small>End this Allstarr session</small></span>
+              <span>
+                <strong>{authBusy ? "Signing out…" : "Sign out"}</strong> <small>End this Allstarr session</small>
+              </span>
             </button>
           </div>
         </div>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>
-
 {/if}

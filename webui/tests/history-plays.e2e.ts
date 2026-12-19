@@ -8,26 +8,68 @@ import { expectContainedMobileGeometry } from "./mobile-geometry";
 const now = new Date("2026-12-13T15:00:00Z");
 const hours = (count: number) => new Date(now.getTime() - count * 3_600_000).toISOString();
 const firstPage: HistoryPlay[] = [
-  { id: "aaaaaaaa-0000-4000-8000-000000000001", title: "Midnight City", artist: "M83", album: "Hurry Up, We're Dreaming", playedAt: hours(1), source: "protocol", matched: true },
-  { id: "aaaaaaaa-0000-4000-8000-000000000002", title: "Dreams", artist: "Fleetwood Mac", album: "Rumours", playedAt: hours(2), source: "listenbrainz-api", matched: true },
-  { id: "aaaaaaaa-0000-4000-8000-000000000003", title: "Untitled demo", artist: "Unknown Band", album: null, playedAt: hours(30), source: "import", matched: false },
+  {
+    id: "aaaaaaaa-0000-4000-8000-000000000001",
+    title: "Midnight City",
+    artist: "M83",
+    album: "Hurry Up, We're Dreaming",
+    playedAt: hours(1),
+    source: "protocol",
+    matched: true,
+  },
+  {
+    id: "aaaaaaaa-0000-4000-8000-000000000002",
+    title: "Dreams",
+    artist: "Fleetwood Mac",
+    album: "Rumours",
+    playedAt: hours(2),
+    source: "listenbrainz-api",
+    matched: true,
+  },
+  {
+    id: "aaaaaaaa-0000-4000-8000-000000000003",
+    title: "Untitled demo",
+    artist: "Unknown Band",
+    album: null,
+    playedAt: hours(30),
+    source: "import",
+    matched: false,
+  },
 ];
 const olderPage: HistoryPlay[] = [
-  { id: "aaaaaaaa-0000-4000-8000-000000000004", title: "Heroes", artist: "David Bowie", album: "\"Heroes\"", playedAt: hours(24 * 9), source: "protocol", matched: true },
+  {
+    id: "aaaaaaaa-0000-4000-8000-000000000004",
+    title: "Heroes",
+    artist: "David Bowie",
+    album: '"Heroes"',
+    playedAt: hours(24 * 9),
+    source: "protocol",
+    matched: true,
+  },
 ];
 
 async function mockHistoryPlays(page: Page, options: { failPlays?: boolean; empty?: boolean } = {}) {
   await mockIntelligence(page);
-  const state = { plays: options.empty ? [] as HistoryPlay[] : structuredClone(firstPage), older: structuredClone(olderPage),
-    listQueries: [] as string[], edits: [] as { id: string; body: unknown }[], removed: [] as string[] };
+  const state = {
+    plays: options.empty ? ([] as HistoryPlay[]) : structuredClone(firstPage),
+    older: structuredClone(olderPage),
+    listQueries: [] as string[],
+    edits: [] as { id: string; body: unknown }[],
+    removed: [] as string[],
+  };
   await page.route("**/api/admin/history/plays**", async route => {
-    const request = route.request(), url = new URL(request.url());
+    const request = route.request(),
+      url = new URL(request.url());
     const id = url.pathname.split("/").at(-1)!;
     if (request.method() === "PATCH") {
       const body = request.postDataJSON() as Partial<HistoryPlay>;
       state.edits.push({ id, body });
       const index = state.plays.findIndex(item => item.id === id);
-      const edited = { ...state.plays[index], ...body, matched: body.title || body.artist ? false : state.plays[index].matched };
+      const edited = {
+        ...state.plays[index],
+        ...body,
+        matched: body.title || body.artist ? false : state.plays[index].matched,
+      };
       state.plays[index] = edited;
       return route.fulfill({ json: edited });
     }
@@ -37,9 +79,12 @@ async function mockHistoryPlays(page: Page, options: { failPlays?: boolean; empt
       return route.fulfill({ status: 204 });
     }
     state.listQueries.push(url.search);
-    if (options.failPlays) return route.fulfill({ status: 403, json: { error: "A linked backend listener is required." } });
+    if (options.failPlays)
+      return route.fulfill({ status: 403, json: { error: "A linked backend listener is required." } });
     if (url.searchParams.get("before")) return route.fulfill({ json: { plays: state.older, next: null } });
-    return route.fulfill({ json: { plays: state.plays, next: options.empty ? null : state.plays.at(-1)?.playedAt ?? null } });
+    return route.fulfill({
+      json: { plays: state.plays, next: options.empty ? null : (state.plays.at(-1)?.playedAt ?? null) },
+    });
   });
   return state;
 }
@@ -56,38 +101,39 @@ async function shot(page: Page, name: string, width: number, theme: "light" | "d
   const folder = process.env.ALLSTARR_SCREENSHOT_DIR ?? "test-results/shots-history";
   await mkdir(folder, { recursive: true });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  const dialog = await page.getByRole("dialog").count() + await page.getByRole("alertdialog").count();
+  const dialog = (await page.getByRole("dialog").count()) + (await page.getByRole("alertdialog").count());
   await page.screenshot({ path: `${folder}/${name}-${width}-${theme}.png`, fullPage: !dialog });
 }
 
-for (const width of [360, 768, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`History plays, edit panel and remove at ${width}px ${theme}`, async ({ page }) => {
-    await appearance(page, width, theme);
-    await mockHistoryPlays(page);
-    await openHistory(page);
-    await expect(page.getByRole("tab", { name: "History", exact: true })).toHaveAttribute("aria-selected", "true");
-    const plays = page.getByRole("region", { name: "Your plays", exact: true });
-    await expect(plays.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
-    await expect(plays).toContainText("Midnight City");
-    await expect(plays).toContainText("Listening app");
-    await expect(plays).toContainText("Not matched");
-    await shot(page, "history-plays", width, theme);
+for (const width of [360, 768, 1280])
+  for (const theme of ["light", "dark"] as const) {
+    test(`History plays, edit panel and remove at ${width}px ${theme}`, async ({ page }) => {
+      await appearance(page, width, theme);
+      await mockHistoryPlays(page);
+      await openHistory(page);
+      await expect(page.getByRole("tab", { name: "History", exact: true })).toHaveAttribute("aria-selected", "true");
+      const plays = page.getByRole("region", { name: "Your plays", exact: true });
+      await expect(plays.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+      await expect(plays).toContainText("Midnight City");
+      await expect(plays).toContainText("Listening app");
+      await expect(plays).toContainText("Not matched");
+      await shot(page, "history-plays", width, theme);
 
-    await plays.getByRole("button", { name: /^Edit Dreams by Fleetwood Mac/ }).click();
-    const panel = page.getByRole("dialog", { name: "Dreams", exact: true });
-    await expect(panel.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Dreams");
-    await expect(panel.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
-    await shot(page, "history-plays-panel", width, theme);
+      await plays.getByRole("button", { name: /^Edit Dreams by Fleetwood Mac/ }).click();
+      const panel = page.getByRole("dialog", { name: "Dreams", exact: true });
+      await expect(panel.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Dreams");
+      await expect(panel.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+      await shot(page, "history-plays-panel", width, theme);
 
-    await panel.getByRole("button", { name: "Remove play", exact: true }).click();
-    const confirm = page.getByRole("alertdialog", { name: "Remove this play?", exact: true });
-    await expect(confirm).toContainText("Scrobbles already sent to Last.fm or ListenBrainz stay there.");
-    await shot(page, "history-plays-remove", width, theme);
-    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await page.keyboard.press("Escape");
-    await expect(panel).toBeHidden();
-  });
-}
+      await panel.getByRole("button", { name: "Remove play", exact: true }).click();
+      const confirm = page.getByRole("alertdialog", { name: "Remove this play?", exact: true });
+      await expect(confirm).toContainText("Scrobbles already sent to Last.fm or ListenBrainz stay there.");
+      await shot(page, "history-plays-remove", width, theme);
+      await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+    });
+  }
 
 test("Editing a play sends only what changed and keeps the list in order", async ({ page }) => {
   const state = await mockHistoryPlays(page);
@@ -102,15 +148,26 @@ test("Editing a play sends only what changed and keeps the list in order", async
   await panel.getByRole("textbox", { name: "Title", exact: true }).fill("Teardrop");
   await panel.getByRole("textbox", { name: "Artist", exact: true }).fill("Massive Attack");
   await panel.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(() => state.edits).toEqual([{ id: firstPage[2].id, body: { title: "Teardrop", artist: "Massive Attack" } }]);
+  await expect
+    .poll(() => state.edits)
+    .toEqual([{ id: firstPage[2].id, body: { title: "Teardrop", artist: "Massive Attack" } }]);
   await expect(page.getByText("Play updated. It will be matched to the corrected song.")).toBeVisible();
   await expect(plays).toContainText("Teardrop");
-  await expect(page.getByRole("dialog", { name: "Teardrop", exact: true }).getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await expect(
+    page.getByRole("dialog", { name: "Teardrop", exact: true }).getByRole("button", { name: "Save", exact: true }),
+  ).toBeDisabled();
 
   // A new time moves the play to its place among the loaded plays.
-  const local = await page.evaluate(() => { const date = new Date(Date.now() - 90 * 60_000); const pad = (n: number) => String(n).padStart(2, "0"); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`; });
+  const local = await page.evaluate(() => {
+    const date = new Date(Date.now() - 90 * 60_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  });
   await page.getByRole("dialog", { name: "Teardrop", exact: true }).getByLabel("Played at").fill(local);
-  await page.getByRole("dialog", { name: "Teardrop", exact: true }).getByRole("button", { name: "Save", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Teardrop", exact: true })
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
   await expect.poll(() => state.edits.length).toBe(2);
   expect(Object.keys(state.edits[1].body as object)).toEqual(["playedAt"]);
   await expect(plays.getByRole("button", { name: /^Edit / }).nth(1)).toHaveAccessibleName(/^Edit Teardrop/);
@@ -126,7 +183,10 @@ test("A play is removed from the keyboard after an in-page confirm", async ({ pa
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Next play", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Dreams", exact: true })).toBeVisible();
-  await page.getByRole("dialog", { name: "Dreams", exact: true }).getByRole("button", { name: "Previous play", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Dreams", exact: true })
+    .getByRole("button", { name: "Previous play", exact: true })
+    .click();
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Remove play", exact: true }).focus();
   await page.keyboard.press("Enter");

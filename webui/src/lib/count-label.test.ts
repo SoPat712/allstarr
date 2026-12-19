@@ -18,7 +18,9 @@ describe("count labels", () => {
     expect(countLabel(1, "copy", "copies")).toBe("1 copy");
     expect(countLabel(2, "copy", "copies")).toBe("2 copies");
     expect(countLabel(1, "source is failing checks", "sources are failing checks")).toBe("1 source is failing checks");
-    expect(countLabel(2, "source is failing checks", "sources are failing checks")).toBe("2 sources are failing checks");
+    expect(countLabel(2, "source is failing checks", "sources are failing checks")).toBe(
+      "2 sources are failing checks",
+    );
     expect(countLabel(1, "more thing", "more things")).toBe("1 more thing");
     expect(countLabel(1, "slow start")).toBe("1 slow start");
   });

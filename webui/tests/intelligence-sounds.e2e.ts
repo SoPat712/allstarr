@@ -2,7 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockForYou } from "./for-you-fixtures";
 import type { AudioMuseConnection, AudioMuseStatus } from "../src/lib/api";
 
-const ready: AudioMuseStatus = { reason: null, accessibleLibrarySongs: 1400, analyzedSongs: 1240, coverageComplete: true };
+const ready: AudioMuseStatus = {
+  reason: null,
+  accessibleLibrarySongs: 1400,
+  analyzedSongs: 1240,
+  coverageComplete: true,
+};
 
 async function mockSoundSettings(page: Page, administrator = true, initialStatus = ready) {
   const state = {
@@ -15,7 +20,8 @@ async function mockSoundSettings(page: Page, administrator = true, initialStatus
   };
   await mockForYou(page, { admin: administrator });
   await page.route("**/api/admin/audiomuse/**", async route => {
-    const request = route.request(), path = new URL(request.url()).pathname.split("/").at(-1)!;
+    const request = route.request(),
+      path = new URL(request.url()).pathname.split("/").at(-1)!;
     const body = request.postData() ? request.postDataJSON() : null;
     state.calls.push({ path, method: request.method(), body });
     if (path === "status") {
@@ -24,7 +30,11 @@ async function mockSoundSettings(page: Page, administrator = true, initialStatus
     }
     if (path === "connection") {
       if (body) {
-        state.connection = { baseUrl: body.baseUrl, keyConfigured: state.connection.keyConfigured || Boolean(body.apiKey), revision: 1 };
+        state.connection = {
+          baseUrl: body.baseUrl,
+          keyConfigured: state.connection.keyConfigured || Boolean(body.apiKey),
+          revision: 1,
+        };
         state.status = { ...ready };
       }
       return route.fulfill({ json: state.connection });
@@ -116,8 +126,11 @@ test("Connection saves can be retried after a temporary error", async ({ page })
 });
 
 test("A saved key never reads as not set up when AudioMuse says why it can't be used", async ({ page }) => {
-  for (const [reason, label] of [["key_rejected", "AudioMuse refused the key"], ["unsupported_version", "This AudioMuse version isn't supported"],
-    ["not_linked", "AudioMuse isn't linked to this Jellyfin server"]] as const) {
+  for (const [reason, label] of [
+    ["key_rejected", "AudioMuse refused the key"],
+    ["unsupported_version", "This AudioMuse version isn't supported"],
+    ["not_linked", "AudioMuse isn't linked to this Jellyfin server"],
+  ] as const) {
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await mockSoundSettings(page, true, { ...ready, reason, analyzedSongs: 0 });
     await openSoundSettings(page);
@@ -127,16 +140,23 @@ test("A saved key never reads as not set up when AudioMuse says why it can't be 
   }
 });
 
-for (const [width, theme] of [[1280, "dark"], [390, "light"]] as const) test(`AudioMuse shows its own logo at ${width}px ${theme}`, async ({ page }, testInfo) => {
-  await page.setViewportSize({ width, height: 900 });
-  await page.emulateMedia({ colorScheme: theme });
-  await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
-  await mockSoundSettings(page);
-  await page.route("**/images/providers/brands/audiomuse/color.png", route =>
-    route.fulfill({ path: new URL("../../allstarr/wwwroot/images/providers/brands/audiomuse/color.png", import.meta.url).pathname }));
-  await openSoundSettings(page);
-  const logo = page.locator(".sound-hero .sound-logo");
-  await expect(logo).toBeVisible();
-  await expect.poll(() => logo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-  await page.locator(".sound-hero").screenshot({ path: testInfo.outputPath(`audiomuse-logo-${width}-${theme}.png`) });
-});
+for (const [width, theme] of [
+  [1280, "dark"],
+  [390, "light"],
+] as const)
+  test(`AudioMuse shows its own logo at ${width}px ${theme}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
+    await mockSoundSettings(page);
+    await page.route("**/images/providers/brands/audiomuse/color.png", route =>
+      route.fulfill({
+        path: new URL("../../allstarr/wwwroot/images/providers/brands/audiomuse/color.png", import.meta.url).pathname,
+      }),
+    );
+    await openSoundSettings(page);
+    const logo = page.locator(".sound-hero .sound-logo");
+    await expect(logo).toBeVisible();
+    await expect.poll(() => logo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await page.locator(".sound-hero").screenshot({ path: testInfo.outputPath(`audiomuse-logo-${width}-${theme}.png`) });
+  });

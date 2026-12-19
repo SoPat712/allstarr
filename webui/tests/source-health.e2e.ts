@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 import { clickWhenStable, responses, mockApi, sourceHistory, sourcePause } from "./app-api-mocks";
 
-test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
+test.afterEach(async ({ page }) => {
+  expect(await page.pageErrors()).toEqual([]);
+});
 
 for (const width of [320, 390, 1280]) {
   for (const theme of ["light", "dark"] as const) {
@@ -10,9 +12,20 @@ for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
       await mockApi(page);
-      await page.route("**/api/admin/providers/status", route => route.fulfill({ json: [sourcePause, {
-        ...sourcePause, providerAccountId: null, providerAccountName: null, accountScope: "public", capability: "metadata",
-      }] }));
+      await page.route("**/api/admin/providers/status", route =>
+        route.fulfill({
+          json: [
+            sourcePause,
+            {
+              ...sourcePause,
+              providerAccountId: null,
+              providerAccountName: null,
+              accountScope: "public",
+              capability: "metadata",
+            },
+          ],
+        }),
+      );
       let reads = 0;
       await page.route("**/api/admin/providers/lumen-audio/health-history**", route => {
         reads++;
@@ -52,10 +65,23 @@ test("Source health Resume now clears the pause and recovers from a failed reque
   await mockApi(page);
   let resumed = false;
   let attempts = 0;
-  await page.route("**/api/admin/providers/status", route => route.fulfill({ json: resumed ? [{
-    ...sourcePause, canAttempt: true, automaticRetryAt: null, automaticPausedAt: null,
-  }] : [sourcePause] }));
-  await page.route("**/api/admin/providers/lumen-audio/health-history**", route => route.fulfill({ json: sourceHistory }));
+  await page.route("**/api/admin/providers/status", route =>
+    route.fulfill({
+      json: resumed
+        ? [
+            {
+              ...sourcePause,
+              canAttempt: true,
+              automaticRetryAt: null,
+              automaticPausedAt: null,
+            },
+          ]
+        : [sourcePause],
+    }),
+  );
+  await page.route("**/api/admin/providers/lumen-audio/health-history**", route =>
+    route.fulfill({ json: sourceHistory }),
+  );
   await page.route("**/api/admin/providers/lumen-audio/resume/streaming?accountId=account", route => {
     expect(route.request().method()).toBe("POST");
     attempts++;
@@ -66,7 +92,9 @@ test("Source health Resume now clears the pause and recovers from a failed reque
   await page.goto("#/integrations/services/lumen-audio");
   const routing = page.getByRole("region", { name: "Automatic routing" });
   await expect(routing).toContainText("Started");
-  const strip = page.getByRole("region", { name: "Last 30 checks", exact: true }).getByRole("group", { name: /^9 recorded checks, oldest to newest;/ });
+  const strip = page
+    .getByRole("region", { name: "Last 30 checks", exact: true })
+    .getByRole("group", { name: /^9 recorded checks, oldest to newest;/ });
   await expect(strip).toBeVisible();
   await expect(strip.locator('[data-outcome]:not([data-outcome="empty"])')).toHaveCount(9);
   await routing.getByRole("button", { name: "Resume now" }).click();
@@ -82,8 +110,9 @@ test("Source health history recovers from an error without busying Refresh", asy
   let reads = 0;
   await page.route("**/api/admin/providers/lumen-audio/health-history**", route => {
     reads++;
-    return reads === 1 ? route.fulfill({ status: 503, json: { error: "Unavailable" } }) :
-      route.fulfill({ json: { ...sourceHistory, checks: [], counts: { passed: 0, failed: 0, neutral: 0 } } });
+    return reads === 1
+      ? route.fulfill({ status: 503, json: { error: "Unavailable" } })
+      : route.fulfill({ json: { ...sourceHistory, checks: [], counts: { passed: 0, failed: 0, neutral: 0 } } });
   });
   await page.goto("#/integrations/services/lumen-audio");
   const history = page.getByRole("group", { name: /Recent diagnostic checks/ });
@@ -100,16 +129,26 @@ test("Source health history recovers from an error without busying Refresh", asy
 test("Source health history ignores a response after changing source", async ({ page }) => {
   await mockApi(page);
   let release!: () => void;
-  const pending = new Promise<void>(resolve => { release = resolve; });
-  let requested = false, returned = false;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let requested = false,
+    returned = false;
   await page.route("**/api/admin/providers/lumen-audio/health-history**", async route => {
     requested = true;
     await pending;
-    await route.fulfill({ json: sourceHistory }).catch(() => {}).finally(() => { returned = true; });
+    await route
+      .fulfill({ json: sourceHistory })
+      .catch(() => {})
+      .finally(() => {
+        returned = true;
+      });
   });
   await page.goto("#/integrations/services/lumen-audio");
   await expect.poll(() => requested).toBe(true);
-  await page.evaluate(() => { location.hash = "#/integrations/services/spotify"; });
+  await page.evaluate(() => {
+    location.hash = "#/integrations/services/spotify";
+  });
   const panel = page.getByRole("dialog", { name: "Spotify", exact: true });
   await expect(panel.getByText("This source isn't checked automatically", { exact: true })).toBeVisible();
   release();
@@ -127,10 +166,15 @@ test("Source health retry follows server time and refreshes quietly once", async
   let historyReads = 0;
   await page.route("**/api/admin/providers/status", route => {
     statusReads++;
-    return route.fulfill({ json: [{ ...sourcePause,
-      automaticRetryAt: statusReads === 1 ? "2030-04-05T12:00:02.000Z" : null,
-      canAttempt: statusReads > 1,
-    }] });
+    return route.fulfill({
+      json: [
+        {
+          ...sourcePause,
+          automaticRetryAt: statusReads === 1 ? "2030-04-05T12:00:02.000Z" : null,
+          canAttempt: statusReads > 1,
+        },
+      ],
+    });
   });
   await page.route("**/api/admin/providers/lumen-audio/health-history**", route => {
     historyReads++;
@@ -158,10 +202,14 @@ test("Source health retry follows server time and refreshes quietly once", async
 
 test("Source health history stays private to administrators", async ({ page }) => {
   await mockApi(page);
-  await page.route("**/api/admin/auth/me", route => route.fulfill({ json: {
-    ...(responses["/api/admin/auth/me"] as object),
-    user: { id: "user", allstarrUserId: "user", name: "Tester", isAdministrator: false },
-  } }));
+  await page.route("**/api/admin/auth/me", route =>
+    route.fulfill({
+      json: {
+        ...(responses["/api/admin/auth/me"] as object),
+        user: { id: "user", allstarrUserId: "user", name: "Tester", isAdministrator: false },
+      },
+    }),
+  );
   let reads = 0;
   await page.route("**/api/admin/providers/*/health-history**", route => {
     reads++;

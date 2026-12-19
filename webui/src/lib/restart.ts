@@ -6,7 +6,7 @@ export async function waitForRestart(signal?: AbortSignal): Promise<void> {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     if (signal?.aborted) throw new Error("Restart check cancelled.");
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise(resolve => setTimeout(resolve, 1000));
     try {
       const attempt = AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])]);
       const health = await fetch(adminUrl("/health"), { cache: "no-store", signal: attempt });
@@ -15,9 +15,13 @@ export async function waitForRestart(signal?: AbortSignal): Promise<void> {
       if (!response.ok) continue;
       const session: Session = await response.json();
       if (!session.restartPending && session.backendConfigured !== false) return;
-    } catch { if (signal?.aborted) throw new Error("Restart check cancelled."); }
+    } catch {
+      if (signal?.aborted) throw new Error("Restart check cancelled.");
+    }
   }
-  throw new Error("Settings are saved, but Allstarr has not come back after a minute. If its container has stopped, start it again, then reload this page. It only restarts by itself when its restart policy is \"unless-stopped\" or \"always\".");
+  throw new Error(
+    'Settings are saved, but Allstarr has not come back after a minute. If its container has stopped, start it again, then reload this page. It only restarts by itself when its restart policy is "unless-stopped" or "always".',
+  );
 }
 
 // Allstarr restarts as soon as access is saved, so a dropped connection here usually means the save landed.
@@ -29,7 +33,11 @@ export function savedBeforeRestart(cause: unknown): boolean {
 const restoredKey = "allstarr.access-restored";
 
 export function markAccessRestored(): void {
-  try { sessionStorage.setItem(restoredKey, "1"); } catch { /* The confirmation is optional. */ }
+  try {
+    sessionStorage.setItem(restoredKey, "1");
+  } catch {
+    /* The confirmation is optional. */
+  }
 }
 
 export function consumeAccessRestored(): boolean {
@@ -37,5 +45,7 @@ export function consumeAccessRestored(): boolean {
     const restored = sessionStorage.getItem(restoredKey) === "1";
     sessionStorage.removeItem(restoredKey);
     return restored;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }

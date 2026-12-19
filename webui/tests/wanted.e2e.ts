@@ -4,30 +4,91 @@ import { mockForYou } from "./for-you-fixtures";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 const hours = (count: number) => new Date(Date.now() + count * 3_600_000).toISOString();
-const roadTrip = "22222222-2222-4222-8222-222222222222", mellow = "33333333-3333-4333-8333-333333333333";
+const roadTrip = "22222222-2222-4222-8222-222222222222",
+  mellow = "33333333-3333-4333-8333-333333333333";
 const otherListener = "44444444-4444-4444-8444-444444444444";
 function song(id: string, overrides: Partial<WantedSong>): WantedSong {
   return {
-    id, kind: "playlist", cause: "noMatch", reason: "No service has this song yet.", title: "Song", artist: "North", album: "Open skies",
-    playlistName: "Road trip", playlistLinkId: roadTrip, promotionRunId: null, itemId: null, attempts: 1,
-    firstSeenAt: "2026-12-10T12:00:00Z", lastTriedAt: "2026-12-13T08:00:00Z", nextTryAt: hours(4), waitingOn: null, ...overrides,
+    id,
+    kind: "playlist",
+    cause: "noMatch",
+    reason: "No service has this song yet.",
+    title: "Song",
+    artist: "North",
+    album: "Open skies",
+    playlistName: "Road trip",
+    playlistLinkId: roadTrip,
+    promotionRunId: null,
+    itemId: null,
+    attempts: 1,
+    firstSeenAt: "2026-12-10T12:00:00Z",
+    lastTriedAt: "2026-12-13T08:00:00Z",
+    nextTryAt: hours(4),
+    waitingOn: null,
+    ...overrides,
   };
 }
 const ownSongs = (): WantedSong[] => [
   song("a0000000-0000-4000-8000-000000000001", { title: "Blue morning", attempts: 2 }),
-  song("a0000000-0000-4000-8000-000000000002", { title: "Golden hour", artist: "Mira", album: "Warm light", cause: "needsReview", reason: "A possible match is waiting for a look.", attempts: 0, lastTriedAt: null }),
-  song("a0000000-0000-4000-8000-000000000003", { title: "Night swim", artist: "Cedar", album: null, cause: "unavailable", reason: "Matched, but no service can play it right now.", playlistName: "Mellow", playlistLinkId: mellow, waitingOn: "qobuz", nextTryAt: hours(1) }),
-  song("a0000000-0000-4000-8000-000000000004", { title: "A very long song title that keeps going so the row has to cope with it on a small phone", artist: "Willow and the Extremely Long Band Name", album: "Open skies (Deluxe Anniversary Edition)", kind: "addition", cause: "additionFailed", reason: "Adding it to the library stopped on an error.", playlistName: null, playlistLinkId: null, promotionRunId: "b0000000-0000-4000-8000-000000000001", attempts: 5 }),
+  song("a0000000-0000-4000-8000-000000000002", {
+    title: "Golden hour",
+    artist: "Mira",
+    album: "Warm light",
+    cause: "needsReview",
+    reason: "A possible match is waiting for a look.",
+    attempts: 0,
+    lastTriedAt: null,
+  }),
+  song("a0000000-0000-4000-8000-000000000003", {
+    title: "Night swim",
+    artist: "Cedar",
+    album: null,
+    cause: "unavailable",
+    reason: "Matched, but no service can play it right now.",
+    playlistName: "Mellow",
+    playlistLinkId: mellow,
+    waitingOn: "qobuz",
+    nextTryAt: hours(1),
+  }),
+  song("a0000000-0000-4000-8000-000000000004", {
+    title: "A very long song title that keeps going so the row has to cope with it on a small phone",
+    artist: "Willow and the Extremely Long Band Name",
+    album: "Open skies (Deluxe Anniversary Edition)",
+    kind: "addition",
+    cause: "additionFailed",
+    reason: "Adding it to the library stopped on an error.",
+    playlistName: null,
+    playlistLinkId: null,
+    promotionRunId: "b0000000-0000-4000-8000-000000000001",
+    attempts: 5,
+  }),
 ];
 
 async function mockWanted(page: Page, options: { admin?: boolean; songs?: WantedSong[]; others?: WantedSong[] } = {}) {
   await mockForYou(page, { admin: options.admin });
-  const state = { songs: options.songs ?? ownSongs(), others: options.others ?? [], reads: [] as (string | null)[], retries: [] as { id: string; userId: string | null }[] };
-  await page.route("**/api/admin/ui/schema", route => route.fulfill({ json: { providers: [{ id: "qobuz", name: "Qobuz" }], configSections: [] } }));
-  await page.route("**/api/admin/provider-accounts", route => route.fulfill({ json: { accounts: [], audienceUsers: [
-    { id: "listener", displayName: "Avery Quinn", isTrustedListener: false }, { id: otherListener, displayName: "Robin Lake", isTrustedListener: false }] } }));
+  const state = {
+    songs: options.songs ?? ownSongs(),
+    others: options.others ?? [],
+    reads: [] as (string | null)[],
+    retries: [] as { id: string; userId: string | null }[],
+  };
+  await page.route("**/api/admin/ui/schema", route =>
+    route.fulfill({ json: { providers: [{ id: "qobuz", name: "Qobuz" }], configSections: [] } }),
+  );
+  await page.route("**/api/admin/provider-accounts", route =>
+    route.fulfill({
+      json: {
+        accounts: [],
+        audienceUsers: [
+          { id: "listener", displayName: "Avery Quinn", isTrustedListener: false },
+          { id: otherListener, displayName: "Robin Lake", isTrustedListener: false },
+        ],
+      },
+    }),
+  );
   await page.route("**/api/admin/wanted**", async route => {
-    const url = new URL(route.request().url()), userId = url.searchParams.get("userId");
+    const url = new URL(route.request().url()),
+      userId = url.searchParams.get("userId");
     const list = userId === otherListener ? state.others : state.songs;
     const retry = url.pathname.match(/\/api\/admin\/wanted\/([^/]+)\/retry$/);
     if (retry && route.request().method() === "POST") {
@@ -80,7 +141,10 @@ test("Lists wanted songs by playlist, filters by cause and tries one again", asy
   await expect(panel).toContainText("Matched, but no service can play it right now.");
   await expect(panel).toContainText("Waiting for Qobuz to work again");
   await expect(panel).toContainText("Mellow");
-  await expect(panel.getByRole("link", { name: "Open Mellow" })).toHaveAttribute("href", `#/library/playlists?playlist=${mellow}`);
+  await expect(panel.getByRole("link", { name: "Open Mellow" })).toHaveAttribute(
+    "href",
+    `#/library/playlists?playlist=${mellow}`,
+  );
   await panel.getByRole("button", { name: "Try now", exact: true }).click();
   await expect(page.getByText("Looking for Night swim again now.", { exact: false })).toBeVisible();
   await expect(panel).not.toContainText("Waiting for Qobuz");
@@ -118,7 +182,10 @@ test("The wanted list works from the keyboard", async ({ page }) => {
 });
 
 test("An administrator looks at another listener's wanted songs", async ({ page }) => {
-  const state = await mockWanted(page, { admin: true, others: [song("c0000000-0000-4000-8000-000000000001", { title: "Open skies", playlistName: "Shared mix" })] });
+  const state = await mockWanted(page, {
+    admin: true,
+    others: [song("c0000000-0000-4000-8000-000000000001", { title: "Open skies", playlistName: "Shared mix" })],
+  });
   await page.goto("/#/library/wanted");
   await expect(page.locator(".wanted-list .item-row")).toHaveCount(4);
   await page.getByRole("button", { name: "Listener", exact: true }).click();
@@ -140,24 +207,28 @@ test("An administrator looks at another listener's wanted songs", async ({ page 
   await expect(page.getByRole("heading", { name: "Nothing is missing for Robin Lake" })).toBeVisible();
 });
 
-for (const width of [360, 768, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`Wanted list and song panel fit at ${width}px ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await mockWanted(page, { admin: true });
-    await page.goto("/#/library/wanted");
-    await expect(page.locator(".wanted-list .item-row")).toHaveCount(4);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    if (width === 360) await expectContainedMobileGeometry(page);
-    await page.screenshot({ path: `test-results/shots-ui-wanted/wanted-list-${width}-${theme}.png`, fullPage: true });
-    await page.getByRole("button", { name: /^Open A very long song title/ }).click();
-    const panel = page.getByRole("dialog", { name: /A very long song title/ });
-    await expect(panel).toContainText("Adding it to the library stopped on an error.");
-    await expect(panel.getByRole("link", { name: "Open the addition" })).toHaveAttribute("href", "#/library/to-library?run=b0000000-0000-4000-8000-000000000001");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: `test-results/shots-ui-wanted/wanted-panel-${width}-${theme}.png` });
-  });
-}
+for (const width of [360, 768, 1280])
+  for (const theme of ["light", "dark"] as const) {
+    test(`Wanted list and song panel fit at ${width}px ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await mockWanted(page, { admin: true });
+      await page.goto("/#/library/wanted");
+      await expect(page.locator(".wanted-list .item-row")).toHaveCount(4);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      if (width === 360) await expectContainedMobileGeometry(page);
+      await page.screenshot({ path: `test-results/shots-ui-wanted/wanted-list-${width}-${theme}.png`, fullPage: true });
+      await page.getByRole("button", { name: /^Open A very long song title/ }).click();
+      const panel = page.getByRole("dialog", { name: /A very long song title/ });
+      await expect(panel).toContainText("Adding it to the library stopped on an error.");
+      await expect(panel.getByRole("link", { name: "Open the addition" })).toHaveAttribute(
+        "href",
+        "#/library/to-library?run=b0000000-0000-4000-8000-000000000001",
+      );
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: `test-results/shots-ui-wanted/wanted-panel-${width}-${theme}.png` });
+    });
+  }
 
 test("An empty wanted list explains what would show here", async ({ page }) => {
   await mockWanted(page, { songs: [] });

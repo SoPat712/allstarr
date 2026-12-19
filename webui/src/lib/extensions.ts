@@ -41,13 +41,17 @@ export function sessionSummary(session: ExtensionSession, locale?: string): Sess
 const sessionReasons: Record<string, string> = {
   grant_required: "Paste the link or code shown after verification.",
   grant_invalid: "That isn't a sign-in link. Copy the full link or code shown after verification.",
-  grant_wrong_extension: "That sign-in link belongs to a different extension. Start verification here and use the new link.",
+  grant_wrong_extension:
+    "That sign-in link belongs to a different extension. Start verification here and use the new link.",
   grant_rejected: "The service rejected this code. It may have expired or already been used. Start verification again.",
   session_rejected: "The service refused to start a sign-in for this extension version. Check for an extension update.",
   provider_unavailable: "The sign-in service is unavailable right now. Try again in a few minutes.",
-  origin_not_approved: "The sign-in service isn't in this extension's approved network access. Use Review access to allow it, then try again.",
-  unexpected_response: "The sign-in service returned an unexpected response. Try again, or check for an extension update.",
-  session_unreadable: "The saved sign-in couldn't be read, usually after restoring a backup made by an older version. Sign in again.",
+  origin_not_approved:
+    "The sign-in service isn't in this extension's approved network access. Use Review access to allow it, then try again.",
+  unexpected_response:
+    "The sign-in service returned an unexpected response. Try again, or check for an extension update.",
+  session_unreadable:
+    "The saved sign-in couldn't be read, usually after restoring a backup made by an older version. Sign in again.",
 };
 
 export function renewalFailureText(reasonCode?: string | null, expiresAt?: string | null) {
@@ -84,25 +88,43 @@ export function sessionReasonText(reasonCode?: string | null) {
 
 export function extensionFailureReason(reasonCode?: string | null) {
   if (!reasonCode) return "The extension could not be enabled.";
-  return packageFailureReasons[reasonCode.trim().toLowerCase()] ??
-    "The extension failed before it could start. Retry the package or install it again.";
+  return (
+    packageFailureReasons[reasonCode.trim().toLowerCase()] ??
+    "The extension failed before it could start. Retry the package or install it again."
+  );
 }
 
-export function extensionAttentionRow(item: ExtensionPackage, update?: ExtensionStoreItem, previous?: ExtensionPackage) {
+export function extensionAttentionRow(
+  item: ExtensionPackage,
+  update?: ExtensionStoreItem,
+  previous?: ExtensionPackage,
+) {
   const state = item.state.toLowerCase();
   const review = item.permissionReviewRequired || state === "reviewrequired";
-  const change = update ? `${item.version} → ${update.version}` : previous ? `${previous.version} → ${item.version}` : "";
+  const change = update
+    ? `${item.version} → ${update.version}`
+    : previous
+      ? `${previous.version} → ${item.version}`
+      : "";
   const action = update ? "update" : review ? "review" : state === "failed" ? "retry" : "enable";
-  if (update || review || state === "staged") return {
-    subtitle: change ? `Update ${change}${review ? " · asks for new access" : ""}` : review ? "Access needs review" : "Ready to enable",
-    pill: review ? "New access" : change ? "New version" : "Off",
-    tone: review ? "warn" as const : "neutral" as const,
-    action,
-  };
-  if (state === "failed") return {
-    subtitle: `Couldn't load: ${extensionFailureReason(item.failureCode)}`,
-    pill: "Failed", tone: "stop" as const, action,
-  };
+  if (update || review || state === "staged")
+    return {
+      subtitle: change
+        ? `Update ${change}${review ? " · asks for new access" : ""}`
+        : review
+          ? "Access needs review"
+          : "Ready to enable",
+      pill: review ? "New access" : change ? "New version" : "Off",
+      tone: review ? ("warn" as const) : ("neutral" as const),
+      action,
+    };
+  if (state === "failed")
+    return {
+      subtitle: `Couldn't load: ${extensionFailureReason(item.failureCode)}`,
+      pill: "Failed",
+      tone: "stop" as const,
+      action,
+    };
   return { subtitle: "Turned off", pill: "Off", tone: "neutral" as const, action };
 }
 
@@ -121,8 +143,11 @@ function formatSessionTime(value: string, locale?: string) {
 }
 
 export function compareVersions(left: string, right: string) {
-  const parts = (value: string) => value.replace(/^v/i, "").split(/[.+-]/)
-    .map((part) => /^\d+$/.test(part) ? Number(part) : part.toLowerCase());
+  const parts = (value: string) =>
+    value
+      .replace(/^v/i, "")
+      .split(/[.+-]/)
+      .map(part => (/^\d+$/.test(part) ? Number(part) : part.toLowerCase()));
   const a = parts(left);
   const b = parts(right);
   for (let index = 0; index < Math.max(a.length, b.length); index++) {
@@ -143,8 +168,7 @@ export function currentPackages(items: ExtensionPackage[]) {
     if (!["active", "disabled", "staged", "reviewrequired", "failed"].includes(item.state.toLowerCase())) continue;
     const key = item.extensionId.toLowerCase();
     const existing = current.get(key);
-    if (!existing || new Date(item.stagedAt ?? 0) >= new Date(existing.stagedAt ?? 0))
-      current.set(key, item);
+    if (!existing || new Date(item.stagedAt ?? 0) >= new Date(existing.stagedAt ?? 0)) current.set(key, item);
   }
   return [...current.values()];
 }
@@ -156,30 +180,42 @@ export const redundantExtensions: Readonly<Record<string, string>> = {
 };
 
 export function availablePackages(store: ExtensionStoreItem[], installed: ExtensionPackage[]) {
-  const versions = new Map(installed.map((item) => [item.extensionId.toLowerCase(), item.version]));
-  return store.filter((item) => versions.has(item.id.toLowerCase())
-    ? compareVersions(item.version, versions.get(item.id.toLowerCase())!) > 0
-    : !Object.hasOwn(redundantExtensions, item.id.toLowerCase()));
+  const versions = new Map(installed.map(item => [item.extensionId.toLowerCase(), item.version]));
+  return store.filter(item =>
+    versions.has(item.id.toLowerCase())
+      ? compareVersions(item.version, versions.get(item.id.toLowerCase())!) > 0
+      : !Object.hasOwn(redundantExtensions, item.id.toLowerCase()),
+  );
 }
 
 export function redundantOffers(store: ExtensionStoreItem[], installed: ExtensionPackage[]) {
-  const ids = new Set(installed.map((item) => item.extensionId.toLowerCase()));
-  return store.filter((item) => !ids.has(item.id.toLowerCase()) && Object.hasOwn(redundantExtensions, item.id.toLowerCase()))
-    .map((item) => ({ name: item.displayName, reason: redundantExtensions[item.id.toLowerCase()] }));
+  const ids = new Set(installed.map(item => item.extensionId.toLowerCase()));
+  return store
+    .filter(item => !ids.has(item.id.toLowerCase()) && Object.hasOwn(redundantExtensions, item.id.toLowerCase()))
+    .map(item => ({ name: item.displayName, reason: redundantExtensions[item.id.toLowerCase()] }));
 }
 
 export function valueChanges(current: string[], previous: string[]) {
   const before = new Set(previous);
   const after = new Set(current);
   return [
-    ...current.map((value) => ({ value, change: before.has(value) ? "unchanged" : "added" })),
-    ...previous.filter((value) => !after.has(value))
-      .map((value) => ({ value, change: "removed" })),
+    ...current.map(value => ({ value, change: before.has(value) ? "unchanged" : "added" })),
+    ...previous.filter(value => !after.has(value)).map(value => ({ value, change: "removed" })),
   ] as const;
 }
 
-export function extensionReviewAction({ needsPermissions, update, keepOff = false, busy = false, retry = false }: {
-  needsPermissions: boolean; update: boolean; keepOff?: boolean; busy?: boolean; retry?: boolean;
+export function extensionReviewAction({
+  needsPermissions,
+  update,
+  keepOff = false,
+  busy = false,
+  retry = false,
+}: {
+  needsPermissions: boolean;
+  update: boolean;
+  keepOff?: boolean;
+  busy?: boolean;
+  retry?: boolean;
 }) {
   if (busy) return update ? "Updating…" : "Turning on…";
   if (retry) return "Try again";
@@ -208,6 +244,12 @@ export function noAccountRank(id: string) {
 
 /** Catalog entries with the ones that need no account first, in their guide order; the rest keep their order. */
 export function noAccountFirst<T extends { id: string }>(items: T[]) {
-  const rank = (item: T) => { const index = noAccountRank(item.id); return index < 0 ? withoutAccount.length : index; };
-  return items.map((item, index) => ({ item, index })).sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index).map(entry => entry.item);
+  const rank = (item: T) => {
+    const index = noAccountRank(item.id);
+    return index < 0 ? withoutAccount.length : index;
+  };
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
+    .map(entry => entry.item);
 }

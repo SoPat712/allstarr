@@ -15,8 +15,8 @@ function matchFixture(administrator: boolean) {
     providerId: "spotify",
     state: "ambiguous",
     decisionSource: "manual_authority",
-    confidence: .92,
-    threshold: .9,
+    confidence: 0.92,
+    threshold: 0.9,
     title: "Layered song",
     artist: "Example artist",
     album: "Example album",
@@ -52,18 +52,28 @@ function matchFixture(administrator: boolean) {
     providerIdentities: [],
     reasons: ["title_match"],
     warnings: [],
-    candidates: [{
-      libraryTrackId: "local-track",
-      backendItemId: "local-track",
-      isLocal: true,
-      title: "Layered song",
-      artist: "Example artist",
-      album: "Example album",
-      durationMilliseconds: 180_000,
-      confidence: .92,
-      components: { title: 1, artist: 1, album: 1, duration: 1, versionTags: 1, acceptanceQualified: 1, routingPriority: 0 },
-      reasons: ["title_exact", "artist_exact", "album_exact", "duration_close"],
-    }],
+    candidates: [
+      {
+        libraryTrackId: "local-track",
+        backendItemId: "local-track",
+        isLocal: true,
+        title: "Layered song",
+        artist: "Example artist",
+        album: "Example album",
+        durationMilliseconds: 180_000,
+        confidence: 0.92,
+        components: {
+          title: 1,
+          artist: 1,
+          album: 1,
+          duration: 1,
+          versionTags: 1,
+          acceptanceQualified: 1,
+          routingPriority: 0,
+        },
+        reasons: ["title_exact", "artist_exact", "album_exact", "duration_close"],
+      },
+    ],
   };
 }
 
@@ -72,47 +82,66 @@ async function json(route: Route, body: unknown, status = 200) {
 }
 
 async function mockMatching(page: Page, options: AuthorityOptions) {
-  await page.route("**/api/admin/**", async (route) => {
+  await page.route("**/api/admin/**", async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/api/admin/auth/me") return json(route, {
-      authenticated: true,
-      backend: "Jellyfin",
-      user: { id: "listener", name: options.administrator ? "Administrator" : "Listener", isAdministrator: options.administrator },
-    });
+    if (url.pathname === "/api/admin/auth/me")
+      return json(route, {
+        authenticated: true,
+        backend: "Jellyfin",
+        user: {
+          id: "listener",
+          name: options.administrator ? "Administrator" : "Listener",
+          isAdministrator: options.administrator,
+        },
+      });
     if (url.pathname === "/api/admin/auth/oidc/status") return json(route, { enabled: false });
-    if (url.pathname === "/api/admin/onboarding/status") return json(route, {
-      completed: true,
-      setupOpen: false,
-      shouldRedirectToSetup: false,
-      schemaVersion: "onboarding-v1",
-      completedSteps: ["backend-identity"],
-      completionSource: "setup-guide",
-      revision: 1,
-      recoveryNotices: [],
-      migration: { available: false, completed: false, firstRun: false },
-    });
-    if (url.pathname === "/api/admin/ui/schema") return json(route, {
-      activeBackend: "Jellyfin",
-      providers: options.providers ?? [
-        { id: "spotify", name: "Spotify", categories: ["metadata"] },
-        { id: "qobuz", name: "Qobuz", categories: ["streaming"] },
-      ],
-    });
+    if (url.pathname === "/api/admin/onboarding/status")
+      return json(route, {
+        completed: true,
+        setupOpen: false,
+        shouldRedirectToSetup: false,
+        schemaVersion: "onboarding-v1",
+        completedSteps: ["backend-identity"],
+        completionSource: "setup-guide",
+        revision: 1,
+        recoveryNotices: [],
+        migration: { available: false, completed: false, firstRun: false },
+      });
+    if (url.pathname === "/api/admin/ui/schema")
+      return json(route, {
+        activeBackend: "Jellyfin",
+        providers: options.providers ?? [
+          { id: "spotify", name: "Spotify", categories: ["metadata"] },
+          { id: "qobuz", name: "Qobuz", categories: ["streaming"] },
+        ],
+      });
     if (url.pathname === "/api/admin/track-matches/displayed-snapshot/resolve")
       return options.resolve?.(route) ?? json(route, { success: true });
     if (url.pathname.includes("/manual-authorities/"))
       return options.authorityAction?.(route) ?? json(route, { rematched: true, state: "accepted" });
-    if (url.pathname === "/api/admin/track-matches/selection") return json(route, {
-      matches: [{ ...matchFixture(options.administrator), ...options.match }],
-    });
-    if (url.pathname === "/api/admin/track-matches") return json(route, {
-      matches: [{ ...matchFixture(options.administrator), ...options.match }],
-      stats: {
-        total: 1, playlistCount: 1, matched: 1, accepted: 1, unresolved: 0, suggested: 0, review: 1,
-        ambiguous: 1, rejected: 0, attention: 1, manualMatches: 1, manualRejections: 0,
-      },
-      pagination: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
-    });
+    if (url.pathname === "/api/admin/track-matches/selection")
+      return json(route, {
+        matches: [{ ...matchFixture(options.administrator), ...options.match }],
+      });
+    if (url.pathname === "/api/admin/track-matches")
+      return json(route, {
+        matches: [{ ...matchFixture(options.administrator), ...options.match }],
+        stats: {
+          total: 1,
+          playlistCount: 1,
+          matched: 1,
+          accepted: 1,
+          unresolved: 0,
+          suggested: 0,
+          review: 1,
+          ambiguous: 1,
+          rejected: 0,
+          attention: 1,
+          manualMatches: 1,
+          manualRejections: 0,
+        },
+        pagination: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
+      });
     if (url.pathname === "/api/admin/updates/stream")
       return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });
     return json(route, {});
@@ -121,30 +150,77 @@ async function mockMatching(page: Page, options: AuthorityOptions) {
 
 test("match review hides unlabeled and internal rows while keeping saved manual targets", async ({ page }) => {
   await mockMatching(page, { administrator: false });
-  const source = { ...matchFixture(false), candidates: [], providerIdentities: [
-    { providerId: "allstarr", externalId: "recording", scope: "catalog", verification: "verified" },
-  ] };
-  await page.route("**/api/admin/track-matches?*", route => json(route, {
-    matches: [
-      { ...source, externalSnapshotId: "saved-provider", title: "Saved external source", state: "accepted",
-        target: { providerId: "qobuz", externalId: "saved-target", title: "Saved provider recording", artist: "Saved artist" } },
-      { ...source, externalSnapshotId: "saved-local", title: "Saved local source", state: "accepted",
-        localTrack: { id: "local-recording", backendItemId: "local-recording", title: "Saved library recording" } },
-      { ...source, externalSnapshotId: "saved-without-metadata", title: "Source with unavailable target details", state: "accepted",
-        target: { providerId: "qobuz", externalId: "saved-without-metadata", title: null } },
-      { ...source, externalSnapshotId: "unresolved-source", title: "Unmatched source song", state: "unresolved", manualAuthorities: [] },
-      { ...source, externalSnapshotId: "untitled-source", title: null },
-      { ...source, externalSnapshotId: "missing-artist", artist: null },
-      { ...source, externalSnapshotId: "blank-source", title: " \t " },
-      { ...source, externalSnapshotId: "internal-source", providerId: "allstarr", title: "Internal recording" },
-      { ...source, externalSnapshotId: "missing-provider", providerId: "", title: "Missing provider" },
+  const source = {
+    ...matchFixture(false),
+    candidates: [],
+    providerIdentities: [
+      { providerId: "allstarr", externalId: "recording", scope: "catalog", verification: "verified" },
     ],
-    stats: { total: 4, playlistCount: 1, matched: 3, accepted: 3, unresolved: 1, suggested: 0, review: 0,
-      ambiguous: 0, rejected: 0, attention: 1, manualMatches: 3, manualRejections: 0 },
-    pagination: { page: 1, pageSize: 50, total: 4, totalPages: 1 },
-  }));
+  };
+  await page.route("**/api/admin/track-matches?*", route =>
+    json(route, {
+      matches: [
+        {
+          ...source,
+          externalSnapshotId: "saved-provider",
+          title: "Saved external source",
+          state: "accepted",
+          target: {
+            providerId: "qobuz",
+            externalId: "saved-target",
+            title: "Saved provider recording",
+            artist: "Saved artist",
+          },
+        },
+        {
+          ...source,
+          externalSnapshotId: "saved-local",
+          title: "Saved local source",
+          state: "accepted",
+          localTrack: { id: "local-recording", backendItemId: "local-recording", title: "Saved library recording" },
+        },
+        {
+          ...source,
+          externalSnapshotId: "saved-without-metadata",
+          title: "Source with unavailable target details",
+          state: "accepted",
+          target: { providerId: "qobuz", externalId: "saved-without-metadata", title: null },
+        },
+        {
+          ...source,
+          externalSnapshotId: "unresolved-source",
+          title: "Unmatched source song",
+          state: "unresolved",
+          manualAuthorities: [],
+        },
+        { ...source, externalSnapshotId: "untitled-source", title: null },
+        { ...source, externalSnapshotId: "missing-artist", artist: null },
+        { ...source, externalSnapshotId: "blank-source", title: " \t " },
+        { ...source, externalSnapshotId: "internal-source", providerId: "allstarr", title: "Internal recording" },
+        { ...source, externalSnapshotId: "missing-provider", providerId: "", title: "Missing provider" },
+      ],
+      stats: {
+        total: 4,
+        playlistCount: 1,
+        matched: 3,
+        accepted: 3,
+        unresolved: 1,
+        suggested: 0,
+        review: 0,
+        ambiguous: 0,
+        rejected: 0,
+        attention: 1,
+        manualMatches: 3,
+        manualRejections: 0,
+      },
+      pagination: { page: 1, pageSize: 50, total: 4, totalPages: 1 },
+    }),
+  );
   await page.goto("#/library/mappings");
-  await page.getByRole("radiogroup", { name: "Match filters" }).getByRole("radio", { name: /^All\b/ }).click();
+  await page
+    .getByRole("radiogroup", { name: "Match filters" })
+    .getByRole("radio", { name: /^All\b/ })
+    .click();
   const rows = page.locator(".mapping-row");
   await expect(rows).toHaveCount(4);
   await expect(page.getByText("Unknown song", { exact: true })).toHaveCount(0);
@@ -169,28 +245,38 @@ test("match review hides unlabeled and internal rows while keeping saved manual 
   await expect(page.getByRole("toolbar", { name: "Actions for selected songs" })).toContainText("4 selected");
 });
 
-for (const width of [390, 1280]) test(`match comparison preserves known fields when target details are missing at ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 });
-  await mockMatching(page, { administrator: false, match: {
-    title: "Layered song (Live)", candidates: [],
-    target: { providerId: "qobuz", externalId: "saved", title: null, artist: "Example artist" },
-  } });
-  await page.goto("#/library/mappings");
-  const row = page.locator(".mapping-row");
-  await expect(row).not.toContainText(/Metadata unavailable|Details unavailable|Same song|Not Live/);
-  if (width < 900) await expect(row.locator(".row-copy p")).toHaveText("Qobuz");
-  else {
-    await expect(row.locator(".plays-as")).toContainText("Qobuz");
-    await expect(row.locator(".plays-as small")).toHaveCount(0);
-    await expect(row.locator(".difference-chips")).toBeEmpty();
-  }
-  await row.locator(".open-match:visible, .row-action:visible").click();
-  const panel = page.getByRole("dialog", { name: "Layered song (Live)", exact: true });
-  await expect(panel.locator(".comparison thead th").nth(2)).toHaveText("Plays as · Qobuz");
-  await expect(panel.locator(".comparison tbody tr td:last-child")).toHaveText([
-    "Can't compare", "Same", "Can't compare", "Can't compare", "Can't compare", "Can't compare",
-  ]);
-});
+for (const width of [390, 1280])
+  test(`match comparison preserves known fields when target details are missing at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockMatching(page, {
+      administrator: false,
+      match: {
+        title: "Layered song (Live)",
+        candidates: [],
+        target: { providerId: "qobuz", externalId: "saved", title: null, artist: "Example artist" },
+      },
+    });
+    await page.goto("#/library/mappings");
+    const row = page.locator(".mapping-row");
+    await expect(row).not.toContainText(/Metadata unavailable|Details unavailable|Same song|Not Live/);
+    if (width < 900) await expect(row.locator(".row-copy p")).toHaveText("Qobuz");
+    else {
+      await expect(row.locator(".plays-as")).toContainText("Qobuz");
+      await expect(row.locator(".plays-as small")).toHaveCount(0);
+      await expect(row.locator(".difference-chips")).toBeEmpty();
+    }
+    await row.locator(".open-match:visible, .row-action:visible").click();
+    const panel = page.getByRole("dialog", { name: "Layered song (Live)", exact: true });
+    await expect(panel.locator(".comparison thead th").nth(2)).toHaveText("Plays as · Qobuz");
+    await expect(panel.locator(".comparison tbody tr td:last-child")).toHaveText([
+      "Can't compare",
+      "Same",
+      "Can't compare",
+      "Can't compare",
+      "Can't compare",
+      "Can't compare",
+    ]);
+  });
 
 for (const theme of ["light", "dark"] as const) {
   test(`manual mapping row actions retain phone touch targets in ${theme} mode`, async ({ page }) => {
@@ -220,112 +306,237 @@ test("match panel shows field scores at 320px in dark mode", async ({ page }) =>
   await expect(dialog.locator(".evidence details")).toContainText("duration");
 });
 
-for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as const) {
-  test(`interactive matching follows automatic order and keeps source priority at ${width}px ${colorScheme}`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    const writes: Record<string, unknown>[] = [];
-    await mockMatching(page, {
-      administrator: false,
-      providers: [
-        { id: "spotify", name: "Spotify", categories: ["metadata"] },
-        { id: "apple-musickit", name: "Apple Music", categories: ["streaming"] },
-        { id: "deezer", name: "Deezer", categories: ["streaming"] },
-        { id: "qobuz", name: "Qobuz", categories: ["streaming"] },
-        { id: "amazon", name: "Amazon Music", categories: ["streaming"] },
-      ],
-      match: { title: "Power Trip (feat. Miguel)", artist: "J. Cole · Miguel", album: "Born Sinner (Deluxe Version)",
-        durationMilliseconds: 241160, isExplicit: true, isrc: null, manualAuthorities: [], candidates: [] },
-      resolve: async route => { writes.push(route.request().postDataJSON()); await json(route, { success: true }); },
+for (const width of [390, 1280])
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`interactive matching follows automatic order and keeps source priority at ${width}px ${colorScheme}`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const writes: Record<string, unknown>[] = [];
+      await mockMatching(page, {
+        administrator: false,
+        providers: [
+          { id: "spotify", name: "Spotify", categories: ["metadata"] },
+          { id: "apple-musickit", name: "Apple Music", categories: ["streaming"] },
+          { id: "deezer", name: "Deezer", categories: ["streaming"] },
+          { id: "qobuz", name: "Qobuz", categories: ["streaming"] },
+          { id: "amazon", name: "Amazon Music", categories: ["streaming"] },
+        ],
+        match: {
+          title: "Power Trip (feat. Miguel)",
+          artist: "J. Cole · Miguel",
+          album: "Born Sinner (Deluxe Version)",
+          durationMilliseconds: 241160,
+          isExplicit: true,
+          isrc: null,
+          manualAuthorities: [],
+          candidates: [],
+        },
+        resolve: async route => {
+          writes.push(route.request().postDataJSON());
+          await json(route, { success: true });
+        },
+      });
+      await page.route("**/api/admin/track-matches/targets/*?*", async route =>
+        json(route, {
+          tracks: new URL(route.request().url()).pathname.endsWith("/provider")
+            ? [
+                {
+                  id: "deezer",
+                  externalId: "deezer",
+                  externalProvider: "deezer",
+                  title: "Power Trip",
+                  artist: "J. Cole",
+                  album: "Born Sinner (Deluxe Version)",
+                  confidence: 0.992,
+                  routingPriority: 2,
+                  automaticOrder: 2,
+                  matchesSourceAlbum: true,
+                  isExplicit: true,
+                  media: { codec: "flac", bitDepth: 16, sampleRate: 44100 },
+                },
+                {
+                  id: "apple-standard",
+                  externalId: "apple-standard",
+                  externalProvider: "apple-download",
+                  title: "Power Trip (feat. Miguel)",
+                  artist: "J. Cole",
+                  album: "Born Sinner",
+                  confidence: 0.9545,
+                  routingPriority: 1,
+                  automaticOrder: 1,
+                  matchesSourceAlbum: false,
+                  media: { codec: "aac", bitrate: 256000 },
+                },
+                {
+                  id: "apple-deluxe",
+                  externalId: "apple-deluxe",
+                  externalProvider: "apple-download",
+                  title: "Power Trip (feat. Miguel)",
+                  artist: "J. Cole",
+                  album: "Born Sinner (Deluxe Version)",
+                  confidence: 0.9545,
+                  routingPriority: 1,
+                  automaticOrder: 0,
+                  matchesSourceAlbum: true,
+                  isExplicit: true,
+                  media: { codec: "alac", bitDepth: 24, sampleRate: 48000 },
+                },
+                {
+                  id: "qobuz",
+                  externalId: "qobuz",
+                  externalProvider: "qobuz",
+                  title: "Power Trip",
+                  artist: "J. Cole",
+                  confidence: 0.9544,
+                  routingPriority: 3,
+                  automaticOrder: 3,
+                  media: null,
+                },
+                {
+                  id: "amazon",
+                  externalId: "amazon",
+                  externalProvider: "amazon",
+                  title: "Power Trip [feat. Miguel]",
+                  artist: "J. Cole feat. Miguel",
+                  confidence: 0.94,
+                  routingPriority: 5,
+                  automaticOrder: 4,
+                  media: null,
+                  warnings: ["limited_recording_metadata"],
+                },
+                {
+                  id: "clean",
+                  externalId: "clean",
+                  externalProvider: "apple-download",
+                  title: "Power Trip (feat. Miguel)",
+                  artist: "J. Cole",
+                  album: "Born Sinner",
+                  confidence: 0,
+                  routingPriority: 1,
+                  automaticOrder: 5,
+                  isExplicit: false,
+                  reasons: ["clean_edit_of_explicit"],
+                  media: null,
+                },
+              ]
+            : [],
+        }),
+      );
+      await page.goto("#/library/mappings");
+      await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+      const dialog = page.getByRole("dialog", { name: "Power Trip (feat. Miguel)" });
+      await expect(dialog.locator(".panel-header-extra")).toContainText("Explicit");
+      await dialog.getByRole("button", { name: "Search for another version…", exact: true }).click();
+      await expect(dialog).toContainText(
+        "Good matches of the same version follow your streaming priority, then the same album edition",
+      );
+      await dialog.getByRole("button", { name: "Search", exact: true }).click();
+      const rows = dialog.locator(".target-results .search-result");
+      await expect(rows).toHaveCount(6);
+      for (const row of await rows.all()) await row.locator("summary").click();
+      await expect(rows.nth(0)).toContainText("Apple Music");
+      await expect(rows.nth(0)).toContainText("Streaming priority 1");
+      await expect(rows.nth(0)).toContainText("Same album edition");
+      await expect(
+        rows
+          .nth(0)
+          .locator("dl > div")
+          .filter({ has: page.locator("dt", { hasText: "Content" }) }),
+      ).toContainText("Explicit");
+      await expect(
+        rows
+          .nth(0)
+          .locator("dl > div")
+          .filter({ has: page.locator("dt", { hasText: "Reported audio" }) }),
+      ).toContainText("ALAC · 24-bit · 48 kHz");
+      await expect(rows.nth(1)).toContainText("Apple Music");
+      await expect(rows.nth(1)).not.toContainText("Same album edition");
+      await expect(rows.nth(2)).toContainText("Deezer");
+      await expect(rows.nth(3)).toContainText("95%");
+      await expect(rows.nth(3)).toContainText("Audio format not reported");
+      await expect(rows.nth(3)).not.toContainText("Not explicit");
+      await expect(rows.nth(4)).toContainText("94%");
+      await expect(rows.nth(4)).toContainText("Some recording details are missing");
+      await expect(rows.nth(4)).toContainText("Audio format not reported");
+      await expect(rows.nth(5)).toContainText("Not explicit");
+      await expect(rows.nth(5)).toContainText("0%");
+      for (let index = 0; index < 2; index++) await expect(rows.nth(index)).toContainText("95%");
+      await expect(rows.nth(2)).toContainText("99%");
+      const evidence = dialog.locator(".target-evidence").first();
+      await expect(evidence).toContainText("Source ISRCNot provided");
+      await expect(evidence).toContainText("the delivered format can differ");
+      if (width === 390) await expectContainedMobileGeometry(page);
+      const bounds = await dialog.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.y).toBeGreaterThanOrEqual(0);
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(901);
+      if (width === 390) {
+        expect(bounds!.y).toBe(0);
+        expect(bounds!.height).toBe(900);
+      }
+      await dialog.locator(".panel-body").evaluate(element => {
+        element.scrollTop = 0;
+      });
+      await page.screenshot({ path: testInfo.outputPath(`match-priority-${width}-${colorScheme}.png`) });
+      await rows.nth(4).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`match-limited-${width}-${colorScheme}.png`) });
+      await rows.first().locator(".row-action").focus();
+      await page.keyboard.press("Enter");
+      expect(writes).toHaveLength(0);
+      await expect(dialog.locator(".comparison thead th").nth(2)).toContainText("Apple Music");
+      await dialog.getByRole("button", { name: "Use Apple Music version", exact: true }).click();
+      await expect.poll(() => writes.length).toBe(1);
+      expect(writes[0]).toMatchObject({
+        targetType: "provider",
+        externalProvider: "apple-download",
+        externalId: "apple-deluxe",
+        authorityScope: "personal",
+      });
+      await expect(dialog).not.toBeVisible();
     });
-    await page.route("**/api/admin/track-matches/targets/*?*", async route => json(route, {
-      tracks: new URL(route.request().url()).pathname.endsWith("/provider") ? [
-        { id: "deezer", externalId: "deezer", externalProvider: "deezer", title: "Power Trip", artist: "J. Cole",
-          album: "Born Sinner (Deluxe Version)", confidence: .992, routingPriority: 2, automaticOrder: 2, matchesSourceAlbum: true, isExplicit: true,
-          media: { codec: "flac", bitDepth: 16, sampleRate: 44100 } },
-        { id: "apple-standard", externalId: "apple-standard", externalProvider: "apple-download", title: "Power Trip (feat. Miguel)",
-          artist: "J. Cole", album: "Born Sinner", confidence: .9545, routingPriority: 1, automaticOrder: 1, matchesSourceAlbum: false,
-          media: { codec: "aac", bitrate: 256000 } },
-        { id: "apple-deluxe", externalId: "apple-deluxe", externalProvider: "apple-download", title: "Power Trip (feat. Miguel)",
-          artist: "J. Cole", album: "Born Sinner (Deluxe Version)", confidence: .9545, routingPriority: 1, automaticOrder: 0, matchesSourceAlbum: true, isExplicit: true,
-          media: { codec: "alac", bitDepth: 24, sampleRate: 48000 } },
-        { id: "qobuz", externalId: "qobuz", externalProvider: "qobuz", title: "Power Trip", artist: "J. Cole",
-          confidence: .9544, routingPriority: 3, automaticOrder: 3, media: null },
-        { id: "amazon", externalId: "amazon", externalProvider: "amazon", title: "Power Trip [feat. Miguel]",
-          artist: "J. Cole feat. Miguel", confidence: .94, routingPriority: 5, automaticOrder: 4, media: null,
-          warnings: ["limited_recording_metadata"] },
-        { id: "clean", externalId: "clean", externalProvider: "apple-download", title: "Power Trip (feat. Miguel)",
-          artist: "J. Cole", album: "Born Sinner", confidence: 0, routingPriority: 1, automaticOrder: 5, isExplicit: false,
-          reasons: ["clean_edit_of_explicit"], media: null },
-      ] : [],
-    }));
-    await page.goto("#/library/mappings");
-    await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
-    const dialog = page.getByRole("dialog", { name: "Power Trip (feat. Miguel)" });
-    await expect(dialog.locator(".panel-header-extra")).toContainText("Explicit");
-    await dialog.getByRole("button", { name: "Search for another version…", exact: true }).click();
-    await expect(dialog).toContainText("Good matches of the same version follow your streaming priority, then the same album edition");
-    await dialog.getByRole("button", { name: "Search", exact: true }).click();
-    const rows = dialog.locator(".target-results .search-result");
-    await expect(rows).toHaveCount(6);
-    for (const row of await rows.all()) await row.locator("summary").click();
-    await expect(rows.nth(0)).toContainText("Apple Music");
-    await expect(rows.nth(0)).toContainText("Streaming priority 1");
-    await expect(rows.nth(0)).toContainText("Same album edition");
-    await expect(rows.nth(0).locator("dl > div").filter({ has: page.locator("dt", { hasText: "Content" }) })).toContainText("Explicit");
-    await expect(rows.nth(0).locator("dl > div").filter({ has: page.locator("dt", { hasText: "Reported audio" }) })).toContainText("ALAC · 24-bit · 48 kHz");
-    await expect(rows.nth(1)).toContainText("Apple Music");
-    await expect(rows.nth(1)).not.toContainText("Same album edition");
-    await expect(rows.nth(2)).toContainText("Deezer");
-    await expect(rows.nth(3)).toContainText("95%");
-    await expect(rows.nth(3)).toContainText("Audio format not reported");
-    await expect(rows.nth(3)).not.toContainText("Not explicit");
-    await expect(rows.nth(4)).toContainText("94%");
-    await expect(rows.nth(4)).toContainText("Some recording details are missing");
-    await expect(rows.nth(4)).toContainText("Audio format not reported");
-    await expect(rows.nth(5)).toContainText("Not explicit");
-    await expect(rows.nth(5)).toContainText("0%");
-    for (let index = 0; index < 2; index++) await expect(rows.nth(index)).toContainText("95%");
-    await expect(rows.nth(2)).toContainText("99%");
-    const evidence = dialog.locator(".target-evidence").first();
-    await expect(evidence).toContainText("Source ISRCNot provided");
-    await expect(evidence).toContainText("the delivered format can differ");
-    if (width === 390) await expectContainedMobileGeometry(page);
-    const bounds = await dialog.boundingBox();
-    expect(bounds).not.toBeNull();
-    expect(bounds!.y).toBeGreaterThanOrEqual(0);
-    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(901);
-    if (width === 390) { expect(bounds!.y).toBe(0); expect(bounds!.height).toBe(900); }
-    await dialog.locator(".panel-body").evaluate(element => { element.scrollTop = 0; });
-    await page.screenshot({ path: testInfo.outputPath(`match-priority-${width}-${colorScheme}.png`) });
-    await rows.nth(4).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath(`match-limited-${width}-${colorScheme}.png`) });
-    await rows.first().locator(".row-action").focus();
-    await page.keyboard.press("Enter");
-    expect(writes).toHaveLength(0);
-    await expect(dialog.locator(".comparison thead th").nth(2)).toContainText("Apple Music");
-    await dialog.getByRole("button", { name: "Use Apple Music version", exact: true }).click();
-    await expect.poll(() => writes.length).toBe(1);
-    expect(writes[0]).toMatchObject({ targetType: "provider", externalProvider: "apple-download", externalId: "apple-deluxe", authorityScope: "personal" });
-    await expect(dialog).not.toBeVisible();
-  });
-}
+  }
 
-for (const [width, colorScheme] of [[320, "light"], [1280, "dark"]] as const) {
-  test(`manual-only source results come from the normal search and save an exact pin at ${width}px`, async ({ page }) => {
+for (const [width, colorScheme] of [
+  [320, "light"],
+  [1280, "dark"],
+] as const) {
+  test(`manual-only source results come from the normal search and save an exact pin at ${width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const queries: URL[] = [];
     const writes: Record<string, unknown>[] = [];
-    await mockMatching(page, { administrator: false,
-      providers: [{ id: "artistgrid", name: "ArtistGrid", useMode: "manualOnly", categories: ["metadata", "streaming"] }],
+    await mockMatching(page, {
+      administrator: false,
+      providers: [
+        { id: "artistgrid", name: "ArtistGrid", useMode: "manualOnly", categories: ["metadata", "streaming"] },
+      ],
       match: { title: "Communicate (v3)", artist: "Ariana Grande", manualAuthorities: [], candidates: [] },
-      resolve: async route => { writes.push(route.request().postDataJSON()); await json(route, { success: true }); },
+      resolve: async route => {
+        writes.push(route.request().postDataJSON());
+        await json(route, { success: true });
+      },
     });
     await page.route("**/api/admin/track-matches/targets/*?*", async route => {
-      const url = new URL(route.request().url()); queries.push(url);
-      await json(route, { tracks: url.pathname.endsWith("/provider")
-        ? [{ id: "exact-v3", externalId: "exact-v3", externalProvider: "artistgrid", title: "Communicate (v3)", artist: "Ariana Grande" }] : [], providers: ["artistgrid"] });
+      const url = new URL(route.request().url());
+      queries.push(url);
+      await json(route, {
+        tracks: url.pathname.endsWith("/provider")
+          ? [
+              {
+                id: "exact-v3",
+                externalId: "exact-v3",
+                externalProvider: "artistgrid",
+                title: "Communicate (v3)",
+                artist: "Ariana Grande",
+              },
+            ]
+          : [],
+        providers: ["artistgrid"],
+      });
     });
     await page.goto("#/library/mappings");
     await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
@@ -340,18 +551,41 @@ for (const [width, colorScheme] of [[320, "light"], [1280, "dark"]] as const) {
     expect(writes).toHaveLength(0);
     await dialog.getByRole("button", { name: "Use ArtistGrid version", exact: true }).click();
     await expect.poll(() => writes.length).toBe(1);
-    expect(writes[0]).toMatchObject({ targetType: "provider", externalProvider: "artistgrid", externalId: "exact-v3", authorityScope: "personal" });
+    expect(writes[0]).toMatchObject({
+      targetType: "provider",
+      externalProvider: "artistgrid",
+      externalId: "exact-v3",
+      authorityScope: "personal",
+    });
   });
 }
 
 const useSettings = (personalMode: string | null, householdMode = "manualOnly", canChoosePersonal = true) => ({
-  personalRevision: "listener-revision", householdRevision: "household-revision",
-  providers: [{ providerId: "artistgrid", householdMode, personalMode, effectiveMode: canChoosePersonal ? personalMode ?? householdMode : "off", canChoosePersonal }],
+  personalRevision: "listener-revision",
+  householdRevision: "household-revision",
+  providers: [
+    {
+      providerId: "artistgrid",
+      householdMode,
+      personalMode,
+      effectiveMode: canChoosePersonal ? (personalMode ?? householdMode) : "off",
+      canChoosePersonal,
+    },
+  ],
 });
 
 test("listener switches a source between On, Manual only and Off for themselves", async ({ page }) => {
-  await mockMatching(page, { administrator: false,
-    providers: [{ id: "artistgrid", name: "ArtistGrid", useMode: "manualOnly", categories: ["metadata", "streaming"], connectionKind: "built_in" }],
+  await mockMatching(page, {
+    administrator: false,
+    providers: [
+      {
+        id: "artistgrid",
+        name: "ArtistGrid",
+        useMode: "manualOnly",
+        categories: ["metadata", "streaming"],
+        connectionKind: "built_in",
+      },
+    ],
   });
   const writes: Record<string, unknown>[] = [];
   await page.route("**/api/admin/provider-accounts", route => json(route, { accounts: [], audienceUsers: [] }));
@@ -378,7 +612,7 @@ test("match panel prefills the full title despite a legacy search query", async 
     match: { title: "Layered song - Live", searchQuery: "Example artist Layered song" },
   });
   const queries: string[] = [];
-  await page.route("**/api/admin/track-matches/targets/*?*", async (route) => {
+  await page.route("**/api/admin/track-matches/targets/*?*", async route => {
     queries.push(new URL(route.request().url()).searchParams.get("query") ?? "");
     await json(route, { tracks: [], providers: [] });
   });
@@ -386,8 +620,7 @@ test("match panel prefills the full title despite a legacy search query", async 
   await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
   const dialog = page.getByRole("dialog", { name: "Layered song - Live" });
   await dialog.getByRole("button", { name: "Search for another version…", exact: true }).click();
-  await expect(dialog.getByLabel("Search local library and playable providers"))
-    .toHaveValue("Layered song - Live");
+  await expect(dialog.getByLabel("Search local library and playable providers")).toHaveValue("Layered song - Live");
   await dialog.getByRole("button", { name: "Search", exact: true }).click();
   await expect.poll(() => queries).toEqual(["Layered song - Live"]);
 });
@@ -397,7 +630,12 @@ test("match panel keeps the current recording in comparison and alternatives in 
   await mockMatching(page, {
     administrator: false,
     match: {
-      localTrack: { id: "local-track", backendItemId: "local-track", title: "Current recording", artist: "Example artist" },
+      localTrack: {
+        id: "local-track",
+        backendItemId: "local-track",
+        title: "Current recording",
+        artist: "Example artist",
+      },
       candidates: [
         { ...candidate, title: "Current recording", isCurrent: true },
         { ...candidate, libraryTrackId: "other-track", title: "Alternate recording", isCurrent: false },
@@ -408,7 +646,9 @@ test("match panel keeps the current recording in comparison and alternatives in 
   await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
   const dialog = page.getByRole("dialog", { name: "Layered song" });
   const candidates = dialog.locator(".candidate-card");
-  await expect(dialog.locator(".comparison tbody tr").filter({ has: page.getByRole("rowheader", { name: "Title", exact: true }) })).toContainText("Current recording");
+  await expect(
+    dialog.locator(".comparison tbody tr").filter({ has: page.getByRole("rowheader", { name: "Title", exact: true }) }),
+  ).toContainText("Current recording");
   await expect(candidates).toHaveCount(1);
   await expect(candidates.first()).toContainText("Alternate recording");
   await expect(candidates).not.toContainText("Current recording");
@@ -431,18 +671,36 @@ test("match titles mark only flagged ArtistGrid versions and preserve their scor
       { id: "artistgrid", name: "ArtistGrid", categories: ["metadata", "streaming"] },
       { id: "qobuz", name: "Qobuz", categories: ["streaming"] },
     ],
-    match: { candidates: variants.map(({ id, title, provider, ...flags }) => ({
-      ...matchFixture(false).candidates[0], libraryTrackId: id, backendItemId: id, title,
-      isLocal: !provider, providerTrackIds: provider ? { [provider]: id } : {}, ...flags,
-      reasons: id === "best" ? ["ArtistGrid best version +5"] : [],
-    })) },
+    match: {
+      candidates: variants.map(({ id, title, provider, ...flags }) => ({
+        ...matchFixture(false).candidates[0],
+        libraryTrackId: id,
+        backendItemId: id,
+        title,
+        isLocal: !provider,
+        providerTrackIds: provider ? { [provider]: id } : {},
+        ...flags,
+        reasons: id === "best" ? ["ArtistGrid best version +5"] : [],
+      })),
+    },
   });
-  await page.route("**/api/admin/track-matches/targets/*?*", route => json(route, {
-    tracks: variants.filter(item => new URL(route.request().url()).searchParams.get("includeLocal") === "true" ||
-      Boolean(item.provider) === new URL(route.request().url()).pathname.endsWith("/provider"))
-      .map(({ id, provider, ...track }) => ({ id, externalId: provider ? id : null, externalProvider: provider || null, ...track })),
-    providers: ["artistgrid", "qobuz"],
-  }));
+  await page.route("**/api/admin/track-matches/targets/*?*", route =>
+    json(route, {
+      tracks: variants
+        .filter(
+          item =>
+            new URL(route.request().url()).searchParams.get("includeLocal") === "true" ||
+            Boolean(item.provider) === new URL(route.request().url()).pathname.endsWith("/provider"),
+        )
+        .map(({ id, provider, ...track }) => ({
+          id,
+          externalId: provider ? id : null,
+          externalProvider: provider || null,
+          ...track,
+        })),
+      providers: ["artistgrid", "qobuz"],
+    }),
+  );
   await page.goto("#/library/mappings");
   await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
   const dialog = page.getByRole("dialog", { name: "Layered song" });
@@ -452,7 +710,9 @@ test("match titles mark only flagged ArtistGrid versions and preserve their scor
   await expect(marker).toHaveCount(1);
   await expect(marker).toHaveAttribute("title", "Best version on ArtistGrid");
   await expect(candidates.filter({ hasText: "Preferred version" }).locator(".row-copy h3")).toContainText("⭐");
-  await expect(candidates.filter({ hasText: "Preferred version" }).locator(".candidate-reasons")).toHaveText("ArtistGrid best version +5");
+  await expect(candidates.filter({ hasText: "Preferred version" }).locator(".candidate-reasons")).toHaveText(
+    "ArtistGrid best version +5",
+  );
   await dialog.getByRole("button", { name: "Search for another version…", exact: true }).click();
   await dialog.getByRole("button", { name: "Search", exact: true }).click();
   const targets = dialog.locator(".target-results .search-result");
@@ -471,7 +731,7 @@ test("listener uses personal authority and cannot choose or edit household", asy
   let resolution: Record<string, unknown> | null = null;
   await mockMatching(page, {
     administrator: false,
-    resolve: async (route) => {
+    resolve: async route => {
       resolution = route.request().postDataJSON() as Record<string, unknown>;
       await json(route, { success: true });
     },
@@ -495,7 +755,10 @@ test("listener uses personal authority and cannot choose or edit household", asy
   await expect(dialog.locator(".split-trigger")).toContainText("For me");
   await dialog.locator(".split-trigger").click();
   await expect(page.getByRole("menuitemradio", { name: "For the household", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("menuitemradio", { name: "For me", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitemradio", { name: "For me", exact: true })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
   await page.getByRole("menuitemradio", { name: "For me", exact: true }).click();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
@@ -509,15 +772,23 @@ test("listener uses personal authority and cannot choose or edit household", asy
 });
 
 test("matching sends an actual local library filter as backendLibraryId", async ({ page }) => {
-  await mockMatching(page, { administrator: true, match: {
-    localTrack: { id: "local-track", backendItemId: "local-track", backendLibraryId: "music-library", title: "Layered song", artist: "Example artist" },
-  } });
+  await mockMatching(page, {
+    administrator: true,
+    match: {
+      localTrack: {
+        id: "local-track",
+        backendItemId: "local-track",
+        backendLibraryId: "music-library",
+        title: "Layered song",
+        artist: "Example artist",
+      },
+    },
+  });
   await page.goto("#/library/mappings");
   await page.getByLabel("Library scope", { exact: true }).click();
-  const filtered = page.waitForRequest((request) => {
+  const filtered = page.waitForRequest(request => {
     const url = new URL(request.url());
-    return url.pathname === "/api/admin/track-matches" &&
-      url.searchParams.get("backendLibraryId") === "music-library";
+    return url.pathname === "/api/admin/track-matches" && url.searchParams.get("backendLibraryId") === "music-library";
   });
   await page.getByRole("option", { name: "music-library", exact: true }).click();
   const query = new URL((await filtered).url()).searchParams;
@@ -528,7 +799,7 @@ test("administrator household save binds the household row while personal is eff
   let requestBody: Record<string, unknown> | null = null;
   await mockMatching(page, {
     administrator: true,
-    resolve: async (route) => {
+    resolve: async route => {
       requestBody = route.request().postDataJSON() as Record<string, unknown>;
       await json(route, { error: "The household authority changed on the server." }, 409);
     },
@@ -538,7 +809,10 @@ test("administrator household save binds the household row while personal is eff
   const dialog = page.getByRole("dialog", { name: "Layered song" });
   await expect(dialog.locator(".split-trigger")).toContainText("For the household");
   await dialog.locator(".split-trigger").click();
-  await expect(page.getByRole("menuitemradio", { name: "For the household", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitemradio", { name: "For the household", exact: true })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
   await page.getByRole("menuitemradio", { name: "For the household", exact: true }).click();
   await dialog.locator(".candidate-card .row-action").click();
   expect(requestBody).toBeNull();
@@ -556,7 +830,7 @@ test("authority clear and rematch send their displayed scope and revision", asyn
   const requests: Request[] = [];
   await mockMatching(page, {
     administrator: true,
-    authorityAction: async (route) => {
+    authorityAction: async route => {
       requests.push(route.request());
       if (route.request().method() === "DELETE") return route.fulfill({ status: 204, body: "" });
       await json(route, { rematched: true, state: "accepted" });

@@ -8,29 +8,92 @@ const linkId = "33333333-3333-4333-8333-333333333333";
 const scheduleId = "44444444-4444-4444-8444-444444444444";
 const reportId = "55555555-5555-4555-8555-555555555555";
 const timestamp = "2026-11-04T12:00:00Z";
-const task = { id: scheduleId, name: "Sync Weekly Exploration for listener, week of November 2", kind: "playlist",
-  state: "Scheduled", enabled: true, ownerName: "Listener", cadence: "Daily at 04:00 · UTC", lastRunAt: timestamp,
-  nextRunAt: "2026-11-05T04:00:00Z", runPlaylistLinkId: linkId };
-const waiting = { id: jobId, type: "playlist.materialize", displayName: "Update playlist", state: "Deferred", ownerName: "Listener",
-  summary: "Progress saved. More songs remain.", availableAt: "2026-11-04T13:00:00Z", startedAt: timestamp,
-  updatedAt: timestamp, createdAt: timestamp, canCancel: true, attemptCount: 1 };
-const trace = (id: string, firstByteMs: number, outcome: string) => ({ id, listenerId: userId, startedAt: timestamp, outcome,
-  request: { presented: { title: "Evening song", artist: "River", artwork: "available" } }, resolution: { provider: "library", cached: true, externalSnapshotId: "cover" },
-  timing: { firstByteMs, elapsedMs: 60000, headersMs: 100, omittedPhases: 0, phases: [] } });
+const task = {
+  id: scheduleId,
+  name: "Sync Weekly Exploration for listener, week of November 2",
+  kind: "playlist",
+  state: "Scheduled",
+  enabled: true,
+  ownerName: "Listener",
+  cadence: "Daily at 04:00 · UTC",
+  lastRunAt: timestamp,
+  nextRunAt: "2026-11-05T04:00:00Z",
+  runPlaylistLinkId: linkId,
+};
+const waiting = {
+  id: jobId,
+  type: "playlist.materialize",
+  displayName: "Update playlist",
+  state: "Deferred",
+  ownerName: "Listener",
+  summary: "Progress saved. More songs remain.",
+  availableAt: "2026-11-04T13:00:00Z",
+  startedAt: timestamp,
+  updatedAt: timestamp,
+  createdAt: timestamp,
+  canCancel: true,
+  attemptCount: 1,
+};
+const trace = (id: string, firstByteMs: number, outcome: string) => ({
+  id,
+  listenerId: userId,
+  startedAt: timestamp,
+  outcome,
+  request: { presented: { title: "Evening song", artist: "River", artwork: "available" } },
+  resolution: { provider: "library", cached: true, externalSnapshotId: "cover" },
+  timing: { firstByteMs, elapsedMs: 60000, headersMs: 100, omittedPhases: 0, phases: [] },
+});
 
 async function fixture(page: Page, eventState = "succeeded") {
-  let schedule = { id: scheduleId, cronExpression: "0 4 * * *", timeZoneId: "UTC", overlapPolicy: "skip",
-    misfirePolicy: "runOnce", enabled: true, revision: 1, nextRunAt: task.nextRunAt };
-  let link = { id: linkId, name: "Weekly Exploration", sourceProviderId: "listenbrainz", revision: 1, mode: "hybrid", projectionMode: "resolved",
-    materializationMode: "reconcile", importMode: "linked", trackRetention: "onDemand", scheduleId,
-    mirrorStaleEntries: true, preserveManualEntries: true, syncName: true, syncDescription: true, syncArtwork: true };
-  let status = "new", revision = 1;
+  let schedule = {
+    id: scheduleId,
+    cronExpression: "0 4 * * *",
+    timeZoneId: "UTC",
+    overlapPolicy: "skip",
+    misfirePolicy: "runOnce",
+    enabled: true,
+    revision: 1,
+    nextRunAt: task.nextRunAt,
+  };
+  let link = {
+    id: linkId,
+    name: "Weekly Exploration",
+    sourceProviderId: "listenbrainz",
+    revision: 1,
+    mode: "hybrid",
+    projectionMode: "resolved",
+    materializationMode: "reconcile",
+    importMode: "linked",
+    trackRetention: "onDemand",
+    scheduleId,
+    mirrorStaleEntries: true,
+    preserveManualEntries: true,
+    syncName: true,
+    syncDescription: true,
+    syncArtwork: true,
+  };
+  let status = "new",
+    revision = 1;
   const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
-  const report = () => ({ id: reportId, kind: "playback", status, revision, notePreview: "Playback stopped early.",
-    note: "Playback stopped early.", reporterName: "Listener", songTitle: "Evening song", artist: "River",
-    providerId: "jellyfin", clientName: "Music app", createdAt: timestamp, updatedAt: timestamp });
+  const report = () => ({
+    id: reportId,
+    kind: "playback",
+    status,
+    revision,
+    notePreview: "Playback stopped early.",
+    note: "Playback stopped early.",
+    reporterName: "Listener",
+    songTitle: "Evening song",
+    artist: "River",
+    providerId: "jellyfin",
+    clientName: "Music app",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
   await page.route("**/*", async route => {
-    const request = route.request(), url = new URL(request.url()), path = url.pathname;
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname;
     if (!["localhost", "127.0.0.1"].includes(url.hostname)) return route.abort();
     if (!path.startsWith("/api/admin/")) return route.continue();
     const reply = (json: unknown) => route.fulfill({ json });
@@ -38,64 +101,196 @@ async function fixture(page: Page, eventState = "succeeded") {
       const body = request.postDataJSON() ?? {};
       writes.push({ path, body });
       if (path.endsWith("/cancel")) return reply({ state: "cancellation_requested" });
-      if (path.endsWith("/status")) { status = body.status; revision++; return reply({ ...report() }); }
+      if (path.endsWith("/status")) {
+        status = body.status;
+        revision++;
+        return reply({ ...report() });
+      }
       if (path.endsWith("/run")) return reply({ jobId, created: true });
-      if (path.includes("/schedules/")) { schedule = { ...schedule, ...body, revision: schedule.revision + 1 }; return reply(schedule); }
-      if (path === "/api/admin/playlist-links/" + linkId) { link = { ...link, ...body, revision: link.revision + 1 }; return reply(link); }
+      if (path.includes("/schedules/")) {
+        schedule = { ...schedule, ...body, revision: schedule.revision + 1 };
+        return reply(schedule);
+      }
+      if (path === "/api/admin/playlist-links/" + linkId) {
+        link = { ...link, ...body, revision: link.revision + 1 };
+        return reply(link);
+      }
     }
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "listener", allstarrUserId: userId, name: "Listener", isAdministrator: true } });
+    if (path === "/api/admin/auth/me")
+      return reply({
+        authenticated: true,
+        backend: "Jellyfin",
+        user: { id: "listener", allstarrUserId: userId, name: "Listener", isAdministrator: true },
+      });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
-    if (path === "/api/admin/onboarding/status") return reply({ completed: true, shouldRedirectToSetup: false, completedSteps: ["backend-identity"], recoveryNotices: [] });
-    if (path === "/api/admin/ui/schema") return reply({ providers: [{ id: "listenbrainz", name: "ListenBrainz" }], configSections: [], activeBackend: "Jellyfin" });
-    if (path === "/api/admin/ui/activity") return reply({ items: [
-      { id: "event", kind: "playlist", label: "Playlist updated", detail: "Weekly Exploration is ready.", state: eventState, occurredAt: timestamp, actorDisplayName: "Listener", source: "Jellyfin" },
-      { id: "problem", kind: "extension", label: "Source unavailable", detail: "Try again later.", state: "failed", severity: "error", occurredAt: timestamp, source: "Music source" },
-    ], hasMore: false });
-    if (path === "/api/admin/activity/tasks") return reply({ items: [{ ...task, enabled: schedule.enabled }], hasMore: false });
+    if (path === "/api/admin/onboarding/status")
+      return reply({
+        completed: true,
+        shouldRedirectToSetup: false,
+        completedSteps: ["backend-identity"],
+        recoveryNotices: [],
+      });
+    if (path === "/api/admin/ui/schema")
+      return reply({
+        providers: [{ id: "listenbrainz", name: "ListenBrainz" }],
+        configSections: [],
+        activeBackend: "Jellyfin",
+      });
+    if (path === "/api/admin/ui/activity")
+      return reply({
+        items: [
+          {
+            id: "event",
+            kind: "playlist",
+            label: "Playlist updated",
+            detail: "Weekly Exploration is ready.",
+            state: eventState,
+            occurredAt: timestamp,
+            actorDisplayName: "Listener",
+            source: "Jellyfin",
+          },
+          {
+            id: "problem",
+            kind: "extension",
+            label: "Source unavailable",
+            detail: "Try again later.",
+            state: "failed",
+            severity: "error",
+            occurredAt: timestamp,
+            source: "Music source",
+          },
+        ],
+        hasMore: false,
+      });
+    if (path === "/api/admin/activity/tasks")
+      return reply({ items: [{ ...task, enabled: schedule.enabled }], hasMore: false });
     if (path === "/api/admin/playlist-links") return reply({ playlistLinks: [link] });
-    if (path === "/api/admin/playlist-links/" + linkId) return reply({ id: linkId, name: link.name, sourceProviderId: "listenbrainz", targetProtocol: "Jellyfin", schedule, syncState: "Succeeded", tracks: [] });
-    if (path === "/api/admin/jobs") return reply({ jobs: url.searchParams.get("view") === "queue" ? [waiting] : [], progress: [], hasMore: false });
-    if (path === "/api/admin/jobs/" + jobId) return reply({ job: waiting, attempts: [{ attemptNumber: 1, startedAt: timestamp, completedAt: timestamp, outcome: "deferred" }], hasMore: false });
-    if (path === "/api/admin/play-traces") return reply([trace("recent", 4600, "completed"), trace("previous", 400, "cancelled")]);
+    if (path === "/api/admin/playlist-links/" + linkId)
+      return reply({
+        id: linkId,
+        name: link.name,
+        sourceProviderId: "listenbrainz",
+        targetProtocol: "Jellyfin",
+        schedule,
+        syncState: "Succeeded",
+        tracks: [],
+      });
+    if (path === "/api/admin/jobs")
+      return reply({ jobs: url.searchParams.get("view") === "queue" ? [waiting] : [], progress: [], hasMore: false });
+    if (path === "/api/admin/jobs/" + jobId)
+      return reply({
+        job: waiting,
+        attempts: [{ attemptNumber: 1, startedAt: timestamp, completedAt: timestamp, outcome: "deferred" }],
+        hasMore: false,
+      });
+    if (path === "/api/admin/play-traces")
+      return reply([trace("recent", 4600, "completed"), trace("previous", 400, "cancelled")]);
     if (path.startsWith("/api/admin/play-traces/")) return reply(trace(path.split("/").at(-1)!, 4600, "completed"));
-    if (path === "/api/admin/problem-reports") return reply({ items: !url.searchParams.has("status") || url.searchParams.get("status") === status ? [report()] : [], nextCursor: null });
-    if (path === "/api/admin/problem-reports/" + reportId) return reply({ ...report(), context: { schemaVersion: 1, capturedAt: timestamp, subjectName: "Listener", song: { title: "Evening song", artist: "River", catalogProviderId: "jellyfin" }, match: null, playback: { clientName: "Music app" }, checks: [] } });
-    if (path === "/api/admin/track-matches/cover/artwork") return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#437c9a"/></svg>' });
-    if (path === "/api/admin/updates/stream") return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });
+    if (path === "/api/admin/problem-reports")
+      return reply({
+        items: !url.searchParams.has("status") || url.searchParams.get("status") === status ? [report()] : [],
+        nextCursor: null,
+      });
+    if (path === "/api/admin/problem-reports/" + reportId)
+      return reply({
+        ...report(),
+        context: {
+          schemaVersion: 1,
+          capturedAt: timestamp,
+          subjectName: "Listener",
+          song: { title: "Evening song", artist: "River", catalogProviderId: "jellyfin" },
+          match: null,
+          playback: { clientName: "Music app" },
+          checks: [],
+        },
+      });
+    if (path === "/api/admin/track-matches/cover/artwork")
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#437c9a"/></svg>',
+      });
+    if (path === "/api/admin/updates/stream")
+      return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });
     return reply({});
   });
   return { writes, schedule: () => schedule };
 }
 
 const variants = [
-  { width: 1280, height: 900, theme: "light" }, { width: 1280, height: 900, theme: "dark" },
-  { width: 390, height: 900, theme: "light" }, { width: 390, height: 900, theme: "dark" }, { width: 320, height: 900, theme: "light" },
+  { width: 1280, height: 900, theme: "light" },
+  { width: 1280, height: 900, theme: "dark" },
+  { width: 390, height: 900, theme: "light" },
+  { width: 390, height: 900, theme: "dark" },
+  { width: 320, height: 900, theme: "light" },
   { width: 667, height: 375, theme: "light" },
 ] as const;
 const pages = [
-  { view: "history", status: "History status", filters: "History filters", row: ".event-log-group .row-action", title: "Playlist updated" },
-  { view: "plays", status: "Plays status", filters: "Play filters", row: ".play-row .row-action", title: "Evening song" },
-  { view: "jobs", status: "Jobs status", filters: "Job filters", row: ".job-row .row-action", title: "Update playlist" },
+  {
+    view: "history",
+    status: "History status",
+    filters: "History filters",
+    row: ".event-log-group .row-action",
+    title: "Playlist updated",
+  },
+  {
+    view: "plays",
+    status: "Plays status",
+    filters: "Play filters",
+    row: ".play-row .row-action",
+    title: "Evening song",
+  },
+  {
+    view: "jobs",
+    status: "Jobs status",
+    filters: "Job filters",
+    row: ".job-row .row-action",
+    title: "Update playlist",
+  },
   { view: "tasks", status: "Tasks status", filters: "Task filters", row: ".task-open", title: "Weekly Exploration" },
-  { view: "reports", status: "Reports status", filters: "Report status", row: ".report-list .row-action", title: "Playback" },
+  {
+    view: "reports",
+    status: "Reports status",
+    filters: "Report status",
+    row: ".report-list .row-action",
+    title: "Playback",
+  },
 ];
 
 for (const screen of pages.filter(screen => screen.view !== "reports")) {
   test("Activity requests " + screen.view + " pause hidden refreshes and reuse slow reads", async ({ page }) => {
     await fixture(page);
     await page.clock.install();
-    const endpoint = ({ history: "/api/admin/ui/activity", plays: "/api/admin/play-traces", jobs: "/api/admin/jobs", tasks: "/api/admin/activity/tasks" } as Record<string, string>)[screen.view];
-    let held = false, release: () => void = () => {}, reads = 0, peak = 0;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    const active = new Map<string, number>();
-    await page.route(url => url.pathname === endpoint, async route => {
-      const key = route.request().url();
-      reads++;
-      active.set(key, (active.get(key) ?? 0) + 1);
-      peak = Math.max(peak, active.get(key)!);
-      try { if (held) await pending; await route.fallback(); }
-      finally { active.set(key, active.get(key)! - 1); }
+    const endpoint = (
+      {
+        history: "/api/admin/ui/activity",
+        plays: "/api/admin/play-traces",
+        jobs: "/api/admin/jobs",
+        tasks: "/api/admin/activity/tasks",
+      } as Record<string, string>
+    )[screen.view];
+    let held = false,
+      release: () => void = () => {},
+      reads = 0,
+      peak = 0;
+    const pending = new Promise<void>(resolve => {
+      release = resolve;
     });
+    const active = new Map<string, number>();
+    await page.route(
+      url => url.pathname === endpoint,
+      async route => {
+        const key = route.request().url();
+        reads++;
+        active.set(key, (active.get(key) ?? 0) + 1);
+        peak = Math.max(peak, active.get(key)!);
+        try {
+          if (held) await pending;
+          await route.fallback();
+        } finally {
+          active.set(key, active.get(key)! - 1);
+        }
+      },
+    );
     await page.goto("/#/activity?view=" + screen.view);
     await expect(page.locator(screen.row).first()).toBeVisible();
     const initialReads = reads;
@@ -114,13 +309,23 @@ for (const screen of pages.filter(screen => screen.view !== "reports")) {
       await page.clock.runFor(250);
       await expect.poll(() => reads).toBeGreaterThan(initialReads);
       // Becoming visible can start more than one view read; count from the point they have all started.
-      await expect.poll(async () => { const seen = reads; await page.waitForTimeout(200); return reads === seen; }).toBe(true);
+      await expect
+        .poll(async () => {
+          const seen = reads;
+          await page.waitForTimeout(200);
+          return reads === seen;
+        })
+        .toBe(true);
       const slowReads = reads;
-      await page.getByRole("button", { name: screen.view === "history" ? "Refresh" : "Refresh " + screen.view, exact: true }).click();
+      await page
+        .getByRole("button", { name: screen.view === "history" ? "Refresh" : "Refresh " + screen.view, exact: true })
+        .click();
       await page.clock.runFor(16_000);
       expect(reads).toBe(slowReads);
       expect(peak).toBe(1);
-    } finally { release(); }
+    } finally {
+      release();
+    }
     await expect(page.locator(screen.row).first()).toBeVisible();
   });
 }
@@ -128,7 +333,9 @@ for (const screen of pages.filter(screen => screen.view !== "reports")) {
 test("Activity requests reuse jobs when returning to an unfinished filter", async ({ page }) => {
   await fixture(page);
   let release: () => void = () => {};
-  const pending = new Promise<void>(resolve => { release = resolve; });
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
   const reads: string[] = [];
   await page.route("**/api/admin/jobs?**", async route => {
     const url = new URL(route.request().url());
@@ -146,15 +353,20 @@ test("Activity requests reuse jobs when returning to an unfinished filter", asyn
     await page.getByRole("option", { name: "All work", exact: true }).click();
     await expect(page.getByRole("button", { name: "Job type", exact: true })).toContainText("All work");
     expect(reads).toHaveLength(4);
-  } finally { release(); }
+  } finally {
+    release();
+  }
   await expect(page.locator(".job-row")).toHaveCount(1);
   expect(reads).toHaveLength(4);
 });
 
 test("Activity requests keep jobs pagination behind a slow refresh", async ({ page }) => {
   await fixture(page);
-  let held = false, release: () => void = () => {};
-  const pending = new Promise<void>(resolve => { release = resolve; });
+  let held = false,
+    release: () => void = () => {};
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
   const cursors: string[] = [];
   await page.route("**/api/admin/jobs?**", async route => {
     const url = new URL(route.request().url());
@@ -162,7 +374,14 @@ test("Activity requests keep jobs pagination behind a slow refresh", async ({ pa
     const before = url.searchParams.get("beforeId") ?? "";
     cursors.push(before);
     if (held && !before) await pending;
-    return route.fulfill({ json: { jobs: [{ ...waiting, id: before || jobId, state: "Succeeded", completedAt: timestamp }], hasMore: !before, nextCursor: timestamp, nextCursorId: "older" } });
+    return route.fulfill({
+      json: {
+        jobs: [{ ...waiting, id: before || jobId, state: "Succeeded", completedAt: timestamp }],
+        hasMore: !before,
+        nextCursor: timestamp,
+        nextCursorId: "older",
+      },
+    });
   });
   await page.goto("/#/activity?view=jobs");
   const earlier = page.getByRole("button", { name: "Load earlier jobs", exact: true });
@@ -173,15 +392,20 @@ test("Activity requests keep jobs pagination behind a slow refresh", async ({ pa
   try {
     await earlier.click();
     expect(cursors).toEqual(["", ""]);
-  } finally { release(); }
+  } finally {
+    release();
+  }
   await expect.poll(() => cursors).toEqual(["", "", "older"]);
   await expect(earlier).toHaveCount(0);
 });
 
 test("Activity requests reuse slow reads after reopening a view", async ({ page }) => {
   await fixture(page);
-  let release: () => void = () => {}, reads = 0;
-  const pending = new Promise<void>(resolve => { release = resolve; });
+  let release: () => void = () => {},
+    reads = 0;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await page.route("**/api/admin/activity/tasks**", async route => {
     reads++;
     await pending;
@@ -195,15 +419,20 @@ test("Activity requests reuse slow reads after reopening a view", async ({ page 
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await expect(page.getByRole("status", { name: "Loading tasks", exact: true })).toBeVisible();
     expect(reads).toBe(1);
-  } finally { release(); }
+  } finally {
+    release();
+  }
   await expect(page.locator(".task-open")).toHaveCount(1);
   expect(reads).toBe(1);
 });
 
 test("Activity requests reuse play details during slow opening", async ({ page }) => {
   await fixture(page);
-  let release: () => void = () => {}, reads = 0;
-  const pending = new Promise<void>(resolve => { release = resolve; });
+  let release: () => void = () => {},
+    reads = 0;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await page.route("**/api/admin/play-traces/recent", async route => {
     reads++;
     await pending;
@@ -216,7 +445,9 @@ test("Activity requests reuse play details during slow opening", async ({ page }
   try {
     await row.click();
     expect(reads).toBe(1);
-  } finally { release(); }
+  } finally {
+    release();
+  }
   await expect(page.getByRole("dialog", { name: "Evening song", exact: true })).toBeVisible();
   expect(reads).toBe(1);
 });
@@ -237,74 +468,93 @@ for (const screen of pages.filter(screen => ["jobs", "tasks", "reports"].include
     await expectContainedMobileGeometry(page);
   });
 }
-for (const variant of variants) for (const screen of pages) {
-  test("Activity page " + screen.view + " at " + variant.width + " " + variant.theme, async ({ page }) => {
-    await page.setViewportSize({ width: variant.width, height: variant.height });
-    await page.emulateMedia({ colorScheme: variant.theme, reducedMotion: "reduce" });
-    await page.addInitScript(theme => localStorage.setItem("allstarr.theme", theme), variant.theme);
-    await fixture(page);
-    await page.goto("/#/activity?view=" + screen.view);
-    await expect(page.getByRole("region", { name: screen.status, exact: true })).toBeVisible();
-    const filters = page.getByRole("radiogroup", { name: screen.filters, exact: true });
-    await expect(filters).toBeVisible();
-    await expect(page.locator(".workspace-header").getByRole("group", { name: "Activity scope" })).toBeVisible();
-    await expect(page.locator(".activity-toolbar")).toHaveCount(0);
-    const headingBox = (await page.getByRole("heading", { name: "Activity", exact: true, level: 1 }).boundingBox())!;
-    const scopeBox = (await page.locator(".workspace-header").getByRole("group", { name: "Activity scope" }).boundingBox())!;
-    if (variant.width <= 760) expect(scopeBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
-    else expect(scopeBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
-    if (screen.view === "history") {
-      await expect(filters.getByRole("radio")).toHaveCount(6);
-      await expect(page.locator(".history-days .event-log-day")).toHaveCount(1);
-      await expect(page.locator(".event-log-group .row-pill")).toHaveCount(0);
-      await expect(page.locator(".event-log-group .activity-status-icon")).toHaveCount(2);
-      const more = page.locator(".event-more-filters");
-      await expect(more).not.toHaveAttribute("open");
-      await more.locator("summary").click();
-      await expect(more.getByRole("switch", { name: "Background work" })).toBeVisible();
-      await expect(more.getByRole("button", { name: "Source", exact: true })).toBeVisible();
-      await more.locator("summary").click();
-      if (variant.width === 1280) {
-        const filterBox = (await filters.boundingBox())!, searchBox = (await page.getByRole("searchbox", { name: "Search", exact: true }).boundingBox())!;
-        expect(Math.abs(filterBox.y - searchBox.y)).toBeLessThanOrEqual(8);
+for (const variant of variants)
+  for (const screen of pages) {
+    test("Activity page " + screen.view + " at " + variant.width + " " + variant.theme, async ({ page }) => {
+      await page.setViewportSize({ width: variant.width, height: variant.height });
+      await page.emulateMedia({ colorScheme: variant.theme, reducedMotion: "reduce" });
+      await page.addInitScript(theme => localStorage.setItem("allstarr.theme", theme), variant.theme);
+      await fixture(page);
+      await page.goto("/#/activity?view=" + screen.view);
+      await expect(page.getByRole("region", { name: screen.status, exact: true })).toBeVisible();
+      const filters = page.getByRole("radiogroup", { name: screen.filters, exact: true });
+      await expect(filters).toBeVisible();
+      await expect(page.locator(".workspace-header").getByRole("group", { name: "Activity scope" })).toBeVisible();
+      await expect(page.locator(".activity-toolbar")).toHaveCount(0);
+      const headingBox = (await page.getByRole("heading", { name: "Activity", exact: true, level: 1 }).boundingBox())!;
+      const scopeBox = (await page
+        .locator(".workspace-header")
+        .getByRole("group", { name: "Activity scope" })
+        .boundingBox())!;
+      if (variant.width <= 760) expect(scopeBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
+      else expect(scopeBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+      if (screen.view === "history") {
+        await expect(filters.getByRole("radio")).toHaveCount(6);
+        await expect(page.locator(".history-days .event-log-day")).toHaveCount(1);
+        await expect(page.locator(".event-log-group .row-pill")).toHaveCount(0);
+        await expect(page.locator(".event-log-group .activity-status-icon")).toHaveCount(2);
+        const more = page.locator(".event-more-filters");
+        await expect(more).not.toHaveAttribute("open");
+        await more.locator("summary").click();
+        await expect(more.getByRole("switch", { name: "Background work" })).toBeVisible();
+        await expect(more.getByRole("button", { name: "Source", exact: true })).toBeVisible();
+        await more.locator("summary").click();
+        if (variant.width === 1280) {
+          const filterBox = (await filters.boundingBox())!,
+            searchBox = (await page.getByRole("searchbox", { name: "Search", exact: true }).boundingBox())!;
+          expect(Math.abs(filterBox.y - searchBox.y)).toBeLessThanOrEqual(8);
+        }
       }
-    }
-    if (screen.view === "plays") {
-      await expect(page.locator(".plays-list > .play-headings")).toHaveCount(1);
-      await expect(page.locator(".play-row .media-art img")).toBeVisible();
-      await expect(page.locator(".play-result [data-slot=badge]")).toHaveCount(0);
-      await expect(page.locator(".play-result")).toHaveText("Played · Stopped");
-    }
-    if (screen.view === "tasks") {
-      await expect(page.locator(".cadence")).toHaveText("Daily 4:00 AM");
-      await expect(page.locator(".activity-task .activity-outcome")).toHaveCount(0);
-      await expect(page.locator(".last-result")).toHaveText("Result not recorded");
-      await expect(page.locator(".activity-task").getByRole("button", { name: "Run now", exact: true })).toHaveClass(/bg-transparent/);
-    }
-    await expect(filters.getByRole("radio").first()).toContainText(/\d/);
-    await expect(page.locator(screen.row).first()).toBeVisible();
-    const emptyFilter = screen.view === "tasks" ? "Paused" : screen.view === "reports" ? "Fixed" : screen.view === "jobs" ? "Failed" : "Problems";
-    await filters.getByRole("radio", { name: new RegExp("^" + emptyFilter) }).click();
-    if (screen.view === "history") await expect(page.locator(screen.row)).toHaveCount(1);
-    else await expect(page.locator(screen.row)).toHaveCount(0);
-    await filters.getByRole("radio").first().click();
-    await expect(page.locator(screen.row).first()).toBeVisible();
-    if (screen.view === "plays") { await expect(page.locator(".play-row")).toHaveCount(1); await expect(page.locator(".play-row")).toContainText("×2"); await expect(page.locator(".play-row")).toContainText("0.4–4.6 s"); }
-    await expectContainedMobileGeometry(page);
-    const folder = "test-results/ui-activity";
-    await mkdir(folder, { recursive: true });
-    const prefix = folder + "/" + screen.view + "-" + variant.width + "-" + variant.theme;
-    await page.screenshot({ path: prefix + ".png", fullPage: true });
-    await page.locator(screen.row).first().click();
-    const panel = page.getByRole("dialog", { name: screen.title, exact: true });
-    await expect(panel).toBeVisible(); await expect(panel.getByRole("heading").first()).toContainText(screen.title);
-    await expectContainedMobileGeometry(page);
-    await page.screenshot({ path: prefix + "-panel.png" });
-    await panel.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(panel).not.toBeVisible();
-    await expect(page.locator(screen.row).first()).toBeFocused();
-  });
-}
+      if (screen.view === "plays") {
+        await expect(page.locator(".plays-list > .play-headings")).toHaveCount(1);
+        await expect(page.locator(".play-row .media-art img")).toBeVisible();
+        await expect(page.locator(".play-result [data-slot=badge]")).toHaveCount(0);
+        await expect(page.locator(".play-result")).toHaveText("Played · Stopped");
+      }
+      if (screen.view === "tasks") {
+        await expect(page.locator(".cadence")).toHaveText("Daily 4:00 AM");
+        await expect(page.locator(".activity-task .activity-outcome")).toHaveCount(0);
+        await expect(page.locator(".last-result")).toHaveText("Result not recorded");
+        await expect(page.locator(".activity-task").getByRole("button", { name: "Run now", exact: true })).toHaveClass(
+          /bg-transparent/,
+        );
+      }
+      await expect(filters.getByRole("radio").first()).toContainText(/\d/);
+      await expect(page.locator(screen.row).first()).toBeVisible();
+      const emptyFilter =
+        screen.view === "tasks"
+          ? "Paused"
+          : screen.view === "reports"
+            ? "Fixed"
+            : screen.view === "jobs"
+              ? "Failed"
+              : "Problems";
+      await filters.getByRole("radio", { name: new RegExp("^" + emptyFilter) }).click();
+      if (screen.view === "history") await expect(page.locator(screen.row)).toHaveCount(1);
+      else await expect(page.locator(screen.row)).toHaveCount(0);
+      await filters.getByRole("radio").first().click();
+      await expect(page.locator(screen.row).first()).toBeVisible();
+      if (screen.view === "plays") {
+        await expect(page.locator(".play-row")).toHaveCount(1);
+        await expect(page.locator(".play-row")).toContainText("×2");
+        await expect(page.locator(".play-row")).toContainText("0.4–4.6 s");
+      }
+      await expectContainedMobileGeometry(page);
+      const folder = "test-results/ui-activity";
+      await mkdir(folder, { recursive: true });
+      const prefix = folder + "/" + screen.view + "-" + variant.width + "-" + variant.theme;
+      await page.screenshot({ path: prefix + ".png", fullPage: true });
+      await page.locator(screen.row).first().click();
+      const panel = page.getByRole("dialog", { name: screen.title, exact: true });
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole("heading").first()).toContainText(screen.title);
+      await expectContainedMobileGeometry(page);
+      await page.screenshot({ path: prefix + "-panel.png" });
+      await panel.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(panel).not.toBeVisible();
+      await expect(page.locator(screen.row).first()).toBeFocused();
+    });
+  }
 
 for (const [view, endpoint, label] of [
   ["history", "/api/admin/ui/activity", "Loading Event log"],
@@ -316,11 +566,22 @@ for (const [view, endpoint, label] of [
   test("Activity " + view + " keeps its loading name", async ({ page }) => {
     await fixture(page);
     let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    await page.route(url => url.pathname === endpoint, async route => { await pending; await route.fallback(); });
+    const pending = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route(
+      url => url.pathname === endpoint,
+      async route => {
+        await pending;
+        await route.fallback();
+      },
+    );
     await page.goto("/#/activity?view=" + view);
-    try { await expect(page.getByRole("status", { name: label, exact: true })).toBeVisible(); }
-    finally { release(); }
+    try {
+      await expect(page.getByRole("status", { name: label, exact: true })).toBeVisible();
+    } finally {
+      release();
+    }
     await expect(page.getByRole("status", { name: label, exact: true })).toHaveCount(0);
     await expect(page.locator(pages.find(screen => screen.view === view)!.row).first()).toBeVisible();
   });
@@ -371,7 +632,9 @@ test("Activity filters apply at once and survive reopening", async ({ page }) =>
 test("Activity report filters change during loading without showing a stale response", async ({ page }) => {
   await fixture(page);
   let release: () => void = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await page.route("**/api/admin/problem-reports?**", async route => {
     const status = new URL(route.request().url()).searchParams.get("status");
     if (status === "new") await gate;
@@ -388,9 +651,15 @@ test("Activity report filters change during loading without showing a stale resp
 test("Activity task can run again after a virtual sync finishes without changing its receipt", async ({ page }) => {
   await fixture(page);
   let finished = false;
-  await page.route("**/api/admin/jobs/" + jobId + "?**", route => route.fulfill({ json: {
-    job: { ...waiting, state: finished ? "Succeeded" : "Running" }, attempts: [], hasMore: false,
-  } }));
+  await page.route("**/api/admin/jobs/" + jobId + "?**", route =>
+    route.fulfill({
+      json: {
+        job: { ...waiting, state: finished ? "Succeeded" : "Running" },
+        attempts: [],
+        hasMore: false,
+      },
+    }),
+  );
   await page.goto("/#/activity?view=tasks");
   await page.locator(".activity-task").getByRole("button", { name: "Run now", exact: true }).click();
   await expect(page.locator(".activity-task").getByRole("button", { name: "Queued", exact: true })).toBeDisabled();
@@ -419,16 +688,22 @@ test("Activity update rules save and undo with their current revision", async ({
   await page.goto("/#/activity?view=tasks");
   await page.locator(".task-open").click();
   await page.getByRole("switch", { name: "Drop songs the source drops", exact: true }).uncheck();
-  await expect.poll(() => state.writes.at(-1)?.body).toMatchObject({ expectedRevision: 1, mirrorStaleEntries: false, preserveManualEntries: true });
+  await expect
+    .poll(() => state.writes.at(-1)?.body)
+    .toMatchObject({ expectedRevision: 1, mirrorStaleEntries: false, preserveManualEntries: true });
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect.poll(() => state.writes.at(-1)?.body).toMatchObject({ expectedRevision: 2, mirrorStaleEntries: true, preserveManualEntries: true });
+  await expect
+    .poll(() => state.writes.at(-1)?.body)
+    .toMatchObject({ expectedRevision: 2, mirrorStaleEntries: true, preserveManualEntries: true });
 });
 
 test("Activity report list stays available when its count overview fails", async ({ page }) => {
   await fixture(page);
   await page.route("**/api/admin/problem-reports?**", route =>
-    new URL(route.request().url()).searchParams.has("status") ? route.fallback() :
-      route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+    new URL(route.request().url()).searchParams.has("status")
+      ? route.fallback()
+      : route.fulfill({ status: 503, json: { error: "Unavailable" } }),
+  );
   await page.goto("/#/activity?view=reports");
   await expect(page.locator(".report-list .row-action")).toHaveCount(1);
   await expect(page.locator(".report-list")).toContainText("Evening song");
@@ -453,13 +728,37 @@ test("Activity uses sentence case and waiting labels with a separate report icon
   expect(reportIcon).not.toBe(activityIcon);
 });
 
-
 test("Activity history pairs listen receipts and retains both details", async ({ page }) => {
   await fixture(page);
-  await page.route("**/api/admin/ui/activity?**", route => route.fulfill({ json: { items: [
-    { id: "receipt", kind: "scrobble", label: "Scrobble recorded", detail: "Sent to Last.fm", state: "delivered", occurredAt: timestamp, correlationId: "listen", actorUserId: userId },
-    { id: "work", kind: "job", label: "Record a listen", detail: "Evening song", state: "succeeded", occurredAt: timestamp, correlationId: "listen", actorUserId: userId },
-  ], hasMore: false } }));
+  await page.route("**/api/admin/ui/activity?**", route =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: "receipt",
+            kind: "scrobble",
+            label: "Scrobble recorded",
+            detail: "Sent to Last.fm",
+            state: "delivered",
+            occurredAt: timestamp,
+            correlationId: "listen",
+            actorUserId: userId,
+          },
+          {
+            id: "work",
+            kind: "job",
+            label: "Record a listen",
+            detail: "Evening song",
+            state: "succeeded",
+            occurredAt: timestamp,
+            correlationId: "listen",
+            actorUserId: userId,
+          },
+        ],
+        hasMore: false,
+      },
+    }),
+  );
   await page.goto("/#/activity");
   await expect(page.locator(".event-log-group")).toHaveCount(1);
   await page.locator(".event-log-group .row-action").click();
@@ -470,22 +769,65 @@ test("Activity history pairs listen receipts and retains both details", async ({
 
 test("Activity reports has a dashed empty card below its filters", async ({ page }) => {
   await fixture(page);
-  await page.route("**/api/admin/problem-reports?**", route => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await page.route("**/api/admin/problem-reports?**", route =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  );
   await page.goto("/#/activity?view=reports");
   const empty = page.locator(".report-inbox > .empty-state");
   await expect(empty).toBeVisible();
   await expect(empty).toHaveCSS("border-top-style", "dashed");
-  const filters = (await page.getByRole("radiogroup", { name: "Report status", exact: true }).boundingBox())!, card = (await empty.boundingBox())!;
+  const filters = (await page.getByRole("radiogroup", { name: "Report status", exact: true }).boundingBox())!,
+    card = (await empty.boundingBox())!;
   expect(card.y).toBeGreaterThan(filters.y + filters.height);
 });
 
-
 test("Activity jobs keeps passing health checks and a compact attempt timeline", async ({ page }) => {
   await fixture(page);
-  const health = { ...waiting, id: "health", type: "health.smoke", displayName: "Health check", state: "Succeeded", displayState: "partly_checked", completedAt: timestamp, summary: "Health check: 4 passed, 3 not checked." };
-  const listen = { ...waiting, type: "playback.signal", displayName: "Record a listen", state: "Succeeded", completedAt: timestamp, summary: "Completed (succeeded)." };
-  await page.route("**/api/admin/jobs?**", route => route.fulfill({ json: { jobs: new URL(route.request().url()).searchParams.get("view") === "queue" ? [] : [health, listen, { ...listen, id: "earlier", completedAt: "2026-11-04T12:00:20Z" }], progress: [], hasMore: false } }));
-  await page.route("**/api/admin/jobs/" + jobId + "?**", route => route.fulfill({ json: { job: listen, attempts: Array.from({ length: 500 }, (_, index) => ({ attemptNumber: 500 - index, startedAt: timestamp, completedAt: timestamp, outcome: "succeeded" })), progress: [{ jobId, detailsJson: JSON.stringify({ completed: 6, total: 10 }) }], hasMore: false } }));
+  const health = {
+    ...waiting,
+    id: "health",
+    type: "health.smoke",
+    displayName: "Health check",
+    state: "Succeeded",
+    displayState: "partly_checked",
+    completedAt: timestamp,
+    summary: "Health check: 4 passed, 3 not checked.",
+  };
+  const listen = {
+    ...waiting,
+    type: "playback.signal",
+    displayName: "Record a listen",
+    state: "Succeeded",
+    completedAt: timestamp,
+    summary: "Completed (succeeded).",
+  };
+  await page.route("**/api/admin/jobs?**", route =>
+    route.fulfill({
+      json: {
+        jobs:
+          new URL(route.request().url()).searchParams.get("view") === "queue"
+            ? []
+            : [health, listen, { ...listen, id: "earlier", completedAt: "2026-11-04T12:00:20Z" }],
+        progress: [],
+        hasMore: false,
+      },
+    }),
+  );
+  await page.route("**/api/admin/jobs/" + jobId + "?**", route =>
+    route.fulfill({
+      json: {
+        job: listen,
+        attempts: Array.from({ length: 500 }, (_, index) => ({
+          attemptNumber: 500 - index,
+          startedAt: timestamp,
+          completedAt: timestamp,
+          outcome: "succeeded",
+        })),
+        progress: [{ jobId, detailsJson: JSON.stringify({ completed: 6, total: 10 }) }],
+        hasMore: false,
+      },
+    }),
+  );
   await page.goto("/#/activity?view=jobs");
   const check = page.locator(".job-row").filter({ hasText: "Health check" });
   await expect(check.locator(".row-pill")).toHaveText("Passing");
@@ -507,9 +849,26 @@ for (const { width, theme } of variants.filter(variant => variant.width === 1280
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
     await fixture(page);
-    const today = new Date(), yesterday = new Date(), earlier = new Date();
-    yesterday.setDate(today.getDate() - 1); earlier.setDate(today.getDate() - 3);
-    await page.route("**/api/admin/ui/activity?**", route => route.fulfill({ json: { items: [today, yesterday, earlier].map((date, index) => ({ id: `day-${index}`, kind: "playlist", label: "Playlist updated", detail: `Playlist ${index}`, state: "succeeded", occurredAt: date.toISOString() })), hasMore: false } }));
+    const today = new Date(),
+      yesterday = new Date(),
+      earlier = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    earlier.setDate(today.getDate() - 3);
+    await page.route("**/api/admin/ui/activity?**", route =>
+      route.fulfill({
+        json: {
+          items: [today, yesterday, earlier].map((date, index) => ({
+            id: `day-${index}`,
+            kind: "playlist",
+            label: "Playlist updated",
+            detail: `Playlist ${index}`,
+            state: "succeeded",
+            occurredAt: date.toISOString(),
+          })),
+          hasMore: false,
+        },
+      }),
+    );
     await page.goto("/#/activity");
     const headings = page.locator(".history-days .event-log-day > h2");
     await expect(headings).toHaveCount(3);
@@ -517,7 +876,8 @@ for (const { width, theme } of variants.filter(variant => variant.width === 1280
     await expect(headings.nth(1)).toHaveText("Yesterday");
     await expect(headings.nth(2)).toHaveText(earlier.toLocaleDateString("en-US", { month: "long", day: "numeric" }));
     const day = page.locator(".history-days .event-log-day").first();
-    const title = (await day.locator("h2").boundingBox())!, rows = (await day.locator(".event-log-list").boundingBox())!;
+    const title = (await day.locator("h2").boundingBox())!,
+      rows = (await day.locator(".event-log-list").boundingBox())!;
     expect(rows.y - title.y - title.height).toBeLessThanOrEqual(1);
     for (const heading of await headings.all()) {
       await expect(heading).toHaveCSS("text-transform", "none");

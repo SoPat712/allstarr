@@ -48,18 +48,22 @@ async function openTaste(page: Page) {
   await expect(page.getByRole("switch", { name: toggleLabel, exact: true })).toBeVisible();
 }
 
-for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`Imported taste setting at ${width}px ${theme}`, async ({ page }) => {
-    await appearance(page, width, theme);
-    const state = await mockImportedTaste(page);
-    await openTaste(page);
-    await expect(page.getByRole("switch", { name: toggleLabel, exact: true })).not.toBeChecked();
-    await expect(page.getByText("Imported plays shape your usual taste.", { exact: true })).toBeVisible();
-    await expect(page.locator(".taste-settings .settings-row strong")).toHaveText(["Private listening (pause learning)", toggleLabel]);
-    await capture(page, "imported-taste-setting", width, theme);
-    expect(state.mutations).toEqual([]);
-  });
-}
+for (const width of [390, 1280])
+  for (const theme of ["light", "dark"] as const) {
+    test(`Imported taste setting at ${width}px ${theme}`, async ({ page }) => {
+      await appearance(page, width, theme);
+      const state = await mockImportedTaste(page);
+      await openTaste(page);
+      await expect(page.getByRole("switch", { name: toggleLabel, exact: true })).not.toBeChecked();
+      await expect(page.getByText("Imported plays shape your usual taste.", { exact: true })).toBeVisible();
+      await expect(page.locator(".taste-settings .settings-row strong")).toHaveText([
+        "Private listening (pause learning)",
+        toggleLabel,
+      ]);
+      await capture(page, "imported-taste-setting", width, theme);
+      expect(state.mutations).toEqual([]);
+    });
+  }
 
 test("Imported history can be enabled and disabled and keeps the saved value", async ({ page }) => {
   const state = await mockImportedTaste(page);
@@ -91,25 +95,28 @@ test("Imported history defaults to enabled when the current profile omits the se
   expect(state.mutations).toEqual([]);
 });
 
-for (const enabled of [false, true]) test(`A failed imported history update keeps the saved ${enabled ? "enabled" : "disabled"} value`, async ({ page }) => {
-  const state = await mockImportedTaste(page, initialTaste(enabled));
-  await openTaste(page);
-  const toggle = page.getByRole("switch", { name: toggleLabel, exact: true });
-  await expect(toggle).toBeChecked({ checked: enabled });
-  state.failNext = true;
-  await toggle.click();
-  await expect(page.getByText("Your taste could not be updated. Try again.", { exact: true })).toBeVisible();
-  await expect(toggle).toBeEnabled();
-  await expect(toggle).toBeChecked({ checked: enabled });
-  expect(state.profile.useImportedHistory).toBe(enabled);
-  expect(state.mutations).toEqual([
-    { method: "PUT", path: "/api/admin/taste/imported-history", body: { enabled: !enabled } },
-  ]);
-  await toggle.click();
-  await expect(toggle).toBeEnabled();
-  await expect(toggle).toBeChecked({ checked: !enabled });
-  expect(state.profile.useImportedHistory).toBe(!enabled);
-});
+for (const enabled of [false, true])
+  test(`A failed imported history update keeps the saved ${enabled ? "enabled" : "disabled"} value`, async ({
+    page,
+  }) => {
+    const state = await mockImportedTaste(page, initialTaste(enabled));
+    await openTaste(page);
+    const toggle = page.getByRole("switch", { name: toggleLabel, exact: true });
+    await expect(toggle).toBeChecked({ checked: enabled });
+    state.failNext = true;
+    await toggle.click();
+    await expect(page.getByText("Your taste could not be updated. Try again.", { exact: true })).toBeVisible();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toBeChecked({ checked: enabled });
+    expect(state.profile.useImportedHistory).toBe(enabled);
+    expect(state.mutations).toEqual([
+      { method: "PUT", path: "/api/admin/taste/imported-history", body: { enabled: !enabled } },
+    ]);
+    await toggle.click();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toBeChecked({ checked: !enabled });
+    expect(state.profile.useImportedHistory).toBe(!enabled);
+  });
 
 test("Focus refresh reads the current imported history value", async ({ page }) => {
   const state = await mockImportedTaste(page);

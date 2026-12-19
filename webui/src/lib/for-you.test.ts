@@ -1,22 +1,51 @@
 import { describe, expect, it } from "vitest";
 import type { MixCard } from "./api";
-import { appsWaiting, artworkUrl, soundDifference, soundSummary, steeringNames, greeting, mixDescription, mosaicArtwork, reasonLabel, shortReadiness, tasteSummary, nudgeMarker, mixName, mixNextStep, serviceCards, allServiceCards, addableFirst } from "./for-you";
+import {
+  appsWaiting,
+  artworkUrl,
+  soundDifference,
+  soundSummary,
+  steeringNames,
+  greeting,
+  mixDescription,
+  mosaicArtwork,
+  reasonLabel,
+  shortReadiness,
+  tasteSummary,
+  nudgeMarker,
+  mixName,
+  mixNextStep,
+  serviceCards,
+  allServiceCards,
+  addableFirst,
+} from "./for-you";
 
 describe("personal mix presentation", () => {
   it("says an added mix is still on its way to the apps", () => {
     expect(appsWaiting({ inApps: true, added: true })).toBe("");
-    expect(appsWaiting({ inApps: false, added: false, appsUnavailableReason: "Preparing this mix for your apps." })).toBe("");
-    expect(appsWaiting({ inApps: false, added: true, appsUnavailableReason: "Preparing this mix for your apps." })).toBe("Preparing for your apps…");
+    expect(
+      appsWaiting({ inApps: false, added: false, appsUnavailableReason: "Preparing this mix for your apps." }),
+    ).toBe("");
+    expect(
+      appsWaiting({ inApps: false, added: true, appsUnavailableReason: "Preparing this mix for your apps." }),
+    ).toBe("Preparing for your apps…");
     expect(appsWaiting({ inApps: false, added: true })).toBe("Preparing for your apps…");
-    expect(appsWaiting({ inApps: false, added: true, appsUnavailableReason: "The playlist in your music server is unavailable." }))
-      .toBe("The playlist in your music server is unavailable.");
+    expect(
+      appsWaiting({
+        inApps: false,
+        added: true,
+        appsUnavailableReason: "The playlist in your music server is unavailable.",
+      }),
+    ).toBe("The playlist in your music server is unavailable.");
   });
   it("describes each mix without repeating its name", () => {
     expect(mixDescription("Made for you · Uncharted", "discover-weekly")).toBe("New to you, based on your taste");
     expect(mixDescription("Made for you · Long Lost", "rewind")).toBe("Songs you loved and haven't played lately");
     expect(mixDescription("Made for you · Heavy Rotation", "on-repeat")).toBe("What you're playing most right now");
     expect(mixDescription("Made for you · Just Dropped", "release-radar")).toBe("New from artists you play");
-    expect(mixDescription("Made for you · hip-hop · Juice WRLD, XXXTENTACION, Post Malone", "daily-1")).toBe("Juice WRLD, XXXTENTACION, Post Malone");
+    expect(mixDescription("Made for you · hip-hop · Juice WRLD, XXXTENTACION, Post Malone", "daily-1")).toBe(
+      "Juice WRLD, XXXTENTACION, Post Malone",
+    );
     expect(mixDescription("Updated Monday · Music for focus", "focus")).toBe("Updated Monday");
     expect(mixDescription("From Last.fm · kept in sync", "external")).toBe("From Last.fm · kept in sync");
     expect(mixName("Chill Mix")).toBe("Chill");
@@ -39,7 +68,9 @@ describe("personal mix presentation", () => {
     expect(mosaicArtwork(["", "a", "b"])).toEqual(["a"]);
   });
   it("uses short human reasons without exposing unknown codes", () => {
-    expect(shortReadiness("Refresh this mix to look for songs from your music and services.")).toBe("Refresh to look for songs");
+    expect(shortReadiness("Refresh this mix to look for songs from your music and services.")).toBe(
+      "Refresh to look for songs",
+    );
     expect(reasonLabel("Played 6 times in 30 days")).toBe("You play this a lot");
     expect(reasonLabel("New release from an artist you follow or play often")).toBe("New release");
     expect(reasonLabel("A close new pick")).toBe("New for you");
@@ -49,17 +80,25 @@ describe("personal mix presentation", () => {
     expect(reasonLabel("internal_reason")).toBe("Picked for you");
   });
   it("shortens readiness without replacing the detailed explanation", () => {
-    expect(shortReadiness("Play about 80 more songs, or import your listening history.")).toBe("Play about 80 more songs");
+    expect(shortReadiness("Play about 80 more songs, or import your listening history.")).toBe(
+      "Play about 80 more songs",
+    );
     expect(shortReadiness("Follow artists, or play an artist at least five times.")).toBe("Follow more artists");
-    expect(shortReadiness("Connect a service with recommendations, or add unheard tagged songs to your library.")).toBe("No new songs to suggest yet");
+    expect(shortReadiness("Connect a service with recommendations, or add unheard tagged songs to your library.")).toBe(
+      "No new songs to suggest yet",
+    );
     expect(shortReadiness("Add about 25 more qualifying analyzed or tagged songs.")).toBe("Needs about 25 more songs");
     expect(shortReadiness("Add about 7 more qualifying analyzed or tagged songs.")).toBe("Needs about 7 more songs");
-    expect(shortReadiness("No playable songs are available for this mix yet. Refresh after more listening or new releases.")).toBe("No songs yet");
+    expect(
+      shortReadiness("No playable songs are available for this mix yet. Refresh after more listening or new releases."),
+    ).toBe("No songs yet");
     expect(shortReadiness("Play about 26 more songs in 30 days.")).toBe("Play about 26 more songs");
     expect(shortReadiness("No eligible playable songs found.")).toBe("Needs more music");
   });
   it("summarizes both taste layers and every empty fallback", () => {
-    expect(tasteSummary(["R&B", "pop", "extra"], ["indie rock", "EDM", "hip-hop", "extra"])).toBe("Lately you've been into R&B and pop. Usually it's indie rock, EDM and hip-hop.");
+    expect(tasteSummary(["R&B", "pop", "extra"], ["indie rock", "EDM", "hip-hop", "extra"])).toBe(
+      "Lately you've been into R&B and pop. Usually it's indie rock, EDM and hip-hop.",
+    );
     expect(tasteSummary(["pop"], [])).toBe("Lately you've been into pop.");
     expect(tasteSummary([], ["rock"])).toBe("Usually it's rock.");
     expect(tasteSummary([], [])).toBe("Play some music and your taste will show up here.");
@@ -86,9 +125,21 @@ it("uses plain exclusion labels without repeating counts", async () => {
   const { mixExclusions } = await import("./for-you");
   expect(mixExclusions({ "Three early skips": 3, Never: 1 })).toBe("3 skipped early · 1 you marked Never");
   expect(mixExclusions({ "three early skips": 3, never: 1 })).toBe("3 skipped early · 1 you marked Never");
-  expect(mixExclusions({ "Duplicate recordings": 2, "Listening policy": 1, "No playable route": 1, "Missing song details": 1,
-    "Candidate limit": 1, "Changed before saving": 1, "Choices changed during generation": 1, "Outside this recipe": 1, "Artist, release, tier and size limits": 1 }))
-    .toBe("2 repeats · 1 left out by your listening settings · 1 you can't play · 1 missing song details · 1 over the song limit · 1 left out before saving · 1 left out after your choices changed · 1 didn't fit this mix · 1 over this mix's limits");
+  expect(
+    mixExclusions({
+      "Duplicate recordings": 2,
+      "Listening policy": 1,
+      "No playable route": 1,
+      "Missing song details": 1,
+      "Candidate limit": 1,
+      "Changed before saving": 1,
+      "Choices changed during generation": 1,
+      "Outside this recipe": 1,
+      "Artist, release, tier and size limits": 1,
+    }),
+  ).toBe(
+    "2 repeats · 1 left out by your listening settings · 1 you can't play · 1 missing song details · 1 over the song limit · 1 left out before saving · 1 left out after your choices changed · 1 didn't fit this mix · 1 over this mix's limits",
+  );
 });
 
 describe("steeringNames", () => {
@@ -103,12 +154,26 @@ describe("steeringNames", () => {
 describe("soundSummary", () => {
   const trait = (name: string, difference: number, lean: number | null = null) => ({ name, difference, lean });
   it("names what sets favourites apart and the pace", () => {
-    expect(soundSummary({ traits: [trait("Relaxed", -40), trait("Energetic", 52), trait("Danceable", 31), trait("Happy", 10)], tempo: 124, libraryTempo: 116 }))
-      .toBe("Your favourites are more energetic and danceable and less relaxed than the rest of your library, a little faster, around 124 BPM.");
+    expect(
+      soundSummary({
+        traits: [trait("Relaxed", -40), trait("Energetic", 52), trait("Danceable", 31), trait("Happy", 10)],
+        tempo: 124,
+        libraryTempo: 116,
+      }),
+    ).toBe(
+      "Your favourites are more energetic and danceable and less relaxed than the rest of your library, a little faster, around 124 BPM.",
+    );
   });
   it("says when favourites sound like the library and adds the clearest skip difference", () => {
-    expect(soundSummary({ traits: [trait("Energetic", 8, 3), trait("Melancholy", -12, -38), trait("Happy", 15, 26)], tempo: 118, libraryTempo: 117 }))
-      .toBe("Your favourites sound much like the rest of your library, around 118 BPM. You skip melancholy songs more than you finish them.");
+    expect(
+      soundSummary({
+        traits: [trait("Energetic", 8, 3), trait("Melancholy", -12, -38), trait("Happy", 15, 26)],
+        tempo: 118,
+        libraryTempo: 117,
+      }),
+    ).toBe(
+      "Your favourites sound much like the rest of your library, around 118 BPM. You skip melancholy songs more than you finish them.",
+    );
   });
   it("signs differences", () => {
     expect([soundDifference(32), soundDifference(-18), soundDifference(0)]).toEqual(["+32", "−18", "0"]);
@@ -116,10 +181,29 @@ describe("soundSummary", () => {
 });
 
 describe("Service feed cards", () => {
-  const feed: MixCard = { description: "From Spotify", sortOrder: 0, recipeVersion: null, updatedAt: null, id: "weekly", kind: "external", section: "yourServices", name: "Discover Weekly", source: "spotify", sourcePlaylistId: "weekly", sourceLabel: "Spotify", inApps: false, appsAllowed: true, readiness: { ready: true, message: "Ready" }, coverArtwork: [] };
+  const feed: MixCard = {
+    description: "From Spotify",
+    sortOrder: 0,
+    recipeVersion: null,
+    updatedAt: null,
+    id: "weekly",
+    kind: "external",
+    section: "yourServices",
+    name: "Discover Weekly",
+    source: "spotify",
+    sourcePlaylistId: "weekly",
+    sourceLabel: "Spotify",
+    inApps: false,
+    appsAllowed: true,
+    readiness: { ready: true, message: "Ready" },
+    coverArtwork: [],
+  };
   it("keeps unsynced feeds and explains the synced state", () => {
     expect(serviceCards([feed])[0]).toMatchObject({ inApps: false, description: "From Spotify" });
-    expect(serviceCards([{ ...feed, inApps: true }])[0]).toMatchObject({ inApps: true, description: "From Spotify · kept in sync" });
+    expect(serviceCards([{ ...feed, inApps: true }])[0]).toMatchObject({
+      inApps: true,
+      description: "From Spotify · kept in sync",
+    });
   });
   it("shows every feed by service and name, with feeds already in the apps last", () => {
     const rows = [
@@ -130,9 +214,21 @@ describe("Service feed cards", () => {
       { ...feed, id: "synced-spotify", inApps: true },
       { ...feed, id: "synced-apple", sourceLabel: "Apple Music", inApps: true },
     ];
-    expect(allServiceCards(rows).map(card => card.id)).toEqual(["apple", "lastfm", "spotify-a", "spotify-z", "synced-apple", "synced-spotify"]);
-    expect(addableFirst([{ ...feed, id: "added", added: true }, { ...feed, id: "new" }, { ...feed, id: "synced", inApps: true }]).map(card => card.id))
-      .toEqual(["new", "added", "synced"]);
+    expect(allServiceCards(rows).map(card => card.id)).toEqual([
+      "apple",
+      "lastfm",
+      "spotify-a",
+      "spotify-z",
+      "synced-apple",
+      "synced-spotify",
+    ]);
+    expect(
+      addableFirst([
+        { ...feed, id: "added", added: true },
+        { ...feed, id: "new" },
+        { ...feed, id: "synced", inApps: true },
+      ]).map(card => card.id),
+    ).toEqual(["new", "added", "synced"]);
     expect(rows[0].id).toBe("spotify-z");
   });
   it("shows only known song counts, including zero", () => {
@@ -141,14 +237,30 @@ describe("Service feed cards", () => {
     expect(serviceCards([{ ...feed, songCount: null }])[0].description).toBe("From Spotify");
   });
   it("explains preparation and library counts without hiding saved service playlists", () => {
-    expect(serviceCards([{ ...feed, readiness: { ready: false, message: "Preparing songs from your service…" } }])[0].description).toBe("Preparing songs…");
-    expect(serviceCards([{ ...feed, evidence: { fromMusic: 12 } as MixCard["evidence"], savedFrom: "Rowan Quinn" }])[0]).toMatchObject({ description: "From Spotify · 12 from your library", savedFrom: "Rowan Quinn" });
-    expect(serviceCards([{ ...feed, evidence: { fromMusic: 1, shown: 2 } as MixCard["evidence"] }])[0].description).toBe("From Spotify · 1 from your library · 2 songs");
+    expect(
+      serviceCards([{ ...feed, readiness: { ready: false, message: "Preparing songs from your service…" } }])[0]
+        .description,
+    ).toBe("Preparing songs…");
+    expect(
+      serviceCards([{ ...feed, evidence: { fromMusic: 12 } as MixCard["evidence"], savedFrom: "Rowan Quinn" }])[0],
+    ).toMatchObject({ description: "From Spotify · 12 from your library", savedFrom: "Rowan Quinn" });
+    expect(
+      serviceCards([{ ...feed, evidence: { fromMusic: 1, shown: 2 } as MixCard["evidence"] }])[0].description,
+    ).toBe("From Spotify · 1 from your library · 2 songs");
     expect(shortReadiness("Preparing songs from your service…")).toBe("Preparing songs");
-    expect(serviceCards([{ ...feed, readiness: { ready: false, message: "Your service playlist is unavailable. We will try again later." } }])[0].description).toBe("Playlist unavailable");
+    expect(
+      serviceCards([
+        {
+          ...feed,
+          readiness: { ready: false, message: "Your service playlist is unavailable. We will try again later." },
+        },
+      ])[0].description,
+    ).toBe("Playlist unavailable");
   });
   it("omits a recipe already supplied by an automatic feed", () => {
     expect(serviceCards([feed], [{ ...feed, id: "add:spotify:weekly" }])).toHaveLength(1);
-    expect(serviceCards([feed], [{ ...feed, id: "add:lastfm:loved", source: "lastfm", sourcePlaylistId: "loved" }])).toHaveLength(2);
+    expect(
+      serviceCards([feed], [{ ...feed, id: "add:lastfm:loved", source: "lastfm", sourcePlaylistId: "loved" }]),
+    ).toHaveLength(2);
   });
 });

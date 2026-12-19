@@ -1,8 +1,22 @@
 import type { MigrationCounts, MigrationReviewItem, MigrationStatus } from "./api";
 
 export function collectionStateLabel(state: string) {
-  return ({ available: "Waiting", collecting: "Reading your music", verifying: "Checking music", matching: "Checking music",
-    review: "Ready to review", applying: "Adding music", applied: "Moved", skipped: "Skipped", waiting: "Waiting", cancelled: "Stopped" } as Record<string, string>)[state] ?? "Waiting";
+  return (
+    (
+      {
+        available: "Waiting",
+        collecting: "Reading your music",
+        verifying: "Checking music",
+        matching: "Checking music",
+        review: "Ready to review",
+        applying: "Adding music",
+        applied: "Moved",
+        skipped: "Skipped",
+        waiting: "Waiting",
+        cancelled: "Stopped",
+      } as Record<string, string>
+    )[state] ?? "Waiting"
+  );
 }
 
 export function migrationStep(status: MigrationStatus | null) {
@@ -39,16 +53,28 @@ export function collectionName(kind: string, name: string, providerId: string) {
 
 export function unavailableCollectionsLine(items: { kind: string }[], providerId = "spotify") {
   const kinds = new Set(items.map(item => item.kind));
-  const names = [kinds.has("saved-albums") ? "saved albums" : "", kinds.has("followed-artists") ? providerId === "apple-musickit" ? "artists in your library" : "followed artists" : ""].filter(Boolean).join(" and ");
+  const names = [
+    kinds.has("saved-albums") ? "saved albums" : "",
+    kinds.has("followed-artists")
+      ? providerId === "apple-musickit"
+        ? "artists in your library"
+        : "followed artists"
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
   return names ? `${names[0].toUpperCase()}${names.slice(1)} can't be moved yet.` : "";
 }
 
 export function resourceDetails(item: { year?: number | null; trackCount?: number | null; albums?: string[] }) {
-  return [item.year, item.trackCount == null ? null : songCount(item.trackCount), ...(item.albums ?? [])].filter(value => value != null && value !== "").join(" · ");
+  return [item.year, item.trackCount == null ? null : songCount(item.trackCount), ...(item.albums ?? [])]
+    .filter(value => value != null && value !== "")
+    .join(" · ");
 }
 
 export function addedCountLine(count: number, kind: string) {
-  if (["saved-albums", "followed-artists"].includes(kind)) return `${collectionCount(count, kind)} ${kind === "followed-artists" ? "followed" : "added"}`;
+  if (["saved-albums", "followed-artists"].includes(kind))
+    return `${collectionCount(count, kind)} ${kind === "followed-artists" ? "followed" : "added"}`;
   return `${kind === "liked-songs" ? `${count} ${count === 1 ? "heart" : "hearts"}` : songCount(count)} added`;
 }
 
@@ -64,19 +90,34 @@ export function moveCountLine(count: number, more = false, mixed = false) {
 export function readyToMove(item: MigrationReviewItem) {
   if (item.resource) return item.resource.state === "accepted" && !item.resource.applied;
   if (!item.metadata.title || item.preview?.state === 3 || needsReview(item)) return false;
-  return !item.receipt || item.receipt.outcome >= 4 && !["duplicate", "streamed", "existing-or-later-intent"].includes(item.receipt.outcomeCode ?? "");
+  return (
+    !item.receipt ||
+    (item.receipt.outcome >= 4 &&
+      !["duplicate", "streamed", "existing-or-later-intent"].includes(item.receipt.outcomeCode ?? ""))
+  );
 }
 
 export function migrationProgress(status: MigrationStatus) {
   const selected = status.collections.filter(item => item.collection.state !== "skipped");
   if (!selected.length || selected.some(item => item.collection.expected === null)) return null;
-  const expected = Math.max(status.total.selected, selected.reduce((sum, item) => sum + item.collection.expected!, 0));
+  const expected = Math.max(
+    status.total.selected,
+    selected.reduce((sum, item) => sum + item.collection.expected!, 0),
+  );
   const total = status.total;
-  return expected ? Math.min(100, (total.accepted + total.review + total.unmatched + total.unsupported + total.skipped) / expected * 100) : 100;
+  return expected
+    ? Math.min(
+        100,
+        ((total.accepted + total.review + total.unmatched + total.unsupported + total.skipped) / expected) * 100,
+      )
+    : 100;
 }
 
 export function migrationError(error?: string | null, providerId = "spotify") {
-  if (error?.startsWith("Spotify changed during collection.") || error?.startsWith("Apple Music changed during collection."))
+  if (
+    error?.startsWith("Spotify changed during collection.") ||
+    error?.startsWith("Apple Music changed during collection.")
+  )
     return "Your music changed during this move. Start another move to continue. Everything already moved stays.";
   const provider = providerId === "apple-musickit" ? "Apple Music" : "Spotify";
   return `Your progress is saved. Restore the ${provider} connection or check playlist access, then try again.`;
@@ -86,7 +127,13 @@ export function needsReview(item: MigrationReviewItem) {
   if (item.resource) return ["review", "unmatched"].includes(item.resource.state);
   if (!item.metadata.title || item.preview?.state === 3) return false;
   const preview = item.preview;
-  return !preview || !([0, 1].includes(preview.status) && preview.resolvedRoute?.kind === 1 || preview.status === 10 && preview.resolvedRoute?.kind === 2);
+  return (
+    !preview ||
+    !(
+      ([0, 1].includes(preview.status) && preview.resolvedRoute?.kind === 1) ||
+      (preview.status === 10 && preview.resolvedRoute?.kind === 2)
+    )
+  );
 }
 
 export function reviewReason(item: MigrationReviewItem) {
@@ -97,5 +144,7 @@ export function reviewReason(item: MigrationReviewItem) {
   if ([7, 8].includes(item.preview?.status ?? -1)) return "This song is not available in your library right now.";
   if (item.preview?.status === 9) return "This match needs another check.";
   if (item.preview?.status === 6) return "This match needs your approval.";
-  return [1, 2, 4, 5].includes(item.preview?.state ?? 0) ? "Choose the right version of this song." : "No match found yet.";
+  return [1, 2, 4, 5].includes(item.preview?.state ?? 0)
+    ? "Choose the right version of this song."
+    : "No match found yet.";
 }

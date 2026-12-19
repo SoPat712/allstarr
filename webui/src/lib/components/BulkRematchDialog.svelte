@@ -60,25 +60,26 @@
         closeLabel: "Close rematch preview",
         loading: "Checking linked playlists, libraries, and protected choices…",
         errorTitle: "The rematch preview could not be prepared",
-        consequenceTitle: canApply
-          ? `${tracks(count)} ${count === 1 ? "needs" : "need"} review`
-          : "No rematch needed",
+        consequenceTitle: canApply ? `${tracks(count)} ${count === 1 ? "needs" : "need"} review` : "No rematch needed",
         badge: canApply ? "Ready to queue" : "Current",
         consequence: item
           ? `Allstarr checked ${countLabel(item.playlistCount, "linked playlist")} across ${countLabel(item.libraryCount, "library", "libraries")}. Only missing or stale decisions are eligible.`
           : "",
-        counts: item ? [
-          { label: "Local", value: item.localRows },
-          { label: "Exact provider", value: item.exactProviderRows },
-          { label: "Generic external", value: item.genericExternalRows },
-          { label: "Unresolved", value: item.unresolvedRows },
-          { label: "Protected manual", value: item.confirmedManualRows },
-          { label: "Stale revision", value: item.staleRevisionRows },
-          { label: "Conflicting", value: item.conflictingRows },
-          { label: "Rows to rematch", value: item.rowsToRematch },
-        ] satisfies Count[] : [],
+        counts: item
+          ? ([
+              { label: "Local", value: item.localRows },
+              { label: "Exact provider", value: item.exactProviderRows },
+              { label: "Generic external", value: item.genericExternalRows },
+              { label: "Unresolved", value: item.unresolvedRows },
+              { label: "Protected manual", value: item.confirmedManualRows },
+              { label: "Stale revision", value: item.staleRevisionRows },
+              { label: "Conflicting", value: item.conflictingRows },
+              { label: "Rows to rematch", value: item.rowsToRematch },
+            ] satisfies Count[])
+          : [],
         countsLabel: "Rematch preview counts",
-        safety: "Playlist order, repeated songs, manual choices, and saved provider routes stay intact. This job never downloads or plays media. Rows that change after this preview are skipped.",
+        safety:
+          "Playlist order, repeated songs, manual choices, and saved provider routes stay intact. This job never downloads or plays media. Rows that change after this preview are skipped.",
         confirmation: "I reviewed these counts and want to queue this exact rematch.",
         applyingLabel: "Queueing rematch…",
         actionLabel: `Rematch ${tracks(count)}`,
@@ -96,18 +97,22 @@
       loading: "Checking automatic decisions and protected manual choices…",
       errorTitle: "The full rematch preview could not be prepared",
       consequenceTitle: canApply ? `${tracks(count)} will be reprocessed` : "No automatic decisions to rematch",
-      badge: canApply ? item?.algorithmVersion ?? "Current algorithm" : "Manual choices only",
-      consequence: "The durable worker handles 25 tracks at a time and yields between batches, so playback and other jobs remain responsive.",
-      counts: item ? [
-        { label: "All tracks", value: item.totalTracks },
-        { label: "Resolved", value: item.resolvedTracks },
-        { label: "Needs review", value: item.reviewTracks },
-        { label: "Unresolved", value: item.unresolvedTracks },
-        { label: "Auto decisions replaced", value: item.automaticDecisionsToReplace },
-        { label: "Protected manual", value: item.protectedManualTracks },
-      ] satisfies Count[] : [],
+      badge: canApply ? (item?.algorithmVersion ?? "Current algorithm") : "Manual choices only",
+      consequence:
+        "The durable worker handles 25 tracks at a time and yields between batches, so playback and other jobs remain responsive.",
+      counts: item
+        ? ([
+            { label: "All tracks", value: item.totalTracks },
+            { label: "Resolved", value: item.resolvedTracks },
+            { label: "Needs review", value: item.reviewTracks },
+            { label: "Unresolved", value: item.unresolvedTracks },
+            { label: "Auto decisions replaced", value: item.automaticDecisionsToReplace },
+            { label: "Protected manual", value: item.protectedManualTracks },
+          ] satisfies Count[])
+        : [],
       countsLabel: "Full rematch preview counts",
-      safety: "Manual pins, rejections, and manually selected provider routes stay authoritative. Earlier automatic decisions remain in audit history, but each successful replacement becomes the current decision.",
+      safety:
+        "Manual pins, rejections, and manually selected provider routes stay authoritative. Earlier automatic decisions remain in audit history, but each successful replacement becomes the current decision.",
       confirmation: "I reviewed these counts and want to rematch every automatic decision.",
       applyingLabel: "Queueing full rematch…",
       actionLabel: `Rematch ${tracks(count)}`,
@@ -121,15 +126,14 @@
     error = "";
     preview = null;
     try {
-      preview = kind === "playlist"
-        ? await playlistLinks.previewRematch()
-        : await bulkTrackRematch.preview();
+      preview = kind === "playlist" ? await playlistLinks.previewRematch() : await bulkTrackRematch.preview();
     } catch (cause) {
-      error = cause instanceof Error
-        ? cause.message
-        : kind === "playlist"
-          ? "Allstarr could not inspect the current match state."
-          : "Allstarr could not inspect the current match decisions.";
+      error =
+        cause instanceof Error
+          ? cause.message
+          : kind === "playlist"
+            ? "Allstarr could not inspect the current match state."
+            : "Allstarr could not inspect the current match decisions.";
     } finally {
       loading = false;
     }
@@ -155,11 +159,12 @@
         );
       }
     } catch (cause) {
-      error = cause instanceof Error
-        ? cause.message
-        : kind === "playlist"
-          ? "The match state changed. Review the preview again."
-          : "The match state changed. Review the current counts and try again.";
+      error =
+        cause instanceof Error
+          ? cause.message
+          : kind === "playlist"
+            ? "The match state changed. Review the preview again."
+            : "The match state changed. Review the current counts and try again.";
       confirmed = false;
     } finally {
       applying = false;
@@ -201,7 +206,10 @@
 
           <dl class:playlist={kind === "playlist"} class="bulk-rematch-counts" aria-label={copy.countsLabel}>
             {#each copy.counts as count}
-              <div><dt>{count.label}</dt><dd>{count.value.toLocaleString()}</dd></div>
+              <div>
+                <dt>{count.label}</dt>
+                <dd>{count.value.toLocaleString()}</dd>
+              </div>
             {/each}
           </dl>
 
@@ -312,6 +320,5 @@
     .bulk-rematch-counts.playlist {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-
   }
 </style>

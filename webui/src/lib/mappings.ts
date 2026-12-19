@@ -6,13 +6,21 @@ function isReviewProvider(providerId: string) {
   return normalized !== "" && normalized !== "allstarr";
 }
 
-export function isReviewableMatch(match: Pick<MatchReviewItem, "externalSnapshotId" | "providerId" | "title" | "artist"> & Partial<MatchReviewItem>) {
-  return Boolean(match.externalSnapshotId.trim() && isReviewProvider(match.providerId) && match.title?.trim() && match.artist?.trim());
+export function isReviewableMatch(
+  match: Pick<MatchReviewItem, "externalSnapshotId" | "providerId" | "title" | "artist"> & Partial<MatchReviewItem>,
+) {
+  return Boolean(
+    match.externalSnapshotId.trim() &&
+    isReviewProvider(match.providerId) &&
+    match.title?.trim() &&
+    match.artist?.trim(),
+  );
 }
 
 export function reviewProviderIdentities(match: MatchReviewItem) {
-  return match.providerIdentities.filter((identity) =>
-    isReviewProvider(identity.providerId) && identity.externalId.trim());
+  return match.providerIdentities.filter(
+    identity => isReviewProvider(identity.providerId) && identity.externalId.trim(),
+  );
 }
 
 export function isAttention(state: string) {
@@ -43,66 +51,85 @@ export function matchScore(value?: number | null) {
 
 export function scoreComponents(candidate: MatchCandidate) {
   return Object.entries(candidate.components ?? {})
-    .filter((entry): entry is [string, number] =>
-      !["priorityWindow", "routingPriority", "acceptanceQualified"].includes(entry[0]) && Number.isFinite(entry[1]))
+    .filter(
+      (entry): entry is [string, number] =>
+        !["priorityWindow", "routingPriority", "acceptanceQualified"].includes(entry[0]) && Number.isFinite(entry[1]),
+    )
     .toSorted((left, right) => right[1] - left[1]);
 }
 
 export function routingPreference(components?: Record<string, number> | null) {
   if (components?.acceptanceQualified === 1) {
     const priority = components.routingPriority;
-    return priority === 0 ? "Local first" : priority > 0 && priority < 2147483647
-      ? `Streaming priority ${priority}` : "Meets acceptance checks";
+    return priority === 0
+      ? "Local first"
+      : priority > 0 && priority < 2147483647
+        ? `Streaming priority ${priority}`
+        : "Meets acceptance checks";
   }
   return components?.priorityWindow ? `${percent(components.priorityWindow)} tentative window` : "";
 }
 
 export function providerResultCounts(targets: MatchTarget[]) {
-  return [...targets.reduce((counts, target) => {
-    const providerId = target.externalProvider || "local";
-    counts.set(providerId, (counts.get(providerId) ?? 0) + 1);
-    return counts;
-  }, new Map<string, number>([["local", 0]]))]
+  return [
+    ...targets.reduce(
+      (counts, target) => {
+        const providerId = target.externalProvider || "local";
+        counts.set(providerId, (counts.get(providerId) ?? 0) + 1);
+        return counts;
+      },
+      new Map<string, number>([["local", 0]]),
+    ),
+  ]
     .map(([providerId, count]) => ({ providerId, count }))
-    .toSorted((left, right) =>
-      Number(right.providerId === "local") - Number(left.providerId === "local") ||
-      right.count - left.count ||
-      left.providerId.localeCompare(right.providerId));
+    .toSorted(
+      (left, right) =>
+        Number(right.providerId === "local") - Number(left.providerId === "local") ||
+        right.count - left.count ||
+        left.providerId.localeCompare(right.providerId),
+    );
 }
 
 export function playableProviderIds(providers: ProviderDefinition[]) {
-  return new Set(providers
-    .filter((provider) => [
-      ...(provider.categories ?? []),
-      ...(provider.runtimeCapabilities ?? [])
-        .filter((capability) => capability.supported !== false)
-        .map((capability) => capability.id),
-      ...(provider.capabilityRoutes ?? []).flatMap((route) => route.capabilities),
-    ].some((capability) =>
-      ["stream", "streaming", "download", "downloads"].includes(capability.toLowerCase())))
-    .map((provider) => canonicalProviderId(provider.id)));
+  return new Set(
+    providers
+      .filter(provider =>
+        [
+          ...(provider.categories ?? []),
+          ...(provider.runtimeCapabilities ?? [])
+            .filter(capability => capability.supported !== false)
+            .map(capability => capability.id),
+          ...(provider.capabilityRoutes ?? []).flatMap(route => route.capabilities),
+        ].some(capability => ["stream", "streaming", "download", "downloads"].includes(capability.toLowerCase())),
+      )
+      .map(provider => canonicalProviderId(provider.id)),
+  );
 }
 
 export function rankedTargets(targets: MatchTarget[]) {
-  const confidence = (value?: number | null) => value != null && Number.isFinite(value) ? value : -1;
+  const confidence = (value?: number | null) => (value != null && Number.isFinite(value) ? value : -1);
   const compare = (left: string, right: string) => {
-    const a = left.trim().toLowerCase(), b = right.trim().toLowerCase();
+    const a = left.trim().toLowerCase(),
+      b = right.trim().toLowerCase();
     return a < b ? -1 : a > b ? 1 : 0;
   };
-  return targets.toSorted((left, right) =>
-    (left.automaticOrder ?? 2147483647) - (right.automaticOrder ?? 2147483647) ||
-    confidence(right.confidence) - confidence(left.confidence) ||
-    targetPriority(left) - targetPriority(right) ||
-    Number(right.matchesSourceAlbum === true) - Number(left.matchesSourceAlbum === true) ||
-    compare(left.externalProvider ?? "", right.externalProvider ?? "") ||
-    compare(left.externalId || left.backendItemId || left.id, right.externalId || right.backendItemId || right.id) ||
-    compare(left.title, right.title));
+  return targets.toSorted(
+    (left, right) =>
+      (left.automaticOrder ?? 2147483647) - (right.automaticOrder ?? 2147483647) ||
+      confidence(right.confidence) - confidence(left.confidence) ||
+      targetPriority(left) - targetPriority(right) ||
+      Number(right.matchesSourceAlbum === true) - Number(left.matchesSourceAlbum === true) ||
+      compare(left.externalProvider ?? "", right.externalProvider ?? "") ||
+      compare(left.externalId || left.backendItemId || left.id, right.externalId || right.backendItemId || right.id) ||
+      compare(left.title, right.title),
+  );
 }
 
 function targetPriority(target: MatchTarget) {
   const priority = target.routingPriority ?? target.components?.routingPriority;
   return priority != null && Number.isInteger(priority) && priority >= 0 && priority < 2147483647
-    ? priority : 2147483647;
+    ? priority
+    : 2147483647;
 }
 
 export function targetRoutingPreference(target: MatchTarget) {
@@ -114,15 +141,16 @@ export function reportedAudio(media?: MatchTarget["media"]) {
   const fact = (value?: number | null) => value != null && Number.isFinite(value) && value > 0;
   const token = (value?: string | null) => {
     const normalized = value?.trim().toLowerCase();
-    return normalized && normalized !== "unknown" && /^[a-z0-9][a-z0-9._-]{0,31}$/.test(normalized)
-      ? normalized : "";
+    return normalized && normalized !== "unknown" && /^[a-z0-9][a-z0-9._-]{0,31}$/.test(normalized) ? normalized : "";
   };
-  const codec = token(media?.codec), container = token(media?.container);
+  const codec = token(media?.codec),
+    container = token(media?.container);
   const parts = [codec.toUpperCase()];
   if (container && container !== codec) parts.push(container.toUpperCase());
   if (fact(media?.bitDepth) && !["mp3", "aac", "opus", "vorbis"].includes(codec)) parts.push(`${media!.bitDepth}-bit`);
   if (fact(media?.sampleRate)) parts.push(`${media!.sampleRate! / 1000} kHz`);
-  if (fact(media?.bitrate)) parts.push(media!.bitrate! < 1000 ? "<1 kbps" : `${Math.round(media!.bitrate! / 1000)} kbps`);
+  if (fact(media?.bitrate))
+    parts.push(media!.bitrate! < 1000 ? "<1 kbps" : `${Math.round(media!.bitrate! / 1000)} kbps`);
   if (fact(media?.channels)) parts.push(`${media!.channels} ${media!.channels === 1 ? "channel" : "channels"}`);
   return parts.filter(Boolean).join(" · ") || "Audio format not reported";
 }
@@ -173,11 +201,10 @@ export function currentTarget(match: MatchReviewItem) {
       artworkUrl: match.localTrack.artworkUrl,
     };
   const route = reviewProviderIdentities(match).find(
-    (identity) => identity.providerId.toLowerCase() !== match.providerId.toLowerCase(),
+    identity => identity.providerId.toLowerCase() !== match.providerId.toLowerCase(),
   );
-  const candidate = route && match.candidates.find(
-    (item) => item.providerTrackIds?.[route.providerId] === route.externalId,
-  );
+  const candidate =
+    route && match.candidates.find(item => item.providerTrackIds?.[route.providerId] === route.externalId);
   return route
     ? {
         title: candidate?.title || "Metadata unavailable",
@@ -203,8 +230,7 @@ export function candidateResolution(
   );
   if (candidate?.isLocal === true && candidate.libraryTrackId)
     return { targetType: "local" as const, libraryTrackId: candidate.libraryTrackId };
-  if (provider)
-    return { targetType: "provider" as const, externalProvider: provider[0], externalId: provider[1] };
+  if (provider) return { targetType: "provider" as const, externalProvider: provider[0], externalId: provider[1] };
   return candidate?.isLocal !== false && candidate?.libraryTrackId
     ? { targetType: "local" as const, libraryTrackId: candidate.libraryTrackId }
     : null;

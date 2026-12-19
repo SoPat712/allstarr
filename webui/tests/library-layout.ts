@@ -23,25 +23,33 @@ export async function expectSubtleSelection(row: Locator, title: Locator) {
 
 export async function expectToolbarLayout(toolbar: Locator, filters: Locator) {
   const controls = toolbar.locator("input, .select-trigger");
-  const boxes = await controls.evaluateAll(elements => elements.map(element => {
-    const box = element.getBoundingClientRect();
-    const label = element.querySelector("[data-select-value]");
-    return { y: box.y + box.height / 2, clipped: label ? label.scrollWidth > label.clientWidth : false };
-  }));
+  const boxes = await controls.evaluateAll(elements =>
+    elements.map(element => {
+      const box = element.getBoundingClientRect();
+      const label = element.querySelector("[data-select-value]");
+      return { y: box.y + box.height / 2, clipped: label ? label.scrollWidth > label.clientWidth : false };
+    }),
+  );
   expect(boxes).toHaveLength(3);
   expect(Math.max(...boxes.map(box => box.y)) - Math.min(...boxes.map(box => box.y))).toBeLessThanOrEqual(1);
   expect(boxes.some(box => box.clipped)).toBe(false);
-  const filterBox = await filters.boundingBox(), toolbarBox = await toolbar.boundingBox();
+  const filterBox = await filters.boundingBox(),
+    toolbarBox = await toolbar.boundingBox();
   if (toolbarBox!.x > filterBox!.x + filterBox!.width - 1)
-    expect(Math.abs((filterBox!.y + filterBox!.height / 2) - (toolbarBox!.y + toolbarBox!.height / 2))).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(filterBox!.y + filterBox!.height / 2 - (toolbarBox!.y + toolbarBox!.height / 2)),
+    ).toBeLessThanOrEqual(1);
   else expect(filterBox!.y + filterBox!.height).toBeLessThanOrEqual(toolbarBox!.y + 1);
 }
 
 export async function expectSingleRowFooter(panel: Locator) {
-  const boxes = await panel.locator(".panel-footer [data-slot='button']").evaluateAll(elements => elements.map(element => {
-    const box = element.getBoundingClientRect(), footer = element.closest("footer")!.getBoundingClientRect();
-    return { y: box.y + box.height / 2, contained: box.x >= footer.x && box.right <= footer.right };
-  }));
+  const boxes = await panel.locator(".panel-footer [data-slot='button']").evaluateAll(elements =>
+    elements.map(element => {
+      const box = element.getBoundingClientRect(),
+        footer = element.closest("footer")!.getBoundingClientRect();
+      return { y: box.y + box.height / 2, contained: box.x >= footer.x && box.right <= footer.right };
+    }),
+  );
   expect(boxes.length).toBeGreaterThan(0);
   expect(Math.max(...boxes.map(box => box.y)) - Math.min(...boxes.map(box => box.y))).toBeLessThanOrEqual(1);
   expect(boxes.every(box => box.contained)).toBe(true);

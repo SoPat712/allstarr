@@ -39,7 +39,7 @@ const base = "/api/admin/downloads/pacing";
 
 /** A reply that lacks one of its lists shows that list as empty instead of breaking the card that reads it. */
 export function pacingFrom(value: Partial<DownloadPacing> | null | undefined): DownloadPacing {
-  const list = <T>(items: T[] | undefined) => Array.isArray(items) ? items : [];
+  const list = <T>(items: T[] | undefined) => (Array.isArray(items) ? items : []);
   return { services: list(value?.services), accounts: list(value?.accounts), stopped: list(value?.stopped) };
 }
 

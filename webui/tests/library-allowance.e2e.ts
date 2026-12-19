@@ -6,22 +6,60 @@ import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 const GiB = 1024 ** 3;
 const profile: PromotionProfile = {
-  namingScript: "%artist%/%title%.%_extension%", namingConfirmed: true, libraryRootId: null,
-  qualityFloor: { codecFamily: "lossless", minBitDepth: 16, minSampleRate: 44100 }, hiResCeiling: { maxBitDepth: 24, maxSampleRate: 96000 },
-  fakeLosslessCheck: true, allowLossy: false, musicBrainzTags: true, coverMode: "both", lyricsMode: ".lrc", replayGain: true,
-  defaultUnit: "album", removeKeptCopy: true,
+  namingScript: "%artist%/%title%.%_extension%",
+  namingConfirmed: true,
+  libraryRootId: null,
+  qualityFloor: { codecFamily: "lossless", minBitDepth: 16, minSampleRate: 44100 },
+  hiResCeiling: { maxBitDepth: 24, maxSampleRate: 96000 },
+  fakeLosslessCheck: true,
+  allowLossy: false,
+  musicBrainzTags: true,
+  coverMode: "both",
+  lyricsMode: ".lrc",
+  replayGain: true,
+  defaultUnit: "album",
+  removeKeptCopy: true,
 };
 
-async function settingsFixture(page: Page, allowance: PromotionAllowance = { requests: null, periodDays: 7, storageBytes: null }) {
+async function settingsFixture(
+  page: Page,
+  allowance: PromotionAllowance = { requests: null, periodDays: 7, storageBytes: null },
+) {
   await mockForYou(page, { admin: true });
-  const state = { household: { values: structuredClone(profile), addWithoutApproval: "admins-and-trusted-listeners", allowance } as HouseholdPromotionProfile, writes: [] as HouseholdPromotionProfile[] };
+  const state = {
+    household: {
+      values: structuredClone(profile),
+      addWithoutApproval: "admins-and-trusted-listeners",
+      allowance,
+    } as HouseholdPromotionProfile,
+    writes: [] as HouseholdPromotionProfile[],
+  };
   await page.route("**/api/admin/library-promotions/**", async route => {
-    const path = new URL(route.request().url()).pathname, method = route.request().method();
+    const path = new URL(route.request().url()).pathname,
+      method = route.request().method();
     if (path.endsWith("/folders")) return route.fulfill({ json: { available: true, reason: null, folders: [] } });
-    if (path.endsWith("/setup")) return route.fulfill({ json: { ready: true, allowedBaseConfigured: true, reason: null, rootId: "00000000-0000-0000-0000-000000000001" } });
-    if (path.endsWith("/roots")) return route.fulfill({ json: [{ id: "00000000-0000-0000-0000-000000000001", name: "Music" }] });
+    if (path.endsWith("/setup"))
+      return route.fulfill({
+        json: {
+          ready: true,
+          allowedBaseConfigured: true,
+          reason: null,
+          rootId: "00000000-0000-0000-0000-000000000001",
+        },
+      });
+    if (path.endsWith("/roots"))
+      return route.fulfill({ json: [{ id: "00000000-0000-0000-0000-000000000001", name: "Music" }] });
     if (path.endsWith("/naming/detect")) return route.fulfill({ status: 404, json: { error: "Not found" } });
-    if (path.endsWith("/preview")) return route.fulfill({ json: { script: route.request().postDataJSON().script, scriptOnly: false, tokens: [], examples: [], errors: [] } });
+    if (path.endsWith("/preview"))
+      return route.fulfill({
+        json: {
+          script: route.request().postDataJSON().script,
+          scriptOnly: false,
+          tokens: [],
+          examples: [],
+          errors: [],
+        },
+      });
     if (path.endsWith("/household")) {
       if (method === "PUT") {
         const body = route.request().postDataJSON() as HouseholdPromotionProfile;
@@ -66,9 +104,13 @@ test("An administrator sets each listener's allowance in the household default",
   expect(state.writes.length).toBe(writes + 1);
 
   await choose(page, "Storage per listener", "5 GB");
-  await expect.poll(() => state.writes.at(-1)?.allowance).toEqual({ requests: 3, periodDays: 7, storageBytes: 5 * GiB });
+  await expect
+    .poll(() => state.writes.at(-1)?.allowance)
+    .toEqual({ requests: 3, periodDays: 7, storageBytes: 5 * GiB });
   await choose(page, "Allowance window", "30 days");
-  await expect.poll(() => state.writes.at(-1)?.allowance).toEqual({ requests: 3, periodDays: 30, storageBytes: 5 * GiB });
+  await expect
+    .poll(() => state.writes.at(-1)?.allowance)
+    .toEqual({ requests: 3, periodDays: 30, storageBytes: 5 * GiB });
   await expect(card).toContainText("3 additions and 5 GB of files per listener every 30 days");
   // The rest of the profile goes along unchanged.
   expect(state.writes.at(-1)).toMatchObject({ values: profile, addWithoutApproval: "admins-and-trusted-listeners" });
@@ -76,10 +118,14 @@ test("An administrator sets each listener's allowance in the household default",
   // From the keyboard: turning it off keeps the window, and turning it on again restores the last limits.
   await limit.focus();
   await page.keyboard.press("Space");
-  await expect.poll(() => state.writes.at(-1)?.allowance).toEqual({ requests: null, periodDays: 30, storageBytes: null });
+  await expect
+    .poll(() => state.writes.at(-1)?.allowance)
+    .toEqual({ requests: null, periodDays: 30, storageBytes: null });
   await expect(card.getByRole("spinbutton", { name: "Additions per listener" })).toHaveCount(0);
   await page.keyboard.press("Space");
-  await expect.poll(() => state.writes.at(-1)?.allowance).toEqual({ requests: 3, periodDays: 30, storageBytes: 5 * GiB });
+  await expect
+    .poll(() => state.writes.at(-1)?.allowance)
+    .toEqual({ requests: 3, periodDays: 30, storageBytes: 5 * GiB });
 });
 
 test("A saved allowance outside the usual choices shows as it is", async ({ page }) => {
@@ -93,42 +139,113 @@ test("A saved allowance outside the usual choices shows as it is", async ({ page
   await expect(card).toHaveCount(0);
 });
 
-const runId = "50000000-0000-4000-8000-000000000001", waitingId = "60000000-0000-4000-8000-000000000001";
+const runId = "50000000-0000-4000-8000-000000000001",
+  waitingId = "60000000-0000-4000-8000-000000000001";
 function activeRun(): PromotionRun {
   const soon = new Date(Date.now() + 20 * 60_000).toISOString();
   return {
-    id: runId, title: "Open skies", artist: "North", unit: "album", counts: { total: 2, added: 0, needsLook: 0 }, state: "active", startedAt: new Date().toISOString(),
-    step: "Acquire", outcome: "Running", tracks: [
-      { recordingId: "r1", song: { title: "Blue morning", artist: "North", album: "Open skies", track: 1 }, step: "Acquire", outcome: "Queued", reason: "Waiting for a download", steps: [], waitingUntil: soon },
-      { recordingId: "r2", song: { title: "Golden hour", artist: "North", album: "Open skies", track: 2 }, step: "Acquire", outcome: "Running", reason: "Downloading", steps: [{ name: "Acquire", outcome: "Running", reason: "Downloading" }] },
+    id: runId,
+    title: "Open skies",
+    artist: "North",
+    unit: "album",
+    counts: { total: 2, added: 0, needsLook: 0 },
+    state: "active",
+    startedAt: new Date().toISOString(),
+    step: "Acquire",
+    outcome: "Running",
+    tracks: [
+      {
+        recordingId: "r1",
+        song: { title: "Blue morning", artist: "North", album: "Open skies", track: 1 },
+        step: "Acquire",
+        outcome: "Queued",
+        reason: "Waiting for a download",
+        steps: [],
+        waitingUntil: soon,
+      },
+      {
+        recordingId: "r2",
+        song: { title: "Golden hour", artist: "North", album: "Open skies", track: 2 },
+        step: "Acquire",
+        outcome: "Running",
+        reason: "Downloading",
+        steps: [{ name: "Acquire", outcome: "Running", reason: "Downloading" }],
+      },
     ],
   };
 }
 
 async function listenerFixture(page: Page, allowance: PromotionAllowanceStatus) {
   await mockForYou(page, { admin: false });
-  const state = { waiting: [{ id: waitingId, requesterUserId: "listener", recordingId: "70000000-0000-4000-8000-000000000001", title: "Warm light", artist: "Mira", songCount: 9, unit: "album", state: "waiting", createdAt: "2026-12-13T10:00:00Z" }], cancels: [] as string[] };
+  const state = {
+    waiting: [
+      {
+        id: waitingId,
+        requesterUserId: "listener",
+        recordingId: "70000000-0000-4000-8000-000000000001",
+        title: "Warm light",
+        artist: "Mira",
+        songCount: 9,
+        unit: "album",
+        state: "waiting",
+        createdAt: "2026-12-13T10:00:00Z",
+      },
+    ],
+    cancels: [] as string[],
+  };
   await page.route("**/api/admin/library-promotions**", async route => {
-    const url = new URL(route.request().url()), path = url.pathname, method = route.request().method();
+    const url = new URL(route.request().url()),
+      path = url.pathname,
+      method = route.request().method();
     if (path.endsWith("/allowance")) return route.fulfill({ json: allowance });
-    if (path.endsWith("/requests")) return route.fulfill({ json: url.searchParams.get("state") === "waiting" ? state.waiting : [] });
+    if (path.endsWith("/requests"))
+      return route.fulfill({ json: url.searchParams.get("state") === "waiting" ? state.waiting : [] });
     if (path.endsWith(`/requests/${waitingId}/cancel`) && method === "POST") {
-      state.cancels.push(waitingId); state.waiting = []; allowance.waiting = 0;
-      return route.fulfill({ json: { id: waitingId, state: "cancelled", title: "Warm light", artist: "Mira", songCount: 9, unit: "album", createdAt: "2026-12-13T10:00:00Z", requesterUserId: "listener", recordingId: "70000000-0000-4000-8000-000000000001" } });
+      state.cancels.push(waitingId);
+      state.waiting = [];
+      allowance.waiting = 0;
+      return route.fulfill({
+        json: {
+          id: waitingId,
+          state: "cancelled",
+          title: "Warm light",
+          artist: "Mira",
+          songCount: 9,
+          unit: "album",
+          createdAt: "2026-12-13T10:00:00Z",
+          requesterUserId: "listener",
+          recordingId: "70000000-0000-4000-8000-000000000001",
+        },
+      });
     }
     if (path.endsWith(`/requests/${waitingId}`)) return route.fulfill({ json: state.waiting[0] });
     if (path.endsWith(`/${runId}`)) return route.fulfill({ json: activeRun() });
     if (path === "/api/admin/library-promotions") {
       const added = url.searchParams.get("state") === "added";
-      return route.fulfill({ json: { items: added ? [] : [activeRun()], nextCursor: null, counts: { active: 1, needsLook: 0, added: 0, all: 1, addedToday: 0 } } });
+      return route.fulfill({
+        json: {
+          items: added ? [] : [activeRun()],
+          nextCursor: null,
+          counts: { active: 1, needsLook: 0, added: 0, all: 1, addedToday: 0 },
+        },
+      });
     }
     return route.fulfill({ json: {} });
   });
   return state;
 }
 
-const usedUp = (): PromotionAllowanceStatus => ({ limited: true, used: 5, limit: 5, usedBytes: 6 * GiB, storageBytes: 10 * GiB, periodDays: 7,
-  freesAt: "2026-12-15T15:00:00Z", waiting: 1, usedUp: true });
+const usedUp = (): PromotionAllowanceStatus => ({
+  limited: true,
+  used: 5,
+  limit: 5,
+  usedBytes: 6 * GiB,
+  storageBytes: 10 * GiB,
+  periodDays: 7,
+  freesAt: "2026-12-15T15:00:00Z",
+  waiting: 1,
+  usedUp: true,
+});
 
 test("A listener sees their allowance, what waits for it, and when a paced song starts", async ({ page }) => {
   const state = await listenerFixture(page, usedUp());
@@ -161,33 +278,47 @@ test("A listener sees their allowance, what waits for it, and when a paced song 
 });
 
 test("A listener without an allowance sees no meter", async ({ page }) => {
-  await listenerFixture(page, { limited: false, used: 0, limit: null, usedBytes: 0, storageBytes: null, periodDays: 7, freesAt: null, waiting: 0, usedUp: false });
+  await listenerFixture(page, {
+    limited: false,
+    used: 0,
+    limit: null,
+    usedBytes: 0,
+    storageBytes: null,
+    periodDays: 7,
+    freesAt: null,
+    waiting: 0,
+    usedUp: false,
+  });
   await page.goto("/#/library/to-library");
   await expect(page.getByRole("heading", { name: "Adding to your library" })).toBeVisible();
   await expect(page.locator(".promotion-list")).toContainText("Open skies");
   await expect(page.getByRole("region", { name: "Your allowance", exact: true })).toHaveCount(0);
 });
 
-for (const width of [360, 768, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`Allowance settings and meter fit at ${width}px ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await settingsFixture(page, { requests: 5, periodDays: 7, storageBytes: 10 * GiB });
-    await page.getByRole("radio", { name: "Household default", exact: true }).click();
-    const card = page.getByRole("region", { name: "Each listener's allowance" });
-    await card.scrollIntoViewIfNeeded();
-    await expect(card.getByRole("spinbutton", { name: "Additions per listener" })).toHaveValue("5");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    if (width === 360) await expectContainedMobileGeometry(page);
-    await card.screenshot({ path: `test-results/shots-ui-wanted/allowance-settings-${width}-${theme}.png` });
+for (const width of [360, 768, 1280])
+  for (const theme of ["light", "dark"] as const) {
+    test(`Allowance settings and meter fit at ${width}px ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await settingsFixture(page, { requests: 5, periodDays: 7, storageBytes: 10 * GiB });
+      await page.getByRole("radio", { name: "Household default", exact: true }).click();
+      const card = page.getByRole("region", { name: "Each listener's allowance" });
+      await card.scrollIntoViewIfNeeded();
+      await expect(card.getByRole("spinbutton", { name: "Additions per listener" })).toHaveValue("5");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      if (width === 360) await expectContainedMobileGeometry(page);
+      await card.screenshot({ path: `test-results/shots-ui-wanted/allowance-settings-${width}-${theme}.png` });
 
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    await listenerFixture(page, usedUp());
-    await page.goto("/#/library/to-library");
-    await expect(page.getByRole("region", { name: "Your allowance", exact: true })).toContainText("5 of 5 additions");
-    await expect(page.getByRole("region", { name: "Waiting for your allowance" })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    if (width === 360) await expectContainedMobileGeometry(page);
-    await page.screenshot({ path: `test-results/shots-ui-wanted/allowance-meter-${width}-${theme}.png`, fullPage: true });
-  });
-}
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await listenerFixture(page, usedUp());
+      await page.goto("/#/library/to-library");
+      await expect(page.getByRole("region", { name: "Your allowance", exact: true })).toContainText("5 of 5 additions");
+      await expect(page.getByRole("region", { name: "Waiting for your allowance" })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      if (width === 360) await expectContainedMobileGeometry(page);
+      await page.screenshot({
+        path: `test-results/shots-ui-wanted/allowance-meter-${width}-${theme}.png`,
+        fullPage: true,
+      });
+    });
+  }

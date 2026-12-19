@@ -12,22 +12,15 @@ export function authorityScopeOf(authority: ManualMatchAuthority): MatchAuthorit
 }
 
 export function allowedAuthorityScopes(match: MatchReviewItem): MatchAuthorityScope[] {
-  const scopes = match.allowedAuthorityScopes?.filter((scope) =>
-    scope === "personal" || scope === "household") ?? [];
+  const scopes = match.allowedAuthorityScopes?.filter(scope => scope === "personal" || scope === "household") ?? [];
   return scopes.length ? [...new Set(scopes)] : ["personal"];
 }
 
-export function authorityForScope(
-  match: MatchReviewItem,
-  scope: MatchAuthorityScope,
-): ManualMatchAuthority | null {
-  return match.manualAuthorities?.find((authority) => authorityScopeOf(authority) === scope) ?? null;
+export function authorityForScope(match: MatchReviewItem, scope: MatchAuthorityScope): ManualMatchAuthority | null {
+  return match.manualAuthorities?.find(authority => authorityScopeOf(authority) === scope) ?? null;
 }
 
-export function expectedAuthorityForScope(
-  match: MatchReviewItem,
-  scope: MatchAuthorityScope,
-): ExpectedMatchAuthority {
+export function expectedAuthorityForScope(match: MatchReviewItem, scope: MatchAuthorityScope): ExpectedMatchAuthority {
   const authority = authorityForScope(match, scope);
   return authority ? { id: authority.id, revision: authority.revision } : null;
 }

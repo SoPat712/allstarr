@@ -14,7 +14,10 @@
   function change(id: string) {
     if (id === active) return;
     focusAfterSwitch = root?.contains(document.activeElement) ?? false;
-    void goto(id === "artists" ? "#/library/matches?view=artists" : "#/library/matches", { keepFocus: true, noScroll: true });
+    void goto(id === "artists" ? "#/library/matches?view=artists" : "#/library/matches", {
+      keepFocus: true,
+      noScroll: true,
+    });
   }
 
   onMount(() => {
@@ -25,12 +28,21 @@
 </script>
 
 <span class="match-kind-switch" bind:this={root}>
-  <SegmentedNav variant="segments" class="match-kind" label="Match songs or artists" {active} onchange={change} items={[
-    { id: "songs", label: "Songs" },
-    { id: "artists", label: "Artists" },
-  ]} />
+  <SegmentedNav
+    variant="segments"
+    class="match-kind"
+    label="Match songs or artists"
+    {active}
+    onchange={change}
+    items={[
+      { id: "songs", label: "Songs" },
+      { id: "artists", label: "Artists" },
+    ]}
+  />
 </span>
 
 <style>
-  .match-kind-switch { display: contents; }
+  .match-kind-switch {
+    display: contents;
+  }
 </style>

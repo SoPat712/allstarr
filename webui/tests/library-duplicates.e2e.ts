@@ -8,50 +8,161 @@ const token = "csrf-fixture-token";
 
 function copy(id: string, values: Partial<DuplicateCopy>): DuplicateCopy {
   return {
-    libraryTrackId: id, backendItemId: `item-${id}`, backendLibraryId: "music", filePath: "/music/North/Open skies/01 Blue morning.flac",
-    title: "Blue morning", artist: "North", album: "Open skies", durationMilliseconds: 215_000, format: "flac", placedByAllstarr: false,
-    playlistUses: 0, chosen: false, action: "keep", reason: "Kept: the best format, on its album.", ...values,
+    libraryTrackId: id,
+    backendItemId: `item-${id}`,
+    backendLibraryId: "music",
+    filePath: "/music/North/Open skies/01 Blue morning.flac",
+    title: "Blue morning",
+    artist: "North",
+    album: "Open skies",
+    durationMilliseconds: 215_000,
+    format: "flac",
+    placedByAllstarr: false,
+    playlistUses: 0,
+    chosen: false,
+    action: "keep",
+    reason: "Kept: the best format, on its album.",
+    ...values,
   };
 }
 
 const groups = (): DuplicateGroup[] => [
   {
-    key: "blue", title: "Blue morning", artist: "North", evidence: ["isrc", "tags"], copies: [
+    key: "blue",
+    title: "Blue morning",
+    artist: "North",
+    evidence: ["isrc", "tags"],
+    copies: [
       copy("b1", { playlistUses: 2, reason: "Kept: a playlist uses this copy." }),
-      copy("b2", { filePath: "/music/North/Blue morning/01 Blue morning.m4a", format: "m4a", album: "Blue morning", placedByAllstarr: true, action: "quarantine", reason: "Allstarr added this copy; it can be moved to the holding folder and put back later." }),
-      copy("b3", { filePath: "/music/Singles/Blue morning.mp3", format: "mp3", album: null, durationMilliseconds: 214_000, action: "manual", reason: "This file belongs to the media server's library and Allstarr does not change it. To remove it, delete or move /music/Singles/Blue morning.mp3 yourself, then rescan the library." }),
+      copy("b2", {
+        filePath: "/music/North/Blue morning/01 Blue morning.m4a",
+        format: "m4a",
+        album: "Blue morning",
+        placedByAllstarr: true,
+        action: "quarantine",
+        reason: "Allstarr added this copy; it can be moved to the holding folder and put back later.",
+      }),
+      copy("b3", {
+        filePath: "/music/Singles/Blue morning.mp3",
+        format: "mp3",
+        album: null,
+        durationMilliseconds: 214_000,
+        action: "manual",
+        reason:
+          "This file belongs to the media server's library and Allstarr does not change it. To remove it, delete or move /music/Singles/Blue morning.mp3 yourself, then rescan the library.",
+      }),
     ],
   },
   {
-    key: "golden", title: "Golden hour", artist: "Mira", evidence: ["audio", "musicbrainz"], copies: [
-      copy("g1", { title: "Golden hour", artist: "Mira", album: "Warm light", filePath: "/music/Mira/Warm light/03 Golden hour.flac", chosen: true, reason: "Kept: someone chose this copy." }),
-      copy("g2", { title: "Golden hour", artist: "Mira", album: "Warm light", filePath: "/music/Mira/Warm light (2)/03 Golden hour.flac", placedByAllstarr: true, action: "quarantine", reason: "Allstarr added this copy; it can be moved to the holding folder and put back later." }),
+    key: "golden",
+    title: "Golden hour",
+    artist: "Mira",
+    evidence: ["audio", "musicbrainz"],
+    copies: [
+      copy("g1", {
+        title: "Golden hour",
+        artist: "Mira",
+        album: "Warm light",
+        filePath: "/music/Mira/Warm light/03 Golden hour.flac",
+        chosen: true,
+        reason: "Kept: someone chose this copy.",
+      }),
+      copy("g2", {
+        title: "Golden hour",
+        artist: "Mira",
+        album: "Warm light",
+        filePath: "/music/Mira/Warm light (2)/03 Golden hour.flac",
+        placedByAllstarr: true,
+        action: "quarantine",
+        reason: "Allstarr added this copy; it can be moved to the holding folder and put back later.",
+      }),
     ],
   },
   {
-    key: "long", title: "A very long song title that keeps going so the row has to cope with it on a small phone", artist: "Willow and the Extremely Long Band Name", evidence: ["tags"], copies: [
-      copy("l1", { title: "A very long song title", artist: "Willow and the Extremely Long Band Name", album: "Open skies (Deluxe Anniversary Edition)", filePath: "/music/Willow and the Extremely Long Band Name/Open skies (Deluxe Anniversary Edition)/Disc 1/07 A very long song title that keeps going.flac" }),
-      copy("l2", { title: "A very long song title", artist: "Willow and the Extremely Long Band Name", album: "Open skies", format: "ogg", filePath: "/music/Willow and the Extremely Long Band Name/Open skies/07 A very long song title that keeps going.ogg", action: "manual", reason: "This file belongs to the media server's library and Allstarr does not change it. To remove it, delete or move it yourself, then rescan the library." }),
+    key: "long",
+    title: "A very long song title that keeps going so the row has to cope with it on a small phone",
+    artist: "Willow and the Extremely Long Band Name",
+    evidence: ["tags"],
+    copies: [
+      copy("l1", {
+        title: "A very long song title",
+        artist: "Willow and the Extremely Long Band Name",
+        album: "Open skies (Deluxe Anniversary Edition)",
+        filePath:
+          "/music/Willow and the Extremely Long Band Name/Open skies (Deluxe Anniversary Edition)/Disc 1/07 A very long song title that keeps going.flac",
+      }),
+      copy("l2", {
+        title: "A very long song title",
+        artist: "Willow and the Extremely Long Band Name",
+        album: "Open skies",
+        format: "ogg",
+        filePath:
+          "/music/Willow and the Extremely Long Band Name/Open skies/07 A very long song title that keeps going.ogg",
+        action: "manual",
+        reason:
+          "This file belongs to the media server's library and Allstarr does not change it. To remove it, delete or move it yourself, then rescan the library.",
+      }),
     ],
   },
 ];
 
 const heldEntries = (): QuarantineEntry[] => [
-  { id: "a0000000-0000-4000-8000-000000000001", title: "Night swim", artist: "Cedar", album: "Tides", originalPath: "/music/Cedar/Tides/02 Night swim.flac", backendItemId: "item-n2", keptBackendItemId: "item-n1", quarantinedAt: "2026-12-11T18:30:00Z", restoredAt: null },
-  { id: "a0000000-0000-4000-8000-000000000002", title: "Open road", artist: "North", album: null, originalPath: "/music/North/Open road.flac", backendItemId: "item-o2", keptBackendItemId: "item-o1", quarantinedAt: "2026-12-01T09:00:00Z", restoredAt: "2026-12-02T09:00:00Z" },
+  {
+    id: "a0000000-0000-4000-8000-000000000001",
+    title: "Night swim",
+    artist: "Cedar",
+    album: "Tides",
+    originalPath: "/music/Cedar/Tides/02 Night swim.flac",
+    backendItemId: "item-n2",
+    keptBackendItemId: "item-n1",
+    quarantinedAt: "2026-12-11T18:30:00Z",
+    restoredAt: null,
+  },
+  {
+    id: "a0000000-0000-4000-8000-000000000002",
+    title: "Open road",
+    artist: "North",
+    album: null,
+    originalPath: "/music/North/Open road.flac",
+    backendItemId: "item-o2",
+    keptBackendItemId: "item-o1",
+    quarantinedAt: "2026-12-01T09:00:00Z",
+    restoredAt: "2026-12-02T09:00:00Z",
+  },
 ];
 
-async function mockDuplicates(page: Page, options: { admin?: boolean; groups?: DuplicateGroup[]; held?: QuarantineEntry[]; changed?: string[]; conflict?: string[] } = {}) {
+async function mockDuplicates(
+  page: Page,
+  options: {
+    admin?: boolean;
+    groups?: DuplicateGroup[];
+    held?: QuarantineEntry[];
+    changed?: string[];
+    conflict?: string[];
+  } = {},
+) {
   await mockForYou(page, { admin: options.admin ?? true });
-  const state = { groups: options.groups ?? groups(), held: options.held ?? heldEntries(), quarantined: [] as { key: string; csrf: string | null }[], restored: [] as { id: string; csrf: string | null }[], previews: 0 };
+  const state = {
+    groups: options.groups ?? groups(),
+    held: options.held ?? heldEntries(),
+    quarantined: [] as { key: string; csrf: string | null }[],
+    restored: [] as { id: string; csrf: string | null }[],
+    previews: 0,
+  };
   await page.route("**/api/admin/library/duplicates**", async route => {
-    const request = route.request(), path = new URL(request.url()).pathname.replace("/api/admin/library/duplicates", ""), method = request.method();
+    const request = route.request(),
+      path = new URL(request.url()).pathname.replace("/api/admin/library/duplicates", ""),
+      method = request.method();
     const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
     const restore = path.match(/^\/quarantine\/([^/]+)\/restore$/);
     if (restore && method === "POST") {
       const id = decodeURIComponent(restore[1]);
       state.restored.push({ id, csrf: request.headers()["x-allstarr-csrf"] ?? null });
-      if (options.conflict?.includes(id)) return reply({ error: "Another file now has this copy's place in the library, or the held copy is missing." }, 409);
+      if (options.conflict?.includes(id))
+        return reply(
+          { error: "Another file now has this copy's place in the library, or the held copy is missing." },
+          409,
+        );
       const entry = state.held.find(item => item.id === id);
       if (!entry) return reply({ error: "This copy is not in the holding folder." }, 404);
       entry.restoredAt = new Date().toISOString();
@@ -65,7 +176,17 @@ async function mockDuplicates(page: Page, options: { admin?: boolean; groups?: D
       const group = state.groups.find(item => item.key === key);
       if (!group) return reply({ error: "This duplicate group has changed. Reload the list." }, 404);
       const moved = group.copies.filter(item => item.action === "quarantine");
-      const entries = moved.map((item, index) => ({ id: `b0000000-0000-4000-8000-00000000000${index + 1}`, title: item.title, artist: item.artist, album: item.album, originalPath: item.filePath, backendItemId: item.backendItemId, keptBackendItemId: group.copies[0].backendItemId, quarantinedAt: new Date().toISOString(), restoredAt: null }));
+      const entries = moved.map((item, index) => ({
+        id: `b0000000-0000-4000-8000-00000000000${index + 1}`,
+        title: item.title,
+        artist: item.artist,
+        album: item.album,
+        originalPath: item.filePath,
+        backendItemId: item.backendItemId,
+        keptBackendItemId: group.copies[0].backendItemId,
+        quarantinedAt: new Date().toISOString(),
+        restoredAt: null,
+      }));
       state.held = [...entries, ...state.held];
       group.copies = group.copies.filter(item => item.action !== "quarantine");
       if (group.copies.length < 2) state.groups = state.groups.filter(item => item.key !== key);
@@ -74,15 +195,25 @@ async function mockDuplicates(page: Page, options: { admin?: boolean; groups?: D
     const preview = path.match(/^\/([^/]+)$/);
     if (preview && method === "GET") {
       state.previews++;
-      const key = decodeURIComponent(preview[1]), group = state.groups.find(item => item.key === key);
-      if (!group || options.changed?.includes(key)) return reply({ error: "This duplicate group has changed. Reload the list." }, 404);
+      const key = decodeURIComponent(preview[1]),
+        group = state.groups.find(item => item.key === key);
+      if (!group || options.changed?.includes(key))
+        return reply({ error: "This duplicate group has changed. Reload the list." }, 404);
       return reply(group);
     }
-    if (path === "" && method === "GET") return reply({
-      groups: state.groups, csrfToken: token,
-      canQuarantine: state.groups.reduce((sum, group) => sum + group.copies.filter(item => item.action === "quarantine").length, 0),
-      leftForYou: state.groups.reduce((sum, group) => sum + group.copies.filter(item => item.action === "manual").length, 0),
-    });
+    if (path === "" && method === "GET")
+      return reply({
+        groups: state.groups,
+        csrfToken: token,
+        canQuarantine: state.groups.reduce(
+          (sum, group) => sum + group.copies.filter(item => item.action === "quarantine").length,
+          0,
+        ),
+        leftForYou: state.groups.reduce(
+          (sum, group) => sum + group.copies.filter(item => item.action === "manual").length,
+          0,
+        ),
+      });
     return route.fallback();
   });
   return state;
@@ -120,7 +251,9 @@ test("Lists duplicate songs with their evidence, plan and counts, and filters th
   await expect(rows(page)).toHaveCount(3);
 });
 
-test("A group's panel shows every copy, and moving copies aside asks first and says where they go", async ({ page }) => {
+test("A group's panel shows every copy, and moving copies aside asks first and says where they go", async ({
+  page,
+}) => {
   const state = await mockDuplicates(page);
   await page.goto("/#/library/duplicates");
   await page.getByRole("button", { name: "Open Blue morning by North" }).click();
@@ -143,7 +276,9 @@ test("A group's panel shows every copy, and moving copies aside asks first and s
   await panel.getByRole("button", { name: "Move 1 copy aside…" }).click();
   const confirm = panel.getByRole("region", { name: "Move 1 copy of Blue morning aside?" });
   await expect(confirm).toBeFocused();
-  await expect(confirm.getByRole("list", { name: "Files that move" })).toContainText("From/music/North/Blue morning/01 Blue morning.m4aTo.allstarr-quarantine/…/01 Blue morning.m4a");
+  await expect(confirm.getByRole("list", { name: "Files that move" })).toContainText(
+    "From/music/North/Blue morning/01 Blue morning.m4aTo.allstarr-quarantine/…/01 Blue morning.m4a",
+  );
   await expect(confirm).toContainText("hidden folder at the top of the library folder Allstarr adds songs to");
   await expect(confirm).toContainText("switch to the copy that's kept: /music/North/Open skies/01 Blue morning.flac");
   await expect(confirm).toContainText("1 copy from your library stays where it is.");
@@ -175,9 +310,23 @@ test("A group that changed since the list was made is not moved", async ({ page 
 });
 
 test("Held copies list what was moved aside and restore one", async ({ page }) => {
-  const state = await mockDuplicates(page, { conflict: ["a0000000-0000-4000-8000-000000000003"], held: [...heldEntries(), { ...heldEntries()[0], id: "a0000000-0000-4000-8000-000000000003", title: "Taken place", originalPath: "/music/Cedar/Tides/03 Taken place.flac" }] });
+  const state = await mockDuplicates(page, {
+    conflict: ["a0000000-0000-4000-8000-000000000003"],
+    held: [
+      ...heldEntries(),
+      {
+        ...heldEntries()[0],
+        id: "a0000000-0000-4000-8000-000000000003",
+        title: "Taken place",
+        originalPath: "/music/Cedar/Tides/03 Taken place.flac",
+      },
+    ],
+  });
   await page.goto("/#/library/duplicates");
-  await page.getByRole("radiogroup", { name: "Duplicate filters" }).getByRole("radio", { name: /Held copies/ }).click();
+  await page
+    .getByRole("radiogroup", { name: "Duplicate filters" })
+    .getByRole("radio", { name: /Held copies/ })
+    .click();
   const held = page.getByRole("list", { name: "Held copies" }).getByRole("listitem");
   await expect(held).toHaveCount(3);
   const night = held.filter({ hasText: "Night swim" });
@@ -189,12 +338,16 @@ test("Held copies list what was moved aside and restore one", async ({ page }) =
   await expect(open).toContainText("Restored");
   await expect(open.getByRole("button")).toHaveCount(0);
   await page.getByRole("button", { name: "Restore Night swim" }).click();
-  await expect(page.getByText("Restored Night swim to /music/Cedar/Tides/02 Night swim.flac.", { exact: false })).toBeVisible();
+  await expect(
+    page.getByText("Restored Night swim to /music/Cedar/Tides/02 Night swim.flac.", { exact: false }),
+  ).toBeVisible();
   expect(state.restored).toEqual([{ id: "a0000000-0000-4000-8000-000000000001", csrf: token }]);
   await expect(page.getByRole("button", { name: "Restore Night swim" })).toHaveCount(0);
   await expect(night).toContainText("Restored");
   await page.getByRole("button", { name: "Restore Taken place" }).click();
-  await expect(page.getByText("Another file now has this copy's place in the library, or the held copy is missing.")).toBeVisible();
+  await expect(
+    page.getByText("Another file now has this copy's place in the library, or the held copy is missing."),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Restore Taken place" })).toBeEnabled();
 });
 
@@ -258,40 +411,44 @@ test("An empty library explains what would show here", async ({ page }) => {
   await page.screenshot({ path: `${shots}/duplicates-empty-360.png`, fullPage: true });
 });
 
-for (const width of [360, 768, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`Duplicate list, panel, confirmation and held copies fit at ${width}px ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
-    await mockDuplicates(page);
-    await page.goto("/#/library/duplicates");
-    await expect(rows(page)).toHaveCount(3);
-    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-    expect(await fits()).toBe(true);
-    if (width === 360) await expectContainedMobileGeometry(page);
-    await page.screenshot({ path: `${shots}/duplicates-list-${width}-${theme}.png`, fullPage: true });
+for (const width of [360, 768, 1280])
+  for (const theme of ["light", "dark"] as const) {
+    test(`Duplicate list, panel, confirmation and held copies fit at ${width}px ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
+      await mockDuplicates(page);
+      await page.goto("/#/library/duplicates");
+      await expect(rows(page)).toHaveCount(3);
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      expect(await fits()).toBe(true);
+      if (width === 360) await expectContainedMobileGeometry(page);
+      await page.screenshot({ path: `${shots}/duplicates-list-${width}-${theme}.png`, fullPage: true });
 
-    await page.getByRole("button", { name: /^Open A very long song title/ }).click();
-    const long = page.getByRole("dialog", { name: /A very long song title/ });
-    await expect(long).toContainText("These copies belong to your library, so Allstarr leaves them alone.");
-    expect(await fits()).toBe(true);
-    await page.screenshot({ path: `${shots}/duplicates-panel-left-for-you-${width}-${theme}.png` });
-    await page.keyboard.press("Escape");
-    await expect(long).toHaveCount(0);
+      await page.getByRole("button", { name: /^Open A very long song title/ }).click();
+      const long = page.getByRole("dialog", { name: /A very long song title/ });
+      await expect(long).toContainText("These copies belong to your library, so Allstarr leaves them alone.");
+      expect(await fits()).toBe(true);
+      await page.screenshot({ path: `${shots}/duplicates-panel-left-for-you-${width}-${theme}.png` });
+      await page.keyboard.press("Escape");
+      await expect(long).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Open Blue morning by North" }).click();
-    const panel = page.getByRole("dialog", { name: "Blue morning" });
-    await panel.getByRole("button", { name: "Move 1 copy aside…" }).click();
-    await expect(panel.getByRole("region", { name: "Move 1 copy of Blue morning aside?" })).toBeVisible();
-    expect(await fits()).toBe(true);
-    await page.screenshot({ path: `${shots}/duplicates-confirm-${width}-${theme}.png` });
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
+      await page.getByRole("button", { name: "Open Blue morning by North" }).click();
+      const panel = page.getByRole("dialog", { name: "Blue morning" });
+      await panel.getByRole("button", { name: "Move 1 copy aside…" }).click();
+      await expect(panel.getByRole("region", { name: "Move 1 copy of Blue morning aside?" })).toBeVisible();
+      expect(await fits()).toBe(true);
+      await page.screenshot({ path: `${shots}/duplicates-confirm-${width}-${theme}.png` });
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
 
-    await page.getByRole("radiogroup", { name: "Duplicate filters" }).getByRole("radio", { name: /Held copies/ }).click();
-    await expect(page.getByRole("list", { name: "Held copies" }).getByRole("listitem")).toHaveCount(2);
-    expect(await fits()).toBe(true);
-    if (width === 360) await expectContainedMobileGeometry(page);
-    await page.screenshot({ path: `${shots}/duplicates-held-${width}-${theme}.png`, fullPage: true });
-  });
-}
+      await page
+        .getByRole("radiogroup", { name: "Duplicate filters" })
+        .getByRole("radio", { name: /Held copies/ })
+        .click();
+      await expect(page.getByRole("list", { name: "Held copies" }).getByRole("listitem")).toHaveCount(2);
+      expect(await fits()).toBe(true);
+      if (width === 360) await expectContainedMobileGeometry(page);
+      await page.screenshot({ path: `${shots}/duplicates-held-${width}-${theme}.png`, fullPage: true });
+    });
+  }

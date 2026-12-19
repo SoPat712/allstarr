@@ -12,7 +12,11 @@ describe("playlist charts", () => {
   });
 
   it("filters charts by every typed word", () => {
-    const items = [chart("deezer-genre:0", "Deezer Top 100"), chart("deezer:1", "Deezer Top France"), chart("apple:fr", "Apple Music Top Songs (FR)")];
+    const items = [
+      chart("deezer-genre:0", "Deezer Top 100"),
+      chart("deezer:1", "Deezer Top France"),
+      chart("apple:fr", "Apple Music Top Songs (FR)"),
+    ];
     expect(filterCharts(items, "").map(item => item.id)).toEqual(["deezer-genre:0", "deezer:1", "apple:fr"]);
     expect(filterCharts(items, "  top   FRANCE ").map(item => item.id)).toEqual(["deezer:1"]);
     expect(filterCharts(items, "fr").map(item => item.id)).toEqual(["deezer:1", "apple:fr"]);

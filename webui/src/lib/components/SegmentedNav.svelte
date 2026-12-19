@@ -34,15 +34,15 @@
     if (!tablist || !selected) return;
     const bounds = tablist.getBoundingClientRect();
     const selectedBounds = selected.getBoundingClientRect();
-    const next = selected.nextElementSibling?.matches('[role="tab"]') ? selected.nextElementSibling as HTMLElement : null;
+    const next = selected.nextElementSibling?.matches('[role="tab"]')
+      ? (selected.nextElementSibling as HTMLElement)
+      : null;
     const nextBounds = next?.getBoundingClientRect();
-    const end = nextBounds && nextBounds.right - selectedBounds.left <= bounds.width
-      ? nextBounds.right
-      : selectedBounds.right;
+    const end =
+      nextBounds && nextBounds.right - selectedBounds.left <= bounds.width ? nextBounds.right : selectedBounds.right;
     if (selectedBounds.left < bounds.left)
       tablist.scrollTo({ left: tablist.scrollLeft - (bounds.left - selectedBounds.left) });
-    else if (end > bounds.right)
-      tablist.scrollTo({ left: tablist.scrollLeft + end - bounds.right });
+    else if (end > bounds.right) tablist.scrollTo({ left: tablist.scrollLeft + end - bounds.right });
   }
 
   $effect(() => {
@@ -85,11 +85,12 @@
     const current = tabs.indexOf(document.activeElement as HTMLElement);
     if (current < 0) return;
     event.preventDefault();
-    const next = event.key === "Home"
-      ? 0
-      : event.key === "End"
-        ? tabs.length - 1
-        : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? tabs.length - 1
+          : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
     tabs[next].click();
     tabs[next].focus();
   }
@@ -113,12 +114,9 @@
   >
     {#each items as item}
       {#if item.href}
-        <a
-          href={item.href}
-          role="tab"
-          aria-selected={active === item.id}
-          tabindex={focusId === item.id ? 0 : -1}
-        >{@render tabContent(item)}</a>
+        <a href={item.href} role="tab" aria-selected={active === item.id} tabindex={focusId === item.id ? 0 : -1}>
+          {@render tabContent(item)}
+        </a>
       {:else}
         <button
           type="button"
@@ -126,7 +124,9 @@
           aria-selected={active === item.id}
           tabindex={focusId === item.id ? 0 : -1}
           onclick={() => onchange?.(item.id)}
-        >{@render tabContent(item)}</button>
+        >
+          {@render tabContent(item)}
+        </button>
       {/if}
     {/each}
   </div>
@@ -134,6 +134,9 @@
 
 <style>
   @media (max-width: 899px) {
-    .segmented-tabs[role="tablist"] > [role="tab"] { min-width: 44px; min-height: 44px; }
+    .segmented-tabs[role="tablist"] > [role="tab"] {
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
 </style>

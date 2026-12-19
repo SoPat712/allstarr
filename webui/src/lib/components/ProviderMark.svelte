@@ -17,7 +17,11 @@
   const source = $derived(sources[loadState.index]);
 
   $effect(() => {
-    const next = reconcileImageSources(untrack(() => loadState), sources, untrack(() => image));
+    const next = reconcileImageSources(
+      untrack(() => loadState),
+      sources,
+      untrack(() => image),
+    );
     if (next !== untrack(() => loadState)) loadState = next;
   });
   $effect(() => {
@@ -25,10 +29,28 @@
   });
 </script>
 
-<span class="provider-mark" class:provider-mark--monogram={!loadState.loaded} style={`--route-color:${providerColor(id)}`}>
-  {#if !loadState.loaded}<span class="provider-monogram" aria-hidden="true">{(label.trim() || id)[0]?.toUpperCase() ?? "?"}</span>{/if}
+<span
+  class="provider-mark"
+  class:provider-mark--monogram={!loadState.loaded}
+  style={`--route-color:${providerColor(id)}`}
+>
+  {#if !loadState.loaded}<span class="provider-monogram" aria-hidden="true">
+      {(label.trim() || id)[0]?.toUpperCase() ?? "?"}
+    </span>{/if}
   {#if source}
-    <img bind:this={image} src={source} alt="" hidden={!loadState.loaded} onload={() => { loadState.loaded = true; }} onerror={() => { loadState.index += 1; loadState.loaded = false; }} />
+    <img
+      bind:this={image}
+      src={source}
+      alt=""
+      hidden={!loadState.loaded}
+      onload={() => {
+        loadState.loaded = true;
+      }}
+      onerror={() => {
+        loadState.index += 1;
+        loadState.loaded = false;
+      }}
+    />
   {/if}
   {#if !decorative}<span class="sr-only">{label}</span>{/if}
 </span>
@@ -40,6 +62,13 @@
     background: var(--md-sys-color-primary-container);
     color: var(--md-sys-color-on-primary-container);
   }
-  .provider-monogram { display: grid; width: 100%; height: 100%; place-items: center; }
-  img[hidden] { display: none; }
+  .provider-monogram {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    place-items: center;
+  }
+  img[hidden] {
+    display: none;
+  }
 </style>

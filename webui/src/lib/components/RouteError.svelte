@@ -26,6 +26,11 @@
 
 <section class="panel route-error" role="alert" aria-label={eyebrow}>
   <span aria-hidden="true">!</span>
-  <div><h2>{title}</h2><p>{message}</p></div>
-  <button class="route-error-retry" type="button" disabled={retrying} onclick={() => void retry()}>{retrying ? "Trying again…" : "Try again"}</button>
+  <div>
+    <h2>{title}</h2>
+    <p>{message}</p>
+  </div>
+  <button class="route-error-retry" type="button" disabled={retrying} onclick={() => void retry()}>
+    {retrying ? "Trying again…" : "Try again"}
+  </button>
 </section>

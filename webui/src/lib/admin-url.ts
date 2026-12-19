@@ -6,10 +6,7 @@ function readAdminBasePath(): string {
 
   let configured: string;
   try {
-    configured = dom
-      .querySelector('meta[name="allstarr-base-path"]')
-      ?.getAttribute("content")
-      ?.trim() ?? "";
+    configured = dom.querySelector('meta[name="allstarr-base-path"]')?.getAttribute("content")?.trim() ?? "";
   } catch {
     return "";
   }
@@ -25,16 +22,17 @@ function readAdminBasePath(): string {
  * untouched because they have different URL ownership semantics.
  */
 export function adminUrl(path: string): string {
-  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\"))
-    return path;
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return path;
 
   const basePath = readAdminBasePath();
   if (!basePath) return path;
 
-  if (path === basePath ||
-      path.startsWith(`${basePath}/`) ||
-      path.startsWith(`${basePath}?`) ||
-      path.startsWith(`${basePath}#`))
+  if (
+    path === basePath ||
+    path.startsWith(`${basePath}/`) ||
+    path.startsWith(`${basePath}?`) ||
+    path.startsWith(`${basePath}#`)
+  )
     return path;
 
   return path === "/" ? `${basePath}/` : `${basePath}${path}`;

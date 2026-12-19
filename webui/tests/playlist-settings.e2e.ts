@@ -1,44 +1,114 @@
 import { expect, test } from "@playwright/test";
 import { responses, routeRelease, mockApi } from "./app-api-mocks";
 
-test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
+test.afterEach(async ({ page }) => {
+  expect(await page.pageErrors()).toEqual([]);
+});
 
 for (const width of [390, 1280]) {
   for (const theme of ["light", "dark"] as const) {
-    test(`Playlist detail distinguishes streamed, local, duplicate and unresolved rows at ${width} in ${theme}`, async ({ page }, testInfo) => {
+    test(`Playlist detail distinguishes streamed, local, duplicate and unresolved rows at ${width} in ${theme}`, async ({
+      page,
+    }, testInfo) => {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-      await page.addInitScript((value) => localStorage.setItem("allstarr.theme", value), theme);
+      await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
       await mockApi(page);
       const rows = [
-        { title: "Streamed song", routeKind: "external", routeProviderId: "apple-musickit",
-          matchState: "accepted", targetStatus: "streamed", outcomeCode: "streamed_through_allstarr",
-          targetEligible: false, providerRoutes: [{ providerId: "apple-musickit", externalId: "12345", pinned: false },
-            { providerId: "apple-download", externalId: "12345", pinned: false }] },
-        { title: "Review song", routeKind: "external", routeProviderId: "apple-musickit",
-          matchState: "ambiguous", targetStatus: "streamed", outcomeCode: "streamed_through_allstarr",
-          targetEligible: false, providerRoutes: [{ providerId: "apple-musickit", externalId: "suggested", pinned: false }] },
-        { title: "Local song", routeKind: "local", matchState: "accepted", targetStatus: "included",
-          outcomeCode: "included_native_backend_item", targetEligible: true, providerRoutes: [] },
-        { title: "Duplicate song", routeKind: "local", matchState: "accepted", targetStatus: "duplicate",
-          outcomeCode: "skipped_duplicate", targetEligible: false, providerRoutes: [] },
-        { title: "Unresolved song", routeKind: "unresolved", matchState: "unresolved", targetStatus: "unresolved",
-          outcomeCode: "skipped_unresolved", targetEligible: false, providerRoutes: [] },
-      ].map((row, index) => ({ ...row, sourcePosition: index, position: index + 1,
-        externalSnapshotId: `snapshot-${index}`, artists: ["Artist"], durationMs: 180_000 }));
-      await page.route((url) => url.pathname === "/api/admin/playlist-links/playlist-link", (route) => route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          id: "playlist-link", snapshotId: "playlist-snapshot", snapshotVersion: 1,
-          name: "Test playlist", sourceProviderId: "spotify", targetProtocol: "jellyfin",
-          targetPlaylistId: "jellyfin-playlist", projectionMode: "resolved", retrievedAt: "2026-10-16",
-          trackCount: 5, localCount: 2, externalCount: 2, unresolvedCount: 1,
-          matchedCount: 3, reviewCount: 1, rejectedCount: 0, playableCount: 4,
-          durationMs: 720_000, unknownDurationCount: 0, routeCoverage: [], tracks: rows,
-          clientProjection: { protocolId: "allstarr-vpl-playlist-link", projectionMode: "resolved",
-            trackCount: 5, tracks: rows.map((row) => ({ ...row, itemId: `item-${row.sourcePosition}` })) },
-        }),
+        {
+          title: "Streamed song",
+          routeKind: "external",
+          routeProviderId: "apple-musickit",
+          matchState: "accepted",
+          targetStatus: "streamed",
+          outcomeCode: "streamed_through_allstarr",
+          targetEligible: false,
+          providerRoutes: [
+            { providerId: "apple-musickit", externalId: "12345", pinned: false },
+            { providerId: "apple-download", externalId: "12345", pinned: false },
+          ],
+        },
+        {
+          title: "Review song",
+          routeKind: "external",
+          routeProviderId: "apple-musickit",
+          matchState: "ambiguous",
+          targetStatus: "streamed",
+          outcomeCode: "streamed_through_allstarr",
+          targetEligible: false,
+          providerRoutes: [{ providerId: "apple-musickit", externalId: "suggested", pinned: false }],
+        },
+        {
+          title: "Local song",
+          routeKind: "local",
+          matchState: "accepted",
+          targetStatus: "included",
+          outcomeCode: "included_native_backend_item",
+          targetEligible: true,
+          providerRoutes: [],
+        },
+        {
+          title: "Duplicate song",
+          routeKind: "local",
+          matchState: "accepted",
+          targetStatus: "duplicate",
+          outcomeCode: "skipped_duplicate",
+          targetEligible: false,
+          providerRoutes: [],
+        },
+        {
+          title: "Unresolved song",
+          routeKind: "unresolved",
+          matchState: "unresolved",
+          targetStatus: "unresolved",
+          outcomeCode: "skipped_unresolved",
+          targetEligible: false,
+          providerRoutes: [],
+        },
+      ].map((row, index) => ({
+        ...row,
+        sourcePosition: index,
+        position: index + 1,
+        externalSnapshotId: `snapshot-${index}`,
+        artists: ["Artist"],
+        durationMs: 180_000,
       }));
+      await page.route(
+        url => url.pathname === "/api/admin/playlist-links/playlist-link",
+        route =>
+          route.fulfill({
+            contentType: "application/json",
+            body: JSON.stringify({
+              id: "playlist-link",
+              snapshotId: "playlist-snapshot",
+              snapshotVersion: 1,
+              name: "Test playlist",
+              sourceProviderId: "spotify",
+              targetProtocol: "jellyfin",
+              targetPlaylistId: "jellyfin-playlist",
+              projectionMode: "resolved",
+              retrievedAt: "2026-10-16",
+              trackCount: 5,
+              localCount: 2,
+              externalCount: 2,
+              unresolvedCount: 1,
+              matchedCount: 3,
+              reviewCount: 1,
+              rejectedCount: 0,
+              playableCount: 4,
+              durationMs: 720_000,
+              unknownDurationCount: 0,
+              routeCoverage: [],
+              tracks: rows,
+              clientProjection: {
+                protocolId: "allstarr-vpl-playlist-link",
+                projectionMode: "resolved",
+                trackCount: 5,
+                tracks: rows.map(row => ({ ...row, itemId: `item-${row.sourcePosition}` })),
+              },
+            }),
+          }),
+      );
       await page.goto("#/library/playlists");
       await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
       const details = page.getByRole("dialog", { name: "Test playlist" });
@@ -47,7 +117,9 @@ for (const width of [390, 1280]) {
       await expect(streamed).toContainText("Streams through Allstarr");
       await expect(streamed).not.toContainText(/unresolved|failed|no playable match/i);
       await expect(details.getByRole("row").filter({ hasText: "Local song" })).toContainText("In your library");
-      await expect(details.getByRole("row").filter({ hasText: "Duplicate song" })).toContainText("Duplicate · not added twice");
+      await expect(details.getByRole("row").filter({ hasText: "Duplicate song" })).toContainText(
+        "Duplicate · not added twice",
+      );
       await expect(details.getByRole("row").filter({ hasText: "Unresolved song" })).toContainText("Not playable");
       await streamed.getByRole("button", { name: "Routes for Streamed song" }).click();
       const mapped = page.getByRole("list", { name: "Mapped providers for Streamed song" });
@@ -55,24 +127,36 @@ for (const width of [390, 1280]) {
       await expect(mapped).toContainText("Apple Music");
       await expect(mapped).toContainText("Automatically matched · 2 sources");
       const tile = await mapped.locator(".route-tile").first().boundingBox();
-      expect(Math.round(tile!.width)).toBe(32); expect(Math.round(tile!.height)).toBe(32);
+      expect(Math.round(tile!.width)).toBe(32);
+      expect(Math.round(tile!.height)).toBe(32);
       if (process.env.ALLSTARR_SCREENSHOT_DIR)
         await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/track-routes-${width}-${theme}.png` });
       await page.keyboard.press("Escape");
-      await details.getByRole("row").filter({ hasText: "Review song" }).getByRole("button", { name: "Routes for Review song" }).click();
+      await details
+        .getByRole("row")
+        .filter({ hasText: "Review song" })
+        .getByRole("button", { name: "Routes for Review song" })
+        .click();
       const suggested = page.getByRole("list", { name: "Mapped providers for Review song" });
       await expect(suggested).toContainText("Suggested source — check recording");
       await expect(suggested).not.toContainText(/Verified match|Automatically matched/);
       await page.keyboard.press("Escape");
-      const labels = ["Streams through Allstarr", "Streams through Allstarr", "Will be included in Jellyfin playlist",
-        "Duplicate: not added twice to Jellyfin playlist", "Not added to Jellyfin playlist: no playable match yet"];
+      const labels = [
+        "Streams through Allstarr",
+        "Streams through Allstarr",
+        "Will be included in Jellyfin playlist",
+        "Duplicate: not added twice to Jellyfin playlist",
+        "Not added to Jellyfin playlist: no playable match yet",
+      ];
       for (const [index, row] of rows.entries()) {
         await details.getByRole("button", { name: `Technical details for ${row.title}`, exact: true }).click();
         await expect(page.locator(".track-technical")).toContainText(labels[index]);
         await page.keyboard.press("Escape");
       }
       if (width === 1280 && theme === "dark") {
-        await page.evaluate(async () => { await document.fonts.ready; });
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
         await page.screenshot({ path: testInfo.outputPath("playlist-panel-default-1280-dark.png") });
         await details.getByRole("button", { name: "Expand", exact: true }).click();
         await expect(details).toHaveAttribute("data-expanded", "true");
@@ -91,9 +175,15 @@ test("Served playlist settings keep the playlist in apps", async ({ page }) => {
   await page.route("**/api/admin/playlist-links", route => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = responses["/api/admin/playlist-links"] as { playlistLinks: Record<string, unknown>[] };
-    return route.fulfill({ json: { playlistLinks: response.playlistLinks.map(item => ({
-      ...item, mode: "virtual", targetPlaylistId: null,
-    })) } });
+    return route.fulfill({
+      json: {
+        playlistLinks: response.playlistLinks.map(item => ({
+          ...item,
+          mode: "virtual",
+          targetPlaylistId: null,
+        })),
+      },
+    });
   });
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
@@ -101,7 +191,9 @@ test("Served playlist settings keep the playlist in apps", async ({ page }) => {
   await details.getByRole("button", { name: "Actions" }).click();
   await page.getByRole("menuitem", { name: "Edit settings" }).click();
   const settings = page.getByRole("dialog", { name: "Edit playlist settings" });
-  const update = page.waitForRequest(request => request.method() === "PUT" && request.url().endsWith("/api/admin/playlist-links/playlist-link"));
+  const update = page.waitForRequest(
+    request => request.method() === "PUT" && request.url().endsWith("/api/admin/playlist-links/playlist-link"),
+  );
   await settings.getByRole("button", { name: "Save settings" }).click();
   expect((await update).postDataJSON()).toMatchObject({ mode: "virtual", targetPlaylistId: null });
   await expect(settings).toBeHidden();
@@ -111,24 +203,33 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockApi(page);
   let listRevision = 1;
-  await page.route("**/api/admin/playlist-links", (route) => {
+  await page.route("**/api/admin/playlist-links", route => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = responses["/api/admin/playlist-links"] as { playlistLinks: Record<string, unknown>[] };
     return route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ playlistLinks: response.playlistLinks.map((item) => ({ ...item, revision: listRevision })) }),
+      body: JSON.stringify({
+        playlistLinks: response.playlistLinks.map(item => ({ ...item, revision: listRevision })),
+      }),
     });
   });
-  await page.route("**/api/admin/media-targets", (route) => route.fulfill({
-    contentType: "application/json",
-    body: JSON.stringify({ targets: [
-      {
-        id: "wrong-credential", protocol: "jellyfin", backendInstanceId: "main",
-        credentialReferenceId: "wrong", displayName: "Wrong credential",
-      },
-      ...(responses["/api/admin/media-targets"] as { targets: Record<string, unknown>[] }).targets,
-    ] }),
-  }));
+  await page.route("**/api/admin/media-targets", route =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        targets: [
+          {
+            id: "wrong-credential",
+            protocol: "jellyfin",
+            backendInstanceId: "main",
+            credentialReferenceId: "wrong",
+            displayName: "Wrong credential",
+          },
+          ...(responses["/api/admin/media-targets"] as { targets: Record<string, unknown>[] }).targets,
+        ],
+      }),
+    }),
+  );
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const details = page.getByRole("dialog", { name: "Test playlist" });
@@ -139,8 +240,9 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
   await expect(details.locator(".track-scroll")).toHaveCSS("overflow", "auto");
   await expect(details.locator(".sync-settings .locked")).toHaveText("Off");
 
-  const exactTarget = page.waitForRequest((request) =>
-    request.url().includes("/api/admin/media-targets/22222222-2222-2222-2222-222222222222/playlists"));
+  const exactTarget = page.waitForRequest(request =>
+    request.url().includes("/api/admin/media-targets/22222222-2222-2222-2222-222222222222/playlists"),
+  );
   await details.getByRole("button", { name: "Actions" }).click();
   await page.getByRole("menuitem", { name: "Edit settings" }).click();
   let settings = page.getByRole("dialog", { name: "Edit playlist settings" });
@@ -149,8 +251,9 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
   await newTarget.focus();
   await page.keyboard.press("Space");
   await expect(newTarget).toBeChecked();
-  const update = page.waitForRequest((request) =>
-    request.method() === "PUT" && request.url().endsWith("/api/admin/playlist-links/playlist-link"));
+  const update = page.waitForRequest(
+    request => request.method() === "PUT" && request.url().endsWith("/api/admin/playlist-links/playlist-link"),
+  );
   await settings.getByRole("button", { name: "Save settings" }).click();
   expect((await update).postDataJSON()).toMatchObject({
     expectedRevision: 1,
@@ -166,7 +269,7 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
   });
   await expect(settings).toBeHidden();
 
-  await page.route("**/api/admin/playlist-links/playlist-link", async (route) => {
+  await page.route("**/api/admin/playlist-links/playlist-link", async route => {
     if (route.request().method() === "PUT") {
       await route.fulfill({
         status: 409,
@@ -183,8 +286,10 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(settings.getByRole("alert")).toContainText("resource changed");
   listRevision = 2;
-  await page.locator(".library-actions").getByRole("button", { name: "Refresh playlists" })
-    .evaluate((button) => (button as HTMLButtonElement).click());
+  await page
+    .locator(".library-actions")
+    .getByRole("button", { name: "Refresh playlists" })
+    .evaluate(button => (button as HTMLButtonElement).click());
   await expect(settings.getByRole("alert")).toContainText("changed while you were editing");
   await expect(settings.getByRole("button", { name: "Save settings" })).toBeDisabled();
   await page.keyboard.press("Escape");
@@ -193,9 +298,15 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
 
   await details.getByRole("button", { name: "Close" }).click();
   let projectionUnavailable = true;
-  await page.route("**/api/admin/playlist-links/playlist-link?projectionMode=resolved", (route) => projectionUnavailable
-    ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Projection fixture unavailable" }) })
-    : route.fallback());
+  await page.route("**/api/admin/playlist-links/playlist-link?projectionMode=resolved", route =>
+    projectionUnavailable
+      ? route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Projection fixture unavailable" }),
+        })
+      : route.fallback(),
+  );
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const projectionError = details.getByRole("alert");
   await expect(projectionError).toContainText("Projection fixture unavailable");
@@ -209,53 +320,61 @@ for (const viewport of [
   { width: 820, height: 900 },
   { width: 1280, height: 800 },
 ]) {
-test(`Provider playlist update names both playlists and requires the checked confirmation at ${viewport.width}px`, async ({ page }) => {
-  await page.setViewportSize(viewport);
-  await mockApi(page);
-  const response = responses["/api/admin/playlist-links"] as { playlistLinks: Record<string, unknown>[] };
-  await page.route("**/api/admin/playlist-links", (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    return route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
-        playlistLinks: response.playlistLinks.map((item) => ({
-          ...item,
-          sourceProviderId: "spotify",
-          sourceUpdateAvailable: true,
-        })),
-      }),
+  test(`Provider playlist update names both playlists and requires the checked confirmation at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await mockApi(page);
+    const response = responses["/api/admin/playlist-links"] as { playlistLinks: Record<string, unknown>[] };
+    await page.route("**/api/admin/playlist-links", route => {
+      if (route.request().method() !== "GET") return route.fallback();
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          playlistLinks: response.playlistLinks.map(item => ({
+            ...item,
+            sourceProviderId: "spotify",
+            sourceUpdateAvailable: true,
+          })),
+        }),
+      });
     });
+
+    await page.goto("#/library/playlists");
+    await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
+    const details = page.getByRole("dialog", { name: "Test playlist" });
+    await details.getByRole("button", { name: "Actions" }).click();
+    await page.getByRole("menuitem", { name: "Preview changes to Spotify" }).click();
+
+    const preview = page.getByRole("dialog", { name: "Update Spotify?" });
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText(
+      "Allstarr will update “Road trip source” in Spotify to match “Road trip” in Jellyfin.",
+    );
+    await expect(preview).toContainText("Allstarr will not change “Road trip” in Jellyfin.");
+    await expect(preview).toContainText("If either changes before this runs, nothing will be updated.");
+    await expect(preview.getByRole("definition")).toHaveCount(4);
+    await expect(preview.getByText("Local only")).toBeVisible();
+    await expect(preview).not.toContainText(/write-back|hybrid|native playlist/i);
+    await expect(preview.locator(".playlist-source-update-body")).toHaveCSS("overflow", "auto");
+    await expect(preview.getByRole("button", { name: "Update Spotify" })).toBeInViewport();
+    if (process.env.ALLSTARR_SCREENSHOT_DIR)
+      await page.screenshot({
+        path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/playlist-${viewport.width}-update-spotify.png`,
+      });
+
+    const request = page.waitForRequest(
+      item =>
+        item.method() === "POST" && item.url().endsWith("/api/admin/playlist-links/playlist-link/source-update/apply"),
+    );
+    await preview.getByRole("button", { name: "Update Spotify" }).click();
+    expect((await request).postDataJSON()).toEqual({
+      expectedRevision: 1,
+      confirmationId: "a".repeat(64),
+    });
+    await expect(preview).toBeHidden();
+    await expect(page.getByRole("status").filter({ hasText: "Spotify update queued." })).toBeVisible();
   });
-
-  await page.goto("#/library/playlists");
-  await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
-  const details = page.getByRole("dialog", { name: "Test playlist" });
-  await details.getByRole("button", { name: "Actions" }).click();
-  await page.getByRole("menuitem", { name: "Preview changes to Spotify" }).click();
-
-  const preview = page.getByRole("dialog", { name: "Update Spotify?" });
-  await expect(preview).toBeVisible();
-  await expect(preview).toContainText("Allstarr will update “Road trip source” in Spotify to match “Road trip” in Jellyfin.");
-  await expect(preview).toContainText("Allstarr will not change “Road trip” in Jellyfin.");
-  await expect(preview).toContainText("If either changes before this runs, nothing will be updated.");
-  await expect(preview.getByRole("definition")).toHaveCount(4);
-  await expect(preview.getByText("Local only")).toBeVisible();
-  await expect(preview).not.toContainText(/write-back|hybrid|native playlist/i);
-  await expect(preview.locator(".playlist-source-update-body")).toHaveCSS("overflow", "auto");
-  await expect(preview.getByRole("button", { name: "Update Spotify" })).toBeInViewport();
-  if (process.env.ALLSTARR_SCREENSHOT_DIR)
-    await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/playlist-${viewport.width}-update-spotify.png` });
-
-  const request = page.waitForRequest((item) =>
-    item.method() === "POST" && item.url().endsWith("/api/admin/playlist-links/playlist-link/source-update/apply"));
-  await preview.getByRole("button", { name: "Update Spotify" }).click();
-  expect((await request).postDataJSON()).toEqual({
-    expectedRevision: 1,
-    confirmationId: "a".repeat(64),
-  });
-  await expect(preview).toBeHidden();
-  await expect(page.getByRole("status").filter({ hasText: "Spotify update queued." })).toBeVisible();
-});
 }
 
 test("Playlist track artwork keeps a placeholder while loading or unavailable", async ({ page }) => {
@@ -272,14 +391,19 @@ test("Playlist track artwork keeps a placeholder while loading or unavailable", 
   const image = routeRelease();
   await page.route("**/playlist-track-artwork", async route => {
     await image.promise;
-    await route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="red" d="M0 0h32v32H0z"/></svg>' });
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="red" d="M0 0h32v32H0z"/></svg>',
+    });
   });
   await page.reload();
   await openPlaylist.click();
   await artwork.scrollIntoViewIfNeeded();
   try {
     await expect(artwork.locator(":scope > span")).toBeVisible();
-  } finally { image.release(); }
+  } finally {
+    image.release();
+  }
   await expect(artwork.locator("img")).toBeVisible();
   await expect(artwork.locator(":scope > span")).toHaveCount(0);
 
@@ -296,21 +420,25 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await page.setViewportSize({ width: 835, height: 762 });
   await mockApi(page);
   await page.goto("#/library/playlists");
-  await expect.poll(async () => (await page.locator(".library-list").boundingBox())?.height ?? Infinity).toBeLessThan(450);
+  await expect
+    .poll(async () => (await page.locator(".library-list").boundingBox())?.height ?? Infinity)
+    .toBeLessThan(450);
   await expect(page.locator(".playlist-row")).toHaveCount(1);
-  await expect(page.locator(".desktop-navigation").getByRole("link", { name: "Library" }).locator("svg"))
-    .toBeVisible();
-  await expect(page.locator(".desktop-navigation").getByRole("link", { name: "Library" }).locator("use"))
-    .toHaveCount(0);
-  const refresh = page.waitForRequest((item) =>
-    item.method() === "POST" && item.url().endsWith("/api/admin/playlist-links/playlist-link/refresh"));
+  await expect(page.locator(".desktop-navigation").getByRole("link", { name: "Library" }).locator("svg")).toBeVisible();
+  await expect(page.locator(".desktop-navigation").getByRole("link", { name: "Library" }).locator("use")).toHaveCount(
+    0,
+  );
+  const refresh = page.waitForRequest(
+    item => item.method() === "POST" && item.url().endsWith("/api/admin/playlist-links/playlist-link/refresh"),
+  );
   await page.getByRole("button", { name: "Refresh playlists" }).click();
   await refresh;
   await expect(page.getByText(/1 playlist refreshed in/)).toBeVisible();
   await expect(page.locator(".playlist-row").getByText("Needs a look", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Playlist status" })).toContainText("1 playlist");
-  const rematchPreview = page.waitForRequest((item) =>
-    item.method() === "GET" && item.url().endsWith("/api/admin/playlist-links/rematch/preview"));
+  const rematchPreview = page.waitForRequest(
+    item => item.method() === "GET" && item.url().endsWith("/api/admin/playlist-links/rematch/preview"),
+  );
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   await page.getByRole("button", { name: "Actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Review account rematch", exact: true }).click();
@@ -319,8 +447,9 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await expect(rematchDialog.getByText("1 track needs review")).toBeVisible();
   await expect(rematchDialog.getByText("Generic external").locator("..")).toContainText("0");
   await rematchDialog.getByRole("checkbox", { name: /I reviewed these counts/ }).check();
-  const rematchApply = page.waitForRequest((item) =>
-    item.method() === "POST" && item.url().endsWith("/api/admin/playlist-links/rematch/apply"));
+  const rematchApply = page.waitForRequest(
+    item => item.method() === "POST" && item.url().endsWith("/api/admin/playlist-links/rematch/apply"),
+  );
   await rematchDialog.getByRole("button", { name: "Rematch 1 track" }).click();
   await rematchApply;
   await expect(page.getByText("Controlled rematch queued.")).toBeVisible();
@@ -372,19 +501,19 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await page.locator(".track-column-picker").getByLabel("Album", { exact: true }).uncheck();
   await expect(dialog.getByRole("columnheader", { name: "Album" })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  const density = await dialog.evaluate((element) => {
+  const density = await dialog.evaluate(element => {
     const bounds = element.getBoundingClientRect();
     const overview = element.querySelector<HTMLElement>(".playlist-overview")!;
     const overviewBounds = overview.getBoundingClientRect();
     const trackScroll = element.querySelector(".track-scroll")!.getBoundingClientRect();
     const table = element.querySelector(".track-data-table")!.getBoundingClientRect();
-    const facts = [...overview.querySelectorAll(".playlist-facts > div")]
-      .map((child) => child.getBoundingClientRect());
+    const facts = [...overview.querySelectorAll(".playlist-facts > div")].map(child => child.getBoundingClientRect());
     return {
       dialogHeight: bounds.height,
       blankTrackTail: trackScroll.height - table.height,
-      overviewFits: overview.scrollWidth <= overview.clientWidth &&
-        facts.every((fact) => fact.left >= overviewBounds.left - 1 && fact.right <= overviewBounds.right + 1),
+      overviewFits:
+        overview.scrollWidth <= overview.clientWidth &&
+        facts.every(fact => fact.left >= overviewBounds.left - 1 && fact.right <= overviewBounds.right + 1),
     };
   });
   expect(density.dialogHeight).toBeLessThanOrEqual(800);
@@ -397,10 +526,14 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await expect(reportSong).toHaveAttribute("href", /#\/report\?snapshot=snapshot&from=%2Flibrary%2Fplaylists/);
   const reviewMatch = trackDetails.getByRole("button", { name: "Review match" });
   await expect(reviewMatch).toBeVisible();
-  await expect.poll(() => trackDetails.evaluate((panel) => {
-    const bounds = panel.getBoundingClientRect();
-    return panel.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 8));
-  })).toBe(true);
+  await expect
+    .poll(() =>
+      trackDetails.evaluate(panel => {
+        const bounds = panel.getBoundingClientRect();
+        return panel.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 8));
+      }),
+    )
+    .toBe(true);
   await reviewMatch.click();
   await expect(trackDetails).toBeHidden();
   const reviewedMatch = page.getByRole("dialog", { name: "Test song" });
@@ -416,7 +549,11 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
 
 test("Playlist dialog keeps Actions and close controls independent at desktop and mobile widths", async ({ page }) => {
   await mockApi(page);
-  for (const viewport of [{ width: 320, height: 844 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+  for (const viewport of [
+    { width: 320, height: 844 },
+    { width: 390, height: 844 },
+    { width: 1280, height: 800 },
+  ]) {
     await page.setViewportSize(viewport);
     await page.goto("#/library/playlists");
     const opener = page.getByRole("button", { name: "Open Test playlist playlist details", exact: true });
@@ -432,7 +569,12 @@ test("Playlist dialog keeps Actions and close controls independent at desktop an
       actionBox: element.querySelector('[aria-label="Actions"]')!.getBoundingClientRect().toJSON(),
       closeBox: element.querySelector('[aria-label="Close"]')!.getBoundingClientRect().toJSON(),
     }));
-    expect(actionBox!.y + actionBox!.height <= closeBox!.y || closeBox!.y + closeBox!.height <= actionBox!.y || actionBox!.x + actionBox!.width <= closeBox!.x || closeBox!.x + closeBox!.width <= actionBox!.x).toBe(true);
+    expect(
+      actionBox!.y + actionBox!.height <= closeBox!.y ||
+        closeBox!.y + closeBox!.height <= actionBox!.y ||
+        actionBox!.x + actionBox!.width <= closeBox!.x ||
+        closeBox!.x + closeBox!.width <= actionBox!.x,
+    ).toBe(true);
 
     await close.focus();
     await expect(close).toBeFocused();
@@ -477,13 +619,13 @@ test("Passive playlist refresh keeps mutation controls enabled while detail read
   await mockApi(page);
   const detailRefresh = routeRelease();
   let detailRequests = 0;
-  await page.route("**/api/admin/playlist-links/playlist-link?*", async (route) => {
+  await page.route("**/api/admin/playlist-links/playlist-link?*", async route => {
     detailRequests++;
     if (detailRequests === 2) await detailRefresh.promise;
     return route.fallback();
   });
   let postRequests = 0;
-  page.on("request", (request) => {
+  page.on("request", request => {
     if (request.method() === "POST") postRequests++;
   });
 
@@ -496,28 +638,42 @@ test("Passive playlist refresh keeps mutation controls enabled while detail read
   await page.evaluate(() => window.__emitAllstarrUpdate?.());
   await expect.poll(() => detailRequests).toBe(2);
   await expect(page.getByRole("button", { name: "Refresh playlists" })).toBeEnabled();
-  await expect(page.getByRole("dialog", { name: "Test playlist" }).getByRole("button", { name: "Actions", exact: true })).toBeEnabled();
+  await expect(
+    page.getByRole("dialog", { name: "Test playlist" }).getByRole("button", { name: "Actions", exact: true }),
+  ).toBeEnabled();
   expect(postRequests).toBe(0);
 
   detailRefresh.release();
   await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
 });
 
-for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
   test(`Playlist sync preserves reading position at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await mockApi(page);
-    const first = (responses["/api/admin/playlist-links"] as {
-      playlistLinks: Record<string, unknown>[];
-    }).playlistLinks[0];
-    await page.route("**/api/admin/playlist-links", async (route) => {
+    const first = (
+      responses["/api/admin/playlist-links"] as {
+        playlistLinks: Record<string, unknown>[];
+      }
+    ).playlistLinks[0];
+    await page.route("**/api/admin/playlist-links", async route => {
       if (route.request().method() !== "GET") return route.fallback();
       return route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
           playlistLinks: [
             { ...first, trackCount: 60, playableCount: 60, unmatchedCount: 0 },
-            { ...first, id: "playlist-link-two", name: "Second playlist", trackCount: 60, playableCount: 60, unmatchedCount: 0 },
+            {
+              ...first,
+              id: "playlist-link-two",
+              name: "Second playlist",
+              trackCount: 60,
+              playableCount: 60,
+              unmatchedCount: 0,
+            },
           ],
         }),
       });
@@ -577,15 +733,22 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
     });
     let detailRequests = 0;
     let releaseRefresh!: () => void;
-    const refreshHeld = new Promise<void>((resolve) => { releaseRefresh = resolve; });
-    await page.route("**/api/admin/playlist-links/playlist-link?*", async (route) => {
+    const refreshHeld = new Promise<void>(resolve => {
+      releaseRefresh = resolve;
+    });
+    await page.route("**/api/admin/playlist-links/playlist-link?*", async route => {
       detailRequests++;
       if (detailRequests === 2) await refreshHeld;
-      const mode = new URL(route.request().url()).searchParams.get("projectionMode") as "resolved" | "source" | "target";
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify(detail("playlist-link", "Test playlist", mode)) });
+      const mode = new URL(route.request().url()).searchParams.get("projectionMode") as
+        "resolved" | "source" | "target";
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(detail("playlist-link", "Test playlist", mode)),
+      });
     });
-    await page.route("**/api/admin/playlist-links/playlist-link-two?*", (route) => {
-      const mode = new URL(route.request().url()).searchParams.get("projectionMode") as "resolved" | "source" | "target";
+    await page.route("**/api/admin/playlist-links/playlist-link-two?*", route => {
+      const mode = new URL(route.request().url()).searchParams.get("projectionMode") as
+        "resolved" | "source" | "target";
       return route.fulfill({
         contentType: "application/json",
         body: JSON.stringify(detail("playlist-link-two", "Second playlist", mode)),
@@ -596,14 +759,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
     await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
     const dialog = page.getByRole("dialog", { name: "Test playlist" });
     const scroll = dialog.locator(".track-scroll");
-    await scroll.evaluate((element) => {
+    await scroll.evaluate(element => {
       element.setAttribute("data-instance", "reading-position");
       element.scrollTop = 600;
     });
     const filter = dialog.getByLabel("Filter tracks");
     await filter.fill("Track");
     await filter.focus();
-    const before = await scroll.evaluate((element) => element.scrollTop);
+    const before = await scroll.evaluate(element => element.scrollTop);
     await dialog.getByRole("button", { name: "Actions" }).click();
     await page.getByRole("menuitem", { name: "Update now" }).click();
     await filter.focus();
@@ -613,16 +776,18 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
     await expect(scroll).toHaveAttribute("data-instance", "reading-position");
     await expect(filter).toHaveValue("Track");
     await expect(filter).toBeFocused();
-    expect(Math.abs(await scroll.evaluate((element) => element.scrollTop) - before)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await scroll.evaluate(element => element.scrollTop)) - before)).toBeLessThanOrEqual(1);
     releaseRefresh();
     await expect(page.getByRole("status").filter({ hasText: "Playlist update queued." })).toBeVisible();
     await expect(scroll).toHaveAttribute("data-instance", "reading-position");
-    expect(Math.abs(await scroll.evaluate((element) => element.scrollTop) - before)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await scroll.evaluate(element => element.scrollTop)) - before)).toBeLessThanOrEqual(1);
 
     await dialog.getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "Open Second playlist playlist details" }).click();
-    await expect(page.getByRole("dialog", { name: "Second playlist" }).locator(".track-scroll"))
-      .toHaveJSProperty("scrollTop", 0);
+    await expect(page.getByRole("dialog", { name: "Second playlist" }).locator(".track-scroll")).toHaveJSProperty(
+      "scrollTop",
+      0,
+    );
   });
 }
 
@@ -631,13 +796,13 @@ test("Playlist operations show durable progress and confirm cancellation", async
   await mockApi(page);
   let cancelled = false;
   let detailRequests = 0;
-  await page.route("**/api/admin/jobs?limit=100", (route) => {
+  await page.route("**/api/admin/jobs?limit=100", route => {
     const fixture = responses["/api/admin/jobs?limit=100"] as { jobs: Record<string, unknown>[]; progress: unknown[] };
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
         ...fixture,
-        jobs: fixture.jobs.map((job) => ({
+        jobs: fixture.jobs.map(job => ({
           ...job,
           state: cancelled ? "Succeeded" : "Deferred",
           deferralCount: 1,
@@ -646,7 +811,7 @@ test("Playlist operations show durable progress and confirm cancellation", async
       }),
     });
   });
-  await page.route("**/api/admin/jobs/*/cancel", (route) => {
+  await page.route("**/api/admin/jobs/*/cancel", route => {
     cancelled = true;
     return route.fulfill({
       contentType: "application/json",
@@ -656,16 +821,18 @@ test("Playlist operations show durable progress and confirm cancellation", async
       }),
     });
   });
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/api/admin/playlist-links/playlist-link")
-      detailRequests++;
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/admin/playlist-links/playlist-link") detailRequests++;
   });
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Test playlist" });
-  const update = page.waitForRequest((item) =>
-    item.method() === "POST" && item.url().endsWith("/api/admin/playlist-links/playlist-link/run") &&
-    item.postDataJSON().snapshotId === "playlist-snapshot");
+  const update = page.waitForRequest(
+    item =>
+      item.method() === "POST" &&
+      item.url().endsWith("/api/admin/playlist-links/playlist-link/run") &&
+      item.postDataJSON().snapshotId === "playlist-snapshot",
+  );
   await dialog.getByRole("button", { name: "Actions" }).click();
   await page.getByRole("menuitem", { name: "Update now" }).click();
   await update;
@@ -679,8 +846,10 @@ test("Playlist operations show durable progress and confirm cancellation", async
   await operation.getByRole("button", { name: "Cancel operation" }).click();
   const confirmation = page.getByRole("alertdialog", { name: "Cancel this operation?" });
   await expect(confirmation).toBeVisible();
-  const request = page.waitForRequest((item) =>
-    item.method() === "POST" && item.url().endsWith("/api/admin/jobs/11111111-1111-1111-1111-111111111111/cancel"));
+  const request = page.waitForRequest(
+    item =>
+      item.method() === "POST" && item.url().endsWith("/api/admin/jobs/11111111-1111-1111-1111-111111111111/cancel"),
+  );
   await confirmation.getByRole("button", { name: "Cancel operation" }).click();
   await request;
   await expect.poll(() => detailRequests).toBeGreaterThanOrEqual(2);
@@ -719,27 +888,34 @@ test("Playlist columns and nested dialogs retain interaction ownership", async (
   await expect(opener).toBeFocused();
 });
 
-test("playlist projections, operations, and cancellation keep the selected playlist authoritative", async ({ page }) => {
+test("playlist projections, operations, and cancellation keep the selected playlist authoritative", async ({
+  page,
+}) => {
   await mockApi(page);
   const list = structuredClone(responses["/api/admin/playlist-links"]) as {
     playlistLinks: Array<Record<string, unknown>>;
     inventory: Record<string, unknown>;
   };
   list.playlistLinks.push({ ...list.playlistLinks[0], id: "playlist-2", name: "Second playlist" });
-  await page.route("**/api/admin/playlist-links", (route) => {
+  await page.route("**/api/admin/playlist-links", route => {
     if (route.request().method() !== "GET") return route.fallback();
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(list) });
   });
-  await page.route("**/api/admin/jobs/11111111-1111-1111-1111-111111111111/cancel", (route) => route.fulfill({
-    status: 503,
-    contentType: "application/json",
-    body: JSON.stringify({ error: "The worker could not be reached." }),
-  }));
+  await page.route("**/api/admin/jobs/11111111-1111-1111-1111-111111111111/cancel", route =>
+    route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "The worker could not be reached." }),
+    }),
+  );
   await page.goto("#/library/playlists");
-  const detailsResponse = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === "/api/admin/playlist-links/playlist-link" && response.request().method() === "GET");
+  const detailsResponse = page.waitForResponse(
+    response =>
+      new URL(response.url()).pathname === "/api/admin/playlist-links/playlist-link" &&
+      response.request().method() === "GET",
+  );
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
-  const fixture = await (await detailsResponse).json() as Record<string, unknown>;
+  const fixture = (await (await detailsResponse).json()) as Record<string, unknown>;
   const details = page.getByRole("dialog", { name: "Test playlist" });
 
   await details.getByRole("button", { name: /Operation details:/ }).click();
@@ -756,25 +932,32 @@ test("playlist projections, operations, and cancellation keep the selected playl
   await details.getByRole("button", { name: "Close" }).click();
 
   const projection = routeRelease();
-  await page.route("**/api/admin/playlist-links/playlist-link?projectionMode=resolved", async (route) => {
+  await page.route("**/api/admin/playlist-links/playlist-link?projectionMode=resolved", async route => {
     await projection.promise;
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...fixture, name: "Stale playlist" }) });
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ...fixture, name: "Stale playlist" }),
+    });
   });
-  const staleRequest = page.waitForRequest((request) => request.url().endsWith("/playlist-link?projectionMode=resolved"));
+  const staleRequest = page.waitForRequest(request => request.url().endsWith("/playlist-link?projectionMode=resolved"));
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   await staleRequest;
   await page.keyboard.press("Escape");
   await expect(details).toBeHidden();
 
-  await page.route("**/api/admin/playlist-links/playlist-2?*", (route) => route.fulfill({
-    contentType: "application/json",
-    body: JSON.stringify({ ...fixture, id: "playlist-2", name: "Second playlist" }),
-  }));
+  await page.route("**/api/admin/playlist-links/playlist-2?*", route =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ...fixture, id: "playlist-2", name: "Second playlist" }),
+    }),
+  );
   await page.getByRole("button", { name: "Open Second playlist playlist details" }).click();
   const second = page.getByRole("dialog", { name: "Second playlist" });
   await expect(second).toBeVisible();
   await expect(second.getByRole("button", { name: /Operation details:/ })).toHaveCount(0);
-  const staleResponse = page.waitForResponse((response) => response.url().endsWith("/playlist-link?projectionMode=resolved"));
+  const staleResponse = page.waitForResponse(response =>
+    response.url().endsWith("/playlist-link?projectionMode=resolved"),
+  );
   projection.release();
   await staleResponse;
   await expect(second).toBeVisible();
@@ -789,10 +972,14 @@ for (const width of [390, 1280]) {
       await mockApi(page);
       const format = colorScheme === "light" ? "csv" : "json";
       let requestedFormat = "";
-      await page.route("**/api/admin/playlist-links/playlist-link/missing-songs?*", (route) => {
+      await page.route("**/api/admin/playlist-links/playlist-link/missing-songs?*", route => {
         requestedFormat = new URL(route.request().url()).searchParams.get("format") ?? "";
-        return route.fulfill({ contentType: format === "csv" ? "text/csv" : "application/json",
-          body: format === "csv" ? 'position,title\n2,"Missing song"\n' : JSON.stringify([{ position: 2, title: "Missing song" }]),
+        return route.fulfill({
+          contentType: format === "csv" ? "text/csv" : "application/json",
+          body:
+            format === "csv"
+              ? 'position,title\n2,"Missing song"\n'
+              : JSON.stringify([{ position: 2, title: "Missing song" }]),
         });
       });
       await page.goto("#/library/playlists");
@@ -814,7 +1001,7 @@ for (const width of [390, 1280]) {
       for await (const part of stream) text += part.toString();
       expect(text).toContain("Missing song");
       await expect(dialog).toBeVisible();
-      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     });
   }
 }
@@ -822,10 +1009,14 @@ for (const width of [390, 1280]) {
 test("Missing-song export failures keep playlist details open for retry", async ({ page }) => {
   await mockApi(page);
   let requests = 0;
-  await page.route("**/api/admin/playlist-links/playlist-link/missing-songs?*", (route) => {
+  await page.route("**/api/admin/playlist-links/playlist-link/missing-songs?*", route => {
     requests++;
     return requests === 1
-      ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "This playlist is outside the authenticated scope" }) })
+      ? route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "This playlist is outside the authenticated scope" }),
+        })
       : route.fulfill({ contentType: "text/csv", body: "position,title\n2,Missing song\n" });
   });
   await page.goto("#/library/playlists");
@@ -843,108 +1034,226 @@ test("Missing-song export failures keep playlist details open for retry", async 
   expect(requests).toBe(2);
 });
 
-for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
-  test(`Playlist sync links missing media-server access to its fix — ${width} ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript((value) => localStorage.setItem("allstarr.theme", value), theme);
-    await mockApi(page);
-    const list = structuredClone(responses["/api/admin/playlist-links"]) as { playlistLinks: Array<Record<string, unknown>> };
-    list.playlistLinks[0].lastRunCode = "backend_access_missing";
-    await page.route("**/api/admin/playlist-links", (route) => route.fulfill({ json: list }));
-    await page.route("**/api/admin/playlist-links/playlist-link?*", (route) => route.fulfill({ json: {
-      id: "playlist-link", snapshotId: "snapshot", snapshotVersion: 1, latestSourceSnapshotVersion: 1,
-      name: "Test playlist", sourceProviderId: "lumen-audio", projectionMode: "resolved", targetProtocol: "jellyfin",
-      trackCount: 0, matchedCount: 0, unresolvedCount: 0, localCount: 0, externalCount: 0, reviewCount: 0,
-      rejectedCount: 0, playableCount: 0, unknownDurationCount: 0, routeCoverage: [], tracks: [],
-      syncState: "failed", lastRunCode: "backend_access_missing", retrievedAt: "2026-01-01",
-    } }));
-    await page.goto("#/library/playlists");
-    await expect(page.locator(".playlist-row").getByText("Access needed", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Open Test playlist playlist details", exact: true }).click();
-    const warning = page.getByRole("status").filter({ hasText: "Restore media-server access to resume playlist sync and library scans." });
-    await expect(warning).toHaveCount(1);
-    const link = warning.getByRole("link", { name: "Open media-server access" });
-    await expect(link).toHaveAttribute("href", "#/settings/people");
-    await link.focus();
-    await expect(link).toBeFocused();
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  });
-}
+for (const width of [390, 1280])
+  for (const theme of ["light", "dark"]) {
+    test(`Playlist sync links missing media-server access to its fix — ${width} ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
+      await mockApi(page);
+      const list = structuredClone(responses["/api/admin/playlist-links"]) as {
+        playlistLinks: Array<Record<string, unknown>>;
+      };
+      list.playlistLinks[0].lastRunCode = "backend_access_missing";
+      await page.route("**/api/admin/playlist-links", route => route.fulfill({ json: list }));
+      await page.route("**/api/admin/playlist-links/playlist-link?*", route =>
+        route.fulfill({
+          json: {
+            id: "playlist-link",
+            snapshotId: "snapshot",
+            snapshotVersion: 1,
+            latestSourceSnapshotVersion: 1,
+            name: "Test playlist",
+            sourceProviderId: "lumen-audio",
+            projectionMode: "resolved",
+            targetProtocol: "jellyfin",
+            trackCount: 0,
+            matchedCount: 0,
+            unresolvedCount: 0,
+            localCount: 0,
+            externalCount: 0,
+            reviewCount: 0,
+            rejectedCount: 0,
+            playableCount: 0,
+            unknownDurationCount: 0,
+            routeCoverage: [],
+            tracks: [],
+            syncState: "failed",
+            lastRunCode: "backend_access_missing",
+            retrievedAt: "2026-01-01",
+          },
+        }),
+      );
+      await page.goto("#/library/playlists");
+      await expect(page.locator(".playlist-row").getByText("Access needed", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Open Test playlist playlist details", exact: true }).click();
+      const warning = page
+        .getByRole("status")
+        .filter({ hasText: "Restore media-server access to resume playlist sync and library scans." });
+      await expect(warning).toHaveCount(1);
+      const link = warning.getByRole("link", { name: "Open media-server access" });
+      await expect(link).toHaveAttribute("href", "#/settings/people");
+      await link.focus();
+      await expect(link).toBeFocused();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+  }
 
 test("Empty playlists keep a readable song count", async ({ page }) => {
   await mockApi(page);
   const fixture = responses["/api/admin/playlist-links"] as { playlistLinks: Record<string, unknown>[] };
-  await page.route((url) => url.pathname === "/api/admin/playlist-links", route => route.fulfill({ json: {
-    playlistLinks: [{ ...fixture.playlistLinks[0], trackCount: 0, matchedCount: 0, unmatchedCount: 0, playableCount: 0,
-      metrics: { total: 0, matched: 0, review: 0, unresolved: 0, rejected: 0, playable: 0, materialized: 0 } }],
-  } }));
+  await page.route(
+    url => url.pathname === "/api/admin/playlist-links",
+    route =>
+      route.fulfill({
+        json: {
+          playlistLinks: [
+            {
+              ...fixture.playlistLinks[0],
+              trackCount: 0,
+              matchedCount: 0,
+              unmatchedCount: 0,
+              playableCount: 0,
+              metrics: { total: 0, matched: 0, review: 0, unresolved: 0, rejected: 0, playable: 0, materialized: 0 },
+            },
+          ],
+        },
+      }),
+  );
   await page.goto("#/library/playlists");
   await expect(page.locator(".playlist-row")).toContainText("0 songs");
   await expect(page.locator(".playlist-row .coverage-bar")).toHaveCount(0);
 });
 
-for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
-  test(`Playlist written into the media server shows its songs and readable status — ${width} ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript((value) => localStorage.setItem("allstarr.theme", value), theme);
-    await mockApi(page);
-    const listFixture = responses["/api/admin/playlist-links"] as { playlistLinks: Record<string, unknown>[] };
-    await page.route((url) => url.pathname === "/api/admin/playlist-links", route => route.fulfill({ json: {
-      playlistLinks: [{ ...listFixture.playlistLinks[0], trackCount: 30, matchedCount: 28, unmatchedCount: 1, playableCount: 29,
-        metrics: { total: 30, matched: 28, review: 1, unresolved: 1, rejected: 1, playable: 29, materialized: 0 } }],
-    } }));
-    const track = (position: number, title: string, routeKind: "local" | "external", routeProviderId: string) => ({
-      sourcePosition: position - 1, position, externalSnapshotId: `snapshot-${position}`, title,
-      artists: ["Artist"], album: "Album", durationMs: 200_000, routeKind, routeProviderId,
-      backendItemId: routeKind === "local" ? `item-${position}` : null, matchState: "accepted",
-      targetEligible: routeKind === "local",
-      outcomeCode: routeKind === "local" ? "included_native_backend_item" : "streamed_through_allstarr",
-      targetStatus: routeKind === "local" ? "included" : "streamed",
-      providerRoutes: routeKind === "local" ? [] : [{ providerId: routeProviderId, externalId: `ext-${position}`, pinned: false }],
+for (const width of [390, 1280])
+  for (const theme of ["light", "dark"]) {
+    test(`Playlist written into the media server shows its songs and readable status — ${width} ${theme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
+      await mockApi(page);
+      const listFixture = responses["/api/admin/playlist-links"] as { playlistLinks: Record<string, unknown>[] };
+      await page.route(
+        url => url.pathname === "/api/admin/playlist-links",
+        route =>
+          route.fulfill({
+            json: {
+              playlistLinks: [
+                {
+                  ...listFixture.playlistLinks[0],
+                  trackCount: 30,
+                  matchedCount: 28,
+                  unmatchedCount: 1,
+                  playableCount: 29,
+                  metrics: {
+                    total: 30,
+                    matched: 28,
+                    review: 1,
+                    unresolved: 1,
+                    rejected: 1,
+                    playable: 29,
+                    materialized: 0,
+                  },
+                },
+              ],
+            },
+          }),
+      );
+      const track = (position: number, title: string, routeKind: "local" | "external", routeProviderId: string) => ({
+        sourcePosition: position - 1,
+        position,
+        externalSnapshotId: `snapshot-${position}`,
+        title,
+        artists: ["Artist"],
+        album: "Album",
+        durationMs: 200_000,
+        routeKind,
+        routeProviderId,
+        backendItemId: routeKind === "local" ? `item-${position}` : null,
+        matchState: "accepted",
+        targetEligible: routeKind === "local",
+        outcomeCode: routeKind === "local" ? "included_native_backend_item" : "streamed_through_allstarr",
+        targetStatus: routeKind === "local" ? "included" : "streamed",
+        providerRoutes:
+          routeKind === "local" ? [] : [{ providerId: routeProviderId, externalId: `ext-${position}`, pinned: false }],
+      });
+      await page.route(
+        url => url.pathname === "/api/admin/playlist-links/playlist-link",
+        route =>
+          route.fulfill({
+            json: {
+              id: "playlist-link",
+              snapshotId: "snapshot",
+              snapshotVersion: 2,
+              latestSourceSnapshotVersion: 2,
+              hasNewerSourceGeneration: false,
+              name: "Test playlist",
+              sourceProviderId: "lumen-audio",
+              projectionMode: "resolved",
+              targetProtocol: "jellyfin",
+              targetPlaylistId: "jellyfin-playlist",
+              artworkUrl: "/missing-playlist-art",
+              retrievedAt: new Date(Date.now() - 15 * 3_600_000).toISOString(),
+              lastRematchedAt: new Date(Date.now() - 18 * 60_000).toISOString(),
+              completedAt: "2026-01-01",
+              trackCount: 3,
+              localCount: 2,
+              externalCount: 1,
+              unresolvedCount: 0,
+              durationMs: 8_092_000,
+              matchedCount: 3,
+              reviewCount: 0,
+              rejectedCount: 0,
+              playableCount: 3,
+              unknownDurationCount: 0,
+              routeCoverage: [
+                { providerId: "jellyfin", count: 2 },
+                { providerId: "lumen-audio", count: 1 },
+              ],
+              schedule: {
+                cronExpression: "0 8 * * 1",
+                timeZoneId: "America/New_York",
+                enabled: true,
+                nextRunAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+              },
+              reconciliation: {
+                addedPositions: [0, 1, 2],
+                removedPositions: [],
+                movedPositions: [],
+                duplicatedPositions: [],
+                changedPositions: [],
+              },
+              clientProjection: null,
+              tracks: [
+                track(1, "First local song", "local", "jellyfin"),
+                track(2, "Second local song", "local", "jellyfin"),
+                track(3, "Streamed song", "external", "lumen-audio"),
+              ],
+            },
+          }),
+      );
+      await page.goto("#/library/playlists");
+      await expect(page.locator(".playlist-row").getByText("Needs a look", { exact: true })).toBeVisible();
+      await expect(page.getByRole("radio", { name: /^Needs a look/ })).toContainText("1");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: `test-results/playlist-list-${width}-${theme}.png`, fullPage: true });
+      await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
+      const dialog = page.getByRole("dialog", { name: "Test playlist" });
+      const table = dialog.getByRole("table", { name: "Test playlist tracks" });
+      await expect(table.getByText("First local song", { exact: true })).toBeVisible();
+      await expect(table.getByText("Streamed song", { exact: true })).toBeVisible();
+      await expect(dialog.getByText(/Mapped playlist details are unavailable|No songs yet/)).toHaveCount(0);
+      await expect(dialog).not.toContainText("Unresolved");
+      await expect(dialog.locator(".hero-route")).toContainText("Jellyfin");
+      await expect(dialog.locator(".hero-route")).toContainText("2 hr 15 min");
+      const overview = dialog.locator(".playlist-overview");
+      await expect(dialog).not.toContainText("Where songs play from");
+      await expect(dialog).not.toContainText("3 of 3 play");
+      await expect(dialog).not.toContainText("Songs keep their original order.");
+      await expect(overview.locator(".review-filter-button")).toHaveCount(0);
+      await expect(overview.locator(".coverage-bar, .composition-legend")).toHaveCount(0);
+      await expect(overview).toContainText(/Every Monday at 8:00\sAM/);
+      await expect(overview).not.toContainText("Cron");
+      await expect(overview).toContainText("3 added");
+      await expect(overview.getByRole("button", { name: "Edit schedule" })).toBeVisible();
+      expect(
+        await dialog.evaluate(element =>
+          [element, ...element.querySelectorAll(".playlist-overview, .playlist-hero")].every(
+            part => part.scrollWidth <= part.clientWidth + 1,
+          ),
+        ),
+      ).toBe(true);
+      await expect(dialog.locator(".panel-body")).toHaveCSS("overflow-y", "auto");
+      await page.screenshot({ path: `test-results/playlist-detail-${width}-${theme}.png`, fullPage: true });
     });
-    await page.route((url) => url.pathname === "/api/admin/playlist-links/playlist-link", (route) => route.fulfill({ json: {
-      id: "playlist-link", snapshotId: "snapshot", snapshotVersion: 2, latestSourceSnapshotVersion: 2,
-      hasNewerSourceGeneration: false, name: "Test playlist", sourceProviderId: "lumen-audio",
-      projectionMode: "resolved", targetProtocol: "jellyfin", targetPlaylistId: "jellyfin-playlist",
-      artworkUrl: "/missing-playlist-art", retrievedAt: new Date(Date.now() - 15 * 3_600_000).toISOString(),
-      lastRematchedAt: new Date(Date.now() - 18 * 60_000).toISOString(), completedAt: "2026-01-01",
-      trackCount: 3, localCount: 2, externalCount: 1, unresolvedCount: 0, durationMs: 8_092_000,
-      matchedCount: 3, reviewCount: 0, rejectedCount: 0, playableCount: 3, unknownDurationCount: 0,
-      routeCoverage: [{ providerId: "jellyfin", count: 2 }, { providerId: "lumen-audio", count: 1 }],
-      schedule: { cronExpression: "0 8 * * 1", timeZoneId: "America/New_York", enabled: true,
-        nextRunAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
-      reconciliation: { addedPositions: [0, 1, 2], removedPositions: [], movedPositions: [], duplicatedPositions: [], changedPositions: [] },
-      clientProjection: null,
-      tracks: [track(1, "First local song", "local", "jellyfin"), track(2, "Second local song", "local", "jellyfin"),
-        track(3, "Streamed song", "external", "lumen-audio")],
-    } }));
-    await page.goto("#/library/playlists");
-    await expect(page.locator(".playlist-row").getByText("Needs a look", { exact: true })).toBeVisible();
-    await expect(page.getByRole("radio", { name: /^Needs a look/ })).toContainText("1");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `test-results/playlist-list-${width}-${theme}.png`, fullPage: true });
-    await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
-    const dialog = page.getByRole("dialog", { name: "Test playlist" });
-    const table = dialog.getByRole("table", { name: "Test playlist tracks" });
-    await expect(table.getByText("First local song", { exact: true })).toBeVisible();
-    await expect(table.getByText("Streamed song", { exact: true })).toBeVisible();
-    await expect(dialog.getByText(/Mapped playlist details are unavailable|No songs yet/)).toHaveCount(0);
-    await expect(dialog).not.toContainText("Unresolved");
-    await expect(dialog.locator(".hero-route")).toContainText("Jellyfin");
-    await expect(dialog.locator(".hero-route")).toContainText("2 hr 15 min");
-    const overview = dialog.locator(".playlist-overview");
-    await expect(dialog).not.toContainText("Where songs play from");
-    await expect(dialog).not.toContainText("3 of 3 play");
-    await expect(dialog).not.toContainText("Songs keep their original order.");
-    await expect(overview.locator(".review-filter-button")).toHaveCount(0);
-    await expect(overview.locator(".coverage-bar, .composition-legend")).toHaveCount(0);
-    await expect(overview).toContainText(/Every Monday at 8:00\sAM/);
-    await expect(overview).not.toContainText("Cron");
-    await expect(overview).toContainText("3 added");
-    await expect(overview.getByRole("button", { name: "Edit schedule" })).toBeVisible();
-    expect(await dialog.evaluate((element) => [element, ...element.querySelectorAll(".playlist-overview, .playlist-hero")]
-      .every((part) => part.scrollWidth <= part.clientWidth + 1))).toBe(true);
-    await expect(dialog.locator(".panel-body")).toHaveCSS("overflow-y", "auto");
-    await page.screenshot({ path: `test-results/playlist-detail-${width}-${theme}.png`, fullPage: true });
-  });
-}
+  }

@@ -3,8 +3,19 @@ import { formatLocalDateTime } from "./dates";
 
 export function alertDeliveryLabel(delivery?: { status: string }) {
   if (!delivery) return "No deliveries yet";
-  return ({ queued: "Waiting to send", sending: "Sending", delivered: "Delivered", retrying: "Retrying",
-    failed: "Could not deliver", cancelled: "Cancelled", pending: "Waiting to send" } as Record<string, string>)[delivery.status] ?? "Delivery pending";
+  return (
+    (
+      {
+        queued: "Waiting to send",
+        sending: "Sending",
+        delivered: "Delivered",
+        retrying: "Retrying",
+        failed: "Could not deliver",
+        cancelled: "Cancelled",
+        pending: "Waiting to send",
+      } as Record<string, string>
+    )[delivery.status] ?? "Delivery pending"
+  );
 }
 
 export function alertDate(value?: string | null) {
@@ -14,44 +25,94 @@ export function alertDate(value?: string | null) {
 export function destinationHost(value: string) {
   try {
     const url = new URL(value.trim());
-    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.hash && value.length <= 2048 ? url.host : "";
-  } catch { return ""; }
+    return ["https:", "http:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      value.length <= 2048
+      ? url.host
+      : "";
+  } catch {
+    return "";
+  }
 }
 
 export function parsePermittedHosts(value: string): string[] | null {
-  const entries = value.split(/\r?\n/).map(host => host.trim()).filter(Boolean);
+  const entries = value
+    .split(/\r?\n/)
+    .map(host => host.trim())
+    .filter(Boolean);
   if (entries.length > 32) return null;
   const result: string[] = [];
   for (const host of entries) {
     if (host.length > 255 || /[/?#@\s]/.test(host)) return null;
-    try { if (!new URL(`https://${host}`).hostname) return null; } catch { return null; }
+    try {
+      if (!new URL(`https://${host}`).hostname) return null;
+    } catch {
+      return null;
+    }
     if (!result.some(existing => existing.toLowerCase() === host.toLowerCase())) result.push(host);
   }
   return result;
 }
 
-export type AlertThresholdDraft = Record<"warningGiB" | "warningPercent" | "criticalGiB" | "criticalPercent" | "hysteresisGiB" | "hysteresisPercent" | "cooldownMinutes", number | undefined>;
+export type AlertThresholdDraft = Record<
+  | "warningGiB"
+  | "warningPercent"
+  | "criticalGiB"
+  | "criticalPercent"
+  | "hysteresisGiB"
+  | "hysteresisPercent"
+  | "cooldownMinutes",
+  number | undefined
+>;
 const gib = 1024 ** 3;
 export function thresholdDraft(value: ProblemAlertThresholds): AlertThresholdDraft {
-  return { warningGiB: value.warningBytes / gib, warningPercent: value.warningPercent,
-    criticalGiB: value.criticalBytes / gib, criticalPercent: value.criticalPercent,
-    hysteresisGiB: value.hysteresisBytes / gib, hysteresisPercent: value.hysteresisPercent, cooldownMinutes: value.cooldownMinutes };
+  return {
+    warningGiB: value.warningBytes / gib,
+    warningPercent: value.warningPercent,
+    criticalGiB: value.criticalBytes / gib,
+    criticalPercent: value.criticalPercent,
+    hysteresisGiB: value.hysteresisBytes / gib,
+    hysteresisPercent: value.hysteresisPercent,
+    cooldownMinutes: value.cooldownMinutes,
+  };
 }
 
 export function thresholdsFromDraft(draft: AlertThresholdDraft): ProblemAlertThresholds | null {
   if (Object.values(draft).some(value => typeof value !== "number" || !Number.isFinite(value))) return null;
-  const value = { warningBytes: Math.round(Number(draft.warningGiB) * gib), warningPercent: Number(draft.warningPercent),
-    criticalBytes: Math.round(Number(draft.criticalGiB) * gib), criticalPercent: Number(draft.criticalPercent),
-    hysteresisBytes: Math.round(Number(draft.hysteresisGiB) * gib), hysteresisPercent: Number(draft.hysteresisPercent), cooldownMinutes: Number(draft.cooldownMinutes) };
-  return value.criticalBytes >= 0 && value.warningBytes >= value.criticalBytes && value.warningBytes <= 2 ** 50 &&
-    value.criticalPercent >= 0 && value.warningPercent >= value.criticalPercent && value.warningPercent <= 99 &&
-    value.hysteresisBytes >= 0 && value.hysteresisBytes <= 2 ** 50 && value.hysteresisPercent >= 0 && value.hysteresisPercent <= 50 &&
-    Number.isInteger(value.cooldownMinutes) && value.cooldownMinutes >= 1 && value.cooldownMinutes <= 1440 ? value : null;
+  const value = {
+    warningBytes: Math.round(Number(draft.warningGiB) * gib),
+    warningPercent: Number(draft.warningPercent),
+    criticalBytes: Math.round(Number(draft.criticalGiB) * gib),
+    criticalPercent: Number(draft.criticalPercent),
+    hysteresisBytes: Math.round(Number(draft.hysteresisGiB) * gib),
+    hysteresisPercent: Number(draft.hysteresisPercent),
+    cooldownMinutes: Number(draft.cooldownMinutes),
+  };
+  return value.criticalBytes >= 0 &&
+    value.warningBytes >= value.criticalBytes &&
+    value.warningBytes <= 2 ** 50 &&
+    value.criticalPercent >= 0 &&
+    value.warningPercent >= value.criticalPercent &&
+    value.warningPercent <= 99 &&
+    value.hysteresisBytes >= 0 &&
+    value.hysteresisBytes <= 2 ** 50 &&
+    value.hysteresisPercent >= 0 &&
+    value.hysteresisPercent <= 50 &&
+    Number.isInteger(value.cooldownMinutes) &&
+    value.cooldownMinutes >= 1 &&
+    value.cooldownMinutes <= 1440
+    ? value
+    : null;
 }
 
 export const channelKinds: { value: AlertChannelKind; label: string }[] = [
-  { value: "ntfy", label: "ntfy" }, { value: "discord", label: "Discord" }, { value: "telegram", label: "Telegram" },
-  { value: "gotify", label: "Gotify" }, { value: "webhook", label: "Webhook" },
+  { value: "ntfy", label: "ntfy" },
+  { value: "discord", label: "Discord" },
+  { value: "telegram", label: "Telegram" },
+  { value: "gotify", label: "Gotify" },
+  { value: "webhook", label: "Webhook" },
 ];
 export const channelKindLabel = (kind: string) => channelKinds.find(item => item.value === kind)?.label ?? "Webhook";
 /** Telegram and Gotify keep a token beside the address, so their destination never carries over to another kind. */
@@ -68,28 +129,50 @@ const gotifyToken = /^[A-Za-z0-9._-]{6,128}$/;
  * What a channel save sends for its destination. Blank fields keep the saved destination when that is possible: the
  * same kind, or two address-only kinds. The server checks the same rules; this only explains them before saving.
  */
-export function destinationInput(kind: AlertChannelKind, draft: DestinationDraft, saved: { kind: string; hasDestination: boolean } | null): DestinationResult {
-  const destination = draft.destination.trim(), token = draft.token.trim(), chatId = draft.chatId.trim();
-  const keeps = Boolean(saved?.hasDestination && (saved.kind === kind || !hasCredentials(saved.kind) && !hasCredentials(kind)));
+export function destinationInput(
+  kind: AlertChannelKind,
+  draft: DestinationDraft,
+  saved: { kind: string; hasDestination: boolean } | null,
+): DestinationResult {
+  const destination = draft.destination.trim(),
+    token = draft.token.trim(),
+    chatId = draft.chatId.trim();
+  const keeps = Boolean(
+    saved?.hasDestination && (saved.kind === kind || (!hasCredentials(saved.kind) && !hasCredentials(kind))),
+  );
   if (!destination && !token && !chatId)
-    return keeps ? { input: {}, problem: "" } : { input: null, problem: saved?.hasDestination ? "Enter the destination again for the new channel type." : "Enter where to send messages." };
+    return keeps
+      ? { input: {}, problem: "" }
+      : {
+          input: null,
+          problem: saved?.hasDestination
+            ? "Enter the destination again for the new channel type."
+            : "Enter where to send messages.",
+        };
   if (kind === "telegram") {
     if (!telegramToken.test(token)) return { input: null, problem: "Enter the bot token BotFather gave you." };
-    if (!telegramChat.test(chatId)) return { input: null, problem: "Enter a chat id (a number) or a public channel name starting with @." };
-    if (destination && !destinationHost(destination)) return { input: null, problem: "Enter the Bot API server as an http or https address, or leave it blank." };
+    if (!telegramChat.test(chatId))
+      return { input: null, problem: "Enter a chat id (a number) or a public channel name starting with @." };
+    if (destination && !destinationHost(destination))
+      return { input: null, problem: "Enter the Bot API server as an http or https address, or leave it blank." };
     return { input: { token, chatId, ...(destination ? { destination } : {}) }, problem: "" };
   }
   if (kind === "gotify") {
-    if (!destinationHost(destination)) return { input: null, problem: "Enter the Gotify server as an http or https address." };
+    if (!destinationHost(destination))
+      return { input: null, problem: "Enter the Gotify server as an http or https address." };
     if (!gotifyToken.test(token)) return { input: null, problem: "Enter the Gotify application token." };
     return { input: { destination, token }, problem: "" };
   }
-  if (!destinationHost(destination)) return { input: null, problem: "Enter an http or https address without a username or #fragment." };
+  if (!destinationHost(destination))
+    return { input: null, problem: "Enter an http or https address without a username or #fragment." };
   return { input: { destination }, problem: "" };
 }
 
 export function eventGroups(events: NotificationEventInfo[]) {
-  return { problems: events.filter(item => item.group === "problem"), goodNews: events.filter(item => item.group === "good-news") };
+  return {
+    problems: events.filter(item => item.group === "problem"),
+    goodNews: events.filter(item => item.group === "good-news"),
+  };
 }
 
 /** "All 4 problems · 6 of 11 good news", from the channel's effective choices. */
@@ -97,7 +180,11 @@ export function eventSummary(chosen: Record<string, boolean> | undefined, events
   const { problems, goodNews } = eventGroups(events);
   const part = (items: NotificationEventInfo[], noun: string) => {
     const on = items.filter(item => chosen?.[item.kind]).length;
-    return on === 0 ? `no ${noun}` : on === items.length ? `all ${items.length} ${noun}` : `${on} of ${items.length} ${noun}`;
+    return on === 0
+      ? `no ${noun}`
+      : on === items.length
+        ? `all ${items.length} ${noun}`
+        : `${on} of ${items.length} ${noun}`;
   };
   return events.length ? `Sends ${part(problems, "problems")} and ${part(goodNews, "good news")}` : "";
 }
@@ -108,13 +195,19 @@ export function deliverySubject(delivery: AlertDelivery, events: NotificationEve
   if (delivery.event === "test") return heading ? `Test: ${heading}` : "Test message";
   if (delivery.event === "listener") return heading ?? "Good news";
   const base = heading ?? "Problem alert";
-  return delivery.event === "resolved" ? `${base} (cleared)` : delivery.event === "escalated" ? `${base} (worse)` : base;
+  return delivery.event === "resolved"
+    ? `${base} (cleared)`
+    : delivery.event === "escalated"
+      ? `${base} (worse)`
+      : base;
 }
 
 /** The delivery's state in words; good news held for batching says when it goes out. */
 export function deliveryStatus(delivery: AlertDelivery, now = Date.now()) {
-  if (delivery.status === "pending" && delivery.nextAttemptAt && Date.parse(delivery.nextAttemptAt) > now) return `Waits until ${alertDate(delivery.nextAttemptAt)}`;
-  if (delivery.status === "retrying" && delivery.nextAttemptAt) return `Retrying at ${alertDate(delivery.nextAttemptAt)}`;
+  if (delivery.status === "pending" && delivery.nextAttemptAt && Date.parse(delivery.nextAttemptAt) > now)
+    return `Waits until ${alertDate(delivery.nextAttemptAt)}`;
+  if (delivery.status === "retrying" && delivery.nextAttemptAt)
+    return `Retrying at ${alertDate(delivery.nextAttemptAt)}`;
   return alertDeliveryLabel(delivery);
 }
 export const deliveryTone = (status: string): "ok" | "warn" | "stop" | "neutral" =>

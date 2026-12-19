@@ -54,7 +54,9 @@
       <AdvancedFold label="See songs">
         <ul aria-label="Songs you added in Jellyfin">
           {#each preview.userAddedSongs as song}
-            <li><span>{song.name}</span>{#if song.artist}<small>{song.artist}</small>{/if}</li>
+            <li>
+              <span>{song.name}</span>{#if song.artist}<small>{song.artist}</small>{/if}
+            </li>
           {/each}
         </ul>
       </AdvancedFold>
@@ -63,15 +65,52 @@
 </ConfirmDialog>
 
 <style>
-  .removal-preview-status, .removal-songs { color: var(--color-ink-muted); font-size: var(--text-sm); }
-  .removal-preview-status, .removal-preview-error, .removal-songs { margin: var(--space-3) var(--space-4) 0; }
-  .removal-songs p { margin: 0; }
-  .removal-preview-error { display: grid; justify-items: start; gap: var(--space-2); }
-  .removal-preview-error p { margin: 0; }
-  .removal-songs { display: grid; min-width: 0; gap: var(--space-3); }
-  ul { max-height: min(35dvh, 14rem); margin: 0; padding: 0 var(--space-3) var(--space-3); list-style: none; overflow: auto; }
-  li { display: grid; gap: var(--space-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
-  li + li { border-top: 1px solid var(--color-edge); }
-  li span { color: var(--color-ink); }
-  small { font-size: var(--text-xs); }
+  .removal-preview-status,
+  .removal-songs {
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+  }
+  .removal-preview-status,
+  .removal-preview-error,
+  .removal-songs {
+    margin: var(--space-3) var(--space-4) 0;
+  }
+  .removal-songs p {
+    margin: 0;
+  }
+  .removal-preview-error {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+  }
+  .removal-preview-error p {
+    margin: 0;
+  }
+  .removal-songs {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-3);
+  }
+  ul {
+    max-height: min(35dvh, 14rem);
+    margin: 0;
+    padding: 0 var(--space-3) var(--space-3);
+    list-style: none;
+    overflow: auto;
+  }
+  li {
+    display: grid;
+    gap: var(--space-1);
+    padding-block: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+  li + li {
+    border-top: 1px solid var(--color-edge);
+  }
+  li span {
+    color: var(--color-ink);
+  }
+  small {
+    font-size: var(--text-xs);
+  }
 </style>

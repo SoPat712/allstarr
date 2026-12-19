@@ -3,22 +3,46 @@ import { appearance, capture, mockForYou } from "./for-you-fixtures";
 
 async function routing(page: Page, conflict = false, slow = false) {
   await mockForYou(page, { admin: true });
-  let order = "deezer,soundcloud,backend", release: (() => void) | undefined;
+  let order = "deezer,soundcloud,backend",
+    release: (() => void) | undefined;
   const writes: Record<string, string>[] = [];
-  await page.route("**/api/admin/ui/schema", route => route.fulfill({ json: {
-    providers: [{ id: "deezer", name: "Deezer" }, { id: "soundcloud", name: "SoundCloud" }, { id: "backend", name: "Media server" }],
-    configSections: [], priorityGroups: [{ id: "metadata", label: "Search", envKey: "MULTI_PROVIDER_METADATA_ORDER", providers: order.split(",") }],
-  } }));
-  await page.route("**/api/admin/providers/scores", route => route.fulfill({ json: { providers: [
-    { providerId: "deezer", capabilities: [{ capability: "metadata", score: 50 }] },
-    { providerId: "soundcloud", capabilities: [{ capability: "metadata", score: 90 }] },
-  ] } }));
+  await page.route("**/api/admin/ui/schema", route =>
+    route.fulfill({
+      json: {
+        providers: [
+          { id: "deezer", name: "Deezer" },
+          { id: "soundcloud", name: "SoundCloud" },
+          { id: "backend", name: "Media server" },
+        ],
+        configSections: [],
+        priorityGroups: [
+          { id: "metadata", label: "Search", envKey: "MULTI_PROVIDER_METADATA_ORDER", providers: order.split(",") },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/admin/providers/scores", route =>
+    route.fulfill({
+      json: {
+        providers: [
+          { providerId: "deezer", capabilities: [{ capability: "metadata", score: 50 }] },
+          { providerId: "soundcloud", capabilities: [{ capability: "metadata", score: 90 }] },
+        ],
+      },
+    }),
+  );
   await page.route("**/api/admin/config", async route => {
     if (route.request().method() === "POST") {
       const updates = route.request().postDataJSON().updates;
       writes.push(updates);
-      if (slow && writes.length === 1) await new Promise<void>(resolve => { release = resolve; });
-      if (conflict) { order = "backend,soundcloud,deezer"; return route.fulfill({ status: 409, json: { error: "Order changed in another session." } }); }
+      if (slow && writes.length === 1)
+        await new Promise<void>(resolve => {
+          release = resolve;
+        });
+      if (conflict) {
+        order = "backend,soundcloud,deezer";
+        return route.fulfill({ status: 409, json: { error: "Order changed in another session." } });
+      }
       order = updates.MULTI_PROVIDER_METADATA_ORDER;
       return route.fulfill({ json: { message: "Saved", updatedKeys: Object.keys(updates) } });
     }
@@ -29,45 +53,60 @@ async function routing(page: Page, conflict = false, slow = false) {
   return { writes, release: () => release?.() };
 }
 
-for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const) test(`Source order saves and undoes at ${width}px ${theme}`, async ({ page }) => {
-  await appearance(page, width, theme);
-  const fixture = await routing(page);
-  if (width <= 560) {
-    const heights = await page.locator(".score-toggle").evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
-    expect(heights).toHaveLength(2);
-    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
-  }
-  await page.clock.install(); await page.clock.pauseAt(new Date());
-  await expect(page.locator(".routing-group").getByText("Save order", { exact: true })).toHaveCount(0);
-  await page.getByLabel("Reorder SoundCloud", { exact: true }).click();
-  const up = page.getByRole("button", { name: "Move SoundCloud up", exact: true });
-  await up.focus(); await page.keyboard.press("Enter");
-  await expect(page.locator(".routing-group").getByRole("status")).toHaveText("SoundCloud moved to position 1.");
-  await expect(page.getByRole("region", { name: "Notifications", exact: true }).getByRole("status")).toHaveCount(0);
-  await page.clock.runFor(600);
-  await page.getByLabel("Reorder Media server", { exact: true }).click();
-  await page.getByRole("button", { name: "Move Media server up", exact: true }).click();
-  await page.clock.runFor(799); expect(fixture.writes).toEqual([]);
-  await page.clock.runFor(1);
-  await expect.poll(() => fixture.writes).toEqual([{ MULTI_PROVIDER_METADATA_ORDER: "soundcloud,backend,deezer" }]);
-  await expect(page.getByText("Order saved", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Move Media server up", exact: true })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Move Deezer down", exact: true })).toBeHidden();
-  await capture(page, "routing-undo", width, theme);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await page.clock.runFor(800);
-  await expect.poll(() => fixture.writes.at(-1)).toEqual({ MULTI_PROVIDER_METADATA_ORDER: "deezer,soundcloud,backend" });
-  await expect(page.locator(".routing-group li strong")).toHaveText(["Deezer", "SoundCloud", "Media server"]);
-});
+for (const width of [390, 1280])
+  for (const theme of ["light", "dark"] as const)
+    test(`Source order saves and undoes at ${width}px ${theme}`, async ({ page }) => {
+      await appearance(page, width, theme);
+      const fixture = await routing(page);
+      if (width <= 560) {
+        const heights = await page
+          .locator(".score-toggle")
+          .evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
+        expect(heights).toHaveLength(2);
+        expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+      }
+      await page.clock.install();
+      await page.clock.pauseAt(new Date());
+      await expect(page.locator(".routing-group").getByText("Save order", { exact: true })).toHaveCount(0);
+      await page.getByLabel("Reorder SoundCloud", { exact: true }).click();
+      const up = page.getByRole("button", { name: "Move SoundCloud up", exact: true });
+      await up.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.locator(".routing-group").getByRole("status")).toHaveText("SoundCloud moved to position 1.");
+      await expect(page.getByRole("region", { name: "Notifications", exact: true }).getByRole("status")).toHaveCount(0);
+      await page.clock.runFor(600);
+      await page.getByLabel("Reorder Media server", { exact: true }).click();
+      await page.getByRole("button", { name: "Move Media server up", exact: true }).click();
+      await page.clock.runFor(799);
+      expect(fixture.writes).toEqual([]);
+      await page.clock.runFor(1);
+      await expect.poll(() => fixture.writes).toEqual([{ MULTI_PROVIDER_METADATA_ORDER: "soundcloud,backend,deezer" }]);
+      await expect(page.getByText("Order saved", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Move Media server up", exact: true })).toBeFocused();
+      await expect(page.getByRole("button", { name: "Move Deezer down", exact: true })).toBeHidden();
+      await capture(page, "routing-undo", width, theme);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await page.clock.runFor(800);
+      await expect
+        .poll(() => fixture.writes.at(-1))
+        .toEqual({ MULTI_PROVIDER_METADATA_ORDER: "deezer,soundcloud,backend" });
+      await expect(page.locator(".routing-group li strong")).toHaveText(["Deezer", "SoundCloud", "Media server"]);
+    });
 
 test("Source order saves drag and score changes automatically", async ({ page }) => {
   const fixture = await routing(page);
   const rows = page.locator(".routing-group li");
-  await rows.nth(1).dispatchEvent("dragstart"); await rows.first().dispatchEvent("drop"); await rows.first().dispatchEvent("dragend");
+  await rows.nth(1).dispatchEvent("dragstart");
+  await rows.first().dispatchEvent("drop");
+  await rows.first().dispatchEvent("dragend");
   await expect(page.locator(".routing-group").getByRole("status")).toHaveText("SoundCloud moved to position 1.");
-  await expect.poll(() => fixture.writes.at(-1)).toEqual({ MULTI_PROVIDER_METADATA_ORDER: "soundcloud,deezer,backend" });
+  await expect
+    .poll(() => fixture.writes.at(-1))
+    .toEqual({ MULTI_PROVIDER_METADATA_ORDER: "soundcloud,deezer,backend" });
   await page.getByRole("button", { name: "Sort by score", exact: true }).click();
-  await expect.poll(() => fixture.writes.at(-1)).toEqual({ MULTI_PROVIDER_METADATA_ORDER: "backend,soundcloud,deezer" });
+  await expect
+    .poll(() => fixture.writes.at(-1))
+    .toEqual({ MULTI_PROVIDER_METADATA_ORDER: "backend,soundcloud,deezer" });
 });
 
 test("Source order reloads after a conflict without retrying stale moves", async ({ page }) => {
@@ -87,21 +126,29 @@ test("Source order retains moves made while a save is pending", async ({ page })
   await page.getByLabel("Reorder Media server", { exact: true }).click();
   await page.getByRole("button", { name: "Move Media server up", exact: true }).click();
   fixture.release();
-  await expect.poll(() => fixture.writes.at(-1)).toEqual({ MULTI_PROVIDER_METADATA_ORDER: "soundcloud,backend,deezer" });
+  await expect
+    .poll(() => fixture.writes.at(-1))
+    .toEqual({ MULTI_PROVIDER_METADATA_ORDER: "soundcloud,backend,deezer" });
   await expect(page.locator(".routing-group li strong")).toHaveText(["SoundCloud", "Media server", "Deezer"]);
 });
 
 test("Source order conflict waits for a pending refresh before reloading", async ({ page }) => {
   await page.addInitScript(() => {
     const json = Response.prototype.json;
-    Response.prototype.json = async function() {
-      try { return await json.call(this); }
-      finally { if (this.status === 409) Object.assign(window, { orderConflictRead: true }); }
+    Response.prototype.json = async function () {
+      try {
+        return await json.call(this);
+      } finally {
+        if (this.status === 409) Object.assign(window, { orderConflictRead: true });
+      }
     };
   });
   const fixture = await routing(page, true);
-  let release!: () => void, held = false;
-  const pending = new Promise<void>(resolve => { release = resolve; });
+  let release!: () => void,
+    held = false;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await page.route("**/api/admin/config", async route => {
     if (route.request().method() !== "GET" || held) return route.fallback();
     held = true;

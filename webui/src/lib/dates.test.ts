@@ -3,12 +3,18 @@ import { formatLocalDateTime } from "./dates";
 
 describe("local timestamps", () => {
   it("shows a short date and time in the selected time zone", () => {
-    expect(formatLocalDateTime("2026-11-06T00:45:59Z", undefined, {
-      locale: "en-US", timeZone: "America/New_York",
-    })).toBe("Nov 5, 7:45 PM");
-    expect(formatLocalDateTime("2026-11-06T00:45:59Z", undefined, {
-      locale: "en-US", timeZone: "Asia/Tokyo",
-    })).toBe("Nov 6, 9:45 AM");
+    expect(
+      formatLocalDateTime("2026-11-06T00:45:59Z", undefined, {
+        locale: "en-US",
+        timeZone: "America/New_York",
+      }),
+    ).toBe("Nov 5, 7:45 PM");
+    expect(
+      formatLocalDateTime("2026-11-06T00:45:59Z", undefined, {
+        locale: "en-US",
+        timeZone: "Asia/Tokyo",
+      }),
+    ).toBe("Nov 6, 9:45 AM");
   });
 
   it("uses the local time zone when none is selected", () => {
@@ -17,9 +23,12 @@ describe("local timestamps", () => {
   });
 
   it("honors the selected locale without adding a year or seconds", () => {
-    expect(formatLocalDateTime("2026-11-06T00:45:59Z", undefined, {
-      locale: "en-GB", timeZone: "America/New_York",
-    })).toBe("5 Nov, 19:45");
+    expect(
+      formatLocalDateTime("2026-11-06T00:45:59Z", undefined, {
+        locale: "en-GB",
+        timeZone: "America/New_York",
+      }),
+    ).toBe("5 Nov, 19:45");
   });
 
   it("keeps the caller's wording for missing and invalid values", () => {

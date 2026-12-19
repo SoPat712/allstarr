@@ -7,6 +7,9 @@ it("reads the selected recording facts without starting work", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ externalSnapshotId: "song", target })));
   vi.stubGlobal("fetch", fetch);
   expect(await matchReview.current("song/id")).toMatchObject({ target });
-  expect(fetch).toHaveBeenCalledWith("/api/admin/track-matches/song%2Fid/current", expect.objectContaining({ credentials: "same-origin" }));
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/admin/track-matches/song%2Fid/current",
+    expect.objectContaining({ credentials: "same-origin" }),
+  );
   expect(fetch.mock.calls[0][1].method).toBeUndefined();
 });

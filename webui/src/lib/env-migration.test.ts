@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { importAccounts, importGroups, playlistGroups } from "./env-migration";
 
-const item = (key: string, action: string, extra: object = {}) => ({ key, sourceLine: 1, action, reason: "", sensitive: false, ...extra });
+const item = (key: string, action: string, extra: object = {}) => ({
+  key,
+  sourceLine: 1,
+  action,
+  reason: "",
+  sensitive: false,
+  ...extra,
+});
 
 describe("old settings import groups", () => {
   // The action codes are the ones a real version 2 file produces.
@@ -33,7 +40,9 @@ describe("old settings import groups", () => {
 
   it("does not repeat the playlist setting when each waiting playlist is listed by name", () => {
     const setting = item("SPOTIFY_IMPORT_PLAYLISTS", "requires_target_selection");
-    const waiting = { name: "Discover Weekly", action: "requires_target_selection" } as Parameters<typeof playlistGroups>[0][number];
+    const waiting = { name: "Discover Weekly", action: "requires_target_selection" } as Parameters<
+      typeof playlistGroups
+    >[0][number];
     expect(importGroups([setting]).needs.map(entry => entry.key)).toEqual(["SPOTIFY_IMPORT_PLAYLISTS"]);
     expect(importGroups([setting], [waiting]).needs).toEqual([]);
     expect(importGroups([setting], [{ ...waiting, action: "import_playlist_link" }]).needs).toHaveLength(1);
@@ -42,24 +51,45 @@ describe("old settings import groups", () => {
   it("separates what stays in the compose file, what is no longer used and what was empty", () => {
     const groups = importGroups(items);
     expect(groups.kept.map(entry => entry.key)).toEqual(["ADMIN_BIND_ANY_IP"]);
-    expect(groups.unused.map(entry => entry.key)).toEqual(["REDIS_ENABLED", "MUSICBRAINZ_PASSWORD", "DEBUG_REDACT_SENSITIVE_REQUEST_VALUES"]);
+    expect(groups.unused.map(entry => entry.key)).toEqual([
+      "REDIS_ENABLED",
+      "MUSICBRAINZ_PASSWORD",
+      "DEBUG_REDACT_SENSITIVE_REQUEST_VALUES",
+    ]);
     expect(groups.empty).toBe(1);
   });
 
   it("names every account once, shared or personal", () => {
-    expect(importAccounts({ items, providerAccounts: [{ providerId: "Deezer", reason: "", enabledAfterImport: false }] })).toEqual(["deezer", "lastfm"]);
+    expect(
+      importAccounts({ items, providerAccounts: [{ providerId: "Deezer", reason: "", enabledAfterImport: false }] }),
+    ).toEqual(["deezer", "lastfm"]);
     // An account already saved is kept as it is, so it isn't listed as one to import.
-    expect(importAccounts({ items, providerAccounts: [
-      { providerId: "Deezer", reason: "", enabledAfterImport: false, action: "kept_existing" },
-      { providerId: "Qobuz", reason: "", enabledAfterImport: false, action: "create_disabled_if_missing" },
-    ] })).toEqual(["qobuz", "lastfm"]);
+    expect(
+      importAccounts({
+        items,
+        providerAccounts: [
+          { providerId: "Deezer", reason: "", enabledAfterImport: false, action: "kept_existing" },
+          { providerId: "Qobuz", reason: "", enabledAfterImport: false, action: "create_disabled_if_missing" },
+        ],
+      }),
+    ).toEqual(["qobuz", "lastfm"]);
   });
 
   it("keeps playlists that still need something apart from the ones that can sync", () => {
     const playlists = [
       { name: "Ready", sourcePlaylistId: "1", action: "import_playlist_link", reason: "" },
-      { name: "No account", sourcePlaylistId: "2", action: "requires_source_account", reason: "Connect Spotify first." },
-      { name: "Linked before", sourcePlaylistId: "3", action: "conflict_existing", reason: "Already linked, with its schedule." },
+      {
+        name: "No account",
+        sourcePlaylistId: "2",
+        action: "requires_source_account",
+        reason: "Connect Spotify first.",
+      },
+      {
+        name: "Linked before",
+        sourcePlaylistId: "3",
+        action: "conflict_existing",
+        reason: "Already linked, with its schedule.",
+      },
     ];
     expect(playlistGroups(playlists).ready.map(entry => entry.name)).toEqual(["Ready"]);
     expect(playlistGroups(playlists).needs.map(entry => entry.name)).toEqual(["No account"]);

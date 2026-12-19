@@ -10,21 +10,23 @@ async function mockConsentApp(page: Page) {
   const loginBodies: Array<Record<string, unknown>> = [];
   const consentWrites: Array<{ method: string; body?: Record<string, unknown> }> = [];
 
-  await page.route("**/api/admin/**", async (route) => {
+  await page.route("**/api/admin/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/admin/auth/me") return json(route, {
-      authenticated,
-      backend: "Subsonic",
-      user: authenticated ? { id: "listener", name: "Listener", isAdministrator: false } : undefined,
-    });
-    if (path === "/api/admin/auth/oidc/status") return json(route, {
-      enabled: true,
-      displayName: "Home SSO",
-      loginUrl: "/api/admin/auth/oidc/login",
-      linkPending: false,
-      linked: false,
-    });
+    if (path === "/api/admin/auth/me")
+      return json(route, {
+        authenticated,
+        backend: "Subsonic",
+        user: authenticated ? { id: "listener", name: "Listener", isAdministrator: false } : undefined,
+      });
+    if (path === "/api/admin/auth/oidc/status")
+      return json(route, {
+        enabled: true,
+        displayName: "Home SSO",
+        loginUrl: "/api/admin/auth/oidc/login",
+        linkPending: false,
+        linked: false,
+      });
     if (path === "/api/admin/auth/login") {
       const body = request.postDataJSON() as Record<string, unknown>;
       loginBodies.push(body);
@@ -51,17 +53,19 @@ async function mockConsentApp(page: Page) {
         updatedAt: granted ? "2026-10-08T14:00:00Z" : null,
       });
     }
-    if (path === "/api/admin/ui/schema") return json(route, {
-      listenersCanConnectOwnAccounts: true,
-      providers: [],
-      settings: [],
-      priorityGroups: [],
-    });
-    if (path === "/api/admin/provider-accounts") return json(route, {
-      listenersCanConnectOwnAccounts: true,
-      audienceUsers: [],
-      accounts: [],
-    });
+    if (path === "/api/admin/ui/schema")
+      return json(route, {
+        listenersCanConnectOwnAccounts: true,
+        providers: [],
+        settings: [],
+        priorityGroups: [],
+      });
+    if (path === "/api/admin/provider-accounts")
+      return json(route, {
+        listenersCanConnectOwnAccounts: true,
+        audienceUsers: [],
+        accounts: [],
+      });
     if (path === "/api/admin/updates/stream")
       return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });
     return json(route, {});
@@ -88,14 +92,20 @@ test("Subsonic listener explicitly grants and revokes playlist management", asyn
   await page.getByLabel("Password", { exact: true }).fill("login-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Subsonic access" })).toBeVisible();
-  expect(fixture.loginBodies).toEqual([{
-    username: "listener",
-    password: "login-password",
-    rememberMe: true,
-    managePlaylists: false,
-  }]);
+  expect(fixture.loginBodies).toEqual([
+    {
+      username: "listener",
+      password: "login-password",
+      rememberMe: true,
+      managePlaylists: false,
+    },
+  ]);
 
-  await expect(page.getByText("Lets Allstarr read your Subsonic library in the background and change your playlists. Signing in works without it.")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Lets Allstarr read your Subsonic library in the background and change your playlists. Signing in works without it.",
+    ),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Allow Subsonic access", exact: true }).click();
   await page.getByLabel("Subsonic password").fill("reauth-password");
   await page.getByRole("dialog").getByRole("button", { name: "Allow Subsonic access" }).click();
@@ -114,7 +124,7 @@ test("Subsonic listener explicitly grants and revokes playlist management", asyn
 
 test("Jellyfin login and unsupported account status do not show Subsonic consent", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/admin/**", async (route) => {
+  await page.route("**/api/admin/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/admin/auth/me") return json(route, { authenticated: false, backend: "Jellyfin" });
     if (path === "/api/admin/auth/oidc/status") return json(route, { enabled: false });
@@ -124,10 +134,12 @@ test("Jellyfin login and unsupported account status do not show Subsonic consent
   await expect(page.getByRole("checkbox", { name: "Allow Subsonic access" })).toHaveCount(0);
 });
 
-
 test("Subsonic sign-in right after the Connect form allowed access does not ask again", async ({ page }) => {
   await mockConsentApp(page);
-  await page.addInitScript(() => { sessionStorage.setItem("allstarr.setup.username", "listener"); sessionStorage.setItem("allstarr.setup.subsonicAccess", "1"); });
+  await page.addInitScript(() => {
+    sessionStorage.setItem("allstarr.setup.username", "listener");
+    sessionStorage.setItem("allstarr.setup.subsonicAccess", "1");
+  });
   await page.goto("/#/integrations/accounts");
   await expect(page.getByLabel("Username", { exact: true })).toHaveValue("listener");
   await expect(page.getByRole("checkbox", { name: "Allow Subsonic access" })).toHaveCount(0);

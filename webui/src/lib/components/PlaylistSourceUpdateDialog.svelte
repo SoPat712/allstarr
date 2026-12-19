@@ -3,11 +3,7 @@
   import { Dialog } from "$lib/components/ui/dialog";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import { X } from "@lucide/svelte";
-  import {
-    playlistLinks,
-    type PlaylistLink,
-    type PlaylistSourceUpdatePreview,
-  } from "$lib/api";
+  import { playlistLinks, type PlaylistLink, type PlaylistSourceUpdatePreview } from "$lib/api";
 
   let {
     open = $bindable(false),
@@ -51,9 +47,10 @@
     try {
       preview = await playlistLinks.previewSourceUpdate(playlist.id);
     } catch (cause) {
-      error = cause instanceof Error
-        ? cause.message
-        : `Allstarr could not compare the playlists in ${providerName} and ${targetName}.`;
+      error =
+        cause instanceof Error
+          ? cause.message
+          : `Allstarr could not compare the playlists in ${providerName} and ${targetName}.`;
     } finally {
       loading = false;
     }
@@ -75,9 +72,7 @@
       open = false;
       await onQueued(result.jobId, message);
     } catch (cause) {
-      error = cause instanceof Error
-        ? cause.message
-        : "One of the playlists changed. Review the comparison again.";
+      error = cause instanceof Error ? cause.message : "One of the playlists changed. Review the comparison again.";
     } finally {
       applying = false;
     }
@@ -124,8 +119,8 @@
             {#if preview.canApply}
               <p class="playlist-source-update-consequence">
                 Allstarr will update <strong>“{preview.sourcePlaylistName}” in {preview.providerName}</strong>
-                to match <strong>“{preview.backendPlaylistName}” in {targetName}</strong>.
-                Allstarr will not change “{preview.backendPlaylistName}” in {targetName}.
+                to match <strong>“{preview.backendPlaylistName}” in {targetName}</strong>. Allstarr will not change “{preview.backendPlaylistName}”
+                in {targetName}.
               </p>
             {:else}
               <p class="playlist-source-update-consequence">{preview.message}</p>
@@ -137,15 +132,28 @@
           </section>
 
           <dl class="playlist-source-update-counts" aria-label="Planned playlist changes">
-            <div><dt>Add</dt><dd>{preview.addedCount}</dd></div>
-            <div><dt>Remove</dt><dd>{preview.removedCount}</dd></div>
-            <div><dt>Move</dt><dd>{preview.movedCount}</dd></div>
-            <div><dt>Skip</dt><dd>{preview.skippedCount}</dd></div>
+            <div>
+              <dt>Add</dt>
+              <dd>{preview.addedCount}</dd>
+            </div>
+            <div>
+              <dt>Remove</dt>
+              <dd>{preview.removedCount}</dd>
+            </div>
+            <div>
+              <dt>Move</dt>
+              <dd>{preview.movedCount}</dd>
+            </div>
+            <div>
+              <dt>Skip</dt>
+              <dd>{preview.skippedCount}</dd>
+            </div>
           </dl>
 
           <p class="playlist-source-update-total">
-            {preview.providerName} currently has {songs(preview.currentCount)}.
-            The confirmed result has {songs(preview.includedCount)}.
+            {preview.providerName} currently has {songs(preview.currentCount)}. The confirmed result has {songs(
+              preview.includedCount,
+            )}.
             {#if preview.duplicateCount}
               Repeated songs stay repeated ({preview.duplicateCount}).
             {/if}
@@ -164,7 +172,10 @@
                 {/each}
               </ol>
               {#if preview.unshownChangeCount}
-                <p>{countLabel(preview.unshownChangeCount, "more change is included", "more changes are included")} in the checked totals.</p>
+                <p>
+                  {countLabel(preview.unshownChangeCount, "more change is included", "more changes are included")} in the
+                  checked totals.
+                </p>
               {/if}
             </section>
           {/if}
@@ -190,7 +201,9 @@
       </div>
 
       <footer class="dialog-actions">
-        <Dialog.Close class={buttonVariants({ variant: "secondary" })}>{preview?.canApply ? "Cancel" : "Close"}</Dialog.Close>
+        <Dialog.Close class={buttonVariants({ variant: "secondary" })}>
+          {preview?.canApply ? "Cancel" : "Close"}
+        </Dialog.Close>
         {#if preview?.canApply}
           <Button disabled={applying} onclick={() => void applyUpdate()}>
             {applying ? `Queueing ${preview.providerName} update…` : `Update ${preview.providerName}`}

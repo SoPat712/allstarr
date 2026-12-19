@@ -6,7 +6,9 @@ export function syncsToJellyfin(link: Pick<PlaylistLink, "importMode" | "targetP
 }
 
 // Making a fresh copy only works for a playlist saved in Jellyfin; playlists Allstarr serves to apps have no copy to replace.
-export function canFixOrderWithNewCopy(link: Pick<PlaylistLink, "importMode" | "targetProtocol" | "mode" | "targetPlaylistId">) {
+export function canFixOrderWithNewCopy(
+  link: Pick<PlaylistLink, "importMode" | "targetProtocol" | "mode" | "targetPlaylistId">,
+) {
   return syncsToJellyfin(link) && link.mode !== "virtual" && Boolean(link.targetPlaylistId);
 }
 
@@ -21,8 +23,12 @@ export function jellyfinPlaylistWarning(
 }
 
 export function isServiceMix(link: Pick<PlaylistLink, "sourceProviderId" | "sourcePlaylistId" | "importMode">) {
-  return link.importMode === "linked" && (link.sourceProviderId === "lastfm" && (["loved", "similar"].includes(link.sourcePlaylistId) || link.sourcePlaylistId.startsWith("top:"))
-    || link.sourceProviderId === "listenbrainz" && link.sourcePlaylistId.startsWith("createdfor:"));
+  return (
+    link.importMode === "linked" &&
+    ((link.sourceProviderId === "lastfm" &&
+      (["loved", "similar"].includes(link.sourcePlaylistId) || link.sourcePlaylistId.startsWith("top:"))) ||
+      (link.sourceProviderId === "listenbrainz" && link.sourcePlaylistId.startsWith("createdfor:")))
+  );
 }
 
 export type PlaylistMix = MixCard & { trackCount: number | null };
@@ -40,16 +46,20 @@ export function isPlaylistInApps(
 export function canRemovePlaylistFromApps(
   link: Pick<PlaylistLink, "sourceProviderId" | "sourcePlaylistId" | "importMode" | "inApps" | "canRemoveFromApps">,
 ) {
-  return link.importMode === "linked" && link.inApps !== false && link.canRemoveFromApps === true && !isServiceMix(link);
+  return (
+    link.importMode === "linked" && link.inApps !== false && link.canRemoveFromApps === true && !isServiceMix(link)
+  );
 }
 
 export function playlistRemovalConfirmation(name: string, userAddedCount: number) {
   return {
     title: `Remove “${name}” from your apps?`,
-    description: "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
-    userAddedSummary: userAddedCount > 0
-      ? `It also has ${countLabel(userAddedCount, "song")} you added in Jellyfin; Undo brings ${userAddedCount === 1 ? "it" : "them"} back.`
-      : "",
+    description:
+      "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
+    userAddedSummary:
+      userAddedCount > 0
+        ? `It also has ${countLabel(userAddedCount, "song")} you added in Jellyfin; Undo brings ${userAddedCount === 1 ? "it" : "them"} back.`
+        : "",
   };
 }
 
@@ -77,15 +87,14 @@ export function playlistBehaviorSummary(
   cadence?: string,
   trackRetention: "onDemand" | "keepAll" = "onDemand",
 ) {
-  const retention = trackRetention === "keepAll"
-    ? " Allstarr will also keep a copy of every song it can download."
-    : "";
-  const destination = targetMode === "new"
-    ? `a new playlist in ${targetName}`
-    : `${targetPlaylistName} in ${targetName}`;
-  const targetAction = targetMode === "new"
-    ? `create ${destination} with its playable songs`
-    : `update ${destination} with its playable songs`;
+  const retention =
+    trackRetention === "keepAll" ? " Allstarr will also keep a copy of every song it can download." : "";
+  const destination =
+    targetMode === "new" ? `a new playlist in ${targetName}` : `${targetPlaylistName} in ${targetName}`;
+  const targetAction =
+    targetMode === "new"
+      ? `create ${destination} with its playable songs`
+      : `update ${destination} with its playable songs`;
   if (importMode === "oneTime") {
     return `Allstarr will import ${sourcePlaylistName} once, show it through Allstarr, and ${targetAction}. It will not check the source for later changes.${retention}`;
   }
@@ -106,7 +115,7 @@ export function playlistOutcomeLabel(code?: string | null, targetName = "the med
     skipped_wrong_backend_or_library: `Not added to ${targetName}: belongs to a different library`,
     skipped_stale_revision: `Not added to ${targetName}: the source changed`,
   };
-  return code ? labels[code] ?? `Eligibility for ${targetName} is unavailable` : "Eligibility unavailable";
+  return code ? (labels[code] ?? `Eligibility for ${targetName} is unavailable`) : "Eligibility unavailable";
 }
 
 export function isReviewTrack(track: Pick<PlaylistTrack, "matchState">) {
@@ -122,9 +131,7 @@ export function playlistMatchCounts(metrics: PlaylistLink["metrics"]) {
   };
 }
 
-export function confirmationCoverage(
-  playlist: Pick<PlaylistLink, "trackCount" | "matchedCount">,
-) {
+export function confirmationCoverage(playlist: Pick<PlaylistLink, "trackCount" | "matchedCount">) {
   return playlist.trackCount ? playlist.matchedCount / playlist.trackCount : 0;
 }
 
@@ -136,7 +143,7 @@ export function filterPlaylists<T extends PlaylistLink | PlaylistMix>(
 ) {
   const needle = query.trim().toLocaleLowerCase();
   return playlists
-    .filter((playlist) => {
+    .filter(playlist => {
       if (!isPlaylistMix(playlist) && !isPlaylistInApps(playlist)) return false;
       const matchesQuery =
         !needle ||
@@ -154,34 +161,33 @@ export function filterPlaylists<T extends PlaylistLink | PlaylistMix>(
           playlist.metrics.rejected === 0) ||
         (state === "attention" &&
           playlist.enabled &&
-          (playlist.unmatchedCount > 0 ||
-            playlist.metrics.review > 0 ||
-            playlist.metrics.rejected > 0));
+          (playlist.unmatchedCount > 0 || playlist.metrics.review > 0 || playlist.metrics.rejected > 0));
       return matchesQuery && matchesState;
     })
     .toSorted((left, right) => {
       if (sort === "tracks") return (right.trackCount ?? -1) - (left.trackCount ?? -1);
       if (sort === "coverage")
-        return (isPlaylistMix(right) ? 0 : confirmationCoverage(right)) - (isPlaylistMix(left) ? 0 : confirmationCoverage(left));
+        return (
+          (isPlaylistMix(right) ? 0 : confirmationCoverage(right)) -
+          (isPlaylistMix(left) ? 0 : confirmationCoverage(left))
+        );
       if (sort === "updated")
-        return Date.parse((isPlaylistMix(right) ? right.updatedAt : right.lastRunAt) ?? "") - Date.parse((isPlaylistMix(left) ? left.updatedAt : left.lastRunAt) ?? "");
+        return (
+          Date.parse((isPlaylistMix(right) ? right.updatedAt : right.lastRunAt) ?? "") -
+          Date.parse((isPlaylistMix(left) ? left.updatedAt : left.lastRunAt) ?? "")
+        );
       return left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
     });
 }
 
-export function filterTracks(
-  tracks: PlaylistTrack[],
-  query: string,
-  route: TrackRouteFilter,
-  sort: TrackSort,
-) {
+export function filterTracks(tracks: PlaylistTrack[], query: string, route: TrackRouteFilter, sort: TrackSort) {
   const needle = query.trim().toLocaleLowerCase();
   return tracks
     .filter(
-      (track) =>
+      track =>
         (route === "all" || (route === "review" ? isReviewTrack(track) : track.routeKind === route)) &&
         (!needle ||
-          `${track.title} ${track.artists.join(" ")} ${track.album ?? ""} ${track.routeProviderId ?? ""} ${track.providerRoutes.map((item) => item.providerId).join(" ")}`
+          `${track.title} ${track.artists.join(" ")} ${track.album ?? ""} ${track.routeProviderId ?? ""} ${track.providerRoutes.map(item => item.providerId).join(" ")}`
             .toLocaleLowerCase()
             .includes(needle)),
     )
@@ -189,9 +195,7 @@ export function filterTracks(
       if (sort === "title") return left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
       if (sort === "duration") return (right.durationMs ?? -1) - (left.durationMs ?? -1);
       if (sort === "route")
-        return (left.routeProviderId ?? left.routeKind).localeCompare(
-          right.routeProviderId ?? right.routeKind,
-        );
+        return (left.routeProviderId ?? left.routeKind).localeCompare(right.routeProviderId ?? right.routeKind);
       return left.sourcePosition - right.sourcePosition;
     });
 }
@@ -207,7 +211,8 @@ function cronWeekdays(value: string) {
   for (const part of value.split(",")) {
     const range = /^(\d)(?:-(\d))?$/.exec(part);
     if (!range) return null;
-    const start = Number(range[1]), end = Number(range[2] ?? range[1]);
+    const start = Number(range[1]),
+      end = Number(range[2] ?? range[1]);
     if (start > 7 || end > 7 || end < start) return null;
     for (let day = start; day <= end; day++) days.add(day % 7);
   }
@@ -216,7 +221,9 @@ function cronWeekdays(value: string) {
 
 function timeOfDay(hour: number, minute: number) {
   return new Date(Date.UTC(2000, 0, 1, hour, minute)).toLocaleTimeString(undefined, {
-    hour: "numeric", minute: "2-digit", timeZone: "UTC",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
   });
 }
 
@@ -239,7 +246,7 @@ export function scheduleCadence(cronExpression: string) {
   if (!days?.length) return custom;
   if (days.join() === "1,2,3,4,5") return `Weekdays at ${at}`;
   if (days.join() === "0,6") return `Weekends at ${at}`;
-  const names = days.map((day) => weekdayNames[day]);
+  const names = days.map(day => weekdayNames[day]);
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return `Every ${list} at ${at}`;
 }
@@ -249,8 +256,11 @@ export function scheduleZoneLabel(timeZone?: string | null) {
   if (!timeZone) return "";
   try {
     if (timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone) return "";
-    return new Intl.DateTimeFormat(undefined, { timeZone, timeZoneName: "short" })
-      .formatToParts(new Date()).find((part) => part.type === "timeZoneName")?.value ?? timeZone;
+    return (
+      new Intl.DateTimeFormat(undefined, { timeZone, timeZoneName: "short" })
+        .formatToParts(new Date())
+        .find(part => part.type === "timeZoneName")?.value ?? timeZone
+    );
   } catch {
     return timeZone;
   }
@@ -264,14 +274,15 @@ const mediaServerNames: Record<string, string> = {
 };
 
 export function mediaServerName(protocol?: string | null) {
-  return protocol ? mediaServerNames[protocol.toLowerCase()] ?? null : null;
+  return protocol ? (mediaServerNames[protocol.toLowerCase()] ?? null) : null;
 }
 
 export function listeningTime(milliseconds?: number | null) {
   if (milliseconds == null) return "length unknown";
   const minutes = Math.round(milliseconds / 60_000);
   if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  const hours = Math.floor(minutes / 60),
+    rest = minutes % 60;
   return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
 }
 
@@ -337,17 +348,15 @@ export async function runBounded<T>(
   return results;
 }
 
-export function orderPlaylistSources(
-  accounts: PlaylistSourceAccount[],
-  providerOrder: string[],
-) {
+export function orderPlaylistSources(accounts: PlaylistSourceAccount[], providerOrder: string[]) {
   const providers = new Map(providerOrder.map((id, index) => [id.toLowerCase(), index]));
   const rank = (id: string) =>
-    ["jellyfin", "subsonic"].includes(id.toLowerCase()) ? 0 :
-      id.toLowerCase() === "spotify" ? 1 : 2;
-  return accounts.toSorted((left, right) =>
-    rank(left.providerId) - rank(right.providerId) ||
-    (providers.get(left.providerId.toLowerCase()) ?? Number.MAX_SAFE_INTEGER) -
-      (providers.get(right.providerId.toLowerCase()) ?? Number.MAX_SAFE_INTEGER) ||
-    left.displayName.localeCompare(right.displayName));
+    ["jellyfin", "subsonic"].includes(id.toLowerCase()) ? 0 : id.toLowerCase() === "spotify" ? 1 : 2;
+  return accounts.toSorted(
+    (left, right) =>
+      rank(left.providerId) - rank(right.providerId) ||
+      (providers.get(left.providerId.toLowerCase()) ?? Number.MAX_SAFE_INTEGER) -
+        (providers.get(right.providerId.toLowerCase()) ?? Number.MAX_SAFE_INTEGER) ||
+      left.displayName.localeCompare(right.displayName),
+  );
 }

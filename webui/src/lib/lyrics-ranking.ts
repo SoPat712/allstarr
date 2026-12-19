@@ -9,6 +9,9 @@ export function rankedLyricsSources<T extends RankedLyricsSource>(sources: reado
 }
 
 export function defaultLyricsSourceId(sources: readonly RankedLyricsSource[], savedSourceId?: string | null): string {
-  return sources.find(source => source.sourceId === savedSourceId && source.available)?.sourceId
-    ?? rankedLyricsSources(sources).find(source => source.available)?.sourceId ?? "";
+  return (
+    sources.find(source => source.sourceId === savedSourceId && source.available)?.sourceId ??
+    rankedLyricsSources(sources).find(source => source.available)?.sourceId ??
+    ""
+  );
 }

@@ -35,9 +35,7 @@ export function acceptUpdate(
 ) {
   if (eventId && knownEventIds.has(eventId)) return false;
 
-  const key = update.resource && update.resourceId
-    ? `${update.resource}:${update.resourceId}`
-    : "";
+  const key = update.resource && update.resourceId ? `${update.resource}:${update.resourceId}` : "";
   if (key && update.revision !== undefined) {
     const known = knownRevisions.get(key);
     if (known !== undefined && update.revision < known) return false;
@@ -56,25 +54,28 @@ export function acceptUpdate(
   return true;
 }
 
-export function createRefreshScheduler(
-  refresh: () => void | Promise<void>,
-  delay = 250,
-  minimumInterval = 0,
-) {
+export function createRefreshScheduler(refresh: () => void | Promise<void>, delay = 250, minimumInterval = 0) {
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let refreshing = false, lastRefresh = -Infinity;
+  let refreshing = false,
+    lastRefresh = -Infinity;
   const hidden = () => minimumInterval > 0 && typeof document !== "undefined" && document.visibilityState === "hidden";
   return {
     schedule() {
-      if (timer || minimumInterval > 0 && refreshing || hidden()) return;
-      timer = setTimeout(async () => {
-        timer = null;
-        if (hidden()) return;
-        lastRefresh = Date.now();
-        refreshing = true;
-        try { await refresh(); }
-        finally { refreshing = false; }
-      }, Math.max(delay, minimumInterval - (Date.now() - lastRefresh)));
+      if (timer || (minimumInterval > 0 && refreshing) || hidden()) return;
+      timer = setTimeout(
+        async () => {
+          timer = null;
+          if (hidden()) return;
+          lastRefresh = Date.now();
+          refreshing = true;
+          try {
+            await refresh();
+          } finally {
+            refreshing = false;
+          }
+        },
+        Math.max(delay, minimumInterval - (Date.now() - lastRefresh)),
+      );
     },
     cancel() {
       if (timer) clearTimeout(timer);
@@ -86,12 +87,17 @@ export function createRefreshScheduler(
 export function createManualRefresh() {
   let pending = $state(false);
   return {
-    get pending() { return pending; },
+    get pending() {
+      return pending;
+    },
     async run(refresh: () => void | Promise<unknown>) {
       if (pending) return;
       pending = true;
-      try { await refresh(); }
-      finally { pending = false; }
+      try {
+        await refresh();
+      } finally {
+        pending = false;
+      }
     },
   };
 }
@@ -122,7 +128,7 @@ export const liveUpdates = {
       state.lastEventAt = new Date();
       for (const listener of listeners) listener({});
     });
-    stream.addEventListener("update", (message) => {
+    stream.addEventListener("update", message => {
       if (source !== stream) return;
       const event = message as MessageEvent<string>;
       let update: UpdateEvent;
@@ -130,7 +136,9 @@ export const liveUpdates = {
         const parsed = JSON.parse(event.data);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
         update = parsed as UpdateEvent;
-      } catch { return; }
+      } catch {
+        return;
+      }
       const eventId = event.lastEventId || update.eventId || "";
       if (!acceptUpdate(update, eventId, revisions, seenEventIds)) return;
       state.revision += 1;

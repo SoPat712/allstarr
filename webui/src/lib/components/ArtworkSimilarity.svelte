@@ -14,10 +14,19 @@
 
   $effect(() => {
     if (!anchor || visible) return;
-    if (typeof IntersectionObserver === "undefined") { visible = true; return; }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) { visible = true; observer.disconnect(); }
-    }, { rootMargin: "200px" });
+    if (typeof IntersectionObserver === "undefined") {
+      visible = true;
+      return;
+    }
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          visible = true;
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
     observer.observe(anchor);
     return () => observer.disconnect();
   });
@@ -31,7 +40,9 @@
         if (current) similarity = hashSimilarity(left, right);
       })
       .catch(() => {});
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   });
 
   function fingerprint(url: string) {

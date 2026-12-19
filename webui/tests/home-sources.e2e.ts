@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 import { schema, responses, routeRelease, mockApi } from "./app-api-mocks";
 
-test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
+test.afterEach(async ({ page }) => {
+  expect(await page.pageErrors()).toEqual([]);
+});
 
 for (const theme of ["light", "dark"] as const) {
   for (const state of ["streaming", "cached", "unknown", "library", "unavailable"] as const) {
@@ -16,18 +18,26 @@ for (const theme of ["light", "dark"] as const) {
       if (state === "unavailable") fixture.items[0].providerId = "unknown";
       fixture.items[0].cached = state === "cached";
       fixture.items[0].seekRung = state === "cached" ? "progressive-cache" : "sequential";
-      await page.route("**/api/admin/ui/now-playing", (route) => route.fulfill({ json: fixture }));
+      await page.route("**/api/admin/ui/now-playing", route => route.fulfill({ json: fixture }));
       await page.goto("#/");
       const playing = page.getByRole("region", { name: "Now playing" });
-      if (state === "unavailable") await expect(playing.locator(".playback-meta")).toHaveText("Tester on Feishin, Desktop");
-      else await expect(playing.locator(".playback-meta")).toContainText(state === "unknown" ? "catalog: Lumen Audio (playback unconfirmed)" : state === "library" ? "from your library" : "from Lumen Audio");
+      if (state === "unavailable")
+        await expect(playing.locator(".playback-meta")).toHaveText("Tester on Feishin, Desktop");
+      else
+        await expect(playing.locator(".playback-meta")).toContainText(
+          state === "unknown"
+            ? "catalog: Lumen Audio (playback unconfirmed)"
+            : state === "library"
+              ? "from your library"
+              : "from Lumen Audio",
+        );
       await expect(playing.locator(".playback-meta")).not.toContainText("Unknown source");
       await expect(playing.locator(".listener-profile, .playback-route")).toHaveCount(0);
       await expectContainedMobileGeometry(page);
       await page.screenshot({ path: `test-results/playback-source-${theme}-${state}.png`, fullPage: true });
       await page.setViewportSize({ width: 1280, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
-      expect(await playing.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+      expect(await playing.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
     });
   }
 }
@@ -35,33 +45,53 @@ for (const theme of ["light", "dark"] as const) {
 test("Home shows no account count for sources that need no account", async ({ page }) => {
   await mockApi(page);
   const definitions = [
-    { id: "artistgrid", name: "ArtistGrid" }, { id: "genius", name: "Genius" },
-    { id: "deezer", name: "Deezer" }, { id: "spotify", name: "Spotify" },
+    { id: "artistgrid", name: "ArtistGrid" },
+    { id: "genius", name: "Genius" },
+    { id: "deezer", name: "Deezer" },
+    { id: "spotify", name: "Spotify" },
   ];
   const needsAccount: Record<string, boolean | undefined> = { artistgrid: false, genius: false, deezer: true };
-  await page.route("**/api/admin/ui/home", (route) => route.fulfill({ json: {
-    ...(responses["/api/admin/ui/home"] as Record<string, unknown>), schema: { ...schema, providers: definitions },
-    providerHealth: { providers: definitions.map((provider) => ({
-      providerId: provider.id, needsAccount: needsAccount[provider.id], connectedAccounts: [],
-      enabledAccountCount: 0, capabilityTotal: 0, healthyCapabilityCount: 0, failedCapabilityCount: 0,
-    })) },
-  } }));
+  await page.route("**/api/admin/ui/home", route =>
+    route.fulfill({
+      json: {
+        ...(responses["/api/admin/ui/home"] as Record<string, unknown>),
+        schema: { ...schema, providers: definitions },
+        providerHealth: {
+          providers: definitions.map(provider => ({
+            providerId: provider.id,
+            needsAccount: needsAccount[provider.id],
+            connectedAccounts: [],
+            enabledAccountCount: 0,
+            capabilityTotal: 0,
+            healthyCapabilityCount: 0,
+            failedCapabilityCount: 0,
+          })),
+        },
+      },
+    }),
+  );
   await page.goto("#/");
   const setup = page.getByRole("region", { name: "Your setup", exact: true });
-  const sources = setup.locator(".setup-tile").filter({ has: page.getByRole("heading", { name: "Sources", exact: true }) });
+  const sources = setup
+    .locator(".setup-tile")
+    .filter({ has: page.getByRole("heading", { name: "Sources", exact: true }) });
   // As the Services page counts them: the two that need no account are in use and working; Deezer and Spotify,
   // with no account connected, are not in use. Neither of the two plays music, so the household plays its library only.
   await expect(sources).toContainText("Library only");
   await expect(sources.locator(".tile-number")).toHaveText("2");
   await expect(sources.locator(".tile-label")).toHaveText("of 2 working");
-  await expect(sources).toContainText("Song details and lyrics work. Add an account or extension to play music you don't own.");
+  await expect(sources).toContainText(
+    "Song details and lyrics work. Add an account or extension to play music you don't own.",
+  );
   await expect(setup).not.toContainText(/connected accounts/);
 });
 
 test("Home counts sources the way the Services page does", async ({ page }) => {
   await mockApi(page);
   await page.goto("#/");
-  const sources = page.getByRole("region", { name: "Your setup", exact: true }).locator(".setup-tile")
+  const sources = page
+    .getByRole("region", { name: "Your setup", exact: true })
+    .locator(".setup-tile")
     .filter({ has: page.getByRole("heading", { name: "Sources", exact: true }) });
   await expect(sources.locator(".tile-number")).toBeVisible();
   const working = (await sources.locator(".tile-number").textContent())?.trim();
@@ -76,14 +106,14 @@ test("Home counts sources the way the Services page does", async ({ page }) => {
 
 test("Home stays inside runtime and request budgets", async ({ page }) => {
   const requests: string[] = [];
-  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  page.on("request", request => requests.push(new URL(request.url()).pathname));
   await page.addInitScript(() => {
     const metrics = { cls: 0, lcp: 0, navigation: 0 };
     Object.assign(window, { __allstarrMetrics: metrics });
-    new PerformanceObserver((list) => {
-      metrics.lcp = Math.max(metrics.lcp, ...list.getEntries().map((entry) => entry.startTime));
+    new PerformanceObserver(list => {
+      metrics.lcp = Math.max(metrics.lcp, ...list.getEntries().map(entry => entry.startTime));
     }).observe({ type: "largest-contentful-paint", buffered: true });
-    new PerformanceObserver((list) => {
+    new PerformanceObserver(list => {
       for (const entry of list.getEntries()) {
         if (!(entry as PerformanceEntry & { hadRecentInput?: boolean }).hadRecentInput) {
           metrics.cls += (entry as PerformanceEntry & { value: number }).value;
@@ -94,7 +124,11 @@ test("Home stays inside runtime and request budgets", async ({ page }) => {
   await mockApi(page);
   await page.goto("#/");
   await expect(page.getByLabel("Loading Home")).toBeHidden();
-  await expect(page.getByRole("region", { name: "Your setup", exact: true }).getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Your setup", exact: true })
+      .getByRole("heading", { name: "Library", exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Legacy .env import")).toHaveCount(0);
   await expect(page.locator(".setup-tile").filter({ hasText: "Sources" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "playlist check", exact: true })).toBeVisible();
@@ -105,16 +139,20 @@ test("Home stays inside runtime and request budgets", async ({ page }) => {
   await expect(nowPlaying.locator(".playback-meta")).toContainText("Tester on Feishin, Desktop");
   await expect(nowPlaying.locator(".scrobble-state")).toContainText("Listening");
 
-  const apiRequests = requests.filter((path) => path.startsWith("/api/admin/"));
+  const apiRequests = requests.filter(path => path.startsWith("/api/admin/"));
   // 20 since the Sources tile reads the same source checks as the Services page.
   expect(apiRequests.length).toBeLessThanOrEqual(20);
 
   await page.evaluate(() => {
     const metrics = window.__allstarrMetrics;
     const start = { value: 0 };
-    document.querySelector('a[href="#/library/playlists"]')?.addEventListener("click", () => {
-      start.value = performance.now();
-    }, { once: true });
+    document.querySelector('a[href="#/library/playlists"]')?.addEventListener(
+      "click",
+      () => {
+        start.value = performance.now();
+      },
+      { once: true },
+    );
     new MutationObserver((_, observer) => {
       if (document.querySelector("h1")?.textContent === "Library") {
         metrics.navigation = performance.now() - start.value;
@@ -123,9 +161,7 @@ test("Home stays inside runtime and request budgets", async ({ page }) => {
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   await page.getByRole("link", { name: "Library" }).first().click();
-  await expect.poll(() => page.evaluate(() =>
-    window.__allstarrMetrics.navigation,
-  )).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__allstarrMetrics.navigation)).toBeGreaterThan(0);
 
   const metrics = await page.evaluate(() => window.__allstarrMetrics);
   expect(metrics.lcp).toBeGreaterThan(0);
@@ -142,7 +178,11 @@ test("Home follows fresh progress, pauses and backward seeks", async ({ page }) 
   let state = { position: 30.25, paused: false, anchor: "2026-01-01T00:00:00Z", captured: "2026-01-01T00:00:00Z" };
   await page.route("**/api/admin/ui/now-playing", route => {
     const fixture = structuredClone(responses["/api/admin/ui/now-playing"]) as { items: Record<string, unknown>[] };
-    Object.assign(fixture.items[0], { positionSeconds: state.position, isPaused: state.paused, positionUpdatedAt: state.anchor });
+    Object.assign(fixture.items[0], {
+      positionSeconds: state.position,
+      isPaused: state.paused,
+      positionUpdatedAt: state.anchor,
+    });
     return route.fulfill({ json: { ...fixture, capturedAt: state.captured } });
   });
   await page.goto("#/");
@@ -169,12 +209,32 @@ test("Home keeps unknown and stale progress honest across clock skew", async ({ 
   const fixture = structuredClone(responses["/api/admin/ui/now-playing"]) as { items: Record<string, unknown>[] };
   const base = fixture.items[0];
   fixture.items = [
-    { ...base, deviceId: "unknown", positionSeconds: null, durationSeconds: null, progress: null, isPaused: null, positionUpdatedAt: null },
-    { ...base, deviceId: "stale", title: "Stale report", positionSeconds: 30.25, isPaused: false, positionUpdatedAt: "2026-01-01T00:00:00Z" },
+    {
+      ...base,
+      deviceId: "unknown",
+      positionSeconds: null,
+      durationSeconds: null,
+      progress: null,
+      isPaused: null,
+      positionUpdatedAt: null,
+    },
+    {
+      ...base,
+      deviceId: "stale",
+      title: "Stale report",
+      positionSeconds: 30.25,
+      isPaused: false,
+      positionUpdatedAt: "2026-01-01T00:00:00Z",
+    },
   ];
-  await page.route("**/api/admin/ui/now-playing", route => route.fulfill({ json: {
-    ...fixture, capturedAt: "2026-01-01T00:00:20Z",
-  } }));
+  await page.route("**/api/admin/ui/now-playing", route =>
+    route.fulfill({
+      json: {
+        ...fixture,
+        capturedAt: "2026-01-01T00:00:20Z",
+      },
+    }),
+  );
   await page.goto("#/");
   const cards = page.getByRole("region", { name: "Now playing" }).locator(".now-playing-card");
   await expect(cards.first().locator(".playback-time")).toHaveCount(0);
@@ -231,12 +291,20 @@ test("Home keeps newer playback progress when an older poll finishes late", asyn
   await expect(playing).toContainText("0:30 / 2:00");
   await page.clock.runFor(10_010);
   await expect(playing).toContainText("0:50 / 2:00");
-  const stale = page.waitForResponse(async response => new URL(response.url()).pathname === "/api/admin/ui/now-playing" &&
-    (await response.json()).items[0].positionSeconds === 40);
+  const stale = page.waitForResponse(
+    async response =>
+      new URL(response.url()).pathname === "/api/admin/ui/now-playing" &&
+      (await response.json()).items[0].positionSeconds === 40,
+  );
   older.release();
   await (await stale).finished();
-  await expect.poll(() => page.evaluate(() =>
-    (window as unknown as { __consumedPlaybackPositions: number[] }).__consumedPlaybackPositions.includes(40))).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __consumedPlaybackPositions: number[] }).__consumedPlaybackPositions.includes(40),
+      ),
+    )
+    .toBe(true);
   await expect(playing).toContainText("0:50 / 2:00");
   await expect(playing.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
 });
@@ -277,7 +345,11 @@ for (const width of [390, 1280]) {
       let paused = true;
       await page.route("**/api/admin/ui/now-playing", route => {
         const fixture = structuredClone(responses["/api/admin/ui/now-playing"]) as { items: Record<string, unknown>[] };
-        Object.assign(fixture.items[0], { positionSeconds: 30.25, isPaused: paused, positionUpdatedAt: "2026-01-01T00:00:00Z" });
+        Object.assign(fixture.items[0], {
+          positionSeconds: 30.25,
+          isPaused: paused,
+          positionUpdatedAt: "2026-01-01T00:00:00Z",
+        });
         return route.fulfill({ json: { ...fixture, capturedAt: "2026-01-01T00:00:20Z" } });
       });
       await page.goto("#/");
@@ -286,14 +358,20 @@ for (const width of [390, 1280]) {
       await expect(playing.locator(".playback-bar > span")).toHaveCSS("transition-property", "none");
       if (width === 390) await expectContainedMobileGeometry(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR ?? "test-results"}/home-paused-${width}-${theme}.png`, fullPage: true });
+      await page.screenshot({
+        path: `${process.env.ALLSTARR_SCREENSHOT_DIR ?? "test-results"}/home-paused-${width}-${theme}.png`,
+        fullPage: true,
+      });
       paused = false;
       await page.reload();
       await expect(playing.locator(".scrobble-state")).toHaveText("Awaiting update");
       await expect(playing.locator(".playback-time")).toHaveText("~0:45 / 2:00");
       if (width === 390) await expectContainedMobileGeometry(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR ?? "test-results"}/home-stale-${width}-${theme}.png`, fullPage: true });
+      await page.screenshot({
+        path: `${process.env.ALLSTARR_SCREENSHOT_DIR ?? "test-results"}/home-stale-${width}-${theme}.png`,
+        fullPage: true,
+      });
       if (width === 390) {
         await page.setViewportSize({ width: 320, height: 844 });
         await expectContainedMobileGeometry(page);
@@ -303,14 +381,32 @@ for (const width of [390, 1280]) {
 }
 
 for (const run of [1, 3]) {
-  test(`Home says a source's single hiccup quietly and an outage loudly — ${run} failure${run === 1 ? "" : "s"} in a row`, async ({ page }) => {
+  test(`Home says a source's single hiccup quietly and an outage loudly — ${run} failure${run === 1 ? "" : "s"} in a row`, async ({
+    page,
+  }) => {
     await mockApi(page);
     const definitions = [{ id: "lumen", name: "Lumen Audio" }];
-    await page.route("**/api/admin/ui/home", (route) => route.fulfill({ json: {
-      ...(responses["/api/admin/ui/home"] as Record<string, unknown>), schema: { ...schema, providers: definitions },
-      providerHealth: { providers: [{ providerId: "lumen", enabledAccountCount: 0, capabilityTotal: 1, healthyCapabilityCount: 0,
-        failedCapabilityCount: 1, lastFailureCode: "transient-failure", consecutiveFailures: run }] },
-    } }));
+    await page.route("**/api/admin/ui/home", route =>
+      route.fulfill({
+        json: {
+          ...(responses["/api/admin/ui/home"] as Record<string, unknown>),
+          schema: { ...schema, providers: definitions },
+          providerHealth: {
+            providers: [
+              {
+                providerId: "lumen",
+                enabledAccountCount: 0,
+                capabilityTotal: 1,
+                healthyCapabilityCount: 0,
+                failedCapabilityCount: 1,
+                lastFailureCode: "transient-failure",
+                consecutiveFailures: run,
+              },
+            ],
+          },
+        },
+      }),
+    );
     await page.goto("#/");
     const banner = page.getByRole("region", { name: "Needs your attention" });
     if (run === 1) {
@@ -327,18 +423,38 @@ test("Home and Kept say a paused playlist and version 2's waiting songs as they 
   await mockApi(page);
   const home = structuredClone(responses["/api/admin/ui/home"]) as { stats: Record<string, unknown> };
   home.stats = { ...home.stats, linkedPlaylists: 1, pausedPlaylists: 1, playableTracks: 0, unresolvedTracks: 0 };
-  await page.route("**/api/admin/ui/home", (route) => route.fulfill({ json: home }));
+  await page.route("**/api/admin/ui/home", route => route.fulfill({ json: home }));
   await page.goto("#/");
   const library = page.locator(".setup-tile").filter({ has: page.getByRole("heading", { name: "Library" }) });
   await expect(library).toContainText("Paused");
   await expect(library).toContainText("1 playlist paused");
   await expect(library).not.toContainText("Waiting for first sync");
 
-  const onboarding = structuredClone(responses["/api/admin/onboarding/status"]) as { migration?: Record<string, unknown> };
-  onboarding.migration = { ...onboarding.migration, waitingForAdministrator: [{ part: "kept_files", reason: "administrator_unknown", count: 1 }] };
-  await page.route("**/api/admin/onboarding/status", (route) => route.fulfill({ json: onboarding }));
-  await page.route("**/api/admin/downloads?*", (route) => route.fulfill({ json: { storage: "kept", files: [], totalSize: 0, totalSizeFormatted: "0 B", count: 0, managedCount: 0, diagnosticCount: 0 } }));
+  const onboarding = structuredClone(responses["/api/admin/onboarding/status"]) as {
+    migration?: Record<string, unknown>;
+  };
+  onboarding.migration = {
+    ...onboarding.migration,
+    waitingForAdministrator: [{ part: "kept_files", reason: "administrator_unknown", count: 1 }],
+  };
+  await page.route("**/api/admin/onboarding/status", route => route.fulfill({ json: onboarding }));
+  await page.route("**/api/admin/downloads?*", route =>
+    route.fulfill({
+      json: {
+        storage: "kept",
+        files: [],
+        totalSize: 0,
+        totalSizeFormatted: "0 B",
+        count: 0,
+        managedCount: 0,
+        diagnosticCount: 0,
+      },
+    }),
+  );
   await page.goto("#/library/kept");
   await expect(page.getByText("1 song from Allstarr 2 waits for the import.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open the import" })).toHaveAttribute("href", "#/settings/setup?step=legacy-environment");
+  await expect(page.getByRole("link", { name: "Open the import" })).toHaveAttribute(
+    "href",
+    "#/settings/setup?step=legacy-environment",
+  );
 });

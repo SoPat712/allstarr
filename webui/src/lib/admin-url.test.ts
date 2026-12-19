@@ -5,9 +5,13 @@ afterEach(() => vi.unstubAllGlobals());
 
 function setBasePath(content: string | null) {
   vi.stubGlobal("document", {
-    querySelector: vi.fn().mockReturnValue(content === null ? null : {
-      getAttribute: vi.fn().mockReturnValue(content),
-    }),
+    querySelector: vi.fn().mockReturnValue(
+      content === null
+        ? null
+        : {
+            getAttribute: vi.fn().mockReturnValue(content),
+          },
+    ),
   });
 }
 

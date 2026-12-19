@@ -1,7 +1,15 @@
 const targets = [
-  '[data-slot="button"]', ".icon-button", ".auth-submit", ".filter-chip", ".add-chip",
-  ".desktop-navigation a", ".mobile-navigation a", ".mobile-navigation button",
-  ".segmented-tabs a", ".segmented-tabs button", ".settings-nav > a",
+  '[data-slot="button"]',
+  ".icon-button",
+  ".auth-submit",
+  ".filter-chip",
+  ".add-chip",
+  ".desktop-navigation a",
+  ".mobile-navigation a",
+  ".mobile-navigation button",
+  ".segmented-tabs a",
+  ".segmented-tabs button",
+  ".settings-nav > a",
 ].join(",");
 
 /** Adds a pressed-state ripple to controls across the app, from one listener. */

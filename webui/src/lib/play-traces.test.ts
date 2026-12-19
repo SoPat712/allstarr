@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { playDuration, playPhase, playOutcome, playStart, playSource, playComparison, playActionError } from "./play-traces";
+import {
+  playDuration,
+  playPhase,
+  playOutcome,
+  playStart,
+  playSource,
+  playComparison,
+  playActionError,
+} from "./play-traces";
 
 describe("play history wording", () => {
   it("describes short, long and unavailable durations in words", () => {
@@ -18,10 +26,50 @@ describe("play history wording", () => {
     expect(playStart(null)).toBe("Start time not recorded");
   });
   it("names every start step without exposing phase keys", () => {
-    const phases = ["Route", "Account", "Lease", "Source", "Verify", "Retry", "Segments", "Process", "Headers", "FirstByte", "Preparation", "Kept", "Match",
-      "Request", "Opening", "Selection", "Acceptance", "Resolution", "Delivery", "Send"];
-    expect(phases.map(playPhase)).toEqual(["Choosing where to play", "Choosing an account", "Waiting for a turn", "Opening the source", "Checking the audio", "Trying again", "Loading audio pieces", "Preparing the audio", "Ready to send audio", "Sending the first audio", "Getting the song ready", "Checking saved copies", "Finding the song at each source",
-      "Receiving the request", "Looking up the song", "Choosing a source", "Checking the chosen source", "Noting what was chosen", "Preparing the response", "Waiting for the first audio"]);
+    const phases = [
+      "Route",
+      "Account",
+      "Lease",
+      "Source",
+      "Verify",
+      "Retry",
+      "Segments",
+      "Process",
+      "Headers",
+      "FirstByte",
+      "Preparation",
+      "Kept",
+      "Match",
+      "Request",
+      "Opening",
+      "Selection",
+      "Acceptance",
+      "Resolution",
+      "Delivery",
+      "Send",
+    ];
+    expect(phases.map(playPhase)).toEqual([
+      "Choosing where to play",
+      "Choosing an account",
+      "Waiting for a turn",
+      "Opening the source",
+      "Checking the audio",
+      "Trying again",
+      "Loading audio pieces",
+      "Preparing the audio",
+      "Ready to send audio",
+      "Sending the first audio",
+      "Getting the song ready",
+      "Checking saved copies",
+      "Finding the song at each source",
+      "Receiving the request",
+      "Looking up the song",
+      "Choosing a source",
+      "Checking the chosen source",
+      "Noting what was chosen",
+      "Preparing the response",
+      "Waiting for the first audio",
+    ]);
     expect(playPhase("future_step")).toBe("Preparing playback");
   });
   it("uses familiar source and outcome names", () => {
@@ -35,8 +83,9 @@ describe("play history wording", () => {
     expect(playSource("jellyfin-local", false, [])).toBe("Your library");
     expect(playSource("subsonic-local", false, [])).toBe("Your library");
     expect(playSource("jellyfin", false, [{ id: "jellyfin", name: "Family music" }])).toBe("Family music");
-    expect(playSource("unrecognized-source", false, [{ id: "unrecognized-source", name: "Unknown source" }]))
-      .toBe("Music source");
+    expect(playSource("unrecognized-source", false, [{ id: "unrecognized-source", name: "Unknown source" }])).toBe(
+      "Music source",
+    );
     expect(playOutcome("started")).toEqual({ state: "success", label: "Started" });
     expect(playOutcome("failed")).toEqual({ state: "failed", label: "Could not play" });
     expect(playOutcome("future_result")).toEqual({ state: "unknown", label: "Not recorded" });
@@ -55,8 +104,10 @@ describe("play comparison and action errors", () => {
     expect(rows.map(row => row.label)).toEqual(["Asked for", "Played"]);
     expect(rows[0].fields.map(field => field.text)).toEqual(["Song", "Singer", "Album", "3:05"]);
     expect(rows[1].fields.map(field => field.text)).toEqual(["Song live", "Singer", "3:21", "Apple Music"]);
-    expect(rows.map(row => row.fields.filter(field => field.different).map(field => field.text)))
-      .toEqual([[], ["Song live", "3:21"]]);
+    expect(rows.map(row => row.fields.filter(field => field.different).map(field => field.text))).toEqual([
+      [],
+      ["Song live", "3:21"],
+    ]);
     expect(playComparison({ ...play, differences: [] }, [])[1].fields.every(field => !field.different)).toBe(true);
   });
   it("shows the request and source when received facts were not recorded", () => {
@@ -64,15 +115,26 @@ describe("play comparison and action errors", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].fields.at(-1)?.text).toBe("Apple Music");
     expect(rows[0].fields.every(field => !field.different)).toBe(true);
-    expect(playComparison({ ...play, received: { tags: null } }, [])[1].fields.map(field => field.text))
-      .toEqual(["Unknown song", "Unknown artist", "—", "Apple Music"]);
+    expect(playComparison({ ...play, received: { tags: null } }, [])[1].fields.map(field => field.text)).toEqual([
+      "Unknown song",
+      "Unknown artist",
+      "—",
+      "Apple Music",
+    ]);
   });
   it("uses server sentences but hides codes, JSON and transport failures", () => {
-    expect(playActionError(new ApiError(503, "Unavailable", { error: "The library is unavailable. Try again later." })))
-      .toBe("The library is unavailable. Try again later.");
-    expect(playActionError(new ApiError(503, "Unavailable", { error: "Try again in 30 seconds" }))).toBe("Try again in 30 seconds");
-    for (const error of [new Error("Failed to fetch"), new ApiError(500, "Error", { error: "match_unavailable" }),
-      new ApiError(500, "Error", { error: '{"error":"failed"}' }), new ApiError(500, "Error", { error: "Failed at /private/library." })])
+    expect(
+      playActionError(new ApiError(503, "Unavailable", { error: "The library is unavailable. Try again later." })),
+    ).toBe("The library is unavailable. Try again later.");
+    expect(playActionError(new ApiError(503, "Unavailable", { error: "Try again in 30 seconds" }))).toBe(
+      "Try again in 30 seconds",
+    );
+    for (const error of [
+      new Error("Failed to fetch"),
+      new ApiError(500, "Error", { error: "match_unavailable" }),
+      new ApiError(500, "Error", { error: '{"error":"failed"}' }),
+      new ApiError(500, "Error", { error: "Failed at /private/library." }),
+    ])
       expect(playActionError(error)).toBe("That didn't work. Try again.");
   });
 });

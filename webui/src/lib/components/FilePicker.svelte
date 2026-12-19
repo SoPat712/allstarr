@@ -28,9 +28,9 @@
     {accept}
     {multiple}
     {disabled}
-    onchange={(event) => {
+    onchange={event => {
       const files = [...(event.currentTarget.files ?? [])];
-      names = files.map((file) => file.name).join(", ");
+      names = files.map(file => file.name).join(", ");
       onselect(files);
     }}
   />

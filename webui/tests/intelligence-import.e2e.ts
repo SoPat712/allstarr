@@ -34,42 +34,97 @@ async function mockImport(page: Page, options: { lastfmAccount?: boolean; public
     if (path.startsWith("/images/") || path.startsWith("/fonts/")) return route.abort();
     if (!path.startsWith("/api/admin/")) return route.continue();
     const reply = (body: unknown) => route.fulfill({ json: body });
-    if (path === "/api/admin/auth/me") return reply({ authenticated: true, backend: "Jellyfin", user: { id: "backend-listener", allstarrUserId: listenerId,
-        name: "Alex", isAdministrator: false } });
+    if (path === "/api/admin/auth/me")
+      return reply({
+        authenticated: true,
+        backend: "Jellyfin",
+        user: { id: "backend-listener", allstarrUserId: listenerId, name: "Alex", isAdministrator: false },
+      });
     if (path === "/api/admin/auth/oidc/status") return reply({ enabled: false });
-    if (path === "/api/admin/onboarding/status") return reply({ completed: true, setupOpen: false,
-      shouldRedirectToSetup: false, schemaVersion: "onboarding-v1", completedSteps: ["backend-identity"],
-      completionSource: "setup-guide", revision: 1, recoveryNotices: [],
-      migration: { available: false, completed: false, firstRun: false } });
-    if (path === "/api/admin/ui/schema") return reply({ activeBackend: "Jellyfin", settings: [],
-      priorityGroups: [], providers: [
-        { id: "listenbrainz", name: "ListenBrainz", categories: ["playlist"], settings: [] },
-        { id: "lastfm", name: "Last.fm", categories: ["playlist"], settings: [] },
-        { id: "jellyfin", name: "Jellyfin", categories: ["streaming"], settings: [] },
-      ] });
+    if (path === "/api/admin/onboarding/status")
+      return reply({
+        completed: true,
+        setupOpen: false,
+        shouldRedirectToSetup: false,
+        schemaVersion: "onboarding-v1",
+        completedSteps: ["backend-identity"],
+        completionSource: "setup-guide",
+        revision: 1,
+        recoveryNotices: [],
+        migration: { available: false, completed: false, firstRun: false },
+      });
+    if (path === "/api/admin/ui/schema")
+      return reply({
+        activeBackend: "Jellyfin",
+        settings: [],
+        priorityGroups: [],
+        providers: [
+          { id: "listenbrainz", name: "ListenBrainz", categories: ["playlist"], settings: [] },
+          { id: "lastfm", name: "Last.fm", categories: ["playlist"], settings: [] },
+          { id: "jellyfin", name: "Jellyfin", categories: ["streaming"], settings: [] },
+        ],
+      });
     if (path === "/api/admin/mixes") return reply([]);
-    if (path === "/api/admin/playlist-sources") return reply({
-      accounts: options.lastfmAccount === false ? [] : [{ id: lastfmAccountId, providerId: "lastfm",
-        displayName: "My Last.fm", ownerDisplayName: "Alex", accessLabel: "Personal account", scope: "personal" }],
-      blockedAccounts: [], providers: [
-        { id: "listenbrainz", displayName: "ListenBrainz", supportsPublicRead: options.publicRead !== false },
-        { id: "lastfm", displayName: "Last.fm", supportsPublicRead: false },
-      ],
-    });
+    if (path === "/api/admin/playlist-sources")
+      return reply({
+        accounts:
+          options.lastfmAccount === false
+            ? []
+            : [
+                {
+                  id: lastfmAccountId,
+                  providerId: "lastfm",
+                  displayName: "My Last.fm",
+                  ownerDisplayName: "Alex",
+                  accessLabel: "Personal account",
+                  scope: "personal",
+                },
+              ],
+        blockedAccounts: [],
+        providers: [
+          { id: "listenbrainz", displayName: "ListenBrainz", supportsPublicRead: options.publicRead !== false },
+          { id: "lastfm", displayName: "Last.fm", supportsPublicRead: false },
+        ],
+      });
     if (path.startsWith("/api/admin/playlist-sources/") && path.endsWith("/playlists")) {
       state.browsed.push(path);
       return reply({ items: [], nextCursor: null, isPartial: false });
     }
-    if (path === "/api/admin/media-targets") return reply({ targets: [{ id: targetId,
-      protocol: "jellyfin", backendInstanceId: "home", displayName: "Home music", credentialReferenceId: "home-listener" }] });
-    if (path === `/api/admin/media-targets/${targetId}/playlists`) return reply({ items: [{
-      id: "existing-playlist", name: "Evening music", trackCount: 12, writable: true,
-    }] });
+    if (path === "/api/admin/media-targets")
+      return reply({
+        targets: [
+          {
+            id: targetId,
+            protocol: "jellyfin",
+            backendInstanceId: "home",
+            displayName: "Home music",
+            credentialReferenceId: "home-listener",
+          },
+        ],
+      });
+    if (path === `/api/admin/media-targets/${targetId}/playlists`)
+      return reply({
+        items: [
+          {
+            id: "existing-playlist",
+            name: "Evening music",
+            trackCount: 12,
+            writable: true,
+          },
+        ],
+      });
     if (path === "/api/admin/playlist-links/resolve-url") {
       state.resolved.push(request.postDataJSON());
-      return reply({ source: { id: "listenbrainz", displayName: "ListenBrainz" }, kind: "playlist",
-        id: playlistMbid, providerAccountId: null, title: "Public discoveries", owner: "Alex",
-        trackCount: 25, artworkUrl: null });
+      return reply({
+        source: { id: "listenbrainz", displayName: "ListenBrainz" },
+        kind: "playlist",
+        id: playlistMbid,
+        providerAccountId: null,
+        title: "Public discoveries",
+        owner: "Alex",
+        trackCount: 25,
+        artworkUrl: null,
+      });
     }
     if (path === "/api/admin/playlist-links") {
       if (request.method() === "POST") {
@@ -83,12 +138,15 @@ async function mockImport(page: Page, options: { lastfmAccount?: boolean; public
       return reply({ id: "saved-schedule" });
     }
     if (path === `/api/admin/listeners/${listenerId}/playlist-forks`) return reply([]);
-    if (path === "/api/admin/provider-accounts") return reply({ accounts: [], audienceUsers: [], listenersCanConnectOwnAccounts: true });
+    if (path === "/api/admin/provider-accounts")
+      return reply({ accounts: [], audienceUsers: [], listenersCanConnectOwnAccounts: true });
     if (path === "/api/admin/providers/status") return reply([]);
-    if (path === "/api/admin/ui/provider-summaries" || path === "/api/admin/providers/use") return reply({ providers: [] });
+    if (path === "/api/admin/ui/provider-summaries" || path === "/api/admin/providers/use")
+      return reply({ providers: [] });
     if (path === "/api/admin/provider-diagnostics/deep-stream/latest") return reply({ measurements: [] });
     if (path === "/api/admin/jobs") return reply({ jobs: [], progress: [] });
-    if (path === "/api/admin/updates/stream") return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });
+    if (path === "/api/admin/updates/stream")
+      return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });
     return reply({});
   });
   return state;
@@ -102,7 +160,6 @@ async function openImport(page: Page) {
   await expect(dialog.getByRole("radio", { name: /Public ListenBrainz playlist/ })).toBeVisible();
   return dialog;
 }
-
 
 async function nextPlaylistOptions(dialog: Locator) {
   const next = dialog.getByRole("button", { name: "Next", exact: true });
@@ -121,30 +178,33 @@ async function capture(page: Page, name: string, width: number, theme: string) {
   await page.screenshot({ path: resolve(folder, `${name}-${width}-${theme}.png`) });
 }
 
-for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const) {
-  test(`Playlist source choices at ${width}px ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
-    const state = await mockImport(page);
-    const dialog = await openImport(page);
-    await dialog.getByRole("radio", { name: /Last\.fm/ }).check();
-    await expect(dialog.locator(".other-sources").getByRole("searchbox", { name: "Find a source playlist" })).toHaveCount(0);
-    await dialog.getByRole("radio", { name: /Top tracks/ }).check();
-    await expect(dialog.getByRole("button", { name: "Top tracks period" })).toContainText("All time");
-    await dialog.getByRole("button", { name: "Top tracks period" }).scrollIntoViewIfNeeded();
-    await capture(page, "lastfm-import-source", width, theme);
-    await dialog.getByRole("tab", { name: "Paste a link", exact: true }).click();
-    await dialog.getByRole("textbox", { name: "Paste a link" }).fill(playlistMbid);
-    await dialog.getByRole("textbox", { name: "Paste a link" }).press("Enter");
-    await expect(dialog.getByText("Public discoveries", { exact: true })).toBeVisible();
-    await capture(page, "listenbrainz-import-preview", width, theme);
-    expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    expect(state.browsed).toEqual([]);
-    expect(state.externalRequests).toEqual([]);
-  });
-}
+for (const width of [390, 1280])
+  for (const theme of ["light", "dark"] as const) {
+    test(`Playlist source choices at ${width}px ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
+      const state = await mockImport(page);
+      const dialog = await openImport(page);
+      await dialog.getByRole("radio", { name: /Last\.fm/ }).check();
+      await expect(
+        dialog.locator(".other-sources").getByRole("searchbox", { name: "Find a source playlist" }),
+      ).toHaveCount(0);
+      await dialog.getByRole("radio", { name: /Top tracks/ }).check();
+      await expect(dialog.getByRole("button", { name: "Top tracks period" })).toContainText("All time");
+      await dialog.getByRole("button", { name: "Top tracks period" }).scrollIntoViewIfNeeded();
+      await capture(page, "lastfm-import-source", width, theme);
+      await dialog.getByRole("tab", { name: "Paste a link", exact: true }).click();
+      await dialog.getByRole("textbox", { name: "Paste a link" }).fill(playlistMbid);
+      await dialog.getByRole("textbox", { name: "Paste a link" }).press("Enter");
+      await expect(dialog.getByText("Public discoveries", { exact: true })).toBeVisible();
+      await capture(page, "listenbrainz-import-preview", width, theme);
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(state.browsed).toEqual([]);
+      expect(state.externalRequests).toEqual([]);
+    });
+  }
 
 for (const source of [
   { label: "Loved tracks", id: "loved" },
@@ -162,9 +222,17 @@ for (const source of [
     }
     await finishOnce(dialog);
     expect(state.created).toHaveLength(1);
-    expect(state.created[0]).toMatchObject({ providerAccountId: lastfmAccountId, sourceProviderId: "lastfm",
-      sourcePlaylistId: source.id, importMode: "oneTime", trackRetention: "onDemand", targetPlaylistId: null,
-      targetProtocol: "jellyfin", targetBackendInstanceId: "home", targetCredentialReferenceId: "home-listener" });
+    expect(state.created[0]).toMatchObject({
+      providerAccountId: lastfmAccountId,
+      sourceProviderId: "lastfm",
+      sourcePlaylistId: source.id,
+      importMode: "oneTime",
+      trackRetention: "onDemand",
+      targetPlaylistId: null,
+      targetProtocol: "jellyfin",
+      targetBackendInstanceId: "home",
+      targetCredentialReferenceId: "home-listener",
+    });
     expect(state.created[0]).not.toHaveProperty("followNewest");
     expect(state.schedules).toEqual([]);
     expect(state.browsed).toEqual([]);
@@ -173,7 +241,9 @@ for (const source of [
 }
 
 for (const reference of [playlistMbid, `https://listenbrainz.org/playlist/${playlistMbid}`]) {
-  test(`ListenBrainz resolves a ${reference === playlistMbid ? "bare playlist MBID" : "playlist URL"}`, async ({ page }) => {
+  test(`ListenBrainz resolves a ${reference === playlistMbid ? "bare playlist MBID" : "playlist URL"}`, async ({
+    page,
+  }) => {
     const state = await mockImport(page, { lastfmAccount: false });
     const dialog = await openImport(page);
     await dialog.getByRole("tab", { name: "Paste a link", exact: true }).click();
@@ -184,8 +254,12 @@ for (const reference of [playlistMbid, `https://listenbrainz.org/playlist/${play
     await finishOnce(dialog);
     expect(state.resolved).toEqual([{ url: reference }]);
     expect(state.created).toHaveLength(1);
-    expect(state.created[0]).toMatchObject({ providerAccountId: null, sourceProviderId: "listenbrainz",
-      sourcePlaylistId: playlistMbid, importMode: "oneTime" });
+    expect(state.created[0]).toMatchObject({
+      providerAccountId: null,
+      sourceProviderId: "listenbrainz",
+      sourcePlaylistId: playlistMbid,
+      importMode: "oneTime",
+    });
     expect(state.externalRequests).toEqual([]);
   });
 }
@@ -195,7 +269,10 @@ test("Source availability keeps link import and offers a personal Last.fm connec
   await page.goto("/#/library/playlists");
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Import a playlist" });
-  await expect(dialog.getByRole("link", { name: "Connect Last.fm", exact: true })).toHaveAttribute("href", "#/sources/accounts?source=lastfm&connect=1");
+  await expect(dialog.getByRole("link", { name: "Connect Last.fm", exact: true })).toHaveAttribute(
+    "href",
+    "#/sources/accounts?source=lastfm&connect=1",
+  );
   await expect(dialog.getByRole("radio", { name: /Public ListenBrainz playlist/ })).toHaveCount(0);
   await dialog.getByRole("tab", { name: "Paste a link", exact: true }).click();
   await expect(dialog.getByRole("textbox", { name: "Paste a link" })).toBeVisible();
@@ -219,10 +296,19 @@ test("A Last.fm source can stay linked to an existing playlist with its chosen s
   await dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/, exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(state.created).toHaveLength(1);
-  expect(state.created[0]).toMatchObject({ importMode: "linked", targetPlaylistId: "existing-playlist",
-    sourceProviderId: "lastfm", sourcePlaylistId: "loved", providerAccountId: lastfmAccountId });
+  expect(state.created[0]).toMatchObject({
+    importMode: "linked",
+    targetPlaylistId: "existing-playlist",
+    sourceProviderId: "lastfm",
+    sourcePlaylistId: "loved",
+    providerAccountId: lastfmAccountId,
+  });
   expect(state.schedules).toHaveLength(1);
-  expect(state.schedules[0]).toMatchObject({ cronExpression: "0 * * * *", overlapPolicy: "skip", misfirePolicy: "runOnce" });
+  expect(state.schedules[0]).toMatchObject({
+    cronExpression: "0 * * * *",
+    overlapPolicy: "skip",
+    misfirePolicy: "runOnce",
+  });
   expect(state.browsed).toEqual([]);
   expect(state.externalRequests).toEqual([]);
 });

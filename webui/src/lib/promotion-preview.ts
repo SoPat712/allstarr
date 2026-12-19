@@ -7,7 +7,9 @@ export function createNamingPreview<T>(options: {
   let controller: AbortController | undefined;
   let revision = 0;
   function cancel() {
-    clearTimeout(timer); controller?.abort(); revision++;
+    clearTimeout(timer);
+    controller?.abort();
+    revision++;
   }
   return {
     change(script: string) {

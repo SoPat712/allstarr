@@ -8,7 +8,9 @@ export function readActivity<T>(url: string): Promise<T> {
   const key = adminUrl(url);
   const existing = reads.get(key);
   if (existing) return existing as Promise<T>;
-  const pending = json<T>(key).finally(() => { reads.delete(key); });
+  const pending = json<T>(key).finally(() => {
+    reads.delete(key);
+  });
   reads.set(key, pending);
   return pending;
 }
@@ -25,7 +27,10 @@ export function createActivityRefreshScheduler(refresh: () => void | Promise<voi
         try {
           if (typeof document === "undefined" || document.visibilityState !== "hidden") await refresh();
         } finally {
-          if (!disposed) timer = setTimeout(() => { void poll(); }, 5_000);
+          if (!disposed)
+            timer = setTimeout(() => {
+              void poll();
+            }, 5_000);
         }
       }
       void poll();

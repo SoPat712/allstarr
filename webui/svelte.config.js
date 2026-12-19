@@ -1,8 +1,7 @@
 import adapter from "@sveltejs/adapter-static";
 
 // Dev-only allowance so Impeccable live mode can load. Guarded by NODE_ENV.
-const __impeccableLiveDev =
-  process.env.NODE_ENV === "development" ? ["http://localhost:8400"] : [];
+const __impeccableLiveDev = process.env.NODE_ENV === "development" ? ["http://localhost:8400"] : [];
 
 /** @type {import("@sveltejs/kit").Config} */
 const config = {

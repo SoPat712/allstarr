@@ -1,8 +1,20 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { openOtherPlaylistSources, viewports, clickWhenStable, waitForSettledOptions, responses, routeRelease, mockApi, routes, stateRoutes } from "./app-api-mocks";
+import {
+  openOtherPlaylistSources,
+  viewports,
+  clickWhenStable,
+  waitForSettledOptions,
+  responses,
+  routeRelease,
+  mockApi,
+  routes,
+  stateRoutes,
+} from "./app-api-mocks";
 
-test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]); });
+test.afterEach(async ({ page }) => {
+  expect(await page.pageErrors()).toEqual([]);
+});
 
 for (const viewport of viewports) {
   test.describe(`${viewport.width}x${viewport.height}`, () => {
@@ -11,22 +23,23 @@ for (const viewport of viewports) {
     for (const [route, heading] of routes) {
       test(`${route} has no document overflow`, async ({ page }) => {
         const errors: string[] = [];
-        page.on("pageerror", (error) => errors.push(error.message));
+        page.on("pageerror", error => errors.push(error.message));
         const screenshotTheme = process.env.ALLSTARR_SCREENSHOT_THEME;
         if (screenshotTheme === "light" || screenshotTheme === "dark") {
-          await page.addInitScript((theme) => localStorage.setItem("allstarr.theme", theme), screenshotTheme);
+          await page.addInitScript(theme => localStorage.setItem("allstarr.theme", theme), screenshotTheme);
         }
         await mockApi(page);
         await page.goto(route);
         const pageHeading = page.getByRole("heading", { name: heading, level: 1 });
         await expect(pageHeading).toBeVisible();
-        await page.evaluate(() => new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        ));
+        await page.evaluate(
+          () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+        );
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
         expect((await pageHeading.boundingBox())?.y).toBeGreaterThanOrEqual(0);
-        await expect.poll(() => page.evaluate(() =>
-          document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+          .toBe(true);
         if (viewport.width <= 760) await expectContainedMobileGeometry(page);
         if (route === "#/activity") await expect(page.getByLabel("Search")).toBeVisible();
         expect(errors).toEqual([]);
@@ -64,14 +77,20 @@ for (const viewport of viewports) {
       await details.getByRole("button", { name: "Actions" }).click();
       await page.getByRole("menuitem", { name: "Edit settings" }).click();
       const settings = page.getByRole("dialog", { name: "Edit playlist settings" });
-      await expect(settings).not.toContainText(/native playlist|hybrid|materialized|write-back|projection mode|backend/i);
+      await expect(settings).not.toContainText(
+        /native playlist|hybrid|materialized|write-back|projection mode|backend/i,
+      );
       await expect(settings.locator(".playlist-settings-form")).toHaveCSS("overflow-y", "auto");
       const importCards = settings.locator(".pl-option-static");
       await expect(importCards).toHaveCount(2);
-      expect(await importCards.evaluateAll((cards) => cards.every((card) => {
-        const text = card.querySelector(".pl-option-text")!;
-        return text.getBoundingClientRect().width >= card.getBoundingClientRect().width - 40;
-      }))).toBe(true);
+      expect(
+        await importCards.evaluateAll(cards =>
+          cards.every(card => {
+            const text = card.querySelector(".pl-option-text")!;
+            return text.getBoundingClientRect().width >= card.getBoundingClientRect().width - 40;
+          }),
+        ),
+      ).toBe(true);
       await expect(settings.getByRole("button", { name: "Save settings" })).toBeInViewport();
       const settingsScreenshot = await page.screenshot({
         path: screenshotDirectory ? `${screenshotDirectory}/playlist-${viewport.width}-settings.png` : undefined,
@@ -95,7 +114,10 @@ for (const viewport of viewports) {
         const failedPaths = [...failures];
         await mockApi(errorPage, { fail: failedPaths });
         await errorPage.goto(route);
-        const errorSurface = route === "#/activity" ? errorPage.getByRole("alert", { name: "Event log unavailable", exact: true }) : errorPage.getByRole("alert");
+        const errorSurface =
+          route === "#/activity"
+            ? errorPage.getByRole("alert", { name: "Event log unavailable", exact: true })
+            : errorPage.getByRole("alert");
         await expect(errorSurface).toBeVisible();
         const retry = errorSurface.getByRole("button", { name: "Try again" });
         if (route === "#/activity") await retry.scrollIntoViewIfNeeded();
@@ -115,12 +137,16 @@ for (const viewport of viewports) {
       await page.route("**/api/admin/config", route => {
         if (route.request().method() === "POST") {
           saved = route.request().postDataJSON().updates;
-          return route.fulfill({ json: { message: "Runtime configuration updated.", updatedKeys: Object.keys(saved ?? {}) } });
+          return route.fulfill({
+            json: { message: "Runtime configuration updated.", updatedKeys: Object.keys(saved ?? {}) },
+          });
         }
-        return route.fulfill({ json: {
-          ...(responses["/api/admin/config"] as object),
-          providers: { streamingOrder: saved?.StreamingOrder ?? "lumen-audio" },
-        } });
+        return route.fulfill({
+          json: {
+            ...(responses["/api/admin/config"] as object),
+            providers: { streamingOrder: saved?.StreamingOrder ?? "lumen-audio" },
+          },
+        });
       });
       await page.goto("#/settings/advanced");
       const publicUrl = page.locator(".setting-field").filter({ has: page.getByText("Public URL", { exact: true }) });
@@ -128,7 +154,10 @@ for (const viewport of viewports) {
       await expect(publicUrl.locator("output")).toBeVisible();
       await expect(publicUrl.getByRole("textbox")).toHaveCount(0);
       await page.goto("#/settings/appearance");
-      await page.getByRole("radiogroup", { name: "Color theme", exact: true }).getByRole("radio", { name: "Dark", exact: true }).click();
+      await page
+        .getByRole("radiogroup", { name: "Color theme", exact: true })
+        .getByRole("radio", { name: "Dark", exact: true })
+        .click();
       await expect(page.locator("html")).toHaveClass(/dark/);
       await page.keyboard.press("Escape");
       await page.goto("#/settings/accounts");
@@ -152,23 +181,34 @@ for (const viewport of viewports) {
       await expect(savePlayback).toHaveCount(0);
       const routes = page.locator(".routing-group li[draggable=true]");
       // Centre the rows: on a landscape phone the bottom navigation bar covers the lower part of the screen.
-      await routes.nth(0).evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await routes.nth(0).evaluate(element => element.scrollIntoView({ block: "center" }));
       await expect(routes.nth(0)).toBeInViewport({ ratio: 1 });
       await expect(routes.nth(1)).toBeInViewport({ ratio: 1 });
       // Dragging while the view is still easing in can land on the wrong row.
-      await page.evaluate(() => Promise.all(document.getAnimations()
-        .filter((animation) => animation.timeline === document.timeline && animation.effect?.getTiming().iterations !== Infinity)
-        .map((animation) => animation.finished)));
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter(
+              animation =>
+                animation.timeline === document.timeline && animation.effect?.getTiming().iterations !== Infinity,
+            )
+            .map(animation => animation.finished),
+        ),
+      );
       await routes.nth(0).locator(".routing-index").dragTo(routes.nth(1).locator(".routing-index"));
       await expect(routes.nth(0)).toContainText("Future audio");
       await expect.poll(() => saved).toEqual({ StreamingOrder: "future-audio,lumen-audio" });
       await expect(page.getByText("Order saved", { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
       await expect(savePlayback).toHaveCount(0);
-      await expect.poll(() => page.evaluate(() =>
-        document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+        .toBe(true);
       await page.goto("#/integrations/services/lumen-audio");
-      await expect(page.getByRole("dialog", { name: "Lumen Audio", exact: true }).locator(".service-description")).toHaveText("Used for song details and playback.");
+      await expect(
+        page.getByRole("dialog", { name: "Lumen Audio", exact: true }).locator(".service-description"),
+      ).toHaveText("Used for song details and playback.");
       await page.goto("#/settings/extensions");
       await page.getByRole("button", { name: "Add extension" }).click();
       const addSource = page.getByRole("dialog", { name: "Add an extension" });
@@ -177,27 +217,39 @@ for (const viewport of viewports) {
       await expect(addSource.getByText("Add a catalog", { exact: true })).toBeVisible();
       await addSource.getByRole("tab", { name: "From a link" }).click();
       await expect(addSource.getByRole("button", { name: "Download and review" })).toBeInViewport();
-      await expect.poll(() => page.evaluate(() =>
-        document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+        .toBe(true);
       await addSource.getByRole("button", { name: "Close add an extension" }).click();
       await page.goto("#/settings/maintenance");
-      await expect(page.getByText("Choose a backup ZIP. Saved sign-ins are included; audio and caches need separate backups.", { exact: true })).toBeVisible();
+      await expect(
+        page.getByText("Choose a backup ZIP. Saved sign-ins are included; audio and caches need separate backups.", {
+          exact: true,
+        }),
+      ).toBeVisible();
       await expect(page.getByRole("button", { name: "Back up now" })).toBeVisible();
       await expect(page.getByText("No backups yet", { exact: true })).toBeVisible();
       await expect(page.locator(".transfer-card")).toHaveCount(0);
-      await expect.poll(() => page.evaluate(() =>
-        document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+        .toBe(true);
       await page.goto("#/settings/storage");
       const storage = page.locator(".settings-workspace");
       await expect(storage.getByRole("heading", { name: "Storage and speed", level: 2, exact: true })).toBeVisible();
       await expect(storage).toHaveAttribute("aria-busy", "false");
-      const advanced = storage.locator("details").filter({ has: page.getByText(
-        "Advanced: cache times, file checks and cleanup", { exact: true }) });
+      const advanced = storage
+        .locator("details")
+        .filter({ has: page.getByText("Advanced: cache times, file checks and cleanup", { exact: true }) });
       await advanced.locator(":scope > summary").click();
       // The verification card loads above the cache actions and changes their position.
-      await expect(storage.getByRole("article", { name: "Saved-file verification" })
-        .getByRole("button", { name: "Verify saved files", exact: true })).toBeEnabled();
-      await clickWhenStable(storage.locator(".cache-diagnostics-card").getByRole("button", { name: "Purge all cache", exact: true }));
+      await expect(
+        storage
+          .getByRole("article", { name: "Saved-file verification" })
+          .getByRole("button", { name: "Verify saved files", exact: true }),
+      ).toBeEnabled();
+      await clickWhenStable(
+        storage.locator(".cache-diagnostics-card").getByRole("button", { name: "Purge all cache", exact: true }),
+      );
       const dialog = page.getByRole("alertdialog", { name: "Remove cached files?" });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Remove cache" })).toBeInViewport();
@@ -213,7 +265,11 @@ for (const viewport of viewports) {
       await connect.getByRole("button", { name: "Next", exact: true }).click();
       await expect(connect.getByLabel("ListenBrainz token")).toBeVisible();
       await expect(connect.getByLabel("Listening address (optional)")).toBeVisible();
-      await expect(connect.getByText("Leave blank for ListenBrainz. A compatible server can use HTTPS, or HTTP on your private network.")).toBeVisible();
+      await expect(
+        connect.getByText(
+          "Leave blank for ListenBrainz. A compatible server can use HTTPS, or HTTP on your private network.",
+        ),
+      ).toBeVisible();
       await expect(connect.getByRole("button", { name: /^(Connect|Save changes)$/ })).toBeInViewport();
       await page.getByRole("button", { name: "Close source connection dialog" }).click();
       await page.goto("#/settings/discovery");
@@ -226,7 +282,10 @@ for (const viewport of viewports) {
       await expect(soundConnection).toBeHidden();
       await page.goto("#/integrations/accounts");
       await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
-      await page.locator(".service-account").getByRole("button", { name: /^Actions for / }).click();
+      await page
+        .locator(".service-account")
+        .getByRole("button", { name: /^Actions for / })
+        .click();
       await page.getByRole("menuitem", { name: "Edit access" }).click();
       const access = page.locator(".access-dialog");
       await expect(access).toBeVisible();
@@ -240,22 +299,33 @@ for (const viewport of viewports) {
       await access.getByRole("button", { name: "Save access" }).click();
       await expect(access).toBeHidden();
 
-      await page.locator(".service-account").getByRole("button", { name: /^Actions for / }).click();
+      await page
+        .locator(".service-account")
+        .getByRole("button", { name: /^Actions for / })
+        .click();
       await page.getByRole("menuitem", { name: "Edit access" }).click();
       await expect(page.getByRole("radio", { name: "One library" })).toHaveCount(0);
       await page.getByRole("radio", { name: "Shared" }).check();
       await page.getByRole("button", { name: "Save access" }).click();
-      await expect(page.getByRole("alertdialog", { name: "Share this connection with household users?" })).toBeVisible();
+      await expect(
+        page.getByRole("alertdialog", { name: "Share this connection with household users?" }),
+      ).toBeVisible();
     });
 
     test("A listener connects only Personal accounts", async ({ page }) => {
       await mockApi(page);
-      await page.route("**/api/admin/auth/me", (route) => route.fulfill({ json: {
-        authenticated: true, backend: "Jellyfin", listenersCanConnectOwnAccounts: true,
-        user: { id: "listener", name: "Listener", isAdministrator: false },
-      } }));
+      await page.route("**/api/admin/auth/me", route =>
+        route.fulfill({
+          json: {
+            authenticated: true,
+            backend: "Jellyfin",
+            listenersCanConnectOwnAccounts: true,
+            user: { id: "listener", name: "Listener", isAdministrator: false },
+          },
+        }),
+      );
       const writes: Record<string, unknown>[] = [];
-      await page.route("**/api/admin/provider-accounts", async (route) => {
+      await page.route("**/api/admin/provider-accounts", async route => {
         if (route.request().method() !== "POST") return route.fallback();
         writes.push(route.request().postDataJSON());
         await route.fulfill({ status: 201, json: { id: "new-account", revision: 1, enabled: true } });
@@ -273,30 +343,58 @@ for (const viewport of viewports) {
       await dialog.getByRole("button", { name: /^(Connect|Save changes)$/ }).click();
       await expect(dialog).toBeHidden();
       expect(writes).toHaveLength(1);
-      expect(writes[0]).toMatchObject({ providerId: "spotify", displayName: "", scope: "Personal", secret: { sessionCookie: "fixture-only-cookie" } });
+      expect(writes[0]).toMatchObject({
+        providerId: "spotify",
+        displayName: "",
+        scope: "Personal",
+        secret: { sessionCookie: "fixture-only-cookie" },
+      });
     });
 
-    test("A listener keeps existing account controls when connections are off and Shared accounts are read-only", async ({ page }) => {
+    test("A listener keeps existing account controls when connections are off and Shared accounts are read-only", async ({
+      page,
+    }) => {
       await mockApi(page);
-      await page.route("**/api/admin/auth/me", (route) => route.fulfill({ json: {
-        authenticated: true, backend: "Jellyfin", listenersCanConnectOwnAccounts: false,
-        user: { id: "listener", name: "Listener", isAdministrator: false },
-      } }));
+      await page.route("**/api/admin/auth/me", route =>
+        route.fulfill({
+          json: {
+            authenticated: true,
+            backend: "Jellyfin",
+            listenersCanConnectOwnAccounts: false,
+            user: { id: "listener", name: "Listener", isAdministrator: false },
+          },
+        }),
+      );
       const fixture = responses["/api/admin/provider-accounts"] as { accounts: Record<string, unknown>[] };
       let shared = false;
-      await page.route("**/api/admin/provider-accounts", (route) => route.fulfill({ json: {
-        listenersCanConnectOwnAccounts: false, audienceUsers: [], accounts: [{ ...fixture.accounts[0],
-          scope: shared ? "Shared" : "Personal", ownerUserId: shared ? null : "listener",
-          canManage: !shared, canChangeAudience: false,
-          configuration: shared ? {} : { region: "ca" }, configuredFields: shared ? [] : ["region"],
-        }],
-      } }));
+      await page.route("**/api/admin/provider-accounts", route =>
+        route.fulfill({
+          json: {
+            listenersCanConnectOwnAccounts: false,
+            audienceUsers: [],
+            accounts: [
+              {
+                ...fixture.accounts[0],
+                scope: shared ? "Shared" : "Personal",
+                ownerUserId: shared ? null : "listener",
+                canManage: !shared,
+                canChangeAudience: false,
+                configuration: shared ? {} : { region: "ca" },
+                configuredFields: shared ? [] : ["region"],
+              },
+            ],
+          },
+        }),
+      );
       await page.goto("#/integrations/accounts");
       await expect(page.locator(".connect-source-dialog")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Connect account" })).toHaveCount(0);
       await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
       await expect(page.getByRole("button", { name: "Edit configuration", exact: true })).toBeVisible();
-      await page.locator(".service-account").getByRole("button", { name: /^Actions for / }).click();
+      await page
+        .locator(".service-account")
+        .getByRole("button", { name: /^Actions for / })
+        .click();
       await expect(page.getByRole("menuitem", { name: /^(Disable|Pause)$/ })).toBeVisible();
       await expect(page.getByRole("menuitem", { name: "Edit access" })).toHaveCount(0);
       await page.keyboard.press("Escape");
@@ -366,14 +464,11 @@ test("Shared visual tokens meet typography, geometry, and contrast floors", asyn
       sample.remove();
       return color;
     };
-    const channels = (value: string) =>
-      (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+    const channels = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
     const luminance = (value: string) => {
-      const [red, green, blue] = channels(value).map((channel) => {
+      const [red, green, blue] = channels(value).map(channel => {
         const normalized = channel / 255;
-        return normalized <= 0.04045
-          ? normalized / 12.92
-          : ((normalized + 0.055) / 1.055) ** 2.4;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
       });
       return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
     };
@@ -383,16 +478,21 @@ test("Shared visual tokens meet typography, geometry, and contrast floors", asyn
     };
     const canvas = resolveColor("var(--color-canvas)");
     const result = {
-      spacing: ["--space-1", "--space-2", "--space-3", "--space-4"].map((token) =>
-        Number.parseFloat(root.getPropertyValue(token)) * 16),
-      controls: ["--control-sm", "--control-md", "--control-lg"].map((token) =>
-        Number.parseFloat(root.getPropertyValue(token)) * 16),
-      icons: ["--icon-sm", "--icon-md", "--icon-lg", "--icon-xl"].map((token) =>
-        Number.parseFloat(root.getPropertyValue(token)) * 16),
-      radii: ["--radius-sm", "--radius-md", "--radius-lg"].map((token) =>
-        Number.parseFloat(root.getPropertyValue(token)) * 16),
-      dataGeometry: ["--data-row-height", "--data-artwork-size"].map((token) =>
-        Number.parseFloat(root.getPropertyValue(token)) * 16),
+      spacing: ["--space-1", "--space-2", "--space-3", "--space-4"].map(
+        token => Number.parseFloat(root.getPropertyValue(token)) * 16,
+      ),
+      controls: ["--control-sm", "--control-md", "--control-lg"].map(
+        token => Number.parseFloat(root.getPropertyValue(token)) * 16,
+      ),
+      icons: ["--icon-sm", "--icon-md", "--icon-lg", "--icon-xl"].map(
+        token => Number.parseFloat(root.getPropertyValue(token)) * 16,
+      ),
+      radii: ["--radius-sm", "--radius-md", "--radius-lg"].map(
+        token => Number.parseFloat(root.getPropertyValue(token)) * 16,
+      ),
+      dataGeometry: ["--data-row-height", "--data-artwork-size"].map(
+        token => Number.parseFloat(root.getPropertyValue(token)) * 16,
+      ),
       fonts: [Number.parseFloat(root.getPropertyValue("--text-sm")) * 16, Number.parseFloat(eyebrow.fontSize)],
       contrast: {
         body: contrast(getComputedStyle(document.body).color, canvas),
@@ -430,7 +530,7 @@ test("Shared search fields reserve icon space", async ({ page }) => {
     await page.goto(route);
     const input = page.getByRole("searchbox", { name: label });
     await expect(input).toBeVisible();
-    const spacing = await input.evaluate((element) => {
+    const spacing = await input.evaluate(element => {
       const inputBounds = element.getBoundingClientRect();
       const iconBounds = element.previousElementSibling!.getBoundingClientRect();
       return {
@@ -468,7 +568,9 @@ test("Dashboard primary tracks stay geometrically aligned", async ({ page }) => 
   const setupTiles = page.locator(".setup-grid > .setup-tile");
   await expect(setupTiles).toHaveCount(6);
   const homeBoxes = await setupTiles.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
-  expect(Math.max(...homeBoxes.map(box => box.width)) - Math.min(...homeBoxes.map(box => box.width))).toBeLessThanOrEqual(1);
+  expect(
+    Math.max(...homeBoxes.map(box => box.width)) - Math.min(...homeBoxes.map(box => box.width)),
+  ).toBeLessThanOrEqual(1);
   expect(Math.abs(homeBoxes[0].y - homeBoxes[2].y)).toBeLessThanOrEqual(1);
   await expectSameTrack(".home-view", ".home-summary");
   await expectSameTrack(".home-summary", ".home-mixes");
@@ -509,8 +611,9 @@ test("Dashboard primary tracks stay geometrically aligned", async ({ page }) => 
   expect(lastPanel).toBeTruthy();
   expect(mobileNav).toBeTruthy();
   expect(lastPanel!.y + lastPanel!.height).toBeLessThanOrEqual(mobileNav!.y + 1);
-  const workspaceBottomPadding = await page.locator(".workspace").evaluate((element) =>
-    Number.parseFloat(getComputedStyle(element).paddingBottom));
+  const workspaceBottomPadding = await page
+    .locator(".workspace")
+    .evaluate(element => Number.parseFloat(getComputedStyle(element).paddingBottom));
   expect(workspaceBottomPadding).toBeGreaterThanOrEqual(mobileNav!.height);
 });
 
@@ -520,8 +623,18 @@ test("Compact panel headings keep actions aligned and contained", async ({ page 
 
   for (const { route, heading, actions, stacked } of [
     { route: "#/library/playlists", heading: ".library-heading", actions: ".library-actions", stacked: false },
-    { route: "#/library/cached", heading: ".library-downloads-heading", actions: ".library-downloads-heading-actions", stacked: false },
-    { route: "#/integrations/services", heading: ".sources-heading", actions: ".sources-heading-actions", stacked: true },
+    {
+      route: "#/library/cached",
+      heading: ".library-downloads-heading",
+      actions: ".library-downloads-heading-actions",
+      stacked: false,
+    },
+    {
+      route: "#/integrations/services",
+      heading: ".sources-heading",
+      actions: ".sources-heading-actions",
+      stacked: true,
+    },
   ]) {
     await page.goto(route);
     const panelHeading = page.locator(heading);
@@ -543,7 +656,9 @@ test("Compact panel headings keep actions aligned and contained", async ({ page 
     } else {
       expect(copyBox!.x + copyBox!.width).toBeLessThanOrEqual(actionBox!.x);
       // Text sits on fractional pixels, so compare the centres as drawn: rounded to whole pixels.
-      expect(Math.abs(Math.round(copyBox!.y + copyBox!.height / 2) - Math.round(actionBox!.y + actionBox!.height / 2))).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(Math.round(copyBox!.y + copyBox!.height / 2) - Math.round(actionBox!.y + actionBox!.height / 2)),
+      ).toBeLessThanOrEqual(1);
     }
     expect(await panelHeading.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   }
@@ -552,8 +667,9 @@ test("Compact panel headings keep actions aligned and contained", async ({ page 
   const playlistActions = page.locator(".library-actions");
   await expect(playlistActions.getByRole("button", { name: "Refresh playlists", exact: true })).toBeVisible();
   await expect(playlistActions.getByRole("button", { name: "Import playlist", exact: true })).toBeVisible();
-  const actionButtons = await playlistActions.getByRole("button").evaluateAll(items =>
-    items.map(item => item.getBoundingClientRect().toJSON()));
+  const actionButtons = await playlistActions
+    .getByRole("button")
+    .evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
   expect(actionButtons).toHaveLength(2);
   expect(Math.abs(actionButtons[0].y - actionButtons[1].y)).toBeLessThanOrEqual(1);
   expect(actionButtons[0].x + actionButtons[0].width).toBeLessThanOrEqual(actionButtons[1].x);
@@ -563,7 +679,7 @@ test("Contextual dialog tabs scroll inside their panels at narrow widths", async
   await page.setViewportSize({ width: 320, height: 844 });
   const screenshotTheme = process.env.ALLSTARR_SCREENSHOT_THEME;
   if (screenshotTheme === "light" || screenshotTheme === "dark")
-    await page.addInitScript((theme) => localStorage.setItem("allstarr.theme", theme), screenshotTheme);
+    await page.addInitScript(theme => localStorage.setItem("allstarr.theme", theme), screenshotTheme);
   await mockApi(page);
 
   await page.goto("#/library/playlists");
@@ -572,9 +688,11 @@ test("Contextual dialog tabs scroll inside their panels at narrow widths", async
   await expect(playlist).not.toContainText("Where songs play from");
   await expect(playlist.locator(".playlist-facts")).toBeVisible();
   await expect(playlist.locator(".playlist-overview .contextual-tabs")).toHaveCount(0);
-  expect(await playlist.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await playlist.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   if (process.env.ALLSTARR_SCREENSHOT_DIR)
-    await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/${screenshotTheme ?? "system"}-mobile-320-playlist-tabs.png` });
+    await page.screenshot({
+      path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/${screenshotTheme ?? "system"}-mobile-320-playlist-tabs.png`,
+    });
   await playlist.getByRole("button", { name: "Close" }).click();
 
   await page.goto("#/integrations/services");
@@ -583,7 +701,9 @@ test("Contextual dialog tabs scroll inside their panels at narrow widths", async
   await expect(page.getByRole("heading", { name: "Lumen Audio", level: 2 })).toBeVisible();
   await expectContainedMobileGeometry(page);
   if (process.env.ALLSTARR_SCREENSHOT_DIR)
-    await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/${screenshotTheme ?? "system"}-mobile-320-source-page.png` });
+    await page.screenshot({
+      path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/${screenshotTheme ?? "system"}-mobile-320-source-page.png`,
+    });
 });
 
 test("Compact dialogs share symmetric actions and readable progress", async ({ page }) => {
@@ -598,17 +718,24 @@ test("Compact dialogs share symmetric actions and readable progress", async ({ p
   await page.getByRole("button", { name: "Import playlist" }).click();
   const playlistDialog = page.getByRole("dialog", { name: "Import a playlist" });
   await expect(playlistDialog).toBeVisible();
-  const steps = await playlistDialog.locator(".playlist-add-steps button").evaluateAll((buttons) =>
-    buttons.map((button) => {
-      const rect = button.getBoundingClientRect(), area = getComputedStyle(button, "::after");
-      return { height: Math.max(rect.height, area.content === "none" ? 0 : parseFloat(area.minHeight) || 0), width: rect.width, y: Math.round(rect.y) };
+  const steps = await playlistDialog.locator(".playlist-add-steps button").evaluateAll(buttons =>
+    buttons.map(button => {
+      const rect = button.getBoundingClientRect(),
+        area = getComputedStyle(button, "::after");
+      return {
+        height: Math.max(rect.height, area.content === "none" ? 0 : parseFloat(area.minHeight) || 0),
+        width: rect.width,
+        y: Math.round(rect.y),
+      };
     }),
   );
   expect(new Set(steps.map(({ y }) => y)).size).toBe(1);
   expect(steps.every(({ height }) => height >= 44)).toBe(true);
-  expect(Math.max(...steps.map(({ width }) => width)) - Math.min(...steps.map(({ width }) => width))).toBeLessThanOrEqual(1);
-  const playlistActions = await playlistDialog.locator(":scope > .dialog-actions > *").evaluateAll((actions) =>
-    actions.map((action) => {
+  expect(
+    Math.max(...steps.map(({ width }) => width)) - Math.min(...steps.map(({ width }) => width)),
+  ).toBeLessThanOrEqual(1);
+  const playlistActions = await playlistDialog.locator(":scope > .dialog-actions > *").evaluateAll(actions =>
+    actions.map(action => {
       const rect = action.getBoundingClientRect();
       return { width: rect.width, y: Math.round(rect.y) };
     }),
@@ -633,11 +760,14 @@ test("Compact dialogs share symmetric actions and readable progress", async ({ p
     entrance.pause();
     const duration = Number(entrance.effect!.getComputedTiming().duration);
     const samples = Array.from({ length: 100 }, (_, index) => {
-      entrance.currentTime = duration * index / 100;
+      entrance.currentTime = (duration * index) / 100;
       return {
         time: entrance.currentTime,
         transform: getComputedStyle(element).transform,
-        heights: Array.from(element.querySelectorAll(".sources-heading-actions button"), button => button.getBoundingClientRect().height)
+        heights: Array.from(
+          element.querySelectorAll(".sources-heading-actions button"),
+          button => button.getBoundingClientRect().height,
+        ),
       };
     });
     entrance.finish();
@@ -646,13 +776,16 @@ test("Compact dialogs share symmetric actions and readable progress", async ({ p
   expect(entranceSamples, JSON.stringify(entranceSamples.slice(0, 5))).toEqual([]);
   for (const width of [320, 390, 650]) {
     await page.setViewportSize({ width, height: 844 });
-    const serviceActions = await serviceButtons.evaluateAll((buttons) =>
-      buttons.map((button) => {
+    const serviceActions = await serviceButtons.evaluateAll(buttons =>
+      buttons.map(button => {
         const rect = button.getBoundingClientRect();
         return { contained: button.scrollWidth <= button.clientWidth, right: rect.right, height: rect.height };
       }),
     );
-    expect(serviceActions.every(({ contained, right }) => contained && right <= width), `${width}px ${JSON.stringify(serviceActions)}`).toBe(true);
+    expect(
+      serviceActions.every(({ contained, right }) => contained && right <= width),
+      `${width}px ${JSON.stringify(serviceActions)}`,
+    ).toBe(true);
     expect(serviceActions.every(({ height }) => height >= 44)).toBe(true);
   }
   await page.setViewportSize({ width: 320, height: 844 });
@@ -661,17 +794,22 @@ test("Compact dialogs share symmetric actions and readable progress", async ({ p
   const sourceDialog = page.getByRole("dialog", { name: "Connect an account" });
   await expect(sourceDialog).toBeVisible();
   await expect(sourceDialog.locator(":scope > .dialog-actions > *")).toHaveCount(2);
-  const sourceActions = await sourceDialog.locator(":scope > .dialog-actions > *").evaluateAll((actions) =>
-    actions.map((action) => {
-      const rect = action.getBoundingClientRect(), area = getComputedStyle(action, "::after");
-      return { height: Math.max(rect.height, area.content === "none" ? 0 : parseFloat(area.minHeight) || 0), width: rect.width, y: rect.y };
+  const sourceActions = await sourceDialog.locator(":scope > .dialog-actions > *").evaluateAll(actions =>
+    actions.map(action => {
+      const rect = action.getBoundingClientRect(),
+        area = getComputedStyle(action, "::after");
+      return {
+        height: Math.max(rect.height, area.content === "none" ? 0 : parseFloat(area.minHeight) || 0),
+        width: rect.width,
+        y: rect.y,
+      };
     }),
   );
   expect(sourceActions).toHaveLength(2);
   expect(sourceActions.every(({ height }) => height >= 44)).toBe(true);
   expect(Math.abs(sourceActions[0].width - sourceActions[1].width)).toBeLessThanOrEqual(1);
   expect(Math.abs(sourceActions[0].y - sourceActions[1].y)).toBeGreaterThanOrEqual(44);
-  expect(await sourceDialog.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+  expect(await sourceDialog.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
 });
 
 test("Sparse data surfaces use the shared compact empty state", async ({ page }) => {
@@ -694,14 +832,20 @@ test("Sparse data surfaces use the shared compact empty state", async ({ page })
   await page.goto("#/activity");
   await expectCompactEmpty(".event-log-panel .empty-state", "No activity yet");
 
-  await page.route("**/api/admin/downloads**", (route) => route.fulfill({
-    contentType: "application/json",
-    body: JSON.stringify({
-      storage: new URL(route.request().url()).searchParams.get("storage"),
-      files: [], totalSize: 0, totalSizeFormatted: "0 B", count: 0,
-      managedCount: 0, diagnosticCount: 0,
+  await page.route("**/api/admin/downloads**", route =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        storage: new URL(route.request().url()).searchParams.get("storage"),
+        files: [],
+        totalSize: 0,
+        totalSizeFormatted: "0 B",
+        count: 0,
+        managedCount: 0,
+        diagnosticCount: 0,
+      }),
     }),
-  }));
+  );
   await page.goto("#/library/cached");
   await expectCompactEmpty(".library-downloads .empty-state", "No cached songs");
 });
@@ -717,14 +861,33 @@ test("Operational tables adapt before the workspace needs horizontal scrolling",
       await page.goto(route);
       const surface = page.locator(selector);
       await expect(surface.locator(row).first()).toBeVisible();
-      await expect.poll(() => surface.evaluate(element => element.scrollWidth - element.clientWidth),
-        { message: `${route} fits at ${width}px` }).toBeLessThanOrEqual(1);
+      await expect
+        .poll(() => surface.evaluate(element => element.scrollWidth - element.clientWidth), {
+          message: `${route} fits at ${width}px`,
+        })
+        .toBeLessThanOrEqual(1);
       if (selector === ".accounts-table-wrap") {
-        await expect.poll(() => surface.locator("td:not(:first-child)").evaluateAll(cells => cells
-          .filter(cell => cell.scrollWidth > cell.clientWidth + 1)
-          .map(cell => ({ label: cell.getAttribute("data-label"), text: cell.textContent?.trim(), width: cell.clientWidth, scroll: cell.scrollWidth,
-            children: [...cell.children].map(child => ({ class: child.className, width: child.getBoundingClientRect().width, scroll: child.scrollWidth })) }))),
-        { message: `Account cells fit at ${width}px` }).toEqual([]);
+        await expect
+          .poll(
+            () =>
+              surface.locator("td:not(:first-child)").evaluateAll(cells =>
+                cells
+                  .filter(cell => cell.scrollWidth > cell.clientWidth + 1)
+                  .map(cell => ({
+                    label: cell.getAttribute("data-label"),
+                    text: cell.textContent?.trim(),
+                    width: cell.clientWidth,
+                    scroll: cell.scrollWidth,
+                    children: [...cell.children].map(child => ({
+                      class: child.className,
+                      width: child.getBoundingClientRect().width,
+                      scroll: child.scrollWidth,
+                    })),
+                  })),
+              ),
+            { message: `Account cells fit at ${width}px` },
+          )
+          .toEqual([]);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
@@ -748,10 +911,14 @@ for (const theme of ["light", "dark"]) {
     await expect(navigation).toHaveAttribute("inert", "");
     await home.focus();
     await expect(home).not.toBeFocused();
-    expect(await navigation.locator("a, button").evaluateAll(elements => elements.every(element => {
-      const box = element.getBoundingClientRect();
-      return !element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-    }))).toBe(true);
+    expect(
+      await navigation.locator("a, button").evaluateAll(elements =>
+        elements.every(element => {
+          const box = element.getBoundingClientRect();
+          return !element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }),
+      ),
+    ).toBe(true);
     const layers = await page.evaluate(() => ({
       navigation: Number.parseInt(getComputedStyle(document.querySelector(".sidebar")!).zIndex),
       overlay: Number.parseInt(getComputedStyle(document.querySelector(".side-panel-overlay")!).zIndex),
@@ -765,8 +932,10 @@ for (const theme of ["light", "dark"]) {
       const sheet = await panel.boundingBox();
       const overlay = await page.locator(".side-panel-overlay").boundingBox();
       const footer = await panel.locator(".panel-footer").boundingBox();
-      expect(sheet!.y).toBe(0); expect(sheet!.height).toBe(height);
-      expect(overlay!.y).toBe(0); expect(overlay!.height).toBe(height);
+      expect(sheet!.y).toBe(0);
+      expect(sheet!.height).toBe(height);
+      expect(overlay!.y).toBe(0);
+      expect(overlay!.height).toBe(height);
       expect(footer!.y + footer!.height).toBeCloseTo(height, 0);
     }
     await page.setViewportSize({ width: 1280, height: 667 });
@@ -784,8 +953,10 @@ for (const theme of ["light", "dark"]) {
     await expect(panel).toHaveCount(0);
     await expect(opener).toBeFocused();
     await expect(navigation).not.toHaveAttribute("inert");
-    await home.focus(); await expect(home).toBeFocused();
-    await home.click(); await expect(page).toHaveURL(/#\/$/);
+    await home.focus();
+    await expect(home).toBeFocused();
+    await home.click();
+    await expect(page).toHaveURL(/#\/$/);
   });
 }
 
@@ -832,7 +1003,9 @@ for (const width of [390, 1280]) {
     const fixture = responses["/api/admin/provider-accounts"] as { accounts: { enabled: boolean; revision: number }[] };
     let account = { ...fixture.accounts[0] };
     const changes: boolean[] = [];
-    await page.route("**/api/admin/provider-accounts", route => route.fulfill({ json: { ...fixture, accounts: [account] } }));
+    await page.route("**/api/admin/provider-accounts", route =>
+      route.fulfill({ json: { ...fixture, accounts: [account] } }),
+    );
     await page.route("**/api/admin/provider-accounts/account", route => {
       const update = route.request().postDataJSON();
       changes.push(update.enabled);
@@ -846,7 +1019,8 @@ for (const width of [390, 1280]) {
     await panel.getByRole("button", { name: "Actions for Lumen account" }).click();
     await page.getByRole("menuitem", { name: "Disable", exact: true }).click();
     const undo = region.getByRole("button", { name: "Undo", exact: true });
-    await undo.focus(); await expect(undo).toBeFocused();
+    await undo.focus();
+    await expect(undo).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(region.locator(".toast")).toHaveCount(0);
     expect(changes).toEqual([false, true]);
@@ -857,7 +1031,8 @@ for (const width of [390, 1280]) {
     await expect(undo).toBeVisible();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
     await expect(panel).toHaveCount(0);
-    await undo.focus(); await expect(undo).toBeFocused();
+    await undo.focus();
+    await expect(undo).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(region.locator(".toast")).toHaveCount(0);
     expect(changes).toEqual([false, true, false, true]);
@@ -865,78 +1040,143 @@ for (const width of [390, 1280]) {
 }
 
 for (const target of [
-  { name: "Home", route: "#/", endpoint: "/api/admin/ui/now-playing", fixture: "/api/admin/ui/now-playing", field: "items", property: "title" },
-  { name: "Sources", route: "#/integrations/services", endpoint: "/api/admin/ui/schema", fixture: "/api/admin/ui/schema", field: "providers", property: "name" },
-  { name: "Activity", route: "#/activity", endpoint: "/api/admin/ui/activity", fixture: "/api/admin/ui/activity?limit=8", field: "items", property: "label" },
-  { name: "Playlists", route: "#/library/playlists", endpoint: "/api/admin/playlist-links", fixture: "/api/admin/playlist-links", field: "playlistLinks", property: "name" },
-  { name: "Storage", route: "#/library/cached", endpoint: "/api/admin/downloads", fixture: "", field: "files", property: "title" },
-]) for (const width of [390, 1280]) {
-  test(`freshness reconciles ${target.name} silently at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await mockApi(page);
-    await page.addInitScript(() => {
-      class Stream {
-        listeners = new Map<string, (event: MessageEvent<string>) => void>();
-        onerror?: () => void;
-        constructor() { (window as any).__freshnessStream = this; }
-        addEventListener(name: string, listener: (event: MessageEvent<string>) => void) {
-          this.listeners.set(name, listener);
-          if (name === "stream-status") setTimeout(() => listener(new MessageEvent(name, { data: "{}" })), 0);
+  {
+    name: "Home",
+    route: "#/",
+    endpoint: "/api/admin/ui/now-playing",
+    fixture: "/api/admin/ui/now-playing",
+    field: "items",
+    property: "title",
+  },
+  {
+    name: "Sources",
+    route: "#/integrations/services",
+    endpoint: "/api/admin/ui/schema",
+    fixture: "/api/admin/ui/schema",
+    field: "providers",
+    property: "name",
+  },
+  {
+    name: "Activity",
+    route: "#/activity",
+    endpoint: "/api/admin/ui/activity",
+    fixture: "/api/admin/ui/activity?limit=8",
+    field: "items",
+    property: "label",
+  },
+  {
+    name: "Playlists",
+    route: "#/library/playlists",
+    endpoint: "/api/admin/playlist-links",
+    fixture: "/api/admin/playlist-links",
+    field: "playlistLinks",
+    property: "name",
+  },
+  {
+    name: "Storage",
+    route: "#/library/cached",
+    endpoint: "/api/admin/downloads",
+    fixture: "",
+    field: "files",
+    property: "title",
+  },
+])
+  for (const width of [390, 1280]) {
+    test(`freshness reconciles ${target.name} silently at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockApi(page);
+      await page.addInitScript(() => {
+        class Stream {
+          listeners = new Map<string, (event: MessageEvent<string>) => void>();
+          onerror?: () => void;
+          constructor() {
+            (window as any).__freshnessStream = this;
+          }
+          addEventListener(name: string, listener: (event: MessageEvent<string>) => void) {
+            this.listeners.set(name, listener);
+            if (name === "stream-status") setTimeout(() => listener(new MessageEvent(name, { data: "{}" })), 0);
+          }
+          close() {}
         }
-        close() {}
-      }
-      Object.defineProperty(window, "EventSource", { value: Stream });
-    });
-    let version = 1;
-    let hold = false;
-    const gate: { release?: () => void } = {};
-    const openGate = () => gate.release?.();
-    await page.route(url => url.pathname === target.endpoint, async route => {
-      if (hold) await new Promise<void>(resolve => { gate.release = resolve; });
-      const body = target.fixture ? structuredClone(responses[target.fixture]) as Record<string, any> : {
-        storage: "cache", files: [{ path: "/managed/song.flac", title: "Test song", artist: "Artist", fileName: "song.flac", size: 1024,
-          storage: "cache", removable: true }], count: 1, totalSize: 1024, totalSizeFormatted: "1 KiB",
-      };
-      body[target.field][0][target.property] = `Freshness ${version}`;
-      await route.fulfill({ json: body });
-    });
-    await page.goto(target.route);
-    if (target.name === "Sources") await page.getByRole("radio", { name: /^All / }).click();
-    await expect(page.getByText("Freshness 1", { exact: true }).first()).toBeVisible();
-    // A healthy SSE connection can miss writes without an outbox event.
-    version = 2;
-    await expect(page.getByText("Freshness 2", { exact: true }).first()).toBeVisible({ timeout: 8000 });
-    version = 3;
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(page.getByText("Freshness 3", { exact: true }).first()).toBeVisible();
-    version = 4;
-    await page.evaluate(() => {
-      const stream = (window as any).__freshnessStream;
-      stream.onerror?.();
-      stream.listeners.get("stream-status")?.(new MessageEvent("stream-status", { data: "{}" }));
-    });
-    await expect(page.getByText("Freshness 4", { exact: true }).first()).toBeVisible();
-    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-    if (await refresh.count()) {
-      hold = true;
+        Object.defineProperty(window, "EventSource", { value: Stream });
+      });
+      let version = 1;
+      let hold = false;
+      const gate: { release?: () => void } = {};
+      const openGate = () => gate.release?.();
+      await page.route(
+        url => url.pathname === target.endpoint,
+        async route => {
+          if (hold)
+            await new Promise<void>(resolve => {
+              gate.release = resolve;
+            });
+          const body = target.fixture
+            ? (structuredClone(responses[target.fixture]) as Record<string, any>)
+            : {
+                storage: "cache",
+                files: [
+                  {
+                    path: "/managed/song.flac",
+                    title: "Test song",
+                    artist: "Artist",
+                    fileName: "song.flac",
+                    size: 1024,
+                    storage: "cache",
+                    removable: true,
+                  },
+                ],
+                count: 1,
+                totalSize: 1024,
+                totalSizeFormatted: "1 KiB",
+              };
+          body[target.field][0][target.property] = `Freshness ${version}`;
+          await route.fulfill({ json: body });
+        },
+      );
+      await page.goto(target.route);
+      if (target.name === "Sources") await page.getByRole("radio", { name: /^All / }).click();
+      await expect(page.getByText("Freshness 1", { exact: true }).first()).toBeVisible();
+      // A healthy SSE connection can miss writes without an outbox event.
+      version = 2;
+      await expect(page.getByText("Freshness 2", { exact: true }).first()).toBeVisible({ timeout: 8000 });
+      version = 3;
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect.poll(() => Boolean(gate.release)).toBe(true);
-      await expect(refresh).toHaveAttribute("aria-busy", "false");
-      await expect(refresh.locator("svg")).not.toHaveClass(/refresh-spinning/);
+      await expect(page.getByText("Freshness 3", { exact: true }).first()).toBeVisible();
+      version = 4;
+      await page.evaluate(() => {
+        const stream = (window as any).__freshnessStream;
+        stream.onerror?.();
+        stream.listeners.get("stream-status")?.(new MessageEvent("stream-status", { data: "{}" }));
+      });
       await expect(page.getByText("Freshness 4", { exact: true }).first()).toBeVisible();
-      hold = false; openGate();
-      await expect.poll(() => refresh.isEnabled()).toBe(true);
-      await page.waitForTimeout(100);
-      hold = true; gate.release = undefined;
-      await refresh.click();
-      await expect(page.getByRole("button", { name: "Refreshing…", exact: true })).toHaveAttribute("aria-busy", "true");
-      await expect.poll(() => Boolean(gate.release)).toBe(true);
-      hold = false; openGate();
-      await expect(refresh).toHaveAttribute("aria-busy", "false");
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  });
-}
+      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+      if (await refresh.count()) {
+        hold = true;
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect.poll(() => Boolean(gate.release)).toBe(true);
+        await expect(refresh).toHaveAttribute("aria-busy", "false");
+        await expect(refresh.locator("svg")).not.toHaveClass(/refresh-spinning/);
+        await expect(page.getByText("Freshness 4", { exact: true }).first()).toBeVisible();
+        hold = false;
+        openGate();
+        await expect.poll(() => refresh.isEnabled()).toBe(true);
+        await page.waitForTimeout(100);
+        hold = true;
+        gate.release = undefined;
+        await refresh.click();
+        await expect(page.getByRole("button", { name: "Refreshing…", exact: true })).toHaveAttribute(
+          "aria-busy",
+          "true",
+        );
+        await expect.poll(() => Boolean(gate.release)).toBe(true);
+        hold = false;
+        openGate();
+        await expect(refresh).toHaveAttribute("aria-busy", "false");
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+  }
 
 test("Desktop playback, task and review previews", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -949,34 +1189,91 @@ test("Desktop playback, task and review previews", async ({ page }, testInfo) =>
   await page.goto("#/");
   await expect(page.getByRole("region", { name: "Now playing" })).toContainText("Rocket");
   await expect(page.locator(".playback-meta")).toContainText("from your library");
-  await testInfo.attach("desktop-library", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  await testInfo.attach("desktop-library", {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: "image/png",
+  });
 
-  await page.route("**/api/admin/activity/tasks*", route => route.fulfill({ json: { items: [{
-    id: "lyrics-refresh", name: "Look for better lyrics", kind: "lyrics", state: "Scheduled", enabled: true,
-    cadence: "Daily · UTC", detail: "Looks for better lyrics and keeps pinned choices.",
-    lastRunAt: "2026-11-05T08:00:00Z", nextRunAt: "2026-11-06T08:00:00Z",
-    runEndpoint: "/api/admin/activity/tasks/lyrics/run", actionHref: "#/activity?view=history", actionLabel: "View history",
-  }] } }));
+  await page.route("**/api/admin/activity/tasks*", route =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: "lyrics-refresh",
+            name: "Look for better lyrics",
+            kind: "lyrics",
+            state: "Scheduled",
+            enabled: true,
+            cadence: "Daily · UTC",
+            detail: "Looks for better lyrics and keeps pinned choices.",
+            lastRunAt: "2026-11-05T08:00:00Z",
+            nextRunAt: "2026-11-06T08:00:00Z",
+            runEndpoint: "/api/admin/activity/tasks/lyrics/run",
+            actionHref: "#/activity?view=history",
+            actionLabel: "View history",
+          },
+        ],
+      },
+    }),
+  );
   await page.goto("#/activity?view=tasks");
   await page.getByRole("button", { name: /Look for better lyrics/ }).click();
-  await expect(page.getByRole("dialog", { name: "Look for better lyrics", exact: true }).getByRole("button", { name: "Run now", exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Look for better lyrics", exact: true })
+      .getByRole("button", { name: "Run now", exact: true }),
+  ).toBeVisible();
   await testInfo.attach("desktop-task", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
   await page.keyboard.press("Escape");
 
-  await page.route("**/api/admin/extensions/packages", route => route.fulfill({ json: [{
-    id: "review", extensionId: "lumen-audio", displayName: "Lumen Audio", version: "2.0.7", revision: 1,
-    lifecycle: "reviewrequired", state: "reviewrequired", active: false, installed: false,
-    permissionReviewRequired: true, hasPermissions: true, capabilities: ["metadata", "streaming"],
-  }] }));
-  await page.route("**/packages/review/permissions", route => route.fulfill({ json: [{
-    id: "network", permissionKind: "network", permissionValue: "https://music.example.test/", required: true, decision: "pending",
-  }] }));
+  await page.route("**/api/admin/extensions/packages", route =>
+    route.fulfill({
+      json: [
+        {
+          id: "review",
+          extensionId: "lumen-audio",
+          displayName: "Lumen Audio",
+          version: "2.0.7",
+          revision: 1,
+          lifecycle: "reviewrequired",
+          state: "reviewrequired",
+          active: false,
+          installed: false,
+          permissionReviewRequired: true,
+          hasPermissions: true,
+          capabilities: ["metadata", "streaming"],
+        },
+      ],
+    }),
+  );
+  await page.route("**/packages/review/permissions", route =>
+    route.fulfill({
+      json: [
+        {
+          id: "network",
+          permissionKind: "network",
+          permissionValue: "https://music.example.test/",
+          required: true,
+          decision: "pending",
+        },
+      ],
+    }),
+  );
   await page.goto("#/settings/extensions");
-  await page.getByRole("list", { name: "Extensions", exact: true }).getByRole("button", { name: "Review", exact: true }).click();
+  await page
+    .getByRole("list", { name: "Extensions", exact: true })
+    .getByRole("button", { name: "Review", exact: true })
+    .click();
   await expect(page.getByRole("dialog", { name: "Review permissions", exact: true })).toBeVisible();
-  await testInfo.attach("desktop-review", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  await testInfo.attach("desktop-review", {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: "image/png",
+  });
   await page.keyboard.press("Escape");
   await page.goto("#/library/mappings");
   await expect(page.getByRole("radiogroup", { name: "Match filters" })).toBeVisible();
-  await testInfo.attach("desktop-mappings", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  await testInfo.attach("desktop-mappings", {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: "image/png",
+  });
 });

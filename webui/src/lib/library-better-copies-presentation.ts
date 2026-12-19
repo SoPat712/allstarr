@@ -18,10 +18,15 @@ export const filterLabels: { id: BetterCopyFilter; label: string }[] = [
 /** Which tab a proposal belongs to: yours to decide, someone else's (or by hand), being replaced, finished or dismissed. */
 export function filterOf(copy: Pick<BetterCopy, "state" | "canApprove">): BetterCopyFilter {
   switch (copy.state) {
-    case "proposed": return copy.canApprove ? "review" : "waiting";
-    case "approved": case "replacing": return "working";
-    case "dismissed": return "dismissed";
-    default: return "done";
+    case "proposed":
+      return copy.canApprove ? "review" : "waiting";
+    case "approved":
+    case "replacing":
+      return "working";
+    case "dismissed":
+      return "dismissed";
+    default:
+      return "done";
   }
 }
 
@@ -31,7 +36,8 @@ export function filterCounts(copies: readonly BetterCopy[]): Record<BetterCopyFi
   return counts;
 }
 
-export const filterCopies = (copies: readonly BetterCopy[], filter: BetterCopyFilter) => copies.filter(copy => filterOf(copy) === filter);
+export const filterCopies = (copies: readonly BetterCopy[], filter: BetterCopyFilter) =>
+  copies.filter(copy => filterOf(copy) === filter);
 
 /** The first tab with something in it, so the page opens where there is work. */
 export function firstFilter(copies: readonly BetterCopy[]): BetterCopyFilter {
@@ -39,27 +45,45 @@ export function firstFilter(copies: readonly BetterCopy[]): BetterCopyFilter {
   return filterLabels.find(item => counts[item.id] > 0)?.id ?? "review";
 }
 
-const waitingFor: Record<string, string> = { listener: "Waiting for the person who added it", administrator: "Waiting for an administrator" };
+const waitingFor: Record<string, string> = {
+  listener: "Waiting for the person who added it",
+  administrator: "Waiting for an administrator",
+};
 
-export function stateChip(copy: Pick<BetterCopy, "state" | "canApprove" | "replaceable" | "approvalFrom">): { label: string; tone: Tone } {
+export function stateChip(copy: Pick<BetterCopy, "state" | "canApprove" | "replaceable" | "approvalFrom">): {
+  label: string;
+  tone: Tone;
+} {
   switch (copy.state) {
     case "proposed":
       if (!copy.replaceable) return { label: "Replace by hand", tone: "neutral" };
-      return copy.canApprove ? { label: "Better copy found", tone: "info" } : { label: waitingFor[copy.approvalFrom] ?? "Waiting", tone: "neutral" };
-    case "approved": return { label: "Approved", tone: "info" };
-    case "replacing": return { label: "Replacing…", tone: "info" };
-    case "replaced": return { label: "Replaced", tone: "ok" };
-    case "restored": return { label: "Original back", tone: "neutral" };
-    case "failed": return { label: "Didn't work", tone: "warn" };
-    case "dismissed": return { label: "Dismissed", tone: "neutral" };
-    default: return { label: copy.state, tone: "neutral" };
+      return copy.canApprove
+        ? { label: "Better copy found", tone: "info" }
+        : { label: waitingFor[copy.approvalFrom] ?? "Waiting", tone: "neutral" };
+    case "approved":
+      return { label: "Approved", tone: "info" };
+    case "replacing":
+      return { label: "Replacing…", tone: "info" };
+    case "replaced":
+      return { label: "Replaced", tone: "ok" };
+    case "restored":
+      return { label: "Original back", tone: "neutral" };
+    case "failed":
+      return { label: "Didn't work", tone: "warn" };
+    case "dismissed":
+      return { label: "Dismissed", tone: "neutral" };
+    default:
+      return { label: copy.state, tone: "neutral" };
   }
 }
 
-export const qualityChange = (copy: Pick<BetterCopy, "current" | "proposed">) => `${copy.current.label} → ${copy.proposed.label}`;
+export const qualityChange = (copy: Pick<BetterCopy, "current" | "proposed">) =>
+  `${copy.current.label} → ${copy.proposed.label}`;
 
 export function subtitle(copy: Pick<BetterCopy, "artist" | "album" | "ownerName">) {
-  return [copy.artist || "Unknown artist", copy.album, copy.ownerName ? `added by ${copy.ownerName}` : null].filter(Boolean).join(" · ");
+  return [copy.artist || "Unknown artist", copy.album, copy.ownerName ? `added by ${copy.ownerName}` : null]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 const evidenceText: Record<string, string> = {
@@ -67,11 +91,17 @@ const evidenceText: Record<string, string> = {
   isrc: "Both carry the same recording code (ISRC).",
   duration: "The lengths match within three seconds.",
 };
-const evidenceLabel: Record<string, string> = { identity: "Same recording", isrc: "Same ISRC", duration: "Same length" };
+const evidenceLabel: Record<string, string> = {
+  identity: "Same recording",
+  isrc: "Same ISRC",
+  duration: "Same length",
+};
 
 /** Why the copy is the same song, in words; a reason this version doesn't know is left out. */
 export const evidence = (copy: Pick<BetterCopy, "evidence">) =>
-  copy.evidence.filter(item => evidenceLabel[item]).map(item => ({ id: item, label: evidenceLabel[item], detail: evidenceText[item] }));
+  copy.evidence
+    .filter(item => evidenceLabel[item])
+    .map(item => ({ id: item, label: evidenceLabel[item], detail: evidenceText[item] }));
 
 export function fileName(path: string) {
   const parts = path.split(/[\\/]/);
@@ -80,7 +110,7 @@ export function fileName(path: string) {
 
 /** The facts the side panel compares, now and after. */
 export function comparison(copy: BetterCopy) {
-  const length = (value: number | null) => value ? formatDuration(value) : "Unknown";
+  const length = (value: number | null) => (value ? formatDuration(value) : "Unknown");
   return [
     { label: "Quality", now: copy.current.label, after: copy.proposed.label },
     { label: "Length", now: length(copy.durationMilliseconds), after: length(copy.proposedDurationMilliseconds) },
@@ -103,7 +133,9 @@ export function approvalPlan(copy: BetterCopy, service = sourceName(copy.provide
 
 export function scanLine(scan: BetterCopyScan, options: Parameters<typeof formatLocalDateTime>[2] = {}) {
   if (scan.running) return "Checking your library for better copies…";
-  const last = scan.lastScanAt ? `Last checked ${formatLocalDateTime(scan.lastScanAt, "at an unknown time", options)}` : "Not checked yet";
+  const last = scan.lastScanAt
+    ? `Last checked ${formatLocalDateTime(scan.lastScanAt, "at an unknown time", options)}`
+    : "Not checked yet";
   const next = scan.nextScanAt ? `; next check ${formatLocalDateTime(scan.nextScanAt, "soon", options)}` : "";
   return `${last}${next}.`;
 }

@@ -3,7 +3,26 @@
   import { onMount } from "svelte";
   import { CircleCheck, CircleDashed, Headphones, KeyRound, Music, Pause } from "@lucide/svelte";
   import { adminUrl } from "$lib/admin-url";
-  import { home, listeningStats, mixes, releaseInbox, settings, downloads, matchReview, playlistLinks, sources, activityWork, type ActivityTask, type MatchReviewResponse, type ProviderAccount, type ProviderHealth, type ListeningStats, type MixCard, type ReleaseInboxEntry, type StorageOverview } from "$lib/api";
+  import {
+    home,
+    listeningStats,
+    mixes,
+    releaseInbox,
+    settings,
+    downloads,
+    matchReview,
+    playlistLinks,
+    sources,
+    activityWork,
+    type ActivityTask,
+    type MatchReviewResponse,
+    type ProviderAccount,
+    type ProviderHealth,
+    type ListeningStats,
+    type MixCard,
+    type ReleaseInboxEntry,
+    type StorageOverview,
+  } from "$lib/api";
   import { humanize, relativeTime, activityHeadline, activitySummary } from "$lib/activity";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import ActivityStatusIcon from "$lib/components/ActivityStatusIcon.svelte";
@@ -18,7 +37,16 @@
   import RecapBars from "$lib/components/RecapBars.svelte";
   import { listeningTime, recapTimeline } from "$lib/intelligence";
   import { Button } from "$lib/components/ui/button";
-  import { homeSourceHealth, listenTrend, playbackMeta, playbackProgress, playbackSourceIssues, recentHomeActivity, summarizeHome, type HomeSnapshot } from "$lib/home";
+  import {
+    homeSourceHealth,
+    listenTrend,
+    playbackMeta,
+    playbackProgress,
+    playbackSourceIssues,
+    recentHomeActivity,
+    summarizeHome,
+    type HomeSnapshot,
+  } from "$lib/home";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { findProviderDefinition, formatPlaybackSource, providerDisplayName, sourceCounts } from "$lib/sources";
   import { reportHref } from "$lib/support";
@@ -35,43 +63,126 @@
   let listeners = $state<number | null>(null);
   let tasks = $state<ActivityTask[]>([]);
   // The accounts and checks the Services page counts sources from, so Home's Sources tile says the same.
-  let sourceAccounts = $state<ProviderAccount[] | null>(null), sourceChecks = $state<ProviderHealth[] | null>(null);
-  let extrasPending = false, extrasAt = 0, disposed = false;
-  let extrasLoaded = $state({ week: false, shelf: false, audio: false, matchStats: false, storage: false, indexedSongs: false, listeners: false, tasks: false, sources: false });
+  let sourceAccounts = $state<ProviderAccount[] | null>(null),
+    sourceChecks = $state<ProviderHealth[] | null>(null);
+  let extrasPending = false,
+    extrasAt = 0,
+    disposed = false;
+  let extrasLoaded = $state({
+    week: false,
+    shelf: false,
+    audio: false,
+    matchStats: false,
+    storage: false,
+    indexedSongs: false,
+    listeners: false,
+    tasks: false,
+    sources: false,
+  });
   const daily = $derived(recapTimeline(week?.timeline ?? [], week?.timelineUnit ?? "day"));
   async function loadExtras() {
     if (extrasPending || Date.now() - extrasAt < 30_000) return;
     extrasPending = true;
     function settle<T>(request: Promise<T>, update: (value: T) => void, loaded?: keyof typeof extrasLoaded) {
       return request
-        .then(value => { if (!disposed) update(value); })
+        .then(value => {
+          if (!disposed) update(value);
+        })
         .catch(() => {
           // Keep the last successful value; initial failures use the existing fallback.
         })
-        .finally(() => { if (!disposed && loaded) extrasLoaded = { ...extrasLoaded, [loaded]: true }; });
+        .finally(() => {
+          if (!disposed && loaded) extrasLoaded = { ...extrasLoaded, [loaded]: true };
+        });
     }
-    let maximum: number | null = null, keptBytes: number | null = null;
+    let maximum: number | null = null,
+      keptBytes: number | null = null;
     await Promise.allSettled([
-      settle(listeningStats.get("7d"), value => { week = value; }, "week"),
-      settle(mixes.list(), value => { if (Array.isArray(value)) shelf = value.filter(card => card.readiness.ready).sort((a, b) => Number(b.inApps) - Number(a.inApps)).slice(0, 6); }, "shelf"),
-      ...(!administrator ? [settle(releaseInbox.get(), value => { releases = value.entries ?? []; })] : [
-        settle(downloads.list("cache"), value => { if (typeof value.totalSize === "number") audio = { bytes: value.totalSize, maximum, keptBytes }; }, "audio"),
-        settle(settings.storage(), value => { storage = value; }, "storage"),
-        settle(settings.config(), value => {
-          const configured = Number((value.cache as Record<string, unknown> | undefined)?.audioMaximumGiB);
-          maximum = Number.isFinite(configured) && configured > 0 ? configured * 1024 ** 3 : null;
-          if (audio) audio = { ...audio, maximum };
-        }),
-        settle(downloads.list("kept"), value => { keptBytes = value.totalSize ?? null; if (audio) audio = { ...audio, keptBytes }; }),
-        settle(matchReview.list({ pageSize: 1 }), value => { matchStats = value.stats ?? null; }, "matchStats"),
-        settle(playlistLinks.libraryIndexCounts(), value => { if (typeof value.trackCount === "number") indexedSongs = value.trackCount; }, "indexedSongs"),
-        settle(sources.accounts(), value => {
-          if (Array.isArray(value.audienceUsers)) listeners = value.audienceUsers.length;
-          if (Array.isArray(value.accounts)) sourceAccounts = value.accounts;
-        }, "listeners"),
-        settle(sources.health(), value => { if (Array.isArray(value)) sourceChecks = value; }, "sources"),
-        settle(activityWork.tasks("everyone"), value => { if (Array.isArray(value.items)) tasks = value.hasMore ? [] : value.items; }, "tasks"),
-      ]),
+      settle(
+        listeningStats.get("7d"),
+        value => {
+          week = value;
+        },
+        "week",
+      ),
+      settle(
+        mixes.list(),
+        value => {
+          if (Array.isArray(value))
+            shelf = value
+              .filter(card => card.readiness.ready)
+              .sort((a, b) => Number(b.inApps) - Number(a.inApps))
+              .slice(0, 6);
+        },
+        "shelf",
+      ),
+      ...(!administrator
+        ? [
+            settle(releaseInbox.get(), value => {
+              releases = value.entries ?? [];
+            }),
+          ]
+        : [
+            settle(
+              downloads.list("cache"),
+              value => {
+                if (typeof value.totalSize === "number") audio = { bytes: value.totalSize, maximum, keptBytes };
+              },
+              "audio",
+            ),
+            settle(
+              settings.storage(),
+              value => {
+                storage = value;
+              },
+              "storage",
+            ),
+            settle(settings.config(), value => {
+              const configured = Number((value.cache as Record<string, unknown> | undefined)?.audioMaximumGiB);
+              maximum = Number.isFinite(configured) && configured > 0 ? configured * 1024 ** 3 : null;
+              if (audio) audio = { ...audio, maximum };
+            }),
+            settle(downloads.list("kept"), value => {
+              keptBytes = value.totalSize ?? null;
+              if (audio) audio = { ...audio, keptBytes };
+            }),
+            settle(
+              matchReview.list({ pageSize: 1 }),
+              value => {
+                matchStats = value.stats ?? null;
+              },
+              "matchStats",
+            ),
+            settle(
+              playlistLinks.libraryIndexCounts(),
+              value => {
+                if (typeof value.trackCount === "number") indexedSongs = value.trackCount;
+              },
+              "indexedSongs",
+            ),
+            settle(
+              sources.accounts(),
+              value => {
+                if (Array.isArray(value.audienceUsers)) listeners = value.audienceUsers.length;
+                if (Array.isArray(value.accounts)) sourceAccounts = value.accounts;
+              },
+              "listeners",
+            ),
+            settle(
+              sources.health(),
+              value => {
+                if (Array.isArray(value)) sourceChecks = value;
+              },
+              "sources",
+            ),
+            settle(
+              activityWork.tasks("everyone"),
+              value => {
+                if (Array.isArray(value.items)) tasks = value.hasMore ? [] : value.items;
+              },
+              "tasks",
+            ),
+          ]),
     ]);
     if (!disposed) extrasAt = Date.now();
     extrasPending = false;
@@ -89,31 +200,64 @@
   let reducedMotion = $state(false);
 
   const summary = $derived(snapshot ? summarizeHome(snapshot) : null);
-  const playing = $derived((snapshot?.nowPlaying ?? []).map(item => ({
-    item,
-    display: playbackProgress(item, playbackReference ? {
-      capturedAt: playbackReference.capturedAt,
-      elapsedSeconds: Math.max(0, (playbackNow - playbackReference.receivedAt) / 1000),
-    } : null),
-  })));
+  const playing = $derived(
+    (snapshot?.nowPlaying ?? []).map(item => ({
+      item,
+      display: playbackProgress(
+        item,
+        playbackReference
+          ? {
+              capturedAt: playbackReference.capturedAt,
+              elapsedSeconds: Math.max(0, (playbackNow - playbackReference.receivedAt) / 1000),
+            }
+          : null,
+      ),
+    })),
+  );
   const advancing = $derived(playing.some(row => row.display.advancing));
   $effect(() => {
     if (!visible || !advancing) return;
-    const timer = setInterval(() => { playbackNow = performance.now(); }, reducedMotion ? 1_000 : 200);
+    const timer = setInterval(
+      () => {
+        playbackNow = performance.now();
+      },
+      reducedMotion ? 1_000 : 200,
+    );
     return () => clearInterval(timer);
   });
-  const sourceHealth = $derived(snapshot ? homeSourceHealth(snapshot) : { checked: [], failing: [], slow: [], down: [] });
-  const sourceTotals = $derived(snapshot?.providerCatalog && sourceAccounts && sourceChecks
-    ? sourceCounts(snapshot.providerCatalog, sourceAccounts, sourceChecks) : null);
+  const sourceHealth = $derived(
+    snapshot ? homeSourceHealth(snapshot) : { checked: [], failing: [], slow: [], down: [] },
+  );
+  const sourceTotals = $derived(
+    snapshot?.providerCatalog && sourceAccounts && sourceChecks
+      ? sourceCounts(snapshot.providerCatalog, sourceAccounts, sourceChecks)
+      : null,
+  );
   const sourceIssues = $derived(playbackSourceIssues(snapshot?.providerCatalog ?? [], snapshot?.providers ?? []));
-  const failingNames = $derived(sourceHealth.failing.map(provider => providerDisplayName(snapshot?.providerCatalog ?? [], provider.providerId)));
+  const failingNames = $derived(
+    sourceHealth.failing.map(provider => providerDisplayName(snapshot?.providerCatalog ?? [], provider.providerId)),
+  );
   // Lyrics-only sources don't play anything, so their consequence is about lyrics, not playback.
-  const lyricsOnly = (providerId: string) => snapshot?.providerCatalog?.find(provider => provider.id === providerId)?.categories?.every(category => category === "lyrics") === true;
-  const failingConsequence = $derived(sourceHealth.failing.every(source => lyricsOnly(source.providerId)) ? "Lyrics come from the other sources meanwhile."
-    : sourceHealth.failing.some(source => lyricsOnly(source.providerId)) ? "Playback and lyrics fall back to the other sources." : "Playback falls back to the others.");
-  const transientOnly = $derived(sourceHealth.failing.length > 0 && sourceHealth.failing.every(source =>
-    /transient/i.test(source.lastFailureCode ?? "") && source.consecutiveFailures === 1));
-  const phoneSourceNames = $derived(failingNames.slice(0, 3).join(", ") + (failingNames.length > 3 ? ` and ${failingNames.length - 3} more` : ""));
+  const lyricsOnly = (providerId: string) =>
+    snapshot?.providerCatalog
+      ?.find(provider => provider.id === providerId)
+      ?.categories?.every(category => category === "lyrics") === true;
+  const failingConsequence = $derived(
+    sourceHealth.failing.every(source => lyricsOnly(source.providerId))
+      ? "Lyrics come from the other sources meanwhile."
+      : sourceHealth.failing.some(source => lyricsOnly(source.providerId))
+        ? "Playback and lyrics fall back to the other sources."
+        : "Playback falls back to the others.",
+  );
+  const transientOnly = $derived(
+    sourceHealth.failing.length > 0 &&
+      sourceHealth.failing.every(
+        source => /transient/i.test(source.lastFailureCode ?? "") && source.consecutiveFailures === 1,
+      ),
+  );
+  const phoneSourceNames = $derived(
+    failingNames.slice(0, 3).join(", ") + (failingNames.length > 3 ? ` and ${failingNames.length - 3} more` : ""),
+  );
   const completelyUnavailable = $derived(
     snapshot !== null &&
       !snapshot.status &&
@@ -137,7 +281,7 @@
       ["Home overview", home.overview()],
       ...(includePlayback ? [["Now playing", readNowPlaying()] as const] : []),
     ] as const;
-    const results = await Promise.allSettled(requests.map((request) => request[1]));
+    const results = await Promise.allSettled(requests.map(request => request[1]));
     const next: HomeSnapshot = { ...snapshot, failures: [] };
     let nextPlayback: Awaited<ReturnType<typeof readNowPlaying>> | null = null;
 
@@ -188,7 +332,9 @@
 
   function adoptPlaybackClock(response: Awaited<ReturnType<typeof readNowPlaying>>) {
     playbackNow = performance.now();
-    playbackReference = response.capturedAt ? { capturedAt: response.capturedAt, receivedAt: response.receivedAt } : null;
+    playbackReference = response.capturedAt
+      ? { capturedAt: response.capturedAt, receivedAt: response.receivedAt }
+      : null;
   }
 
   async function refreshNowPlaying() {
@@ -231,21 +377,37 @@
 
   const attention = $derived.by(() => {
     if (!snapshot || !summary) return [];
-    const items: Array<{ key: string; title: string; detail: string; consequence?: string; href: string; action: string; quiet?: boolean }> = [];
+    const items: Array<{
+      key: string;
+      title: string;
+      detail: string;
+      consequence?: string;
+      href: string;
+      action: string;
+      quiet?: boolean;
+    }> = [];
     // An expired sign-in comes first, and listeners see their own: they're the ones who can reconnect it.
     const expired = snapshot.signInExpired ?? [];
     const sourceName = (id: string) => providerDisplayName(snapshot?.providerCatalog ?? [], id);
     // An account named after its service ("Deezer · Deezer") is shown once.
     const accountLabel = (account: (typeof expired)[number]) => {
       const name = sourceName(account.providerId);
-      return account.accountName && account.accountName.toLowerCase() !== name.toLowerCase() ? `${name} · ${account.accountName}` : name;
+      return account.accountName && account.accountName.toLowerCase() !== name.toLowerCase()
+        ? `${name} · ${account.accountName}`
+        : name;
     };
-    const named = expired.length > 1 || (expired.length === 1 && accountLabel(expired[0]) !== sourceName(expired[0].providerId));
+    const named =
+      expired.length > 1 || (expired.length === 1 && accountLabel(expired[0]) !== sourceName(expired[0].providerId));
     if (expired.length)
       items.push({
         key: "signin",
-        title: expired.length === 1 ? `${sourceName(expired[0].providerId)} sign-in expired` : `${expired.length} sign-ins expired`,
-        detail: named ? expired.map(accountLabel).join(", ") + "." : "Its songs play from other sources until you reconnect.",
+        title:
+          expired.length === 1
+            ? `${sourceName(expired[0].providerId)} sign-in expired`
+            : `${expired.length} sign-ins expired`,
+        detail: named
+          ? expired.map(accountLabel).join(", ") + "."
+          : "Its songs play from other sources until you reconnect.",
         consequence: named ? "Songs from them play from other sources until you reconnect." : undefined,
         href: "#/integrations/accounts",
         action: "Reconnect",
@@ -271,8 +433,14 @@
     if (failingNames.length && transientOnly)
       items.push({
         key: "health:sources",
-        title: failingNames.length === 1 ? `${failingNames[0]} didn't pass its last check` : `${failingNames.length} sources didn't pass their last check`,
-        detail: failingNames.length === 1 ? "Allstarr checks it again soon." : failingNames.join(", ") + ". Allstarr checks them again soon.",
+        title:
+          failingNames.length === 1
+            ? `${failingNames[0]} didn't pass its last check`
+            : `${failingNames.length} sources didn't pass their last check`,
+        detail:
+          failingNames.length === 1
+            ? "Allstarr checks it again soon."
+            : failingNames.join(", ") + ". Allstarr checks them again soon.",
         consequence: failingConsequence,
         href: "#/sources/services",
         action: "Review sources",
@@ -288,15 +456,29 @@
         action: "Review sources",
       });
     else if (sourceIssues.length)
-      items.push({ key: "source:unavailable", title: `${sourceIssues[0].providerName} can't play songs`, detail: humanize(sourceIssues[0].reason), href: "#/sources/services", action: "Review sources" });
-    const rank = (key: string) => key === "signin" ? 2 : key.startsWith("health:") || key.startsWith("source:") ? 1 : 0;
-    return administrator ? items.toSorted((a, b) => rank(b.key) - rank(a.key)) : items.filter(item => item.key === "signin");
+      items.push({
+        key: "source:unavailable",
+        title: `${sourceIssues[0].providerName} can't play songs`,
+        detail: humanize(sourceIssues[0].reason),
+        href: "#/sources/services",
+        action: "Review sources",
+      });
+    const rank = (key: string) =>
+      key === "signin" ? 2 : key.startsWith("health:") || key.startsWith("source:") ? 1 : 0;
+    return administrator
+      ? items.toSorted((a, b) => rank(b.key) - rank(a.key))
+      : items.filter(item => item.key === "signin");
   });
 
   onMount(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const syncMotion = () => { reducedMotion = motion.matches; };
-    const syncVisibility = () => { visible = !document.hidden; playbackNow = performance.now(); };
+    const syncMotion = () => {
+      reducedMotion = motion.matches;
+    };
+    const syncVisibility = () => {
+      visible = !document.hidden;
+      playbackNow = performance.now();
+    };
     syncMotion();
     syncVisibility();
     motion.addEventListener("change", syncMotion);
@@ -321,191 +503,628 @@
 {#if loading}
   <RowsSkeleton label="Loading Home" />
 {:else if completelyUnavailable}
-  <ErrorState title="Home could not be loaded" detail={snapshot?.failures[0] ?? "The server did not answer."} onretry={refresh} />
+  <ErrorState
+    title="Home could not be loaded"
+    detail={snapshot?.failures[0] ?? "The server did not answer."}
+    onretry={refresh}
+  />
 {:else if snapshot && summary}
-<div class="home-view">
-  <PageStatus separated items={[
-    { label: playing.length ? playing.every(row => row.item.isPaused === true) ? "Playback paused" : "Playing normally" : snapshot.nowPlaying === undefined ? "Playback status unavailable" : "Nothing playing" },
-    ...(administrator && snapshot.stats?.waitingJobs ? [{ label: `${countLabel(snapshot.stats.waitingJobs, "job")} waiting`, hideOnPhone: true }] : []),
-  ]} />
-  {#if snapshot.failures.length}<ErrorState title="Some live data is unavailable" detail={snapshot.failures.join(" · ")} onretry={refresh} />{/if}
+  <div class="home-view">
+    <PageStatus
+      separated
+      items={[
+        {
+          label: playing.length
+            ? playing.every(row => row.item.isPaused === true)
+              ? "Playback paused"
+              : "Playing normally"
+            : snapshot.nowPlaying === undefined
+              ? "Playback status unavailable"
+              : "Nothing playing",
+        },
+        ...(administrator && snapshot.stats?.waitingJobs
+          ? [{ label: `${countLabel(snapshot.stats.waitingJobs, "job")} waiting`, hideOnPhone: true }]
+          : []),
+      ]}
+    />
+    {#if snapshot.failures.length}<ErrorState
+        title="Some live data is unavailable"
+        detail={snapshot.failures.join(" · ")}
+        onretry={refresh}
+      />{/if}
 
-  <section class="home-now" aria-label="Now playing" aria-live="off">
-    {#if snapshot.nowPlaying?.length}
-      {#each playing as { item, display }, index (`${item.userId ?? "unknown"}:${item.deviceId}`)}
-        <article class="now-playing-card compact-playing">
-          <span class="now-playing-artwork">
-            {#if item.artworkUrl}
-              <img src={adminUrl(item.artworkUrl)} alt="" />
-            {:else}
-              <Music size={32} aria-hidden="true" />
-            {/if}
-          </span>
-          <div class="now-playing-body">
-            <div class="now-playing-title">
-              <h2>{item.title}</h2>
-              <p>{item.artist}{item.album ? ` · ${item.album}` : ""}</p>
-            </div>
+    <section class="home-now" aria-label="Now playing" aria-live="off">
+      {#if snapshot.nowPlaying?.length}
+        {#each playing as { item, display }, index (`${item.userId ?? "unknown"}:${item.deviceId}`)}
+          <article class="now-playing-card compact-playing">
+            <span class="now-playing-artwork">
+              {#if item.artworkUrl}
+                <img src={adminUrl(item.artworkUrl)} alt="" />
+              {:else}
+                <Music size={32} aria-hidden="true" />
+              {/if}
+            </span>
+            <div class="now-playing-body">
+              <div class="now-playing-title">
+                <h2>{item.title}</h2>
+                <p>{item.artist}{item.album ? ` · ${item.album}` : ""}</p>
+              </div>
 
-            <p class="playback-meta" title={item.routeReason ?? undefined}>{playbackMeta(item, snapshot.providerCatalog ?? [])}</p>
-            <div class="playback-progress">
-              <span class="playback-progress-track" style={`--scrobble-at: ${Math.min(100, ((item.scrobbleThresholdSeconds ?? 0) / (item.durationSeconds || 1)) * 100)}%`}>
-                <span class="playback-bar" role="progressbar" aria-label={`Playback progress for ${item.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={display.progress === null ? undefined : Math.round(display.progress * 100)} aria-valuetext={display.state === "stale" ? `Estimated ${clockTime(display.seconds)}; awaiting an app update` : undefined}>
-                  <span class="transition-[width] duration-200 motion-reduce:transition-none" style={`width: ${(display.progress ?? 0) * 100}%`}></span>
+              <p class="playback-meta" title={item.routeReason ?? undefined}>
+                {playbackMeta(item, snapshot.providerCatalog ?? [])}
+              </p>
+              <div class="playback-progress">
+                <span
+                  class="playback-progress-track"
+                  style={`--scrobble-at: ${Math.min(100, ((item.scrobbleThresholdSeconds ?? 0) / (item.durationSeconds || 1)) * 100)}%`}
+                >
+                  <span
+                    class="playback-bar"
+                    role="progressbar"
+                    aria-label={`Playback progress for ${item.title}`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={display.progress === null ? undefined : Math.round(display.progress * 100)}
+                    aria-valuetext={display.state === "stale"
+                      ? `Estimated ${clockTime(display.seconds)}; awaiting an app update`
+                      : undefined}
+                  >
+                    <span
+                      class="transition-[width] duration-200 motion-reduce:transition-none"
+                      style={`width: ${(display.progress ?? 0) * 100}%`}
+                    ></span>
+                  </span>
+                  {#if item.scrobbleThresholdSeconds}<i
+                      role="img"
+                      title={`Scrobble at ${clockTime(item.scrobbleThresholdSeconds)}`}
+                      aria-label={`Scrobble threshold at ${clockTime(item.scrobbleThresholdSeconds)}`}
+                    ></i>{/if}
                 </span>
-                {#if item.scrobbleThresholdSeconds}<i role="img" title={`Scrobble at ${clockTime(item.scrobbleThresholdSeconds)}`} aria-label={`Scrobble threshold at ${clockTime(item.scrobbleThresholdSeconds)}`}></i>{/if}
-              </span>
-              {#if display.seconds !== null || (item.durationSeconds ?? 0) > 0}
-                <span class="playback-time" title={display.state === "stale" ? "Estimated position; waiting for an update from your music app." : display.state === "estimated" ? "Progress estimated between updates from your music app." : "Position reported by your music app."}>
-                  {#if display.seconds !== null}<span>{display.state === "stale" ? "~" : ""}{clockTime(display.seconds)}</span>{/if}
-                  {#if display.seconds !== null && (item.durationSeconds ?? 0) > 0}<span class="sr-only">{" / "}</span>{/if}
-                  {#if (item.durationSeconds ?? 0) > 0}<span class:only-total={display.seconds === null}>{clockTime(item.durationSeconds)}</span>{/if}
+                {#if display.seconds !== null || (item.durationSeconds ?? 0) > 0}
+                  <span
+                    class="playback-time"
+                    title={display.state === "stale"
+                      ? "Estimated position; waiting for an update from your music app."
+                      : display.state === "estimated"
+                        ? "Progress estimated between updates from your music app."
+                        : "Position reported by your music app."}
+                  >
+                    {#if display.seconds !== null}<span>
+                        {display.state === "stale" ? "~" : ""}{clockTime(display.seconds)}
+                      </span>{/if}
+                    {#if display.seconds !== null && (item.durationSeconds ?? 0) > 0}<span class="sr-only">
+                        {" / "}
+                      </span>{/if}
+                    {#if (item.durationSeconds ?? 0) > 0}<span class:only-total={display.seconds === null}>
+                        {clockTime(item.durationSeconds)}
+                      </span>{/if}
+                  </span>
+                {/if}
+              </div>
+              <div class="playback-controls">
+                <span
+                  class="scrobble-state playback-state"
+                  class:complete={item.scrobbled && display.state !== "paused" && display.state !== "stale"}
+                >
+                  {#if display.state === "paused"}<Pause
+                      size={13}
+                      aria-hidden="true"
+                    />{:else if item.scrobbled && display.state !== "stale"}<CircleCheck
+                      size={13}
+                      aria-hidden="true"
+                    />{:else}<CircleDashed size={13} aria-hidden="true" />{/if}
+                  {display.state === "paused"
+                    ? "Paused"
+                    : display.state === "stale"
+                      ? "Awaiting update"
+                      : item.scrobbled
+                        ? "Scrobbled"
+                        : item.scrobbleEligible
+                          ? "Scrobbling"
+                          : item.isPaused === false
+                            ? "Listening"
+                            : "Playback reported"}
                 </span>
+                <Button
+                  variant="text"
+                  size="sm"
+                  href={reportHref({
+                    itemId: item.itemId,
+                    ...(item.userId ? { playback: { subjectUserId: item.userId, deviceId: item.deviceId } } : {}),
+                  })}
+                >
+                  Report a problem
+                </Button>
+              </div>
+              {#if item.scrobbleDeliveries?.length}
+                <div class="scrobble-targets" aria-label="Scrobble delivery targets">
+                  {#each item.scrobbleDeliveries as delivery (delivery.targetId)}
+                    <span
+                      class:complete={deliveryComplete(delivery.kind, delivery.state)}
+                      class:attention={delivery.requiresReauthentication}
+                      title={delivery.message || humanize(delivery.state)}
+                    >
+                      <ProviderMark id={delivery.targetId} definition={providerDefinition(delivery.targetId)} />
+                      <small>{providerName(delivery.targetId)}</small>
+                      {#if delivery.requiresReauthentication}<KeyRound size={13} aria-label="Reconnect required" />{/if}
+                      {#if deliveryComplete(delivery.kind, delivery.state)}<CircleCheck
+                          size={13}
+                          aria-label="Delivered"
+                        />{/if}
+                    </span>
+                  {/each}
+                </div>
               {/if}
             </div>
-            <div class="playback-controls">
-              <span class="scrobble-state playback-state" class:complete={item.scrobbled && display.state !== "paused" && display.state !== "stale"}>
-                {#if display.state === "paused"}<Pause size={13} aria-hidden="true" />{:else if item.scrobbled && display.state !== "stale"}<CircleCheck size={13} aria-hidden="true" />{:else}<CircleDashed size={13} aria-hidden="true" />{/if}
-                {display.state === "paused" ? "Paused" : display.state === "stale" ? "Awaiting update" : item.scrobbled ? "Scrobbled" : item.scrobbleEligible ? "Scrobbling" : item.isPaused === false ? "Listening" : "Playback reported"}
-              </span>
-              <Button variant="text" size="sm" href={reportHref({ itemId: item.itemId,
-                ...(item.userId ? { playback: { subjectUserId: item.userId, deviceId: item.deviceId } } : {}) })}>Report a problem</Button>
-            </div>
-            {#if item.scrobbleDeliveries?.length}
-              <div class="scrobble-targets" aria-label="Scrobble delivery targets">
-                {#each item.scrobbleDeliveries as delivery (delivery.targetId)}
-                  <span class:complete={deliveryComplete(delivery.kind, delivery.state)} class:attention={delivery.requiresReauthentication} title={delivery.message || humanize(delivery.state)}>
-                    <ProviderMark id={delivery.targetId} definition={providerDefinition(delivery.targetId)} />
-                    <small>{providerName(delivery.targetId)}</small>
-                    {#if delivery.requiresReauthentication}<KeyRound size={13} aria-label="Reconnect required" />{/if}
-                    {#if deliveryComplete(delivery.kind, delivery.state)}<CircleCheck size={13} aria-label="Delivered" />{/if}
-                  </span>
-                {/each}
-              </div>
-            {/if}
-          </div>
-          {#if index === 0}<StatePill tone="info" text={`${snapshot.nowPlaying.length} listening`} filled compact />{/if}
-        </article>
-      {/each}
-    {:else if snapshot.nowPlaying === undefined || snapshot.failures.some(failure => failure.startsWith("Now playing:"))}
-      <ErrorState title="Playback status unavailable" detail="Allstarr could not read the current playback status." onretry={refresh} />
-    {/if}
-  </section>
-
-  {#if attention.length}
-    {@const item = attention[0]}
-    <section class="attention-banner" class:quiet={item.quiet} aria-label="Needs your attention">
-      <div title={`${item.title} · ${item.detail}${item.consequence ? " " + item.consequence : ""}`}><strong>{item.title}</strong><span class="desktop-attention">{" · "}{item.detail}</span>{#if item.consequence}<span class="attention-consequence">{item.consequence}</span>{/if}<span class="phone-attention">{item.key === "health:sources" ? phoneSourceNames : item.detail}</span></div>
-      <Button variant="outline" size="sm" href={item.href}>{item.action}</Button>
-    </section>
-  {/if}
-  {#if administrator}<HomeSetup {snapshot} {audio} {matchStats} {storage} {indexedSongs} {listeners} {tasks} sources={sourceTotals} loaded={{ ...extrasLoaded, sources: extrasLoaded.sources && extrasLoaded.listeners }} />{/if}
-
-  <div class="home-summary" class:administrator>
-  <section class="week-panel panel" aria-label={administrator ? "This week" : "Your week"} aria-busy={refreshing}>
-    <header><h2>{administrator ? "This week" : "Your week"}</h2><Button variant="text" size="sm" href="#/for-you?section=recap">Open Recap</Button></header>
-    {#if snapshot.stats}
-      <div class="week-numbers">
-        <div><strong>{snapshot.stats.currentWeekListens.toLocaleString()}</strong><span>{countNoun(snapshot.stats.currentWeekListens, "song")} finished<span class="desktop-kpi">{" · "}{listenTrend(snapshot.stats.currentWeekListens, snapshot.stats.previousWeekListens)}</span></span></div>
-        <div class="phone-trend"><strong>{snapshot.stats.currentWeekListens - snapshot.stats.previousWeekListens >= 0 ? "+" : "−"}{Math.abs(snapshot.stats.currentWeekListens - snapshot.stats.previousWeekListens).toLocaleString()}</strong><span>on last week</span></div>
-        <div class="day-kpi">{#if !administrator && week?.estimatedTimeFromSongLengthsMilliseconds != null}<strong>{listeningTime(week.estimatedTimeFromSongLengthsMilliseconds)}</strong><span>listening time</span>{:else}<strong>{snapshot.stats.completedListens.toLocaleString()}</strong><span>in the last 24 hours</span>{/if}</div>
-        {#if snapshot.stats.topArtist?.name}<div><strong>{snapshot.stats.topArtist.name}</strong><span><span class="desktop-kpi">most played this month{" · "}{countLabel(snapshot.stats.topArtist.listens, "play")}</span><span class="phone-kpi">most played</span></span></div>{/if}
-        {#if !administrator && week?.newArtistCount != null || snapshot.stats.scrobblesToday != null}<div class="scrobble-kpi">{#if !administrator && week?.newArtistCount != null}<strong>{week.newArtistCount.toLocaleString()}</strong><span>{countNoun(week.newArtistCount, "new artist")}</span>{:else if snapshot.stats.scrobblesToday != null}<strong>{snapshot.stats.scrobblesToday.toLocaleString()}</strong><span>{countNoun(snapshot.stats.scrobblesToday, "scrobble")}<span class="desktop-kpi">{" sent"}</span>{" today"}</span>{/if}</div>{/if}
-      </div>
-    {:else}<p class="muted">Listening stats aren't available right now.</p>{/if}
-    {#if !extrasLoaded.week}<RowsSkeleton label="Loading listening stats" count={1} />{:else if daily.length}<div class="week-chart"><p>Songs finished each day</p><RecapBars points={daily} label="Songs finished each day" unit="songs" compact /></div>{:else}<p class="muted">Your daily listening chart appears when listening stats are available.</p>{/if}
-  </section>
-
-  {#if administrator || visibleActivity.length}
-    <section class="recent-panel panel" aria-label="Recent activity">
-      <header><h2>Recent activity</h2><Button variant="text" size="sm" href="#/activity">View all</Button></header>
-      {#if visibleActivity.length}
-        {#each visibleActivity as item}
-          <ItemRow title={activityHeadline(item)} subtitle={[item.source === "System" ? "" : activitySource(item.source).replace(/ · $/, ""), activitySummary(item), relativeTime(item.occurredAt)].filter(Boolean).join(" · ")} href="#/activity">
-            {#snippet leading()}<ActivityStatusIcon state={item.state} severity={item.severity} kind={item.kind} />{/snippet}
-          </ItemRow>
+            {#if index === 0}<StatePill
+                tone="info"
+                text={`${snapshot.nowPlaying.length} listening`}
+                filled
+                compact
+              />{/if}
+          </article>
         {/each}
-      {:else}<EmptyState title="Nothing new lately" description="Matches, playlist updates and source problems will show up here." />{/if}
+      {:else if snapshot.nowPlaying === undefined || snapshot.failures.some( failure => failure.startsWith("Now playing:") )}
+        <ErrorState
+          title="Playback status unavailable"
+          detail="Allstarr could not read the current playback status."
+          onretry={refresh}
+        />
+      {/if}
     </section>
-  {/if}
+
+    {#if attention.length}
+      {@const item = attention[0]}
+      <section class="attention-banner" class:quiet={item.quiet} aria-label="Needs your attention">
+        <div title={`${item.title} · ${item.detail}${item.consequence ? " " + item.consequence : ""}`}>
+          <strong>{item.title}</strong><span class="desktop-attention">
+            {" · "}{item.detail}
+          </span>{#if item.consequence}<span class="attention-consequence">{item.consequence}</span>{/if}<span
+            class="phone-attention"
+          >
+            {item.key === "health:sources" ? phoneSourceNames : item.detail}
+          </span>
+        </div>
+        <Button variant="outline" size="sm" href={item.href}>{item.action}</Button>
+      </section>
+    {/if}
+    {#if administrator}<HomeSetup
+        {snapshot}
+        {audio}
+        {matchStats}
+        {storage}
+        {indexedSongs}
+        {listeners}
+        {tasks}
+        sources={sourceTotals}
+        loaded={{ ...extrasLoaded, sources: extrasLoaded.sources && extrasLoaded.listeners }}
+      />{/if}
+
+    <div class="home-summary" class:administrator>
+      <section class="week-panel panel" aria-label={administrator ? "This week" : "Your week"} aria-busy={refreshing}>
+        <header>
+          <h2>{administrator ? "This week" : "Your week"}</h2>
+          <Button variant="text" size="sm" href="#/for-you?section=recap">Open Recap</Button>
+        </header>
+        {#if snapshot.stats}
+          <div class="week-numbers">
+            <div>
+              <strong>{snapshot.stats.currentWeekListens.toLocaleString()}</strong><span>
+                {countNoun(snapshot.stats.currentWeekListens, "song")} finished<span class="desktop-kpi">
+                  {" · "}{listenTrend(snapshot.stats.currentWeekListens, snapshot.stats.previousWeekListens)}
+                </span>
+              </span>
+            </div>
+            <div class="phone-trend">
+              <strong>
+                {snapshot.stats.currentWeekListens - snapshot.stats.previousWeekListens >= 0 ? "+" : "−"}{Math.abs(
+                  snapshot.stats.currentWeekListens - snapshot.stats.previousWeekListens,
+                ).toLocaleString()}
+              </strong><span>on last week</span>
+            </div>
+            <div class="day-kpi">
+              {#if !administrator && week?.estimatedTimeFromSongLengthsMilliseconds != null}<strong>
+                  {listeningTime(week.estimatedTimeFromSongLengthsMilliseconds)}
+                </strong><span>listening time</span>{:else}<strong>
+                  {snapshot.stats.completedListens.toLocaleString()}
+                </strong><span>in the last 24 hours</span>{/if}
+            </div>
+            {#if snapshot.stats.topArtist?.name}<div>
+                <strong>{snapshot.stats.topArtist.name}</strong><span>
+                  <span class="desktop-kpi">
+                    most played this month{" · "}{countLabel(snapshot.stats.topArtist.listens, "play")}
+                  </span><span class="phone-kpi">most played</span>
+                </span>
+              </div>{/if}
+            {#if (!administrator && week?.newArtistCount != null) || snapshot.stats.scrobblesToday != null}<div
+                class="scrobble-kpi"
+              >
+                {#if !administrator && week?.newArtistCount != null}<strong>
+                    {week.newArtistCount.toLocaleString()}
+                  </strong><span>
+                    {countNoun(week.newArtistCount, "new artist")}
+                  </span>{:else if snapshot.stats.scrobblesToday != null}<strong>
+                    {snapshot.stats.scrobblesToday.toLocaleString()}
+                  </strong><span>
+                    {countNoun(snapshot.stats.scrobblesToday, "scrobble")}<span class="desktop-kpi">
+                      {" sent"}
+                    </span>{" today"}
+                  </span>{/if}
+              </div>{/if}
+          </div>
+        {:else}<p class="muted">Listening stats aren't available right now.</p>{/if}
+        {#if !extrasLoaded.week}<RowsSkeleton label="Loading listening stats" count={1} />{:else if daily.length}<div
+            class="week-chart"
+          >
+            <p>Songs finished each day</p>
+            <RecapBars points={daily} label="Songs finished each day" unit="songs" compact />
+          </div>{:else}<p class="muted">Your daily listening chart appears when listening stats are available.</p>{/if}
+      </section>
+
+      {#if administrator || visibleActivity.length}
+        <section class="recent-panel panel" aria-label="Recent activity">
+          <header>
+            <h2>Recent activity</h2>
+            <Button variant="text" size="sm" href="#/activity">View all</Button>
+          </header>
+          {#if visibleActivity.length}
+            {#each visibleActivity as item}
+              <ItemRow
+                title={activityHeadline(item)}
+                subtitle={[
+                  item.source === "System" ? "" : activitySource(item.source).replace(/ · $/, ""),
+                  activitySummary(item),
+                  relativeTime(item.occurredAt),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                href="#/activity"
+              >
+                {#snippet leading()}<ActivityStatusIcon
+                    state={item.state}
+                    severity={item.severity}
+                    kind={item.kind}
+                  />{/snippet}
+              </ItemRow>
+            {/each}
+          {:else}<EmptyState
+              title="Nothing new lately"
+              description="Matches, playlist updates and source problems will show up here."
+            />{/if}
+        </section>
+      {/if}
+    </div>
+    <div class="home-mixes">
+      {#if !extrasLoaded.shelf}<RowsSkeleton label="Loading mixes" count={1} />
+      {:else if shelf.length}<MixShelf
+          title="Pick up where you left off"
+          cards={shelf}
+          columns={6}
+          seeAll="#/for-you"
+          seeAllLabel="All mixes"
+          onopen={card => {
+            window.location.hash = `#/for-you?mix=${encodeURIComponent(card.id)}`;
+          }}
+        />
+      {:else}<EmptyState
+          title="Your mixes start here"
+          description="Play some music or import your history to get mixes made for you."
+        >
+          {#snippet icon()}<Headphones size={24} />{/snippet}{#snippet action()}<Button
+              variant="outline"
+              href="#/for-you"
+            >
+              Explore your mixes
+            </Button>{/snippet}
+        </EmptyState>{/if}
+    </div>
+    {#if !administrator && releases.length}<div class="release-note">
+        <span>New from artists you follow: <strong>{releases[0].title}</strong> by {releases[0].artist}</span><Button
+          variant="text"
+          size="sm"
+          href="#/for-you?section=releases"
+        >
+          See releases
+        </Button>
+      </div>{/if}
   </div>
-  <div class="home-mixes">
-  {#if !extrasLoaded.shelf}<RowsSkeleton label="Loading mixes" count={1} />
-  {:else if shelf.length}<MixShelf title="Pick up where you left off" cards={shelf} columns={6} seeAll="#/for-you" seeAllLabel="All mixes" onopen={card => { window.location.hash = `#/for-you?mix=${encodeURIComponent(card.id)}`; }} />
-  {:else}<EmptyState title="Your mixes start here" description="Play some music or import your history to get mixes made for you.">{#snippet icon()}<Headphones size={24} />{/snippet}{#snippet action()}<Button variant="outline" href="#/for-you">Explore your mixes</Button>{/snippet}</EmptyState>{/if}
-  </div>
-  {#if !administrator && releases.length}<div class="release-note"><span>New from artists you follow: <strong>{releases[0].title}</strong> by {releases[0].artist}</span><Button variant="text" size="sm" href="#/for-you?section=releases">See releases</Button></div>{/if}
-</div>
 {/if}
+
 <style>
-  .home-view { display: flex; flex-direction: column; gap: var(--space-4); }
-  .home-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); order: 1; }
-  .home-summary.administrator { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-mixes, .release-note { order: 3; }
-  .home-mixes :global(.empty-state) { min-height: 12rem; }
-  .home-now:empty { display: none; }
-  .now-playing-card.compact-playing { grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px; border: 1px solid var(--color-edge); }
-  .compact-playing .now-playing-artwork { width: 72px; }
-  .compact-playing .now-playing-title h2 { font-size: 1.15rem; line-height: 1.2; }
-  .compact-playing .now-playing-title p { font-size: var(--text-xs); line-height: 1.2; }
-  .compact-playing .now-playing-body { gap: 3px; }
-  .playback-meta { color: var(--color-ink-muted); font-size: .7rem; line-height: 1.25; overflow-wrap: anywhere; }
-  .compact-playing .playback-progress { display: grid; gap: 3px; margin-top: 4px; }
-  .playback-time { display: flex; justify-content: space-between; font-size: .7rem; line-height: 1.2; }
-  .only-total { margin-left: auto; }
-  .playback-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  .playback-state { margin-left: 0; display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--color-ink-muted); }
-  .playback-state.complete { color: var(--success); }
-  .playback-controls :global([data-slot="button"]) { padding: 0; height: 24px; font-size: var(--text-xs); }
-  .attention-banner { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--warning-container); color: var(--color-ink); }
-  .attention-banner > div { display: flex; align-items: baseline; gap: 3px; min-width: 0; flex: 1; font-size: var(--text-xs); white-space: nowrap; overflow: hidden; }
-  .attention-banner strong { flex: none; }
-  .attention-banner strong { color: var(--warning); }
-  .attention-banner.quiet { background: var(--color-surface-raised); }
-  .attention-banner.quiet strong { color: var(--color-ink); }
-  .attention-consequence { flex: none; }
-  .desktop-attention { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .attention-banner > :global(a) { flex: none; }
-  .phone-attention, .phone-kpi, .week-numbers > .phone-trend { display: none; }
-  .muted { color: var(--color-ink-muted); font-size: var(--text-sm); }
-  .week-panel { padding: 14px 16px; }
-  .week-panel, .recent-panel { border: 1px solid var(--color-edge); border-radius: var(--radius-list); }
-  header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-  h2 { font-size: .98rem; font-weight: 600; }
-  header :global([data-slot="button"]) { flex: none; }
-  .week-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin-block: var(--space-3) var(--space-4); }
-  .week-numbers > div { display: grid; align-content: start; gap: var(--space-1); min-width: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--color-panel-raised); }
-  .week-numbers strong { font: 700 1.3rem/1.1 var(--font-display); overflow-wrap: anywhere; }
-  .week-numbers span, .week-chart > p { color: var(--color-ink-muted); font-size: .7rem; }
-  .week-chart { overflow-x: auto; }
-  .week-chart :global(.recap-bars) { min-width: 0; }
-  .week-chart > p { margin-bottom: 10px; font-size: var(--text-xs); }
-  .recent-panel { overflow: hidden; }
-  .recent-panel header { padding: var(--space-2) var(--space-4); }
-  .release-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); }
-  @media (max-width: 850px) { .home-summary.administrator { grid-template-columns: minmax(0, 1fr); } }
+  .home-view {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .home-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    order: 1;
+  }
+  .home-summary.administrator {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .home-mixes,
+  .release-note {
+    order: 3;
+  }
+  .home-mixes :global(.empty-state) {
+    min-height: 12rem;
+  }
+  .home-now:empty {
+    display: none;
+  }
+  .now-playing-card.compact-playing {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 16px;
+    padding: 14px;
+    border: 1px solid var(--color-edge);
+  }
+  .compact-playing .now-playing-artwork {
+    width: 72px;
+  }
+  .compact-playing .now-playing-title h2 {
+    font-size: 1.15rem;
+    line-height: 1.2;
+  }
+  .compact-playing .now-playing-title p {
+    font-size: var(--text-xs);
+    line-height: 1.2;
+  }
+  .compact-playing .now-playing-body {
+    gap: 3px;
+  }
+  .playback-meta {
+    color: var(--color-ink-muted);
+    font-size: 0.7rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .compact-playing .playback-progress {
+    display: grid;
+    gap: 3px;
+    margin-top: 4px;
+  }
+  .playback-time {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.7rem;
+    line-height: 1.2;
+  }
+  .only-total {
+    margin-left: auto;
+  }
+  .playback-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .playback-state {
+    margin-left: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--text-xs);
+    color: var(--color-ink-muted);
+  }
+  .playback-state.complete {
+    color: var(--success);
+  }
+  .playback-controls :global([data-slot="button"]) {
+    padding: 0;
+    height: 24px;
+    font-size: var(--text-xs);
+  }
+  .attention-banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: var(--radius-md);
+    background: var(--warning-container);
+    color: var(--color-ink);
+  }
+  .attention-banner > div {
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .attention-banner strong {
+    flex: none;
+  }
+  .attention-banner strong {
+    color: var(--warning);
+  }
+  .attention-banner.quiet {
+    background: var(--color-surface-raised);
+  }
+  .attention-banner.quiet strong {
+    color: var(--color-ink);
+  }
+  .attention-consequence {
+    flex: none;
+  }
+  .desktop-attention {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .attention-banner > :global(a) {
+    flex: none;
+  }
+  .phone-attention,
+  .phone-kpi,
+  .week-numbers > .phone-trend {
+    display: none;
+  }
+  .muted {
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
+  }
+  .week-panel {
+    padding: 14px 16px;
+  }
+  .week-panel,
+  .recent-panel {
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-list);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  h2 {
+    font-size: 0.98rem;
+    font-weight: 600;
+  }
+  header :global([data-slot="button"]) {
+    flex: none;
+  }
+  .week-numbers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin-block: var(--space-3) var(--space-4);
+  }
+  .week-numbers > div {
+    display: grid;
+    align-content: start;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--color-panel-raised);
+  }
+  .week-numbers strong {
+    font: 700 1.3rem/1.1 var(--font-display);
+    overflow-wrap: anywhere;
+  }
+  .week-numbers span,
+  .week-chart > p {
+    color: var(--color-ink-muted);
+    font-size: 0.7rem;
+  }
+  .week-chart {
+    overflow-x: auto;
+  }
+  .week-chart :global(.recap-bars) {
+    min-width: 0;
+  }
+  .week-chart > p {
+    margin-bottom: 10px;
+    font-size: var(--text-xs);
+  }
+  .recent-panel {
+    overflow: hidden;
+  }
+  .recent-panel header {
+    padding: var(--space-2) var(--space-4);
+  }
+  .release-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    font-size: var(--text-sm);
+  }
+  @media (max-width: 850px) {
+    .home-summary.administrator {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   @media (max-width: 650px) {
-    .home-view { gap: 12px; }
-    h2 { font-size: 1.125rem; }
-    .home-view :global(.home-setup) { order: 2; }
-    .home-summary { gap: 12px; }
-    .week-panel, .recent-panel { padding: 0; border: 0; background: transparent; box-shadow: none; }
-    .week-panel header :global(a), .week-chart, .desktop-kpi, .week-numbers > .day-kpi { display: none; }
-    .phone-kpi, .week-numbers > .phone-trend { display: grid; }
-    .week-numbers { margin-block: 12px 0; }
-    .recent-panel header { padding: 0 0 12px; }
-    .recent-panel { border-radius: 0; }
-    .recent-panel :global(.item-row) { background: transparent; padding-inline: 0; }
-    .recent-panel :global(.item-row:nth-of-type(n + 3)) { display: none; }
-    .attention-banner { display: grid; gap: 8px; }
-    .attention-banner > div { display: block; white-space: normal; }
-    .attention-banner > :global(a) { justify-self: start; }
-    .phone-attention { display: block; }
-    .desktop-attention, .attention-consequence { display: none; }
-    .now-playing-card.compact-playing { grid-template-columns: 56px minmax(0, 1fr); gap: 12px; }
-    .compact-playing .now-playing-artwork { width: 56px; align-self: start; }
-    .compact-playing .now-playing-title { padding-right: 80px; }
-    .compact-playing > :global(.state-pill) { position: absolute; top: 14px; right: 14px; }
-    .playback-controls { gap: 8px; }
+    .home-view {
+      gap: 12px;
+    }
+    h2 {
+      font-size: 1.125rem;
+    }
+    .home-view :global(.home-setup) {
+      order: 2;
+    }
+    .home-summary {
+      gap: 12px;
+    }
+    .week-panel,
+    .recent-panel {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .week-panel header :global(a),
+    .week-chart,
+    .desktop-kpi,
+    .week-numbers > .day-kpi {
+      display: none;
+    }
+    .phone-kpi,
+    .week-numbers > .phone-trend {
+      display: grid;
+    }
+    .week-numbers {
+      margin-block: 12px 0;
+    }
+    .recent-panel header {
+      padding: 0 0 12px;
+    }
+    .recent-panel {
+      border-radius: 0;
+    }
+    .recent-panel :global(.item-row) {
+      background: transparent;
+      padding-inline: 0;
+    }
+    .recent-panel :global(.item-row:nth-of-type(n + 3)) {
+      display: none;
+    }
+    .attention-banner {
+      display: grid;
+      gap: 8px;
+    }
+    .attention-banner > div {
+      display: block;
+      white-space: normal;
+    }
+    .attention-banner > :global(a) {
+      justify-self: start;
+    }
+    .phone-attention {
+      display: block;
+    }
+    .desktop-attention,
+    .attention-consequence {
+      display: none;
+    }
+    .now-playing-card.compact-playing {
+      grid-template-columns: 56px minmax(0, 1fr);
+      gap: 12px;
+    }
+    .compact-playing .now-playing-artwork {
+      width: 56px;
+      align-self: start;
+    }
+    .compact-playing .now-playing-title {
+      padding-right: 80px;
+    }
+    .compact-playing > :global(.state-pill) {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+    }
+    .playback-controls {
+      gap: 8px;
+    }
   }
 </style>

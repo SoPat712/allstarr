@@ -2,8 +2,16 @@
   import type { ProviderUseMode } from "$lib/api";
   import ThreeDetentSwitch from "$lib/components/ThreeDetentSwitch.svelte";
 
-  let { value, label, disabled = false, onchange }: {
-    value: ProviderUseMode; label: string; disabled?: boolean; onchange: (mode: ProviderUseMode) => void;
+  let {
+    value,
+    label,
+    disabled = false,
+    onchange,
+  }: {
+    value: ProviderUseMode;
+    label: string;
+    disabled?: boolean;
+    onchange: (mode: ProviderUseMode) => void;
   } = $props();
 
   const options = [

@@ -52,85 +52,92 @@ function nowPlaying(userId: string, userName: string, title: string) {
 
 async function mockApp(page: Page, administrator: boolean) {
   const requests: string[] = [];
-  await page.route("**/api/admin/**", async (route) => {
+  await page.route("**/api/admin/**", async route => {
     const request = route.request();
     const url = new URL(request.url());
     requests.push(`${request.method()} ${url.pathname}${url.search}`);
 
-    if (url.pathname === "/api/admin/auth/me") return json(route, {
-      authenticated: true,
-      backend: "Jellyfin",
-      user: {
-        id: administrator ? "administrator" : "listener",
-        name: administrator ? "Administrator" : "Listener",
-        isAdministrator: administrator,
-      },
-    });
+    if (url.pathname === "/api/admin/auth/me")
+      return json(route, {
+        authenticated: true,
+        backend: "Jellyfin",
+        user: {
+          id: administrator ? "administrator" : "listener",
+          name: administrator ? "Administrator" : "Listener",
+          isAdministrator: administrator,
+        },
+      });
     if (url.pathname === "/api/admin/auth/oidc/status") return json(route, { enabled: false });
-    if (url.pathname === "/api/admin/onboarding/status") return json(route, {
-      completed: true,
-      setupOpen: false,
-      shouldRedirectToSetup: false,
-      schemaVersion: "onboarding-v1",
-      completedSteps: ["backend-identity"],
-      completionSource: "setup-guide",
-      revision: 1,
-      recoveryNotices: [],
-      migration: { available: false, completed: false, firstRun: false },
-    });
+    if (url.pathname === "/api/admin/onboarding/status")
+      return json(route, {
+        completed: true,
+        setupOpen: false,
+        shouldRedirectToSetup: false,
+        schemaVersion: "onboarding-v1",
+        completedSteps: ["backend-identity"],
+        completionSource: "setup-guide",
+        revision: 1,
+        recoveryNotices: [],
+        migration: { available: false, completed: false, firstRun: false },
+      });
     if (url.pathname === "/api/admin/updates/stream") {
       return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });
     }
-    if (url.pathname === "/api/admin/ui/home") return json(route, {
-      schema,
-      status: { version: "test", backendType: "Jellyfin", durableStorage: { readiness: "Ready" } },
-      stats: {
-        linkedPlaylists: 2,
-        playableTracks: 14,
-        unresolvedTracks: 1,
-        activeJobs: 1,
-        completedListens: 5,
-        currentWeekListens: 12,
-        previousWeekListens: 9,
-        scrobbleDeliveries: 3,
-        cacheTracks: 40,
-        keptTracks: 4,
-        topArtist: { name: "Personal Artist", listens: 7 },
-      },
-      providerHealth: { providers: [] },
-      activity: { items: [activity(administrator ? "Household playback" : "My playback")], hasMore: false },
-    });
-    if (url.pathname === "/api/admin/ui/now-playing") return json(route, {
-      items: administrator
-        ? [
-            nowPlaying("listener-a", "Listener A", "First active song"),
-            nowPlaying("listener-b", "Listener B", "Second active song"),
-          ]
-        : [nowPlaying("listener", "Listener", "My active song")],
-    });
-    if (url.pathname === "/api/admin/ui/activity") return json(route, {
-      items: [activity(administrator ? "Household playback" : "My playback")],
-      hasMore: false,
-    });
+    if (url.pathname === "/api/admin/ui/home")
+      return json(route, {
+        schema,
+        status: { version: "test", backendType: "Jellyfin", durableStorage: { readiness: "Ready" } },
+        stats: {
+          linkedPlaylists: 2,
+          playableTracks: 14,
+          unresolvedTracks: 1,
+          activeJobs: 1,
+          completedListens: 5,
+          currentWeekListens: 12,
+          previousWeekListens: 9,
+          scrobbleDeliveries: 3,
+          cacheTracks: 40,
+          keptTracks: 4,
+          topArtist: { name: "Personal Artist", listens: 7 },
+        },
+        providerHealth: { providers: [] },
+        activity: { items: [activity(administrator ? "Household playback" : "My playback")], hasMore: false },
+      });
+    if (url.pathname === "/api/admin/ui/now-playing")
+      return json(route, {
+        items: administrator
+          ? [
+              nowPlaying("listener-a", "Listener A", "First active song"),
+              nowPlaying("listener-b", "Listener B", "Second active song"),
+            ]
+          : [nowPlaying("listener", "Listener", "My active song")],
+      });
+    if (url.pathname === "/api/admin/ui/activity")
+      return json(route, {
+        items: [activity(administrator ? "Household playback" : "My playback")],
+        hasMore: false,
+      });
     if (url.pathname === "/api/admin/ui/schema") return json(route, schema);
-    if (url.pathname === "/api/admin/provider-accounts") return json(route, {
-      listenersCanConnectOwnAccounts: true,
-      audienceUsers: [],
-      accounts: [],
-    });
+    if (url.pathname === "/api/admin/provider-accounts")
+      return json(route, {
+        listenersCanConnectOwnAccounts: true,
+        audienceUsers: [],
+        accounts: [],
+      });
     if (url.pathname === "/api/admin/ui/provider-summaries") return json(route, { providers: [] });
     if (url.pathname === "/api/admin/providers/status") return json(route, []);
     if (url.pathname === "/api/admin/provider-diagnostics/deep-stream/latest") return json(route, { measurements: [] });
     if (url.pathname === "/api/admin/config") return json(route, {});
-    if (url.pathname === "/api/admin/downloads") return json(route, {
-      storage: url.searchParams.get("storage"),
-      files: [],
-      totalSize: 0,
-      totalSizeFormatted: "0 B",
-      count: 0,
-      managedCount: 0,
-      diagnosticCount: 0,
-    });
+    if (url.pathname === "/api/admin/downloads")
+      return json(route, {
+        storage: url.searchParams.get("storage"),
+        files: [],
+        totalSize: 0,
+        totalSizeFormatted: "0 B",
+        count: 0,
+        managedCount: 0,
+        diagnosticCount: 0,
+      });
     return json(route, {});
   });
   return requests;
@@ -143,7 +150,9 @@ test("listener navigation exposes personal surfaces and blocks operator workspac
 
   await page.goto("/#/");
   await expect(page.getByRole("region", { name: "Now playing" })).toContainText("My active song");
-  const report = page.getByRole("region", { name: "Now playing" }).getByRole("link", { name: "Report a problem", exact: true });
+  const report = page
+    .getByRole("region", { name: "Now playing" })
+    .getByRole("link", { name: "Report a problem", exact: true });
   const reportQuery = new URLSearchParams((await report.getAttribute("href"))!.split("?")[1]);
   expect(reportQuery.get("item")).toBe("item-listener");
   expect(reportQuery.get("user")).toBe("listener");
@@ -180,13 +189,17 @@ test("listener navigation exposes personal surfaces and blocks operator workspac
   await page.goto("/#/activity");
   await expect(page.getByRole("region", { name: "Your activity" })).toBeVisible();
   await expect(page.getByText(/My Playback/i).first()).toBeVisible();
-  expect(requests.some((request) => request.includes("/api/admin/ui/schema"))).toBe(true);
+  expect(requests.some(request => request.includes("/api/admin/ui/schema"))).toBe(true);
 
   for (const route of ["settings/general", "library/cached", "settings/library", "settings/people"]) {
     requests.length = 0;
     await page.goto(`/#/${route}`);
     await expect(page.getByRole("heading", { name: "This workspace is for administrators." })).toBeVisible();
-    expect(requests.filter((request) => !request.includes("/api/admin/auth/") && !request.includes("/api/admin/updates/stream"))).toEqual([]);
+    expect(
+      requests.filter(
+        request => !request.includes("/api/admin/auth/") && !request.includes("/api/admin/updates/stream"),
+      ),
+    ).toEqual([]);
   }
   await expect(page.getByRole("link", { name: "Go to Home" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Listening settings" }).last()).toBeVisible();
@@ -223,6 +236,10 @@ test("listeners always use Mine even when this browser remembers Everyone", asyn
   await expect(page.getByRole("group", { name: "Activity scope" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Your activity", exact: true })).toBeVisible();
   expect(requests.some(request => request.includes("/updates/stream?scope=mine"))).toBe(true);
-  expect(requests.some(request => request.includes("/ui/activity?") && request.includes("limit=") && request.includes("scope=mine"))).toBe(true);
+  expect(
+    requests.some(
+      request => request.includes("/ui/activity?") && request.includes("limit=") && request.includes("scope=mine"),
+    ),
+  ).toBe(true);
   expect(requests.some(request => request.includes("scope=everyone"))).toBe(false);
 });

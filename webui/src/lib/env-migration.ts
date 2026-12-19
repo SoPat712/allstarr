@@ -21,8 +21,9 @@ export function importGroups(items: Item[], playlists: Playlist[] = []) {
     else if (item.action === "requires_target_selection" && playlistsListed) continue;
     else if (needs.test(item.action)) groups.needs.push(item);
     else if (shownElsewhere.test(item.action)) continue;
-    else if (imported.test(item.action)) { if (!item.sensitive) groups.imported.push(item); }
-    else if (kept.test(item.action)) groups.kept.push(item);
+    else if (imported.test(item.action)) {
+      if (!item.sensitive) groups.imported.push(item);
+    } else if (kept.test(item.action)) groups.kept.push(item);
     else groups.unused.push(item);
   }
   return groups;
@@ -31,7 +32,8 @@ export function importGroups(items: Item[], playlists: Playlist[] = []) {
 // Shared accounts come as their own list; personal ones (scrobbling) only as the lines that carry them.
 export function importAccounts(preview: Pick<EnvMigrationPreview, "items" | "providerAccounts">) {
   // An account already saved comes back as kept_existing; only those still to be created are "will be imported".
-  const ids = (preview.providerAccounts ?? []).filter(account => !account.action || account.action === "create_disabled_if_missing")
+  const ids = (preview.providerAccounts ?? [])
+    .filter(account => !account.action || account.action === "create_disabled_if_missing")
     .map(account => account.providerId);
   for (const item of preview.items)
     if (item.action === "import_for_current_user" && item.providerId) ids.push(item.providerId);

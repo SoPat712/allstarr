@@ -7,6 +7,7 @@ export function weightDescription(weight: number): string {
 }
 
 export function nudgeLabel(nudge: TasteNudge): string {
-  const label = nudge.mode === "never" ? `Never: ${nudge.name}` : `${nudge.mode === "more" ? "More" : "Less"} ${nudge.name}`;
+  const label =
+    nudge.mode === "never" ? `Never: ${nudge.name}` : `${nudge.mode === "more" ? "More" : "Less"} ${nudge.name}`;
   return `${label}${nudge.expiresAt ? " · today only" : ""}`;
 }

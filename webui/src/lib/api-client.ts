@@ -37,8 +37,7 @@ export async function json<T>(input: RequestInfo | URL, init?: RequestInit): Pro
 export function normalizeResponse(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalizeResponse);
   if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-    key[0].toLowerCase() + key.slice(1),
-    normalizeResponse(item),
-  ]));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key[0].toLowerCase() + key.slice(1), normalizeResponse(item)]),
+  );
 }

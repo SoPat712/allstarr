@@ -27,14 +27,16 @@
     from?: string;
     focusAccount?: string;
   } = $props();
-
 </script>
 
 <section class="settings-workspace integrations-workspace settings-surface">
-  <SegmentedNav variant="tabs"
+  <SegmentedNav
+    variant="tabs"
     class="route-tabs"
     label="Source sections"
-    active={section === "accounts" || from === "accounts" || initialSection === "playlist-editing" ? "accounts" : "services"}
+    active={section === "accounts" || from === "accounts" || initialSection === "playlist-editing"
+      ? "accounts"
+      : "services"}
     items={[
       { id: "services", label: administrator ? "Services" : "Available services", href: "#/sources/services" },
       { id: "accounts", label: administrator ? "Accounts" : "My accounts", href: "#/sources/accounts" },

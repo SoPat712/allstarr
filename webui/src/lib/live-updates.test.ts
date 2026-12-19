@@ -11,38 +11,18 @@ describe("acceptUpdate", () => {
     const revisions = new Map<string, number>();
     const eventIds = new Set<string>();
 
+    expect(acceptUpdate({ resource: "job", resourceId: "job-1", revision: 5 }, "event-1", revisions, eventIds)).toBe(
+      true,
+    );
     expect(
-      acceptUpdate(
-        { resource: "job", resourceId: "job-1", revision: 5 },
-        "event-1",
-        revisions,
-        eventIds,
-      ),
+      acceptUpdate({ resource: "track-match", resourceId: "match-1", revision: 1 }, "event-2", revisions, eventIds),
     ).toBe(true);
-    expect(
-      acceptUpdate(
-        { resource: "track-match", resourceId: "match-1", revision: 1 },
-        "event-2",
-        revisions,
-        eventIds,
-      ),
-    ).toBe(true);
-    expect(
-      acceptUpdate(
-        { resource: "job", resourceId: "job-1", revision: 4 },
-        "event-3",
-        revisions,
-        eventIds,
-      ),
-    ).toBe(false);
-    expect(
-      acceptUpdate(
-        { resource: "job", resourceId: "job-1", revision: 5 },
-        "event-1",
-        revisions,
-        eventIds,
-      ),
-    ).toBe(false);
+    expect(acceptUpdate({ resource: "job", resourceId: "job-1", revision: 4 }, "event-3", revisions, eventIds)).toBe(
+      false,
+    );
+    expect(acceptUpdate({ resource: "job", resourceId: "job-1", revision: 5 }, "event-1", revisions, eventIds)).toBe(
+      false,
+    );
   });
 
   it("checks for changes even while the unified stream is available", () => {
@@ -85,8 +65,12 @@ it("refreshes subscribers after reconnect and ignores malformed stream messages"
   const handlers = new Map<string, (event: { data: string }) => void>();
   let fail: (() => void) | undefined;
   class Stream {
-    set onerror(value: () => void) { fail = value; }
-    addEventListener(name: string, listener: (event: { data: string }) => void) { handlers.set(name, listener); }
+    set onerror(value: () => void) {
+      fail = value;
+    }
+    addEventListener(name: string, listener: (event: { data: string }) => void) {
+      handlers.set(name, listener);
+    }
     close() {}
   }
   vi.stubGlobal("EventSource", Stream);
@@ -108,9 +92,13 @@ it("reconnects with a fresh cursor when administrators change scope", () => {
   const opened: string[] = [];
   const closed = vi.fn();
   class Stream {
-    constructor(url: string) { opened.push(url); }
+    constructor(url: string) {
+      opened.push(url);
+    }
     addEventListener() {}
-    close() { closed(); }
+    close() {
+      closed();
+    }
   }
   vi.stubGlobal("EventSource", Stream);
   liveUpdates.connect(true, "mine");
@@ -132,8 +120,12 @@ it("ignores queued messages from the previous household stream after switching t
   const streams: Array<Map<string, (event: { data: string; lastEventId?: string }) => void>> = [];
   class Stream {
     handlers = new Map<string, (event: { data: string; lastEventId?: string }) => void>();
-    constructor() { streams.push(this.handlers); }
-    addEventListener(name: string, callback: (event: { data: string }) => void) { this.handlers.set(name, callback); }
+    constructor() {
+      streams.push(this.handlers);
+    }
+    addEventListener(name: string, callback: (event: { data: string }) => void) {
+      this.handlers.set(name, callback);
+    }
     close() {}
   }
   vi.stubGlobal("EventSource", Stream);
@@ -150,7 +142,7 @@ it("ignores queued messages from the previous household stream after switching t
   vi.unstubAllGlobals();
 });
 
- it("refreshes on focus and visibility, pauses hidden polling, and removes listeners", () => {
+it("refreshes on focus and visibility, pauses hidden polling, and removes listeners", () => {
   vi.useFakeTimers();
   const surface = new EventTarget();
   const doc = new EventTarget() as EventTarget & { visibilityState: string };
@@ -178,16 +170,23 @@ it("ignores queued messages from the previous household stream after switching t
 it("shows manual progress only for explicitly requested work and clears it on failure", async () => {
   const manual = createManualRefresh();
   let finish!: () => void;
-  const work = new Promise<void>(resolve => { finish = resolve; });
+  const work = new Promise<void>(resolve => {
+    finish = resolve;
+  });
   expect(manual.pending).toBe(false);
   const running = manual.run(() => work);
   expect(manual.pending).toBe(true);
   const duplicate = vi.fn();
   await manual.run(duplicate);
   expect(duplicate).not.toHaveBeenCalled();
-  finish(); await running;
+  finish();
+  await running;
   expect(manual.pending).toBe(false);
-  await expect(manual.run(async () => { throw new Error("offline"); })).rejects.toThrow("offline");
+  await expect(
+    manual.run(async () => {
+      throw new Error("offline");
+    }),
+  ).rejects.toThrow("offline");
   expect(manual.pending).toBe(false);
 });
 
@@ -196,15 +195,22 @@ it("throttles mix updates to thirty seconds, pauses hidden work, and never overl
   const doc = { visibilityState: "visible" };
   vi.stubGlobal("document", doc);
   let finish!: () => void;
-  const refresh = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  const refresh = vi.fn(
+    () =>
+      new Promise<void>(resolve => {
+        finish = resolve;
+      }),
+  );
   const scheduler = createRefreshScheduler(refresh, 250, 30_000);
-  scheduler.schedule(); scheduler.schedule();
+  scheduler.schedule();
+  scheduler.schedule();
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).toHaveBeenCalledOnce();
   scheduler.schedule();
   await vi.advanceTimersByTimeAsync(35_000);
   expect(refresh).toHaveBeenCalledOnce();
-  finish(); await Promise.resolve();
+  finish();
+  await Promise.resolve();
   doc.visibilityState = "hidden";
   scheduler.schedule();
   await vi.advanceTimersByTimeAsync(30_000);
@@ -218,14 +224,17 @@ it("throttles mix updates to thirty seconds, pauses hidden work, and never overl
   scheduler.schedule();
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).toHaveBeenCalledTimes(2);
-  finish(); await Promise.resolve();
+  finish();
+  await Promise.resolve();
   scheduler.schedule();
   await vi.advanceTimersByTimeAsync(29_999);
   expect(refresh).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(1);
   expect(refresh).toHaveBeenCalledTimes(3);
-  finish(); await Promise.resolve();
-  scheduler.schedule(); scheduler.cancel();
+  finish();
+  await Promise.resolve();
+  scheduler.schedule();
+  scheduler.cancel();
   await vi.advanceTimersByTimeAsync(30_000);
   expect(refresh).toHaveBeenCalledTimes(3);
   vi.unstubAllGlobals();

@@ -27,19 +27,33 @@ export function recentHomeActivity(items: ActivityItem[]) {
   const seen = new Set<string>();
   // A run that has finished shows its result, not also the line saying it started.
   const run = (item: ActivityItem) => item.jobId || item.correlationId || "";
-  const finished = new Set(items.filter(item => run(item) && activityTone(item.state, item.severity) !== "accent").map(run));
-  return items.toSorted((a, b) => b.occurredAt.localeCompare(a.occurredAt)).filter(item => {
-    if (isRoutineActivity(item)) return false;
-    if (run(item) && finished.has(run(item)) && activityTone(item.state, item.severity) === "accent") return false;
-    if (!isProblem(item) && ["pending", "waiting", "deferred", "retryscheduled"].includes(item.state.toLowerCase().replaceAll(/[-_ ]/g, ""))) return false;
-    // Rows that read the same show once; a failure the job and its source both logged counts as one.
-    const tone = activityTone(item.state, item.severity);
-    const key = JSON.stringify([item.actorUserId, activityHeadline(item), tone,
-      item.sourceTitle || item.targetTitle || item.playlistName || "", tone === "danger" ? "" : activitySummary(item)]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).slice(0, 4);
+  const finished = new Set(
+    items.filter(item => run(item) && activityTone(item.state, item.severity) !== "accent").map(run),
+  );
+  return items
+    .toSorted((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+    .filter(item => {
+      if (isRoutineActivity(item)) return false;
+      if (run(item) && finished.has(run(item)) && activityTone(item.state, item.severity) === "accent") return false;
+      if (
+        !isProblem(item) &&
+        ["pending", "waiting", "deferred", "retryscheduled"].includes(item.state.toLowerCase().replaceAll(/[-_ ]/g, ""))
+      )
+        return false;
+      // Rows that read the same show once; a failure the job and its source both logged counts as one.
+      const tone = activityTone(item.state, item.severity);
+      const key = JSON.stringify([
+        item.actorUserId,
+        activityHeadline(item),
+        tone,
+        item.sourceTitle || item.targetTitle || item.playlistName || "",
+        tone === "danger" ? "" : activitySummary(item),
+      ]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 4);
 }
 
 export function listenTrend(current: number, previous: number) {
@@ -52,24 +66,32 @@ const renamedApps: Record<string, string> = { Aloud: "Songbird" };
 export function musicAppName(client: string): string;
 export function musicAppName(client: string | null | undefined): string | null | undefined;
 export function musicAppName(client: string | null | undefined) {
-  return client ? renamedApps[client] ?? client : client;
+  return client ? (renamedApps[client] ?? client) : client;
 }
 
 export function playbackMeta(
-  item: Pick<NowPlayingItem, "userName" | "client" | "device" | "sourceConfirmed" | "providerId" | "catalogProviderId" | "cached">,
+  item: Pick<
+    NowPlayingItem,
+    "userName" | "client" | "device" | "sourceConfirmed" | "providerId" | "catalogProviderId" | "cached"
+  >,
   providers: Pick<ProviderDefinition, "id" | "name">[],
 ) {
-  const source = formatPlaybackSource(providers, item.providerId,
-    { confirmed: item.sourceConfirmed === true }).text;
-  return [`${item.userName} on ${musicAppName(item.client)}${item.device ? `, ${item.device}` : ""}`, source].filter(Boolean).join(" · ");
+  const source = formatPlaybackSource(providers, item.providerId, { confirmed: item.sourceConfirmed === true }).text;
+  return [`${item.userName} on ${musicAppName(item.client)}${item.device ? `, ${item.device}` : ""}`, source]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function nextScheduledWork(tasks: ActivityTask[]) {
-  const next = tasks.filter(task => task.enabled && task.nextRunAt && Number.isFinite(Date.parse(task.nextRunAt)))
+  const next = tasks
+    .filter(task => task.enabled && task.nextRunAt && Number.isFinite(Date.parse(task.nextRunAt)))
     .toSorted((a, b) => Date.parse(a.nextRunAt!) - Date.parse(b.nextRunAt!))[0];
   if (!next) return null;
   const syncs = tasks.filter(task => task.enabled && task.runPlaylistLinkId && task.nextRunAt === next.nextRunAt);
-  return { name: next.runPlaylistLinkId ? `${syncs.length} playlist sync${syncs.length === 1 ? "" : "s"}` : next.name, at: next.nextRunAt! };
+  return {
+    name: next.runPlaylistLinkId ? `${syncs.length} playlist sync${syncs.length === 1 ? "" : "s"}` : next.name,
+    at: next.nextRunAt!,
+  };
 }
 
 export function homeSourceHealth(snapshot: HomeSnapshot) {
@@ -87,10 +109,14 @@ export function playbackProgress(
   item: Pick<NowPlayingItem, "positionSeconds" | "durationSeconds" | "isPaused" | "positionUpdatedAt">,
   clock: { capturedAt: string; elapsedSeconds: number } | null,
 ) {
-  const position = typeof item.positionSeconds === "number" && Number.isFinite(item.positionSeconds) && item.positionSeconds >= 0
-    ? item.positionSeconds : null;
-  const duration = typeof item.durationSeconds === "number" && Number.isFinite(item.durationSeconds) && item.durationSeconds > 0
-    ? item.durationSeconds : null;
+  const position =
+    typeof item.positionSeconds === "number" && Number.isFinite(item.positionSeconds) && item.positionSeconds >= 0
+      ? item.positionSeconds
+      : null;
+  const duration =
+    typeof item.durationSeconds === "number" && Number.isFinite(item.durationSeconds) && item.durationSeconds > 0
+      ? item.durationSeconds
+      : null;
   let seconds = position;
   let state: "reported" | "paused" | "estimated" | "stale" = item.isPaused === true ? "paused" : "reported";
   let advancing = false;
@@ -102,24 +128,39 @@ export function playbackProgress(
       advancing = age < 15 && (duration === null || seconds < duration);
     }
   }
-  return { seconds, progress: seconds !== null && duration !== null ? Math.min(1, Math.max(0, seconds / duration)) : null, state, advancing };
+  return {
+    seconds,
+    progress: seconds !== null && duration !== null ? Math.min(1, Math.max(0, seconds / duration)) : null,
+    state,
+    advancing,
+  };
 }
 
 export function playbackSourceIssues(providers: ProviderDefinition[], summaries: ProviderSummary[] = []) {
-  return providers.flatMap((provider) => {
-    if (summaries.some((item) => item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabledAccountCount > 0))
+  return providers.flatMap(provider => {
+    if (
+      summaries.some(
+        item => item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabledAccountCount > 0,
+      )
+    )
       return [];
-    const capability = provider.runtimeCapabilities?.find((item) =>
-      item.supported !== false &&
-      ["streaming", "download"].includes(item.id.toLowerCase()) &&
-      // An add-on with no address saved was never set up; that is not a source that stopped playing.
-      item.reasonCode !== "invalid_or_missing_endpoint" &&
-      !item.canAttempt);
-    return capability ? [{
-      providerId: provider.id,
-      providerName: provider.name,
-      reason: capability.reasonCode || capability.configuration || capability.health || "unavailable",
-    }] : [];
+    const capability = provider.runtimeCapabilities?.find(
+      item =>
+        item.supported !== false &&
+        ["streaming", "download"].includes(item.id.toLowerCase()) &&
+        // An add-on with no address saved was never set up; that is not a source that stopped playing.
+        item.reasonCode !== "invalid_or_missing_endpoint" &&
+        !item.canAttempt,
+    );
+    return capability
+      ? [
+          {
+            providerId: provider.id,
+            providerName: provider.name,
+            reason: capability.reasonCode || capability.configuration || capability.health || "unavailable",
+          },
+        ]
+      : [];
   });
 }
 

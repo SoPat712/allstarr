@@ -1,10 +1,26 @@
 import { describe, expect, it } from "vitest";
 import type { PromotionAllowanceStatus } from "./library-promotion-api";
-import { allowanceEnabled, allowanceMeter, allowanceSummary, parseAllowanceRequests, periodOptions, storageOptions } from "./promotion-allowance";
+import {
+  allowanceEnabled,
+  allowanceMeter,
+  allowanceSummary,
+  parseAllowanceRequests,
+  periodOptions,
+  storageOptions,
+} from "./promotion-allowance";
 
 const GiB = 1024 ** 3;
 const status = (values: Partial<PromotionAllowanceStatus> = {}): PromotionAllowanceStatus => ({
-  limited: true, used: 2, limit: 5, usedBytes: 0, storageBytes: null, periodDays: 7, freesAt: null, waiting: 0, usedUp: false, ...values,
+  limited: true,
+  used: 2,
+  limit: 5,
+  usedBytes: 0,
+  storageBytes: null,
+  periodDays: 7,
+  freesAt: null,
+  waiting: 0,
+  usedUp: false,
+  ...values,
 });
 
 describe("household allowance settings", () => {
@@ -17,9 +33,15 @@ describe("household allowance settings", () => {
 
   it("sums the allowance up in one line", () => {
     expect(allowanceSummary(null)).toBe("Off: no limit on what listeners add");
-    expect(allowanceSummary({ requests: 1, periodDays: 1, storageBytes: null })).toBe("1 addition per listener every day");
-    expect(allowanceSummary({ requests: 10, periodDays: 7, storageBytes: 5 * GiB })).toBe("10 additions and 5 GB of files per listener every week");
-    expect(allowanceSummary({ requests: null, periodDays: 45, storageBytes: 10 * GiB })).toBe("10 GB of files per listener every 45 days");
+    expect(allowanceSummary({ requests: 1, periodDays: 1, storageBytes: null })).toBe(
+      "1 addition per listener every day",
+    );
+    expect(allowanceSummary({ requests: 10, periodDays: 7, storageBytes: 5 * GiB })).toBe(
+      "10 additions and 5 GB of files per listener every week",
+    );
+    expect(allowanceSummary({ requests: null, periodDays: 45, storageBytes: 10 * GiB })).toBe(
+      "10 GB of files per listener every 45 days",
+    );
   });
 
   it("offers the saved window and storage even when they are not a usual choice", () => {
@@ -34,7 +56,8 @@ describe("household allowance settings", () => {
     expect(parseAllowanceRequests("  ")).toEqual({ value: null });
     expect(parseAllowanceRequests("12")).toEqual({ value: 12 });
     expect(parseAllowanceRequests("10000")).toEqual({ value: 10_000 });
-    for (const text of ["0", "10001", "2.5", "-1", "many"]) expect(parseAllowanceRequests(text)).toHaveProperty("error");
+    for (const text of ["0", "10001", "2.5", "-1", "many"])
+      expect(parseAllowanceRequests(text)).toHaveProperty("error");
   });
 });
 
@@ -55,13 +78,20 @@ describe("a listener's allowance meter", () => {
   });
 
   it("says when a used-up allowance frees up and what waits for it", () => {
-    const meter = allowanceMeter(status({ used: 5, limit: 5, usedUp: true, freesAt: "2026-12-15T15:00:00Z", waiting: 2, periodDays: 30 }), "en-US")!;
+    const meter = allowanceMeter(
+      status({ used: 5, limit: 5, usedUp: true, freesAt: "2026-12-15T15:00:00Z", waiting: 2, periodDays: 30 }),
+      "en-US",
+    )!;
     expect(meter.usedUp).toBe(true);
     expect(meter.title).toBe("Your allowance · every 30 days");
     expect(meter.bars[0]).toMatchObject({ text: "5 of 5 additions", tone: "warn" });
     expect(meter.notes[0]).toMatch(/^Used up\. Room frees up Dec 15, /);
     expect(meter.notes[1]).toBe("2 additions wait for room and start by themselves then.");
-    expect(allowanceMeter(status({ waiting: 1, limit: null, storageBytes: GiB, usedBytes: GiB, usedUp: true }))!.notes)
-      .toEqual(["Used up. Room frees up as older additions leave the window.", "1 addition waits for room and starts by itself then."]);
+    expect(
+      allowanceMeter(status({ waiting: 1, limit: null, storageBytes: GiB, usedBytes: GiB, usedUp: true }))!.notes,
+    ).toEqual([
+      "Used up. Room frees up as older additions leave the window.",
+      "1 addition waits for room and starts by itself then.",
+    ]);
   });
 });

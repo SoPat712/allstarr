@@ -77,46 +77,78 @@
   let consent = $state<PlaylistConsentStatus | null>(null);
   let removingMix = $state<{ id: string; name: string } | null>(null);
   // Stop syncing and keep the playlist as it is, and adding a playlist's streaming-only songs to the library.
-  let unlinking = $state<{ id: string; name: string } | null>(null), unlinkError = $state(""), unlinkBusy = $state(false);
-  let adding = $state<{ id: string; name: string; count: number | null; songs: Array<{ title: string; artist: string }> } | null>(null), addError = $state(""), addBusy = $state(false);
+  let unlinking = $state<{ id: string; name: string } | null>(null),
+    unlinkError = $state(""),
+    unlinkBusy = $state(false);
+  let adding = $state<{
+      id: string;
+      name: string;
+      count: number | null;
+      songs: Array<{ title: string; artist: string }>;
+    } | null>(null),
+    addError = $state(""),
+    addBusy = $state(false);
   async function unlink() {
     const target = unlinking;
     if (!target || unlinkBusy) return;
-    unlinkBusy = true; unlinkError = "";
+    unlinkBusy = true;
+    unlinkError = "";
     try {
       const done = await playlistLinks.unlink(target.id);
       unlinking = null;
       if (selectedId === target.id) detailOpen = false;
-      toast.success(`${done.playlistName} is no longer synced. Its ${countLabel(done.keptSongs, "song")} stay in your media server.`);
+      toast.success(
+        `${done.playlistName} is no longer synced. Its ${countLabel(done.keptSongs, "song")} stay in your media server.`,
+      );
       await refresh();
-    } catch (cause) { unlinkError = cause instanceof Error ? cause.message : "Syncing could not be stopped."; }
-    finally { unlinkBusy = false; }
+    } catch (cause) {
+      unlinkError = cause instanceof Error ? cause.message : "Syncing could not be stopped.";
+    } finally {
+      unlinkBusy = false;
+    }
   }
   async function previewAdditions(target: { id: string; name: string }) {
-    adding = { ...target, count: null, songs: [] }; addError = "";
+    adding = { ...target, count: null, songs: [] };
+    addError = "";
     try {
       const found = await playlistLinks.libraryAdditions(target.id);
       if (adding?.id === target.id) adding = { ...target, count: found.count, songs: found.songs };
-    } catch (cause) { if (adding?.id === target.id) { adding = { ...target, count: 0, songs: [] }; addError = cause instanceof Error ? cause.message : "The songs could not be listed."; } }
+    } catch (cause) {
+      if (adding?.id === target.id) {
+        adding = { ...target, count: 0, songs: [] };
+        addError = cause instanceof Error ? cause.message : "The songs could not be listed.";
+      }
+    }
   }
   async function addStreamingSongs() {
     const target = adding;
     if (!target || addBusy || !target.count) return;
-    addBusy = true; addError = "";
+    addBusy = true;
+    addError = "";
     try {
       const done = await playlistLinks.addToLibrary(target.id);
       adding = null;
-      toast.success(done.queued ? `Adding ${countLabel(done.queued, "song")} to your library, one at a time. Watch them in Activity.` : "Those songs are already being added.");
-    } catch (cause) { addError = cause instanceof Error ? cause.message : "The songs could not be added."; }
-    finally { addBusy = false; }
+      toast.success(
+        done.queued
+          ? `Adding ${countLabel(done.queued, "song")} to your library, one at a time. Watch them in Activity.`
+          : "Those songs are already being added.",
+      );
+    } catch (cause) {
+      addError = cause instanceof Error ? cause.message : "The songs could not be added.";
+    } finally {
+      addBusy = false;
+    }
   }
   let removingPlaylist = $state<PlaylistLink | null>(null);
   let removalPreview = $state<PlaylistRemovalPreview | null>(null);
-  let removalPreviewLoading = $state(false), removalPreviewError = $state("");
+  let removalPreviewLoading = $state(false),
+    removalPreviewError = $state("");
   let removalPreviewRequest = 0;
-  let removing = $state(false), removeError = $state("");
+  let removing = $state(false),
+    removeError = $state("");
   let rebuildingPlaylist = $state<PlaylistLink | null>(null);
-  let rebuilding = $state(false), rebuildError = $state("");
+  let rebuilding = $state(false),
+    rebuildError = $state("");
   let keptMixes = $state<PlaylistMix[]>([]);
   let copies = $state<PlaylistCopy[]>([]);
   let copiesError = $state("");
@@ -150,10 +182,26 @@
   let LoadedAddDialog = $state<typeof import("$lib/components/AddPlaylistDialog.svelte").default | null>(null);
   let fileOpen = $state(false);
   let LoadedFileDialog = $state<typeof import("$lib/components/PlaylistFileImportDialog.svelte").default | null>(null);
-  $effect(() => { if (fileOpen && !LoadedFileDialog) void import("$lib/components/PlaylistFileImportDialog.svelte").then(module => LoadedFileDialog = module.default).catch(() => { fileOpen = false; toast.error("The file import dialog could not load. Try again."); }); });
+  $effect(() => {
+    if (fileOpen && !LoadedFileDialog)
+      void import("$lib/components/PlaylistFileImportDialog.svelte")
+        .then(module => (LoadedFileDialog = module.default))
+        .catch(() => {
+          fileOpen = false;
+          toast.error("The file import dialog could not load. Try again.");
+        });
+  });
   let sourceFilter = $state("");
   let songsOpen = $state(true);
-  $effect(() => { if (addOpen && !LoadedAddDialog) void import("$lib/components/AddPlaylistDialog.svelte").then(module => LoadedAddDialog = module.default).catch(() => { addOpen = false; toast.error("The import dialog could not load. Try again."); }); });
+  $effect(() => {
+    if (addOpen && !LoadedAddDialog)
+      void import("$lib/components/AddPlaylistDialog.svelte")
+        .then(module => (LoadedAddDialog = module.default))
+        .catch(() => {
+          addOpen = false;
+          toast.error("The import dialog could not load. Try again.");
+        });
+  });
   let operationJobId = $state("");
   let matchOpen = $state(false);
   let LoadedMatchDialog = $state<typeof import("$lib/components/MatchDialog.svelte").default | null>(null);
@@ -184,19 +232,36 @@
   let scheduleSaving = $state(false);
   let scheduleError = $state("");
   let settingsOpen = $state(false);
-  let exporting = $state<{ id: string; name: string } | null>(null), exportOpen = $state(false);
+  let exporting = $state<{ id: string; name: string } | null>(null),
+    exportOpen = $state(false);
   let sourceUpdateOpen = $state(false);
   let rematchOpen = $state(false);
 
   const playlistCount = $derived(playlists.length + keptMixes.length);
   const allPlaylists = $derived([...playlists, ...keptMixes]);
   const attentionCount = $derived(allPlaylists.filter(needsLook).length);
-  const healthyCount = $derived(playlists.filter(item => item.enabled && !needsLook(item)).length + keptMixes.filter(item => item.publication?.status === "healthy").length);
-  const orderCount = $derived(playlists.filter(item => Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId)))).length);
+  const healthyCount = $derived(
+    playlists.filter(item => item.enabled && !needsLook(item)).length +
+      keptMixes.filter(item => item.publication?.status === "healthy").length,
+  );
+  const orderCount = $derived(
+    playlists.filter(item => Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId)))).length,
+  );
   const totalSongs = $derived(allPlaylists.reduce((sum, item) => sum + (item.trackCount ?? 0), 0));
-  const visiblePlaylists = $derived(filterPlaylists<PlaylistLink | PlaylistMix>(allPlaylists, query, "all", sort).filter(item =>
-    (!sourceFilter || (!isPlaylistMix(item) && item.sourceProviderId === sourceFilter)) &&
-    (stateFilter === "all" || (stateFilter === "attention" ? needsLook(item) : isPlaylistMix(item) ? stateFilter === "ready" && item.publication?.status === "healthy" : stateFilter === "paused" ? !item.enabled : item.enabled && !needsLook(item)))));
+  const visiblePlaylists = $derived(
+    filterPlaylists<PlaylistLink | PlaylistMix>(allPlaylists, query, "all", sort).filter(
+      item =>
+        (!sourceFilter || (!isPlaylistMix(item) && item.sourceProviderId === sourceFilter)) &&
+        (stateFilter === "all" ||
+          (stateFilter === "attention"
+            ? needsLook(item)
+            : isPlaylistMix(item)
+              ? stateFilter === "ready" && item.publication?.status === "healthy"
+              : stateFilter === "paused"
+                ? !item.enabled
+                : item.enabled && !needsLook(item))),
+    ),
+  );
 
   // Only shown where a playlist differs from its group: a feed whose songs fill the library, or your own that doesn't.
   function libraryNote(item: PlaylistLink) {
@@ -206,7 +271,15 @@
   }
   function needsLook(item: PlaylistLink | PlaylistMix) {
     if (isPlaylistMix(item)) return !item.publication || item.publication.status === "needsLook";
-    return !item.enabled || item.firstSync?.state === "failed" || item.metrics.review > 0 || item.unmatchedCount > 0 || item.metrics.rejected > 0 || Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) || item.lastRunCode === "backend_access_missing";
+    return (
+      !item.enabled ||
+      item.firstSync?.state === "failed" ||
+      item.metrics.review > 0 ||
+      item.unmatchedCount > 0 ||
+      item.metrics.rejected > 0 ||
+      Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) ||
+      item.lastRunCode === "backend_access_missing"
+    );
   }
   // What a playlist that has never finished a sync says where its song count would be.
   function firstSyncText(sync: NonNullable<PlaylistLink["firstSync"]>, paused = false) {
@@ -214,36 +287,64 @@
     if (paused && sync.state !== "running") return "Paused before its first sync";
     if (sync.state === "running") return "Syncing for the first time";
     if (sync.state === "failed") return "First sync failed";
-    if (sync.state === "queued") return sync.scheduledAt ? `First sync at ${new Date(sync.scheduledAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "First sync is queued";
+    if (sync.state === "queued")
+      return sync.scheduledAt
+        ? `First sync at ${new Date(sync.scheduledAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+        : "First sync is queued";
     return "Not synced yet";
   }
   function rowState(item: PlaylistLink | PlaylistMix) {
-    if (isPlaylistMix(item)) return item.publication?.status === "updating" ? "Updating" : needsLook(item) ? "Needs a look" : "Healthy";
+    if (isPlaylistMix(item))
+      return item.publication?.status === "updating" ? "Updating" : needsLook(item) ? "Needs a look" : "Healthy";
     if (!item.enabled) return "Paused";
     if (item.firstSync) return item.firstSync.state === "failed" ? "First sync failed" : "First sync";
     if (item.lastRunCode === "backend_access_missing") return "Access needed";
-    if (jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) return consent?.granted && !consent.needsSignIn && item.lastRunCode?.split(",").some(code => code.trim() === "order") ? "Order fixing" : "Needs a look";
+    if (jellyfinPlaylistWarning(item, providerName(item.sourceProviderId)))
+      return consent?.granted &&
+        !consent.needsSignIn &&
+        item.lastRunCode?.split(",").some(code => code.trim() === "order")
+        ? "Order fixing"
+        : "Needs a look";
     return needsLook(item) ? "Needs a look" : "Healthy";
   }
   // Playlists you made first, then the ones a service makes for you, then ones followed from someone else.
-  const playlistGroups = $derived([
-    { id: "yours", label: "Your playlists", note: "", items: visiblePlaylists.filter(item => !isPlaylistMix(item) && (item.playlistKind ?? "yours") === "yours") },
-    { id: "feed", label: "Feeds", note: "Made for you by a service", items: visiblePlaylists.filter(item => isPlaylistMix(item) || item.playlistKind === "feed") },
-    { id: "followed", label: "Followed", note: "Made by someone else", items: visiblePlaylists.filter(item => !isPlaylistMix(item) && item.playlistKind === "followed") },
-  ].filter(group => group.items.length));
-  const panelPlaylists = $derived(playlistGroups.flatMap(group => group.items).filter((item): item is PlaylistLink => !isPlaylistMix(item)));
+  const playlistGroups = $derived(
+    [
+      {
+        id: "yours",
+        label: "Your playlists",
+        note: "",
+        items: visiblePlaylists.filter(item => !isPlaylistMix(item) && (item.playlistKind ?? "yours") === "yours"),
+      },
+      {
+        id: "feed",
+        label: "Feeds",
+        note: "Made for you by a service",
+        items: visiblePlaylists.filter(item => isPlaylistMix(item) || item.playlistKind === "feed"),
+      },
+      {
+        id: "followed",
+        label: "Followed",
+        note: "Made by someone else",
+        items: visiblePlaylists.filter(item => !isPlaylistMix(item) && item.playlistKind === "followed"),
+      },
+    ].filter(group => group.items.length),
+  );
+  const panelPlaylists = $derived(
+    playlistGroups.flatMap(group => group.items).filter((item): item is PlaylistLink => !isPlaylistMix(item)),
+  );
   const panelPosition = $derived(panelPlaylists.findIndex(item => item.id === selectedId));
-  const refreshablePlaylists = $derived(playlists.filter((playlist) => playlist.importMode === "linked"));
+  const refreshablePlaylists = $derived(playlists.filter(playlist => playlist.importMode === "linked"));
   const projectedTracks = $derived.by((): PlaylistTrack[] => {
     if (!details) return [];
     // Playlists written into the media server have no separate listener projection; show their source rows.
     if (!details.clientProjection)
-      return details.tracks.map((track) => ({
+      return details.tracks.map(track => ({
         ...track,
         routeKind: track.routeKind === "unresolved" ? "unmatched" : track.routeKind,
       }));
-    const sourceTracks = new Map(details.tracks.map((track) => [track.sourcePosition, track]));
-    return details.clientProjection.tracks.map((track) => {
+    const sourceTracks = new Map(details.tracks.map(track => [track.sourcePosition, track]));
+    return details.clientProjection.tracks.map(track => {
       const source = sourceTracks.get(track.sourcePosition);
       return {
         sourcePosition: track.sourcePosition,
@@ -270,21 +371,22 @@
   const sourceChanges = $derived.by(() => {
     const changes = details?.reconciliation;
     if (!changes) return "";
-    return [
-      [changes.addedPositions.length, "added"],
-      [changes.removedPositions.length, "removed"],
-      [changes.movedPositions.length, "moved"],
-      [changes.duplicatedPositions.length, "duplicated"],
-      [changes.changedPositions.length, "changed"],
-    ].filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join(", ") || "No changes";
+    return (
+      [
+        [changes.addedPositions.length, "added"],
+        [changes.removedPositions.length, "removed"],
+        [changes.movedPositions.length, "moved"],
+        [changes.duplicatedPositions.length, "duplicated"],
+        [changes.changedPositions.length, "changed"],
+      ]
+        .filter(([count]) => count)
+        .map(([count, label]) => `${count} ${label}`)
+        .join(", ") || "No changes"
+    );
   });
-  const visibleTracks = $derived(
-    filterTracks(projectedTracks, trackQuery, routeFilter, trackSort),
-  );
-  const selected = $derived(playlists.find((playlist) => playlist.id === selectedId));
-  const visibleTrackColumnCount = $derived(
-    trackColumnOptions.filter((column) => trackColumns[column.id]).length,
-  );
+  const visibleTracks = $derived(filterTracks(projectedTracks, trackQuery, routeFilter, trackSort));
+  const selected = $derived(playlists.find(playlist => playlist.id === selectedId));
+  const visibleTrackColumnCount = $derived(trackColumnOptions.filter(column => trackColumns[column.id]).length);
   const trackTableMinWidth = $derived(
     20 +
       (trackColumns.position ? 3 : 0) +
@@ -337,8 +439,7 @@
   function editSchedule() {
     if (!details) return;
     scheduleCron = details.schedule?.cronExpression ?? "0 3 * * *";
-    scheduleTimeZone =
-      details.schedule?.timeZoneId || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    scheduleTimeZone = details.schedule?.timeZoneId || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     scheduleEnabled = details.schedule?.enabled ?? true;
     scheduleError = "";
   }
@@ -373,10 +474,7 @@
     }
   }
 
-  async function loadDetails(
-    id: string,
-    returnFocus?: HTMLElement,
-  ) {
+  async function loadDetails(id: string, returnFocus?: HTMLElement) {
     const changingPlaylist = id !== selectedId;
     if (returnFocus) detailReturnFocus = returnFocus;
     selectedId = id;
@@ -420,20 +518,27 @@
         home.schema(),
         currentUserId ? playlistLinks.copies(currentUserId) : Promise.resolve([]),
       ]);
-      if (copiesResult.status === "fulfilled") { copies = copiesResult.value; copiesError = ""; }
-      else copiesError = "Your playlist copies could not be checked. Refresh to try again.";
+      if (copiesResult.status === "fulfilled") {
+        copies = copiesResult.value;
+        copiesError = "";
+      } else copiesError = "Your playlist copies could not be checked. Refresh to try again.";
       if (linksResult.status === "rejected") {
-        error =
-          linksResult.reason instanceof Error
-            ? linksResult.reason.message
-            : "Playlists are unavailable.";
+        error = linksResult.reason instanceof Error ? linksResult.reason.message : "Playlists are unavailable.";
       } else {
         playlists = linksResult.value.playlistLinks.filter(isPlaylistInApps);
         const scheduled = await activityWork.tasks().catch(() => null);
-        nextSyncAt = (scheduled?.items ?? []).filter(item => item.enabled && item.runPlaylistLinkId &&
-          playlists.some(playlist => playlist.id === item.runPlaylistLinkId) && item.nextRunAt)
-          .map(item => item.nextRunAt!).toSorted()[0] ?? null;
-        const nextId = playlists.some((playlist) => playlist.id === selectedId) ? selectedId : "";
+        nextSyncAt =
+          (scheduled?.items ?? [])
+            .filter(
+              item =>
+                item.enabled &&
+                item.runPlaylistLinkId &&
+                playlists.some(playlist => playlist.id === item.runPlaylistLinkId) &&
+                item.nextRunAt,
+            )
+            .map(item => item.nextRunAt!)
+            .toSorted()[0] ?? null;
+        const nextId = playlists.some(playlist => playlist.id === selectedId) ? selectedId : "";
         if (nextId && (detailOpen || initialId === nextId)) await loadDetails(nextId);
         else {
           selectedId = "";
@@ -446,13 +551,13 @@
       const [mixesResult] = await mixesRequest;
       if (mixesResult.status === "fulfilled") {
         const nextMixes: PlaylistMix[] = mixesResult.value
-          .filter((mix) => mix.inApps && mix.kind !== "external" && !playlists.some((playlist) => playlist.id === mix.id))
-          .map((mix) => ({ ...mix, trackCount: null }));
-        const results = await runBounded(nextMixes, 3, async (mix) => {
+          .filter(mix => mix.inApps && mix.kind !== "external" && !playlists.some(playlist => playlist.id === mix.id))
+          .map(mix => ({ ...mix, trackCount: null }));
+        const results = await runBounded(nextMixes, 3, async mix => {
           mix.trackCount = (await mixes.get(mix.id)).songs.length;
         });
         keptMixes = nextMixes;
-        if (results.some((result) => result.status === "rejected"))
+        if (results.some(result => result.status === "rejected"))
           degraded = [degraded, "Some mix song counts are temporarily unavailable."].filter(Boolean).join(" ");
       } else degraded = [degraded, "Your mixes are temporarily unavailable."].filter(Boolean).join(" ");
       loading = false;
@@ -471,10 +576,15 @@
   const scheduleRefresh = refreshScheduler.schedule;
 
   function hasCopy(playlist: PlaylistLink) {
-    const same = (left?: string | null, right?: string | null) => Boolean(left && right && left.replaceAll("-", "").toLowerCase() === right.replaceAll("-", "").toLowerCase());
-    return copies.some(copy => copy.backendInstanceId === playlist.targetBackendInstanceId &&
-      (same(copy.originalPlaylistId, playlist.virtualPlaylistId) || same(copy.id, playlist.virtualPlaylistId) ||
-        same(copy.originalTargetPlaylistId, playlist.targetPlaylistId)));
+    const same = (left?: string | null, right?: string | null) =>
+      Boolean(left && right && left.replaceAll("-", "").toLowerCase() === right.replaceAll("-", "").toLowerCase());
+    return copies.some(
+      copy =>
+        copy.backendInstanceId === playlist.targetBackendInstanceId &&
+        (same(copy.originalPlaylistId, playlist.virtualPlaylistId) ||
+          same(copy.id, playlist.virtualPlaylistId) ||
+          same(copy.originalTargetPlaylistId, playlist.targetPlaylistId)),
+    );
   }
 
   function confirmRebuild(playlist: PlaylistLink) {
@@ -537,23 +647,32 @@
         document.body.appendChild(link);
         link.click();
         link.remove();
-      } finally { URL.revokeObjectURL(url); }
+      } finally {
+        URL.revokeObjectURL(url);
+      }
     } catch (cause) {
       if (selectedId === id)
         exportError = cause instanceof Error ? cause.message : "Missing songs could not be exported.";
-    } finally { action = ""; }
+    } finally {
+      action = "";
+    }
   }
 
-  async function refreshSources(ids = refreshablePlaylists.map((playlist) => playlist.id)) {
+  async function refreshSources(ids = refreshablePlaylists.map(playlist => playlist.id)) {
     if (action || refreshing || !ids.length) return;
     action = "refresh-sources";
     const started = performance.now();
-    const results = await runBounded(ids, 3, async (id) => { await playlistLinks.refresh(id); });
-    const failed = results.filter((result) => result.status === "rejected").length;
+    const results = await runBounded(ids, 3, async id => {
+      await playlistLinks.refresh(id);
+    });
+    const failed = results.filter(result => result.status === "rejected").length;
     const elapsed = ((performance.now() - started) / 1_000).toFixed(1);
-    toast.show(failed
-      ? `${countLabel(ids.length - failed, "playlist")} refreshed; ${failed} failed in ${elapsed}s.`
-      : `${countLabel(ids.length, "playlist")} refreshed in ${elapsed}s.`, failed ? "error" : "success");
+    toast.show(
+      failed
+        ? `${countLabel(ids.length - failed, "playlist")} refreshed; ${failed} failed in ${elapsed}s.`
+        : `${countLabel(ids.length, "playlist")} refreshed in ${elapsed}s.`,
+      failed ? "error" : "success",
+    );
     action = "";
     await refresh();
   }
@@ -576,7 +695,7 @@
     try {
       const [match, dialog] = await Promise.all([
         matchReview.get(externalSnapshotId),
-        LoadedMatchDialog ?? import("$lib/components/MatchDialog.svelte").then((module) => module.default),
+        LoadedMatchDialog ?? import("$lib/components/MatchDialog.svelte").then(module => module.default),
       ]);
       if (!match) throw new Error("This track no longer has a current match snapshot.");
       selectedMatch = match;
@@ -592,15 +711,19 @@
   async function removeMix() {
     if (!removingMix || removing) return;
     const target = removingMix;
-    removing = true; removeError = "";
+    removing = true;
+    removeError = "";
     try {
       await mixes.remove(target.id);
       keptMixes = keptMixes.filter(mix => mix.id !== target.id);
       playlists = playlists.filter(playlist => playlist.id !== target.id);
       removingMix = null;
       detailOpen = false;
-    } catch { removeError = "This mix could not be removed. Try again."; }
-    finally { removing = false; }
+    } catch {
+      removeError = "This mix could not be removed. Try again.";
+    } finally {
+      removing = false;
+    }
   }
 
   function confirmRemoval(playlist: PlaylistLink) {
@@ -624,7 +747,8 @@
       if (request === removalPreviewRequest && removingPlaylist?.id === target.id) removalPreview = preview;
     } catch (cause) {
       if (request === removalPreviewRequest && removingPlaylist?.id === target.id)
-        removalPreviewError = cause instanceof Error ? cause.message : "Songs added in Jellyfin could not load. Try again.";
+        removalPreviewError =
+          cause instanceof Error ? cause.message : "Songs added in Jellyfin could not load. Try again.";
     } finally {
       if (request === removalPreviewRequest) removalPreviewLoading = false;
     }
@@ -671,21 +795,24 @@
 
   onMount(() => {
     try {
-      const saved = JSON.parse(
-        localStorage.getItem("allstarr.playlist-track-columns") ?? "{}",
-      ) as Partial<Record<TrackColumn, boolean>>;
+      const saved = JSON.parse(localStorage.getItem("allstarr.playlist-track-columns") ?? "{}") as Partial<
+        Record<TrackColumn, boolean>
+      >;
       trackColumns = Object.fromEntries(
-        trackColumnOptions.map((column) => [
+        trackColumnOptions.map(column => [
           column.id,
-          typeof saved[column.id] === "boolean"
-            ? saved[column.id]
-            : defaultTrackColumns[column.id],
+          typeof saved[column.id] === "boolean" ? saved[column.id] : defaultTrackColumns[column.id],
         ]),
       ) as Record<TrackColumn, boolean>;
     } catch {
       trackColumns = { ...defaultTrackColumns };
     }
-    void auth.playlistConsent().then(status => { consent = status; }).catch(() => {});
+    void auth
+      .playlistConsent()
+      .then(status => {
+        consent = status;
+      })
+      .catch(() => {});
     selectedId = initialId;
     void refresh();
     const unsubscribe = liveUpdates.subscribe(scheduleRefresh);
@@ -703,94 +830,318 @@
 {:else}
   <section class="library-playlists" class:panel-open={detailOpen} aria-busy={refreshing || passiveRefreshing}>
     <article class="library-list">
-      <header class="library-heading"><h2>Playlists</h2><div class="library-actions">
-        <RefreshButton label="Refresh playlists" disabled={Boolean(action) || refreshing} onrefresh={() => refreshSources()} />
-        <Button onclick={() => addOpen = true}>Import playlist</Button>
-      </div></header>
-      <PageStatus label="Playlist status" items={[
-        { label: countLabel(playlistCount, "playlist"), emphasis: true },
-        { label: `${countLabel(totalSongs, "song")}${totalSongs && playlists.every(item => item.playableCount === item.trackCount) ? ", all playable" : ""}` },
-        ...(orderCount ? [{ label: `${countLabel(orderCount, "order fixing", "orders fixing")} on the next sync`, tone: "warn" as const }] : []),
-        ...(nextSyncAt ? [{ label: `Next sync ${new Date(nextSyncAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` }] : []),
-      ]} />
-      {#if error || degraded || copiesError}<div class="degraded-banner" role="status"><p>{error || degraded || copiesError}</p><Button variant="text" onclick={() => void refresh()}>Try again</Button></div>{/if}
+      <header class="library-heading">
+        <h2>Playlists</h2>
+        <div class="library-actions">
+          <RefreshButton
+            label="Refresh playlists"
+            disabled={Boolean(action) || refreshing}
+            onrefresh={() => refreshSources()}
+          />
+          <Button onclick={() => (addOpen = true)}>Import playlist</Button>
+        </div>
+      </header>
+      <PageStatus
+        label="Playlist status"
+        items={[
+          { label: countLabel(playlistCount, "playlist"), emphasis: true },
+          {
+            label: `${countLabel(totalSongs, "song")}${totalSongs && playlists.every(item => item.playableCount === item.trackCount) ? ", all playable" : ""}`,
+          },
+          ...(orderCount
+            ? [
+                {
+                  label: `${countLabel(orderCount, "order fixing", "orders fixing")} on the next sync`,
+                  tone: "warn" as const,
+                },
+              ]
+            : []),
+          ...(nextSyncAt
+            ? [
+                {
+                  label: `Next sync ${new Date(nextSyncAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`,
+                },
+              ]
+            : []),
+        ]}
+      />
+      {#if error || degraded || copiesError}<div class="degraded-banner" role="status">
+          <p>{error || degraded || copiesError}</p>
+          <Button variant="text" onclick={() => void refresh()}>Try again</Button>
+        </div>{/if}
       <div class="library-filters">
-        <FilterSegments label="Playlist filters" value={stateFilter} storageKey="allstarr.library.playlists.filter" onchange={value => stateFilter = value as typeof stateFilter} options={[
-          { id: "attention", label: "Needs a look", count: attentionCount }, { id: "ready", label: "Healthy", count: healthyCount },
-          { id: "all", label: "All", count: playlistCount }, ...(playlists.some(item => !item.enabled) ? [{ id: "paused", label: "Paused", count: playlists.filter(item => !item.enabled).length }] : []),
-        ]} />
-        <div class="library-search"><SearchField bind:value={query} label="Filter playlists" placeholder="Search playlists" hiddenLabel />
-          <SelectField bind:value={sourceFilter} label="Playlist source" options={[{ value: "", label: "All sources" }, ...[...new Set(playlists.map(item => item.sourceProviderId))].map(value => ({ value, label: providerName(value) }))]} />
-          <SelectField bind:value={sort} label="Sort playlists" options={[{ value: "name", label: "Name" }, { value: "tracks", label: "Tracks" }, { value: "coverage", label: "Coverage" }, { value: "updated", label: "Updated" }]} />
+        <FilterSegments
+          label="Playlist filters"
+          value={stateFilter}
+          storageKey="allstarr.library.playlists.filter"
+          onchange={value => (stateFilter = value as typeof stateFilter)}
+          options={[
+            { id: "attention", label: "Needs a look", count: attentionCount },
+            { id: "ready", label: "Healthy", count: healthyCount },
+            { id: "all", label: "All", count: playlistCount },
+            ...(playlists.some(item => !item.enabled)
+              ? [{ id: "paused", label: "Paused", count: playlists.filter(item => !item.enabled).length }]
+              : []),
+          ]}
+        />
+        <div class="library-search">
+          <SearchField bind:value={query} label="Filter playlists" placeholder="Search playlists" hiddenLabel />
+          <SelectField
+            bind:value={sourceFilter}
+            label="Playlist source"
+            options={[
+              { value: "", label: "All sources" },
+              ...[...new Set(playlists.map(item => item.sourceProviderId))].map(value => ({
+                value,
+                label: providerName(value),
+              })),
+            ]}
+          />
+          <SelectField
+            bind:value={sort}
+            label="Sort playlists"
+            options={[
+              { value: "name", label: "Name" },
+              { value: "tracks", label: "Tracks" },
+              { value: "coverage", label: "Coverage" },
+              { value: "updated", label: "Updated" },
+            ]}
+          />
         </div>
       </div>
       <div class="library-rows" aria-label="Playlists">
         {#snippet playlistRow(playlist: PlaylistLink | PlaylistMix)}
           <div class="playlist-row">
-          {#if isPlaylistMix(playlist)}
-            <ItemRow title={playlist.name} subtitle={`Mix · in your apps · ${playlist.trackCount ?? "?"} ${playlist.trackCount === 1 ? "song" : "songs"}`} href={`#/for-you?mix=${encodeURIComponent(playlist.id)}`} actionLabel={`Open ${playlist.name} mix`} attention={needsLook(playlist)}>
-              {#snippet leading()}<span class="playlist-art"><MixCover mix={playlist} /></span>{/snippet}
-              {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill tone={needsLook(playlist) ? "warn" : playlist.publication?.status === "updating" ? "info" : "ok"} text={rowState(playlist)} />{/if}{/snippet}
-              {#snippet menu()}<DropdownMenu.Root><DropdownMenu.Trigger class={buttonVariants({ variant: "text", size: "icon" })} aria-label={`More options for ${playlist.name}`}><MoreHorizontal size={18} /></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content preventScroll={false} class="bits-menu" align="end"><DropdownMenu.Item class="bits-menu-item library-danger" onSelect={() => { removeError = ""; removingMix = playlist; }}>Remove from apps</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>{/snippet}
-            </ItemRow>
-          {:else}
-            <ItemRow title={playlist.name} subtitle={playlist.firstSync ? `${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${firstSyncText(playlist.firstSync, !playlist.enabled)}` : `${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${countLabel(playlist.trackCount, "song")}${playlist.routeCoverage.some(route => ["local", playlist.targetProtocol].includes(route.providerId)) ? ` · ${playlist.routeCoverage.filter(route => ["local", playlist.targetProtocol].includes(route.providerId)).reduce((sum, route) => sum + route.count, 0)} from your library` : ""}${hasCopy(playlist) ? " · Your copy" : ""}${libraryNote(playlist)}`} actionLabel={`Open ${playlist.name} playlist details`} selected={playlist.id === selectedId} attention={needsLook(playlist)} onclick={event => void loadDetails(playlist.id, event.currentTarget as HTMLElement)}>
-              {#snippet leading()}<MediaArtwork class="playlist-art" url={playlist.artworkUrl} />{/snippet}
-              {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill tone={needsLook(playlist) ? "warn" : playlist.firstSync ? "info" : "ok"} text={rowState(playlist)} />{/if}{/snippet}
-              {#snippet menu()}{#if isServiceMix(playlist) || canRemovePlaylistFromApps(playlist)}
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger class={buttonVariants({ variant: "text", size: "icon" })} aria-label={`More options for ${playlist.name}`}><MoreHorizontal size={18} /></DropdownMenu.Trigger>
-                  <DropdownMenu.Portal><DropdownMenu.Content preventScroll={false} class="bits-menu" align="end">
-                    <DropdownMenu.Item class="bits-menu-item library-danger" onSelect={() => confirmRemoval(playlist)}>Remove from apps</DropdownMenu.Item>
-                  </DropdownMenu.Content></DropdownMenu.Portal>
-                </DropdownMenu.Root>
-              {/if}{/snippet}
-            </ItemRow>
-          {/if}
+            {#if isPlaylistMix(playlist)}
+              <ItemRow
+                title={playlist.name}
+                subtitle={`Mix · in your apps · ${playlist.trackCount ?? "?"} ${playlist.trackCount === 1 ? "song" : "songs"}`}
+                href={`#/for-you?mix=${encodeURIComponent(playlist.id)}`}
+                actionLabel={`Open ${playlist.name} mix`}
+                attention={needsLook(playlist)}
+              >
+                {#snippet leading()}<span class="playlist-art"><MixCover mix={playlist} /></span>{/snippet}
+                {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill
+                      tone={needsLook(playlist) ? "warn" : playlist.publication?.status === "updating" ? "info" : "ok"}
+                      text={rowState(playlist)}
+                    />{/if}{/snippet}
+                {#snippet menu()}<DropdownMenu.Root>
+                    <DropdownMenu.Trigger
+                      class={buttonVariants({ variant: "text", size: "icon" })}
+                      aria-label={`More options for ${playlist.name}`}
+                    >
+                      <MoreHorizontal size={18} />
+                    </DropdownMenu.Trigger><DropdownMenu.Portal>
+                      <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end">
+                        <DropdownMenu.Item
+                          class="bits-menu-item library-danger"
+                          onSelect={() => {
+                            removeError = "";
+                            removingMix = playlist;
+                          }}
+                        >
+                          Remove from apps
+                        </DropdownMenu.Item>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>{/snippet}
+              </ItemRow>
+            {:else}
+              <ItemRow
+                title={playlist.name}
+                subtitle={playlist.firstSync
+                  ? `${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${firstSyncText(playlist.firstSync, !playlist.enabled)}`
+                  : `${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${countLabel(playlist.trackCount, "song")}${playlist.routeCoverage.some(route => ["local", playlist.targetProtocol].includes(route.providerId)) ? ` · ${playlist.routeCoverage.filter(route => ["local", playlist.targetProtocol].includes(route.providerId)).reduce((sum, route) => sum + route.count, 0)} from your library` : ""}${hasCopy(playlist) ? " · Your copy" : ""}${libraryNote(playlist)}`}
+                actionLabel={`Open ${playlist.name} playlist details`}
+                selected={playlist.id === selectedId}
+                attention={needsLook(playlist)}
+                onclick={event => void loadDetails(playlist.id, event.currentTarget as HTMLElement)}
+              >
+                {#snippet leading()}<MediaArtwork class="playlist-art" url={playlist.artworkUrl} />{/snippet}
+                {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill
+                      tone={needsLook(playlist) ? "warn" : playlist.firstSync ? "info" : "ok"}
+                      text={rowState(playlist)}
+                    />{/if}{/snippet}
+                {#snippet menu()}{#if isServiceMix(playlist) || canRemovePlaylistFromApps(playlist)}
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger
+                        class={buttonVariants({ variant: "text", size: "icon" })}
+                        aria-label={`More options for ${playlist.name}`}
+                      >
+                        <MoreHorizontal size={18} />
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Portal>
+                        <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end">
+                          <DropdownMenu.Item
+                            class="bits-menu-item library-danger"
+                            onSelect={() => confirmRemoval(playlist)}
+                          >
+                            Remove from apps
+                          </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Portal>
+                    </DropdownMenu.Root>
+                  {/if}{/snippet}
+              </ItemRow>
+            {/if}
           </div>
         {/snippet}
         {#each playlistGroups as group (group.id)}
-          {#if playlistGroups.length > 1}<h3 class="playlist-group">{group.label}{#if group.note}<small>{group.note}</small>{/if}</h3>{/if}
+          {#if playlistGroups.length > 1}<h3 class="playlist-group">
+              {group.label}{#if group.note}<small>{group.note}</small>{/if}
+            </h3>{/if}
           {#each group.items as playlist (playlist.id)}{@render playlistRow(playlist)}{/each}
         {:else}
-          {#snippet clearFilters()}<Button variant="text" onclick={() => { query = ""; sourceFilter = ""; stateFilter = "all"; }}>Clear filters</Button>{/snippet}
+          {#snippet clearFilters()}<Button
+              variant="text"
+              onclick={() => {
+                query = "";
+                sourceFilter = "";
+                stateFilter = "all";
+              }}
+            >
+              Clear filters
+            </Button>{/snippet}
           <!-- Clear filters is offered only while a search or filter is set. -->
-          <EmptyState title={playlistCount ? "No playlists match these filters" : "No imported playlists yet"} description={playlistCount ? "Try another filter or search." : "Import a playlist from a service or a file. Songs from your library play alongside songs from connected services. Playlists you made in your media server stay in your apps as they are."} action={query || sourceFilter || stateFilter !== "all" ? clearFilters : undefined}>{#snippet icon()}<Server size={24} />{/snippet}</EmptyState>{/each}
+          <EmptyState
+            title={playlistCount ? "No playlists match these filters" : "No imported playlists yet"}
+            description={playlistCount
+              ? "Try another filter or search."
+              : "Import a playlist from a service or a file. Songs from your library play alongside songs from connected services. Playlists you made in your media server stay in your apps as they are."}
+            action={query || sourceFilter || stateFilter !== "all" ? clearFilters : undefined}
+          >
+            {#snippet icon()}<Server size={24} />{/snippet}
+          </EmptyState>{/each}
       </div>
     </article>
-    <SidePanel bind:open={detailOpen} title={selected?.name ?? "Playlist details"} description={`${providerName(selected?.sourceProviderId)} playlist · in your apps`}
+    <SidePanel
+      bind:open={detailOpen}
+      title={selected?.name ?? "Playlist details"}
+      description={`${providerName(selected?.sourceProviderId)} playlist · in your apps`}
       onPrevious={panelPosition > 0 ? () => void loadDetails(panelPlaylists[panelPosition - 1].id) : undefined}
-      onNext={panelPosition >= 0 && panelPosition < panelPlaylists.length - 1 ? () => void loadDetails(panelPlaylists[panelPosition + 1].id) : undefined}>
+      onNext={panelPosition >= 0 && panelPosition < panelPlaylists.length - 1
+        ? () => void loadDetails(panelPlaylists[panelPosition + 1].id)
+        : undefined}
+    >
       {#snippet menu()}{#if selected}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger class={buttonVariants({ variant: "text", size: "icon" })} aria-label="Actions" disabled={!details}>
-            <MoreHorizontal size={18} aria-hidden="true" />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-              <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action) || !selected.enabled} onSelect={() => void run("sync")}>{selected.importMode === "oneTime" ? "Restore imported copy" : "Update now"}</DropdownMenu.Item>
-              <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => { detailOpen = false; rematchOpen = true; }}>Review account rematch</DropdownMenu.Item>
-              {#if selected.importMode === "linked"}<DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => void refreshSources([selected.id])}>Refresh source</DropdownMenu.Item>{/if}
-              {#if selected.sourceUpdateAvailable}
-                <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => sourceUpdateOpen = true}>
-                  Preview changes to {providerName(selected.sourceProviderId)}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger
+              class={buttonVariants({ variant: "text", size: "icon" })}
+              aria-label="Actions"
+              disabled={!details}
+            >
+              <MoreHorizontal size={18} aria-hidden="true" />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
+                <DropdownMenu.Item
+                  class="bits-menu-item"
+                  disabled={Boolean(action) || !selected.enabled}
+                  onSelect={() => void run("sync")}
+                >
+                  {selected.importMode === "oneTime" ? "Restore imported copy" : "Update now"}
                 </DropdownMenu.Item>
-              {/if}
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => { exporting = { id: selected.id, name: selected.name }; exportOpen = true; }}>Export playlist…</DropdownMenu.Item>
-              <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action) || !details?.unresolvedCount} onSelect={() => void exportMissingSongs("csv")}>Export missing songs as CSV</DropdownMenu.Item>
-              <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action) || !details?.unresolvedCount} onSelect={() => void exportMissingSongs("json")}>Export missing songs as JSON</DropdownMenu.Item>
-              {#if selected.importMode === "linked" && selected.enabled}<DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => void previewAdditions({ id: selected.id, name: selected.name })}>Add streaming songs to library…</DropdownMenu.Item>{/if}
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => settingsOpen = true}>Edit settings</DropdownMenu.Item>
-              {#if selected.importMode === "linked" && selected.targetPlaylistId}<DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => { unlinkError = ""; unlinking = { id: selected.id, name: selected.name }; }}>Stop syncing, keep playlist…</DropdownMenu.Item>{/if}
-              <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => void run("toggle")}>{selected.enabled ? "Pause" : "Resume"}</DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-      {/if}{/snippet}
+                <DropdownMenu.Item
+                  class="bits-menu-item"
+                  disabled={Boolean(action)}
+                  onSelect={() => {
+                    detailOpen = false;
+                    rematchOpen = true;
+                  }}
+                >
+                  Review account rematch
+                </DropdownMenu.Item>
+                {#if selected.importMode === "linked"}<DropdownMenu.Item
+                    class="bits-menu-item"
+                    disabled={Boolean(action)}
+                    onSelect={() => void refreshSources([selected.id])}
+                  >
+                    Refresh source
+                  </DropdownMenu.Item>{/if}
+                {#if selected.sourceUpdateAvailable}
+                  <DropdownMenu.Item
+                    class="bits-menu-item"
+                    disabled={Boolean(action)}
+                    onSelect={() => (sourceUpdateOpen = true)}
+                  >
+                    Preview changes to {providerName(selected.sourceProviderId)}
+                  </DropdownMenu.Item>
+                {/if}
+                <DropdownMenu.Separator />
+                <DropdownMenu.Item
+                  class="bits-menu-item"
+                  disabled={Boolean(action)}
+                  onSelect={() => {
+                    exporting = { id: selected.id, name: selected.name };
+                    exportOpen = true;
+                  }}
+                >
+                  Export playlist…
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  class="bits-menu-item"
+                  disabled={Boolean(action) || !details?.unresolvedCount}
+                  onSelect={() => void exportMissingSongs("csv")}
+                >
+                  Export missing songs as CSV
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  class="bits-menu-item"
+                  disabled={Boolean(action) || !details?.unresolvedCount}
+                  onSelect={() => void exportMissingSongs("json")}
+                >
+                  Export missing songs as JSON
+                </DropdownMenu.Item>
+                {#if selected.importMode === "linked" && selected.enabled}<DropdownMenu.Item
+                    class="bits-menu-item"
+                    disabled={Boolean(action)}
+                    onSelect={() => void previewAdditions({ id: selected.id, name: selected.name })}
+                  >
+                    Add streaming songs to library…
+                  </DropdownMenu.Item>{/if}
+                <DropdownMenu.Separator />
+                <DropdownMenu.Item
+                  class="bits-menu-item"
+                  disabled={Boolean(action)}
+                  onSelect={() => (settingsOpen = true)}
+                >
+                  Edit settings
+                </DropdownMenu.Item>
+                {#if selected.importMode === "linked" && selected.targetPlaylistId}<DropdownMenu.Item
+                    class="bits-menu-item"
+                    disabled={Boolean(action)}
+                    onSelect={() => {
+                      unlinkError = "";
+                      unlinking = { id: selected.id, name: selected.name };
+                    }}
+                  >
+                    Stop syncing, keep playlist…
+                  </DropdownMenu.Item>{/if}
+                <DropdownMenu.Item
+                  class="bits-menu-item"
+                  disabled={Boolean(action)}
+                  onSelect={() => void run("toggle")}
+                >
+                  {selected.enabled ? "Pause" : "Resume"}
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        {/if}{/snippet}
       {#snippet artwork()}<MediaArtwork class="hero-art" url={details?.artworkUrl} loading="eager" />{/snippet}
-      {#snippet footer()}{#if selected}<div class="playlist-panel-footer">{#if isServiceMix(selected) || canRemovePlaylistFromApps(selected)}<Button variant="destructive-text" onclick={() => confirmRemoval(selected)}>Remove from apps</Button>{/if}<div><Button disabled={Boolean(action) || !selected.enabled || !details} onclick={() => void run("sync")}>Update now</Button></div></div>{/if}{/snippet}
+      {#snippet footer()}{#if selected}<div class="playlist-panel-footer">
+            {#if isServiceMix(selected) || canRemovePlaylistFromApps(selected)}<Button
+                variant="destructive-text"
+                onclick={() => confirmRemoval(selected)}
+              >
+                Remove from apps
+              </Button>{/if}
+            <div>
+              <Button disabled={Boolean(action) || !selected.enabled || !details} onclick={() => void run("sync")}>
+                Update now
+              </Button>
+            </div>
+          </div>{/if}{/snippet}
       {#if detailLoading && !details}
         <RowsSkeleton count={5} />
       {:else if detailError && !details}
@@ -802,276 +1153,399 @@
       {:else if details?.firstSync && selected}
         <div class="compact-empty playlist-projection-empty" role="status">
           <strong>{firstSyncText(details.firstSync, !selected.enabled)}</strong>
-          <p>{details.firstSync.state === "failed" ? `The first sync did not finish${details.firstSync.failureCode ? ` (${humanize(details.firstSync.failureCode)})` : ""}. ${details.firstSync.scheduledAt ? "It is tried again on its own." : "Press Update now to try again."}` : !selected.enabled ? "Resume the playlist to sync it. Until then your apps show the songs already in the playlist." : "Songs and matches appear here when the first sync has finished. Until then your apps show the songs already in the playlist."}</p>
+          <p>
+            {details.firstSync.state === "failed"
+              ? `The first sync did not finish${details.firstSync.failureCode ? ` (${humanize(details.firstSync.failureCode)})` : ""}. ${details.firstSync.scheduledAt ? "It is tried again on its own." : "Press Update now to try again."}`
+              : !selected.enabled
+                ? "Resume the playlist to sync it. Until then your apps show the songs already in the playlist."
+                : "Songs and matches appear here when the first sync has finished. Until then your apps show the songs already in the playlist."}
+          </p>
         </div>
       {:else if details && selected}
         <div class="playlist-panel-tools">
-          {#if hasCopy(selected)}<p class="playlist-copy-note">Your copy · You edited this playlist, so you have your own copy. The original keeps syncing for everyone else.</p>{/if}
-          <p class="hero-route">{providerName(details.sourceProviderId)} → {targetName} · {listeningTime(details.durationMs)}</p>
+          {#if hasCopy(selected)}<p class="playlist-copy-note">
+              Your copy · You edited this playlist, so you have your own copy. The original keeps syncing for everyone
+              else.
+            </p>{/if}
+          <p class="hero-route">
+            {providerName(details.sourceProviderId)} → {targetName} · {listeningTime(details.durationMs)}
+          </p>
         </div>
         {#if details.lastRunCode === "backend_access_missing"}
-          <div class="degraded-banner" role="status"><span aria-hidden="true">!</span><p>Restore media-server access to resume playlist sync and library scans.</p><Button variant="secondary" href="#/settings/people">Open media-server access</Button></div>
+          <div class="degraded-banner" role="status">
+            <span aria-hidden="true">!</span>
+            <p>Restore media-server access to resume playlist sync and library scans.</p>
+            <Button variant="secondary" href="#/settings/people">Open media-server access</Button>
+          </div>
         {/if}
         {@const editingWarning = jellyfinPlaylistWarning(selected, providerName(selected.sourceProviderId))}
-        {#if editingWarning}<div class="playlist-warning" role="status"><strong>{consent?.needsSignIn ? "Saved Jellyfin sign-in expired" : editingWarning}.</strong> {#if consent?.granted && !consent.needsSignIn && selected.lastRunCode?.split(",").some(code => code.trim() === "order")}Nothing is missing; only the order is off. Fixing order at the next update{#if details.schedule?.nextRunAt}{` · ${relativeTime(details.schedule.nextRunAt)}`}{/if}. <Button variant="text" size="sm" disabled={Boolean(action) || !selected.enabled} onclick={() => void run("sync")}>Fix now</Button>{:else}<Button variant="text" href="#/sources/services?section=playlist-editing">Allow editing</Button>{#if canFixOrderWithNewCopy(selected) && selected.lastRunCode?.split(",").some(code => code.trim() === "order")}<Button variant="text" size="sm" disabled={Boolean(action) || rebuilding} onclick={() => confirmRebuild(selected)}>Fix with a new copy…</Button>{/if}{/if}</div>{/if}
-        <div class="playlist-kpis"><div><strong>{details.trackCount}</strong> <small>{countNoun(details.trackCount, "song")}</small></div><div><strong>{details.playableCount}</strong> <small>playable</small></div><div><strong>{details.localCount ?? "—"}</strong> <small>from your library</small></div></div>
-        <div class="playlist-match-summary"><strong>{details.reviewCount + details.unresolvedCount ? countLabel(details.reviewCount + details.unresolvedCount, "song needs a look", "songs need a look") : `All ${countLabel(details.trackCount, "match is settled", "matches are settled")}`}</strong><span>{details.reviewCount + details.unresolvedCount ? "Review these songs in Matches." : "None of this playlist’s songs need a look."} <Button variant="text" size="sm" href="#/library/matches">Open in Matches</Button></span></div>
-        {#key selected.id}<PlaylistSyncSettings playlist={selected} schedule={details.schedule ?? null} sourceName={providerName(selected.sourceProviderId)} {targetName} onPlaylist={value => playlists = playlists.map(item => item.id === value.id ? value : item)} onSchedule={(value, id) => { if (details?.id === id) details = { ...details, schedule: value }; }} />{/key}
-        <dl class="playlist-panel-facts"><dt>Last synced</dt><dd>{relativeTime(selected.lastRunAt, "Not yet")}</dd><dt>Source</dt><dd>{providerName(selected.sourceProviderId)}</dd></dl>
-        <AdvancedFold placement="flush" class="playlist-more" label={`Songs and activity · ${countLabel(details.trackCount, "song")}`} bind:open={songsOpen}>
-        {#if exportError}<p class="field-error" role="alert">{exportError}</p>{/if}
+        {#if editingWarning}<div class="playlist-warning" role="status">
+            <strong>{consent?.needsSignIn ? "Saved Jellyfin sign-in expired" : editingWarning}.</strong>
+            {#if consent?.granted && !consent.needsSignIn && selected.lastRunCode
+                ?.split(",")
+                .some(code => code.trim() === "order")}Nothing is missing; only the order is off. Fixing order at the
+              next update{#if details.schedule?.nextRunAt}{` · ${relativeTime(details.schedule.nextRunAt)}`}{/if}. <Button
+                variant="text"
+                size="sm"
+                disabled={Boolean(action) || !selected.enabled}
+                onclick={() => void run("sync")}
+              >
+                Fix now
+              </Button>{:else}<Button variant="text" href="#/sources/services?section=playlist-editing">
+                Allow editing
+              </Button>{#if canFixOrderWithNewCopy(selected) && selected.lastRunCode
+                  ?.split(",")
+                  .some(code => code.trim() === "order")}<Button
+                  variant="text"
+                  size="sm"
+                  disabled={Boolean(action) || rebuilding}
+                  onclick={() => confirmRebuild(selected)}
+                >
+                  Fix with a new copy…
+                </Button>{/if}{/if}
+          </div>{/if}
+        <div class="playlist-kpis">
+          <div><strong>{details.trackCount}</strong> <small>{countNoun(details.trackCount, "song")}</small></div>
+          <div><strong>{details.playableCount}</strong> <small>playable</small></div>
+          <div><strong>{details.localCount ?? "—"}</strong> <small>from your library</small></div>
+        </div>
+        <div class="playlist-match-summary">
+          <strong>
+            {details.reviewCount + details.unresolvedCount
+              ? countLabel(details.reviewCount + details.unresolvedCount, "song needs a look", "songs need a look")
+              : `All ${countLabel(details.trackCount, "match is settled", "matches are settled")}`}
+          </strong><span>
+            {details.reviewCount + details.unresolvedCount
+              ? "Review these songs in Matches."
+              : "None of this playlist’s songs need a look."}
+            <Button variant="text" size="sm" href="#/library/matches">Open in Matches</Button>
+          </span>
+        </div>
+        {#key selected.id}<PlaylistSyncSettings
+            playlist={selected}
+            schedule={details.schedule ?? null}
+            sourceName={providerName(selected.sourceProviderId)}
+            {targetName}
+            onPlaylist={value => (playlists = playlists.map(item => (item.id === value.id ? value : item)))}
+            onSchedule={(value, id) => {
+              if (details?.id === id) details = { ...details, schedule: value };
+            }}
+          />{/key}
+        <dl class="playlist-panel-facts">
+          <dt>Last synced</dt>
+          <dd>{relativeTime(selected.lastRunAt, "Not yet")}</dd>
+          <dt>Source</dt>
+          <dd>{providerName(selected.sourceProviderId)}</dd>
+        </dl>
+        <AdvancedFold
+          placement="flush"
+          class="playlist-more"
+          label={`Songs and activity · ${countLabel(details.trackCount, "song")}`}
+          bind:open={songsOpen}
+        >
+          {#if exportError}<p class="field-error" role="alert">{exportError}</p>{/if}
 
-        <section class="playlist-overview" aria-label="Playlist summary">
-          {#if details.reviewCount > 0}
-            <div>
-              <button
-                type="button"
-                class="review-filter-button"
-                class:active={routeFilter === "review"}
-                aria-label={`Show ${countLabel(details.reviewCount, "track")} needing review`}
-                onclick={() => routeFilter = "review"}
-              >{details.reviewCount} to review</button>
+          <section class="playlist-overview" aria-label="Playlist summary">
+            {#if details.reviewCount > 0}
+              <div>
+                <button
+                  type="button"
+                  class="review-filter-button"
+                  class:active={routeFilter === "review"}
+                  aria-label={`Show ${countLabel(details.reviewCount, "track")} needing review`}
+                  onclick={() => (routeFilter = "review")}
+                >
+                  {details.reviewCount} to review
+                </button>
+              </div>
+            {/if}
+
+            <dl class="playlist-facts">
+              <div>
+                <dt>Updates</dt>
+                <dd>
+                  {#if selected.importMode === "oneTime"}
+                    <strong>Imported once</strong>
+                    <span class="fact-detail">Later changes to the original are ignored</span>
+                  {:else if details.schedule?.enabled}
+                    <strong>
+                      {scheduleCadence(details.schedule.cronExpression)}{scheduleZoneLabel(details.schedule.timeZoneId)
+                        ? ` ${scheduleZoneLabel(details.schedule.timeZoneId)}`
+                        : ""}
+                    </strong>
+                    <span class="fact-detail">
+                      Next {relativeTime(details.schedule.nextRunAt, "not scheduled yet")}
+                    </span>
+                  {:else if details.schedule}
+                    <strong>Automatic updates paused</strong>
+                    <span class="fact-detail">{scheduleCadence(details.schedule.cronExpression)} when resumed</span>
+                  {:else}
+                    <strong>No automatic updates</strong>
+                  {/if}
+                  {#if selected.importMode === "linked"}<Popover.Root bind:open={scheduleEditorOpen}>
+                      <Popover.Trigger class="schedule-edit-button" onclick={editSchedule}>
+                        {details.schedule ? "Edit schedule" : "Set schedule"}
+                      </Popover.Trigger>
+                      <Popover.Portal>
+                        <Popover.Content class="bits-menu schedule-editor" sideOffset={6} align="end">
+                          <form onsubmit={saveSchedule}>
+                            <label class="field">
+                              <span>Cron schedule</span>
+                              <input bind:value={scheduleCron} required spellcheck="false" />
+                            </label>
+                            <label class="field">
+                              <span>Time zone</span>
+                              <input bind:value={scheduleTimeZone} required spellcheck="false" />
+                            </label>
+                            <label class="schedule-enabled">
+                              <Checkbox bind:checked={scheduleEnabled} />
+                              Automatic updates enabled
+                            </label>
+                            {#if scheduleError}<p class="field-error" role="alert">{scheduleError}</p>{/if}
+                            <Button type="submit" disabled={scheduleSaving}>
+                              {scheduleSaving ? "Saving…" : "Save schedule"}
+                            </Button>
+                          </form>
+                        </Popover.Content>
+                      </Popover.Portal>
+                    </Popover.Root>{/if}
+                </dd>
+              </div>
+              <div>
+                <dt>Original checked</dt>
+                <dd>
+                  <strong>{relativeTime(details.retrievedAt, "Not yet")}</strong>
+                  {#if sourceChanges}<span class="fact-detail">{sourceChanges}</span>{/if}
+                </dd>
+              </div>
+              <div>
+                <dt>Songs rematched</dt>
+                <dd><strong>{relativeTime(details.lastRematchedAt, "Not yet")}</strong></dd>
+              </div>
+              <div class="playlist-fact-run">
+                <dt>Latest run</dt>
+                <dd>
+                  {#if details}{#await import("$lib/components/OperationConsole.svelte") then module}<module.default
+                        playlistName={details.name}
+                        requestedJobId={operationJobId}
+                        onTerminal={refresh}
+                      />{/await}{/if}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {#if detailError}
+            <div class="compact-empty playlist-projection-empty" role="alert">
+              <strong>Songs could not be loaded</strong>
+              <p>{detailError}</p>
+              <Button variant="secondary" onclick={() => void loadDetails(selectedId)}>Try again</Button>
+            </div>
+          {:else if projectedTracks.length || details.clientProjection}
+            <div class="track-toolbar">
+              <SearchField bind:value={trackQuery} label="Filter tracks" placeholder="Filter tracks" hiddenLabel />
+              <SelectField
+                bind:value={routeFilter}
+                label="Track route"
+                options={[
+                  { value: "all", label: "All routes" },
+                  { value: "local", label: providerName(details.targetProtocol) },
+                  { value: "external", label: "External" },
+                  { value: "unmatched", label: "Unresolved" },
+                  { value: "review", label: `To review (${details.reviewCount})` },
+                ]}
+              />
+              <SelectField
+                bind:value={trackSort}
+                label="Sort tracks"
+                options={[
+                  { value: "position", label: "Playlist order" },
+                  { value: "title", label: "Title" },
+                  { value: "duration", label: "Duration" },
+                  { value: "route", label: "Route" },
+                ]}
+              />
+              <Popover.Root>
+                <Popover.Trigger
+                  class="select-trigger track-column-trigger"
+                  aria-label={`Choose track columns, ${visibleTrackColumnCount} optional columns shown`}
+                >
+                  Columns <ChevronDown size={16} aria-hidden="true" />
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content class="bits-menu track-column-picker" sideOffset={6} align="end">
+                    <strong>Show columns</strong>
+                    {#each trackColumnOptions as column}
+                      <label>
+                        <Checkbox
+                          checked={trackColumns[column.id]}
+                          onCheckedChange={checked => setTrackColumn(column.id, checked)}
+                        />
+                        {column.label}
+                      </label>
+                    {/each}
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            </div>
+
+            <div class="track-table" aria-busy={detailLoading}>
+              <div class="track-scroll">
+                <table
+                  class="track-data-table"
+                  aria-label={`${details.name} tracks`}
+                  style={`--track-table-min:${trackTableMinWidth}rem`}
+                >
+                  <colgroup>
+                    {#if trackColumns.position}<col class="track-position-column" />{/if}
+                    <col class="track-title-column" />
+                    {#if trackColumns.artist}<col class="track-artist-column" />{/if}
+                    {#if trackColumns.album}<col class="track-album-column" />{/if}
+                    {#if trackColumns.route}<col class="track-route-column" />{/if}
+                    {#if trackColumns.duration}<col class="track-duration-column" />{/if}
+                    <col class="track-actions-column" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      {#if trackColumns.position}<th scope="col" class="track-index">#</th>{/if}
+                      <th scope="col">Track</th>
+                      {#if trackColumns.artist}<th scope="col">Artist</th>{/if}
+                      {#if trackColumns.album}<th scope="col">Album</th>{/if}
+                      {#if trackColumns.route}<th scope="col">Playback routes</th>{/if}
+                      {#if trackColumns.duration}<th scope="col" class="track-duration">Time</th>{/if}
+                      <th scope="col"><span class="sr-only">Details</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each visibleTracks as track}
+                      <tr>
+                        {#if trackColumns.position}
+                          <td class="track-index">{track.position}</td>
+                        {/if}
+                        <th scope="row" class="track-identity-cell">
+                          <span class="track-identity">
+                            <MediaArtwork class="track-art" url={track.artworkUrl} />
+                            {#if track.externalSnapshotId}
+                              <button
+                                type="button"
+                                class="track-title-button"
+                                aria-label={matchLoading === track.externalSnapshotId
+                                  ? `Loading mapping details for ${track.title}`
+                                  : `Open mapping details for ${track.title}`}
+                                disabled={Boolean(matchLoading)}
+                                onclick={event => void openTrackMatch(track.externalSnapshotId, event.currentTarget)}
+                              >
+                                {matchLoading === track.externalSnapshotId ? `Loading ${track.title}…` : track.title}
+                              </button>
+                            {:else}
+                              <strong class="track-title-static">{track.title}</strong>
+                            {/if}
+                            {#if isReviewTrack(track)}
+                              <small class="track-review-badge">Needs review</small>
+                            {/if}
+                          </span>
+                        </th>
+                        {#if trackColumns.artist}
+                          <td class="track-text-cell">{track.artists.join(", ") || "Unknown artist"}</td>
+                        {/if}
+                        {#if trackColumns.album}
+                          <td class="track-text-cell">{track.album || "—"}</td>
+                        {/if}
+                        {#if trackColumns.route}
+                          <td>
+                            <TrackRoutes {track} {providers} backend={details.targetProtocol} />
+                          </td>
+                        {/if}
+                        {#if trackColumns.duration}
+                          <td class="track-duration">{formatDuration(track.durationMs)}</td>
+                        {/if}
+                        <td class="track-menu">
+                          <Popover.Root
+                            open={trackMenuOpen === track.sourcePosition}
+                            onOpenChange={open => (trackMenuOpen = open ? track.sourcePosition : null)}
+                          >
+                            <Popover.Trigger
+                              id={`track-details-${track.sourcePosition}`}
+                              class="track-menu-trigger"
+                              aria-label={`Technical details for ${track.title}`}
+                            >
+                              <MoreHorizontal size={18} aria-hidden="true" />
+                            </Popover.Trigger>
+                            <Popover.Portal>
+                              <Popover.Content class="bits-menu track-details-menu" sideOffset={4} align="end">
+                                <div class="track-technical">
+                                  <strong>{track.matchState ?? "unmatched"}</strong>
+                                  {#if track.isrc}<small>ISRC {track.isrc}</small>{/if}
+                                  {#if track.backendItemId}<small>Media server ID {track.backendItemId}</small>{/if}
+                                  {#each track.providerRoutes as route}
+                                    <small>
+                                      {providerName(route.providerId)} · {route.externalId}{route.pinned
+                                        ? " · pinned"
+                                        : ""}
+                                    </small>
+                                  {/each}
+                                  {#if track.outcomeCode}<small>
+                                      {playlistOutcomeLabel(
+                                        track.outcomeCode,
+                                        `${providerName(details.targetProtocol)} playlist`,
+                                      )}
+                                    </small>{/if}
+                                  {#if track.externalSnapshotId}
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      disabled={Boolean(matchLoading)}
+                                      onclick={() => {
+                                        trackMenuOpen = null;
+                                        void openTrackMatch(
+                                          track.externalSnapshotId,
+                                          document.getElementById(`track-details-${track.sourcePosition}`) ?? undefined,
+                                        );
+                                      }}
+                                    >
+                                      {matchLoading === track.externalSnapshotId ? "Loading match…" : "Review match"}
+                                    </Button>
+                                  {/if}
+                                  {#if track.externalSnapshotId || track.backendItemId}
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      href={reportHref(
+                                        track.externalSnapshotId
+                                          ? { externalSnapshotId: track.externalSnapshotId }
+                                          : { itemId: track.backendItemId! },
+                                        "/library/playlists",
+                                      )}
+                                      onclick={() => (trackMenuOpen = null)}
+                                    >
+                                      Report a problem
+                                    </Button>
+                                  {/if}
+                                </div>
+                              </Popover.Content>
+                            </Popover.Portal>
+                          </Popover.Root>
+                        </td>
+                      </tr>
+                    {:else}
+                      <tr>
+                        <td class="track-empty" colspan={2 + visibleTrackColumnCount}>
+                          <strong>No tracks match these filters</strong>
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          {:else}
+            <div class="compact-empty playlist-projection-empty">
+              <strong>{detailLoading ? "Loading songs…" : "No songs yet"}</strong>
+              {#if !detailLoading}<p>
+                  Update the playlist to fetch its songs from {providerName(details.sourceProviderId)}.
+                </p>{/if}
             </div>
           {/if}
-
-          <dl class="playlist-facts">
-            <div>
-              <dt>Updates</dt>
-              <dd>
-                {#if selected.importMode === "oneTime"}
-                  <strong>Imported once</strong>
-                  <span class="fact-detail">Later changes to the original are ignored</span>
-                {:else if details.schedule?.enabled}
-                  <strong>{scheduleCadence(details.schedule.cronExpression)}{scheduleZoneLabel(details.schedule.timeZoneId) ? ` ${scheduleZoneLabel(details.schedule.timeZoneId)}` : ""}</strong>
-                  <span class="fact-detail">Next {relativeTime(details.schedule.nextRunAt, "not scheduled yet")}</span>
-                {:else if details.schedule}
-                  <strong>Automatic updates paused</strong>
-                  <span class="fact-detail">{scheduleCadence(details.schedule.cronExpression)} when resumed</span>
-                {:else}
-                  <strong>No automatic updates</strong>
-                {/if}
-                {#if selected.importMode === "linked"}<Popover.Root bind:open={scheduleEditorOpen}>
-            <Popover.Trigger class="schedule-edit-button" onclick={editSchedule}>
-              {details.schedule ? "Edit schedule" : "Set schedule"}
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content class="bits-menu schedule-editor" sideOffset={6} align="end">
-                <form onsubmit={saveSchedule}>
-                  <label class="field">
-                    <span>Cron schedule</span>
-                    <input bind:value={scheduleCron} required spellcheck="false" />
-                  </label>
-                  <label class="field">
-                    <span>Time zone</span>
-                    <input bind:value={scheduleTimeZone} required spellcheck="false" />
-                  </label>
-                  <label class="schedule-enabled">
-                    <Checkbox bind:checked={scheduleEnabled} />
-                    Automatic updates enabled
-                  </label>
-                  {#if scheduleError}<p class="field-error" role="alert">{scheduleError}</p>{/if}
-                  <Button type="submit" disabled={scheduleSaving}>
-                    {scheduleSaving ? "Saving…" : "Save schedule"}
-                  </Button>
-                </form>
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>{/if}
-              </dd>
-            </div>
-            <div>
-              <dt>Original checked</dt>
-              <dd>
-                <strong>{relativeTime(details.retrievedAt, "Not yet")}</strong>
-                {#if sourceChanges}<span class="fact-detail">{sourceChanges}</span>{/if}
-              </dd>
-            </div>
-            <div>
-              <dt>Songs rematched</dt>
-              <dd><strong>{relativeTime(details.lastRematchedAt, "Not yet")}</strong></dd>
-            </div>
-            <div class="playlist-fact-run">
-              <dt>Latest run</dt>
-              <dd>
-                {#if details}{#await import("$lib/components/OperationConsole.svelte") then module}<module.default
-                  playlistName={details.name}
-                  requestedJobId={operationJobId}
-                  onTerminal={refresh}
-                />{/await}{/if}
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        {#if detailError}
-          <div class="compact-empty playlist-projection-empty" role="alert">
-            <strong>Songs could not be loaded</strong>
-            <p>{detailError}</p>
-            <Button variant="secondary" onclick={() => void loadDetails(selectedId)}>Try again</Button>
-          </div>
-        {:else if projectedTracks.length || details.clientProjection}
-        <div class="track-toolbar">
-          <SearchField bind:value={trackQuery} label="Filter tracks" placeholder="Filter tracks" hiddenLabel />
-          <SelectField bind:value={routeFilter} label="Track route" options={[
-            { value: "all", label: "All routes" }, { value: "local", label: providerName(details.targetProtocol) },
-            { value: "external", label: "External" }, { value: "unmatched", label: "Unresolved" },
-            { value: "review", label: `To review (${details.reviewCount})` },
-          ]} />
-          <SelectField bind:value={trackSort} label="Sort tracks" options={[
-            { value: "position", label: "Playlist order" }, { value: "title", label: "Title" },
-            { value: "duration", label: "Duration" }, { value: "route", label: "Route" },
-          ]} />
-          <Popover.Root>
-            <Popover.Trigger
-              class="select-trigger track-column-trigger"
-              aria-label={`Choose track columns, ${visibleTrackColumnCount} optional columns shown`}
-            >
-              Columns <ChevronDown size={16} aria-hidden="true" />
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content class="bits-menu track-column-picker" sideOffset={6} align="end">
-                <strong>Show columns</strong>
-                {#each trackColumnOptions as column}
-                  <label>
-                    <Checkbox
-                      checked={trackColumns[column.id]}
-                      onCheckedChange={(checked) => setTrackColumn(column.id, checked)}
-                    />
-                    {column.label}
-                  </label>
-                {/each}
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
-        </div>
-
-        <div class="track-table" aria-busy={detailLoading}>
-          <div class="track-scroll">
-            <table
-              class="track-data-table"
-              aria-label={`${details.name} tracks`}
-              style={`--track-table-min:${trackTableMinWidth}rem`}
-            >
-              <colgroup>
-                {#if trackColumns.position}<col class="track-position-column" />{/if}
-                <col class="track-title-column" />
-                {#if trackColumns.artist}<col class="track-artist-column" />{/if}
-                {#if trackColumns.album}<col class="track-album-column" />{/if}
-                {#if trackColumns.route}<col class="track-route-column" />{/if}
-                {#if trackColumns.duration}<col class="track-duration-column" />{/if}
-                <col class="track-actions-column" />
-              </colgroup>
-              <thead>
-                <tr>
-                  {#if trackColumns.position}<th scope="col" class="track-index">#</th>{/if}
-                  <th scope="col">Track</th>
-                  {#if trackColumns.artist}<th scope="col">Artist</th>{/if}
-                  {#if trackColumns.album}<th scope="col">Album</th>{/if}
-                  {#if trackColumns.route}<th scope="col">Playback routes</th>{/if}
-                  {#if trackColumns.duration}<th scope="col" class="track-duration">Time</th>{/if}
-                  <th scope="col"><span class="sr-only">Details</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each visibleTracks as track}
-                  <tr>
-                    {#if trackColumns.position}
-                      <td class="track-index">{track.position}</td>
-                    {/if}
-                    <th scope="row" class="track-identity-cell">
-                      <span class="track-identity">
-                        <MediaArtwork class="track-art" url={track.artworkUrl} />
-                        {#if track.externalSnapshotId}
-                          <button
-                            type="button"
-                            class="track-title-button"
-                            aria-label={matchLoading === track.externalSnapshotId
-                              ? `Loading mapping details for ${track.title}`
-                              : `Open mapping details for ${track.title}`}
-                            disabled={Boolean(matchLoading)}
-                            onclick={(event) => void openTrackMatch(track.externalSnapshotId, event.currentTarget)}
-                          >
-                            {matchLoading === track.externalSnapshotId ? `Loading ${track.title}…` : track.title}
-                          </button>
-                        {:else}
-                          <strong class="track-title-static">{track.title}</strong>
-                        {/if}
-                        {#if isReviewTrack(track)}
-                          <small class="track-review-badge">Needs review</small>
-                        {/if}
-                      </span>
-                    </th>
-                    {#if trackColumns.artist}
-                      <td class="track-text-cell">{track.artists.join(", ") || "Unknown artist"}</td>
-                    {/if}
-                    {#if trackColumns.album}
-                      <td class="track-text-cell">{track.album || "—"}</td>
-                    {/if}
-                    {#if trackColumns.route}
-                      <td>
-                        <TrackRoutes {track} {providers} backend={details.targetProtocol} />
-                      </td>
-                    {/if}
-                    {#if trackColumns.duration}
-                      <td class="track-duration">{formatDuration(track.durationMs)}</td>
-                    {/if}
-                    <td class="track-menu">
-                      <Popover.Root
-                        open={trackMenuOpen === track.sourcePosition}
-                        onOpenChange={(open) => trackMenuOpen = open ? track.sourcePosition : null}
-                      >
-                        <Popover.Trigger id={`track-details-${track.sourcePosition}`} class="track-menu-trigger" aria-label={`Technical details for ${track.title}`}><MoreHorizontal size={18} aria-hidden="true" /></Popover.Trigger>
-                        <Popover.Portal>
-                          <Popover.Content class="bits-menu track-details-menu" sideOffset={4} align="end">
-                            <div class="track-technical">
-                              <strong>{track.matchState ?? "unmatched"}</strong>
-                              {#if track.isrc}<small>ISRC {track.isrc}</small>{/if}
-                              {#if track.backendItemId}<small>Media server ID {track.backendItemId}</small>{/if}
-                              {#each track.providerRoutes as route}
-                                <small>{providerName(route.providerId)} · {route.externalId}{route.pinned ? " · pinned" : ""}</small>
-                              {/each}
-                              {#if track.outcomeCode}<small>{playlistOutcomeLabel(track.outcomeCode, `${providerName(details.targetProtocol)} playlist`)}</small>{/if}
-                              {#if track.externalSnapshotId}
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  disabled={Boolean(matchLoading)}
-                                  onclick={() => {
-                                    trackMenuOpen = null;
-                                    void openTrackMatch(
-                                      track.externalSnapshotId,
-                                      document.getElementById(`track-details-${track.sourcePosition}`) ?? undefined,
-                                    );
-                                  }}
-                                >{matchLoading === track.externalSnapshotId ? "Loading match…" : "Review match"}</Button>
-                              {/if}
-                              {#if track.externalSnapshotId || track.backendItemId}
-                                <Button variant="secondary" size="sm" href={reportHref(track.externalSnapshotId
-                                  ? { externalSnapshotId: track.externalSnapshotId } : { itemId: track.backendItemId! }, "/library/playlists")} onclick={() => trackMenuOpen = null}>Report a problem</Button>
-                              {/if}
-                            </div>
-                          </Popover.Content>
-                        </Popover.Portal>
-                      </Popover.Root>
-                    </td>
-                  </tr>
-                {:else}
-                  <tr>
-                    <td class="track-empty" colspan={2 + visibleTrackColumnCount}>
-                      <strong>No tracks match these filters</strong>
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        {:else}
-          <div class="compact-empty playlist-projection-empty">
-            <strong>{detailLoading ? "Loading songs…" : "No songs yet"}</strong>
-            {#if !detailLoading}<p>Update the playlist to fetch its songs from {providerName(details.sourceProviderId)}.</p>{/if}
-          </div>
-        {/if}
         </AdvancedFold>
       {:else}<EmptyState title="Select a playlist" />{/if}
     </SidePanel>
@@ -1079,28 +1553,38 @@
 {/if}
 
 {#if settingsOpen}{#await import("$lib/components/PlaylistSettingsDialog.svelte") then module}<module.default
-  bind:open={settingsOpen}
-  playlist={selected ?? null}
-  {details}
-  sourceName={providerName(selected?.sourceProviderId)}
-  targetName={providerName(selected?.targetProtocol)}
-  onSaved={playlistAdded}
-  onEditSchedule={() => {
-    editSchedule();
-    scheduleEditorOpen = true;
-  }}
-/>{/await}{/if}
+      bind:open={settingsOpen}
+      playlist={selected ?? null}
+      {details}
+      sourceName={providerName(selected?.sourceProviderId)}
+      targetName={providerName(selected?.targetProtocol)}
+      onSaved={playlistAdded}
+      onEditSchedule={() => {
+        editSchedule();
+        scheduleEditorOpen = true;
+      }}
+    />{/await}{/if}
 
 {#if sourceUpdateOpen}{#await import("$lib/components/PlaylistSourceUpdateDialog.svelte") then module}<module.default
-  bind:open={sourceUpdateOpen}
-  playlist={selected ?? null}
-  providerName={providerName(selected?.sourceProviderId)}
-  targetName={providerName(selected?.targetProtocol)}
-  onQueued={sourceUpdateQueued}
-/>{/await}{/if}
-{#if rematchOpen}{#await import("$lib/components/BulkRematchDialog.svelte") then module}<module.default kind="playlist" bind:open={rematchOpen} onQueued={sourceUpdateQueued} />{/await}{/if}
+      bind:open={sourceUpdateOpen}
+      playlist={selected ?? null}
+      providerName={providerName(selected?.sourceProviderId)}
+      targetName={providerName(selected?.targetProtocol)}
+      onQueued={sourceUpdateQueued}
+    />{/await}{/if}
+{#if rematchOpen}{#await import("$lib/components/BulkRematchDialog.svelte") then module}<module.default
+      kind="playlist"
+      bind:open={rematchOpen}
+      onQueued={sourceUpdateQueued}
+    />{/await}{/if}
 
-{#if LoadedAddDialog}<LoadedAddDialog bind:open={addOpen} {providers} existingPlaylists={playlists} onSaved={playlistAdded} onFile={() => fileOpen = true} />{/if}
+{#if LoadedAddDialog}<LoadedAddDialog
+    bind:open={addOpen}
+    {providers}
+    existingPlaylists={playlists}
+    onSaved={playlistAdded}
+    onFile={() => (fileOpen = true)}
+  />{/if}
 {#if LoadedFileDialog}<LoadedFileDialog bind:open={fileOpen} onSaved={playlistAdded} />{/if}
 {#if LoadedMatchDialog}
   <LoadedMatchDialog
@@ -1114,22 +1598,90 @@
   />
 {/if}
 
-<ConfirmDialog bind:open={() => Boolean(unlinking), value => { if (!value && !unlinkBusy) unlinking = null; }} title={`Stop syncing ${unlinking?.name ?? "this playlist"}?`}
+<ConfirmDialog
+  bind:open={
+    () => Boolean(unlinking),
+    value => {
+      if (!value && !unlinkBusy) unlinking = null;
+    }
+  }
+  title={`Stop syncing ${unlinking?.name ?? "this playlist"}?`}
   description="Allstarr stops following the source. The playlist stays in your media server exactly as it is now and becomes an ordinary playlist you add to yourself. Streaming-only songs, which were never stored in it, no longer show in it."
   safe="Nothing is removed from your media server, and your matches are kept. You can link the source to this playlist again later."
-  confirmLabel={unlinkBusy ? "Stopping…" : "Stop syncing"} confirmVariant="default" disabled={unlinkBusy} closeOnConfirm={false} error={unlinkError} onConfirm={unlink} />
-<ConfirmDialog bind:open={() => Boolean(adding), value => { if (!value && !addBusy) adding = null; }} title={adding?.count == null ? "Looking for streaming-only songs…" : adding.count ? `Add ${countLabel(adding.count, "song")} to your library?` : "Nothing to add"}
-  description={adding?.count == null ? `Checking ${adding?.name ?? "this playlist"}.` : adding.count ? `These songs in ${adding.name} play from a streaming service and have no copy in your library. Each is downloaded, tagged and placed like a song you add yourself, one at a time.` : `Every song in ${adding?.name ?? "this playlist"} that can be added is already in your library.`}
-  safe={adding?.count ? "Check the list first: a song listed here that you already own was matched wrongly, and belongs in Matches instead." : ""}
-  confirmLabel={addBusy ? "Starting…" : adding?.count ? `Add ${countLabel(adding.count, "song")}` : "Close"} confirmVariant="default" disabled={addBusy} confirmDisabled={adding?.count == null} closeOnConfirm={false} error={addError}
-  onConfirm={() => { if (adding?.count) return addStreamingSongs(); adding = null; }}>
-  {#if adding?.songs.length}<ul class="addition-preview">{#each adding.songs.slice(0, 60) as song}<li><strong>{song.title}</strong> <small>{song.artist}</small></li>{/each}{#if adding.songs.length > 60}<li><small>and {adding.songs.length - 60} more</small></li>{/if}</ul>{/if}
+  confirmLabel={unlinkBusy ? "Stopping…" : "Stop syncing"}
+  confirmVariant="default"
+  disabled={unlinkBusy}
+  closeOnConfirm={false}
+  error={unlinkError}
+  onConfirm={unlink}
+/>
+<ConfirmDialog
+  bind:open={
+    () => Boolean(adding),
+    value => {
+      if (!value && !addBusy) adding = null;
+    }
+  }
+  title={adding?.count == null
+    ? "Looking for streaming-only songs…"
+    : adding.count
+      ? `Add ${countLabel(adding.count, "song")} to your library?`
+      : "Nothing to add"}
+  description={adding?.count == null
+    ? `Checking ${adding?.name ?? "this playlist"}.`
+    : adding.count
+      ? `These songs in ${adding.name} play from a streaming service and have no copy in your library. Each is downloaded, tagged and placed like a song you add yourself, one at a time.`
+      : `Every song in ${adding?.name ?? "this playlist"} that can be added is already in your library.`}
+  safe={adding?.count
+    ? "Check the list first: a song listed here that you already own was matched wrongly, and belongs in Matches instead."
+    : ""}
+  confirmLabel={addBusy ? "Starting…" : adding?.count ? `Add ${countLabel(adding.count, "song")}` : "Close"}
+  confirmVariant="default"
+  disabled={addBusy}
+  confirmDisabled={adding?.count == null}
+  closeOnConfirm={false}
+  error={addError}
+  onConfirm={() => {
+    if (adding?.count) return addStreamingSongs();
+    adding = null;
+  }}
+>
+  {#if adding?.songs.length}<ul class="addition-preview">
+      {#each adding.songs.slice(0, 60) as song}<li>
+          <strong>{song.title}</strong> <small>{song.artist}</small>
+        </li>{/each}{#if adding.songs.length > 60}<li><small>and {adding.songs.length - 60} more</small></li>{/if}
+    </ul>{/if}
 </ConfirmDialog>
-<ConfirmDialog bind:open={() => Boolean(removingMix), value => { if (!value) removingMix = null; }} title={`Remove ${removingMix?.name ?? "this playlist"} from your apps?`} description={`${removingMix?.name ?? "This playlist"} leaves your apps for you. Its source is unchanged. Saved matches stay, so adding it back is quick.`} confirmLabel="Remove from apps" disabled={removing} closeOnConfirm={false} error={removeError} onConfirm={removeMix} />
+<ConfirmDialog
+  bind:open={
+    () => Boolean(removingMix),
+    value => {
+      if (!value) removingMix = null;
+    }
+  }
+  title={`Remove ${removingMix?.name ?? "this playlist"} from your apps?`}
+  description={`${removingMix?.name ?? "This playlist"} leaves your apps for you. Its source is unchanged. Saved matches stay, so adding it back is quick.`}
+  confirmLabel="Remove from apps"
+  disabled={removing}
+  closeOnConfirm={false}
+  error={removeError}
+  onConfirm={removeMix}
+/>
 <PlaylistExportDialog bind:open={exportOpen} playlist={exporting} />
 
 <PlaylistRemovalDialog
-  bind:open={() => Boolean(removingPlaylist), value => { if (!value) { removingPlaylist = null; removalPreview = null; removalPreviewError = ""; removalPreviewRequest++; removalPreviewLoading = false; } }}
+  bind:open={
+    () => Boolean(removingPlaylist),
+    value => {
+      if (!value) {
+        removingPlaylist = null;
+        removalPreview = null;
+        removalPreviewError = "";
+        removalPreviewRequest++;
+        removalPreviewLoading = false;
+      }
+    }
+  }
   name={removingPlaylist?.name ?? "this playlist"}
   preview={removalPreview}
   loading={removalPreviewLoading}
@@ -1140,7 +1692,12 @@
   onConfirm={removePlaylist}
 />
 <ConfirmDialog
-  bind:open={() => Boolean(rebuildingPlaylist), value => { if (!value && !rebuilding) rebuildingPlaylist = null; }}
+  bind:open={
+    () => Boolean(rebuildingPlaylist),
+    value => {
+      if (!value && !rebuilding) rebuildingPlaylist = null;
+    }
+  }
   title="Fix the order with a new copy?"
   description="Allstarr makes this playlist again in Jellyfin in the right order and removes the old one. Apps see a new playlist, so pins, favourites and shortcuts to the old one stop working. Allowing playlist editing fixes the order without this."
   confirmLabel={rebuilding ? "Making a new copy…" : "Make a new copy"}
@@ -1150,35 +1707,244 @@
   error={rebuildError}
   onConfirm={rebuildPlaylist}
 />
-<style>
-  .library-playlists { min-width: 0; }.library-list { min-width: 0; }
-  .library-heading, .library-actions, .library-search { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-  .playlist-group { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: var(--space-4) var(--space-4) var(--space-1); font-size: var(--text-sm); font-weight: 600; }
-  .playlist-group:not(:first-child) { border-top: 1px solid var(--color-edge); }.playlist-group small { color: var(--color-ink-muted); font-size: var(--text-xs); font-weight: 400; }
-  .library-heading { justify-content: space-between; margin-bottom: var(--space-3); }.library-heading h2 { margin: 0; font-size: var(--text-section); }
-  .library-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-block: var(--space-4); }.library-search { flex: 1 1 360px; min-width: 0; flex-wrap: nowrap; }.library-search > :global(:first-child) { min-width: 0; flex: 1 1 0; }.library-search :global(.select-root) { flex: 0 0 auto; }.library-search :global(.select-trigger) { width: auto; gap: var(--space-2); padding-inline: var(--space-2); font-size: .8125rem; white-space: nowrap; }
-  .playlist-row { display: block; min-height: 0; min-width: 0; padding: 0; border: 0; }.playlist-panel-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }.hero-route, .playlist-copy-note { margin: 0; font-size: var(--text-xs); color: var(--color-ink-muted); }
-  .playlist-warning { margin-block: var(--space-3); border-radius: var(--radius-md); padding: var(--space-3); background: color-mix(in srgb, var(--warning) 12%, var(--color-panel)); color: var(--warning); font-size: var(--text-sm); }
-  .playlist-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); margin-block: var(--space-4); }.playlist-kpis > div { background: var(--color-panel-raised); border-radius: var(--radius-md); padding: var(--space-3); }.playlist-kpis strong { display: block; font-size: 1.35rem; }.playlist-kpis small { color: var(--color-ink-muted); font-size: var(--text-xs); }
-  .playlist-match-summary { display: grid; justify-items: start; border: 1px solid var(--color-edge); border-radius: var(--radius-md); padding: var(--space-3); margin-bottom: var(--space-5); font-size: var(--text-sm); }
-  .playlist-panel-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); margin-block: var(--space-5); font-size: var(--text-xs); }.playlist-panel-facts dt { color: var(--color-ink-muted); }.playlist-panel-facts dd { text-align: right; margin: 0; }
-  :global(.playlist-more) { --detail-gutter: 0px; min-width: 0; max-width: 100%; }
-  :global(.playlist-more) .playlist-facts { display: grid; grid-template-columns: 1fr; }
-  :global(.playlist-more) .track-toolbar { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; }
-  .track-toolbar :global(.search-field) { flex: 1 1 200px; }
-  .track-toolbar :global(.select-root) { flex: none; }
-  .track-toolbar :global(.select-trigger) { width: auto; flex: none; white-space: nowrap; }
-  :global(.playlist-more) .track-table, :global(.playlist-more) .track-scroll { width: 100%; min-width: 0; max-width: 100%; }
-  :global(.playlist-more) .track-scroll { max-height: min(60dvh, 32rem); overflow: auto; scrollbar-gutter: stable; }
-  @container (min-width: 800px) {
-    .track-data-table { min-width: 100%; }
-  }
-  .playlist-panel-footer { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }.playlist-panel-footer > div { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }.playlist-panel-footer :global([data-slot="button"]) { padding-inline: var(--space-2); font-size: var(--text-xs); }
-  :global(.library-danger) { color: var(--danger); }
-  @media (max-width: 899px) { .playlist-group { padding-inline: var(--space-3); }.library-search { flex-wrap: wrap; }.library-search > :global(:first-child) { flex-basis: 100%; }:global(.playlist-more) :global(.review-filter-button), :global(.playlist-more) :global(.schedule-edit-button), :global(.playlist-more) :global(.track-menu-trigger) { min-width: 44px; min-height: 44px; } }
-  @media (max-width: 380px) { .playlist-panel-footer :global([data-slot="button"]) { padding-inline: var(--space-1); font-size: .6875rem; } }
 
-  .addition-preview { max-height: 14rem; margin: 0 var(--space-4); padding: 0; overflow: auto; list-style: none; font-size: var(--text-sm); }
-  .addition-preview li { padding: var(--space-1) 0; border-bottom: 1px solid var(--color-edge); }
-  .addition-preview small { color: var(--color-ink-muted); }
+<style>
+  .library-playlists {
+    min-width: 0;
+  }
+  .library-list {
+    min-width: 0;
+  }
+  .library-heading,
+  .library-actions,
+  .library-search {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .playlist-group {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-4) var(--space-4) var(--space-1);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  .playlist-group:not(:first-child) {
+    border-top: 1px solid var(--color-edge);
+  }
+  .playlist-group small {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-weight: 400;
+  }
+  .library-heading {
+    justify-content: space-between;
+    margin-bottom: var(--space-3);
+  }
+  .library-heading h2 {
+    margin: 0;
+    font-size: var(--text-section);
+  }
+  .library-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-block: var(--space-4);
+  }
+  .library-search {
+    flex: 1 1 360px;
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .library-search > :global(:first-child) {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .library-search :global(.select-root) {
+    flex: 0 0 auto;
+  }
+  .library-search :global(.select-trigger) {
+    width: auto;
+    gap: var(--space-2);
+    padding-inline: var(--space-2);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+  .playlist-row {
+    display: block;
+    min-height: 0;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .playlist-panel-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .hero-route,
+  .playlist-copy-note {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--color-ink-muted);
+  }
+  .playlist-warning {
+    margin-block: var(--space-3);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+    background: color-mix(in srgb, var(--warning) 12%, var(--color-panel));
+    color: var(--warning);
+    font-size: var(--text-sm);
+  }
+  .playlist-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin-block: var(--space-4);
+  }
+  .playlist-kpis > div {
+    background: var(--color-panel-raised);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+  }
+  .playlist-kpis strong {
+    display: block;
+    font-size: 1.35rem;
+  }
+  .playlist-kpis small {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+  .playlist-match-summary {
+    display: grid;
+    justify-items: start;
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+    margin-bottom: var(--space-5);
+    font-size: var(--text-sm);
+  }
+  .playlist-panel-facts {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-3);
+    margin-block: var(--space-5);
+    font-size: var(--text-xs);
+  }
+  .playlist-panel-facts dt {
+    color: var(--color-ink-muted);
+  }
+  .playlist-panel-facts dd {
+    text-align: right;
+    margin: 0;
+  }
+  :global(.playlist-more) {
+    --detail-gutter: 0px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  :global(.playlist-more) .playlist-facts {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  :global(.playlist-more) .track-toolbar {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .track-toolbar :global(.search-field) {
+    flex: 1 1 200px;
+  }
+  .track-toolbar :global(.select-root) {
+    flex: none;
+  }
+  .track-toolbar :global(.select-trigger) {
+    width: auto;
+    flex: none;
+    white-space: nowrap;
+  }
+  :global(.playlist-more) .track-table,
+  :global(.playlist-more) .track-scroll {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  :global(.playlist-more) .track-scroll {
+    max-height: min(60dvh, 32rem);
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+  @container (min-width: 800px) {
+    .track-data-table {
+      min-width: 100%;
+    }
+  }
+  .playlist-panel-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-width: 0;
+  }
+  .playlist-panel-footer > div {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+  }
+  .playlist-panel-footer :global([data-slot="button"]) {
+    padding-inline: var(--space-2);
+    font-size: var(--text-xs);
+  }
+  :global(.library-danger) {
+    color: var(--danger);
+  }
+  @media (max-width: 899px) {
+    .playlist-group {
+      padding-inline: var(--space-3);
+    }
+    .library-search {
+      flex-wrap: wrap;
+    }
+    .library-search > :global(:first-child) {
+      flex-basis: 100%;
+    }
+    :global(.playlist-more) :global(.review-filter-button),
+    :global(.playlist-more) :global(.schedule-edit-button),
+    :global(.playlist-more) :global(.track-menu-trigger) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+  @media (max-width: 380px) {
+    .playlist-panel-footer :global([data-slot="button"]) {
+      padding-inline: var(--space-1);
+      font-size: 0.6875rem;
+    }
+  }
+
+  .addition-preview {
+    max-height: 14rem;
+    margin: 0 var(--space-4);
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+    font-size: var(--text-sm);
+  }
+  .addition-preview li {
+    padding: var(--space-1) 0;
+    border-bottom: 1px solid var(--color-edge);
+  }
+  .addition-preview small {
+    color: var(--color-ink-muted);
+  }
 </style>

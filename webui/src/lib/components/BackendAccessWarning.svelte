@@ -7,20 +7,37 @@
   let missing = $state<"" | "new" | "broken">("");
   onMount(() => {
     let active = true;
-    void setupAccess.backend().then(({ settings }) => {
-      if (active) missing = !settings.supported || settings.configured && !settings.needsReview ? "" : settings.connectionSaved && settings.configured ? "broken" : "new";
-    }).catch(() => {});
-    return () => { active = false; };
+    void setupAccess
+      .backend()
+      .then(({ settings }) => {
+        if (active)
+          missing =
+            !settings.supported || (settings.configured && !settings.needsReview)
+              ? ""
+              : settings.connectionSaved && settings.configured
+                ? "broken"
+                : "new";
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   });
 </script>
+
 {#if missing}
   <div class="degraded-banner" role="status">
     <span aria-hidden="true">!</span>
     {#if missing === "new"}
-      <p><strong>Allstarr can't scan your library or sync playlists yet.</strong> Finish setup to give it access to your media server. Music apps already work.</p>
+      <p>
+        <strong>Allstarr can't scan your library or sync playlists yet.</strong> Finish setup to give it access to your media
+        server. Music apps already work.
+      </p>
       <Button variant="secondary" href="#/settings/setup">Open setup</Button>
     {:else}
-      <p><strong>Media-server access needs attention.</strong> Restore access to resume playlist sync and library scans.</p>
+      <p>
+        <strong>Media-server access needs attention.</strong> Restore access to resume playlist sync and library scans.
+      </p>
       <Button variant="secondary" href="#/settings/people">Open media-server access</Button>
     {/if}
   </div>

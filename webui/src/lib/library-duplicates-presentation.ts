@@ -13,7 +13,10 @@ const evidence: Record<DuplicateGroup["evidence"][number], { label: string; deta
   isrc: { label: "Same ISRC", detail: "The files carry the same recording code (ISRC)." },
   musicbrainz: { label: "Same MusicBrainz recording", detail: "MusicBrainz tags name the same recording." },
   audio: { label: "Identical audio", detail: "The audio in the files is byte for byte the same." },
-  tags: { label: "Same title, artist and length", detail: "Title and artist match, and the lengths are within two seconds." },
+  tags: {
+    label: "Same title, artist and length",
+    detail: "Title and artist match, and the lengths are within two seconds.",
+  },
 };
 
 /** Why the copies count as one song, in words; a reason this version doesn't know is left out. */
@@ -50,7 +53,10 @@ export function groupSubtitle(group: Pick<DuplicateGroup, "artist" | "copies">) 
   return `${group.artist || "Unknown artist"} · ${countLabel(group.copies.length, "copy", "copies")}`;
 }
 
-export function filterCounts(groups: readonly DuplicateGroup[], held: readonly QuarantineEntry[]): Record<DuplicateFilter, number> {
+export function filterCounts(
+  groups: readonly DuplicateGroup[],
+  held: readonly QuarantineEntry[],
+): Record<DuplicateFilter, number> {
   return {
     all: groups.length,
     movable: groups.filter(group => groupPlan(group).movable > 0).length,
@@ -81,18 +87,31 @@ export function copyFacts(copy: DuplicateCopy) {
   return [
     { label: "File", value: copy.filePath },
     { label: "Format", value: copy.format ? copy.format.toUpperCase() : "Unknown" },
-    { label: "Length", value: copy.durationMilliseconds == null ? "Unknown" : formatDuration(copy.durationMilliseconds) },
+    {
+      label: "Length",
+      value: copy.durationMilliseconds == null ? "Unknown" : formatDuration(copy.durationMilliseconds),
+    },
     ...(copy.album ? [{ label: "Album", value: copy.album }] : []),
     { label: "Added by", value: copy.placedByAllstarr ? "Allstarr" : "Your library (not Allstarr)" },
-    { label: "Playlists", value: copy.playlistUses ? `Used ${copy.playlistUses === 1 ? "once" : `${copy.playlistUses.toLocaleString()} times`}` : "Not used" },
+    {
+      label: "Playlists",
+      value: copy.playlistUses
+        ? `Used ${copy.playlistUses === 1 ? "once" : `${copy.playlistUses.toLocaleString()} times`}`
+        : "Not used",
+    },
     ...(copy.chosen ? [{ label: "Chosen", value: "Someone picked this copy for a match" }] : []),
   ];
 }
 
 /** The short line under a copy's name in the side panel. */
 export function copySummary(copy: DuplicateCopy) {
-  return [copy.format ? copy.format.toUpperCase() : "", copy.durationMilliseconds == null ? "" : formatDuration(copy.durationMilliseconds),
-    copy.placedByAllstarr ? "Added by Allstarr" : "From your library"].filter(Boolean).join(" · ");
+  return [
+    copy.format ? copy.format.toUpperCase() : "",
+    copy.durationMilliseconds == null ? "" : formatDuration(copy.durationMilliseconds),
+    copy.placedByAllstarr ? "Added by Allstarr" : "From your library",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** What the in-page confirmation says will happen, copy by copy, before anything moves. */
@@ -104,19 +123,36 @@ export function quarantinePlan(group: DuplicateGroup) {
   return {
     title: `Move ${count} of ${group.title} aside?`,
     confirmLabel: `Move ${count} aside`,
-    moves: moving.map(copy => ({ id: copy.libraryTrackId, from: copy.filePath, to: `${holdingFolder}/…/${fileName(copy.filePath)}` })),
+    moves: moving.map(copy => ({
+      id: copy.libraryTrackId,
+      from: copy.filePath,
+      to: `${holdingFolder}/…/${fileName(copy.filePath)}`,
+    })),
     where: `${moving.length === 1 ? "It goes" : "They go"} into ${holdingFolder}, a hidden folder at the top of the library folder Allstarr adds songs to, with ${moving.length === 1 ? "its" : "their"} lyrics file if there is one. Media servers don't look there, so the media server stops listing ${moving.length === 1 ? "that copy" : "those copies"} after its next library scan.`,
     follows: `Playlists, matches, plays and hearts that use ${moving.length === 1 ? "it" : "them"} switch to the copy that's kept${kept ? `: ${kept.filePath}` : ""}.`,
     safe: `Nothing is deleted. You can restore ${moving.length === 1 ? "it" : "them"} from Held copies at any time.`,
-    untouched: manual.length ? `${countLabel(manual.length, "copy", "copies")} from your library ${manual.length === 1 ? "stays" : "stay"} where ${manual.length === 1 ? "it is" : "they are"}. Allstarr never changes those files.` : "",
+    untouched: manual.length
+      ? `${countLabel(manual.length, "copy", "copies")} from your library ${manual.length === 1 ? "stays" : "stay"} where ${manual.length === 1 ? "it is" : "they are"}. Allstarr never changes those files.`
+      : "",
   };
 }
 
 /** How a quarantine came out, compared with what was planned. */
 export function quarantineOutcome(title: string, planned: number, moved: number) {
-  if (moved === planned) return { ok: true, message: `Moved ${countLabel(moved, "copy", "copies")} of ${title} to the holding folder. Restore ${moved === 1 ? "it" : "them"} from Held copies if you change your mind.` };
-  if (!moved) return { ok: false, message: `Nothing was moved: the ${planned === 1 ? "copy has" : "copies have"} changed on disk since the list was made. Check again and look at ${title} once more.` };
-  return { ok: false, message: `Moved ${moved} of ${planned} copies of ${title}. The others changed on disk since the list was made; check again to see them.` };
+  if (moved === planned)
+    return {
+      ok: true,
+      message: `Moved ${countLabel(moved, "copy", "copies")} of ${title} to the holding folder. Restore ${moved === 1 ? "it" : "them"} from Held copies if you change your mind.`,
+    };
+  if (!moved)
+    return {
+      ok: false,
+      message: `Nothing was moved: the ${planned === 1 ? "copy has" : "copies have"} changed on disk since the list was made. Check again and look at ${title} once more.`,
+    };
+  return {
+    ok: false,
+    message: `Moved ${moved} of ${planned} copies of ${title}. The others changed on disk since the list was made; check again to see them.`,
+  };
 }
 
 export function heldSubtitle(entry: Pick<QuarantineEntry, "artist" | "album">) {
@@ -127,7 +163,10 @@ export function heldState(entry: Pick<QuarantineEntry, "restoredAt">): { label: 
   return entry.restoredAt ? { label: "Restored", tone: "ok" } : { label: "Held", tone: "info" };
 }
 
-export function heldWhen(entry: Pick<QuarantineEntry, "quarantinedAt" | "restoredAt">, options: Parameters<typeof formatLocalDateTime>[2] = {}) {
+export function heldWhen(
+  entry: Pick<QuarantineEntry, "quarantinedAt" | "restoredAt">,
+  options: Parameters<typeof formatLocalDateTime>[2] = {},
+) {
   return entry.restoredAt
     ? `Restored ${formatLocalDateTime(entry.restoredAt, "at an unknown time", options)}`
     : `Moved aside ${formatLocalDateTime(entry.quarantinedAt, "at an unknown time", options)}`;

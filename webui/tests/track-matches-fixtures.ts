@@ -1,9 +1,14 @@
-type MatchRow = { externalSnapshotId: string; state: string; title?: string | null; artist?: string | null; playlistNames?: string[] };
+type MatchRow = {
+  externalSnapshotId: string;
+  state: string;
+  title?: string | null;
+  artist?: string | null;
+  playlistNames?: string[];
+};
 
 export function trackMatchStateFilter(state: string | null, item: MatchRow) {
   if (!state) return true;
-  if (state === "needs" || state === "attention")
-    return ["ambiguous", "suggested", "unresolved"].includes(item.state);
+  if (state === "needs" || state === "attention") return ["ambiguous", "suggested", "unresolved"].includes(item.state);
   if (state === "unresolved") return item.state === state;
   if (state === "automatic") return item.state === "accepted";
   if (state === "manual_matches" || state === "manual_rejections") return false;

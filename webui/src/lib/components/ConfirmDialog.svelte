@@ -47,11 +47,26 @@
       {@render children?.()}
       {#if error}<p class="notice-error" role="alert" style="margin-inline: var(--space-4)">{error}</p>{/if}
       <footer class="dialog-actions">
-        <AlertDialog.Cancel type="button" class={buttonVariants({ variant: "text" })} {disabled}>{cancelLabel}</AlertDialog.Cancel>
+        <AlertDialog.Cancel type="button" class={buttonVariants({ variant: "text" })} {disabled}>
+          {cancelLabel}
+        </AlertDialog.Cancel>
         {#if closeOnConfirm}
-          <AlertDialog.Action class={buttonVariants({ variant: confirmVariant })} disabled={disabled || confirmDisabled} onclick={() => void onConfirm()}>{confirmLabel}</AlertDialog.Action>
+          <AlertDialog.Action
+            class={buttonVariants({ variant: confirmVariant })}
+            disabled={disabled || confirmDisabled}
+            onclick={() => void onConfirm()}
+          >
+            {confirmLabel}
+          </AlertDialog.Action>
         {:else}
-          <button class={buttonVariants({ variant: confirmVariant })} disabled={disabled || confirmDisabled} type="button" onclick={() => void onConfirm()}>{confirmLabel}</button>
+          <button
+            class={buttonVariants({ variant: confirmVariant })}
+            disabled={disabled || confirmDisabled}
+            type="button"
+            onclick={() => void onConfirm()}
+          >
+            {confirmLabel}
+          </button>
         {/if}
       </footer>
     </AlertDialog.Content>

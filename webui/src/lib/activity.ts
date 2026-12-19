@@ -18,7 +18,7 @@ export const activityCategories = [
 ] as const;
 
 export function activityCategory(kind: string) {
-  return activityCategories.find((category) => (category.kinds as readonly string[]).includes(kind))?.id ?? "system";
+  return activityCategories.find(category => (category.kinds as readonly string[]).includes(kind))?.id ?? "system";
 }
 
 export function isProblem(item: ActivityItem) {
@@ -29,10 +29,22 @@ export function isProblem(item: ActivityItem) {
 /** Plumbing that succeeded: useful when asked for, noise in a list of what happened. */
 export function isRoutineActivity(item: ActivityItem) {
   if (item.isRoutine !== undefined) return item.isRoutine;
-  const routine = /background.?task|runtime settings source use|record[\s_-]+(?:a[\s_-]+)?listen|playback\.signal|track.?identity|canonical.?recording|history.?resolution/i.test(item.label);
-  const waiting = ["pending", "waiting", "deferred", "retryscheduled"].includes(item.state.toLowerCase().replaceAll(/[-_ ]/g, ""));
-  const automatic = ["track-match.rematch", "automatic.review", "recording.odesli.enrich",
-    "recording.library-link", "library-recording-link.complete", "track.create", "track.update"].includes(item.action ?? "");
+  const routine =
+    /background.?task|runtime settings source use|record[\s_-]+(?:a[\s_-]+)?listen|playback\.signal|track.?identity|canonical.?recording|history.?resolution/i.test(
+      item.label,
+    );
+  const waiting = ["pending", "waiting", "deferred", "retryscheduled"].includes(
+    item.state.toLowerCase().replaceAll(/[-_ ]/g, ""),
+  );
+  const automatic = [
+    "track-match.rematch",
+    "automatic.review",
+    "recording.odesli.enrich",
+    "recording.library-link",
+    "library-recording-link.complete",
+    "track.create",
+    "track.update",
+  ].includes(item.action ?? "");
   return !isProblem(item) && (routine || waiting || automatic);
 }
 
@@ -59,15 +71,46 @@ export type ActivityGroup = {
 };
 
 const displayWords = [
-  "ISRC", "LRC", "ID", "API", "URL", "OIDC", "Jellyfin", "Navidrome", "Subsonic", "Apple Music",
-  "Spotify", "Deezer", "Qobuz", "Tidal", "YouTube Music", "YouTube", "SoundCloud", "Last.fm",
-  "ListenBrainz", "AudioMuse", "SpicyLyrics", "MusicBrainz", "LRCLib", "Amazon Music", "Musixmatch",
-  "Genius", "Multi-Scrobbler", "Koito", "Maloja", "Allstarr",
+  "ISRC",
+  "LRC",
+  "ID",
+  "API",
+  "URL",
+  "OIDC",
+  "Jellyfin",
+  "Navidrome",
+  "Subsonic",
+  "Apple Music",
+  "Spotify",
+  "Deezer",
+  "Qobuz",
+  "Tidal",
+  "YouTube Music",
+  "YouTube",
+  "SoundCloud",
+  "Last.fm",
+  "ListenBrainz",
+  "AudioMuse",
+  "SpicyLyrics",
+  "MusicBrainz",
+  "LRCLib",
+  "Amazon Music",
+  "Musixmatch",
+  "Genius",
+  "Multi-Scrobbler",
+  "Koito",
+  "Maloja",
+  "Allstarr",
 ];
-const wordCode = (value: string) => value.replaceAll(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-  .replaceAll(/([a-z])([A-Z])/g, "$1 $2").replaceAll(/[-_.]+/g, " ").toLowerCase();
+const wordCode = (value: string) =>
+  value
+    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replaceAll(/([a-z])([A-Z])/g, "$1 $2")
+    .replaceAll(/[-_.]+/g, " ")
+    .toLowerCase();
 const displayWordPatterns = displayWords.map(word => ({
-  word, pattern: new RegExp(`\\b${wordCode(word).split(" ").join(" ?")}\\b`, "gi"),
+  word,
+  pattern: new RegExp(`\\b${wordCode(word).split(" ").join(" ?")}\\b`, "gi"),
 }));
 
 export function humanize(value?: string | null) {
@@ -102,9 +145,22 @@ export function filterActivity(items: ActivityItem[], filters: ActivityFilters) 
   const matches = (item: ActivityItem) => {
     if (filters.category && activityCategory(item.kind) !== filters.category) return false;
     if (filters.provider && item.providerId !== filters.provider) return false;
-    return !query || [item.actorDisplayName, item.label, item.detail, item.source, item.providerId,
-      item.playlistName, item.correlationId, item.sourceTitle, item.targetTitle, item.jobId, item.recovery]
-      .some(value => value?.toLowerCase().includes(query));
+    return (
+      !query ||
+      [
+        item.actorDisplayName,
+        item.label,
+        item.detail,
+        item.source,
+        item.providerId,
+        item.playlistName,
+        item.correlationId,
+        item.sourceTitle,
+        item.targetTitle,
+        item.jobId,
+        item.recovery,
+      ].some(value => value?.toLowerCase().includes(query))
+    );
   };
   return items.filter(item => {
     const family = jobs.get(activityJobKey(item));
@@ -115,8 +171,10 @@ export function filterActivity(items: ActivityItem[], filters: ActivityFilters) 
 }
 
 function listenReceipt(item: ActivityItem) {
-  return item.kind === "scrobble" || item.kind === "job" &&
-    /^(?:Record a listen|playback\.signal(?:\.process)?)$/i.test(item.label);
+  return (
+    item.kind === "scrobble" ||
+    (item.kind === "job" && /^(?:Record a listen|playback\.signal(?:\.process)?)$/i.test(item.label))
+  );
 }
 
 function activityJobKey(item: ActivityItem) {
@@ -124,9 +182,9 @@ function activityJobKey(item: ActivityItem) {
 }
 
 export function mergeActivity(current: ActivityItem[], incoming: ActivityItem[]) {
-  return [...new Map([...current, ...incoming].map((item) => [item.id, item])).values()]
-    .toSorted((left, right) =>
-      right.occurredAt.localeCompare(left.occurredAt) || right.id.localeCompare(left.id));
+  return [...new Map([...current, ...incoming].map(item => [item.id, item])).values()].toSorted(
+    (left, right) => right.occurredAt.localeCompare(left.occurredAt) || right.id.localeCompare(left.id),
+  );
 }
 
 export function groupActivity(items: ActivityItem[]) {
@@ -134,18 +192,24 @@ export function groupActivity(items: ActivityItem[]) {
   const operations = new Map<string, ActivityGroup>();
   for (const item of items) {
     const jobKey = activityJobKey(item);
-    const listenKey = listenReceipt(item) && item.correlationId ? `${item.actorUserId ?? "household"}|listen:${item.correlationId}` : "";
-    const correlated = Boolean(listenKey || jobKey || item.correlationId && item.action);
-    const operationKey = listenKey || jobKey || (correlated
-      ? `${item.actorUserId ?? "household"}|${item.correlationId}|${item.action}`
-      : item.id);
+    const listenKey =
+      listenReceipt(item) && item.correlationId
+        ? `${item.actorUserId ?? "household"}|listen:${item.correlationId}`
+        : "";
+    const correlated = Boolean(listenKey || jobKey || (item.correlationId && item.action));
+    const operationKey =
+      listenKey ||
+      jobKey ||
+      (correlated ? `${item.actorUserId ?? "household"}|${item.correlationId}|${item.action}` : item.id);
     const group = correlated ? operations.get(operationKey) : undefined;
     if (group) {
-      const duplicate = group.entries.some((entry) =>
-        entry.label === item.label &&
-        entry.state === item.state &&
-        entry.detail === item.detail &&
-        entry.action === item.action);
+      const duplicate = group.entries.some(
+        entry =>
+          entry.label === item.label &&
+          entry.state === item.state &&
+          entry.detail === item.detail &&
+          entry.action === item.action,
+      );
       if (!duplicate) group.entries.push(item);
       group.entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
       group.title = groupTitle(group.entries);
@@ -168,11 +232,18 @@ export function groupActivity(items: ActivityItem[]) {
       previous.entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
       const first = previous.entries[0];
       const count = new Set(previous.entries.map(entry => activityJobKey(entry) || entry.id)).size;
-      const unit = first.kind === "playlist" ? "playlist"
-        : first.kind === "matching" || first.kind === "caching" || first.action?.startsWith("recording.") ? "song"
-        : first.jobId ? "task" : "event";
-      previous.title = first.kind === "matching" ? groupTitle(previous.entries)
-        : listenTitle(first, count) || `${activityHeadline(first)} · ${countLabel(count, unit)}`;
+      const unit =
+        first.kind === "playlist"
+          ? "playlist"
+          : first.kind === "matching" || first.kind === "caching" || first.action?.startsWith("recording.")
+            ? "song"
+            : first.jobId
+              ? "task"
+              : "event";
+      previous.title =
+        first.kind === "matching"
+          ? groupTitle(previous.entries)
+          : listenTitle(first, count) || `${activityHeadline(first)} · ${countLabel(count, unit)}`;
     } else consolidated.push(group);
   }
   // Library refreshes, scans and health checks repeat all day; while they keep succeeding the same way they fold into
@@ -181,11 +252,31 @@ export function groupActivity(items: ActivityItem[]) {
   const routine = new Map<string, ActivityGroup>();
   for (const group of consolidated) {
     const first = group.entries[0];
-    const maintenance = first.kind === "library" || first.action === "library.index" || first.action === "health.smoke" || first.label === "health.smoke";
-    const key = maintenance && activityTone(groupOutcome(group.entries)) === "success"
-      ? [new Date(first.occurredAt).toDateString(), first.kind, first.label, first.action, first.actorUserId, first.source, first.providerId, first.severity, first.detail].join("|") : "";
+    const maintenance =
+      first.kind === "library" ||
+      first.action === "library.index" ||
+      first.action === "health.smoke" ||
+      first.label === "health.smoke";
+    const key =
+      maintenance && activityTone(groupOutcome(group.entries)) === "success"
+        ? [
+            new Date(first.occurredAt).toDateString(),
+            first.kind,
+            first.label,
+            first.action,
+            first.actorUserId,
+            first.source,
+            first.providerId,
+            first.severity,
+            first.detail,
+          ].join("|")
+        : "";
     const kept = key ? routine.get(key) : undefined;
-    if (!kept) { folded.push(group); if (key) routine.set(key, group); continue; }
+    if (!kept) {
+      folded.push(group);
+      if (key) routine.set(key, group);
+      continue;
+    }
     kept.entries.push(...group.entries);
     kept.title = `${activityHeadline(kept.entries[0])} · ${countLabel(new Set(kept.entries.map(entry => activityJobKey(entry) || entry.id)).size, "time")}`;
   }
@@ -193,11 +284,20 @@ export function groupActivity(items: ActivityItem[]) {
 }
 
 function canConsolidate(left: ActivityItem[], right: ActivityItem[]) {
-  const first = left[0], next = right[0];
-  if (first.kind !== next.kind || first.label !== next.label || first.action !== next.action ||
-      first.actorUserId !== next.actorUserId || first.source !== next.source || first.providerId !== next.providerId ||
-      groupOutcome(left) === "mixed" || groupOutcome(left) !== groupOutcome(right) ||
-      groupSeverity(left) !== groupSeverity(right)) return false;
+  const first = left[0],
+    next = right[0];
+  if (
+    first.kind !== next.kind ||
+    first.label !== next.label ||
+    first.action !== next.action ||
+    first.actorUserId !== next.actorUserId ||
+    first.source !== next.source ||
+    first.providerId !== next.providerId ||
+    groupOutcome(left) === "mixed" ||
+    groupOutcome(left) !== groupOutcome(right) ||
+    groupSeverity(left) !== groupSeverity(right)
+  )
+    return false;
   const times = [...left, ...right].map(entry => Date.parse(entry.occurredAt));
   return Math.max(...times) - Math.min(...times) <= 10 * 60_000;
 }
@@ -206,11 +306,12 @@ function groupTitle(entries: ActivityItem[]) {
   if (entries.length === 1 || activityJobKey(entries[0])) return activityHeadline(entries[0]);
   const first = entries[0];
   if (first.kind === "matching") {
-    const accepted = entries.every((item) =>
-      ["accepted", "pinned"].includes(item.state.toLowerCase()));
-    const playlists = new Set(entries.map((item) => item.playlistName).filter(Boolean));
-    return `${accepted ? "Matched" : "Checked"} ${countLabel(entries.length, "song")}` +
-      (playlists.size ? ` in ${countLabel(playlists.size, "playlist")}` : "");
+    const accepted = entries.every(item => ["accepted", "pinned"].includes(item.state.toLowerCase()));
+    const playlists = new Set(entries.map(item => item.playlistName).filter(Boolean));
+    return (
+      `${accepted ? "Matched" : "Checked"} ${countLabel(entries.length, "song")}` +
+      (playlists.size ? ` in ${countLabel(playlists.size, "playlist")}` : "")
+    );
   }
   if (first.kind === "playlist") return `${humanize(first.label)} · ${countLabel(entries.length, "playlist")}`;
   return listenTitle(first, entries.length) || `${humanize(first.label)} · ${countLabel(entries.length, "event")}`;
@@ -222,44 +323,43 @@ export function groupOutcome(entries: ActivityItem[]) {
     if (receipts.every(item => activityTone(item.state) === "success")) return "delivered";
   }
   if (activityJobKey(entries[0])) return entries[0].state.toLowerCase();
-  const states = uniqueStates(entries.map((item) => item.state));
+  const states = uniqueStates(entries.map(item => item.state));
   return states.length === 1 ? states[0] : "mixed";
 }
 
 export function groupSeverity(entries: ActivityItem[]) {
   if (activityJobKey(entries[0])) return entries[0].severity || "info";
-  const severities = uniqueStates(entries.map((item) => item.severity || "info"));
-  return severities.includes("error")
-    ? "error"
-    : severities.includes("warning")
-      ? "warning"
-      : "info";
+  const severities = uniqueStates(entries.map(item => item.severity || "info"));
+  return severities.includes("error") ? "error" : severities.includes("warning") ? "warning" : "info";
 }
 
 function uniqueStates(values: string[]) {
-  return [...new Set(values.map((value) => value.toLowerCase()))];
+  return [...new Set(values.map(value => value.toLowerCase()))];
 }
 
 export function activityIcon(kind: string) {
-  return ({
-    administration: "⚙",
-    caching: "↓",
-    extension: "◇",
-    job: "↻",
-    library: "♫",
-    matching: "↔",
-    playlist: "≡",
-    provider_health: "♥",
-    scrobble: "♪",
-    streaming: "▶",
-  } as Record<string, string>)[kind] ?? "•";
+  return (
+    (
+      {
+        administration: "⚙",
+        caching: "↓",
+        extension: "◇",
+        job: "↻",
+        library: "♫",
+        matching: "↔",
+        playlist: "≡",
+        provider_health: "♥",
+        scrobble: "♪",
+        streaming: "▶",
+      } as Record<string, string>
+    )[kind] ?? "•"
+  );
 }
 
 export function activityLink(item: ActivityItem) {
   if (internalActivityLink(item.actionHref)) return item.actionHref!;
   if (validJobId(item.jobId)) return `#/activity?view=jobs&job=${encodeURIComponent(item.jobId!)}`;
-  if (item.playlistLinkId)
-    return `#/library/playlists?playlist=${encodeURIComponent(item.playlistLinkId)}`;
+  if (item.playlistLinkId) return `#/library/playlists?playlist=${encodeURIComponent(item.playlistLinkId)}`;
   if (item.kind === "caching") return "#/library/cached";
   if (item.kind === "matching") {
     const search = item.sourceTitle || item.sourceProviderTrackId || item.detail;
@@ -286,51 +386,160 @@ export function outcomeClass(state: string) {
   return tone === "success" ? "accepted" : tone === "warning" ? "suggested" : tone === "danger" ? "rejected" : "";
 }
 
-
 export const jobNames: Record<string, string> = {
-  "health.smoke": "Check music server", "health.cleanup": "Clean up earlier checks", "health.alert": "Send health alert", "storage.backup": "Back up database and keyring",
+  "health.smoke": "Check music server",
+  "health.cleanup": "Clean up earlier checks",
+  "health.alert": "Send health alert",
+  "storage.backup": "Back up database and keyring",
   "playlist.materialize": "Update playlist",
-  "playback.signal": "Record a listen", "favorite.process": "Update favorites", "favorite.display-backfill": "Recover favorite details",
-  "recording.kept-cleanup": "Remove unused kept copy", "recording.keep": "Keep a song", "playlist.retain-track": "Keep playlist song",
-  "track-match.rematch": "Refresh matches", "library.index": "Refresh library index", "recording.library-link": "Link library songs to their recordings", "recording.musicbrainz.enrich": "Identify recording", "recording.odesli.enrich": "Find recording links", "library-artist.link": "Match an artist's songs", "library-artist.review": "Look for artists to review",
-  "recording.tags.refresh": "Song details updated", "listening.musicbrainz.enrich": "Identify listened song",
-  "listening-history.import": "History import", "favorite.link-union": "Merge linked favorites",
-  "downloads.quality-check": "Audio quality check", "extension.session.verify": "Verify source sign-in",
-  "problem-alert.delivery": "Send problem alert", "recommendation.generate": "Generate recommendations",
-  "playlist.provider-source-update": "Update source playlist", "storage.verify-files": "Verify stored files",
-  "configuration.legacy-media": "Import existing media", "releases.poll": "New releases check",
-  "library.refresh": "Library refresh", "library.promote": "Promote song to library",
-  "playback.signal.process": "Record a listen", "spotify-likes.import": "Import Spotify likes",
-  "mixes.refresh": "Mix refresh", "collection.migrate": "Moving your music", "compilation": "Compilation",
-  "listening-history.resolve": "Find imported songs", "smart-playlist.materialize": "Update smart playlist",
+  "playback.signal": "Record a listen",
+  "favorite.process": "Update favorites",
+  "favorite.display-backfill": "Recover favorite details",
+  "recording.kept-cleanup": "Remove unused kept copy",
+  "recording.keep": "Keep a song",
+  "playlist.retain-track": "Keep playlist song",
+  "track-match.rematch": "Refresh matches",
+  "library.index": "Refresh library index",
+  "recording.library-link": "Link library songs to their recordings",
+  "recording.musicbrainz.enrich": "Identify recording",
+  "recording.odesli.enrich": "Find recording links",
+  "library-artist.link": "Match an artist's songs",
+  "library-artist.review": "Look for artists to review",
+  "recording.tags.refresh": "Song details updated",
+  "listening.musicbrainz.enrich": "Identify listened song",
+  "listening-history.import": "History import",
+  "favorite.link-union": "Merge linked favorites",
+  "downloads.quality-check": "Audio quality check",
+  "extension.session.verify": "Verify source sign-in",
+  "problem-alert.delivery": "Send problem alert",
+  "recommendation.generate": "Generate recommendations",
+  "playlist.provider-source-update": "Update source playlist",
+  "storage.verify-files": "Verify stored files",
+  "configuration.legacy-media": "Import existing media",
+  "releases.poll": "New releases check",
+  "library.refresh": "Library refresh",
+  "library.promote": "Promote song to library",
+  "playback.signal.process": "Record a listen",
+  "spotify-likes.import": "Import Spotify likes",
+  "mixes.refresh": "Mix refresh",
+  "collection.migrate": "Moving your music",
+  compilation: "Compilation",
+  "listening-history.resolve": "Find imported songs",
+  "smart-playlist.materialize": "Update smart playlist",
 };
-export function jobName(type: string, displayName?: string | null) { return displayName?.trim() && !/^Background task$/i.test(displayName.trim()) ? displayName.trim() : jobNames[type] || "Background task"; }
+export function jobName(type: string, displayName?: string | null) {
+  return displayName?.trim() && !/^Background task$/i.test(displayName.trim())
+    ? displayName.trim()
+    : jobNames[type] || "Background task";
+}
 export function jobState(state: string) {
   const normalized = state.toLowerCase().replaceAll(/[-_ ]/g, "");
-  return ({ pending: "Waiting", running: "Running", retryscheduled: "Retry scheduled", deferred: "Waiting",
-    succeeded: "Completed", partiallysucceeded: "Partly done", failed: "Failed", cancelled: "Cancelled",
-  } as Record<string, string>)[normalized] ?? humanize(state);
+  return (
+    (
+      {
+        pending: "Waiting",
+        running: "Running",
+        retryscheduled: "Retry scheduled",
+        deferred: "Waiting",
+        succeeded: "Completed",
+        partiallysucceeded: "Partly done",
+        failed: "Failed",
+        cancelled: "Cancelled",
+      } as Record<string, string>
+    )[normalized] ?? humanize(state)
+  );
 }
 export function progressPercent(completed?: number | null, total?: number | null) {
-  return typeof total === "number" && Number.isFinite(total) && total > 0 && typeof completed === "number" && Number.isFinite(completed)
-    ? Math.min(100, Math.max(0, Math.round(completed / total * 100))) : null;
+  return typeof total === "number" &&
+    Number.isFinite(total) &&
+    total > 0 &&
+    typeof completed === "number" &&
+    Number.isFinite(completed)
+    ? Math.min(100, Math.max(0, Math.round((completed / total) * 100)))
+    : null;
 }
 
 export type ActivityTone = "neutral" | "accent" | "success" | "warning" | "danger";
 export function activityTone(state: string, severity = "info"): ActivityTone {
   const normalized = state.toLowerCase().replaceAll(/[-_ ]/g, "");
-  if (["cancelled", "canceled", "superseded", "notchecked", "paused", "automatic"].includes(normalized)) return "neutral";
-  if (["failed", "rejected", "unhealthy", "unresolved", "error", "blocked", "unauthorized"].includes(normalized)) return "danger";
-  if (normalized.startsWith("skipped") || normalized.startsWith("retry") || ["ambiguous", "partial", "partiallysucceeded", "partialfailure", "conflict", "conflicted", "deferred", "interrupted", "suggested", "warning", "warn", "degraded", "needsattention", "needsreview", "sampleunavailable"].includes(normalized)) return "warning";
-  if (["accepted", "delivered", "healthy", "pinned", "succeeded", "success", "passed", "partlychecked", "completed", "verified", "placed", "saved", "resolved", "ok", "updated", "released", "created", "enriched", "merged", "alreadylinked", "concurrentexisting", "rematched", "republished"].includes(normalized)) return "success";
-  if (["running", "inprogress", "started", "pending", "waiting", "queued", "scheduled", "checking", "active"].includes(normalized)) return "accent";
-  return severity.toLowerCase() === "error" ? "danger" : ["warning", "warn"].includes(severity.toLowerCase()) ? "warning" : "neutral";
+  if (["cancelled", "canceled", "superseded", "notchecked", "paused", "automatic"].includes(normalized))
+    return "neutral";
+  if (["failed", "rejected", "unhealthy", "unresolved", "error", "blocked", "unauthorized"].includes(normalized))
+    return "danger";
+  if (
+    normalized.startsWith("skipped") ||
+    normalized.startsWith("retry") ||
+    [
+      "ambiguous",
+      "partial",
+      "partiallysucceeded",
+      "partialfailure",
+      "conflict",
+      "conflicted",
+      "deferred",
+      "interrupted",
+      "suggested",
+      "warning",
+      "warn",
+      "degraded",
+      "needsattention",
+      "needsreview",
+      "sampleunavailable",
+    ].includes(normalized)
+  )
+    return "warning";
+  if (
+    [
+      "accepted",
+      "delivered",
+      "healthy",
+      "pinned",
+      "succeeded",
+      "success",
+      "passed",
+      "partlychecked",
+      "completed",
+      "verified",
+      "placed",
+      "saved",
+      "resolved",
+      "ok",
+      "updated",
+      "released",
+      "created",
+      "enriched",
+      "merged",
+      "alreadylinked",
+      "concurrentexisting",
+      "rematched",
+      "republished",
+    ].includes(normalized)
+  )
+    return "success";
+  if (
+    ["running", "inprogress", "started", "pending", "waiting", "queued", "scheduled", "checking", "active"].includes(
+      normalized,
+    )
+  )
+    return "accent";
+  return severity.toLowerCase() === "error"
+    ? "danger"
+    : ["warning", "warn"].includes(severity.toLowerCase())
+      ? "warning"
+      : "neutral";
 }
 export function validJobId(value?: string | null) {
-  return Boolean(value && /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(value));
+  return Boolean(
+    value && /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(value),
+  );
 }
 export function internalActivityLink(value?: string | null) {
-  return Boolean(value && /^#\/(?:activity(?:\?|$)|library\/(?:playlists|mappings|matches|cached|kept)(?:[/?]|$)|(?:integrations|sources)\/(?:services|accounts|routing)(?:[/?]|$)|settings\/(?:health|backups|setup)(?:[/?]|$))/.test(value));
+  return Boolean(
+    value &&
+    /^#\/(?:activity(?:\?|$)|library\/(?:playlists|mappings|matches|cached|kept)(?:[/?]|$)|(?:integrations|sources)\/(?:services|accounts|routing)(?:[/?]|$)|settings\/(?:health|backups|setup)(?:[/?]|$))/.test(
+      value,
+    ),
+  );
 }
 const opaqueReference = /\b(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{24,})\b/gi;
 export function activityText(value?: string | null) {
@@ -340,27 +549,57 @@ export function activityText(value?: string | null) {
 }
 // Finished work reads in the past tense; work still running or failed keeps its plain name.
 const doneNames: Record<string, string> = {
-  "Refresh library index": "Library index refreshed", "Library refresh": "Library refreshed", "Scan Completed": "Library scanned",
-  "Prepare service playlists": "Service playlists prepared", "Find imported songs": "Imported songs found",
-  "Refresh your mixes": "Mixes refreshed", "Mix refresh": "Mixes refreshed", "Refresh matches": "Matches refreshed",
-  "Update playlist": "Playlist updated", "Playlist sync": "Playlist synced", "Update smart playlist": "Smart playlist updated",
-  "Record a listen": "Listen recorded", "Keep a song": "Song kept", "Keep playlist song": "Playlist song kept",
-  "Look for better lyrics": "Lyrics checked", "New releases check": "New releases checked", "Check new releases": "New releases checked",
-  "Check music server": "Server checked", "Health check": "Health check passing", "Back up database and keyring": "Database backed up",
-  "Identify recording": "Recording identified", "Find recording links": "Recording links found", "Identify listened song": "Listened song identified",
-  "Verify stored files": "Stored files verified", "Audio quality check": "Audio quality checked", "Generate recommendations": "Recommendations made",
-  "Verify source sign-in": "Source sign-in verified", "Merge linked favorites": "Linked favorites merged", "Update favorites": "Favorites updated",
-  "Remove unused kept copy": "Unused kept copy removed", "Update source playlist": "Source playlist updated",
-  "History import": "History imported", "Send problem alert": "Problem alert sent", "Send health alert": "Health alert sent",
-  "Import existing media": "Existing media imported", "Promote song to library": "Song added to library",
-  "Import Spotify likes": "Spotify likes imported", "Moving your music": "Music moved", "Clean up earlier checks": "Earlier checks cleaned up",
-  "Recover favorite details": "Favorite details recovered", "Match an artist's songs": "Artist's songs matched",
+  "Refresh library index": "Library index refreshed",
+  "Library refresh": "Library refreshed",
+  "Scan Completed": "Library scanned",
+  "Prepare service playlists": "Service playlists prepared",
+  "Find imported songs": "Imported songs found",
+  "Refresh your mixes": "Mixes refreshed",
+  "Mix refresh": "Mixes refreshed",
+  "Refresh matches": "Matches refreshed",
+  "Update playlist": "Playlist updated",
+  "Playlist sync": "Playlist synced",
+  "Update smart playlist": "Smart playlist updated",
+  "Record a listen": "Listen recorded",
+  "Keep a song": "Song kept",
+  "Keep playlist song": "Playlist song kept",
+  "Look for better lyrics": "Lyrics checked",
+  "New releases check": "New releases checked",
+  "Check new releases": "New releases checked",
+  "Check music server": "Server checked",
+  "Health check": "Health check passing",
+  "Back up database and keyring": "Database backed up",
+  "Identify recording": "Recording identified",
+  "Find recording links": "Recording links found",
+  "Identify listened song": "Listened song identified",
+  "Verify stored files": "Stored files verified",
+  "Audio quality check": "Audio quality checked",
+  "Generate recommendations": "Recommendations made",
+  "Verify source sign-in": "Source sign-in verified",
+  "Merge linked favorites": "Linked favorites merged",
+  "Update favorites": "Favorites updated",
+  "Remove unused kept copy": "Unused kept copy removed",
+  "Update source playlist": "Source playlist updated",
+  "History import": "History imported",
+  "Send problem alert": "Problem alert sent",
+  "Send health alert": "Health alert sent",
+  "Import existing media": "Existing media imported",
+  "Promote song to library": "Song added to library",
+  "Import Spotify likes": "Spotify likes imported",
+  "Moving your music": "Music moved",
+  "Clean up earlier checks": "Earlier checks cleaned up",
+  "Recover favorite details": "Favorite details recovered",
+  "Match an artist's songs": "Artist's songs matched",
 };
 // "Allstarr sent the listening update to Last.fm, ListenBrainz." names where listens went.
 function listenTargets(item: ActivityItem) {
   const match = /sent the listening update to (.+?)\.?$/i.exec(item.detail ?? "");
-  const names = match?.[1].split(/,\s*|\s+and\s+/).map(name => name.trim()).filter(Boolean) ?? [];
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "";
+  const names =
+    match?.[1]
+      .split(/,\s*|\s+and\s+/)
+      .map(name => name.trim())
+      .filter(Boolean) ?? [];
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
 }
 export function listenTitle(item: ActivityItem, count = 1) {
   const targets = item.kind === "scrobble" && activityTone(item.state) === "success" ? listenTargets(item) : "";
@@ -370,14 +609,15 @@ export function activityHeadline(item: ActivityItem) {
   const listen = listenTitle(item);
   if (listen) return listen;
   const name = baseHeadline(item);
-  return activityTone(item.state) === "success" ? doneNames[name] ?? name : name;
+  return activityTone(item.state) === "success" ? (doneNames[name] ?? name) : name;
 }
 // The version 2 import is recorded under its internal name.
 const settingsImport = (item: ActivityItem) => item.action === "legacy-env.apply";
 // Library upkeep that is recorded under internal names.
 const upkeepNames: Record<string, string> = {
   "library-recording-link.complete": "Library songs linked to their recordings",
-  "track.create": "Song added to the library index", "track.update": "Song updated in the library index",
+  "track.create": "Song added to the library index",
+  "track.update": "Song updated in the library index",
 };
 function baseHeadline(item: ActivityItem) {
   if (settingsImport(item)) return "Allstarr 2 settings imported";
@@ -395,20 +635,34 @@ export function activitySummary(item: ActivityItem) {
     const count = (key: string) => Number(item.technicalDetails?.[key] ?? 0) || 0;
     // An administrator's later import may bring only accounts, so those count too.
     const accounts = count("accountsSwitchedOn") + count("accountsLeftOff");
-    return [[count("settingsImported"), "setting"], [count("playlistLinksCreated"), "playlist"], [accounts, "account"]]
-      .filter(([value]) => value).map(([value, unit]) => countLabel(value as number, unit as string)).join(", ");
+    return [
+      [count("settingsImported"), "setting"],
+      [count("playlistLinksCreated"), "playlist"],
+      [accounts, "account"],
+    ]
+      .filter(([value]) => value)
+      .map(([value, unit]) => countLabel(value as number, unit as string))
+      .join(", ");
   }
   const text = activityText(item.detail).trim();
-  if (/^(?:Completed \(succeeded\)|Running|Waiting|Queued|Pending|Started)\.?$/i.test(text) ||
-    activityTone(item.state) === "success" && /^[^:]{1,80}: completed\.?$/i.test(text)) return "";
+  if (
+    /^(?:Completed \(succeeded\)|Running|Waiting|Queued|Pending|Started)\.?$/i.test(text) ||
+    (activityTone(item.state) === "success" && /^[^:]{1,80}: completed\.?$/i.test(text))
+  )
+    return "";
   if (listenTitle(item)) return "";
   const health = /^Health check \([^)]*\): (.+)$/i.exec(text);
-  if (health) return health[1].replace(/,? 0 failed\.?$/i, "").replace(/\bnot checked\b/i, "skipped").replace(/\.$/, "");
+  if (health)
+    return health[1]
+      .replace(/,? 0 failed\.?$/i, "")
+      .replace(/\bnot checked\b/i, "skipped")
+      .replace(/\.$/, "");
   const own = baseHeadline(item);
   const rest = text.replace(/^[^:]{1,80}: completed\. /i, "");
   // "Prepare service playlists: attempt 5 failed." under that same title reads as "Attempt 5 failed."
   return own && rest.toLowerCase().startsWith(own.toLowerCase() + ": ")
-    ? rest.slice(own.length + 2).replace(/^./, letter => letter.toUpperCase()) : rest;
+    ? rest.slice(own.length + 2).replace(/^./, letter => letter.toUpperCase())
+    : rest;
 }
 export function activityDuration(value?: number | null) {
   if (value == null || !Number.isFinite(value) || value < 0) return "";
@@ -425,7 +679,6 @@ export function activityRecovery(value?: string | null, now = new Date()) {
   return `Retrying at ${today ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(date) : formatLocalDateTime(date.toISOString())}`;
 }
 
-
 export function jobResultLabel(job: Pick<Job, "type" | "state" | "displayState">) {
   if (job.type === "health.smoke") {
     if (["passed", "partly_checked"].includes(job.displayState ?? "")) return "Passing";
@@ -439,39 +692,53 @@ export function jobSummary(value?: string | null) {
 }
 
 export function clockRange(start?: string | null, end?: string | null) {
-  const clock = (value?: string | null) => value && Number.isFinite(Date.parse(value))
-    ? new Date(value).toLocaleTimeString(undefined, { timeStyle: "short" }) : "";
-  const first = clock(start), last = clock(end);
+  const clock = (value?: string | null) =>
+    value && Number.isFinite(Date.parse(value))
+      ? new Date(value).toLocaleTimeString(undefined, { timeStyle: "short" })
+      : "";
+  const first = clock(start),
+    last = clock(end);
   return !first || first === last ? last : !last ? first : first + "–" + last;
 }
 
 export function taskCadence(cadence: string) {
-  return cadence.split(" · ")[0].replace(/\bat (\d{1,2}):(\d{2})\b/, (_, hour: string, minute: string) =>
-    `${Number(hour) % 12 || 12}:${minute} ${Number(hour) < 12 ? "AM" : "PM"}`);
+  return cadence
+    .split(" · ")[0]
+    .replace(
+      /\bat (\d{1,2}):(\d{2})\b/,
+      (_, hour: string, minute: string) => `${Number(hour) % 12 || 12}:${minute} ${Number(hour) < 12 ? "AM" : "PM"}`,
+    );
 }
 
 export function taskLastResult(state: string, lastRunAt?: string | null) {
   if (!lastRunAt) return "Not recorded";
   return ["succeeded", "failed", "cancelled", "verified", "completed", "passed"].includes(state.toLowerCase())
-    ? jobState(state) : "Result not recorded";
+    ? jobState(state)
+    : "Result not recorded";
 }
 
 export function groupAttempts(attempts: JobAttempt[]) {
   const groups: JobAttempt[][] = [];
   for (const attempt of attempts) {
     const previous = groups.at(-1)?.[0];
-    if (previous && previous.outcome === attempt.outcome && previous.errorCode === attempt.errorCode && previous.errorMessage === attempt.errorMessage)
+    if (
+      previous &&
+      previous.outcome === attempt.outcome &&
+      previous.errorCode === attempt.errorCode &&
+      previous.errorMessage === attempt.errorMessage
+    )
       groups.at(-1)!.push(attempt);
     else groups.push([attempt]);
   }
   return groups;
 }
 
-
 // The song's own cover comes first: the playlist-source route only has art for songs collected from Spotify.
 export function playArtwork(play: Pick<PlayTrace, "request" | "resolution">) {
   if (play.request.itemId) return `/api/admin/downloads/artwork/${encodeURIComponent(play.request.itemId)}`;
   const artwork = play.request.presented.artwork;
   if (artwork && artwork !== "available") return artwork;
-  return play.resolution.externalSnapshotId ? `/api/admin/track-matches/${encodeURIComponent(play.resolution.externalSnapshotId)}/artwork` : null;
+  return play.resolution.externalSnapshotId
+    ? `/api/admin/track-matches/${encodeURIComponent(play.resolution.externalSnapshotId)}/artwork`
+    : null;
 }

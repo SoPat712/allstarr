@@ -1,15 +1,34 @@
 import { describe, expect, it } from "vitest";
 import {
-  extensionAttentionRow, extensionReviewAction, availablePackages, compareVersions, currentPackages, extensionFailureReason, redundantOffers, renewalFailureText, sessionReasonText, sessionSummary, valueChanges,
+  extensionAttentionRow,
+  extensionReviewAction,
+  availablePackages,
+  compareVersions,
+  currentPackages,
+  extensionFailureReason,
+  redundantOffers,
+  renewalFailureText,
+  sessionReasonText,
+  sessionSummary,
+  valueChanges,
   verificationHost,
 } from "./extensions";
 import type { ExtensionPackage, ExtensionStoreItem } from "./api";
 
 const pkg = (overrides: Partial<ExtensionPackage> = {}): ExtensionPackage => ({
-  id: "1", extensionId: "demo", displayName: "Demo", version: "1.0.0", lifecycle: "active",
-  state: "active", active: true, installed: true, permissionReviewRequired: false,
+  id: "1",
+  extensionId: "demo",
+  displayName: "Demo",
+  version: "1.0.0",
+  lifecycle: "active",
+  state: "active",
+  active: true,
+  installed: true,
+  permissionReviewRequired: false,
   hasPermissions: true,
-  stagedAt: "2026-01-01T00:00:00Z", revision: 1, ...overrides,
+  stagedAt: "2026-01-01T00:00:00Z",
+  revision: 1,
+  ...overrides,
 });
 
 describe("extension attention rows", () => {
@@ -17,22 +36,40 @@ describe("extension attention rows", () => {
 
   it("describes updates with only the version change", () => {
     expect(extensionAttentionRow(pkg({ version: "1.4.16" }), update)).toEqual({
-      subtitle: "Update 1.4.16 → 1.4.17", pill: "New version", tone: "neutral", action: "update",
+      subtitle: "Update 1.4.16 → 1.4.17",
+      pill: "New version",
+      tone: "neutral",
+      action: "update",
     });
     expect(extensionAttentionRow(pkg({ version: "1.4.16", permissionReviewRequired: true }), update)).toEqual({
-      subtitle: "Update 1.4.16 → 1.4.17 · asks for new access", pill: "New access", tone: "warn", action: "update",
+      subtitle: "Update 1.4.16 → 1.4.17 · asks for new access",
+      pill: "New access",
+      tone: "warn",
+      action: "update",
     });
   });
 
   it("describes a downloaded update using its previous version", () => {
-    expect(extensionAttentionRow(pkg({ version: "1.4.17", state: "ReviewRequired" }), undefined, pkg({ version: "1.4.16" })))
-      .toEqual({ subtitle: "Update 1.4.16 → 1.4.17 · asks for new access", pill: "New access", tone: "warn", action: "review" });
+    expect(
+      extensionAttentionRow(pkg({ version: "1.4.17", state: "ReviewRequired" }), undefined, pkg({ version: "1.4.16" })),
+    ).toEqual({
+      subtitle: "Update 1.4.16 → 1.4.17 · asks for new access",
+      pill: "New access",
+      tone: "warn",
+      action: "review",
+    });
   });
 
   it.each([
     [{ permissionReviewRequired: true }, "Access needs review", "New access", "warn", "review"],
     [{ state: "ReviewRequired" }, "Access needs review", "New access", "warn", "review"],
-    [{ state: "failed", failureCode: "activation_failed" }, "Couldn't load: The extension could not be enabled.", "Failed", "stop", "retry"],
+    [
+      { state: "failed", failureCode: "activation_failed" },
+      "Couldn't load: The extension could not be enabled.",
+      "Failed",
+      "stop",
+      "retry",
+    ],
     [{ state: "staged" }, "Ready to enable", "Off", "neutral", "enable"],
     [{ state: "disabled", hasPermissions: true }, "Turned off", "Off", "neutral", "enable"],
     [{ state: "disabled", hasPermissions: false }, "Turned off", "Off", "neutral", "enable"],
@@ -41,8 +78,9 @@ describe("extension attention rows", () => {
   });
 
   it("uses safe failure wording for unknown reasons", () => {
-    expect(extensionAttentionRow(pkg({ state: "failed", failureCode: "internal_detail" })).subtitle)
-      .toBe(`Couldn't load: ${extensionFailureReason("internal_detail")}`);
+    expect(extensionAttentionRow(pkg({ state: "failed", failureCode: "internal_detail" })).subtitle).toBe(
+      `Couldn't load: ${extensionFailureReason("internal_detail")}`,
+    );
   });
 });
 
@@ -54,10 +92,13 @@ it("compares dotted extension versions", () => {
 
 describe("extension catalog", () => {
   it("keeps the newest live package per extension", () => {
-    expect(currentPackages([
-      pkg(), pkg({ id: "2", version: "2.0.0", stagedAt: "2026-02-01T00:00:00Z" }),
-      pkg({ id: "3", extensionId: "gone", state: "uninstalled" }),
-    ])).toEqual([expect.objectContaining({ id: "2" })]);
+    expect(
+      currentPackages([
+        pkg(),
+        pkg({ id: "2", version: "2.0.0", stagedAt: "2026-02-01T00:00:00Z" }),
+        pkg({ id: "3", extensionId: "gone", state: "uninstalled" }),
+      ]),
+    ).toEqual([expect.objectContaining({ id: "2" })]);
   });
 
   it("offers only new or newer packages", () => {
@@ -66,8 +107,10 @@ describe("extension catalog", () => {
       { id: "demo", version: "1.1.0" },
       { id: "new", version: "1.0.0" },
     ] as ExtensionStoreItem[];
-    expect(availablePackages(store, [pkg()]).map((item) => `${item.id}:${item.version}`))
-      .toEqual(["demo:1.1.0", "new:1.0.0"]);
+    expect(availablePackages(store, [pkg()]).map(item => `${item.id}:${item.version}`)).toEqual([
+      "demo:1.1.0",
+      "new:1.0.0",
+    ]);
   });
 
   it("excludes historical versions while keeping packages that need action", () => {
@@ -75,22 +118,36 @@ describe("extension catalog", () => {
       pkg(),
       pkg({ id: "retired", state: "uninstalled", installed: false, stagedAt: "2026-03-01" }),
       pkg({ id: "legacy", extensionId: "legacy-only", state: "rolledback", installed: true }),
-      ...["disabled", "staged", "reviewRequired", "failed"].map((state) =>
-        pkg({ id: state, extensionId: state, state, installed: false })),
+      ...["disabled", "staged", "reviewRequired", "failed"].map(state =>
+        pkg({ id: state, extensionId: state, state, installed: false }),
+      ),
     ];
-    expect(currentPackages(items).map((item) => item.id))
-      .toEqual(["1", "disabled", "staged", "reviewRequired", "failed"]);
-    expect(availablePackages([{ id: "legacy-only", version: "1.0.0" }] as ExtensionStoreItem[], currentPackages(items)))
-      .toHaveLength(1);
+    expect(currentPackages(items).map(item => item.id)).toEqual([
+      "1",
+      "disabled",
+      "staged",
+      "reviewRequired",
+      "failed",
+    ]);
+    expect(
+      availablePackages([{ id: "legacy-only", version: "1.0.0" }] as ExtensionStoreItem[], currentPackages(items)),
+    ).toHaveLength(1);
   });
 
   it("does not offer an extension that repeats what Allstarr does, but keeps updating one already installed", () => {
-    const store = [{ id: "spotiflac-jellyfin", displayName: "Jellyfin", version: "1.1.1" },
-      { id: "spotiflac-deezer", displayName: "Deezer", version: "1.3.12" }] as ExtensionStoreItem[];
-    expect(availablePackages(store, []).map((item) => item.id)).toEqual(["spotiflac-deezer"]);
-    expect(redundantOffers(store, [])).toEqual([{ name: "Jellyfin", reason: "Allstarr already uses your Jellyfin server directly." }]);
+    const store = [
+      { id: "spotiflac-jellyfin", displayName: "Jellyfin", version: "1.1.1" },
+      { id: "spotiflac-deezer", displayName: "Deezer", version: "1.3.12" },
+    ] as ExtensionStoreItem[];
+    expect(availablePackages(store, []).map(item => item.id)).toEqual(["spotiflac-deezer"]);
+    expect(redundantOffers(store, [])).toEqual([
+      { name: "Jellyfin", reason: "Allstarr already uses your Jellyfin server directly." },
+    ]);
     const installed = [pkg({ extensionId: "spotiflac-jellyfin", version: "1.0.0" })];
-    expect(availablePackages(store, installed).map((item) => item.id)).toEqual(["spotiflac-jellyfin", "spotiflac-deezer"]);
+    expect(availablePackages(store, installed).map(item => item.id)).toEqual([
+      "spotiflac-jellyfin",
+      "spotiflac-deezer",
+    ]);
     expect(redundantOffers(store, installed)).toEqual([]);
   });
 
@@ -105,9 +162,19 @@ describe("extension catalog", () => {
 
 describe("extension sign-in", () => {
   it("shows automatic renewal and safe failure guidance", () => {
-    const summary = sessionSummary({ state: "signed_in", expiresAt: "2099-06-15T12:00:00Z", renewsAutomatically: true }, "en-US");
+    const summary = sessionSummary(
+      { state: "signed_in", expiresAt: "2099-06-15T12:00:00Z", renewsAutomatically: true },
+      "en-US",
+    );
     expect(summary.detail).toContain("Renews automatically.");
-    expect(summary.detail).toContain(new Date("2099-06-15T12:00:00Z").toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+    expect(summary.detail).toContain(
+      new Date("2099-06-15T12:00:00Z").toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    );
     expect(summary.detail).not.toContain("2099");
     expect(renewalFailureText("provider_unavailable")).toContain("Your sign-in was kept");
     expect(renewalFailureText("token=private")).not.toContain("private");
@@ -119,11 +186,20 @@ describe("extension sign-in", () => {
   it("names every session state in words, not only color", () => {
     expect(sessionSummary({ state: "signed_out" })).toMatchObject({ label: "Not signed in", badge: "suggested" });
     expect(sessionSummary({ state: "verification_pending" })).toMatchObject({ label: "Verification needed" });
-    expect(sessionSummary({ state: "expired", expiresAt: "2026-01-01T00:00:00Z" }))
-      .toMatchObject({ label: "Sign-in expired", badge: "degraded" });
+    expect(sessionSummary({ state: "expired", expiresAt: "2026-01-01T00:00:00Z" })).toMatchObject({
+      label: "Sign-in expired",
+      badge: "degraded",
+    });
     const signedIn = sessionSummary({ state: "signed_in", expiresAt: "2099-06-15T12:00:00Z" }, "en-US");
     expect(signedIn).toMatchObject({ label: "Signed in", badge: "healthy" });
-    expect(signedIn.detail).toContain(new Date("2099-06-15T12:00:00Z").toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+    expect(signedIn.detail).toContain(
+      new Date("2099-06-15T12:00:00Z").toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    );
     expect(signedIn.detail).not.toContain("2099");
   });
 
@@ -149,7 +225,6 @@ describe("extension package failures", () => {
     expect(extensionFailureReason("unknown_internal_code")).toContain("Retry the package");
   });
 });
-
 
 describe("extension review actions", () => {
   it.each([

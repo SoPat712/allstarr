@@ -1,15 +1,39 @@
 import { describe, expect, it } from "vitest";
 import type { WantedSong } from "./wanted-api";
-import { filterWanted, groupWanted, wantedAttempts, wantedCause, wantedFilterCounts, wantedNextTry, wantedNextTryShort, wantedSourceLink, wantedSubtitle,
-  wantedSummary, wantedWaitingOn } from "./wanted";
+import {
+  filterWanted,
+  groupWanted,
+  wantedAttempts,
+  wantedCause,
+  wantedFilterCounts,
+  wantedNextTry,
+  wantedNextTryShort,
+  wantedSourceLink,
+  wantedSubtitle,
+  wantedSummary,
+  wantedWaitingOn,
+} from "./wanted";
 
 const now = Date.parse("2026-12-13T12:00:00Z");
 function song(overrides: Partial<WantedSong> = {}): WantedSong {
   return {
-    id: "11111111-1111-4111-8111-111111111111", kind: "playlist", cause: "noMatch", reason: "No service has this song yet.",
-    title: "Blue morning", artist: "North", album: "Open skies", playlistName: "Road trip", playlistLinkId: "22222222-2222-4222-8222-222222222222",
-    promotionRunId: null, itemId: null, attempts: 1, firstSeenAt: "2026-12-10T12:00:00Z", lastTriedAt: "2026-12-13T08:00:00Z",
-    nextTryAt: "2026-12-13T16:00:00Z", waitingOn: null, ...overrides,
+    id: "11111111-1111-4111-8111-111111111111",
+    kind: "playlist",
+    cause: "noMatch",
+    reason: "No service has this song yet.",
+    title: "Blue morning",
+    artist: "North",
+    album: "Open skies",
+    playlistName: "Road trip",
+    playlistLinkId: "22222222-2222-4222-8222-222222222222",
+    promotionRunId: null,
+    itemId: null,
+    attempts: 1,
+    firstSeenAt: "2026-12-10T12:00:00Z",
+    lastTriedAt: "2026-12-13T08:00:00Z",
+    nextTryAt: "2026-12-13T16:00:00Z",
+    waitingOn: null,
+    ...overrides,
   };
 }
 
@@ -25,7 +49,12 @@ describe("wanted causes", () => {
   });
 
   it("counts and filters by cause", () => {
-    const songs = [song(), song({ id: "b", cause: "rejected" }), song({ id: "c", cause: "needsReview" }), song({ id: "d", kind: "addition", cause: "additionFailed" })];
+    const songs = [
+      song(),
+      song({ id: "b", cause: "rejected" }),
+      song({ id: "c", cause: "needsReview" }),
+      song({ id: "d", kind: "addition", cause: "additionFailed" }),
+    ];
     expect(wantedFilterCounts(songs)).toEqual({ all: 4, "not-found": 2, "needs-look": 1, "cant-play": 0, failed: 1 });
     expect(filterWanted(songs, "not-found").map(item => item.id)).toEqual([songs[0].id, "b"]);
     expect(filterWanted(songs, "all")).toHaveLength(4);
@@ -49,8 +78,14 @@ describe("wanted groups", () => {
 
 describe("wanted wording", () => {
   it("links a song to its playlist or its addition", () => {
-    expect(wantedSourceLink(song())).toEqual({ href: "#/library/playlists?playlist=22222222-2222-4222-8222-222222222222", label: "Open Road trip" });
-    expect(wantedSourceLink(song({ kind: "addition", promotionRunId: "run-1" }))).toEqual({ href: "#/library/to-library?run=run-1", label: "Open the addition" });
+    expect(wantedSourceLink(song())).toEqual({
+      href: "#/library/playlists?playlist=22222222-2222-4222-8222-222222222222",
+      label: "Open Road trip",
+    });
+    expect(wantedSourceLink(song({ kind: "addition", promotionRunId: "run-1" }))).toEqual({
+      href: "#/library/to-library?run=run-1",
+      label: "Open the addition",
+    });
     expect(wantedSourceLink(song({ playlistLinkId: null }))).toBeNull();
   });
 
@@ -68,13 +103,21 @@ describe("wanted wording", () => {
     expect(wantedNextTry(song({ nextTryAt: "2026-12-13T11:00:00Z" }), now)).toBe("Trying again now");
     expect(wantedNextTry(song({ nextTryAt: "not a date" }), now)).toBe("Next try time unknown");
     expect(wantedNextTryShort(song({ nextTryAt: "2026-12-13T11:00:00Z" }), now)).toBe("due now");
-    expect(wantedNextTryShort(song({ nextTryAt: new Date(Date.now() + 2 * 86_400_000).toISOString() }))).toBe("in 2 days");
-    expect(wantedNextTry(song({ nextTryAt: new Date(Date.now() + 4 * 3_600_000).toISOString() }))).toMatch(/^Next try in 4 hours$/);
+    expect(wantedNextTryShort(song({ nextTryAt: new Date(Date.now() + 2 * 86_400_000).toISOString() }))).toBe(
+      "in 2 days",
+    );
+    expect(wantedNextTry(song({ nextTryAt: new Date(Date.now() + 4 * 3_600_000).toISOString() }))).toMatch(
+      /^Next try in 4 hours$/,
+    );
   });
 
   it("puts what a song waits for ahead of its next try", () => {
-    expect(wantedSummary(song({ attempts: 2, nextTryAt: "2026-12-13T11:00:00Z" }), new Map(), now)).toBe("Tried 2 times · Trying again now");
-    expect(wantedSummary(song({ waitingOn: "deezer" }), new Map([["deezer", "Deezer"]]), now)).toBe("Tried once · Waiting for Deezer to work again");
+    expect(wantedSummary(song({ attempts: 2, nextTryAt: "2026-12-13T11:00:00Z" }), new Map(), now)).toBe(
+      "Tried 2 times · Trying again now",
+    );
+    expect(wantedSummary(song({ waitingOn: "deezer" }), new Map([["deezer", "Deezer"]]), now)).toBe(
+      "Tried once · Waiting for Deezer to work again",
+    );
     expect(wantedSubtitle(song({ album: null }))).toBe("North");
   });
 });

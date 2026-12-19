@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ConfigField } from "$lib/api";
 import { settingsSummary } from "$lib/settings-status";
 
-const field = (key: string, valuePath: string, type = "text"): ConfigField => ({ key, label: key, type, valuePath } as ConfigField);
+const field = (key: string, valuePath: string, type = "text"): ConfigField =>
+  ({ key, label: key, type, valuePath }) as ConfigField;
 const fields = [
   field("AUDIO_QUALITY", "audio.quality", "audio-quality"),
   field("PLAYBACK_START_PREFERENCE", "playback.startPreference", "select"),
@@ -17,9 +18,19 @@ const fields = [
   field("PROVIDER_STREAMS_PER_LISTENER", "playback.providerStreamsPerListener", "number"),
 ];
 const config = {
-  audio: { quality: "CdLossless" }, playback: { startPreference: "Balanced", lastFmSimilarEnabled: true, listenBrainzSimilarEnabled: false, deezerSimilarEnabled: true, providerStreamsPerListener: 6 },
-  library: { downloadMode: "Album" }, operatorSettings: { "Backend:MusicLibraryIds": "a, b,a" },
-  scrobbling: { localTracksEnabled: false }, clientApi: { enabled: true }, cache: { audioMaximumGiB: 2 },
+  audio: { quality: "CdLossless" },
+  playback: {
+    startPreference: "Balanced",
+    lastFmSimilarEnabled: true,
+    listenBrainzSimilarEnabled: false,
+    deezerSimilarEnabled: true,
+    providerStreamsPerListener: 6,
+  },
+  library: { downloadMode: "Album" },
+  operatorSettings: { "Backend:MusicLibraryIds": "a, b,a" },
+  scrobbling: { localTracksEnabled: false },
+  clientApi: { enabled: true },
+  cache: { audioMaximumGiB: 2 },
 };
 const summary = (page: string, source: Record<string, unknown> = config) => settingsSummary(page, source, fields);
 

@@ -23,15 +23,11 @@
   const totalBytes = $derived((snapshot?.memory.payloadBytes ?? 0) + (snapshot?.media.payloadBytes ?? 0));
   const reclaimableBytes = $derived(
     (preview?.metadata.reclaimableBytes ?? 0) +
-    (preview?.media.reclaimableBytes ?? 0) +
-    (preview?.unreferencedArtworkBytes ?? 0),
+      (preview?.media.reclaimableBytes ?? 0) +
+      (preview?.unreferencedArtworkBytes ?? 0),
   );
-  const misses = $derived(
-    (snapshot?.memory.misses ?? 0) + (snapshot?.media.misses ?? 0),
-  );
-  const coalescingRatio = $derived(
-    misses ? (snapshot?.activity.coalescedRequests ?? 0) / misses : 0,
-  );
+  const misses = $derived((snapshot?.memory.misses ?? 0) + (snapshot?.media.misses ?? 0));
+  const coalescingRatio = $derived(misses ? (snapshot?.activity.coalescedRequests ?? 0) / misses : 0);
 
   function bytes(value?: number | null) {
     if (!value) return "0 B";
@@ -61,7 +57,10 @@
 
 <article class="settings-card maintenance-card cache-diagnostics-card">
   <header>
-    <div><strong>Cache usage</strong> <small>Temporary copies of metadata, artwork and lyrics. Safe to clear at any time.</small></div>
+    <div>
+      <strong>Cache usage</strong>
+      <small>Temporary copies of metadata, artwork and lyrics. Safe to clear at any time.</small>
+    </div>
     <span class="cache-total">{bytes(totalBytes)}</span>
   </header>
 
@@ -69,12 +68,16 @@
     <div>
       <dt>Memory</dt>
       <dd>{bytes(snapshot?.memory.payloadBytes)} of {bytes(snapshot?.memory.maximumBytes)}</dd>
-      <span class="cache-meter" aria-hidden="true"><span style={`width: ${share(snapshot?.memory.payloadBytes, snapshot?.memory.maximumBytes)}%`}></span></span>
+      <span class="cache-meter" aria-hidden="true">
+        <span style={`width: ${share(snapshot?.memory.payloadBytes, snapshot?.memory.maximumBytes)}%`}></span>
+      </span>
     </div>
     <div>
       <dt>Disk</dt>
       <dd>{bytes(snapshot?.media.payloadBytes)} of {bytes(snapshot?.media.maximumBytes)}</dd>
-      <span class="cache-meter" aria-hidden="true"><span style={`width: ${share(snapshot?.media.payloadBytes, snapshot?.media.maximumBytes)}%`}></span></span>
+      <span class="cache-meter" aria-hidden="true">
+        <span style={`width: ${share(snapshot?.media.payloadBytes, snapshot?.media.maximumBytes)}%`}></span>
+      </span>
     </div>
     <div>
       <dt>Can be cleaned now</dt>
@@ -83,16 +86,39 @@
   </dl>
 
   <dl class="cache-activity" aria-label="Cache activity">
-    <div><dt>Memory hit / miss</dt><dd>{hitMiss(snapshot?.memory)}</dd></div>
-    <div><dt>Disk hit / miss</dt><dd>{hitMiss(snapshot?.media)}</dd></div>
-    <div><dt>Shared requests</dt><dd>{(coalescingRatio * 100).toFixed(0)}%</dd></div>
-    <div><dt>Stale serves</dt><dd>{snapshot?.activity.staleServes ?? 0}</dd></div>
-    <div><dt>Downloads avoided</dt><dd>{bytes(snapshot?.activity.upstreamBytesAvoided)}</dd></div>
-    <div><dt>Evictions</dt><dd>{(snapshot?.memory.evictions ?? 0) + (snapshot?.media.evictions ?? 0)}</dd></div>
+    <div>
+      <dt>Memory hit / miss</dt>
+      <dd>{hitMiss(snapshot?.memory)}</dd>
+    </div>
+    <div>
+      <dt>Disk hit / miss</dt>
+      <dd>{hitMiss(snapshot?.media)}</dd>
+    </div>
+    <div>
+      <dt>Shared requests</dt>
+      <dd>{(coalescingRatio * 100).toFixed(0)}%</dd>
+    </div>
+    <div>
+      <dt>Stale serves</dt>
+      <dd>{snapshot?.activity.staleServes ?? 0}</dd>
+    </div>
+    <div>
+      <dt>Downloads avoided</dt>
+      <dd>{bytes(snapshot?.activity.upstreamBytesAvoided)}</dd>
+    </div>
+    <div>
+      <dt>Evictions</dt>
+      <dd>{(snapshot?.memory.evictions ?? 0) + (snapshot?.media.evictions ?? 0)}</dd>
+    </div>
   </dl>
 
   <details class="cache-details">
-    <summary><span><strong>Category budgets</strong> <small>{countLabel(snapshot?.categories.length ?? 0, "category", "categories")} with their own limits</small></span><ChevronDown size={18} aria-hidden="true" /></summary>
+    <summary>
+      <span>
+        <strong>Category budgets</strong>
+        <small>{countLabel(snapshot?.categories.length ?? 0, "category", "categories")} with their own limits</small>
+      </span><ChevronDown size={18} aria-hidden="true" />
+    </summary>
     <div class="cache-category-list">
       {#each snapshot?.categories ?? [] as category}
         <article>
@@ -102,9 +128,18 @@
           </span>
           <span>
             <strong>{bytes(category.payloadBytes)} of {bytes(category.maximumBytes)}</strong>
-            <small>{category.entryCount} of {countLabel(category.maximumEntries, "entry", "entries")} · fresh for {duration(category.freshSeconds)}</small>
+            <small>
+              {category.entryCount} of {countLabel(category.maximumEntries, "entry", "entries")} · fresh for {duration(
+                category.freshSeconds,
+              )}
+            </small>
           </span>
-          <Button variant="secondary" size="sm" disabled={busy || category.entryCount === 0} onclick={() => onPurge(category.category)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy || category.entryCount === 0}
+            onclick={() => onPurge(category.category)}
+          >
             Purge
           </Button>
         </article>
@@ -113,22 +148,72 @@
   </details>
 
   <details class="cache-details">
-    <summary><span><strong>Limits and cleanup preview</strong> <small>What a cleanup would remove, before anything is deleted</small></span><ChevronDown size={18} aria-hidden="true" /></summary>
+    <summary>
+      <span>
+        <strong>Limits and cleanup preview</strong>
+        <small>What a cleanup would remove, before anything is deleted</small>
+      </span><ChevronDown size={18} aria-hidden="true" />
+    </summary>
     <dl class="cache-preview-grid">
-      <div><dt>Artwork entry limit</dt><dd>{bytes(snapshot?.artworkLimits.maximumEntryBytes)}</dd></div>
-      <div><dt>Decoded artwork limit</dt><dd>{countLabel(snapshot?.artworkLimits.maximumDecodedPixels ?? 0, "pixel")}</dd></div>
-      <div><dt>Cleanup runs every</dt><dd>{duration(preview?.media.cleanupIntervalSeconds ?? 0)}</dd></div>
-      <div><dt>Expired</dt><dd>{(preview?.metadata.expiredEntries ?? 0) + (preview?.media.expiredEntries ?? 0)}</dd></div>
-      <div><dt>No expiry</dt><dd>{(preview?.metadata.noExpiryEntries ?? 0) + (preview?.media.noExpiryEntries ?? 0)}</dd></div>
-      <div><dt>Stale account scopes</dt><dd>{preview?.metadata.staleAuthorizationScopeEntries ?? 0}</dd></div>
-      <div><dt>Obsolete revisions</dt><dd>{preview?.metadata.supersededEntries ?? 0}</dd></div>
-      <div><dt>Orphaned or malformed</dt><dd>{(preview?.metadata.unknownOwnerEntries ?? 0) + (preview?.media.orphanedMetadataFiles ?? 0) + (preview?.media.orphanedPayloadFiles ?? 0) + (preview?.media.malformedMetadataFiles ?? 0) + (preview?.unreferencedArtworkPayloads ?? 0)}</dd></div>
-      <div><dt>Over quota</dt><dd>{(preview?.metadata.overQuotaEntries ?? 0) + (preview?.media.overQuotaEntries ?? 0)}</dd></div>
-      <div><dt>Extension storage</dt><dd>{bytes(snapshot?.extensionStorage.payloadBytes)} of {bytes(snapshot?.extensionStorage.maximumBytes)}</dd></div>
-      <div><dt>Last automatic cleanup</dt><dd>{preview?.media.lastCleanupAt ? `${formatLocalDateTime(preview.media.lastCleanupAt, "Invalid Date")} · ${preview.media.lastCleanupDeletedEntries} removed` : "Not yet run"}</dd></div>
+      <div>
+        <dt>Artwork entry limit</dt>
+        <dd>{bytes(snapshot?.artworkLimits.maximumEntryBytes)}</dd>
+      </div>
+      <div>
+        <dt>Decoded artwork limit</dt>
+        <dd>{countLabel(snapshot?.artworkLimits.maximumDecodedPixels ?? 0, "pixel")}</dd>
+      </div>
+      <div>
+        <dt>Cleanup runs every</dt>
+        <dd>{duration(preview?.media.cleanupIntervalSeconds ?? 0)}</dd>
+      </div>
+      <div>
+        <dt>Expired</dt>
+        <dd>{(preview?.metadata.expiredEntries ?? 0) + (preview?.media.expiredEntries ?? 0)}</dd>
+      </div>
+      <div>
+        <dt>No expiry</dt>
+        <dd>{(preview?.metadata.noExpiryEntries ?? 0) + (preview?.media.noExpiryEntries ?? 0)}</dd>
+      </div>
+      <div>
+        <dt>Stale account scopes</dt>
+        <dd>{preview?.metadata.staleAuthorizationScopeEntries ?? 0}</dd>
+      </div>
+      <div>
+        <dt>Obsolete revisions</dt>
+        <dd>{preview?.metadata.supersededEntries ?? 0}</dd>
+      </div>
+      <div>
+        <dt>Orphaned or malformed</dt>
+        <dd>
+          {(preview?.metadata.unknownOwnerEntries ?? 0) +
+            (preview?.media.orphanedMetadataFiles ?? 0) +
+            (preview?.media.orphanedPayloadFiles ?? 0) +
+            (preview?.media.malformedMetadataFiles ?? 0) +
+            (preview?.unreferencedArtworkPayloads ?? 0)}
+        </dd>
+      </div>
+      <div>
+        <dt>Over quota</dt>
+        <dd>{(preview?.metadata.overQuotaEntries ?? 0) + (preview?.media.overQuotaEntries ?? 0)}</dd>
+      </div>
+      <div>
+        <dt>Extension storage</dt>
+        <dd>{bytes(snapshot?.extensionStorage.payloadBytes)} of {bytes(snapshot?.extensionStorage.maximumBytes)}</dd>
+      </div>
+      <div>
+        <dt>Last automatic cleanup</dt>
+        <dd>
+          {preview?.media.lastCleanupAt
+            ? `${formatLocalDateTime(preview.media.lastCleanupAt, "Invalid Date")} · ${preview.media.lastCleanupDeletedEntries} removed`
+            : "Not yet run"}
+        </dd>
+      </div>
     </dl>
     {#if preview?.metadata.scanLimitReached || preview?.media.scanLimitReached || preview?.artworkReferenceScanLimitReached}
-      <p class="cache-scan-warning">The preview stopped at its scan limit, so another cleanup may find more to remove.</p>
+      <p class="cache-scan-warning">
+        The preview stopped at its scan limit, so another cleanup may find more to remove.
+      </p>
     {/if}
   </details>
 

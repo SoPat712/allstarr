@@ -22,7 +22,14 @@ it("restores only filters that still exist", () => {
 });
 
 it("keeps filtering available when storage is blocked", () => {
-  const storage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+  const storage = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+  };
   expect(readFilter("view", ["all"], storage)).toBeUndefined();
   expect(() => writeFilter("view", "all", storage)).not.toThrow();
   const saved = { getItem: () => null, setItem: vi.fn() };

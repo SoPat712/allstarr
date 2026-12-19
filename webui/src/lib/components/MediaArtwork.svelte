@@ -20,7 +20,11 @@
   const source = $derived(url ? adminUrl(url) : "");
 
   $effect(() => {
-    const next = reconcileImageSources(untrack(() => loadState), source ? [source] : [], untrack(() => image));
+    const next = reconcileImageSources(
+      untrack(() => loadState),
+      source ? [source] : [],
+      untrack(() => image),
+    );
     if (next !== untrack(() => loadState)) loadState = next;
   });
   $effect(() => {
@@ -30,7 +34,18 @@
 
 <span class={`media-art ${className}`}>
   {#if url && !loadState.failed}
-    <img bind:this={image} src={source} alt="" {loading} onload={() => { loadState.loaded = true; }} onerror={() => { loadState.failed = true; }} />
+    <img
+      bind:this={image}
+      src={source}
+      alt=""
+      {loading}
+      onload={() => {
+        loadState.loaded = true;
+      }}
+      onerror={() => {
+        loadState.failed = true;
+      }}
+    />
   {/if}
   {#if !url || loadState.failed || !loadState.loaded}
     <span aria-hidden="true">{fallback}</span>
@@ -38,5 +53,8 @@
 </span>
 
 <style>
-  .media-art > img, .media-art > span { grid-area: 1 / 1; }
+  .media-art > img,
+  .media-art > span {
+    grid-area: 1 / 1;
+  }
 </style>

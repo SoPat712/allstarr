@@ -43,7 +43,11 @@ export type QuarantineEntry = {
 };
 
 export type DuplicateList = { groups: DuplicateGroup[]; canQuarantine: number; leftForYou: number; csrfToken: string };
-export type DuplicateActionResult = { group: DuplicateGroup; quarantined: QuarantineEntry[]; leftForYou: DuplicateCopy[] };
+export type DuplicateActionResult = {
+  group: DuplicateGroup;
+  quarantined: QuarantineEntry[];
+  leftForYou: DuplicateCopy[];
+};
 
 const base = "/api/admin/library/duplicates";
 

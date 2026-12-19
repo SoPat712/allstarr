@@ -26,12 +26,12 @@
     class?: string;
   } = $props();
 
-  const items = $derived(options.map((option) => typeof option === "string"
-    ? { value: option, label: option }
-    : option));
-  const visiblePlaceholder = $derived(value === ""
-    ? items.find((item) => item.value === "")?.label ?? placeholder
-    : placeholder);
+  const items = $derived(
+    options.map(option => (typeof option === "string" ? { value: option, label: option } : option)),
+  );
+  const visiblePlaceholder = $derived(
+    value === "" ? (items.find(item => item.value === "")?.label ?? placeholder) : placeholder,
+  );
   // A dialog stays put while the page behind it scrolls, so a list opened from inside one is placed against the
   // window as well. Placed against the page, the list would jump away from its field whenever the page scrolls.
   let trigger = $state<HTMLElement | null>(null);
@@ -39,15 +39,7 @@
 </script>
 
 <div class="select-root relative">
-  <Select.Root
-    type="single"
-    bind:value
-    {items}
-    {name}
-    {required}
-    {disabled}
-    onValueChange={(next) => onchange?.(next)}
-  >
+  <Select.Root type="single" bind:value {items} {name} {required} {disabled} onValueChange={next => onchange?.(next)}>
     <Select.Trigger bind:ref={trigger} class={`select-trigger touch-target ${className}`.trim()} aria-label={label}>
       <Select.Value placeholder={visiblePlaceholder} />
       <ChevronDown class="select-chevron" size={16} aria-hidden="true" />

@@ -9,11 +9,16 @@ export function takeMatchSearchRequest() {
 }
 
 export function installMatchSearchShortcut() {
-  const clear = () => { requested = false; };
+  const clear = () => {
+    requested = false;
+  };
   const request = (event: KeyboardEvent) => {
-    if (!/^#\/library\/(?:matches|mappings)(?:[/?]|$)/.test(window.location.hash) ||
+    if (
+      !/^#\/library\/(?:matches|mappings)(?:[/?]|$)/.test(window.location.hash) ||
       keyboardCommand(event as unknown as Parameters<typeof keyboardCommand>[0]) !== "search" ||
-      document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      document.querySelector('[role="dialog"], [role="alertdialog"]')
+    )
+      return;
     event.preventDefault();
     requested = true;
     window.dispatchEvent(new Event("matches-search"));

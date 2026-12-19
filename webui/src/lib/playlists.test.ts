@@ -53,7 +53,10 @@ const playlist = (values: Partial<PlaylistLink>): PlaylistLink => ({
   unmatchedCount: 1,
   playableCount: 9,
   materializedCount: 8,
-  routeCoverage: [{ providerId: "target", count: 9 }, { providerId: "unresolved", count: 1 }],
+  routeCoverage: [
+    { providerId: "target", count: 9 },
+    { providerId: "unresolved", count: 1 },
+  ],
   metrics: { total: 10, matched: 9, unresolved: 1, review: 0, rejected: 0, playable: 9, materialized: 8 },
   ...values,
 });
@@ -62,7 +65,8 @@ describe("playlist presentation", () => {
   it("states the exact linked removal consequences without extra songs", () => {
     expect(playlistRemovalConfirmation("Evening mix", 0)).toEqual({
       title: "Remove “Evening mix” from your apps?",
-      description: "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
+      description:
+        "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
       userAddedSummary: "",
     });
   });
@@ -70,28 +74,38 @@ describe("playlist presentation", () => {
   it("includes the exact Jellyfin song warning only when there are extra songs", () => {
     expect(playlistRemovalConfirmation("Evening mix", 2)).toEqual({
       title: "Remove “Evening mix” from your apps?",
-      description: "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
+      description:
+        "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
       userAddedSummary: "It also has 2 songs you added in Jellyfin; Undo brings them back.",
     });
-    expect(playlistRemovalConfirmation("Evening mix", 1).userAddedSummary)
-      .toBe("It also has 1 song you added in Jellyfin; Undo brings it back.");
+    expect(playlistRemovalConfirmation("Evening mix", 1).userAddedSummary).toBe(
+      "It also has 1 song you added in Jellyfin; Undo brings it back.",
+    );
   });
 
   it("reports songs that could not be restored when adding a playlist back", () => {
     expect(playlistRestoredMessage("Evening mix", 0)).toBe("Evening mix added back to your apps");
-    expect(playlistRestoredMessage("Evening mix", 1))
-      .toBe("Evening mix added back to your apps. 1 song could not be restored.");
-    expect(playlistRestoredMessage("Evening mix", 2))
-      .toBe("Evening mix added back to your apps. 2 songs could not be restored.");
+    expect(playlistRestoredMessage("Evening mix", 1)).toBe(
+      "Evening mix added back to your apps. 1 song could not be restored.",
+    );
+    expect(playlistRestoredMessage("Evening mix", 2)).toBe(
+      "Evening mix added back to your apps. 2 songs could not be restored.",
+    );
   });
 
   it("offers rebuilding only for linked Jellyfin playlists", () => {
     expect(syncsToJellyfin(playlist({ targetProtocol: "Jellyfin" }))).toBe(true);
     expect(syncsToJellyfin(playlist({ targetProtocol: "jellyfin", importMode: "oneTime" }))).toBe(false);
     expect(syncsToJellyfin(playlist({ targetProtocol: "subsonic" }))).toBe(false);
-    expect(canFixOrderWithNewCopy(playlist({ targetProtocol: "jellyfin", mode: "materialized", targetPlaylistId: "saved" }))).toBe(true);
-    expect(canFixOrderWithNewCopy(playlist({ targetProtocol: "jellyfin", mode: "virtual", targetPlaylistId: "saved" }))).toBe(false);
-    expect(canFixOrderWithNewCopy(playlist({ targetProtocol: "jellyfin", mode: "materialized", targetPlaylistId: null }))).toBe(false);
+    expect(
+      canFixOrderWithNewCopy(playlist({ targetProtocol: "jellyfin", mode: "materialized", targetPlaylistId: "saved" })),
+    ).toBe(true);
+    expect(
+      canFixOrderWithNewCopy(playlist({ targetProtocol: "jellyfin", mode: "virtual", targetPlaylistId: "saved" })),
+    ).toBe(false);
+    expect(
+      canFixOrderWithNewCopy(playlist({ targetProtocol: "jellyfin", mode: "materialized", targetPlaylistId: null })),
+    ).toBe(false);
   });
 
   it("offers linked removal only when the server permits it", () => {
@@ -120,8 +134,9 @@ describe("playlist presentation", () => {
   it("explains Jellyfin order and expired sign-in failures without warning on one-time imports", () => {
     const link = playlist({ targetProtocol: "jellyfin", lastRunCode: "order,removal" });
     expect(jellyfinPlaylistWarning(link, "Spotify")).toBe("Order in Jellyfin differs from Spotify");
-    expect(jellyfinPlaylistWarning({ ...link, lastRunCode: "credential_expired" }, "Spotify"))
-      .toBe("Saved Jellyfin sign-in expired");
+    expect(jellyfinPlaylistWarning({ ...link, lastRunCode: "credential_expired" }, "Spotify")).toBe(
+      "Saved Jellyfin sign-in expired",
+    );
     expect(jellyfinPlaylistWarning({ ...link, lastRunCode: "removal" }, "Spotify")).toBe("");
     expect(jellyfinPlaylistWarning({ ...link, importMode: "oneTime" }, "Spotify")).toBe("");
     expect(jellyfinPlaylistWarning({ ...link, targetProtocol: "subsonic" }, "Spotify")).toBe("");
@@ -132,18 +147,22 @@ describe("playlist presentation", () => {
     expect(playlistMatchCounts(metrics)).toEqual({ matched: 4, review: 2, unmatched: 4 });
     const counts = playlistMatchCounts(metrics);
     expect(counts.matched + counts.review + counts.unmatched).toBe(metrics.total);
-    expect(playlistMatchCounts({ ...metrics, total: 0, matched: 0, review: 0, unresolved: 0, rejected: 0, playable: 0 }))
-      .toEqual({ matched: 0, review: 0, unmatched: 0 });
+    expect(
+      playlistMatchCounts({ ...metrics, total: 0, matched: 0, review: 0, unresolved: 0, rejected: 0, playable: 0 }),
+    ).toEqual({ matched: 0, review: 0, unmatched: 0 });
   });
 
   it("distinguishes streamed, local, duplicate, and unresolved outcomes in plain words", () => {
     expect(playlistOutcomeLabel("streamed_through_allstarr")).toBe("Streams through Allstarr");
-    expect(playlistOutcomeLabel("included_native_backend_item", "Jellyfin playlist"))
-      .toBe("Will be included in Jellyfin playlist");
-    expect(playlistOutcomeLabel("skipped_duplicate", "Jellyfin playlist"))
-      .toBe("Duplicate: not added twice to Jellyfin playlist");
-    expect(playlistOutcomeLabel("skipped_unresolved", "Jellyfin playlist"))
-      .toBe("Not added to Jellyfin playlist: no playable match yet");
+    expect(playlistOutcomeLabel("included_native_backend_item", "Jellyfin playlist")).toBe(
+      "Will be included in Jellyfin playlist",
+    );
+    expect(playlistOutcomeLabel("skipped_duplicate", "Jellyfin playlist")).toBe(
+      "Duplicate: not added twice to Jellyfin playlist",
+    );
+    expect(playlistOutcomeLabel("skipped_unresolved", "Jellyfin playlist")).toBe(
+      "Not added to Jellyfin playlist: no playable match yet",
+    );
   });
 
   it("uses provider colors and a neutral unresolved segment", () => {
@@ -180,14 +199,27 @@ describe("playlist presentation", () => {
       "all",
       "coverage",
     );
-    expect(result.map((item) => item.id)).toEqual(["ready", "review", "partial", "paused"]);
-    expect(filterPlaylists(result, "source", "attention", "name").map((item) => item.id)).toEqual([
-      "partial", "review",
-    ]);
+    expect(result.map(item => item.id)).toEqual(["ready", "review", "partial", "paused"]);
+    expect(filterPlaylists(result, "source", "attention", "name").map(item => item.id)).toEqual(["partial", "review"]);
   });
 
   it("includes app mixes in name filtering and sorting only for all states", () => {
-    const mix: MixCard & { trackCount: number | null } = { id: "mix", kind: "daily-1", name: "Blend 1", description: "Songs picked for you", section: "madeForYou", sortOrder: 0, sourceLabel: null, recipeVersion: "1", updatedAt: "2026-10-29T04:00:00Z", readiness: { ready: true, message: "Ready" }, inApps: true, appsAllowed: true, coverArtwork: [], trackCount: 20 };
+    const mix: MixCard & { trackCount: number | null } = {
+      id: "mix",
+      kind: "daily-1",
+      name: "Blend 1",
+      description: "Songs picked for you",
+      section: "madeForYou",
+      sortOrder: 0,
+      sourceLabel: null,
+      recipeVersion: "1",
+      updatedAt: "2026-10-29T04:00:00Z",
+      readiness: { ready: true, message: "Ready" },
+      inApps: true,
+      appsAllowed: true,
+      coverArtwork: [],
+      trackCount: 20,
+    };
     const items = [playlist({ name: "Evening", inApps: true }), mix];
     expect(isPlaylistMix(items[0])).toBe(false);
     expect(isPlaylistMix(mix)).toBe(true);
@@ -198,16 +230,37 @@ describe("playlist presentation", () => {
     expect(filterPlaylists(items, "", "all", "tracks").map(item => item.id)).toEqual(["mix", "one"]);
     expect(filterPlaylists(items, "", "all", "coverage").map(item => item.id)).toEqual(["one", "mix"]);
     expect(filterPlaylists(items, "source", "attention", "name").map(item => item.id)).toEqual(["one"]);
-    expect(filterPlaylists([playlist({ name: "Collection 24" }), playlist({ name: "Collection 9" })], "", "all", "name").map(item => item.name)).toEqual(["Collection 24", "Collection 9"]);
+    expect(
+      filterPlaylists([playlist({ name: "Collection 24" }), playlist({ name: "Collection 9" })], "", "all", "name").map(
+        item => item.name,
+      ),
+    ).toEqual(["Collection 24", "Collection 9"]);
   });
 
   it("keeps source order by default and formats durations", () => {
     const tracks = [
-      { sourcePosition: 1, position: 2, externalSnapshotId: "b", title: "B", artists: [], routeKind: "external", matchState: "suggested", providerRoutes: [] },
-      { sourcePosition: 0, position: 1, externalSnapshotId: "a", title: "A", artists: [], routeKind: "local", providerRoutes: [] },
+      {
+        sourcePosition: 1,
+        position: 2,
+        externalSnapshotId: "b",
+        title: "B",
+        artists: [],
+        routeKind: "external",
+        matchState: "suggested",
+        providerRoutes: [],
+      },
+      {
+        sourcePosition: 0,
+        position: 1,
+        externalSnapshotId: "a",
+        title: "A",
+        artists: [],
+        routeKind: "local",
+        providerRoutes: [],
+      },
     ] satisfies PlaylistTrack[];
-    expect(filterTracks(tracks, "", "all", "position").map((item) => item.position)).toEqual([1, 2]);
-    expect(filterTracks(tracks, "", "review", "position").map((item) => item.position)).toEqual([2]);
+    expect(filterTracks(tracks, "", "all", "position").map(item => item.position)).toEqual([1, 2]);
+    expect(filterTracks(tracks, "", "review", "position").map(item => item.position)).toEqual([2]);
     expect(isReviewTrack(tracks[0])).toBe(true);
     expect(formatDuration(3_723_000)).toBe("1:02:03");
     expect(formatDuration(null)).toBe("—");
@@ -238,21 +291,21 @@ describe("playlist presentation", () => {
   });
 
   it("keeps fixed hybrid import consequences and eligibility reasons explicit", () => {
-    expect(playlistBehaviorSummary(
-      "oneTime", "new", "Morning mix", "Jellyfin", "", undefined, "keepAll",
-    )).toContain("import Morning mix once");
-    expect(playlistBehaviorSummary(
-      "oneTime", "new", "Morning mix", "Jellyfin", "", undefined, "keepAll",
-    )).toContain("create a new playlist in Jellyfin");
-    expect(playlistBehaviorSummary(
-      "oneTime", "new", "Morning mix", "Jellyfin", "", undefined, "keepAll",
-    )).toContain("keep a copy of every song it can download");
-    expect(playlistBehaviorSummary(
-      "linked", "existing", "Morning mix", "Jellyfin", "Road trip", "every day at 3:00 AM",
-    )).toContain("keep Morning mix in sync every day at 3:00 AM");
-    expect(playlistBehaviorSummary(
-      "linked", "existing", "Morning mix", "Jellyfin", "Road trip", "every day at 3:00 AM",
-    )).toContain("show its playable songs as a playlist in your apps");
+    expect(playlistBehaviorSummary("oneTime", "new", "Morning mix", "Jellyfin", "", undefined, "keepAll")).toContain(
+      "import Morning mix once",
+    );
+    expect(playlistBehaviorSummary("oneTime", "new", "Morning mix", "Jellyfin", "", undefined, "keepAll")).toContain(
+      "create a new playlist in Jellyfin",
+    );
+    expect(playlistBehaviorSummary("oneTime", "new", "Morning mix", "Jellyfin", "", undefined, "keepAll")).toContain(
+      "keep a copy of every song it can download",
+    );
+    expect(
+      playlistBehaviorSummary("linked", "existing", "Morning mix", "Jellyfin", "Road trip", "every day at 3:00 AM"),
+    ).toContain("keep Morning mix in sync every day at 3:00 AM");
+    expect(
+      playlistBehaviorSummary("linked", "existing", "Morning mix", "Jellyfin", "Road trip", "every day at 3:00 AM"),
+    ).toContain("show its playable songs as a playlist in your apps");
     expect(playlistOutcomeLabel("skipped_wrong_backend_or_library", "Jellyfin playlist")).toBe(
       "Not added to Jellyfin playlist: belongs to a different library",
     );
@@ -261,14 +314,18 @@ describe("playlist presentation", () => {
 
   it("orders local targets, Spotify, then configured playlist Sources", () => {
     const source = (providerId: string): PlaylistSourceAccount => ({
-      id: providerId, providerId, displayName: providerId, accessLabel: "Personal account",
+      id: providerId,
+      providerId,
+      displayName: providerId,
+      accessLabel: "Personal account",
     });
-    expect(orderPlaylistSources(
-      ["qobuz", "spotify", "extension", "subsonic", "jellyfin"].map(source),
-      ["extension", "qobuz", "spotify"],
-    ).map((item) => item.providerId)).toEqual([
-      "jellyfin", "subsonic", "spotify", "extension", "qobuz",
-    ]);
+    expect(
+      orderPlaylistSources(["qobuz", "spotify", "extension", "subsonic", "jellyfin"].map(source), [
+        "extension",
+        "qobuz",
+        "spotify",
+      ]).map(item => item.providerId),
+    ).toEqual(["jellyfin", "subsonic", "spotify", "extension", "qobuz"]);
   });
 
   it("bounds bulk work and isolates failures", async () => {
@@ -278,19 +335,23 @@ describe("playlist presentation", () => {
     const results = await runBounded(
       [1, 2, 3, 4, 5],
       2,
-      async (value) => {
+      async value => {
         active++;
         peak = Math.max(peak, active);
         await Promise.resolve();
         active--;
         if (value === 3) throw new Error("fixture failure");
       },
-      (completed) => progress.push(completed),
+      completed => progress.push(completed),
     );
 
     expect(peak).toBe(2);
-    expect(results.map((result) => result.status)).toEqual([
-      "fulfilled", "fulfilled", "rejected", "fulfilled", "fulfilled",
+    expect(results.map(result => result.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+      "rejected",
+      "fulfilled",
+      "fulfilled",
     ]);
     expect(progress).toEqual([1, 2, 3, 4, 5]);
   });
@@ -301,8 +362,12 @@ describe("service mix links", () => {
     expect(isServiceMix(playlist({ sourceProviderId: "lastfm", sourcePlaylistId: "loved" }))).toBe(true);
     expect(isServiceMix(playlist({ sourceProviderId: "lastfm", sourcePlaylistId: "top:1month:50" }))).toBe(true);
     expect(isServiceMix(playlist({ sourceProviderId: "lastfm", sourcePlaylistId: "top:7day:20" }))).toBe(true);
-    expect(isServiceMix(playlist({ sourceProviderId: "lastfm", sourcePlaylistId: "loved", importMode: "oneTime" }))).toBe(false);
-    expect(isServiceMix(playlist({ sourceProviderId: "listenbrainz", sourcePlaylistId: "createdfor:weekly-jams" }))).toBe(true);
+    expect(
+      isServiceMix(playlist({ sourceProviderId: "lastfm", sourcePlaylistId: "loved", importMode: "oneTime" })),
+    ).toBe(false);
+    expect(
+      isServiceMix(playlist({ sourceProviderId: "listenbrainz", sourcePlaylistId: "createdfor:weekly-jams" })),
+    ).toBe(true);
     expect(isServiceMix(playlist({ sourceProviderId: "lastfm", sourcePlaylistId: "other" }))).toBe(false);
     expect(isServiceMix(playlist({ sourceProviderId: "spotify", sourcePlaylistId: "loved" }))).toBe(false);
   });

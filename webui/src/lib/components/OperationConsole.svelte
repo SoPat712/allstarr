@@ -29,17 +29,20 @@
   let observedState = "";
 
   function selectJob(next: JobResponse | null) {
-    return next?.jobs?.find((item) => item.id === requestedJobId) ??
-      next?.jobs?.find((item) =>
-        item.type === "playlist.materialize" &&
-        next.progress.some((progress) =>
-          progress.jobId === item.id && progressDetails(progress).playlist === playlistName));
+    return (
+      next?.jobs?.find(item => item.id === requestedJobId) ??
+      next?.jobs?.find(
+        item =>
+          item.type === "playlist.materialize" &&
+          next.progress.some(
+            progress => progress.jobId === item.id && progressDetails(progress).playlist === playlistName,
+          ),
+      )
+    );
   }
 
   const job = $derived(selectJob(data));
-  const entries = $derived(compactProgress(
-    data?.progress.filter((item) => item.jobId === job?.id) ?? [],
-  ));
+  const entries = $derived(compactProgress(data?.progress.filter(item => item.jobId === job?.id) ?? []));
   const latest = $derived(entries[0] ? progressDetails(entries[0]) : {});
   const active = $derived(job && ["Pending", "Running", "RetryScheduled", "Deferred"].includes(job.state));
   const percent = $derived(
@@ -50,9 +53,11 @@
     try {
       data = await home.jobs();
       const next = selectJob(data);
-      const reachedTerminal = observedJobId === next?.id &&
-          observedState && ["Pending", "Running", "RetryScheduled", "Deferred"].includes(observedState) &&
-          !["Pending", "Running", "RetryScheduled", "Deferred"].includes(next?.state ?? "");
+      const reachedTerminal =
+        observedJobId === next?.id &&
+        observedState &&
+        ["Pending", "Running", "RetryScheduled", "Deferred"].includes(observedState) &&
+        !["Pending", "Running", "RetryScheduled", "Deferred"].includes(next?.state ?? "");
       if (next) {
         observedJobId = next.id;
         observedState = next.state;
@@ -93,14 +98,19 @@
 
 {#if job}
   <Popover.Root bind:open>
-    <Popover.Trigger class="operation-trigger" aria-label={`Operation details: ${humanize(latest.stage || job.type)}, ${jobState(job.state)}`}>
+    <Popover.Trigger
+      class="operation-trigger"
+      aria-label={`Operation details: ${humanize(latest.stage || job.type)}, ${jobState(job.state)}`}
+    >
       <span aria-live="polite">{humanize(latest.stage || job.type)}</span>
       <Badge state={job.state}>{jobState(job.state)}</Badge>
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content class="bits-menu operation-popover" sideOffset={6} align="end">
         <header>
-          <span><strong>{humanize(latest.stage || job.type)}</strong> <small>{latest.message || jobState(job.state)}</small></span>
+          <span>
+            <strong>{humanize(latest.stage || job.type)}</strong> <small>{latest.message || jobState(job.state)}</small>
+          </span>
           <Badge state={job.state}>{jobState(job.state)}</Badge>
         </header>
         <div class="operation-console-body">
@@ -111,22 +121,47 @@
             {#if latest.playlist}<span><small>Playlist</small><strong>{latest.playlist}</strong></span>{/if}
             {#if latest.track}<span><small>Track</small><strong>{latest.track}</strong></span>{/if}
             {#if latest.provider}<span><small>Provider</small><strong>{latest.provider}</strong></span>{/if}
-            {#if latest.total != null}<span><small>Progress</small><strong>{latest.completed ?? 0}/{latest.total}</strong></span>{/if}
-            {#if latest.throughputPerSecond != null}<span><small>Throughput</small><strong>{latest.throughputPerSecond.toFixed(1)}/s</strong></span>{/if}
-            {#if (job.attemptCount ?? 0) > 1}<span><small>Retries</small><strong>{(job.attemptCount ?? 1) - 1}</strong></span>{/if}
+            {#if latest.total != null}<span>
+                <small>Progress</small><strong>{latest.completed ?? 0}/{latest.total}</strong>
+              </span>{/if}
+            {#if latest.throughputPerSecond != null}<span>
+                <small>Throughput</small><strong>{latest.throughputPerSecond.toFixed(1)}/s</strong>
+              </span>{/if}
+            {#if (job.attemptCount ?? 0) > 1}<span>
+                <small>Retries</small><strong>{(job.attemptCount ?? 1) - 1}</strong>
+              </span>{/if}
             {#if job.failureCount}<span><small>Failures</small><strong>{job.failureCount}</strong></span>{/if}
             {#if job.deferralCount}<span><small>Deferrals</small><strong>{job.deferralCount}</strong></span>{/if}
-            {#if job.state === "Deferred" && job.availableAt}<span><small>Wait until</small><strong><time datetime={job.availableAt}>{new Date(job.availableAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></strong></span>{/if}
+            {#if job.state === "Deferred" && job.availableAt}<span>
+                <small>Wait until</small><strong>
+                  <time datetime={job.availableAt}>
+                    {new Date(job.availableAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                  </time>
+                </strong>
+              </span>{/if}
           </div>
           {#if job.lastErrorMessage}<p class="notice-error">{job.lastErrorMessage}</p>{/if}
           <ol>
             {#each entries as entry}
               {@const details = progressDetails(entry)}
-              <li><span>{details.message || entry.action.replaceAll(".", " ")}</span><small>{details.track || details.deferralReason || jobState(entry.outcome)}</small></li>
+              <li>
+                <span>{details.message || entry.action.replaceAll(".", " ")}</span><small>
+                  {details.track || details.deferralReason || jobState(entry.outcome)}
+                </small>
+              </li>
             {/each}
           </ol>
           {#if active && !job.cancellationRequestedAt}
-            <Button variant="secondary" onclick={() => { open = false; cancelError = ""; cancelOpen = true; }}>Cancel operation</Button>
+            <Button
+              variant="secondary"
+              onclick={() => {
+                open = false;
+                cancelError = "";
+                cancelOpen = true;
+              }}
+            >
+              Cancel operation
+            </Button>
           {/if}
         </div>
       </Popover.Content>

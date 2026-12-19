@@ -1,6 +1,39 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderAccount, ProviderDefinition, ProviderHealth, ProviderScore } from "./api";
-import { sourceHasChecks, supportedAudiences, sharingDescription, accountSettings, accountSubtitle, accountDisplayLabel, accountOwnershipLabel, providerDisplayName, lyricsSourceDisplayName, audienceLabel, ctsMeasurementLabel, sourceMetrics, sourceNeedsAccount, sourceOriginLabel, sourceStatus, sourceIsInUse, sourceCounts, sourceUpdateNeedsRefresh, supportsPlaybackDiagnostic, humanize, providerReadinessLabel, checkGuide, checkStatusLabel, checkStatusState, sourceProblemLabel, sourceStatusLabel, groupSourceChecks, settingDefault, sourceTimingLabel, sourceStartTimeLabel, sourceServerFields, sourceNotSetUp } from "./sources";
+import {
+  sourceHasChecks,
+  supportedAudiences,
+  sharingDescription,
+  accountSettings,
+  accountSubtitle,
+  accountDisplayLabel,
+  accountOwnershipLabel,
+  providerDisplayName,
+  lyricsSourceDisplayName,
+  audienceLabel,
+  ctsMeasurementLabel,
+  sourceMetrics,
+  sourceNeedsAccount,
+  sourceOriginLabel,
+  sourceStatus,
+  sourceIsInUse,
+  sourceCounts,
+  sourceUpdateNeedsRefresh,
+  supportsPlaybackDiagnostic,
+  humanize,
+  providerReadinessLabel,
+  checkGuide,
+  checkStatusLabel,
+  checkStatusState,
+  sourceProblemLabel,
+  sourceStatusLabel,
+  groupSourceChecks,
+  settingDefault,
+  sourceTimingLabel,
+  sourceStartTimeLabel,
+  sourceServerFields,
+  sourceNotSetUp,
+} from "./sources";
 
 const account = (scope: ProviderAccount["scope"] = "Personal"): ProviderAccount => ({
   id: "account-1",
@@ -19,8 +52,18 @@ const provider: ProviderDefinition = { id: "future-extension", name: "Future Ext
 describe("source presentation", () => {
   it("distinguishes sources without checks from checks that have not run", () => {
     expect(sourceHasChecks(provider, [])).toBe(false);
-    expect(sourceHasChecks({ ...provider, runtimeCapabilities: [{ id: "metadata", ready: false, canAttempt: false, canTest: false }] }, [])).toBe(false);
-    expect(sourceHasChecks({ ...provider, runtimeCapabilities: [{ id: "metadata", ready: false, canAttempt: false, canTest: true }] }, [])).toBe(true);
+    expect(
+      sourceHasChecks(
+        { ...provider, runtimeCapabilities: [{ id: "metadata", ready: false, canAttempt: false, canTest: false }] },
+        [],
+      ),
+    ).toBe(false);
+    expect(
+      sourceHasChecks(
+        { ...provider, runtimeCapabilities: [{ id: "metadata", ready: false, canAttempt: false, canTest: true }] },
+        [],
+      ),
+    ).toBe(true);
     expect(sourceHasChecks(provider, [{ canTest: true, supported: true } as ProviderHealth])).toBe(true);
     expect(sourceHasChecks(provider, [{ canTest: true, supported: false } as ProviderHealth])).toBe(false);
   });
@@ -28,11 +71,28 @@ describe("source presentation", () => {
   it("keeps unused built-ins available without treating them as connected sources", () => {
     const unused = { id: "koito", name: "Koito", status: "needs_config" };
     expect(sourceIsInUse(unused, [], [])).toBe(false);
-    expect(sourceIsInUse(unused, [], [{
-      provider: "koito", providerAccountId: null, providerAccountName: null, capability: "scrobbling",
-      accountScope: "public", supported: true, enabled: true, configuration: "needs_configuration",
-      health: "degraded", ready: false, canAttempt: false, canTest: true,
-    }])).toBe(false);
+    expect(
+      sourceIsInUse(
+        unused,
+        [],
+        [
+          {
+            provider: "koito",
+            providerAccountId: null,
+            providerAccountName: null,
+            capability: "scrobbling",
+            accountScope: "public",
+            supported: true,
+            enabled: true,
+            configuration: "needs_configuration",
+            health: "degraded",
+            ready: false,
+            canAttempt: false,
+            canTest: true,
+          },
+        ],
+      ),
+    ).toBe(false);
     expect(sourceIsInUse({ ...unused, implementationOrigin: "extension" }, [], [])).toBe(true);
     expect(sourceIsInUse(unused, [{ ...account(), providerId: "koito", enabled: false }], [])).toBe(true);
     expect(sourceIsInUse({ id: "lrclib", name: "LRCLib", status: "available" }, [], [])).toBe(true);
@@ -42,17 +102,31 @@ describe("source presentation", () => {
 
   it("counts sources in use, those needing attention and the working rest, leaving unused and turned-off ones out", () => {
     const check = (provider: string, health: string): ProviderHealth => ({
-      provider, providerAccountId: null, providerAccountName: null, capability: "lyrics", accountScope: "public",
-      supported: true, enabled: true, configuration: "configured", health, ready: health === "healthy", canAttempt: true, canTest: true,
+      provider,
+      providerAccountId: null,
+      providerAccountName: null,
+      capability: "lyrics",
+      accountScope: "public",
+      supported: true,
+      enabled: true,
+      configuration: "configured",
+      health,
+      ready: health === "healthy",
+      canAttempt: true,
+      canTest: true,
     });
-    const counts = sourceCounts([
-      { id: "lrclib", name: "LRCLib", status: "available" },
-      { id: "genius", name: "Genius", status: "available" },
-      { id: "kugou", name: "Kugou", status: "available" },
-      { id: "koito", name: "Koito", status: "needs_config" },
-      { id: "musixmatch", name: "Musixmatch", status: "disabled" },
-      { id: "netease", name: "NetEase", status: "available", useMode: "off" },
-    ], [], [check("lrclib", "healthy"), check("kugou", "degraded")]);
+    const counts = sourceCounts(
+      [
+        { id: "lrclib", name: "LRCLib", status: "available" },
+        { id: "genius", name: "Genius", status: "available" },
+        { id: "kugou", name: "Kugou", status: "available" },
+        { id: "koito", name: "Koito", status: "needs_config" },
+        { id: "musixmatch", name: "Musixmatch", status: "disabled" },
+        { id: "netease", name: "NetEase", status: "available", useMode: "off" },
+      ],
+      [],
+      [check("lrclib", "healthy"), check("kugou", "degraded")],
+    );
     expect(counts.inUse.map(item => item.id)).toEqual(["lrclib", "genius", "kugou"]);
     expect(counts.attention.map(item => item.id)).toEqual(["kugou"]);
     expect(counts.working).toBe(2);
@@ -62,15 +136,39 @@ describe("source presentation", () => {
   });
 
   it("counts only sources with a set-up streaming check as able to play music", () => {
-    const check = (provider: string, capability: string, configuration = "configured", enabled = true): ProviderHealth => ({
-      provider, providerAccountId: null, providerAccountName: null, capability, accountScope: "shared",
-      supported: true, enabled, configuration, health: "healthy", ready: true, canAttempt: true, canTest: true,
+    const check = (
+      provider: string,
+      capability: string,
+      configuration = "configured",
+      enabled = true,
+    ): ProviderHealth => ({
+      provider,
+      providerAccountId: null,
+      providerAccountName: null,
+      capability,
+      accountScope: "shared",
+      supported: true,
+      enabled,
+      configuration,
+      health: "healthy",
+      ready: true,
+      canAttempt: true,
+      canTest: true,
     });
-    const counts = sourceCounts([
-      { id: "lrclib", name: "LRCLib", status: "available" },
-      { id: "deezer", name: "Deezer", status: "available" },
-      { id: "qobuz", name: "Qobuz", status: "available" },
-    ], [], [check("lrclib", "lyrics"), check("deezer", "streaming"), check("qobuz", "streaming", "configured", false), check("qobuz", "metadata")]);
+    const counts = sourceCounts(
+      [
+        { id: "lrclib", name: "LRCLib", status: "available" },
+        { id: "deezer", name: "Deezer", status: "available" },
+        { id: "qobuz", name: "Qobuz", status: "available" },
+      ],
+      [],
+      [
+        check("lrclib", "lyrics"),
+        check("deezer", "streaming"),
+        check("qobuz", "streaming", "configured", false),
+        check("qobuz", "metadata"),
+      ],
+    );
     expect(counts.playing.map(item => item.id)).toEqual(["deezer"]);
   });
 
@@ -87,30 +185,55 @@ describe("source presentation", () => {
 
   it("keeps routine settings visible and compatibility overrides in Advanced", () => {
     const standard = { key: "CACHE", label: "Cache minutes", type: "number" };
-    const advanced = { key: "ENDPOINT", label: "Endpoint", type: "text", advanced: true, defaultValueJson: '"https://service.test/default"' };
-    expect(sourceServerFields({ ...provider, configSchema: [standard, advanced] }))
-      .toEqual({ standard: [standard], advanced: [advanced] });
+    const advanced = {
+      key: "ENDPOINT",
+      label: "Endpoint",
+      type: "text",
+      advanced: true,
+      defaultValueJson: '"https://service.test/default"',
+    };
+    expect(sourceServerFields({ ...provider, configSchema: [standard, advanced] })).toEqual({
+      standard: [standard],
+      advanced: [advanced],
+    });
     expect(settingDefault(advanced)).toBe("https://service.test/default");
     expect(sourceServerFields(provider)).toEqual({ standard: [], advanced: [] });
   });
 
   it("uses the same checked capabilities for counts and the badge", () => {
     const timestamp = "2026-10-20T12:00:00Z";
-    const catalog = { ...provider, status: "degraded", runtimeCapabilities: [
-      { id: "metadata", ready: false, canAttempt: true, health: "unknown", canTest: true },
-    ] };
-    const check = (capability: string, health: string, reasonCode: string | null = null) => ({
-      provider: provider.id, providerAccountId: "account-1", capability, supported: true, enabled: true,
-      canTest: true, health, reasonCode, testedAt: timestamp, ready: health === "healthy",
-    }) as ProviderHealth;
-    const checks = [check("metadata", "healthy"), check("streaming", "healthy"),
+    const catalog = {
+      ...provider,
+      status: "degraded",
+      runtimeCapabilities: [{ id: "metadata", ready: false, canAttempt: true, health: "unknown", canTest: true }],
+    };
+    const check = (capability: string, health: string, reasonCode: string | null = null) =>
+      ({
+        provider: provider.id,
+        providerAccountId: "account-1",
+        capability,
+        supported: true,
+        enabled: true,
+        canTest: true,
+        health,
+        reasonCode,
+        testedAt: timestamp,
+        ready: health === "healthy",
+      }) as ProviderHealth;
+    const checks = [
+      check("metadata", "healthy"),
+      check("streaming", "healthy"),
       check("download", "degraded", "download-not-verified"),
-      check("playlist", "degraded", "probe_not_available")];
+      check("playlist", "degraded", "probe_not_available"),
+    ];
     expect(sourceMetrics(catalog, checks)).toEqual({ total: 2, passing: 2, failed: 0, checkedAt: timestamp });
     expect(sourceStatus(catalog, [account()], checks)).toBe("healthy");
     expect(sourceStatus(catalog, [account()], [...checks, check("lyrics", "degraded", "timeout")])).toBe("degraded");
-    expect(sourceMetrics(catalog, [...checks, check("lyrics", "degraded", "timeout")]))
-      .toMatchObject({ total: 3, passing: 2, failed: 1 });
+    expect(sourceMetrics(catalog, [...checks, check("lyrics", "degraded", "timeout")])).toMatchObject({
+      total: 3,
+      passing: 2,
+      failed: 1,
+    });
     const disabled = { ...check("lyrics", "degraded", "sign_in_needed"), enabled: false };
     expect(sourceMetrics(catalog, [...checks, disabled])).toMatchObject({ total: 2, passing: 2, failed: 0 });
     expect(sourceStatus(catalog, [account()], [...checks, disabled])).toBe("healthy");
@@ -119,10 +242,18 @@ describe("source presentation", () => {
 
   it("treats an add-on nobody set up as not in use, never as failing", () => {
     const addOn = { ...provider, status: "degraded", runtimeCapabilities: [] };
-    const missing = (capability: string) => ({
-      provider: provider.id, capability, supported: true, enabled: true, canTest: true,
-      health: "degraded", reasonCode: "invalid_or_missing_endpoint", testedAt: "2026-11-30T12:00:00Z", ready: false,
-    }) as ProviderHealth;
+    const missing = (capability: string) =>
+      ({
+        provider: provider.id,
+        capability,
+        supported: true,
+        enabled: true,
+        canTest: true,
+        health: "degraded",
+        reasonCode: "invalid_or_missing_endpoint",
+        testedAt: "2026-11-30T12:00:00Z",
+        ready: false,
+      }) as ProviderHealth;
     const checks = [missing("streaming"), missing("download")];
     expect(sourceNotSetUp(addOn, [], checks)).toBe(true);
     expect(sourceStatus(addOn, [], checks)).toBe("needs_config");
@@ -135,50 +266,107 @@ describe("source presentation", () => {
   });
 
   it("excludes unchecked capabilities and labels neutral outcomes", () => {
-    const untested = { ...provider, runtimeCapabilities: [
-      { id: "metadata", ready: false, canAttempt: true, canTest: true, health: "unknown" },
-      { id: "playlist", ready: false, canAttempt: true, canTest: false, health: "degraded", reasonCode: "probe_not_available" },
-    ] };
+    const untested = {
+      ...provider,
+      runtimeCapabilities: [
+        { id: "metadata", ready: false, canAttempt: true, canTest: true, health: "unknown" },
+        {
+          id: "playlist",
+          ready: false,
+          canAttempt: true,
+          canTest: false,
+          health: "degraded",
+          reasonCode: "probe_not_available",
+        },
+      ],
+    };
     expect(sourceMetrics(untested, [])).toEqual({ total: 0, passing: 0, failed: 0, checkedAt: null });
     expect(sourceStatus(untested, [], [])).toBe("available");
     for (const reasonCode of ["probe_not_available", "download-not-verified"])
       expect(checkStatusState({ ready: false, health: "degraded", reasonCode })).toBe("");
-    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "probe_not_available" })).toBe("Not checked yet");
-    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "download-not-verified" })).toBe("Not verified");
+    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "probe_not_available" })).toBe(
+      "Not checked yet",
+    );
+    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "download-not-verified" })).toBe(
+      "Not verified",
+    );
   });
 
   it("keeps an unavailable diagnostic sample neutral", () => {
-    const sample = { id: "streaming", ready: false, canAttempt: true, canTest: true,
-      health: "degraded", reasonCode: "sample-unavailable" };
+    const sample = {
+      id: "streaming",
+      ready: false,
+      canAttempt: true,
+      canTest: true,
+      health: "degraded",
+      reasonCode: "sample-unavailable",
+    };
     const source = { ...provider, runtimeCapabilities: [sample] };
     expect(checkStatusState(sample)).toBe("");
     expect(checkStatusLabel(sample)).toBe("Sample unavailable");
     expect(checkGuide(sample.reasonCode)?.step).toBe("Sample unavailable, retrying another recording.");
     expect(sourceStatus(source, [], [])).toBe("available");
     expect(sourceMetrics(source, [])).toEqual({ total: 0, passing: 0, failed: 0, checkedAt: null });
-    expect(sourceProblemLabel(source, [], [{ ...sample, provider: provider.id, capability: "streaming", providerAccountId: null, providerAccountName: null, accountScope: "public", supported: true, enabled: true, configuration: "not_required" } as ProviderHealth])).toBeNull();
+    expect(
+      sourceProblemLabel(
+        source,
+        [],
+        [
+          {
+            ...sample,
+            provider: provider.id,
+            capability: "streaming",
+            providerAccountId: null,
+            providerAccountName: null,
+            accountScope: "public",
+            supported: true,
+            enabled: true,
+            configuration: "not_required",
+          } as ProviderHealth,
+        ],
+      ),
+    ).toBeNull();
   });
 
   it("gives automatic check failures a plain label and next step", () => {
     expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "sign_in_needed" })).toBe("Needs sign-in");
-    expect(checkStatusState({ ready: false, health: "degraded", reasonCode: "sign_in_needed" })).toBe("needs_verification");
+    expect(checkStatusState({ ready: false, health: "degraded", reasonCode: "sign_in_needed" })).toBe(
+      "needs_verification",
+    );
     expect(checkGuide("sign_in_needed")?.signIn).toBe(true);
     expect(checkGuide("missing_provider_account_secret")).toMatchObject({ label: "Sign-in missing", signIn: true });
     expect(checkGuide("account-needs-configuration")?.label).toBe("Sign-in missing");
-    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "track-selection" })).toBe("No test song found");
+    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "track-selection" })).toBe(
+      "No test song found",
+    );
     expect(checkGuide("resolve")?.step).toContain("checked again every 6 hours");
-    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "service_unavailable" })).toBe("Source service unavailable");
+    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "service_unavailable" })).toBe(
+      "Source service unavailable",
+    );
     expect(checkGuide("service_unavailable")?.step).toBe("The source service is unavailable. Try again later.");
-    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "TransientFailure" })).toBe("Source service unavailable");
+    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "TransientFailure" })).toBe(
+      "Source service unavailable",
+    );
     expect(checkGuide("AccountNeedsReauthentication")?.signIn).toBe(true);
     expect(checkGuide("some-new-code")).toBeNull();
     expect(checkGuide(null)).toBeNull();
     expect(sourceStatusLabel("needs_verification")).toBe("Needs sign-in");
     const signed = { id: "signed", name: "Signed", usesSignedSession: true } as ProviderDefinition;
     const connection = { ...account(), id: "a", providerId: "signed" };
-    const failing = (reasonCode: string, capability = "streaming") => ({ provider: "signed", providerAccountId: "a", capability,
-      health: "degraded", ready: false, canAttempt: true, canTest: true, reasonCode }) as ProviderHealth;
-    expect(sourceStatus(signed, [connection], [failing("resolve"), failing("sign_in_needed", "metadata")])).toBe("needs_verification");
+    const failing = (reasonCode: string, capability = "streaming") =>
+      ({
+        provider: "signed",
+        providerAccountId: "a",
+        capability,
+        health: "degraded",
+        ready: false,
+        canAttempt: true,
+        canTest: true,
+        reasonCode,
+      }) as ProviderHealth;
+    expect(sourceStatus(signed, [connection], [failing("resolve"), failing("sign_in_needed", "metadata")])).toBe(
+      "needs_verification",
+    );
     expect(sourceStatus(signed, [connection], [failing("resolve")])).toBe("degraded");
     expect(sourceProblemLabel(signed, [connection], [failing("resolve")])).toBe("Playback didn't start");
     expect(sourceStatusLabel("needs_config")).toBe("Needs setup");
@@ -195,10 +383,22 @@ describe("source presentation", () => {
     expect(accountSubtitle({ scope: "Shared", customLabel: "Road trip" })).toBe("Shared with everyone · Road trip");
   });
   it("uses stored account labels and existing public usernames without credential fallbacks", () => {
-    expect(accountDisplayLabel({ ...account(), customLabel: "Road trip", configuration: { username: "listener" } }, "Source")).toBe("Road trip");
-    expect(accountDisplayLabel({ ...account(), displayName: "Source", configuration: { username: "listener" } }, "Source")).toBe("listener");
+    expect(
+      accountDisplayLabel(
+        { ...account(), customLabel: "Road trip", configuration: { username: "listener" } },
+        "Source",
+      ),
+    ).toBe("Road trip");
+    expect(
+      accountDisplayLabel({ ...account(), displayName: "Source", configuration: { username: "listener" } }, "Source"),
+    ).toBe("listener");
     expect(accountDisplayLabel({ ...account(), displayName: "Weekend" }, "Source")).toBe("Weekend");
-    expect(accountDisplayLabel({ ...account(), displayName: "Source", configuration: { email: "private@example.test", token: "private" } }, "Source")).toBe("");
+    expect(
+      accountDisplayLabel(
+        { ...account(), displayName: "Source", configuration: { email: "private@example.test", token: "private" } },
+        "Source",
+      ),
+    ).toBe("");
   });
   it("labels legacy Apple identities with the unified service without changing their IDs", () => {
     const providers = [{ id: "apple-musickit", name: "Apple Music" }];
@@ -213,45 +413,116 @@ describe("source presentation", () => {
   });
 
   it("uses manifest defaults without exposing sensitive values", () => {
-    expect(settingDefault({ key: "storefront", label: "Storefront", type: "text", defaultValueJson: '"us"' })).toBe("us");
+    expect(settingDefault({ key: "storefront", label: "Storefront", type: "text", defaultValueJson: '"us"' })).toBe(
+      "us",
+    );
     expect(settingDefault({ key: "enabled", label: "Enabled", type: "toggle", defaultValueJson: "true" })).toBe(true);
-    expect(settingDefault({ key: "token", label: "Token", type: "password", sensitive: true, defaultValueJson: '"secret"' })).toBe("");
+    expect(
+      settingDefault({ key: "token", label: "Token", type: "password", sensitive: true, defaultValueJson: '"secret"' }),
+    ).toBe("");
   });
 
   it("labels timing sources and honest empty states", () => {
-    expect(sourceTimingLabel({
-      ...provider,
-      runtimeCapabilities: [{ id: "metadata", ready: true, canAttempt: true, canTest: true, latencyMilliseconds: 42 }],
-    })).toBe("42 ms at last check");
-    expect(sourceTimingLabel(provider, { providerId: provider.id, enabledAccountCount: 1, capabilityTotal: 1, healthyCapabilityCount: 1, failedCapabilityCount: 0, p95LatencyMilliseconds: 17 }))
-      .toBe("17 ms typical");
-    expect(sourceTimingLabel({ ...provider, runtimeCapabilities: [{ id: "metadata", ready: false, canAttempt: true, canTest: true }] }))
-      .toBe("Not measured yet");
-    expect(sourceTimingLabel({ ...provider, runtimeCapabilities: [{ id: "metadata", ready: true, canAttempt: true, canTest: true, testedAt: "2026-08-07T00:00:00Z" }] }))
-      .toBe("Checked");
+    expect(
+      sourceTimingLabel({
+        ...provider,
+        runtimeCapabilities: [
+          { id: "metadata", ready: true, canAttempt: true, canTest: true, latencyMilliseconds: 42 },
+        ],
+      }),
+    ).toBe("42 ms at last check");
+    expect(
+      sourceTimingLabel(provider, {
+        providerId: provider.id,
+        enabledAccountCount: 1,
+        capabilityTotal: 1,
+        healthyCapabilityCount: 1,
+        failedCapabilityCount: 0,
+        p95LatencyMilliseconds: 17,
+      }),
+    ).toBe("17 ms typical");
+    expect(
+      sourceTimingLabel({
+        ...provider,
+        runtimeCapabilities: [{ id: "metadata", ready: false, canAttempt: true, canTest: true }],
+      }),
+    ).toBe("Not measured yet");
+    expect(
+      sourceTimingLabel({
+        ...provider,
+        runtimeCapabilities: [
+          { id: "metadata", ready: true, canAttempt: true, canTest: true, testedAt: "2026-08-07T00:00:00Z" },
+        ],
+      }),
+    ).toBe("Checked");
     expect(sourceTimingLabel({ ...provider, categories: ["streaming"] })).toBe("Not measured yet");
     expect(sourceTimingLabel({ ...provider, categories: ["download"] })).toBe("Not measured yet");
     expect(sourceTimingLabel(provider)).toBe("Not applicable");
   });
 
   it("uses successful real-play start timing ahead of a failed playback check", () => {
-    const measurement = { providerId: "deezer", health: "degraded", latencyMs: 0, bars: 0,
-      testedAt: "2026-11-01T12:00:00Z", failureCode: "resolve" };
-    const parts = { earned: 84, reliability: 50, reliabilityOutOf: 50, speed: 19, speedOutOf: 20,
-      quality: 15, qualityOutOf: 30, cappedAt: 60, typicalMilliseconds: 750,
-      realPlays: 4, realPlayFailures: 0, timedOnRealPlays: true };
-    const score: ProviderScore = { providerId: "deezer", score: 60, uptimePercent: 95, checks: 20,
-      days: [], capabilities: [{ capability: "streaming", score: 60, uptimePercent: 95, checks: 20,
-        failures: 1, typicalLatencyMilliseconds: 100, lastFailureCode: "resolve", parts }] };
+    const measurement = {
+      providerId: "deezer",
+      health: "degraded",
+      latencyMs: 0,
+      bars: 0,
+      testedAt: "2026-11-01T12:00:00Z",
+      failureCode: "resolve",
+    };
+    const parts = {
+      earned: 84,
+      reliability: 50,
+      reliabilityOutOf: 50,
+      speed: 19,
+      speedOutOf: 20,
+      quality: 15,
+      qualityOutOf: 30,
+      cappedAt: 60,
+      typicalMilliseconds: 750,
+      realPlays: 4,
+      realPlayFailures: 0,
+      timedOnRealPlays: true,
+    };
+    const score: ProviderScore = {
+      providerId: "deezer",
+      score: 60,
+      uptimePercent: 95,
+      checks: 20,
+      days: [],
+      capabilities: [
+        {
+          capability: "streaming",
+          score: 60,
+          uptimePercent: 95,
+          checks: 20,
+          failures: 1,
+          typicalLatencyMilliseconds: 100,
+          lastFailureCode: "resolve",
+          parts,
+        },
+      ],
+    };
 
     expect(sourceStartTimeLabel(measurement, score)).toBe("750 ms in real plays");
     expect(sourceStartTimeLabel(undefined, score)).toBe("750 ms in real plays");
-    expect(sourceStartTimeLabel(measurement, { ...score, capabilities: [{ ...score.capabilities[0],
-      parts: { ...parts, timedOnRealPlays: false } }] })).toBe("Playback didn't start");
-    expect(sourceStartTimeLabel(measurement, { ...score, capabilities: [{ ...score.capabilities[0],
-      parts: { ...parts, typicalMilliseconds: null } }] })).toBe("Playback didn't start");
-    expect(sourceStartTimeLabel(measurement, { ...score, capabilities: [{ ...score.capabilities[0],
-      capability: "download" }] })).toBe("Playback didn't start");
+    expect(
+      sourceStartTimeLabel(measurement, {
+        ...score,
+        capabilities: [{ ...score.capabilities[0], parts: { ...parts, timedOnRealPlays: false } }],
+      }),
+    ).toBe("Playback didn't start");
+    expect(
+      sourceStartTimeLabel(measurement, {
+        ...score,
+        capabilities: [{ ...score.capabilities[0], parts: { ...parts, typicalMilliseconds: null } }],
+      }),
+    ).toBe("Playback didn't start");
+    expect(
+      sourceStartTimeLabel(measurement, {
+        ...score,
+        capabilities: [{ ...score.capabilities[0], capability: "download" }],
+      }),
+    ).toBe("Playback didn't start");
     expect(sourceStartTimeLabel({ ...measurement, health: "healthy", latencyMs: 42.1 })).toBe("42.1 ms");
     expect(sourceStartTimeLabel()).toBe("Not measured yet");
   });
@@ -259,31 +530,32 @@ describe("source presentation", () => {
   it("labels built-in and extension implementations", () => {
     expect(sourceOriginLabel(provider)).toBe("Built-in");
     expect(sourceOriginLabel({ ...provider, implementationOrigin: "extension" })).toBe("Extension");
-    expect(sourceOriginLabel({ ...provider, implementationOrigin: "extension", originName: "SpotiFLAC" })).toBe("Extension");
+    expect(sourceOriginLabel({ ...provider, implementationOrigin: "extension", originName: "SpotiFLAC" })).toBe(
+      "Extension",
+    );
   });
 
   it("uses account readiness for arbitrary schema providers", () => {
-    const health: ProviderHealth[] = [{
-      provider: "future-extension",
-      providerAccountId: "account-1",
-      providerAccountName: "My source",
-      capability: "streaming",
-      accountScope: "user",
-      supported: true,
-      enabled: true,
-      configuration: "configured",
-      health: "healthy",
-      ready: true,
-      canAttempt: true,
-      canTest: true,
-    }];
+    const health: ProviderHealth[] = [
+      {
+        provider: "future-extension",
+        providerAccountId: "account-1",
+        providerAccountName: "My source",
+        capability: "streaming",
+        accountScope: "user",
+        supported: true,
+        enabled: true,
+        configuration: "configured",
+        health: "healthy",
+        ready: true,
+        canAttempt: true,
+        canTest: true,
+      },
+    ];
     expect(sourceStatus(provider, [account()], health)).toBe("healthy");
-    expect(sourceStatus(provider, [account()], [{ ...health[0], health: "degraded" }]))
-      .toBe("degraded");
-    expect(sourceStatus({ ...provider, status: "disabled" }, [account()], health))
-      .toBe("disabled");
-    expect(sourceStatus({ id: "qobuz", name: "Qobuz", status: "degraded" }, [], []))
-      .toBe("needs_config");
+    expect(sourceStatus(provider, [account()], [{ ...health[0], health: "degraded" }])).toBe("degraded");
+    expect(sourceStatus({ ...provider, status: "disabled" }, [account()], health)).toBe("disabled");
+    expect(sourceStatus({ id: "qobuz", name: "Qobuz", status: "degraded" }, [], [])).toBe("needs_config");
     const unsigned = { ...account(), secret: { ...account().secret, configured: false } };
     expect(sourceStatus(provider, [unsigned], [])).toBe("needs_config");
     expect(sourceStatus({ ...provider, usesSignedSession: true }, [unsigned], [])).toBe("configured");
@@ -296,10 +568,12 @@ describe("source presentation", () => {
   });
 
   it("uses schema-defined extension account settings", () => {
-    expect(accountSettings({
-      ...provider,
-      accountSettings: [{ key: "token", label: "Token", type: "password" }],
-    })).toEqual([{ key: "token", label: "Token", type: "password" }]);
+    expect(
+      accountSettings({
+        ...provider,
+        accountSettings: [{ key: "token", label: "Token", type: "password" }],
+      }),
+    ).toEqual([{ key: "token", label: "Token", type: "password" }]);
     const accountlessExtension: ProviderDefinition = {
       id: "qobuz",
       name: "Qobuz extension",
@@ -307,8 +581,7 @@ describe("source presentation", () => {
     };
     expect(accountSettings(accountlessExtension)).toEqual([]);
     expect(sourceNeedsAccount(accountlessExtension)).toBe(false);
-    expect(sourceStatus({ ...accountlessExtension, status: "available" }, [], []))
-      .toBe("available");
+    expect(sourceStatus({ ...accountlessExtension, status: "available" }, [], [])).toBe("available");
   });
 
   it("offers an optional Koito address without replacing the encrypted token", () => {
@@ -321,7 +594,7 @@ describe("source presentation", () => {
     expect(settings[1].required).not.toBe(true);
   });
 
-  it.each(["multi-scrobbler", "koito"])("requires a token and listening address for %s", (id) => {
+  it.each(["multi-scrobbler", "koito"])("requires a token and listening address for %s", id => {
     expect(accountSettings({ id, name: id })).toMatchObject([
       { key: "token", type: "password", required: true },
       { key: "baseUrl", type: "url", required: true },
@@ -381,17 +654,20 @@ describe("source presentation", () => {
 
     expect(ctsMeasurementLabel(measurement)).toBe("Needs sign-in");
     expect(ctsMeasurementLabel({ ...measurement, health: "unknown" })).toBe("Not measured yet");
-    expect(ctsMeasurementLabel({ ...measurement, failureCode: "service_unavailable" })).toBe("Source service unavailable");
+    expect(ctsMeasurementLabel({ ...measurement, failureCode: "service_unavailable" })).toBe(
+      "Source service unavailable",
+    );
     expect(ctsMeasurementLabel({ ...measurement, failureCode: "http-503" })).toBe("Source service unavailable");
     expect(ctsMeasurementLabel({ ...measurement, failureCode: "http-501" })).toBe("Source service unavailable");
-    expect(ctsMeasurementLabel({ ...measurement, health: "healthy", latencyMs: 42.1 }))
-      .toBe("42.1 ms");
+    expect(ctsMeasurementLabel({ ...measurement, health: "healthy", latencyMs: 42.1 })).toBe("42.1 ms");
   });
 });
 
 it("explains a missing Apple download session", () => {
   expect(providerReadinessLabel("apple-download-sign-in-required")).toBe("Apple download needs sign-in");
-  expect(providerReadinessLabel("apple-download-gateway-update-required")).toBe("Apple download gateway needs an update");
+  expect(providerReadinessLabel("apple-download-gateway-update-required")).toBe(
+    "Apple download gateway needs an update",
+  );
   expect(providerReadinessLabel("endpoint_unreachable")).toBe("Endpoint unreachable");
 });
 
@@ -408,18 +684,31 @@ it("labels unchecked capabilities plainly and merges checks that share a cause",
     { id: "download", ready: false, health: "degraded", reasonCode: gateway },
     { id: "lyrics", ready: false, health: "degraded", reasonCode: gateway },
   ]);
-  expect(groups.map((group) => group.label)).toEqual(["Metadata", "Playlists", "Streaming, downloads and lyrics"]);
+  expect(groups.map(group => group.label)).toEqual(["Metadata", "Playlists", "Streaming, downloads and lyrics"]);
   expect(checkStatusLabel(groups[2].checks[0])).toBe("Apple download gateway needs an update");
 });
 
 it("account cards distinguish the owner from the creator", () => {
-  expect(accountOwnershipLabel({ ...account(), ownerUserId: "owner", ownerDisplayName: "Listener", createdByUserId: "admin", creatorDisplayName: "Admin" }))
-    .toBe("Personal · belongs to Listener (added by Admin)");
-  expect(accountOwnershipLabel({ ...account(), ownerUserId: "owner", ownerDisplayName: "Listener", createdByUserId: "owner", creatorDisplayName: "Listener" }))
-    .toBe("Personal · Listener");
+  expect(
+    accountOwnershipLabel({
+      ...account(),
+      ownerUserId: "owner",
+      ownerDisplayName: "Listener",
+      createdByUserId: "admin",
+      creatorDisplayName: "Admin",
+    }),
+  ).toBe("Personal · belongs to Listener (added by Admin)");
+  expect(
+    accountOwnershipLabel({
+      ...account(),
+      ownerUserId: "owner",
+      ownerDisplayName: "Listener",
+      createdByUserId: "owner",
+      creatorDisplayName: "Listener",
+    }),
+  ).toBe("Personal · Listener");
   expect(accountOwnershipLabel(account())).toBe("Personal · Unknown user");
 });
-
 
 describe("account audience choices", () => {
   it("offers only audiences declared by the server", () => {
@@ -428,10 +717,11 @@ describe("account audience choices", () => {
   });
   it("explains household playback and scrobble fallback", () => {
     expect(sharingDescription({ providerId: "lastfm" })).toContain("without their own account");
-    expect(sharingDescription({ sharingDescription: "Everyone can import playlists." })).toBe("Everyone can import playlists.");
+    expect(sharingDescription({ sharingDescription: "Everyone can import playlists." })).toBe(
+      "Everyone can import playlists.",
+    );
   });
 });
-
 
 it("labels an automatic lyrics timeout with a lyrics-specific next step", () => {
   const reasonCode = "lyrics-upstream-busy-or-timed-out";

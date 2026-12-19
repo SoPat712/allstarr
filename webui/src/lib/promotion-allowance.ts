@@ -24,7 +24,9 @@ export function periodLabel(days: number) {
 export function allowanceSummary(allowance: PromotionAllowance | undefined | null) {
   if (!allowance || !allowanceEnabled(allowance)) return "Off: no limit on what listeners add";
   const parts = [
-    allowance.requests != null ? `${allowance.requests.toLocaleString()} ${allowance.requests === 1 ? "addition" : "additions"}` : null,
+    allowance.requests != null
+      ? `${allowance.requests.toLocaleString()} ${allowance.requests === 1 ? "addition" : "additions"}`
+      : null,
     allowance.storageBytes != null ? `${formatDownloadSize(allowance.storageBytes)} of files` : null,
   ].filter(Boolean);
   return `${parts.join(" and ")} per listener every ${periodLabel(allowance.periodDays)}`;
@@ -32,14 +34,24 @@ export function allowanceSummary(allowance: PromotionAllowance | undefined | nul
 
 export function periodOptions(current: number) {
   const days = [1, 7, 14, 30, 90, 365];
-  const options = days.map(value => ({ value: String(value), label: value === 1 ? "1 day" : value === 7 ? "7 days (a week)" : `${value} days` }));
-  return days.includes(current) ? options : [...options, { value: String(current), label: `${current.toLocaleString()} days` }];
+  const options = days.map(value => ({
+    value: String(value),
+    label: value === 1 ? "1 day" : value === 7 ? "7 days (a week)" : `${value} days`,
+  }));
+  return days.includes(current)
+    ? options
+    : [...options, { value: String(current), label: `${current.toLocaleString()} days` }];
 }
 
 export function storageOptions(current: number | null) {
   const sizes = [1, 5, 10, 25, 50, 100, 250].map(value => value * GiB);
-  const options = [{ value: "", label: "No storage limit" }, ...sizes.map(value => ({ value: String(value), label: formatDownloadSize(value) }))];
-  return current == null || sizes.includes(current) ? options : [...options, { value: String(current), label: formatDownloadSize(current) }];
+  const options = [
+    { value: "", label: "No storage limit" },
+    ...sizes.map(value => ({ value: String(value), label: formatDownloadSize(value) })),
+  ];
+  return current == null || sizes.includes(current)
+    ? options
+    : [...options, { value: String(current), label: formatDownloadSize(current) }];
 }
 
 /** Reads the additions field: blank is no limit; anything else must be a whole number in range. */
@@ -48,7 +60,9 @@ export function parseAllowanceRequests(text: string): { value: number | null } |
   if (!trimmed) return { value: null };
   const value = Number(trimmed);
   if (!Number.isInteger(value) || value < allowanceRequestRange.min || value > allowanceRequestRange.max)
-    return { error: `Choose 1 to ${allowanceRequestRange.max.toLocaleString()} additions, or leave it blank for no limit.` };
+    return {
+      error: `Choose 1 to ${allowanceRequestRange.max.toLocaleString()} additions, or leave it blank for no limit.`,
+    };
   return { value };
 }
 
@@ -61,24 +75,39 @@ export type AllowanceMeter = {
 };
 
 /** What a listener sees about their own allowance; null when they have none (administrators, or the household turned it off). */
-export function allowanceMeter(status: PromotionAllowanceStatus | null | undefined, locale?: string): AllowanceMeter | null {
+export function allowanceMeter(
+  status: PromotionAllowanceStatus | null | undefined,
+  locale?: string,
+): AllowanceMeter | null {
   if (!status?.limited) return null;
   const bars: AllowanceMeter["bars"] = [];
-  if (status.limit != null) bars.push({
-    label: "Additions", used: status.used, limit: status.limit,
-    text: `${status.used.toLocaleString()} of ${status.limit.toLocaleString()} ${status.limit === 1 ? "addition" : "additions"}`,
-    tone: status.used >= status.limit ? "warn" : "info",
-  });
-  if (status.storageBytes != null) bars.push({
-    label: "Storage", used: status.usedBytes, limit: status.storageBytes,
-    text: `${formatDownloadSize(status.usedBytes)} of ${formatDownloadSize(status.storageBytes)}`,
-    tone: status.usedBytes >= status.storageBytes ? "warn" : "info",
-  });
+  if (status.limit != null)
+    bars.push({
+      label: "Additions",
+      used: status.used,
+      limit: status.limit,
+      text: `${status.used.toLocaleString()} of ${status.limit.toLocaleString()} ${status.limit === 1 ? "addition" : "additions"}`,
+      tone: status.used >= status.limit ? "warn" : "info",
+    });
+  if (status.storageBytes != null)
+    bars.push({
+      label: "Storage",
+      used: status.usedBytes,
+      limit: status.storageBytes,
+      text: `${formatDownloadSize(status.usedBytes)} of ${formatDownloadSize(status.storageBytes)}`,
+      tone: status.usedBytes >= status.storageBytes ? "warn" : "info",
+    });
   const notes: string[] = [];
-  if (status.usedUp) notes.push(status.freesAt
-    ? `Used up. Room frees up ${formatLocalDateTime(status.freesAt, "soon", { locale })}.`
-    : "Used up. Room frees up as older additions leave the window.");
-  if (status.waiting > 0) notes.push(`${status.waiting.toLocaleString()} ${status.waiting === 1 ? "addition waits" : "additions wait"} for room and ${status.waiting === 1 ? "starts" : "start"} by ${status.waiting === 1 ? "itself" : "themselves"} then.`);
+  if (status.usedUp)
+    notes.push(
+      status.freesAt
+        ? `Used up. Room frees up ${formatLocalDateTime(status.freesAt, "soon", { locale })}.`
+        : "Used up. Room frees up as older additions leave the window.",
+    );
+  if (status.waiting > 0)
+    notes.push(
+      `${status.waiting.toLocaleString()} ${status.waiting === 1 ? "addition waits" : "additions wait"} for room and ${status.waiting === 1 ? "starts" : "start"} by ${status.waiting === 1 ? "itself" : "themselves"} then.`,
+    );
   if (!status.usedUp && !status.waiting) notes.push("An album counts as one addition.");
   return { title: `Your allowance · every ${periodLabel(status.periodDays)}`, usedUp: status.usedUp, bars, notes };
 }

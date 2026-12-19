@@ -5,7 +5,8 @@ afterEach(() => vi.useRealTimers());
 
 it("debounces repeated moves and keeps the previous saved order for undo", async () => {
   vi.useFakeTimers();
-  const save = vi.fn(async () => {}), saved = vi.fn();
+  const save = vi.fn(async () => {}),
+    saved = vi.fn();
   const orders = createOrderSave({ save, saved, failed: vi.fn() });
   orders.change("search", ["b", "a", "c"], ["a", "b", "c"]);
   await vi.advanceTimersByTimeAsync(600);
@@ -20,7 +21,15 @@ it("debounces repeated moves and keeps the previous saved order for undo", async
 it("serializes lists and saves moves made during an in-flight write", async () => {
   vi.useFakeTimers();
   let finish!: () => void;
-  const save = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; })).mockResolvedValue(undefined);
+  const save = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValue(undefined);
   const saved = vi.fn();
   const orders = createOrderSave({ save, saved, failed: vi.fn() });
   orders.change("search", ["b", "a"], ["a", "b"]);
@@ -31,14 +40,24 @@ it("serializes lists and saves moves made during an in-flight write", async () =
   expect(save).toHaveBeenCalledTimes(1);
   finish();
   await vi.advanceTimersByTimeAsync(0);
-  expect(save.mock.calls).toEqual([["search", ["b", "a"]], ["search", ["a", "b"]], ["lyrics", ["kept", "backend"]]]);
+  expect(save.mock.calls).toEqual([
+    ["search", ["b", "a"]],
+    ["search", ["a", "b"]],
+    ["lyrics", ["kept", "backend"]],
+  ]);
   expect(saved.mock.calls[1]).toEqual(["search", ["a", "b"], ["b", "a"]]);
 });
 
 it("drops pending moves for a failed list so stale order cannot overwrite a reload", async () => {
   vi.useFakeTimers();
   let fail!: (cause: Error) => void;
-  const save = vi.fn(() => new Promise<void>((_, reject) => { fail = reject; })), failed = vi.fn();
+  const save = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = reject;
+        }),
+    ),
+    failed = vi.fn();
   const orders = createOrderSave({ save, saved: vi.fn(), failed });
   orders.change("search", ["b", "a"], ["a", "b"]);
   await vi.advanceTimersByTimeAsync(800);
