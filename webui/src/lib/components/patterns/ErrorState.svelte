@@ -1,26 +1,39 @@
 <script lang="ts">
   import { AlertCircle, RotateCw } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
+  import { isDeveloperError } from "./helpers";
 
   let {
     title,
     label,
     detail,
     onretry,
+    administrator = false,
   }: {
     title: string;
     label?: string;
     detail?: string;
     onretry?: () => void | Promise<void>;
+    // Administrators can open the raw error under Details; everyone else gets only the plain message.
+    administrator?: boolean;
   } = $props();
+
+  // A browser or request error ("Cannot read properties of undefined…") is replaced by a plain message and logged.
+  const raw = $derived(isDeveloperError(detail));
+  const shown = $derived(raw ? "Something went wrong. Try again in a moment." : detail);
+  $effect(() => {
+    if (raw) console.warn(`${title}: ${detail}`);
+  });
+  // A raw error with nowhere to retry still offers Try again, by reloading the page.
+  const retryWith = $derived(onretry ?? (raw ? () => window.location.reload() : undefined));
 
   let retrying = $state(false);
 
   async function retry() {
-    if (!onretry || retrying) return;
+    if (!retryWith || retrying) return;
     retrying = true;
     try {
-      await onretry();
+      await retryWith();
     } finally {
       retrying = false;
     }
@@ -31,9 +44,13 @@
   <AlertCircle class="error-icon" size={24} aria-hidden="true" />
   <div class="error-copy">
     <h3>{title}</h3>
-    {#if detail}<p>{detail}</p>{/if}
+    {#if shown}<p>{shown}</p>{/if}
+    {#if raw && administrator}<details class="error-details">
+        <summary>Details</summary>
+        <code>{detail}</code>
+      </details>{/if}
   </div>
-  {#if onretry}<Button variant="outline" disabled={retrying} onclick={() => void retry()}>
+  {#if retryWith}<Button variant="outline" disabled={retrying} onclick={() => void retry()}>
       <RotateCw size={16} aria-hidden="true" />{retrying ? "Trying again…" : "Try again"}
     </Button>{/if}
 </div>
@@ -68,6 +85,22 @@
     font-size: var(--text-sm);
     line-height: 1.5;
     overflow-wrap: anywhere;
+  }
+  .error-details {
+    margin-top: var(--space-2);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+  .error-details summary {
+    width: max-content;
+    min-height: 24px;
+    cursor: pointer;
+  }
+  .error-details code {
+    display: block;
+    margin-top: var(--space-1);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
   @media (max-width: 599px) {
     .error-state {

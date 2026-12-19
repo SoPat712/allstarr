@@ -13,6 +13,7 @@
     type StorageBackup,
   } from "$lib/api";
   import { toast } from "$lib/toasts";
+  import { localTimeToUtc, utcTimeToLocal } from "$lib/settings";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import FilePicker from "$lib/components/FilePicker.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
@@ -139,6 +140,9 @@
                 : "Ready",
   );
 
+  // The time is entered in the browser's own time and stored in UTC; the next run's day keeps both in step.
+  const timeDay = $derived(status?.nextRunAt ?? null);
+  const localTime = $derived(draft ? utcTimeToLocal(draft.timeUtc, timeDay) : "");
   function input(policy: BackupPolicy): BackupPolicyInput {
     return {
       enabled: policy.enabled,
@@ -215,7 +219,8 @@
       draft = input(saved);
       if (data) data = { ...data, ...result };
       changed = false;
-      toast.success(
+      toast.saved(
+        "backups",
         "Backup schedule saved.",
         undo
           ? {
@@ -351,13 +356,20 @@
             : "No verified backup yet",
         },
         ...(status?.lastBytes ? [{ label: size(status.lastBytes) }] : []),
-        { label: data?.backupPolicy?.enabled ? `Next ${date(status?.nextRunAt)}` : "Scheduling off" },
+        {
+          label: !data?.backupPolicy?.enabled
+            ? "Scheduling off"
+            : status?.nextRunAt
+              ? `Next ${date(status.nextRunAt)}`
+              : "Next backup time not known yet",
+        },
         ...(data?.databaseBytes == null ? [] : [{ label: `${formatDownloadSize(data.databaseBytes)} database` }]),
       ]}
     />
     {#if error}<ErrorState
         title="Backup status is unavailable"
         detail={error}
+        {administrator}
         onretry={() => {
           polls = 0;
           return refresh();
@@ -389,6 +401,7 @@
       {#if failed && status?.lastFailure}<ErrorState
           title="Last backup failed"
           detail={`${status.lastFailure.message} · ${date(status.lastFailure.at)}`}
+          {administrator}
         />{/if}
       {#if active && polls >= 60}<p role="status">
           The backup is still running. Refresh its status to check again.
@@ -418,9 +431,19 @@
             </label>
             <label class="setting-field settings-row">
               <div>
-                <strong>Backup time (UTC)</strong> <small>Uses UTC, including during daylight saving changes.</small>
+                <strong>Backup time (your time)</strong>
+                <small>Saved as {draft.timeUtc} UTC, so daylight saving can move it by an hour.</small>
               </div>
-              <input type="time" required aria-label="Backup time (UTC)" bind:value={draft.timeUtc} />
+              <input
+                type="time"
+                required
+                aria-label="Backup time (your time)"
+                value={localTime}
+                onchange={event => {
+                  if (draft && event.currentTarget.value)
+                    draft.timeUtc = localTimeToUtc(event.currentTarget.value, timeDay);
+                }}
+              />
             </label>
             <label class="setting-field settings-row">
               <div><strong>Daily copies</strong></div>

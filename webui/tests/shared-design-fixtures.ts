@@ -575,7 +575,7 @@ export async function settingsFixture(page: Page, libraryFailure = false) {
             fields: [
               {
                 key: "CLIENT_API_ENABLED",
-                label: "Client API for apps",
+                label: "Apps built for Allstarr",
                 type: "toggle",
                 valuePath: "clientApi.enabled",
               },
@@ -610,7 +610,7 @@ export async function settingsFixture(page: Page, libraryFailure = false) {
               },
               {
                 key: "CORS_ALLOWED_ORIGINS",
-                label: "Browser origins",
+                label: "Websites that may use the API",
                 type: "text",
                 valuePath: "operatorSettings.Cors:AllowedOrigins",
                 requiresRestart: true,

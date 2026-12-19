@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConfigField } from "$lib/api";
-import { settingsSummary } from "$lib/settings-status";
+import { householdDefaultSentence, settingsSummary } from "$lib/settings-status";
 
 const field = (key: string, valuePath: string, type = "text"): ConfigField =>
   ({ key, label: key, type, valuePath }) as ConfigField;
@@ -51,5 +51,34 @@ describe("settings summaries", () => {
     expect(summary("appearance")).toBe("Theme and colours");
     expect(settingsSummary("alerts", {}, [], false)).toBe("Your source connections");
     expect(summary("unknown")).toBe("");
+  });
+
+  it("names the server-only pages plainly", () => {
+    expect(summary("backups")).toBe("Backups and restore");
+    expect(summary("health")).toBe("Scheduled checks and tests");
+  });
+});
+
+describe("household default sentence", () => {
+  it("reads as one plain sentence", () => {
+    expect(
+      householdDefaultSentence({
+        explicitFilter: "All",
+        showExternalLabel: true,
+        showExplicitLabel: true,
+        playbackStart: "Balanced",
+      }),
+    ).toBe("Household default: all songs, external and explicit marks shown, balanced start.");
+    expect(
+      householdDefaultSentence({
+        explicitFilter: "CleanOnly",
+        showExternalLabel: false,
+        showExplicitLabel: false,
+        playbackStart: "FastStart",
+      }),
+    ).toBe("Household default: clean songs only, no marks, fast start.");
+    expect(
+      householdDefaultSentence({ explicitFilter: "ExplicitOnly", showExternalLabel: false, showExplicitLabel: true }),
+    ).toBe("Household default: clean and edited versions hidden, explicit marks shown, balanced start.");
   });
 });

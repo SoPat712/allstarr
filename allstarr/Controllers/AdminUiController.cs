@@ -2289,6 +2289,7 @@ public class AdminUiController : ControllerBase
                 helpText: item.Key == "ChallengeSolver:Url"
                     ? "Optional. Your FlareSolverr or Byparr address, for example http://flaresolverr:8191. Used only for sources that sit behind Cloudflare checks."
                     : item.Key == "ChallengeSolver:TimeoutSeconds" ? "Seconds to wait for the solver. Default: 60."
+                    : item.Key == "Cors:AllowedOrigins" ? "Only for a web app at another address, such as https://music.example.com. Separate addresses with commas."
                     : "Saved in the data folder. Allstarr restarts after saving this setting."))
             .Append(Field("ODESLI_API_KEY", "Optional song.link API key", "password", "operatorSettings.Odesli:ApiKey",
                 sensitive: true, requiresRestart: true,
@@ -2302,7 +2303,7 @@ public class AdminUiController : ControllerBase
             .ToList()),
         Section("general", "Defaults for everyone",
         [
-            Field("CLIENT_API_ENABLED", "Client API for apps", "toggle", "clientApi.enabled",
+            Field("CLIENT_API_ENABLED", "Apps built for Allstarr", "toggle", "clientApi.enabled",
                 helpText: "Lets apps signed in with a music account use Allstarr's extra features (song details, synced lyrics, mixes). Off unless you turn it on."),
             Field(
                 "AUDIO_QUALITY",
@@ -2324,7 +2325,7 @@ public class AdminUiController : ControllerBase
                 "Prefer your own music when unsure",
                 "number",
                 "matching.localPreferencePercent",
-                helpText: "Only used when no candidate qualifies for automatic acceptance. Accepted matches always use local first, then Streaming priority. This window never raises confidence. Default: 7 points.",
+                helpText: "When no version is a clear match, prefer your own copy over a service's if it scores within this many points.",
                 min: 0,
                 max: 20),
             Field("PLAYBACK_START_PREFERENCE", "Playback start", "select", "playback.startPreference",
@@ -2424,7 +2425,7 @@ public class AdminUiController : ControllerBase
         "Extensions:AllowRemoteInstall" => "Allow remote extension installation",
         "Odesli:Enabled" => "Enable cross-service song links",
         "Odesli:RateLimitMs" => "Wait between song.link requests (ms)",
-        "Cors:AllowedOrigins" => "Browser origins (comma separated)",
+        "Cors:AllowedOrigins" => "Websites that may use the API",
         "Cors:AllowedMethods" => "Browser HTTP methods (blank uses defaults)",
         "Cors:AllowedHeaders" => "Browser request headers (blank uses defaults)",
         "Cors:AllowCredentials" => "Allow browser credentials for explicit origins",

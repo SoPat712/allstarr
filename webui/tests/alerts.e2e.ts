@@ -183,6 +183,11 @@ for (const width of [390, 1280])
       const dialog = page.getByRole("dialog", { name: "Edit alert channel", exact: true });
       await expect(dialog.getByLabel("Destination URL", { exact: true })).toHaveValue("");
       await expect(dialog).toContainText("Saved");
+      // The switch's label sits right beside it, not at the far edge of the dialog.
+      const toggle = await dialog.getByRole("switch", { name: "Channel enabled", exact: true }).boundingBox();
+      const toggleLabel = await dialog.getByText("Channel enabled", { exact: true }).boundingBox();
+      expect(toggleLabel!.x - (toggle!.x + toggle!.width)).toBeLessThanOrEqual(24);
+      await expect(dialog).toContainText("Choose its events with Events");
       if (width === 390) await expectContainedMobileGeometry(page);
       await page.screenshot({
         path: `test-results/shots-uisettings/alerts-dialog-${width}-${theme}.png`,
@@ -196,7 +201,7 @@ for (const width of [390, 1280])
 test("Cancel closes alert channel edits without sending a write", async ({ page }) => {
   const { writes } = await mockAlerts(page);
   await page.goto("/#/settings/alerts");
-  for (const action of ["Edit My phone", "Add your channel"]) {
+  for (const action of ["Edit My phone", "Add personal channel"]) {
     await page.getByRole("button", { name: action, exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Channel name", { exact: true }).fill("Unsaved channel");
@@ -253,8 +258,9 @@ test("Channels save without reading destinations and tests queue only on explici
   await expect(page.getByText("Wait one minute before sending another test.", { exact: true })).toBeVisible();
   const dismiss = page.getByRole("button", { name: "Dismiss notification", exact: true });
   while (await dismiss.count()) await dismiss.first().click();
-  await page.getByRole("button", { name: "Add your channel", exact: true }).click();
+  await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
   dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Save the channel to choose events and send a test.");
   await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
   await page.getByRole("option", { name: "Webhook", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Channel type", exact: true })).toContainText("Webhook");
@@ -350,7 +356,7 @@ test("Listeners see personal alerts and no household controls", async ({ page })
   for (const name of ["Household alerts", "Disk alert thresholds", "Allowed destination hosts"])
     await expect(page.getByRole("region", { name, exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add household channel", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Add your channel", exact: true }).click();
+  await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("dialog")).not.toContainText("Household");
 });

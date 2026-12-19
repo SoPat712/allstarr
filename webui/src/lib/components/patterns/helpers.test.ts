@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { nextFilterIndex, readFilter, segmentShares, writeFilter } from "./helpers";
+import { isDeveloperError, nextFilterIndex, readFilter, segmentShares, writeFilter } from "./helpers";
 
 it("normalizes segment shares and ignores invalid totals", () => {
   const shares = segmentShares([
@@ -47,4 +47,25 @@ it("wraps roving focus and supports the first and last options", () => {
   expect(nextFilterIndex("ArrowLeft", -1, 3)).toBe(2);
   expect(nextFilterIndex("Enter", 0, 3)).toBeUndefined();
   expect(nextFilterIndex("ArrowRight", 0, 0)).toBeUndefined();
+});
+
+it("tells raw developer errors from sentences written for people", () => {
+  for (const raw of [
+    "Cannot read properties of undefined (reading 'values')",
+    "x.map is not a function",
+    "Failed to fetch",
+    "502 Bad Gateway",
+    "provider_unavailable",
+    "metadata: provider_unavailable",
+    "Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+    "timeout",
+  ])
+    expect(isDeveloperError(raw), raw).toBe(true);
+  for (const plain of [
+    "The backup folder is not writable.",
+    "Your edits are kept. Reload the saved values before changing them.",
+    "AudioMuse refused the key.",
+    "",
+  ])
+    expect(isDeveloperError(plain), plain).toBe(false);
 });

@@ -45,6 +45,8 @@
           )[status.reason] ?? "Can't reach AudioMuse"),
   );
 
+  // Nothing saved yet: the button sets AudioMuse up rather than edit a connection that doesn't exist.
+  const notSetUp = $derived(status?.reason === "not_enabled" && !connection?.keyConfigured && !connection?.baseUrl);
   async function refresh() {
     if (action) return;
     const current = ++refreshRequest;
@@ -115,7 +117,8 @@
       connection = next;
       key = "";
       connectionOpen = false;
-      toast.success(
+      toast.saved(
+        "audiomuse",
         "AudioMuse connection saved.",
         !changingKey
           ? {
@@ -160,7 +163,8 @@
       await mixes.setPublishSetting(enabled);
       if (disposed) return;
       publishEnabled = enabled;
-      toast.success(
+      toast.saved(
+        "mix-publishing",
         enabled ? "Listeners can add mixes to their apps." : "Listeners can no longer add mixes to their apps.",
         undo ? { label: "Undo", run: () => setPublishing(previous, false) } : undefined,
       );
@@ -188,7 +192,12 @@
 </script>
 
 <div class="sound-settings" aria-busy={refreshing}>
-  {#if error}<ErrorState title="Some sound analysis settings are unavailable" detail={error} onretry={refresh} />{/if}
+  {#if error}<ErrorState
+      title="Some sound analysis settings are unavailable"
+      detail={error}
+      administrator
+      onretry={refresh}
+    />{/if}
   {#if !status && refreshing}<RowsSkeleton count={2} />{:else}
     <section class="sound-hero" aria-label="AudioMuse">
       <img class="sound-logo" src={adminUrl("/images/providers/brands/audiomuse/color.png")} alt="" />
@@ -199,12 +208,12 @@
         <div class="sound-actions">
           <Button
             type="button"
-            variant="outline"
+            variant={notSetUp && !connectionOpen ? "default" : "outline"}
             disabled={Boolean(action)}
             aria-expanded={connectionOpen}
             onclick={() => (connectionOpen ? closeConnection() : void editConnection())}
           >
-            {connectionOpen ? "Close" : "Edit connection"}
+            {connectionOpen ? "Close" : notSetUp ? "Set up" : "Edit connection"}
           </Button>
           {#if connection?.baseUrl}<Button variant="text" href={connection.baseUrl} target="_blank" rel="noreferrer">
               Open AudioMuse ↗

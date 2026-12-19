@@ -81,7 +81,11 @@ export function settingsSummary(
       );
     }
     case "backups":
-      return "Backups and health checks";
+      return "Backups and restore";
+    case "health":
+      return "Scheduled checks and tests";
+    case "setup":
+      return "Go back over any step";
     case "advanced":
       return has("ODESLI_ENABLED")
         ? on("ODESLI_ENABLED")
@@ -91,4 +95,34 @@ export function settingsSummary(
     default:
       return "";
   }
+}
+
+// The household's listening choices as one plain sentence, under a listener's own choices.
+export function householdDefaultSentence(defaults: {
+  explicitFilter?: string | null;
+  showExternalLabel: boolean;
+  showExplicitLabel: boolean;
+  playbackStart?: PlaybackStart | null;
+}): string {
+  const songs =
+    defaults.explicitFilter === "ExplicitOnly"
+      ? "clean and edited versions hidden"
+      : defaults.explicitFilter === "CleanOnly"
+        ? "clean songs only"
+        : "all songs";
+  const marks =
+    defaults.showExternalLabel && defaults.showExplicitLabel
+      ? "external and explicit marks shown"
+      : defaults.showExternalLabel
+        ? "external marks shown"
+        : defaults.showExplicitLabel
+          ? "explicit marks shown"
+          : "no marks";
+  const start =
+    defaults.playbackStart === "FastStart"
+      ? "fast start"
+      : defaults.playbackStart === "BestQuality"
+        ? "best quality first"
+        : "balanced start";
+  return `Household default: ${songs}, ${marks}, ${start}.`;
 }

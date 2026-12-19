@@ -113,7 +113,7 @@ for (const width of [360, 768, 1280])
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       await mockBundle(page);
-      await page.goto("/#/settings/backups");
+      await page.goto("/#/settings/health");
       const card = page.getByRole("region", { name: "Support bundle", exact: true });
       await expect(card).toContainText("settings.json");
       await expect(card).toContainText("412 bytes");
@@ -132,7 +132,7 @@ for (const width of [360, 768, 1280])
 
 test("Parts open from the keyboard, step through in order, and the zip downloads from one link", async ({ page }) => {
   const state = await mockBundle(page);
-  await page.goto("/#/settings/backups");
+  await page.goto("/#/settings/health");
   const card = page.getByRole("region", { name: "Support bundle", exact: true });
   const download = card.getByRole("link", { name: "Download zip", exact: true });
   await expect(download).toHaveAttribute("href", "/api/admin/support-bundle/download");

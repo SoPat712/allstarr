@@ -98,8 +98,7 @@
 
   let loading = $state(true),
     action = $state(""),
-    error = $state(""),
-    message = $state("");
+    error = $state("");
   let enabled = $state(false),
     listenerUserId = $state(""),
     intervalMinutes = $state(30);
@@ -257,7 +256,6 @@
     const reversible = !username && !password && !webhookUrl && !clearWebhook;
     action = "save";
     error = "";
-    message = "";
     try {
       const value = await health.save(
         {
@@ -276,9 +274,9 @@
       );
       snapshot = value;
       applyConfiguration(value);
-      message = "Health settings saved.";
-      toast.success(
-        message,
+      toast.saved(
+        "health",
+        "Health settings saved.",
         undo && reversible
           ? {
               label: "Undo",
@@ -306,7 +304,6 @@
     if (!snapshot || !canRun || locked) return;
     action = "run";
     error = "";
-    message = "";
     try {
       const result = await health.run(abort.signal);
       snapshot = { ...snapshot, runningJobId: result.jobId };
@@ -359,12 +356,19 @@
           },
           ...(snapshot?.configuration.nextRunAt ? [{ label: `Next ${when(snapshot.configuration.nextRunAt)}` }] : []),
         ]
-      : [{ label: "No checks yet" }, { label: "Set up monitoring, then run a check" }]}
+      : [
+          {
+            label: snapshot?.configuration.enabled
+              ? `Every ${snapshot.configuration.intervalMinutes} min`
+              : "Scheduled checks off",
+          },
+        ]}
   />
   {#if loading}<RowsSkeleton />
   {:else if !snapshot}<ErrorState
       title="Health monitoring could not be loaded"
       detail={error}
+      administrator
       onretry={() => load(true)}
     />
   {:else}
@@ -401,42 +405,41 @@
     {#if error}<ErrorState
         title="Health could not finish that request"
         detail={error}
+        administrator
         onretry={() => load(true)}
       />{/if}
-    <section class="settings-card check-strip-card" aria-label="Recent checks">
-      <header><h3>Last 30 checks</h3></header>
-      <div class="health-strip">
-        <CheckStrip
-          tabindex={0}
-          onkeydown={stripKey}
-          onclick={stripClick}
-          onfocus={() => (stripFocused = true)}
-          onblur={() => (stripFocused = false)}
-          aria-describedby={stripHelpId}
-        >
-          {#each Array(Math.max(0, 30 - snapshot.runs.length)).fill(0) as _}<span
-              data-outcome="empty"
-              title="No check recorded"
-            ></span>{/each}
-          {#each stripRuns.toReversed() as run (run.id)}<span
-              aria-hidden="true"
-              data-active={stripFocused && stripSelection?.id === run.id}
-              data-outcome={outcome(run).tone === "ok" ? "ok" : outcome(run).tone === "stop" ? "failed" : "neutral"}
-              title={`${outcome(run).label} · ${when(run.completedAt ?? run.startedAt)}`}
-            ></span>{/each}
-        </CheckStrip><span id={stripHelpId} class="sr-only" aria-live="polite">
-          Use left and right arrows to explore checks, Home and End to reach either end, and Enter to open details.{#if stripSelection}
-            {outcome(stripSelection).label}, {when(stripSelection.completedAt ?? stripSelection.startedAt)}.{/if}
-        </span>
-      </div>
-      <div class="strip-axis">
-        <span>
-          {snapshot.runs.length
-            ? when(snapshot.runs[Math.min(29, snapshot.runs.length - 1)].startedAt)
-            : "No checks recorded"}
-        </span><span>Now</span>
-      </div>
-    </section>
+    {#if snapshot.runs.length}<section class="settings-card check-strip-card" aria-label="Recent checks">
+        <header><h3>Last 30 checks</h3></header>
+        <div class="health-strip">
+          <CheckStrip
+            tabindex={0}
+            onkeydown={stripKey}
+            onclick={stripClick}
+            onfocus={() => (stripFocused = true)}
+            onblur={() => (stripFocused = false)}
+            aria-describedby={stripHelpId}
+          >
+            {#each Array(Math.max(0, 30 - snapshot.runs.length)).fill(0) as _}<span
+                data-outcome="empty"
+                title="No check recorded"
+              ></span>{/each}
+            {#each stripRuns.toReversed() as run (run.id)}<span
+                aria-hidden="true"
+                data-active={stripFocused && stripSelection?.id === run.id}
+                data-outcome={outcome(run).tone === "ok" ? "ok" : outcome(run).tone === "stop" ? "failed" : "neutral"}
+                title={`${outcome(run).label} · ${when(run.completedAt ?? run.startedAt)}`}
+              ></span>{/each}
+          </CheckStrip><span id={stripHelpId} class="sr-only" aria-live="polite">
+            Use left and right arrows to explore checks, Home and End to reach either end, and Enter to open details.{#if stripSelection}
+              {outcome(stripSelection).label}, {when(stripSelection.completedAt ?? stripSelection.startedAt)}.{/if}
+          </span>
+        </div>
+        <div class="strip-axis">
+          <span>
+            {when(snapshot.runs[Math.min(29, snapshot.runs.length - 1)].startedAt)}
+          </span><span>Now</span>
+        </div>
+      </section>{/if}
     {#if latest}
       <section class="settings-card" aria-label="Latest health check">
         <header>
@@ -577,9 +580,12 @@
           <input aria-label="Search query" maxlength="200" required bind:value={searchQuery} disabled={locked} />
         </label>
         <label class="settings-row">
-          <div><strong>First audio byte budget (seconds)</strong> <small>Between 1 and 60 seconds.</small></div>
+          <div>
+            <strong>How long playback may take to start (seconds)</strong>
+            <small>A check fails when a song takes longer to start playing. Between 1 and 60 seconds.</small>
+          </div>
           <input
-            aria-label="First audio byte budget (seconds)"
+            aria-label="How long playback may take to start (seconds)"
             type="number"
             min="1"
             max="60"
@@ -617,7 +623,6 @@
           ? "Read-only checks leave listening history and saved music unchanged. App sign-in, favorites and playlist actions are checked separately. Source diagnostics are in Sources."
           : "Saving permanently marks this listener as a test listener. Its playback is excluded from listening history, recommendations and external scrobbles, even after monitoring is disabled."}
       </p>
-      {#if message}<p class="settings-impact" role="status">{message}</p>{/if}
     </form>
     {#if snapshot.runs.length > 1}
       <FilterSegments

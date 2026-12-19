@@ -69,3 +69,34 @@ export function move<T>(items: T[], index: number, direction: -1 | 1) {
   [result[index], result[next]] = [result[next], result[index]];
   return result;
 }
+
+export function moveToTop<T>(items: T[], index: number) {
+  if (index <= 0 || index >= items.length) return items;
+  return [items[index], ...items.slice(0, index), ...items.slice(index + 1)];
+}
+
+// A daily time stored in UTC, shown and entered in the browser's own time. `on` is the day the time is read for
+// (the next scheduled run, when known), so the field and that run's local time agree across daylight saving.
+const twoDigits = (value: number) => String(value).padStart(2, "0");
+function referenceDay(on?: string | null) {
+  const parsed = on ? Date.parse(on) : NaN;
+  return Number.isFinite(parsed) ? new Date(parsed) : new Date();
+}
+function clock(time: string) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(time.trim());
+  return match ? [Number(match[1]), Number(match[2])] : null;
+}
+export function utcTimeToLocal(time: string, on?: string | null) {
+  const parts = clock(time);
+  if (!parts) return time;
+  const day = referenceDay(on);
+  const at = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), parts[0], parts[1]));
+  return `${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
+}
+export function localTimeToUtc(time: string, on?: string | null) {
+  const parts = clock(time);
+  if (!parts) return time;
+  const day = referenceDay(on);
+  const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), parts[0], parts[1]);
+  return `${twoDigits(at.getUTCHours())}:${twoDigits(at.getUTCMinutes())}`;
+}

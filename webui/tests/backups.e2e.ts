@@ -163,7 +163,7 @@ for (const width of [390, 1280])
       const form = page.getByRole("form", { name: "Backup schedule", exact: true });
       await expect(form).toBeVisible();
       await expect(form.getByRole("switch", { name: "Daily backups", exact: true })).toBeChecked();
-      await expect(form.getByLabel("Backup time (UTC)", { exact: true })).toHaveValue("03:00");
+      await expect(form.getByLabel("Backup time (your time)", { exact: true })).toHaveValue("03:00");
       await expect(form.getByLabel("Daily copies", { exact: true })).toHaveValue("14");
       await expect(form.getByLabel("Weekly copies", { exact: true })).toHaveValue("8");
       await form.getByText("Advanced: folder and manual copies", { exact: true }).click();
@@ -175,7 +175,7 @@ for (const width of [390, 1280])
       expect(mock.writes).toHaveLength(0);
       for (const [label, value] of [
         ["Daily copies", "21"],
-        ["Backup time (UTC)", "02:30"],
+        ["Backup time (your time)", "02:30"],
         ["Backup folder", "/mnt/backup-sync"],
         ["Weekly copies", "12"],
         ["Manual copies", "7"],
@@ -250,7 +250,7 @@ test("Refresh and revision conflicts preserve an unsaved backup policy", async (
   const mock = await mockBackups(page);
   await page.goto("/#/settings/backups");
   const form = page.getByRole("form", { name: "Backup schedule", exact: true });
-  const time = form.getByLabel("Backup time (UTC)", { exact: true });
+  const time = form.getByLabel("Backup time (your time)", { exact: true });
   mock.state.conflict = true;
   await time.fill("04:00");
   await time.blur();
@@ -316,10 +316,44 @@ test("Inactive settings never request backup policy", async ({ page }) => {
   expect(mock.state.storageReads).toBe(0);
   await page
     .getByRole("navigation", { name: "Settings categories" })
-    .getByRole("link", { name: /^Backups and health/ })
+    .getByRole("link", { name: /^Backups/ })
     .click();
   await expect(page.getByRole("form", { name: "Backup schedule", exact: true })).toBeVisible();
   expect(mock.state.storageReads).toBe(1);
+});
+
+test.describe("Backup time in the browser's own time", () => {
+  test.use({ timezoneId: "Asia/Kolkata", locale: "en-US" });
+  test("is entered in local time, stored in UTC, and agrees with the next run", async ({ page }) => {
+    const mock = await mockBackups(page);
+    await page.goto("/#/settings/backups");
+    const form = page.getByRole("form", { name: "Backup schedule", exact: true });
+    const time = form.getByLabel("Backup time (your time)", { exact: true });
+    // 03:00 UTC is 08:30 in India, and the summary's next run says the same.
+    await expect(time).toHaveValue("08:30");
+    await expect(form.getByText("Saved as 03:00 UTC", { exact: false })).toBeVisible();
+    await expect(page.getByLabel("Backup summary", { exact: true })).toContainText("Next Oct 25, 8:30 AM");
+    await time.fill("09:15");
+    await time.blur();
+    await expect.poll(() => mock.writes.length).toBe(1);
+    expect(mock.writes[0]).toMatchObject({ timeUtc: "03:45" });
+    await expect(time).toHaveValue("09:15");
+    await expect(form.getByText("Saved as 03:45 UTC", { exact: false })).toBeVisible();
+  });
+});
+
+test("Repeat saves replace one Backups toast instead of stacking", async ({ page }) => {
+  const mock = await mockBackups(page);
+  await page.goto("/#/settings/backups");
+  const form = page.getByRole("form", { name: "Backup schedule", exact: true });
+  for (const [index, value] of ["15", "16", "17"].entries()) {
+    await form.getByLabel("Daily copies", { exact: true }).fill(value);
+    await form.getByLabel("Daily copies", { exact: true }).blur();
+    await expect.poll(() => mock.writes.length).toBe(index + 1);
+  }
+  const notifications = page.locator(".toaster");
+  await expect(notifications.getByText("Backup schedule saved.", { exact: true })).toHaveCount(1);
+  await expect(notifications.getByRole("button", { name: "Undo", exact: true })).toHaveCount(1);
 });
 
 test("An accepted job can fail without appearing as a completed backup", async ({ page }) => {

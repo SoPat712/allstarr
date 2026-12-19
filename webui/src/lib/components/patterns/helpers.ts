@@ -57,3 +57,12 @@ export function isTypingTarget(target: EventTarget | null): boolean {
     )
   );
 }
+
+// Text from the browser or a failed request ("Cannot read properties of undefined", "502 Bad Gateway",
+// "provider_unavailable") means nothing to a listener; a sentence the server wrote for people does.
+const developerText =
+  /cannot read propert|\bundefined\b|\bnull is not|is not a function|is not defined|is not iterable|unexpected token|unexpected end of|json\.parse|\b(?:syntax|type|reference|range)error\b|failed to fetch|networkerror|load failed|\baborted\b|internal server error|exception|\bNaN\b|\bat \S+ \(|[{}<>]|^\d{3}\b|\b[a-z]+_[a-z_]+\b/i;
+export function isDeveloperError(text?: string | null): boolean {
+  const value = text?.trim() ?? "";
+  return Boolean(value) && (developerText.test(value) || !/\s/.test(value));
+}

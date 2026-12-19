@@ -197,7 +197,7 @@ test("Accounts omit unavailable labels while retaining source and owner", async 
 test("Advanced settings fold inside their card without nesting forms", async ({ page }) => {
   await settingsFixture(page);
   await page.goto("/#/settings/apps");
-  const network = page.getByRole("form", { name: "Browser apps settings", exact: true });
+  const network = page.getByRole("form", { name: "Websites settings", exact: true });
   const fold = network.locator(":scope > .settings-fold");
   await expect(fold.locator("summary")).toHaveText("Advanced: methods, headers and credentials");
   await fold.locator("summary").click();

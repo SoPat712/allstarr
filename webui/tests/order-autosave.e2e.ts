@@ -65,25 +65,33 @@ for (const width of [390, 1280])
         expect(heights).toHaveLength(2);
         expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
       }
+      await expect(page.locator(".routing-group").getByText("Save order", { exact: true })).toHaveCount(0);
+      // The Move button opens Move up, Move down and Move to top; a keyboard lands on the first choice. The menu
+      // moves focus on a timer, so this runs before the clock is paused.
+      const soundcloud = page.getByRole("button", { name: "Move SoundCloud", exact: true });
+      await soundcloud.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("menuitem", { name: "Move up", exact: true })).toBeFocused();
+      await expect(page.getByRole("menuitem", { name: "Move to top", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menuitem")).toHaveCount(0);
+      await expect(soundcloud).toBeFocused();
+      expect(fixture.writes).toEqual([]);
       await page.clock.install();
       await page.clock.pauseAt(new Date());
-      await expect(page.locator(".routing-group").getByText("Save order", { exact: true })).toHaveCount(0);
-      await page.getByLabel("Reorder SoundCloud", { exact: true }).click();
-      const up = page.getByRole("button", { name: "Move SoundCloud up", exact: true });
-      await up.focus();
-      await page.keyboard.press("Enter");
+      await soundcloud.click();
+      await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
       await expect(page.locator(".routing-group").getByRole("status")).toHaveText("SoundCloud moved to position 1.");
       await expect(page.getByRole("region", { name: "Notifications", exact: true }).getByRole("status")).toHaveCount(0);
       await page.clock.runFor(600);
-      await page.getByLabel("Reorder Media server", { exact: true }).click();
-      await page.getByRole("button", { name: "Move Media server up", exact: true }).click();
+      await page.getByRole("button", { name: "Move Media server", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
       await page.clock.runFor(799);
       expect(fixture.writes).toEqual([]);
       await page.clock.runFor(1);
       await expect.poll(() => fixture.writes).toEqual([{ MULTI_PROVIDER_METADATA_ORDER: "soundcloud,backend,deezer" }]);
       await expect(page.getByText("Order saved", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Move Media server up", exact: true })).toBeFocused();
-      await expect(page.getByRole("button", { name: "Move Deezer down", exact: true })).toBeHidden();
+      await expect(page.getByRole("menuitem")).toHaveCount(0);
       await capture(page, "routing-undo", width, theme);
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await page.clock.runFor(800);
@@ -92,6 +100,19 @@ for (const width of [390, 1280])
         .toEqual({ MULTI_PROVIDER_METADATA_ORDER: "deezer,soundcloud,backend" });
       await expect(page.locator(".routing-group li strong")).toHaveText(["Deezer", "SoundCloud", "Media server"]);
     });
+
+test("Source rows label their measured columns and leave unmeasured ones out", async ({ page }) => {
+  await routing(page);
+  const group = page.locator(".routing-group");
+  // Search has scores but no audio quality: a Score heading, no Quality column, and no bare dashes.
+  await expect(group.locator(".routing-columns")).toHaveText("Score");
+  await expect(group.locator(".routing-quality-label")).toHaveCount(0);
+  await expect(group.locator("ol")).not.toContainText("—");
+  const header = await group.locator(".routing-score-head").boundingBox();
+  const chip = await group.locator("li .score-toggle").first().boundingBox();
+  expect(Math.abs(header!.x + header!.width / 2 - (chip!.x + chip!.width / 2))).toBeLessThanOrEqual(12);
+  await expect(page.getByRole("button", { name: /^Reorder / })).toHaveCount(0);
+});
 
 test("Source order saves drag and score changes automatically", async ({ page }) => {
   const fixture = await routing(page);
@@ -111,8 +132,8 @@ test("Source order saves drag and score changes automatically", async ({ page })
 
 test("Source order reloads after a conflict without retrying stale moves", async ({ page }) => {
   const fixture = await routing(page, true);
-  await page.getByLabel("Reorder SoundCloud", { exact: true }).click();
-  await page.getByRole("button", { name: "Move SoundCloud up", exact: true }).click();
+  await page.getByRole("button", { name: "Move SoundCloud", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
   await expect(page.getByText("Order changed in another session.", { exact: true })).toBeVisible();
   await expect(page.locator(".routing-group li strong")).toHaveText(["Media server", "SoundCloud", "Deezer"]);
   expect(fixture.writes).toHaveLength(1);
@@ -120,11 +141,11 @@ test("Source order reloads after a conflict without retrying stale moves", async
 
 test("Source order retains moves made while a save is pending", async ({ page }) => {
   const fixture = await routing(page, false, true);
-  await page.getByLabel("Reorder SoundCloud", { exact: true }).click();
-  await page.getByRole("button", { name: "Move SoundCloud up", exact: true }).click();
+  await page.getByRole("button", { name: "Move SoundCloud", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
   await expect.poll(() => fixture.writes.length).toBe(1);
-  await page.getByLabel("Reorder Media server", { exact: true }).click();
-  await page.getByRole("button", { name: "Move Media server up", exact: true }).click();
+  await page.getByRole("button", { name: "Move Media server", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
   fixture.release();
   await expect
     .poll(() => fixture.writes.at(-1))
@@ -157,8 +178,8 @@ test("Source order conflict waits for a pending refresh before reloading", async
   });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => held).toBe(true);
-  await page.getByLabel("Reorder SoundCloud", { exact: true }).click();
-  await page.getByRole("button", { name: "Move SoundCloud up", exact: true }).click();
+  await page.getByRole("button", { name: "Move SoundCloud", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
   await page.waitForFunction(() => (window as unknown as { orderConflictRead?: boolean }).orderConflictRead);
   release();
   await expect(page.locator(".routing-group li strong")).toHaveText(["Media server", "SoundCloud", "Deezer"]);

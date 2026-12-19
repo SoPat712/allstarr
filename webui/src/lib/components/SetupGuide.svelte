@@ -58,7 +58,8 @@
     "#/settings/people": "People and sign-in",
     "#/settings/quality": "Sound quality",
     "#/settings/sources": "Music sources",
-    "#/settings/backups": "Backups and health",
+    "#/settings/backups": "Backups",
+    "#/settings/health": "Health",
     "#/library/playlists": "Playlists",
     "#/library/matches": "Matches",
     "#/library/kept": "Kept songs",
@@ -74,7 +75,7 @@
     listeners: "People and sign-in",
     apple: "Apple downloads",
     "original-media": "Kept songs",
-    deployment: "Backups and health",
+    deployment: "Backups",
   };
   // A step about one thing on a wider page names that thing.
   const stepActions: Record<string, string> = { "lyrics-kept": "Choose lyrics sources" };
@@ -327,9 +328,9 @@
           Return to Home
         </Button>{/if}
     </footer>
-  {:else}<footer class="setup-finish">
+  {:else if !embedded}<footer class="setup-finish">
       <p>Setup is finished. Any step can be opened again.</p>
-      {#if !embedded}<Button variant="text" href="#/">Return to Home</Button>{/if}
+      <Button variant="text" href="#/">Return to Home</Button>
     </footer>{/if}
 </section>
 

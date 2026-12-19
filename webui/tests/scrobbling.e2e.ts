@@ -123,7 +123,7 @@ for (const width of [320, 390, 1280])
       await confirm.getByRole("button", { name: "Confirm already delivered", exact: true }).click();
       await expect(panel.getByText("Uncertain song", { exact: true })).toHaveCount(0);
       expect(resolutions[0]).toMatchObject({ revision: 2, action: "confirm-delivered" });
-      await expect(panel.getByRole("button", { name: "Reconnect saved account" })).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Sign in again" })).toBeVisible();
       await panel.getByRole("button", { name: "Retry", exact: true }).click();
       const retry = page.getByRole("alertdialog", { name: "Retry this saved listen?" });
       await retry.getByRole("button", { name: "Retry to saved account", exact: true }).click();

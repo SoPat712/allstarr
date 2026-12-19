@@ -97,21 +97,23 @@ for (const width of [390, 1280])
         return respond(route, view);
       });
       await page.goto("/#/settings/health");
-      await expect(page.getByRole("heading", { name: "Backups and health", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Health", level: 2, exact: true })).toBeVisible();
+      await expect(page.locator(".settings-page-head").getByText("This server", { exact: true })).toBeVisible();
       await expect(
         page.getByText("Check provider playback and listener actions with a dedicated test account.", { exact: true }),
       ).toHaveCount(0);
       await expect(page.getByText("Media-server access ready", { exact: true })).toBeVisible();
-      await expect(
-        page.getByLabel("Health summary", { exact: true }).getByText("No checks yet", { exact: true }),
-      ).toBeVisible();
+      // With no checks yet, the page says so once and has no empty strip of 30 checks.
+      await expect(page.getByLabel("Health summary", { exact: true })).toHaveText("Scheduled checks off");
+      await expect(page.getByText("No checks yet", { exact: true })).toHaveCount(1);
       await expect(page.getByRole("heading", { name: "No checks yet", exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Recent checks", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Run now", exact: true })).toBeDisabled();
       const form = page.getByRole("form", { name: "Health monitoring", exact: true });
       await expect(form.getByLabel("Check interval (minutes)")).toHaveValue("30");
       await form.getByText("Advanced: sample song, timing and webhook", { exact: true }).click();
       await expect(form.getByLabel("Search query", { exact: true })).toHaveValue("Get Lucky Daft Punk");
-      await expect(form.getByLabel("First audio byte budget (seconds)")).toHaveValue("15");
+      await expect(form.getByLabel("How long playback may take to start (seconds)")).toHaveValue("15");
       for (const label of ["Health listener", "Listener username", "Listener password"])
         await expect(form.getByLabel(label, { exact: true })).toHaveCount(0);
       await expect(form).not.toContainText("permanently marks");
@@ -137,7 +139,9 @@ for (const width of [390, 1280])
       await form.getByLabel("Check interval (minutes)").blur();
       await expect.poll(() => writes.length).toBe(3);
       await expect(form.getByLabel("Check interval (minutes)")).toHaveValue("60");
-      await expect(page.getByText("Health settings saved.", { exact: true }).first()).toBeVisible();
+      // Each save replaces the one Health toast; the form repeats none of it.
+      await expect(page.locator(".toaster").getByText("Health settings saved.", { exact: true })).toHaveCount(1);
+      await expect(form.getByText("Health settings saved.", { exact: true })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (width === 390) await expectContainedMobileGeometry(page);
       await page.screenshot({ path: testInfo.outputPath(`health-${width}-${theme}.png`), fullPage: true });
@@ -348,6 +352,28 @@ test("Health is inaccessible to a non-administrator", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "This workspace is for administrators.", exact: true })).toBeVisible();
   await expect(page.getByRole("form", { name: "Health monitoring", exact: true })).toHaveCount(0);
   expect(healthRequests).toBe(0);
+});
+
+test("Old Backups and health addresses open Health, and Backups keeps only backups", async ({ page }) => {
+  await mockHealth(page, route => respond(route, snapshot()));
+  await page.route("**/api/admin/storage", route =>
+    respond(route, { storage: { readiness: "Ready" }, backups: [], restorePending: false }),
+  );
+  await page.goto("/#/settings/backups?provider=a-check&setting=DEBUG_LOG_ALL_REQUESTS");
+  await expect(page).toHaveURL(/#\/settings\/health\?provider=a-check&setting=DEBUG_LOG_ALL_REQUESTS$/);
+  await expect(page.getByRole("heading", { name: "Health", level: 2, exact: true })).toBeVisible();
+  await page.goto("/#/settings/diagnostics");
+  await expect(page.getByRole("heading", { name: "Health", level: 2, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Test media pipeline", exact: true })).toBeVisible();
+  await page.goto("/#/settings/backups");
+  await expect(page.getByRole("heading", { name: "Backups", level: 2, exact: true })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Health monitoring", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Test media pipeline", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Walk through setup again", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Bring settings over from Allstarr 2", { exact: true })).toHaveCount(0);
+  const categories = page.getByRole("navigation", { name: "Settings categories", exact: true });
+  await expect(categories.getByRole("link", { name: /^Health/ })).toBeVisible();
+  await expect(categories.getByRole("link", { name: /^Setup guide/ })).toBeVisible();
 });
 
 test("Health requires saved media-server access and never offers a Jellyfin listener login", async ({ page }) => {

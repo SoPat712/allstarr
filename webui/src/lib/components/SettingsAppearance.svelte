@@ -9,7 +9,7 @@
     const previous = mode;
     mode = next as ThemeMode;
     saveThemeMode(mode);
-    toast.success("Saved · Theme", {
+    toast.saved("appearance", "Saved · Theme", {
       label: "Undo",
       run: () => {
         mode = previous;

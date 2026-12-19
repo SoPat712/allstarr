@@ -53,7 +53,9 @@ test("Administrator connects and a blank key keeps the saved key", async ({ page
   const state = await mockSoundSettings(page, true, { ...ready, reason: "not_enabled", analyzedSongs: 0 });
   await openSoundSettings(page);
   await expect(page.getByText("Not set up", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Edit connection", exact: true }).click();
+  // Nothing is saved yet, so the button sets AudioMuse up rather than edit a connection.
+  await expect(page.getByRole("button", { name: "Edit connection", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Set up", exact: true }).click();
   const dialog = page.getByRole("form", { name: "AudioMuse connection", exact: true });
   await expect(dialog.getByLabel("API key", { exact: true })).toHaveAttribute("type", "password");
   await dialog.getByLabel("AudioMuse address").fill("http://sounds.invalid:8600");

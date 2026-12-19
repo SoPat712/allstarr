@@ -250,7 +250,7 @@ for (const width of [1280, 390])
               }));
               expect(shown.marker).toBe("none");
               expect(shown.label).toMatch(
-                /^(Advanced|Exact quality asked from each service|Preference window|See the details|Bring in your history|More filters|Copy details|Choose individual collections|See songs|Naming script|Couldn.t check|Subscribe in your calendar app|Bring settings over from Allstarr 2)/,
+                /^(Advanced|Exact quality asked from each service|See the details|Bring in your history|More filters|Copy details|Choose individual collections|See songs|Naming script|Couldn.t check|Subscribe in your calendar app|Bring settings over from Allstarr 2)/,
               );
             }
             if (path === "settings") {
@@ -813,7 +813,7 @@ for (const [width, theme] of themeVariants) {
       }),
     );
 
-    await page.goto("/#/settings/quality");
+    await page.goto("/#/settings/library");
     const row = page.locator('[data-setting="MATCHING_LOCAL_PREFERENCE_PERCENT"]');
     const toggle = row.getByRole("switch", { name: "Prefer your own music when unsure", exact: true });
     await expect(toggle).toBeVisible();
@@ -827,12 +827,11 @@ for (const [width, theme] of themeVariants) {
         ),
       ).toBeLessThanOrEqual(2);
     else expect((await bounds(toggle)).y).toBeGreaterThanOrEqual((await bounds(title)).y - 12);
-    const preference = page
-      .locator(".settings-fold")
-      .filter({ has: page.locator("summary", { hasText: /^Preference window$/ }) });
-    await expectFold(preference, "card");
-    await openFold(preference);
-    await expect(page.getByLabel("Preference window (points)", { exact: true })).toHaveValue("7");
+    // The points sit right under the sentence that explains them, with no fold to open.
+    await expect(row).toContainText("prefer your own copy over a service's if it scores within this many points");
+    await expect(
+      page.locator('[data-setting="MATCHING_LOCAL_PREFERENCE_PERCENT-points"]').getByLabel("Points", { exact: true }),
+    ).toHaveValue("7");
     await themeShot(
       page,
       "05-preference-window",
@@ -883,10 +882,10 @@ for (const [width, theme] of themeVariants) {
     await themeShot(page, "01-settings-storage", width, theme);
 
     await page.goto("/#/settings/health");
-    const diagnostics = page
-      .locator(".settings-content > .settings-fold")
-      .filter({ has: page.locator("summary", { hasText: /^Advanced:/ }) });
-    await expectFold(diagnostics, "standalone");
+    // Health has its own page now, so its tests sit in a plain card instead of a fold.
+    const diagnostics = page.getByRole("region", { name: "Tests", exact: true });
+    await expect(diagnostics.getByRole("button", { name: "Test media pipeline", exact: true })).toBeVisible();
+    await expect(page.locator(".settings-content > .settings-fold")).toHaveCount(0);
     await expectFold(
       page.getByRole("form", { name: "Health monitoring", exact: true }).locator(".settings-fold"),
       "card",

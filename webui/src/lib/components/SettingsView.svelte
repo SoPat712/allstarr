@@ -24,9 +24,11 @@
     ChevronRight,
     HardDrive,
     Headphones,
+    HeartPulse,
     History,
     Library,
     LibraryBig,
+    ListChecks,
     ListOrdered,
     Palette,
     SlidersHorizontal,
@@ -136,43 +138,46 @@
     storage: {
       label: "Storage and speed",
       icon: HardDrive,
-      scope: "everyone",
+      scope: "server",
       description: "Disk space for songs played from services, and how much Allstarr does at once.",
     },
     backups: {
-      label: "Backups and health",
+      label: "Backups",
       icon: Archive,
-      scope: "everyone",
-      description: "Copies of everything Allstarr knows, and regular checks that it still works.",
+      scope: "server",
+      description: "Copies of everything Allstarr knows, and how to bring one back.",
+    },
+    health: {
+      label: "Health",
+      icon: HeartPulse,
+      scope: "server",
+      description: "Regular checks that Allstarr still works, and tests you can run yourself.",
+    },
+    setup: {
+      label: "Setup guide",
+      icon: ListChecks,
+      scope: "server",
+      description: "Go back over any step. Nothing is reset; progress is saved for your account.",
     },
     advanced: {
       label: "Advanced",
       icon: SlidersHorizontal,
-      scope: "everyone",
+      scope: "server",
       description: 'Rarely changed. Settings marked "Restarts Allstarr" restart it when saved.',
     },
-    setup: {
-      label: "Setup guide",
-      icon: Archive,
-      scope: "everyone",
-      description: "Go back over any step. Nothing is reset; progress is saved for your account.",
-    },
   } as const;
+  const scopeLabels = { you: "Just you", everyone: "Everyone", server: "This server" } as const;
   type PageId = keyof typeof allPages;
   const groups = $derived<{ label: string; ids: PageId[] }[]>(
     administrator
       ? [
           { label: "You", ids: ["listening", "appearance"] },
           { label: "Everyone", ids: ["quality", "sources", "library", "apps", "mixes", "history", "people", "alerts"] },
-          { label: "This server", ids: ["storage", "backups", "advanced"] },
+          { label: "This server", ids: ["storage", "backups", "health", "setup", "advanced"] },
         ]
       : [{ label: "You", ids: ["listening", "appearance", "adding", "alerts"] }],
   );
-  // The setup guide has no row of its own; Backups and health links to it, and first-run setup opens it.
-  const pageIds = $derived<PageId[]>([
-    ...groups.flatMap(item => item.ids),
-    ...(administrator ? ["setup" as const] : []),
-  ]);
+  const pageIds = $derived<PageId[]>(groups.flatMap(item => item.ids));
   // Earlier addresses keep working and open the page that holds those settings now.
   const legacy = $derived<Record<string, PageId>>({
     general: administrator ? "quality" : "listening",
@@ -184,9 +189,8 @@
     listeners: "people",
     "sound-analysis": "mixes",
     discovery: "mixes",
-    diagnostics: "backups",
+    diagnostics: "health",
     maintenance: "backups",
-    health: "backups",
     "adding-to-library": administrator ? "library" : "adding",
   });
   const requested = $derived(legacy[section] ?? section);
@@ -195,6 +199,16 @@
     pageIds.includes(requested as PageId) ? (requested as PageId) : administrator ? "quality" : "listening",
   );
   const activePage = $derived(allPages[active]);
+  // Health checks, tests and request logging moved out of Backups; their old addresses open Health.
+  $effect(() => {
+    if (section !== "backups" || !administrator) return;
+    const query = new URLSearchParams(window.location.hash.split("?", 2)[1] ?? "");
+    const setting = query.get("setting");
+    if (initialPanel || (setting && settingPage(setting) === "health")) {
+      const rest = query.toString();
+      window.location.replace(`#/settings/health${rest ? `?${rest}` : ""}`);
+    }
+  });
   const href = (id: string) => `#/settings/${id}`;
   let schema = $state<UiSchema | null>(null),
     config = $state<Record<string, unknown>>({});
@@ -230,12 +244,17 @@
     [
       group("audio-quality", "Quality", pick("AUDIO_QUALITY")),
       group("starting-songs", "Starting songs", pick("PLAYBACK_START_PREFERENCE")),
-      group("your-copy", "Your copy or a service's", pick("MATCHING_LOCAL_PREFERENCE_PERCENT")),
+    ].filter(item => item.fields.length),
+  );
+  // What Allstarr reads and how it matches come first; adding to the library and its folders follow.
+  const libraryTop = $derived(
+    [
+      group("libraries", "Libraries Allstarr uses", pickPath(/MusicLibraryIds/)),
+      group("matching", "Matching", pick("MATCHING_LOCAL_PREFERENCE_PERCENT")),
     ].filter(item => item.fields.length),
   );
   const libraryGroups = $derived(
     [
-      group("libraries", "Libraries Allstarr uses", pickPath(/MusicLibraryIds/)),
       group("downloads", "Downloads", pick("DOWNLOAD_MODE")),
       group("imported-playlists", "Imported playlists", sectionFor("spotify-import")),
       group("paths", "Folders", sectionFor("paths")),
@@ -247,7 +266,7 @@
       group("connecting", "Connecting", pick("PUBLIC_LISTENER_URL")),
     ].filter(item => item.fields.length),
   );
-  const browserOrigins = $derived(group("browser-apps", "Browser apps", pickPath(/Cors:AllowedOrigins/)));
+  const browserOrigins = $derived(group("browser-apps", "Websites", pickPath(/Cors:AllowedOrigins/)));
   const browserAdvanced = $derived(
     group(
       "browser-advanced",
@@ -354,6 +373,9 @@
     }));
   }
   const setupReviewed = $derived(onboardingState?.steps?.filter(step => step.state !== "pending").length ?? 0);
+  const setupFinished = $derived(onboardingState?.completed === true);
+  // Pages for the server itself carry "This server" in their heading, so their cards need no tag of their own.
+  const cardScope = $derived(activePage.scope === "server" ? null : "everyone");
 
   let findQuery = $state("");
   const pageLabels = $derived(Object.fromEntries(groups.flatMap(item => item.ids).map(id => [id, allPages[id].label])));
@@ -595,9 +617,7 @@
       <header class="settings-page-head">
         <div>
           <h2>{activePage.label}</h2>
-          {#if active !== "setup"}<span class="settings-scope" data-scope={activePage.scope}>
-              {activePage.scope === "you" ? "Just you" : "Everyone"}
-            </span>{/if}
+          <span class="settings-scope" data-scope={activePage.scope}>{scopeLabels[activePage.scope]}</span>
         </div>
         <p>
           {active === "setup" && !onboardingState?.completed && !onboardingState?.reopenedAt
@@ -609,24 +629,25 @@
       {:else if !schema || error}<ErrorState
           title="Some settings could not be loaded"
           detail={error}
+          {administrator}
           onretry={() => refresh()}
         />{/if}
       {#if !loading && schema}
         {#if active === "storage"}<PageStatus segments={storageSegments} items={storageItems} />
         {:else if active === "setup"}
           <div class="setup-progress">
-            <PageStatus
-              segments={[
-                { label: "Reviewed", value: setupReviewed, tone: "info" },
-                { label: "Left", value: (onboardingState?.steps?.length ?? 0) - setupReviewed, tone: "neutral" },
-              ]}
-              items={[
-                {
-                  label: `${setupReviewed} of ${countLabel(onboardingState?.steps?.length ?? 0, "step")} reviewed or skipped`,
-                },
-                { label: "Playback works while setup is open" },
-              ]}
-            />
+            {#if setupFinished}<PageStatus items={[{ label: "Setup finished", tone: "good" }]} />{:else}<PageStatus
+                segments={[
+                  { label: "Reviewed", value: setupReviewed, tone: "info" },
+                  { label: "Left", value: (onboardingState?.steps?.length ?? 0) - setupReviewed, tone: "neutral" },
+                ]}
+                items={[
+                  {
+                    label: `${setupReviewed} of ${countLabel(onboardingState?.steps?.length ?? 0, "step")} reviewed or skipped`,
+                  },
+                  { label: "Playback works while setup is open" },
+                ]}
+              />{/if}
           </div>
         {/if}
         {#if active === "listening"}
@@ -681,11 +702,7 @@
                 )}{/snippet}
             </SettingsFields>{/if}
         {:else if active === "library"}
-          {#each libraryGroups.slice(0, 1) as item (item.id)}<SettingsFields
-              section={item}
-              {config}
-              onChanged={refresh}
-            />{/each}
+          {#each libraryTop as item (item.id)}<SettingsFields section={item} {config} onChanged={refresh} />{/each}
           <div id="adding-to-library" class="adding-inline">
             {#await import("./LibraryPromotionSettings.svelte")}<RowsSkeleton
                 count={4}
@@ -694,7 +711,7 @@
                 onretry={() => window.location.reload()}
               />{/await}
           </div>
-          {#each libraryGroups.slice(1) as item (item.id)}<SettingsFields
+          {#each libraryGroups as item (item.id)}<SettingsFields
               section={item}
               {config}
               onChanged={refresh}
@@ -772,12 +789,23 @@
               onretry={() => window.location.reload()}
             />{/await}
         {:else if active === "storage"}
-          {#if songCache.fields.length}<SettingsFields section={songCache} {config} onChanged={refresh} />{/if}
-          {#if speed.fields.length}<SettingsFields section={speed} {config} onChanged={refresh} />{/if}
+          {#if songCache.fields.length}<SettingsFields
+              section={songCache}
+              {config}
+              scope={cardScope}
+              onChanged={refresh}
+            />{/if}
+          {#if speed.fields.length}<SettingsFields
+              section={speed}
+              {config}
+              scope={cardScope}
+              onChanged={refresh}
+            />{/if}
           <AdvancedFold placement="standalone" label="Advanced: cache times, file checks and cleanup">
             {#if storageAdvanced.length}<SettingsFields
                 section={group("storage-advanced", "Retention and cache", storageAdvanced)}
                 {config}
+                scope={cardScope}
                 onChanged={refresh}
               />{/if}
             {#await import("./StorageVerificationCard.svelte")}<RowsSkeleton
@@ -804,67 +832,51 @@
               title="This settings page could not be opened"
               onretry={() => window.location.reload()}
             />{/await}
+        {:else if active === "health"}
           {#await import("./HealthView.svelte")}<RowsSkeleton />{:then { default: Health }}<Health
               {initialPanel}
             />{:catch}<ErrorState
               title="This settings page could not be opened"
               onretry={() => window.location.reload()}
             />{/await}
-          {#if administrator}{#await import("./SupportBundleCard.svelte")}<RowsSkeleton
-                count={2}
-              />{:then { default: SupportBundle }}<SupportBundle />{:catch}<ErrorState
-                title="This settings page could not be opened"
-                onretry={() => window.location.reload()}
-              />{/await}{/if}
-          <!-- A new installation has no import step in its guide; whoever still has an Allstarr 2 .env file brings it over here. -->
-          {#if administrator && onboardingState && !onboardingState.steps?.some(step => step.id === "legacy-environment")}<AdvancedFold
-              placement="standalone"
-              label="Bring settings over from Allstarr 2"
-            >
-              {#await import("./EnvMigrationCard.svelte") then { default: EnvMigration }}<EnvMigration />{/await}
-            </AdvancedFold>{/if}
-          <AdvancedFold placement="standalone" label="Advanced: media and playlist tests, request logging">
-            {#if diagnosticsFields.length}<SettingsFields
-                embedded
-                section={group("diagnostics", "Request logging", diagnosticsFields)}
-                {config}
-                onChanged={refresh}
-              />{/if}
-            <section class="settings-card" aria-label="Diagnostics">
-              <div class="settings-row">
-                <div><strong>Media pipeline</strong> <small>Checks song details, artwork and playback.</small></div>
-                <Button
-                  variant="outline"
-                  disabled={Boolean(action)}
-                  onclick={() => run("media", settings.mediaProbe, "Media pipeline checked.")}
-                >
-                  Test media pipeline
-                </Button>
+          <section class="settings-card" aria-label="Tests">
+            <header><h3>Tests</h3></header>
+            <div class="settings-row">
+              <div><strong>Media pipeline</strong> <small>Checks song details, artwork and playback.</small></div>
+              <Button
+                variant="outline"
+                disabled={Boolean(action)}
+                onclick={() => run("media", settings.mediaProbe, "Media pipeline checked.")}
+              >
+                Test media pipeline
+              </Button>
+            </div>
+            <div class="settings-row">
+              <div>
+                <strong>Playlist readiness</strong>
+                <small>Checks source access and which songs listeners can play.</small>
               </div>
-              <div class="settings-row">
-                <div>
-                  <strong>Playlist readiness</strong>
-                  <small>Checks source access and which songs listeners can play.</small>
-                </div>
-                <Button
-                  variant="outline"
-                  disabled={Boolean(action)}
-                  onclick={() => run("playlists", settings.playlistProbe, "Playlist pipeline checked.")}
-                >
-                  Test playlist readiness
-                </Button>
-              </div>
-            </section>
-          </AdvancedFold>
-          <section class="settings-card" aria-label="Setup guide">
-            <header><h3>Setup guide</h3></header>
-            {@render linkRow(
-              "Walk through setup again",
-              "Nothing is reset; you continue where you left off.",
-              "Open",
-              href("setup"),
-            )}
+              <Button
+                variant="outline"
+                disabled={Boolean(action)}
+                onclick={() => run("playlists", settings.playlistProbe, "Playlist pipeline checked.")}
+              >
+                Test playlist readiness
+              </Button>
+            </div>
           </section>
+          {#if diagnosticsFields.length}<SettingsFields
+              section={group("diagnostics", "Request logging", diagnosticsFields)}
+              {config}
+              scope={cardScope}
+              onChanged={refresh}
+            />{/if}
+          {#await import("./SupportBundleCard.svelte")}<RowsSkeleton
+              count={2}
+            />{:then { default: SupportBundle }}<SupportBundle />{:catch}<ErrorState
+              title="This settings page could not be opened"
+              onretry={() => window.location.reload()}
+            />{/await}
         {:else if active === "setup"}
           {#await import("./SetupGuide.svelte")}<RowsSkeleton />{:then { default: Guide }}
             {#if onboardingState}<Guide
@@ -876,14 +888,31 @@
               title="This settings page could not be opened"
               onretry={() => window.location.reload()}
             />{/await}
+          <!-- A new installation has no import step in its guide; whoever still has an Allstarr 2 .env file brings it over here. -->
+          {#if onboardingState && !onboardingState.steps?.some(step => step.id === "legacy-environment")}<AdvancedFold
+              placement="standalone"
+              label="Bring settings over from Allstarr 2"
+            >
+              {#await import("./EnvMigrationCard.svelte") then { default: EnvMigration }}<EnvMigration />{/await}
+            </AdvancedFold>{/if}
         {:else if active === "advanced"}
           {#await import("./SourceHelpers.svelte") then { default: SourceHelpers }}<SourceHelpers
               {schema}
               {config}
               {refresh}
             />{/await}
-          {#if mediaServer.fields.length}<SettingsFields section={mediaServer} {config} onChanged={refresh} />{/if}
-          {#if unplaced.fields.length}<SettingsFields section={unplaced} {config} onChanged={refresh} />{/if}
+          {#if mediaServer.fields.length}<SettingsFields
+              section={mediaServer}
+              {config}
+              scope={cardScope}
+              onChanged={refresh}
+            />{/if}
+          {#if unplaced.fields.length}<SettingsFields
+              section={unplaced}
+              {config}
+              scope={cardScope}
+              onChanged={refresh}
+            />{/if}
         {/if}
       {/if}
     </div>{/key}

@@ -49,7 +49,8 @@ describe("Find a setting", () => {
     expect(settingPage("PLAYBACK_DEEZER_SIMILAR_ENABLED")).toBe("mixes");
     expect(settingPage("CORS_ALLOWED_ORIGINS")).toBe("apps");
     expect(settingPage("CHALLENGE_SOLVER_URL")).toBe("advanced");
-    expect(settingPage("DEBUG_LOG_ALL_REQUESTS")).toBe("backups");
+    expect(settingPage("DEBUG_LOG_ALL_REQUESTS")).toBe("health");
+    expect(settingPage("MATCHING_LOCAL_PREFERENCE_PERCENT")).toBe("library");
     expect(settingPage("EXPLICIT_FILTER")).toBe("people");
     expect(settingPage("SPOTIFY_IMPORT_ENABLED")).toBe("library");
     expect(settingPage("LYRICS_WRITE_CHOSEN_TO_FILE")).toBe("sources");

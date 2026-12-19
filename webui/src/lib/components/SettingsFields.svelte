@@ -33,6 +33,7 @@
     footer,
     sourceQuality,
     embedded = false,
+    scope = "everyone",
     onChanged = () => {},
   }: {
     section: ConfigSection;
@@ -40,6 +41,8 @@
     footer?: Snippet;
     sourceQuality?: Snippet<[readonly string[]]>;
     embedded?: boolean;
+    // Server-only pages carry their scope in the page heading, so their cards have no tag of their own.
+    scope?: "everyone" | null;
     onChanged?: () => void | Promise<void>;
   } = $props();
   let edits = $state<Record<string, { value: string; base: string }>>({});
@@ -56,6 +59,8 @@
   let keyOpen = $state<Record<string, boolean>>({});
   let requestedQualities = $state<readonly string[]>([]);
   let pending = $state<{ field: ConfigField; value: string; previous: string; removing?: boolean } | null>(null);
+  // A checklist that restarts Allstarr collects its changes first, then applies them with one restart.
+  let staged = $state<Record<string, string>>({});
   const abort = new AbortController();
   const id = $props.id();
   let qualityTimer: ReturnType<typeof setTimeout>;
@@ -149,6 +154,7 @@
     busy = true;
     error = "";
     try {
+      delete staged[field.key];
       let restarting = false;
       try {
         restarting = (await settings.save({ [field.key]: next })).requiresRestart === true;
@@ -167,7 +173,8 @@
         window.location.reload();
         return;
       }
-      toast.success(
+      toast.saved(
+        `settings:${section.id}`,
         `Saved · ${label(field)}`,
         field.sensitive ? undefined : { label: "Undo", run: () => change(field, previous) },
       );
@@ -210,9 +217,37 @@
         librariesLoading = false;
       });
   });
+  // What the checklist shows: the choices waiting to be applied, or the saved ones.
+  const chosen = (field: ConfigField) => staged[field.key] ?? value(field);
+  const sameChoices = (left: string, right: string) =>
+    splitLibraryIds(left).sort().join(",") === splitLibraryIds(right).sort().join(",");
+  const stagedChange = (field: ConfigField) =>
+    staged[field.key] !== undefined && !sameChoices(staged[field.key], value(field));
+  function choose(field: ConfigField, next: string) {
+    if (busy || locked(field)) return;
+    if (!field.requiresRestart) return change(field, next);
+    if (externallyChanged) {
+      toast.info("This setting changed elsewhere. Reload the saved values before changing it.");
+      return;
+    }
+    staged[field.key] = next;
+  }
   function selectLibrary(field: ConfigField, libraryId: string, checked: boolean) {
-    const selected = splitLibraryIds(value(field));
-    change(field, joinLibraryIds(checked ? [...selected, libraryId] : selected.filter(item => item !== libraryId)));
+    const selected = splitLibraryIds(chosen(field));
+    choose(field, joinLibraryIds(checked ? [...selected, libraryId] : selected.filter(item => item !== libraryId)));
+  }
+  function applyStaged(field: ConfigField) {
+    const next = staged[field.key];
+    if (next === undefined || busy) return;
+    if (!stagedChange(field)) {
+      delete staged[field.key];
+      return;
+    }
+    const previous = value(field);
+    drafts[field.key] = next;
+    void persist(field, next, previous).then(() => {
+      if (error) staged[field.key] = next;
+    });
   }
   onDestroy(() => {
     abort.abort();
@@ -229,7 +264,7 @@
 >
   <header>
     <div>
-      {#if embedded}<h3>{section.label}</h3>{:else}<div class="settings-card-title">
+      {#if embedded || !scope}<h3>{section.label}</h3>{:else}<div class="settings-card-title">
           <h3>{section.label}</h3>
           <span class="scope-tag" data-scope="everyone">Everyone</span>
         </div>{/if}{#if sectionDescriptions[section.id]}<p>{sectionDescriptions[section.id]}</p>{/if}
@@ -243,6 +278,7 @@
         onclick={() => {
           edits = {};
           drafts = {};
+          staged = {};
           error = "";
         }}
       >
@@ -290,21 +326,21 @@
             <label>
               <Checkbox
                 aria-label="All libraries"
-                checked={!splitLibraryIds(value(field)).length}
+                checked={!splitLibraryIds(chosen(field)).length}
                 onCheckedChange={checked =>
-                  change(field, checked ? "" : joinLibraryIds(libraries?.map(item => item.id) ?? []))}
+                  choose(field, checked ? "" : joinLibraryIds(libraries?.map(item => item.id) ?? []))}
               /><span>All libraries</span>
             </label>
             {#each libraries as library (library.id)}
               <label>
                 <Checkbox
                   aria-label={library.name}
-                  checked={splitLibraryIds(value(field)).includes(library.id)}
+                  checked={splitLibraryIds(chosen(field)).includes(library.id)}
                   onCheckedChange={checked => selectLibrary(field, library.id, checked)}
                 /><span>{library.name}</span>
               </label>
             {/each}
-            {#each splitLibraryIds(value(field)).filter(selected => !libraries?.some(item => item.id === selected)) as missingId (missingId)}
+            {#each splitLibraryIds(chosen(field)).filter(selected => !libraries?.some(item => item.id === selected)) as missingId (missingId)}
               <label>
                 <Checkbox
                   aria-label={`Unavailable library (${missingId})`}
@@ -314,6 +350,16 @@
               </label>
             {/each}
             {#if !libraries.length}<small>No music libraries are available to this account.</small>{/if}
+            {#if stagedChange(field)}<div class="staged-actions" role="status">
+                <small>Not applied yet. Music that is playing pauses briefly while Allstarr restarts.</small>
+                <div>
+                  <Button variant="text" type="button" disabled={busy} onclick={() => delete staged[field.key]}>
+                    Cancel
+                  </Button><Button type="button" disabled={busy} onclick={() => applyStaged(field)}>
+                    {busy ? "Applying…" : "Apply and restart"}
+                  </Button>
+                </div>
+              </div>{/if}
           </fieldset>
         {:else if field.key === "BACKEND_MUSIC_LIBRARY_IDS" && librariesLoading}
           <p role="status">Loading music libraries…</p>
@@ -428,22 +474,23 @@
           </div>
         {/if}
       </div>
-      {#if field.key === "MATCHING_LOCAL_PREFERENCE_PERCENT" && !locked(field)}<AdvancedFold label="Preference window">
-          <label class="setting-field settings-row">
-            <div><strong>Points</strong> <small>Between {field.min ?? 0} and {field.max ?? 20}.</small></div>
-            <input
-              type="number"
-              aria-label="Preference window (points)"
-              value={value(field)}
-              min={field.min ?? 0}
-              max={field.max ?? 20}
-              disabled={busy}
-              onchange={event => {
-                if (event.currentTarget.reportValidity()) change(field, event.currentTarget.value);
-              }}
-            />
-          </label>
-        </AdvancedFold>{/if}
+      {#if field.key === "MATCHING_LOCAL_PREFERENCE_PERCENT" && !locked(field) && Number(value(field)) > 0}<label
+          class="setting-field settings-row"
+          data-setting={`${field.key}-points`}
+        >
+          <div><strong>Points</strong> <small>From 1 to {field.max ?? 20}.</small></div>
+          <input
+            type="number"
+            aria-label="Points"
+            value={value(field)}
+            min="1"
+            max={field.max ?? 20}
+            disabled={busy}
+            onchange={event => {
+              if (event.currentTarget.reportValidity()) change(field, event.currentTarget.value);
+            }}
+          />
+        </label>{/if}
     {/each}
   </div>
   {#if section.fields.some(field => field.type === "audio-quality") && sourceQuality}{@render sourceQuality(
@@ -520,6 +567,25 @@
   }
   .library-choices span {
     overflow-wrap: anywhere;
+  }
+  .staged-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    margin-top: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-edge);
+  }
+  .staged-actions small {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+  .staged-actions > div {
+    display: flex;
+    gap: var(--space-2);
+    margin-left: auto;
   }
   .quality-control {
     min-width: 0;

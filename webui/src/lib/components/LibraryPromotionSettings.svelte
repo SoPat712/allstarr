@@ -490,7 +490,12 @@
 {/snippet}
 
 {#if loading}<RowsSkeleton count={4} />
-{:else if loadError}<ErrorState title="Library settings could not be loaded" detail={loadError} onretry={load} />
+{:else if loadError}<ErrorState
+    title="Library settings could not be loaded"
+    detail={loadError}
+    {administrator}
+    onretry={load}
+  />
 {:else if profile && mine && household}
   <div class="promotion-settings">
     <div class="settings-toolbar profile-toolbar">

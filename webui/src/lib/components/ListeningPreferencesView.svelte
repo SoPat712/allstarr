@@ -15,7 +15,8 @@
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
   import ThreeDetentSwitch from "$lib/components/ThreeDetentSwitch.svelte";
-  import { audioQualityOptions, playbackStartLabel, playbackStartOptions } from "$lib/settings";
+  import { audioQualityOptions, playbackStartOptions } from "$lib/settings";
+  import { householdDefaultSentence } from "$lib/settings-status";
   import SelectField from "$lib/components/SelectField.svelte";
   import MyLibrariesCard from "$lib/components/MyLibrariesCard.svelte";
   import StartingArtistsCard from "$lib/components/StartingArtistsCard.svelte";
@@ -160,7 +161,7 @@
           expectedRevision: snapshot.revision,
         }),
       );
-      toast.success("Listening preferences saved.", {
+      toast.saved("listening", "Listening preferences saved.", {
         label: "Undo",
         run: async () => {
           if (!snapshot || controlsDisabled) return;
@@ -194,7 +195,7 @@
           expectedRevision: snapshot.revision,
         }),
       );
-      toast.success("Listening preferences restored.");
+      toast.saved("listening", "Listening preferences restored.");
     } catch (cause) {
       error = messageFor(cause, "Listening preferences could not be restored.");
       toast.error(error);
@@ -211,7 +212,8 @@
     try {
       const previous = snapshot;
       apply(await listeningPreferences.reset(snapshot.revision));
-      toast.success(
+      toast.saved(
+        "listening",
         "Household defaults restored.",
         filterOptions.some(option => option.value === previous.values.explicitFilter)
           ? { label: "Undo", run: () => restore(previous) }
@@ -239,7 +241,7 @@
 {#if loading}
   <RowsSkeleton count={6} />
 {:else if !snapshot}
-  <ErrorState title="Listening preferences could not be loaded." detail={error} onretry={load} />
+  <ErrorState title="Listening preferences could not be loaded." detail={error} {administrator} onretry={load} />
 {:else}
   <section class="preferences-view" aria-busy={reloading || saving}>
     <PageStatus
@@ -374,16 +376,7 @@
     </div>
 
     <footer class="preferences-actions">
-      <p>
-        Household default: {snapshot.householdDefaults.explicitFilter === "ExplicitOnly"
-          ? "Hide clean/edited versions"
-          : snapshot.householdDefaults.explicitFilter === "CleanOnly"
-            ? "Clean only"
-            : snapshot.householdDefaults.explicitFilter}
-        · [A] {snapshot.householdDefaults.showExternalLabel ? "on" : "off"}
-        · [E] {snapshot.householdDefaults.showExplicitLabel ? "on" : "off"}
-        · Playback: {playbackStartLabel(snapshot.householdDefaults.playbackStart)}
-      </p>
+      <p>{householdDefaultSentence(snapshot.householdDefaults)}</p>
       <div>
         <Button
           variant="text"

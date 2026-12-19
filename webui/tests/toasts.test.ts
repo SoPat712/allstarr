@@ -85,6 +85,29 @@ describe("shared toast lifecycle", () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it("replaces repeat saves of one area in place and keeps Undo on the latest", () => {
+    const first = vi.fn(),
+      latest = vi.fn();
+    toast.saved("backups", "Backup schedule saved.", { label: "Undo", run: first });
+    toast.info("Backup queued.");
+    vi.advanceTimersByTime(4000);
+    toast.saved("backups", "Backup schedule saved.", { label: "Undo", run: latest });
+    toast.saved("health", "Health settings saved.");
+    expect(get(toasts).map(item => item.message)).toEqual([
+      "Backup schedule saved.",
+      "Backup queued.",
+      "Health settings saved.",
+    ]);
+    void get(toasts)[0].action?.run();
+    expect(latest).toHaveBeenCalledOnce();
+    expect(first).not.toHaveBeenCalled();
+    // The replacement starts a fresh lifetime; the older one's timer no longer applies.
+    vi.advanceTimersByTime(1000);
+    expect(get(toasts).map(item => item.message)).toEqual(["Backup schedule saved.", "Health settings saved."]);
+    vi.advanceTimersByTime(4000);
+    expect(get(toasts)).toHaveLength(0);
+  });
+
   it("clearing also cancels old timers before a new notification", () => {
     toast.success("First");
     vi.advanceTimersByTime(2000);

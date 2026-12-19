@@ -5,10 +5,10 @@ export type SettingMatch = { key: string; label: string; detail: string; href: s
 
 // Which page holds each server setting.
 const pageByKey: [RegExp, string][] = [
-  [/^(PLAYBACK_START_PREFERENCE|AUDIO_QUALITY|MATCHING_LOCAL_PREFERENCE_PERCENT)$/, "quality"],
+  [/^(PLAYBACK_START_PREFERENCE|AUDIO_QUALITY)$/, "quality"],
   [/^(LISTENERS_CAN_CONNECT_OWN_ACCOUNTS$|LYRICS_)/, "sources"],
   [
-    /^(BACKEND_MUSIC_LIBRARY_IDS|DOWNLOAD_MODE|LIBRARY_DOWNLOAD_PATH|LIBRARY_KEPT_PATH|PLAYLISTS_DIRECTORY|SPOTIFY_IMPORT_)/,
+    /^(BACKEND_MUSIC_LIBRARY_IDS|MATCHING_LOCAL_PREFERENCE_PERCENT|DOWNLOAD_MODE|LIBRARY_DOWNLOAD_PATH|LIBRARY_KEPT_PATH|PLAYLISTS_DIRECTORY|SPOTIFY_IMPORT_)/,
     "library",
   ],
   [/^(CLIENT_API_ENABLED|PUBLIC_LISTENER_URL|CORS_)/, "apps"],
@@ -16,7 +16,7 @@ const pageByKey: [RegExp, string][] = [
   [/^(SCROBBLING_|EVENT_LOG_)/, "history"],
   [/^(EXPLICIT_FILTER|ADMIN_)/, "people"],
   [/^(STORAGE_MODE$|CACHE_|PROVIDER_STREAMS_PER_LISTENER|MEDIA_MAXIMUM_CONCURRENT_CONVERSIONS)/, "storage"],
-  [/^DEBUG_/, "backups"],
+  [/^DEBUG_/, "health"],
   [/^(ODESLI_|MUSICLINK_|SONGPORT_|EXTENSIONS_ALLOW_REMOTE_INSTALL|CHALLENGE_SOLVER_|BACKEND_TYPE$)/, "advanced"],
 ];
 
@@ -50,6 +50,13 @@ const cards = [
   { key: "scrobbling-accounts", label: "Scrobbling accounts", page: "history", words: "last.fm lastfm listenbrainz" },
   { key: "alert-channels", label: "Alert channels", page: "alerts", words: "email ntfy notifications disk space" },
   { key: "backup-schedule", label: "Backup schedule", page: "backups", words: "daily keep restore" },
+  {
+    key: "health-monitoring",
+    label: "Health checks",
+    page: "health",
+    words: "monitoring scheduled checks media playlist tests support bundle",
+  },
+  { key: "setup-guide", label: "Setup guide", page: "setup", words: "walk through setup again allstarr 2 import env" },
 ];
 
 const words = (text: string) =>

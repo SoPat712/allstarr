@@ -140,7 +140,7 @@
             disabled={busy || category.entryCount === 0}
             onclick={() => onPurge(category.category)}
           >
-            Purge
+            Clear
           </Button>
         </article>
       {/each}
@@ -218,10 +218,10 @@
   </details>
 
   <footer class="maintenance-actions cache-actions">
-    <Button variant="destructive" disabled={busy} onclick={() => onPurge("all")}>Purge all cache</Button>
+    <Button variant="destructive" disabled={busy} onclick={() => onPurge("all")}>Clear all cache</Button>
     <span class="cache-actions-spacer"></span>
-    <Button variant="secondary" disabled={busy} onclick={() => onPurge("metadata")}>Purge metadata</Button>
-    <Button variant="secondary" disabled={busy} onclick={() => onPurge("media")}>Purge media</Button>
-    <Button disabled={busy} onclick={onClean}>{busy ? "Working…" : "Clean reclaimable entries"}</Button>
+    <Button variant="secondary" disabled={busy} onclick={() => onPurge("metadata")}>Clear saved song details</Button>
+    <Button variant="secondary" disabled={busy} onclick={() => onPurge("media")}>Clear cached audio</Button>
+    <Button disabled={busy} onclick={onClean}>{busy ? "Working…" : "Free up unused space"}</Button>
   </footer>
 </article>

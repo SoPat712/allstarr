@@ -322,6 +322,22 @@ test("the connect card rejects private URL fields and offers copy selection when
   );
 });
 
+test("Settings → Apps says so when the app connection details fail, and Try again loads them", async ({ page }) => {
+  await mockSupport(page, true);
+  let fail = true;
+  await page.route("**/api/admin/ui/listener-context", route =>
+    fail ? route.fulfill({ status: 502, json: { error: "upstream_unavailable" } }) : route.fallback(),
+  );
+  await page.goto("/#/settings/apps");
+  const error = page.getByRole("alert", { name: "Connect a music app", exact: true });
+  await expect(error).toContainText("Couldn't load the app connection details.");
+  await expect(error).not.toContainText("upstream_unavailable");
+  fail = false;
+  await error.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Connect a music app", exact: true })).toBeVisible();
+  await expect(error).toHaveCount(0);
+});
+
 test("the administrator address field loads its durable value and updates the connect card without restart", async ({
   page,
 }, testInfo) => {

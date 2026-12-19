@@ -205,7 +205,7 @@
                     disabled={busy}
                     onclick={() => onConfigure(destination(first)!)}
                   >
-                    Reconnect saved account
+                    Sign in again
                   </Button>
                 {:else if needsAction(first)}<Button
                     variant="outline"

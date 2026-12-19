@@ -53,7 +53,7 @@ export const settingNames: Record<string, string> = {
 };
 
 export const settingHelp: Record<string, string> = {
-  CLIENT_API_ENABLED: "Let signed-in music apps use song details, lyrics and mixes.",
+  CLIENT_API_ENABLED: "Let apps made for Allstarr, such as Songbird, use song details, synced lyrics and mixes.",
   LISTENERS_CAN_CONNECT_OWN_ACCOUNTS: "Let listeners connect personal accounts. Existing connections stay usable.",
   DOWNLOAD_MODE: "Save just the song, or its whole album.",
   PLAYBACK_START_PREFERENCE: "Balanced favors quality when starts stay under 3 seconds.",
@@ -74,5 +74,6 @@ export const settingHelp: Record<string, string> = {
   STORAGE_MODE:
     "Songs saved after streaming start faster next time. Hearts, Keep and retained playlists protect their copies in either mode.",
   CACHE_DURATION_HOURS: "After the last play. The size limit can remove cached songs sooner.",
-  MATCHING_LOCAL_PREFERENCE_PERCENT: "Only for matches below the automatic threshold. Never raises confidence.",
+  MATCHING_LOCAL_PREFERENCE_PERCENT:
+    "When no version is a clear match, prefer your own copy over a service's if it scores within this many points.",
 };

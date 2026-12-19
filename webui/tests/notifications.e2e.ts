@@ -249,7 +249,7 @@ for (const width of [360, 768, 1280])
       await page.keyboard.press("Escape");
       await expect(panel).toHaveCount(0);
 
-      await page.getByRole("button", { name: "Add your channel", exact: true }).click();
+      await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Add an alert channel", exact: true });
       await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
       await page.getByRole("option", { name: "Telegram", exact: true }).click();
@@ -265,7 +265,7 @@ for (const width of [360, 768, 1280])
 test("Telegram and Gotify channels save their details once and never show them again", async ({ page }) => {
   const { writes } = await mockNotifications(page);
   await page.goto("/#/settings/alerts");
-  await page.getByRole("button", { name: "Add your channel", exact: true }).click();
+  await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
   await page.getByRole("option", { name: "Telegram", exact: true }).click();
@@ -340,7 +340,7 @@ test("Telegram and Gotify channels save their details once and never show them a
 test("A list opened inside the channel dialog stays on its field when the page behind scrolls", async ({ page }) => {
   await mockNotifications(page);
   await page.goto("/#/settings/alerts");
-  await page.getByRole("button", { name: "Add your channel", exact: true }).click();
+  await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
   const telegram = page.getByRole("option", { name: "Telegram", exact: true });

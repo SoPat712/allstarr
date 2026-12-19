@@ -316,6 +316,9 @@ test("listener autosaves each change and resets with the latest returned revisio
   await page.getByRole("button", { name: "Reset to household defaults" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Household defaults restored." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Explicit songs", exact: true })).toContainText("All");
+  await expect(page.locator(".preferences-actions p")).toHaveText(
+    /^Household default: all songs, external and explicit marks shown, (balanced start|fast start|best quality first)\.$/,
+  );
   await expect(page.getByRole("switch", { name: "Show [A] for external tracks", exact: true })).toBeChecked();
   await expect(page.getByRole("switch", { name: "Show [E] for explicit tracks", exact: true })).toBeChecked();
   expect(writes.map(({ method }) => method)).toEqual(["PUT", "PUT", "PUT", "DELETE"]);
@@ -446,18 +449,16 @@ test("Undo restores one preference without replacing later choices", async ({ pa
   await expect(external).toBeEnabled();
   await explicit.click();
   await expect(explicit).toBeEnabled();
-  await page
-    .getByRole("status")
-    .filter({ hasText: "Listening preferences saved." })
-    .first()
-    .getByRole("button", { name: "Undo", exact: true })
-    .click();
-  await expect(external).toBeChecked();
-  await expect(explicit).not.toBeChecked();
+  // Repeat saves share one toast, and its Undo takes back only the latest change.
+  const saved = page.getByRole("status").filter({ hasText: "Listening preferences saved." });
+  await expect(saved).toHaveCount(1);
+  await saved.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(explicit).toBeChecked();
+  await expect(external).not.toBeChecked();
   await expect.poll(() => writes.length).toBe(3);
   expect(writes[2]).toMatchObject({
-    showExternalLabel: true,
-    showExplicitLabel: false,
+    showExternalLabel: false,
+    showExplicitLabel: true,
     expectedRevision: "revision-3",
   });
 });

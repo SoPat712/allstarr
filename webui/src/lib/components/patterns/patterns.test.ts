@@ -161,6 +161,25 @@ describe("shared pattern accessibility", () => {
       "Try again",
     );
     expect(render(ErrorState, { props: { title: "Matches could not load" } }).body).not.toContain("Try again");
+  });
+  it("replaces a raw developer error with a plain message and keeps it in Details for administrators", () => {
+    const detail = "Cannot read properties of undefined (reading 'values')";
+    const listener = render(ErrorState, { props: { title: "Library settings could not be loaded", detail } }).body;
+    expect(listener).toContain("Something went wrong. Try again in a moment.");
+    expect(listener).not.toContain("Cannot read properties");
+    expect(listener).toContain("Try again");
+    const admin = render(ErrorState, {
+      props: { title: "Library settings could not be loaded", detail, administrator: true },
+    }).body;
+    expect(admin).toContain(">Details</summary>");
+    expect(admin).toContain("Cannot read properties");
+    const plain = render(ErrorState, {
+      props: { title: "Last backup failed", detail: "The backup folder is not writable." },
+    }).body;
+    expect(plain).toContain("The backup folder is not writable.");
+    expect(plain).not.toContain("Details");
+  });
+  it("names the selected split action scope", () => {
     const html = render(SplitButton, {
       props: { label: "Use version", value: "personal", options: [{ id: "personal", label: "For me" }] },
     }).body;

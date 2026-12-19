@@ -3,12 +3,14 @@
   import { Button } from "$lib/components/ui/button";
   import { Copy } from "@lucide/svelte";
   import { toast } from "$lib/toasts";
+  import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import { listenerSupport, musicClientUrl, type ListenerContext } from "$lib/support";
 
   // What a music app asks for when it is added: the server address and the listener's username. An administrator
   // sees it beside the household's address setting, so theirs follows that setting; `revision` changes when it is saved.
   let { administrator = false, revision = undefined }: { administrator?: boolean; revision?: unknown } = $props();
   let context = $state<ListenerContext | null>(null);
+  let failed = $state(false);
   let address = $state("");
   let addressField = $state<HTMLInputElement>();
   let usernameField = $state<HTMLInputElement>();
@@ -29,14 +31,15 @@
     }
   }
   async function load() {
-    // The card is a convenience on a settings page: without its details it stays away rather than show an error.
     try {
       const next = await listenerSupport.context();
       // An address a listener typed for themselves stays while the household has none.
       if (!context || next.musicClientUrl || administrator) address = next.musicClientUrl ?? "";
       context = next;
+      failed = false;
     } catch {
       context = null;
+      failed = true;
     }
   }
   onMount(() => void load());
@@ -48,7 +51,9 @@
   });
 </script>
 
-{#if context}
+{#if failed && !context}
+  <ErrorState title="Couldn't load the app connection details." label="Connect a music app" onretry={load} />
+{:else if context}
   <section class="settings-card connect-card" aria-labelledby="connect-card-title">
     <header>
       <div>

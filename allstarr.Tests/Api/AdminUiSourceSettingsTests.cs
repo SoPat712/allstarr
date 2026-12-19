@@ -44,12 +44,19 @@ public sealed class AdminUiSourceSettingsTests
         Assert.Equal("password", field.Type);
         Assert.Equal("needs_config", source.Status);
         var clientApi = Assert.Single(schema.ConfigSections.SelectMany(item => item.Fields), item => item.Key == "CLIENT_API_ENABLED");
-        Assert.Equal("Client API for apps", clientApi.Label);
+        Assert.Equal("Apps built for Allstarr", clientApi.Label);
         Assert.Equal("Lets apps signed in with a music account use Allstarr's extra features (song details, synced lyrics, mixes). Off unless you turn it on.", clientApi.HelpText);
         Assert.Equal("clientApi.enabled", clientApi.ValuePath);
         Assert.False(clientApi.RequiresRestart);
         Assert.False(clientApi.ReadOnly);
         Assert.Equal("durable", clientApi.Ownership);
+        // Setting names stay plain; their keys and value paths don't change.
+        var origins = Assert.Single(schema.ConfigSections.SelectMany(item => item.Fields), item => item.ValuePath == "operatorSettings.Cors:AllowedOrigins");
+        Assert.Equal("Websites that may use the API", origins.Label);
+        Assert.StartsWith("Only for a web app at another address", origins.HelpText);
+        var localPreference = Assert.Single(schema.ConfigSections.SelectMany(item => item.Fields), item => item.Key == "MATCHING_LOCAL_PREFERENCE_PERCENT");
+        Assert.Equal("matching.localPreferencePercent", localPreference.ValuePath);
+        Assert.Equal("When no version is a clear match, prefer your own copy over a service's if it scores within this many points.", localPreference.HelpText);
         var session = Assert.IsType<AdminAuthSession>(controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey]);
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
         {

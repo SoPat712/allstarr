@@ -27,7 +27,7 @@ test("core release exposes personal mixes without development APIs", async ({ pa
   await expect(page.getByRole("heading", { name: "Mixes and discovery", exact: true })).toBeVisible();
   await page
     .getByRole("region", { name: "AudioMuse", exact: true })
-    .getByRole("button", { name: "Edit connection", exact: true })
+    .getByRole("button", { name: "Set up", exact: true })
     .click();
   await expect(page.getByRole("form", { name: "AudioMuse connection", exact: true })).toBeVisible();
   expect(intelligenceRequests).toEqual([]);

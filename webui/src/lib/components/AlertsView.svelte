@@ -215,7 +215,8 @@
       remember(channel, host);
       clearSecrets();
       open = false;
-      toast.success(
+      toast.saved(
+        `alerts:${channel.id}`,
         "Alert channel saved.",
         reversible && previous
           ? {
@@ -261,7 +262,8 @@
       await loading;
       const saved = await problemAlerts.saveChannel(channel.id, { ...base(channel), enabled: value });
       replaceChannel(saved, channel);
-      toast.success(
+      toast.saved(
+        `alerts:${saved.id}`,
         `Alert channel turned ${saved.enabled ? "on" : "off"}.`,
         undo
           ? {
@@ -295,7 +297,8 @@
       const restore = {
         events: Object.fromEntries(Object.keys(changes.events).map(key => [key, Boolean(channel.events?.[key])])),
       };
-      toast.success(
+      toast.saved(
+        `alerts:${saved.id}`,
         text,
         undo
           ? {
@@ -356,7 +359,8 @@
           ? await problemAlerts.thresholds(thresholds!, revision)
           : await problemAlerts.destinations(permittedHosts!, revision);
       apply(next, section, true);
-      toast.success(
+      toast.saved(
+        `alerts:${section}`,
         section === "thresholds" ? "Disk alert thresholds saved." : "Allowed destination hosts saved.",
         undo
           ? {
@@ -394,7 +398,12 @@
       { label: data?.channels.length ? countLabel(data.channels.length, "alert channel") : "No alert channels yet" },
     ]}
   />
-  {#if error}<ErrorState title="Alerts could not be loaded" detail={error} onretry={() => load()} />{/if}
+  {#if error}<ErrorState
+      title="Alerts could not be loaded"
+      detail={error}
+      {administrator}
+      onretry={() => load()}
+    />{/if}
   {#if !data && !error}<RowsSkeleton count={3} />{/if}
   <section class="settings-stack" aria-label="Open problems">
     <div class="settings-toolbar">
@@ -448,13 +457,8 @@
           {#if channels.length}
             <header>
               <h3>{forHousehold ? "Household alerts" : "Your alert channels"}</h3>
-              <Button
-                variant="text"
-                disabled={Boolean(action)}
-                aria-label={forHousehold ? "Add household channel" : "Add your channel"}
-                onclick={() => edit(null, forHousehold)}
-              >
-                Add channel
+              <Button variant="text" disabled={Boolean(action)} onclick={() => edit(null, forHousehold)}>
+                {forHousehold ? "Add household channel" : "Add personal channel"}
               </Button>
             </header>
             {#each channels as channel (channel.id)}
@@ -530,10 +534,9 @@
               {#snippet action()}<Button
                   variant={forHousehold ? "outline" : "default"}
                   disabled={Boolean(action)}
-                  aria-label={forHousehold ? "Add household channel" : "Add your channel"}
                   onclick={() => edit(null, forHousehold)}
                 >
-                  Add channel
+                  {forHousehold ? "Add household channel" : "Add personal channel"}
                 </Button>{/snippet}
             </EmptyState>
           {/if}
@@ -792,7 +795,7 @@
               disabled={Boolean(action)}
             />
           </label>{/if}
-        <label class="channel-actions">
+        <label class="channel-enabled">
           <Switch aria-label="Channel enabled" bind:checked={enabled} disabled={Boolean(action)} /><span>
             Channel enabled
           </span>
@@ -804,7 +807,11 @@
               ? "Warnings about low disk space and health checks, followed by recovery messages, and household news such as additions that need a look."
               : "Warnings when your source connections need attention, followed by recovery messages, and news about your requests, playlists and new releases."}
           </p>
-          <small>Save the channel, then choose its events with Events, or use Send test from its menu.</small>
+          <small>
+            {editing
+              ? "Choose its events with Events, or send a test from the channel's menu."
+              : "Save the channel to choose events and send a test."}
+          </small>
         </div>
         {#if !administrator && data?.permittedDestinations?.length}<p class="settings-muted">
             Allowed hosts: {data.permittedDestinations.join(", ")}
@@ -880,6 +887,13 @@
   }
   .channel-actions :global(.ui-switch) {
     margin-right: auto;
+  }
+  .channel-enabled {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 44px;
+    font-size: var(--text-sm);
   }
   .channel-preview {
     border: 1px solid var(--color-edge);

@@ -976,7 +976,9 @@ test("A step already reviewed offers continuing or undoing, and a finished guide
   await expect(guide.getByRole("button", { name: "Reviewed, continue" })).toHaveCount(0);
   await expect(guide.getByRole("button", { name: "Skip for now" })).toHaveCount(0);
   await expect(guide.getByRole("button", { name: "Finish setup", exact: true })).toHaveCount(0);
-  await expect(guide).toContainText("Setup is finished. Any step can be opened again.");
+  // The page status says the setup is finished, so the guide doesn't repeat it.
+  await expect(page.locator(".setup-progress")).toHaveText("Setup finished");
+  await expect(guide).not.toContainText("Setup is finished");
 });
 
 test("The Subsonic index notice shows above whichever step is open", async ({ page }) => {

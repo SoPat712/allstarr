@@ -39,7 +39,7 @@ export function deliveryGroupReason(item: ScrobbleDelivery, listens: number) {
     (item.providerCode === "destination-unbound"
       ? "The destination needs confirming"
       : item.requiresReauthentication
-        ? "Reconnect the saved account"
+        ? "Sign in to the saved account again"
         : item.safeMessage || "Waiting to retry")
   );
 }

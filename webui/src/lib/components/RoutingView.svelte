@@ -2,8 +2,9 @@
   import { toast } from "$lib/toasts";
   let { embedded = false }: { embedded?: boolean } = $props();
   import { onMount } from "svelte";
-  import { ArrowDown, ArrowUp, ChevronDown, GripVertical, Lock } from "@lucide/svelte";
+  import { ArrowUpDown, GripVertical, Lock } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
+  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
   import { ApiError, home, settings, sources, type PriorityGroup, type ProviderScore, type UiSchema } from "$lib/api";
   import SettingsFields from "$lib/components/SettingsFields.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
@@ -15,7 +16,7 @@
   import RouteError from "$lib/components/RouteError.svelte";
   import { canonicalProviderId, humanize, lyricsSourceDisplayName, sourceOriginLabel } from "$lib/sources";
   import { createOrderSave } from "$lib/order-save";
-  import { mergeRoutingOrders, move } from "$lib/settings";
+  import { mergeRoutingOrders, move, moveToTop } from "$lib/settings";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
 
   // One order at a time; five near-identical lists in a row were hard to tell apart.
@@ -141,7 +142,7 @@
     },
     saved: (id, order, previous) => {
       if (orders[id]?.join(",") === order.join(",")) dirtyOrderIds = dirtyOrderIds.filter(item => item !== id);
-      toast.success("Order saved", {
+      toast.saved(`routing:${id}`, "Order saved", {
         label: "Undo",
         run: () => {
           const group = groups.find(item => item.id === id);
@@ -174,6 +175,29 @@
     moveAnnouncement = {
       groupId: group.id,
       message: `${provider(providerId)?.name ?? humanize(providerId)} moved to position ${index + direction + 1}.`,
+    };
+  }
+
+  function moveProviderToTop(group: PriorityGroup, index: number) {
+    const order = orders[group.id] ?? [];
+    const providerId = order[index];
+    changeOrder(group, moveToTop(order, index));
+    moveAnnouncement = {
+      groupId: group.id,
+      message: `${provider(providerId)?.name ?? humanize(providerId)} moved to the top.`,
+    };
+  }
+
+  // The quality and score columns appear, with headings, once something in the order has been measured.
+  function columnsFor(group: PriorityGroup) {
+    const order = orders[group.id] ?? group.providers;
+    const quality = audioGroups.has(group.id) && order.some(id => Boolean(scoreFor(id)?.quality?.typical));
+    const score = order.some(id => localLyrics.has(id) || Boolean(scoreFor(id)));
+    return {
+      quality,
+      score,
+      wide: `3rem 2.5rem minmax(0, 1fr)${quality ? " 8rem" : ""}${score ? " 3.5rem" : ""} 44px`,
+      narrow: `2rem 2.5rem minmax(0, 1fr)${score ? " 3rem" : ""} 44px`,
     };
   }
 
@@ -249,7 +273,12 @@
     {/if}
     <div class="routing-groups">
       {#each groups.filter(item => item.id === shown) as group}
-        <section class="settings-card routing-group">
+        {@const columns = columnsFor(group)}
+        <section
+          class="settings-card routing-group"
+          style:--routing-wide={columns.wide}
+          style:--routing-narrow={columns.narrow}
+        >
           <p class="sr-only" role="status">{moveAnnouncement?.groupId === group.id ? moveAnnouncement.message : ""}</p>
           <header>
             <div>
@@ -279,6 +308,11 @@
               />
             {/if}
           </div>
+          {#if columns.quality || columns.score}<div class="routing-columns" aria-hidden="true">
+              <span></span><span></span><span></span>{#if columns.quality}<span class="routing-quality-head">
+                  Quality
+                </span>{/if}{#if columns.score}<span class="routing-score-head">Score</span>{/if}<span></span>
+            </div>{/if}
           <ol>
             {#if group.pinnedProvider}
               <li class="pinned">
@@ -336,10 +370,11 @@
                           : "Source"}
                   </small>
                 </span>
-                {#if audioGroups.has(group.id)}<span class="routing-quality-label">
-                    {scoreFor(providerId)?.quality?.typical ?? "—"}
+                {#if columns.quality}<span class="routing-quality-label">
+                    {#if scoreFor(providerId)?.quality?.typical}<span class="sr-only">Quality:</span>
+                      {scoreFor(providerId)?.quality?.typical}{/if}
                   </span>{/if}
-                {#if localLyrics.has(providerId)}<span class="score-unavailable">Local</span>
+                {#if !columns.score}{:else if localLyrics.has(providerId)}<span class="score-unavailable">Local</span>
                 {:else if scoreFor(providerId)}
                   {@const ranked = isRanked(definition?.useMode)}
                   {@const value = ranked ? capabilityScore(scoreFor(providerId), group.id) : null}
@@ -356,32 +391,35 @@
                       {ranked ? (value ?? "New") : definition?.useMode === "off" ? "Off" : "Manual"}
                     </span>
                   </button>
-                {:else}<span class="score-unavailable" aria-label="Score not measured">—</span>
+                {:else}<span class="score-unavailable"></span>
                 {/if}
-                <details class="routing-move">
-                  <summary aria-label={`Reorder ${label}`}><ChevronDown size={16} aria-hidden="true" /></summary><span
-                    class="routing-actions"
-                  >
-                    <Button
-                      variant="text"
-                      size="icon"
-                      aria-label={`Move ${label} up`}
-                      disabled={index === 0}
-                      onclick={() => moveProvider(group, index, -1)}
-                    >
-                      <ArrowUp size={18} aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="text"
-                      size="icon"
-                      aria-label={`Move ${label} down`}
-                      disabled={index === (orders[group.id] ?? group.providers).length - 1}
-                      onclick={() => moveProvider(group, index, 1)}
-                    >
-                      <ArrowDown size={18} aria-hidden="true" />
-                    </Button>
-                  </span>
-                </details>
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger class="icon-button routing-move" aria-label={`Move ${label}`}>
+                    <ArrowUpDown size={18} aria-hidden="true" />
+                  </DropdownMenu.Trigger><DropdownMenu.Portal>
+                    <DropdownMenu.Content preventScroll={false} align="end" class="bits-menu">
+                      <DropdownMenu.Item
+                        class="bits-menu-item"
+                        disabled={index === 0}
+                        onSelect={() => moveProvider(group, index, -1)}
+                      >
+                        Move up
+                      </DropdownMenu.Item><DropdownMenu.Item
+                        class="bits-menu-item"
+                        disabled={index === (orders[group.id] ?? group.providers).length - 1}
+                        onSelect={() => moveProvider(group, index, 1)}
+                      >
+                        Move down
+                      </DropdownMenu.Item><DropdownMenu.Item
+                        class="bits-menu-item"
+                        disabled={index === 0}
+                        onSelect={() => moveProviderToTop(group, index)}
+                      >
+                        Move to top
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
               </li>
             {/each}
           </ol>
@@ -433,35 +471,21 @@
     padding: 0 var(--space-4) var(--space-3);
     overflow-x: auto;
   }
-  .routing-move summary {
+  .routing-columns {
     display: grid;
-    place-items: center;
-    min-height: 44px;
-    min-width: 44px;
-    cursor: pointer;
-    list-style: none;
+    grid-template-columns: var(--routing-wide);
+    gap: var(--space-3);
+    padding: 0 var(--space-6);
     color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
   }
-  .routing-move summary::-webkit-details-marker {
-    display: none;
+  .routing-score-head {
+    text-align: center;
   }
-  .routing-move {
-    position: relative;
-  }
-  .routing-move:not([open]) .routing-actions {
-    display: none;
-  }
-  .routing-move[open] .routing-actions {
-    display: flex;
-    width: max-content;
-    position: absolute;
-    z-index: 1;
-    right: 0;
-    bottom: 100%;
-    padding: var(--space-1);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-popover);
+  .routing-group :global(.routing-move) {
+    justify-self: end;
+    color: var(--color-ink-muted);
   }
   .routing-copy small {
     display: block;
@@ -472,7 +496,7 @@
     padding: 0;
   }
   :global(.routing-group li) {
-    grid-template-columns: 3rem 2.5rem minmax(0, 1fr) auto auto auto;
+    grid-template-columns: var(--routing-wide);
   }
   :global(.routing-group li.pinned) {
     grid-template-columns: 3rem 2.5rem minmax(0, 1fr);
@@ -495,11 +519,20 @@
       color 200ms var(--ease-emphasized);
   }
   /* On a phone the score and the reorder button stay on the source's own row, at its right edge. */
+  @media (max-width: 650px) {
+    .routing-columns {
+      padding: 0 var(--space-4);
+    }
+  }
   @media (max-width: 560px) {
-    :global(.routing-group li) {
-      grid-template-columns: 2rem 2.5rem minmax(0, 1fr) auto auto;
+    :global(.routing-group li),
+    .routing-columns {
+      grid-template-columns: var(--routing-narrow);
       column-gap: var(--space-2);
       row-gap: 0;
+    }
+    .routing-quality-head {
+      display: none;
     }
     :global(.routing-group li.pinned) {
       grid-template-columns: 2rem 2.5rem minmax(0, 1fr);
@@ -520,8 +553,8 @@
       grid-row: 1;
       justify-self: end;
     }
-    .routing-move {
-      grid-column: 5;
+    .routing-group :global(.routing-move) {
+      grid-column: -2 / -1;
       grid-row: 1;
     }
     .routing-quality-label {

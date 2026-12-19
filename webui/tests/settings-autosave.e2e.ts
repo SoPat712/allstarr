@@ -57,7 +57,7 @@ async function fixture(page: Page, libraryFailure = false) {
             fields: [
               {
                 key: "CLIENT_API_ENABLED",
-                label: "Client API for apps",
+                label: "Apps built for Allstarr",
                 type: "toggle",
                 valuePath: "clientApi.enabled",
               },
@@ -92,7 +92,7 @@ async function fixture(page: Page, libraryFailure = false) {
               },
               {
                 key: "CORS_ALLOWED_ORIGINS",
-                label: "Browser origins",
+                label: "Websites that may use the API",
                 type: "text",
                 valuePath: "operatorSettings.Cors:AllowedOrigins",
                 requiresRestart: true,
@@ -357,6 +357,7 @@ const pages = [
   "alerts",
   "storage",
   "backups",
+  "health",
   "advanced",
   "setup",
   "appearance",
@@ -372,7 +373,8 @@ const headings: Record<string, string> = {
   people: "People and sign-in",
   alerts: "Alerts",
   storage: "Storage and speed",
-  backups: "Backups and health",
+  backups: "Backups",
+  health: "Health",
   advanced: "Advanced",
   setup: "Setup guide",
   appearance: "Appearance",
@@ -401,7 +403,7 @@ for (const [width, theme] of [
       const open =
         section === "people"
           ? page.getByRole("button", { name: "Open Sam", exact: true })
-          : section === "backups"
+          : section === "health"
             ? page.getByRole("button", { name: "Open Server connection", exact: true })
             : null;
       if (open) {
@@ -418,9 +420,12 @@ for (const [width, theme] of [
         page.screenshot({ path: `test-results/ui-settings/${name}-${width}-${theme}.png`, fullPage: true });
       if (section === "library") {
         await page.getByRole("checkbox", { name: "Concert recordings", exact: true }).check();
-        await expect(page.getByRole("alertdialog")).toBeVisible();
-        await capture("restart-dialog");
-        await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(page.getByRole("button", { name: "Apply and restart", exact: true })).toBeVisible();
+        await capture("restart-staged");
+        await page
+          .locator('[data-setting="BACKEND_MUSIC_LIBRARY_IDS"]')
+          .getByRole("button", { name: "Cancel", exact: true })
+          .click();
         // Adding songs to the library sits on this page now, not behind a panel.
         await expect(page.locator("#adding-to-library")).toBeVisible();
         await expect(page.getByRole("button", { name: /How added songs are saved/ })).toHaveCount(0);
@@ -431,7 +436,7 @@ for (const [width, theme] of [
         await capture("sends-panel");
         await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
       } else if (section === "alerts") {
-        await page.getByRole("button", { name: "Add your channel", exact: true }).click();
+        await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
         await expect(page.getByRole("dialog")).toBeVisible();
         await capture("alert-channel-dialog");
         await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
@@ -474,19 +479,36 @@ for (const [width, theme] of [
 test("Settings changes save with Undo and restart changes wait for confirmation", async ({ page }) => {
   const writes = await fixture(page);
   await page.goto("/#/settings/apps");
-  await page.getByRole("switch", { name: "Client API for apps", exact: true }).check();
+  await page.getByRole("switch", { name: "Apps built for Allstarr", exact: true }).check();
   await expect.poll(() => writes.length).toBe(1);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toEqual({ updates: { CLIENT_API_ENABLED: "false" } });
   await page.goto("/#/settings/library");
+  // A checklist that restarts Allstarr collects every tick, then asks once.
+  const libraries = page.locator('[data-setting="BACKEND_MUSIC_LIBRARY_IDS"]');
   await page.getByRole("checkbox", { name: "Concert recordings", exact: true }).check();
-  const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toContainText("Restart Allstarr to apply?");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Concert recordings", exact: true })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Music", exact: true }).uncheck();
+  await expect(libraries.getByRole("button", { name: "Apply and restart", exact: true })).toBeVisible();
+  await expect(libraries).toContainText("Not applied yet.");
   expect(writes.length).toBe(2);
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await libraries.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Music", exact: true })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Concert recordings", exact: true })).not.toBeChecked();
+  await expect(libraries.getByRole("button", { name: "Apply and restart", exact: true })).toHaveCount(0);
+  // Ticking a box back to where it was leaves nothing to apply.
+  await page.getByRole("checkbox", { name: "Concert recordings", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Concert recordings", exact: true }).uncheck();
+  await expect(libraries.getByRole("button", { name: "Apply and restart", exact: true })).toHaveCount(0);
+  expect(writes.length).toBe(2);
+  await page.getByRole("checkbox", { name: "Concert recordings", exact: true }).check();
+  await libraries.getByRole("button", { name: "Apply and restart", exact: true }).click();
+  await expect.poll(() => writes.length).toBe(3);
+  expect(writes[2]).toEqual({ updates: { BACKEND_MUSIC_LIBRARY_IDS: "music,books" } });
+  await expect(libraries.getByRole("button", { name: "Apply and restart", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Concert recordings", exact: true })).toBeChecked();
   await page.goto("/#/settings/advanced");
   await expect(page.getByText("Set in your deployment")).toBeVisible();
 });
@@ -619,15 +641,15 @@ test("Settings categories scroll on their own, apart from the page", async ({ pa
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
-test("Single sign-on fields stay folded until needed and browser origins live under Apps", async ({ page }) => {
+test("Single sign-on fields stay folded until needed and allowed websites live under Apps", async ({ page }) => {
   await fixture(page);
   await page.goto("/#/settings/people");
   await expect(page.getByLabel("Issuer address", { exact: true })).toHaveCount(0);
   await page.getByRole("switch", { name: "Enable single sign-on", exact: true }).check();
   await expect(page.getByLabel("Issuer address", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Browser origins", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Websites that may use the API", { exact: true })).toHaveCount(0);
   await page.goto("/#/settings/apps");
-  await expect(page.getByLabel("Browser origins", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Websites that may use the API", { exact: true })).toBeVisible();
 });
 
 test("Health skips are neutral and repeated open problems are grouped", async ({ page }) => {
@@ -642,7 +664,7 @@ test("Health skips are neutral and repeated open problems are grouped", async ({
   await expect(group).toContainText("2");
   await group.click();
   await expect(page.getByText("Source 1", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Add your channel", exact: true }).click();
+  await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Add an alert channel", exact: true })).toBeVisible();
 });
 
@@ -693,9 +715,18 @@ test("Quality changes save and undo, and source filters remember the selected li
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toEqual({ updates: { AUDIO_QUALITY: "CdLossless" } });
-  await page.getByRole("switch", { name: "Prefer your own music when unsure", exact: true }).uncheck();
+  // Preferring your own copy is a matching choice: it lives in Library now, with its points beside it.
+  await expect(page.getByRole("switch", { name: "Prefer your own music when unsure", exact: true })).toHaveCount(0);
+  await page.goto("/#/settings/library");
+  const matching = page.getByRole("form", { name: "Matching settings", exact: true });
+  await expect(matching).toContainText(
+    "When no version is a clear match, prefer your own copy over a service's if it scores within this many points.",
+  );
+  await expect(matching.getByLabel("Points", { exact: true })).toHaveValue("7");
+  await matching.getByRole("switch", { name: "Prefer your own music when unsure", exact: true }).uncheck();
   await expect.poll(() => writes.length).toBe(3);
   expect(writes[2]).toEqual({ updates: { MATCHING_LOCAL_PREFERENCE_PERCENT: "0" } });
+  await expect(matching.getByLabel("Points", { exact: true })).toHaveCount(0);
   await page.goto("/#/settings/sources");
   await page
     .getByRole("radiogroup", { name: "Source orders", exact: true })
@@ -745,12 +776,13 @@ test("Libraries save named selections and an empty value for all libraries", asy
   const writes = await fixture(page);
   await page.goto("/#/settings/library");
   await expect(page.getByRole("group", { name: "Libraries to use", exact: true })).toBeVisible();
+  const libraries = page.getByRole("group", { name: "Libraries to use", exact: true });
   await page.getByRole("checkbox", { name: "Concert recordings", exact: true }).check();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Restart and apply", exact: true }).click();
+  await libraries.getByRole("button", { name: "Apply and restart", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toEqual({ updates: { BACKEND_MUSIC_LIBRARY_IDS: "music,books" } });
   await page.getByRole("checkbox", { name: "All libraries", exact: true }).check();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Restart and apply", exact: true }).click();
+  await libraries.getByRole("button", { name: "Apply and restart", exact: true }).click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toEqual({ updates: { BACKEND_MUSIC_LIBRARY_IDS: "" } });
   await expect(page.getByRole("checkbox", { name: "All libraries", exact: true })).toBeChecked();

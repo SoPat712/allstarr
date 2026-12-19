@@ -175,7 +175,7 @@ for (const viewport of viewports) {
       await expect(page.getByRole("heading", { name: "Music sources", level: 2 })).toBeVisible();
       await expect(page.getByText(/Which services Allstarr asks, in what order/)).toBeVisible();
       await expect(page.getByRole("button", { name: "Save playback and matching" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Move Jellyfin up" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Move Jellyfin" })).toHaveCount(0);
       await expect(page.locator(".provider-art").first()).toHaveCSS("border-top-width", "0px");
       const savePlayback = page.getByRole("button", { name: "Save Playback", exact: true });
       await expect(savePlayback).toHaveCount(0);
@@ -248,7 +248,7 @@ for (const viewport of viewports) {
           .getByRole("button", { name: "Verify saved files", exact: true }),
       ).toBeEnabled();
       await clickWhenStable(
-        storage.locator(".cache-diagnostics-card").getByRole("button", { name: "Purge all cache", exact: true }),
+        storage.locator(".cache-diagnostics-card").getByRole("button", { name: "Clear all cache", exact: true }),
       );
       const dialog = page.getByRole("alertdialog", { name: "Remove cached files?" });
       await expect(dialog).toBeVisible();
@@ -273,7 +273,7 @@ for (const viewport of viewports) {
       await expect(connect.getByRole("button", { name: /^(Connect|Save changes)$/ })).toBeInViewport();
       await page.getByRole("button", { name: "Close source connection dialog" }).click();
       await page.goto("#/settings/discovery");
-      await page.getByRole("button", { name: "Edit connection", exact: true }).click();
+      await page.getByRole("button", { name: "Set up", exact: true }).click();
       const soundConnection = page.getByRole("form", { name: "AudioMuse connection", exact: true });
       await expect(soundConnection.getByLabel("AudioMuse address", { exact: true })).toBeVisible();
       await soundConnection.getByRole("button", { name: "Save", exact: true }).scrollIntoViewIfNeeded();

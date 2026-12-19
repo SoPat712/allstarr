@@ -450,6 +450,7 @@
   {#if error}<ErrorState
       title="Access could not be saved"
       detail={error}
+      administrator
       onretry={() => (saved ? save() : load())}
     />{/if}
 </article>
@@ -473,17 +474,17 @@
             server doesn’t support it.{:else if !backend.connectionSaved}{" "}Save the media-server connection first.{/if}
         </small>
       </div>
-      <Button
-        variant="outline"
-        disabled={!backend?.supported || !backend.connectionSaved}
-        onclick={() => {
-          editing = true;
-          enabled = true;
-          restored = false;
-        }}
-      >
-        {connected ? "Change…" : "Set up…"}
-      </Button>
+      {#if backend?.supported}<Button
+          variant="outline"
+          disabled={!backend.connectionSaved}
+          onclick={() => {
+            editing = true;
+            enabled = true;
+            restored = false;
+          }}
+        >
+          {connected ? "Change…" : "Set up…"}
+        </Button>{/if}
     </div>
   </section>
 {/if}

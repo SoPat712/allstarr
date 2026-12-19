@@ -136,15 +136,18 @@ test("Settings loads only the active section owners", async ({ page }) => {
   requests.length = 0;
   await page
     .getByRole("navigation", { name: "Settings categories" })
-    .getByRole("link", { name: /^Backups and health/ })
+    .getByRole("link", { name: /^Backups/ })
     .click();
-  await expect(page.getByRole("heading", { name: "Backups and health", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backups", level: 2 })).toBeVisible();
   await expect.poll(() => requests.includes("/api/admin/storage")).toBe(true);
   expect(requests).not.toContain("/api/admin/config");
   expect(requests).not.toContain("/api/admin/cache");
 
   requests.length = 0;
-  await page.getByRole("link", { name: /^Walk through setup again/ }).click();
+  await page
+    .getByRole("navigation", { name: "Settings categories" })
+    .getByRole("link", { name: /^Setup guide/ })
+    .click();
   await page.getByRole("button", { name: "Review previous settings", exact: true }).click();
   await expect.poll(() => requests.includes("/api/admin/config/migration/status")).toBe(true);
 });
@@ -359,8 +362,6 @@ test("Audio quality supports keyboard changes, provider outcomes, save, and relo
   await expect(sends.getByRole("listitem").filter({ hasText: "Apple Music" })).toContainText("Asks for AAC 320 kbps");
   await expect(sends.getByRole("listitem").filter({ hasText: "Deezer" })).toContainText("Asks for MP3 320 kbps");
   await sends.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByText("Preference window", { exact: true }).click();
-  await expect(page.getByLabel("Preference window (points)", { exact: true })).toHaveValue("7");
   await expect.poll(() => saved).toBe("High");
   await page.reload();
   await expect(page.getByRole("slider", { name: "Audio quality" })).toHaveAttribute("aria-valuetext", /High lossy/);
@@ -439,8 +440,8 @@ test("Settings preserves dirty drafts during live refresh and shows one page at 
     .getByRole("link")
     .evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
   expect(rows.every(height => height >= 44)).toBe(true);
-  await categories.getByRole("link", { name: /^Backups and health/ }).click();
-  await expect(page.getByRole("heading", { name: "Backups and health", level: 2 })).toBeVisible();
+  await categories.getByRole("link", { name: /^Backups/ }).click();
+  await expect(page.getByRole("heading", { name: "Backups", level: 2 })).toBeVisible();
   await expect(categories).toBeHidden();
 });
 
@@ -489,7 +490,7 @@ test("Maintenance reports cache budgets and confirms category purge", async ({ p
   await expect(card.getByText("Stale account scopes")).toBeVisible();
   await card.getByText("Category budgets").click();
   await expect(card.getByText(/media-assets/)).toBeVisible();
-  await card.getByRole("button", { name: "Purge", exact: true }).click();
+  await card.getByRole("button", { name: "Clear", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "Remove cached files?" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Remove cache" }).click();
@@ -500,20 +501,26 @@ test("Maintenance reports cache budgets and confirms category purge", async ({ p
     .toBe(true);
 });
 
-test("Administrators can walk through finished setup again from Maintenance", async ({ page }) => {
+test("Administrators can walk through finished setup again from its own Settings row", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await mockApi(page);
-  await page.goto("#/settings/maintenance");
-  await page.getByRole("link", { name: /^Walk through setup again/ }).click();
+  await page.goto("#/settings");
+  const categories = page.getByRole("navigation", { name: "Settings categories", exact: true });
+  await categories.getByRole("link", { name: /^Setup guide/ }).click();
   const setup = page.getByRole("region", { name: "Set up Allstarr" });
   await expect(setup).toBeVisible();
+  // Finished setup says so plainly, without a step counter or an empty progress bar.
+  const status = page.locator(".setup-progress");
+  await expect(status).toHaveText("Setup finished");
+  await expect(status.locator('.status-gauge, [role="img"]')).toHaveCount(0);
+  await expect(page.locator(".settings-page-head").getByText("This server", { exact: true })).toBeVisible();
   await setup.getByRole("button", { name: "Open", exact: true }).click();
   await expect(setup.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
   await setup.getByRole("button", { name: "Back to all steps", exact: true }).click();
   await expect(setup.getByRole("list", { name: "Setup steps", exact: true })).toBeVisible();
   // Setup was finished before, so walking through it again offers no second "Finish setup".
   await expect(setup.getByRole("button", { name: "Finish setup" })).toHaveCount(0);
-  await expect(setup).toContainText("Setup is finished. Any step can be opened again.");
+  await expect(setup).not.toContainText("Setup is finished");
   await page.keyboard.press("Escape");
   await expect(setup).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -578,8 +585,8 @@ for (const width of [390, 1280])
       await expect(page.locator(".settings-page-head").getByText("Everyone", { exact: true })).toBeVisible();
       await expect(group.getByText("Drag to reorder. Saves as you drop.", { exact: true })).toBeVisible();
       await expect(group.getByRole("listitem").first()).toContainText("Deezer");
-      await group.locator('summary[aria-label="Reorder SoundCloud"]').click();
-      await group.getByRole("button", { name: "Move SoundCloud up", exact: true }).click();
+      await group.getByRole("button", { name: "Move SoundCloud", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
       await expect.poll(() => writes.at(-1)?.MULTI_PROVIDER_METADATA_ORDER).toBe("soundcloud,deezer");
       await expect(group.getByRole("listitem").first()).toContainText("SoundCloud");
       await page.screenshot({ path: `test-results/search-order-${width}-${theme}.png`, fullPage: true });
@@ -744,3 +751,13 @@ for (const width of [390, 1280])
       await page.screenshot({ path: `test-results/solver-${width}-${scheme}.png`, fullPage: true });
     });
   }
+
+test("People keeps the household fallback sentence but no unusable button when the server can't use it", async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.goto("#/settings/people");
+  const permissions = page.getByRole("region", { name: "Playlist editing", exact: true });
+  await expect(permissions).toContainText("Your media server doesn’t support it.");
+  await expect(permissions.getByRole("button", { name: "Set up…", exact: true })).toHaveCount(0);
+});
