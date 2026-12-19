@@ -176,7 +176,7 @@ describe("summarizeHome", () => {
     const snapshot: HomeSnapshot = {
       failures: [],
       stats: {
-        activeJobs: 1, linkedPlaylists: 2, playableTracks: 6, unresolvedTracks: 2,
+        activeJobs: 1, linkedPlaylists: 2, pausedPlaylists: 1, playableTracks: 6, unresolvedTracks: 2,
         completedListens: 12, currentWeekListens: 24, previousWeekListens: 20,
         scrobbleDeliveries: 2, cacheTracks: 3, keptTracks: 4,
       },
@@ -185,6 +185,7 @@ describe("summarizeHome", () => {
     expect(summarizeHome(snapshot)).toEqual({
       activeJobs: 1,
       managed: 2,
+      paused: 1,
       playable: 6,
       unresolved: 2,
     });

@@ -50,6 +50,25 @@ public sealed class AdminUiStorageCountTests
     }
 
     [Fact]
+    public void Songs_imported_from_version_2_count_as_kept_where_they_already_are()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"allstarr-home-imported-{Guid.NewGuid():N}");
+        var downloadRoot = Path.Combine(root, "downloads");
+        var original = Path.Combine(root, "v2-kept", "Daft Punk", "Get Lucky.flac");
+        Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+        File.WriteAllText(original, "fixture");
+        var missing = Path.Combine(root, "v2-kept", "gone.flac");
+        try
+        {
+            var counts = AdminUiController.CountExistingStorageMappings([original, original, missing], downloadRoot,
+                Path.Combine(root, "kept"), imported: [original, missing]);
+            Assert.Equal((0, 1), counts);
+            Assert.Equal(0, AdminUiController.CountExistingStorageMappings([original], downloadRoot).KeptTracks);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void StorageCountsDoNotCountTheSameOwnedPathTwice()
     {
         var root = Path.Combine(Path.GetTempPath(), $"allstarr-home-duplicate-{Guid.NewGuid():N}");

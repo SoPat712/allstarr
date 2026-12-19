@@ -33,10 +33,10 @@
   }
   const segment = (label: string, value: number, tone: StatusSegment["tone"]): StatusSegment => ({ label, value, tone });
   const tiles = $derived([
-    { title: "Library", pending: !loaded.indexedSongs, state: !stats ? "Not available" : total ? summary.unresolved ? "Some need matches" : "All playable" : summary.managed ? "Waiting for first sync" : "No playlists yet", tone: !stats || !total ? "neutral" : summary.unresolved ? "warn" : "ok",
+    { title: "Library", pending: !loaded.indexedSongs, state: !stats ? "Not available" : total ? summary.unresolved ? "Some need matches" : "All playable" : !summary.managed ? "No playlists yet" : summary.paused === summary.managed ? "Paused" : "Waiting for first sync", tone: !stats || !total ? "neutral" : summary.unresolved ? "warn" : "ok",
       number: stats ? summary.playable.toLocaleString() : null, label: stats ? `${countNoun(summary.playable, "song")} in ${countLabel(summary.managed, "playlist")}` : null,
-      detail: indexedSongs !== null && snapshot.status?.backendType ? `${countLabel(indexedSongs, "song")} indexed in ${snapshot.status.backendType}` : null,
-      href: "#/library/playlists", link: "Open playlists", gauge: stats ? [segment("Playable", summary.playable, "good"), segment("Needs a match", summary.unresolved, "warn")] : [] },
+      detail: [summary.paused ? `${countLabel(summary.paused, "playlist")} paused` : "", indexedSongs !== null && snapshot.status?.backendType ? `${countLabel(indexedSongs, "song")} indexed in ${snapshot.status.backendType}` : ""].filter(Boolean).join(" · ") || null,
+      href: "#/library/playlists", link: summary.paused ? "Review playlists" : "Open playlists", gauge: stats ? [segment("Playable", summary.playable, "good"), segment("Needs a match", summary.unresolved, "warn")] : [] },
     { title: "Matches", pending: !loaded.matchStats, state: !matchStats ? "Not checked" : needsReview ? `${needsReview} to check` : "Up to date", tone: !matchStats ? "neutral" : needsReview ? "warn" : "ok",
       number: matchStats?.matched?.toLocaleString() ?? null, label: matchStats ? "matched" : null,
       detail: matchStats?.automatic != null && matchStats.manualMatches != null && matchStats.attention != null ? `${matchStats.automatic.toLocaleString()} by Allstarr · ${matchStats.manualMatches.toLocaleString()} by you · ${matchStats.attention.toLocaleString()} unsure` : null,

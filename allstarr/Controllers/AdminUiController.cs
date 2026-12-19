@@ -1,4 +1,5 @@
 using allstarr.Core.Caching;
+using allstarr.Core.ManagedFiles;
 using allstarr.Core.Providers;
 using System.Diagnostics;
 using allstarr.Core.Health;
@@ -402,7 +403,8 @@ public class AdminUiController : ControllerBase
             linksQuery = linksQuery.Where(item => item.OwnerUserId == ownerUserId);
         }
 
-        var linkIds = await linksQuery.Select(item => item.Id).ToArrayAsync(cancellationToken);
+        var links = await linksQuery.Select(item => new { item.Id, item.Enabled }).ToArrayAsync(cancellationToken);
+        var linkIds = links.Select(item => item.Id).ToArray();
         // These walk every song of every playlist, and Home stays open and refreshing.
         var playlistsRead = Timed("playlists", () => services.GetService<RecentValues>() is { } recentValues && services.GetService<IServiceScopeFactory>() is { } scopes
             ? recentValues.GetAsync($"home-playlists:{countsOwner}:{countsViewer}:{string.Join(',', linkIds)}", TimeSpan.FromMinutes(1), async token =>
@@ -456,6 +458,7 @@ public class AdminUiController : ControllerBase
             stats = new
             {
                 linkedPlaylists = linkIds.Length,
+                pausedPlaylists = links.Count(item => !item.Enabled),
                 playableTracks = playlistCounts.PlayableTracks,
                 unresolvedTracks = playlistCounts.UnresolvedTracks,
                 activeJobs,
@@ -569,7 +572,13 @@ public class AdminUiController : ControllerBase
         var paths = await context.DownloadedSongMappings.AsNoTracking().Select(item => item.LocalPath).ToArrayAsync(cancellationToken);
         var managed = await context.ManagedFiles.AsNoTracking().Where(item => item.RemovedAt == null)
             .Select(item => item.CanonicalPath).ToArrayAsync(cancellationToken);
-        return CountExistingStorageMappings(paths.Concat(managed), downloadRoot, keptRoot, cacheRoot);
+        // Songs version 2 kept or downloaded stay where they were, outside these folders; the Kept page lists them, so
+        // they count as kept here too.
+        var imported = await (from adoption in context.Set<LegacyMediaAdoptionRecord>().AsNoTracking()
+                              join file in context.ManagedFiles.AsNoTracking() on adoption.ManagedFileId equals file.Id
+                              where file.RemovedAt == null
+                              select file.CanonicalPath).ToArrayAsync(cancellationToken);
+        return CountExistingStorageMappings(paths.Concat(managed), downloadRoot, keptRoot, cacheRoot, imported);
     }
 
     private static bool IsStoredUnder(string path, string root)
@@ -590,13 +599,23 @@ public class AdminUiController : ControllerBase
         IEnumerable<string> paths,
         string downloadRoot,
         string? keptRoot = null,
-        string? cacheRoot = null)
+        string? cacheRoot = null,
+        IEnumerable<string>? imported = null)
     {
         var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var cacheTracks = 0;
         var keptTracks = 0;
+        var importedPaths = new HashSet<string>(seen.Comparer);
+        foreach (var path in imported ?? [])
+            try { importedPaths.Add(Path.GetFullPath(path)); }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { }
         foreach (var path in paths)
         {
+            if (importedPaths.Contains(Path.GetFullPath(path)))
+            {
+                if (System.IO.File.Exists(path) && seen.Add(Path.GetFullPath(path))) keptTracks++;
+                continue;
+            }
             if (!System.IO.File.Exists(path) || !seen.Add(Path.GetFullPath(path))) continue;
             if (IsStoredUnder(path, cacheRoot ?? Path.Combine(downloadRoot, "cache")) ||
                 IsStoredUnder(path, Path.Combine(downloadRoot, "transcoded")))

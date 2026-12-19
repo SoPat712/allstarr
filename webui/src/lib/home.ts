@@ -127,6 +127,7 @@ export function summarizeHome(snapshot: HomeSnapshot) {
   return {
     activeJobs: snapshot.stats?.activeJobs ?? 0,
     managed: snapshot.stats?.linkedPlaylists ?? 0,
+    paused: snapshot.stats?.pausedPlaylists ?? 0,
     playable: snapshot.stats?.playableTracks ?? 0,
     unresolved: snapshot.stats?.unresolvedTracks ?? 0,
   };

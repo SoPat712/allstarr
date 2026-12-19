@@ -274,6 +274,7 @@ export type HomeOverview = {
     linkedPlaylists: number;
     playableTracks: number;
     unresolvedTracks: number;
+    pausedPlaylists?: number;
     activeJobs: number;
     waitingJobs?: number;
     completedJobsToday?: number;
