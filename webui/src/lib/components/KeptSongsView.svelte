@@ -9,6 +9,7 @@
   import { compareKeptBy, downloadQualityLabel, filterDownloads, formatDownloadSize, groupDownloadSongs, keptByText, lowerDownloadQuality, qualityDetails, qualityWarning, type DownloadSort } from "$lib/downloads";
   import { findProviderDefinition, providerDisplayName } from "$lib/sources";
   import { libraryPromotions, type KeptPromotionContext, type PromotionRequest } from "$lib/library-promotion-api";
+  import { onboarding } from "$lib/access-api";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
   import { newReportRequestId as newRequestId } from "$lib/support";
@@ -181,7 +182,10 @@
   }
   const scheduler = createRefreshScheduler(refresh, 250, 1000);
   function resetFilters() { query = ""; providerFilter = ""; segment = "all"; writeFilter("library.kept.filter", "all"); }
+  // Version 2's kept songs that wait for an administrator's import (Subsonic can't tell who that is on its own).
+  let waitingImport = $state(0);
   onMount(() => {
+    void onboarding.status().then(state => waitingImport = state.migration.waitingForAdministrator?.find(part => part.part === "kept_files")?.count ?? 0).catch(() => {});
     segment = readFilter("library.kept.filter", ["all", "explicit", "lower"]) ?? "all";
     controlsOpen = segment !== "all";
     void refresh();
@@ -238,7 +242,7 @@
         </tbody>
       {/each}
       </LibraryDownloadTable>
-    </div>{:else if files.length}<EmptyState title="No songs match these filters" description="Try another source, search, or filter.">{#snippet action()}<Button variant="outline" onclick={resetFilters}>Show all songs</Button>{/snippet}</EmptyState>{:else}<EmptyState title="No kept songs" description="Use Keep on a cached song to save it permanently." />{/if}
+    </div>{:else if files.length}<EmptyState title="No songs match these filters" description="Try another source, search, or filter.">{#snippet action()}<Button variant="outline" onclick={resetFilters}>Show all songs</Button>{/snippet}</EmptyState>{:else if waitingImport}<EmptyState title="No kept songs yet" description={`${countLabel(waitingImport, "song")} from Allstarr 2 ${waitingImport === 1 ? "waits" : "wait"} for the import. Bring them over in setup; the files stay where they are.`}>{#snippet action()}<Button href="#/settings/setup?step=legacy-environment">Open the import</Button>{/snippet}</EmptyState>{:else}<EmptyState title="No kept songs" description="Use Keep on a cached song to save it permanently." />{/if}
   {/if}
 </section>
 {#if selectedFile}<LibraryPromotionAddPanel bind:open recordingId={request?.recordingId ?? ""} backendLibraryId={request?.backendLibraryId} rootId={request?.rootId} {providers} {administrator} {setupRequired} title={selectedFile.album || selectedFile.title} description={selectedFile.artist} cover={selectedFile.artworkUrl} onPrevious={selectedIndex > 0 ? () => openSong(navigationFiles[selectedIndex - 1]) : undefined} onNext={selectedIndex >= 0 && selectedIndex < navigationFiles.length - 1 ? () => openSong(navigationFiles[selectedIndex + 1]) : undefined}>

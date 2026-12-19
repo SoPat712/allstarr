@@ -322,3 +322,23 @@ for (const run of [1, 3]) {
     }
   });
 }
+
+test("Home and Kept say a paused playlist and version 2's waiting songs as they are", async ({ page }) => {
+  await mockApi(page);
+  const home = structuredClone(responses["/api/admin/ui/home"]) as { stats: Record<string, unknown> };
+  home.stats = { ...home.stats, linkedPlaylists: 1, pausedPlaylists: 1, playableTracks: 0, unresolvedTracks: 0 };
+  await page.route("**/api/admin/ui/home", (route) => route.fulfill({ json: home }));
+  await page.goto("#/");
+  const library = page.locator(".setup-tile").filter({ has: page.getByRole("heading", { name: "Library" }) });
+  await expect(library).toContainText("Paused");
+  await expect(library).toContainText("1 playlist paused");
+  await expect(library).not.toContainText("Waiting for first sync");
+
+  const onboarding = structuredClone(responses["/api/admin/onboarding/status"]) as { migration?: Record<string, unknown> };
+  onboarding.migration = { ...onboarding.migration, waitingForAdministrator: [{ part: "kept_files", reason: "administrator_unknown", count: 1 }] };
+  await page.route("**/api/admin/onboarding/status", (route) => route.fulfill({ json: onboarding }));
+  await page.route("**/api/admin/downloads?*", (route) => route.fulfill({ json: { storage: "kept", files: [], totalSize: 0, totalSizeFormatted: "0 B", count: 0, managedCount: 0, diagnosticCount: 0 } }));
+  await page.goto("#/library/kept");
+  await expect(page.getByText("1 song from Allstarr 2 waits for the import.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open the import" })).toHaveAttribute("href", "#/settings/setup?step=legacy-environment");
+});
