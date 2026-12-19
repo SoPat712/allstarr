@@ -136,7 +136,7 @@ const guideSteps = [
     id: "sources",
     title: "Choose your sources",
     explanation:
-      "SquidWTF is no longer available. The built-in Monochrome source needs no account and can play a song another source has found, but it can't search. To search and play music you do not own, connect a Deezer or Qobuz account or install an extension. Accounts brought over from version 2 are switched on only if their sign-in still works.",
+      "SquidWTF is no longer available, and nothing is chosen in its place. To search and play music you do not own, connect a Deezer or Qobuz account or install an extension. Accounts brought over from version 2 are switched on only if their sign-in still works.",
     required: false,
     href: "#/sources/services",
   },
@@ -261,7 +261,7 @@ for (const width of [390, 1280])
         "href",
         "#/sources/services",
       );
-      await expect(guide.getByText(/Monochrome source needs no account/)).toBeVisible();
+      await expect(guide.getByText(/nothing is chosen in its place/)).toBeVisible();
       // Every installation is asked about the extension catalog; only one from version 2 hears about SquidWTF.
       const offer = guide.getByRole("region", { name: "Use the SpotiFLAC extensions?" });
       await expect(offer.getByRole("button", { name: "Yes, add this catalog" })).toBeVisible();
