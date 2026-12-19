@@ -94,13 +94,11 @@ internal sealed partial class RedactingConsoleLogger(
             {
                 if (key == "{OriginalFormat}")
                 {
-                    template = SafeOperationalText.Sanitize(value?.ToString(), 2000);
+                    template = SafeOperationalText.Sanitize(value?.ToString(), 2000, template: true);
                     continue;
                 }
 
-                fields[key] = SensitiveFieldName().IsMatch(key)
-                    ? "<redacted>"
-                    : SafeValue(value);
+                fields[key] = Field(key, value);
             }
         }
         else
@@ -187,12 +185,15 @@ internal sealed partial class RedactingConsoleLogger(
 
             foreach (var (key, value) in values)
             {
-                fields[key] = SensitiveFieldName().IsMatch(key)
-                    ? "<redacted>"
-                    : SafeValue(value);
+                fields[key] = Field(key, value);
             }
         }
     }
+
+    // A field whose name suggests a secret is redacted, unless its value is one of the program's own enum names (a
+    // readiness state, say), which can never hold one.
+    private static object? Field(string key, object? value) =>
+        value is Enum known ? known.ToString() : SensitiveFieldName().IsMatch(key) ? "<redacted>" : SafeValue(value);
 
     private sealed record LogScope(object State, LogScope? Parent);
 
@@ -216,7 +217,7 @@ internal sealed partial class RedactingConsoleLogger(
     }
 
     [GeneratedRegex(
-        "(^key$)|(^error$)|(^message$)|([.]message$)|token|password|secret|cookie|authorization|credential|api.?key|client.?id|private.?key|cachekey|connectionstring|dsn|arl|(^body$)|([.]body$)|(^xml$)|([.]xml$)|(^json$)|([.]json$)|header|commandtext|parameters|sessionid|playsessionid|(^response$)|([.]response$)|(^content$)|([.]content$)|payload|exception|preview|reasonphrase|querystring|^code$|^state$|nonce|code_verifier",
+        "(^key$)|(^error$)|(^message$)|([.]message$)|token|password|secret|cookie|authorization|credential|api.?key|client.?id|private.?key|cachekey|connectionstring|dsn|arl|(^body$)|([.]body$)|(^xml$)|([.]xml$)|(^json$)|([.]json$)|header|commandtext|parameters|sessionid|playsessionid|(^response$)|([.]response$)|(^content$)|([.]content$)|payload|exception(?!type$)|preview|reasonphrase|querystring|^code$|^state$|nonce|code_verifier",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SensitiveFieldName();
 }

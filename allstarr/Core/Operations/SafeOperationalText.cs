@@ -4,7 +4,11 @@ namespace allstarr.Core.Operations;
 
 public static partial class SafeOperationalText
 {
-    public static string? Sanitize(string? value, int maxLength = 1000)
+    /// <summary>
+    /// Text with secrets taken out. For a log message template, <paramref name="template"/> keeps a placeholder after a
+    /// word such as "token:" ("expired token: {DeviceId}"): it names a field, whose value is redacted on its own.
+    /// </summary>
+    public static string? Sanitize(string? value, int maxLength = 1000, bool template = false)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -14,7 +18,7 @@ public static partial class SafeOperationalText
         var sanitized = value.Replace('\r', ' ').Replace('\n', ' ').Trim();
         sanitized = StreamTokenPattern().Replace(sanitized, "$1<redacted>");
         sanitized = UrlPattern().Replace(sanitized, match => SanitizeUrl(match.Value));
-        sanitized = CredentialPattern().Replace(sanitized, "$1=<redacted>");
+        sanitized = (template ? TemplateCredentialPattern() : CredentialPattern()).Replace(sanitized, "$1=<redacted>");
         return sanitized.Length <= maxLength ? sanitized : sanitized[..maxLength];
     }
 
@@ -51,4 +55,9 @@ public static partial class SafeOperationalText
         @"\b(token|password|secret|cookie|authorization|api[_-]?key|arl|code|state|nonce|code_verifier|client_secret)\s*[=:]\s*[^\s,;]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CredentialPattern();
+
+    [GeneratedRegex(
+        @"\b(token|password|secret|cookie|authorization|api[_-]?key|arl|code|state|nonce|code_verifier|client_secret)\s*[=:]\s*(?!\{[A-Za-z0-9_@]+(?::[^{}\s]*)?\}(?=[\s,;.)]|$))[^\s,;]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TemplateCredentialPattern();
 }

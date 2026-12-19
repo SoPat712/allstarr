@@ -247,6 +247,42 @@ public sealed class OperationalObservabilityTests
         Assert.DoesNotContain("raw upstream account payload", log, StringComparison.Ordinal);
     }
 
+    private enum FixtureReadiness { NeedsAuthentication }
+
+    [Fact]
+    public void RuntimeLogger_KeepsExceptionTypesStatesAndPlaceholdersButStillRedactsSecrets()
+    {
+        var error = new StringWriter();
+        var output = new StringWriter();
+        using var provider = new RedactingConsoleLoggerProvider(
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Logging:LogLevel:Default"] = "Debug"
+            }).Build(),
+            output,
+            error);
+        var logger = provider.CreateLogger("allstarr.fixture");
+
+        logger.LogWarning("Typed provider stream route failed safely for {Provider} ({ExceptionType})", "deezer",
+            nameof(UnauthorizedAccessException));
+        logger.LogInformation("Apple download readiness: {State} ({ReasonCode})", FixtureReadiness.NeedsAuthentication, "ready");
+        logger.LogWarning("Removing session with expired token: {DeviceId}", "fixture-device");
+        logger.LogWarning("Sign-in answered with {State} and {Exception} for token={Token}; raw text token: fixture-raw-secret",
+            "fixture-oauth-state", "fixture exception text", "fixture-private-token");
+
+        var log = error + output.ToString();
+        Assert.Contains("\"ExceptionType\":\"UnauthorizedAccessException\"", log, StringComparison.Ordinal);
+        Assert.Contains("\"State\":\"NeedsAuthentication\"", log, StringComparison.Ordinal);
+        Assert.Contains("Removing session with expired token: {DeviceId}", log, StringComparison.Ordinal);
+        Assert.Contains("fixture-device", log, StringComparison.Ordinal);
+        Assert.Contains("token={Token}", log, StringComparison.Ordinal);
+        // A string state, an exception's text, a token field and a token written into the text stay hidden.
+        Assert.DoesNotContain("fixture-oauth-state", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture exception text", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture-private-token", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture-raw-secret", log, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void RuntimeLogger_HonorsLongestCategoryOverride()
     {
