@@ -2,23 +2,22 @@
   import { Button } from "$lib/components/ui/button";
   import { onMount } from "svelte";
   import { setupAccess } from "$lib/access-api";
-  // "new": access was never given (a fresh install, one set up without scan access, or an upgrade before its import);
-  // "broken": saved access stopped working.
+  import { settings as config } from "$lib/api";
+  // "new": access was never given (a fresh install, or one set up without scan access); "broken": saved access stopped
+  // working, or version 2's access waits to be restored from the import.
   let missing = $state<"" | "new" | "broken">("");
   onMount(() => {
     let active = true;
-    void setupAccess
-      .backend()
-      .then(({ settings }) => {
-        if (active)
-          missing =
-            !settings.supported || (settings.configured && !settings.needsReview)
-              ? ""
-              : settings.connectionSaved && settings.configured
-                ? "broken"
-                : "new";
-      })
-      .catch(() => {});
+    void (async () => {
+      const { settings } = await setupAccess.backend();
+      if (!settings.supported || (settings.configured && !settings.needsReview)) return;
+      // Only an upgrade's import can hold access to restore, so the import is asked only when nothing is saved.
+      const restorable =
+        settings.connectionSaved &&
+        !settings.configured &&
+        (await config.migrationStatus().catch(() => null))?.serviceAccessAvailable === true;
+      if (active) missing = settings.connectionSaved && (settings.configured || restorable) ? "broken" : "new";
+    })().catch(() => {});
     return () => {
       active = false;
     };
