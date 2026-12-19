@@ -1088,7 +1088,7 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ManagedConnectionTest_WithoutKnownTrackKeepsHealthyConnectionAndExplainsMissingSample()
+    public async Task ManagedConnectionTest_ChecksEachCapabilityWithoutTimingAPlay()
     {
         var secretStore = CreateSecretStore();
         var secret = await secretStore.StoreAsync(
@@ -1129,8 +1129,14 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
         Assert.True(document.RootElement.GetProperty("healthy").GetBoolean());
         Assert.Equal("api-latency", document.RootElement.GetProperty("metric").GetString());
-        Assert.Equal("media_sample_needs_known_track", document.RootElement.GetProperty("reasonCode").GetString());
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("reasonCode").ValueKind);
         Assert.False(document.RootElement.TryGetProperty("seekRung", out _));
+        // Every capability is reported on its own; timing a real play is left to the streaming check.
+        var capabilities = document.RootElement.GetProperty("capabilities").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("capability").GetString()!, item => item.GetProperty("health").GetString());
+        Assert.Contains(ProviderCapabilities.Metadata, capabilities.Keys);
+        Assert.Equal("healthy", capabilities[ProviderCapabilities.Streaming]);
+        Assert.Equal("unknown", capabilities[ProviderCapabilities.Download]);
         streaming.VerifyNoOtherCalls();
     }
 

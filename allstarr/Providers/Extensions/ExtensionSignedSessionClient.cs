@@ -30,6 +30,8 @@ public sealed record ExtensionSessionView(
     public bool RenewsAutomatically { get; init; }
     public bool Restored { get; init; }
     public string? LastRenewalFailure { get; init; }
+    // When the session was last granted, restored or renewed; null while signed out.
+    public DateTimeOffset? RenewedAt { get; init; }
     // Whether the sign-in helper can sign this connection in ("ready"), is doing so ("working") or could not ("failed");
     // null when it is off or this service cannot use it, and the administrator verifies by hand.
     public string? Helper { get; init; }
@@ -480,13 +482,18 @@ internal sealed class ExtensionSignedSessionClient
             return new(ExtensionSessionStates.SignedIn, record.ExpiresAt, null, reasonCode)
             {
                 RenewsAutomatically = !string.IsNullOrWhiteSpace(_config.Endpoints.Refresh) && TryExpiry(record, out _),
-                LastRenewalFailure = _lastRenewalFailure
+                LastRenewalFailure = _lastRenewalFailure,
+                RenewedAt = SessionChangedAt(record)
             };
         if (_pendingAuthUrl != null)
             return new(ExtensionSessionStates.VerificationPending, null, _pendingAuthUrl, reasonCode);
         var expired = !string.IsNullOrWhiteSpace(record.SessionId) && !string.IsNullOrWhiteSpace(record.SessionSecret);
         return expired
-            ? new(ExtensionSessionStates.Expired, record.ExpiresAt, null, reasonCode) { LastRenewalFailure = _lastRenewalFailure }
+            ? new(ExtensionSessionStates.Expired, record.ExpiresAt, null, reasonCode)
+            {
+                LastRenewalFailure = _lastRenewalFailure,
+                RenewedAt = SessionChangedAt(record)
+            }
             : new(ExtensionSessionStates.SignedOut, null, null, reasonCode);
     }
 
@@ -526,7 +533,8 @@ internal sealed class ExtensionSignedSessionClient
                 SessionSecret = exchanged.SessionSecret,
                 ExpiresAt = exchanged.ExpiresAt,
                 RenewalExpiresAt = null,
-                SignedOutByAdministrator = false
+                SignedOutByAdministrator = false,
+                SessionChangedAt = _timeProvider.GetUtcNow()
             });
             _pendingAuthUrl = null;
             _manualVerificationExpiresAt = null;
@@ -628,7 +636,7 @@ internal sealed class ExtensionSignedSessionClient
                     return SessionResult.Failed("unexpected_response", "The renewed sign-in did not extend its expiry.");
                 if (authorizeBeforeSave != null && !await authorizeBeforeSave(cancellationToken))
                     return SessionResult.Failed("context_changed", "The connection changed before sign-in completed.");
-                Save(record with { SessionId = boot.SessionId, SessionSecret = boot.SessionSecret, ExpiresAt = boot.ExpiresAt, RenewalExpiresAt = null, SignedOutByAdministrator = false });
+                Save(record with { SessionId = boot.SessionId, SessionSecret = boot.SessionSecret, ExpiresAt = boot.ExpiresAt, RenewalExpiresAt = null, SignedOutByAdministrator = false, SessionChangedAt = _timeProvider.GetUtcNow() });
                 _pendingAuthUrl = null;
                 _lastRenewalFailure = null;
                 return SessionResult.Authenticated;
@@ -859,7 +867,8 @@ internal sealed class ExtensionSignedSessionClient
                 SessionId = refreshed?.SessionId ?? record.SessionId,
                 SessionSecret = refreshed?.SessionSecret ?? record.SessionSecret,
                 ExpiresAt = refreshed?.ExpiresAt ?? record.ExpiresAt,
-                RenewalExpiresAt = null
+                RenewalExpiresAt = null,
+                SessionChangedAt = _timeProvider.GetUtcNow()
             };
             if (string.IsNullOrWhiteSpace(refreshed?.ExpiresAt) || !TryExpiry(next, out var expiry) ||
                 expiry <= _timeProvider.GetUtcNow() || !HasUsableSession(next))
@@ -1093,6 +1102,15 @@ internal sealed class ExtensionSignedSessionClient
         }
     }
 
+    // Sessions saved before the time was stored fall back to when the file was last written, which is when the session
+    // last changed: reads never rewrite an existing file.
+    private DateTimeOffset? SessionChangedAt(SessionRecord record)
+    {
+        if (record.SessionChangedAt.HasValue) return record.SessionChangedAt;
+        try { return File.Exists(_statePath) ? new DateTimeOffset(File.GetLastWriteTimeUtc(_statePath), TimeSpan.Zero) : null; }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     private bool HasUsableSession(SessionRecord record) =>
         !string.IsNullOrWhiteSpace(record.SessionId) && !string.IsNullOrWhiteSpace(record.SessionSecret) &&
         (!TryExpiry(record, out var expiry) || expiry > _timeProvider.GetUtcNow());
@@ -1108,7 +1126,9 @@ internal sealed class ExtensionSignedSessionClient
 
     private sealed record SessionRecord(string InstallId, string? SessionId, string? SessionSecret, string? ExpiresAt,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenewalExpiresAt = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SignedOutByAdministrator = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SignedOutByAdministrator = false,
+        // When this session was last granted, restored or renewed; older checks that said "sign in" no longer apply.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SessionChangedAt = null);
     private sealed record ResponseData(HttpStatusCode StatusCode, string Body, IReadOnlyDictionary<string, object> Headers,
         int RetryAfterSeconds, TimeSpan? RetryDelta, DateTimeOffset? RetryDate)
     {

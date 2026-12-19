@@ -93,6 +93,9 @@ public sealed partial class ProviderAccountsController : ControllerBase
                                       !secret.RevokedAt.HasValue)
                 .ToList(),
             cancellationToken);
+        var overviews = HttpContext?.RequestServices?.GetService<allstarr.Core.Providers.ProviderAccountOverviewReader>() is { } reader
+            ? await reader.ReadAsync(accounts, cancellationToken)
+            : new Dictionary<Guid, allstarr.Core.Providers.ProviderAccountOverviewReader.Entry>();
         return Ok(new
         {
             listenersCanConnectOwnAccounts = _accountOptions.ListenersCanConnectOwnAccounts,
@@ -107,7 +110,8 @@ public sealed partial class ProviderAccountsController : ControllerBase
                 account.CreatedByUserId.HasValue ? users.GetValueOrDefault(account.CreatedByUserId.Value) : null,
                 configurations.GetValueOrDefault(account.Id),
                 CanChangeAudience(account, session),
-                CanManageAccount(account, session)))
+                CanManageAccount(account, session),
+                overviews.GetValueOrDefault(account.Id)?.Overview))
         });
     }
 
@@ -720,7 +724,8 @@ public sealed partial class ProviderAccountsController : ControllerBase
         string? creatorDisplayName = null,
         AccountConfigurationSummary? configuration = null,
         bool canChangeAudience = false,
-        bool canManage = true) => new
+        bool canManage = true,
+        allstarr.Core.Providers.ProviderAccountOverview? overview = null) => new
         {
             account.Id,
             account.ProviderId,
@@ -748,7 +753,18 @@ public sealed partial class ProviderAccountsController : ControllerBase
                 revoked = secret?.RevokedAt.HasValue ?? false
             },
             account.CreatedAt,
-            account.UpdatedAt
+            account.UpdatedAt,
+            // What Sources shows for this connection, from stored checks and the stored sign-in only.
+            summary = overview?.Summary,
+            working = overview?.Working ?? [],
+            failing = overview?.Failing ?? [],
+            checkedAt = overview?.CheckedAt,
+            session = overview?.Session is { } signIn
+                ? new { state = signIn.State, expiresAt = signIn.ExpiresAt, renewsAutomatically = signIn.RenewsAutomatically }
+                : null,
+            sessionRenewedAt = overview?.Session?.RenewedAt,
+            leftover = overview?.Leftover ?? false,
+            leftoverReason = overview?.LeftoverReason
         };
 
     private async Task<Dictionary<Guid, AccountConfigurationSummary>> ReadAccountConfigurationsAsync(

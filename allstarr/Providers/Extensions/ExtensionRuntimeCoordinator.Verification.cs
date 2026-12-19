@@ -112,7 +112,7 @@ public sealed partial class ExtensionRuntimeCoordinator
                     if (!current.Restored) return current.ReasonCode == "context_changed"
                         ? DurableJobCompletion.Cancelled()
                         : DurableJobCompletion.Retry("session_verification_unusable", "The sign-in service did not accept the verified session.", TimeSpan.FromMinutes(5));
-                    await RequestChecksIfSignedInAsync(request.PackageId, current, cancellationToken);
+                    await RequestChecksIfSignedInAsync(request.PackageId, claim.ProviderAccountId!.Value, current, cancellationToken);
                     return DurableJobCompletion.Success();
                 }
                 return DurableJobCompletion.Cancelled();
@@ -134,7 +134,7 @@ public sealed partial class ExtensionRuntimeCoordinator
                 if (!view.Restored) return view.ReasonCode == "context_changed"
                     ? DurableJobCompletion.Cancelled()
                     : DurableJobCompletion.Retry("session_verification_unusable", "The sign-in service did not accept the verified session.", TimeSpan.FromMinutes(5));
-                await RequestChecksIfSignedInAsync(request.PackageId, view, cancellationToken);
+                await RequestChecksIfSignedInAsync(request.PackageId, claim.ProviderAccountId!.Value, view, cancellationToken);
                 var (level, code, message) = RenewalLog(view);
                 await _controlPlane.WriteLogAsync(request.PackageId, level, code, message, "extension-session", cancellationToken);
                 return DurableJobCompletion.Success();

@@ -321,7 +321,9 @@ Open a service to see:
 - **Last 30 checks**, and under **Automatic routing**, any pause after repeated failures, with **Resume now**. Other sources keep playing during a pause.
 - **Settings, accounts and tests**: **Connect account**, **Test connection**, **Measure start time** and any **Server settings**.
 
-Opening a page never runs a check; **Check now** does.
+Opening a page never runs a check; **Check now** does. **Test connection** and **Check now** try every capability of the account at once and answer within about 30 seconds; a capability that takes longer shows as timed out. They don't time a play: **Measure start time** does that. A new sign-in is checked straight away, and an older "sign in again" result no longer shows once you've signed in.
+
+When an extension moves to another catalog, its connection from the old catalog stays behind, signed out. Allstarr marks it as left over and stops checking and renewing it, but never deletes it on its own: remove it from **Sources → Accounts**.
 
 To connect a service:
 

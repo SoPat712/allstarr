@@ -122,12 +122,14 @@ public sealed partial class ProviderStatusManagerTests
         });
     }
 
+    // Account checks probe capabilities side by side, so requests can arrive together.
     private sealed class RepeatingResponseHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
-        public List<Uri> Requests { get; } = [];
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Uri> _requests = new();
+        public IReadOnlyList<Uri> Requests => _requests.ToArray();
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add(request.RequestUri!);
+            _requests.Enqueue(request.RequestUri!);
             return Task.FromResult(respond(request));
         }
     }

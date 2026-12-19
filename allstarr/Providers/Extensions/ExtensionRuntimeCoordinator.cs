@@ -218,7 +218,10 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             .Where(item => item.ProviderId == package.ExtensionId && item.Enabled &&
                 (item.OwnerUserId == null || db.Users.Any(user => user.Id == item.OwnerUserId && user.Enabled)))
             .ToListAsync(cancellationToken);
-        foreach (var account in accounts.Where(item => !ProviderAccountSettings.IsRemoved(item)))
+        // Connections left from another catalog, or beside this extension's own, are neither renewed nor signed in by the
+        // helper: nothing uses them, and an administrator removes them.
+        var leftovers = await ExtensionAccountLeftovers.FindAsync(db, accounts, cancellationToken);
+        foreach (var account in accounts.Where(item => !ProviderAccountSettings.IsRemoved(item) && !leftovers.ContainsKey(item.Id)))
         {
             using var scope = sandbox.OpenSignedSessionAccount(account.Id);
             var client = sandbox.SignedSessionClient;
@@ -228,7 +231,9 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
                 await EnqueueSessionVerificationAsync(package, account, client, cancellationToken);
             if (view == null) continue;
             networkNotReady |= view.LastRenewalFailure == "network_not_ready";
-            if (view.Restored) _checkRequests?.Request(package.ExtensionId);
+            // A restored or renewed sign-in is checked now, so checks that said "sign in" before it are replaced.
+            if (view.Restored || view.State == ExtensionSessionStates.SignedIn && view.LastRenewalFailure == null)
+                _checkRequests?.Request(package.ExtensionId, account.Id);
             var (level, code, text) = RenewalLog(view);
             await _controlPlane.WriteLogAsync(packageId, level, code, text, "extension-session", cancellationToken);
         }
@@ -531,7 +536,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             return await WithHelperAsync(packageId, sessionAccountId, sandbox, current, cancellationToken);
         }
         var view = await sandbox.StartSignedSessionVerificationAsync(cancellationToken);
-        await RequestChecksIfSignedInAsync(packageId, view, cancellationToken);
+        await RequestChecksIfSignedInAsync(packageId, sessionAccountId, view, cancellationToken);
         await LogSessionAsync(packageId, view, view.State == ExtensionSessionStates.SignedIn
             ? "Sign-in restored without verification."
             : "Sign-in verification started.", "session.started");
@@ -545,16 +550,17 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
         using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
         var view = await sandbox.CompleteSignedSessionGrantAsync(grant, cancellationToken);
-        await RequestChecksIfSignedInAsync(packageId, view, cancellationToken);
+        await RequestChecksIfSignedInAsync(packageId, sessionAccountId, view, cancellationToken);
         await LogSessionAsync(packageId, view, "Sign-in completed.", "session.granted");
         return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);
     }
 
-    // A fresh sign-in is checked straight away instead of waiting for the next scheduled sweep.
-    private async Task RequestChecksIfSignedInAsync(Guid packageId, ExtensionSessionView view, CancellationToken cancellationToken)
+    // A fresh sign-in is checked straight away instead of waiting for the next scheduled sweep. Only the connection that
+    // signed in is checked: the extension's other connections did not change.
+    private async Task RequestChecksIfSignedInAsync(Guid packageId, Guid accountId, ExtensionSessionView view, CancellationToken cancellationToken)
     {
         if (_checkRequests == null || view.State != ExtensionSessionStates.SignedIn) return;
-        _checkRequests.Request((await GetPackageAsync(packageId, cancellationToken)).ExtensionId);
+        _checkRequests.Request((await GetPackageAsync(packageId, cancellationToken)).ExtensionId, accountId);
     }
 
     public async Task<ExtensionSessionView> ClearSignedSessionAsync(

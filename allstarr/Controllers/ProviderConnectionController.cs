@@ -84,6 +84,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 ready = status.IsReady,
                 canAttempt = status.CanAttempt,
                 testedAt = status.TestedAt,
+                checkedAt = status.TestedAt,
                 reasonCode = status.ReasonCode,
                 verificationMeasurementId = status.VerificationMeasurementId,
                 verificationMethod = status.VerificationMethod,
@@ -94,9 +95,14 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 canTest = statusManager.CanTestCapability(status.Provider, status.Capability)
             });
         }
+        var overviews = HttpContext.RequestServices.GetService<ProviderAccountOverviewReader>();
+        var leftovers = overviews == null
+            ? new Dictionary<Guid, string>()
+            : await overviews.ReadLeftoversAsync(accounts, cancellationToken);
         foreach (var account in accounts)
         {
             var signIn = statusManager.GetAccountSignInStatus(account.ProviderId, account.Id, account.Revision);
+            var session = overviews == null ? null : await overviews.ReadSessionAsync(account, cancellationToken);
             IReadOnlyDictionary<string, string> accountSecrets =
                 new Dictionary<string, string>(StringComparer.Ordinal);
             if (account.SecretReferenceId.HasValue)
@@ -113,11 +119,19 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 }
             }
 
-            foreach (var status in statusManager.GetAllManagedStatuses(
-                         account.ProviderId,
-                         account.Id,
-                         accountSecrets, account.Revision))
+            var accountStatuses = statusManager.GetAllManagedStatuses(
+                account.ProviderId,
+                account.Id,
+                accountSecrets, account.Revision);
+            var overview = ProviderAccountSummary.Summarize(account.Enabled, accountStatuses, session,
+                overviews?.UsesSignedSession(account.ProviderId) == true, leftovers.GetValueOrDefault(account.Id));
+            // A "sign in" result from before the latest sign-in is not the current state; the check queued by that
+            // sign-in replaces it.
+            var signInExpired = signIn.SignInExpired && !(session is { State: ProviderAccountSession.SignedIn, RenewedAt: { } renewedAt } &&
+                signIn.SignInCheckedAt < renewedAt);
+            foreach (var stored in accountStatuses)
             {
+                var status = ProviderAccountSummary.ForDisplay(stored, session);
                 var runtimeEvidence = account.Enabled && policy?.IsAutomatic(status.Provider) != false
                     ? statusManager.GetCurrentRuntimeEvidence(
                         ProviderRuntimeStatusKey.CreateManaged(status.Provider, status.Capability, account.Id),
@@ -142,8 +156,13 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                     ready = account.Enabled && status.IsReady,
                     canAttempt = account.Enabled && status.CanAttempt,
                     testedAt = status.TestedAt,
-                    signInExpired = signIn.SignInExpired,
+                    checkedAt = status.TestedAt,
+                    stale = ProviderAccountSummary.PredatesSignIn(stored, session),
+                    sessionRenewedAt = session?.RenewedAt,
+                    signInExpired,
                     signInCheckedAt = signIn.SignInCheckedAt,
+                    accountSummary = overview.Summary,
+                    accountLeftover = overview.Leftover,
                     reasonCode = account.Enabled ? status.ReasonCode : "account_disabled",
                     verificationMeasurementId = status.VerificationMeasurementId,
                     verificationMethod = status.VerificationMethod,
@@ -458,18 +477,8 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 .Where(item => item.Health == allstarr.Core.Providers.ProviderHealthState.Degraded)
                 .Select(item => new FailedCapability(item.Capability, item.ReasonCode))
                 .ToArray();
-            string? mediaReason = null;
-            var mediaStatus = statusManager.GetManagedStatus(normalizedProvider, ProviderCapabilities.Streaming,
-                account.Id, accountSecrets, account.Revision);
-            if (healthy && mediaStatus.IsSupported && mediaStatus.IsEnabled &&
-                mediaStatus.Configuration != ProviderConfigurationState.NeedsConfiguration)
-            {
-                var media = await MeasureMediaAsync(account);
-                if (media != null && (media.Stage != "track-selection" || !ProviderRuntimeStatus.IsNeutralReason(media.ReasonCode)))
-                    return MediaTestResult(account, null, media, failedCapabilities);
-                mediaReason = media == null ? "media_sample_unavailable" : "media_sample_needs_known_track";
-            }
-
+            // This is the quick check behind Test and Check now: every capability once, side by side. Timing a real
+            // play stays with the streaming check and "Measure start time", which take far longer.
             return Ok(new
             {
                 success = true,
@@ -479,8 +488,16 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 latencyMs = connectionLatencyMs,
                 bars = ConnectivityQuality.Bars(connectionLatencyMs, healthy, ConnectivityMetric.ApiLatency),
                 metric = "api-latency",
-                reasonCode = failedCapabilities.FirstOrDefault()?.ReasonCode ?? signInReason ?? mediaReason,
-                failedCapabilities
+                reasonCode = failedCapabilities.FirstOrDefault()?.ReasonCode ?? signInReason,
+                failedCapabilities,
+                capabilities = connection.Statuses.Where(item => item.IsSupported).Select(item => new
+                {
+                    capability = item.Capability,
+                    health = item.Health.ToString().ToLowerInvariant(),
+                    reasonCode = item.ReasonCode,
+                    checkedAt = item.TestedAt,
+                    latencyMs = item.LatencyMilliseconds
+                })
             });
         }
 

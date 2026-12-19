@@ -295,6 +295,62 @@ public sealed class ProviderAccountCheckRunnerTests
         sessions.VerifyAll();
     }
 
+    [Fact]
+    public async Task Sweep_SkipsConnectionsLeftFromAnOlderCatalogUnlessOneIsAskedFor()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new ProviderCheckServiceTests.Factory(database.Options);
+        var current = Account("fixture-extension", true);
+        current.SettingsJson = """{"__extensionSessionSource":"local"}""";
+        var leftover = Account("fixture-extension", true);
+        leftover.SettingsJson = """{"__extensionSessionSource":"0123456789abcdef0123456789abcdef"}""";
+        await using (var db = factory.CreateDbContext())
+        {
+            db.ProviderAccounts.AddRange(current, leftover);
+            db.ExtensionPackages.Add(new ExtensionPackageRecord
+            {
+                Id = Guid.CreateVersion7(),
+                ExtensionId = "fixture-extension",
+                DisplayName = "Fixture",
+                Version = "1.0.0",
+                SdkVersion = "1",
+                Sha256 = new string('a', 64),
+                ContentSha256 = new string('b', 64),
+                PackagePath = "/fixture/packages/extension",
+                ManifestJson = """{"id":"fixture-extension","signedSession":{"namespace":"fixture","baseUrl":"https://api.example.test/"}}""",
+                State = ExtensionPackageState.Active,
+                StagedAt = DateTimeOffset.UtcNow,
+                ActivatedAt = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        var implementation = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
+        implementation.SetupGet(item => item.ProviderId).Returns(current.ProviderId);
+        implementation.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
+        var registry = new ProviderRegistry([new ProviderRegistration(new ProviderDescriptor(
+            current.ProviderId, "Fixture", "Fixture extension", ProviderOrigin.Extension, "1", "1.0",
+            [new(ProviderCapabilityKind.Metadata, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.Required,
+                "1.0", ["searchTracks", "getTrack"], [ProviderAccountScope.Shared])], new ProviderPermissionDescriptor(), entryPoint: "index.js")
+            { UsesSignedSession = true }, [implementation.Object])]);
+        var time = new ManualTimeProvider();
+        var config = Config("");
+        var sessions = new Mock<IProviderCheckSessions>();
+        sessions.Setup(item => item.IsSignedInAsync(current.ProviderId, It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var manager = Manager(config, new Handler(), time, registry, services => services.AddSingleton(sessions.Object));
+        var history = new ProviderCheckHistory(factory, time);
+        var runner = new ProviderAccountCheckRunner(factory, manager, history, config, time,
+            NullLogger<ProviderAccountCheckRunner>.Instance, registry: registry, sessions: sessions.Object);
+
+        await runner.SweepAsync(default);
+        await runner.SweepAsync(default, current.ProviderId);
+        Assert.Equal(current.Id, Assert.Single(await history.ReadLatestAsync(default)).Key.ProviderAccountId);
+        sessions.Verify(item => item.IsSignedInAsync(current.ProviderId, leftover.Id, It.IsAny<CancellationToken>()), Times.Never);
+
+        // Asking for the leftover by name still checks it, so Test keeps working before it is removed.
+        await runner.SweepAsync(default, current.ProviderId, leftover.Id);
+        Assert.Contains(await history.ReadLatestAsync(default), result => result.Key.ProviderAccountId == leftover.Id);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -704,34 +704,66 @@ public class ProviderStatusManager
             return new(false, []);
         }
 
+        // Capabilities are checked side by side under one time limit, so a slow or stuck one can't hold up the answer
+        // for the others; it is reported as timed out.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(ConnectionCheckBudget);
+        var statuses = await Task.WhenAll(capabilities.Select(capability => TestWithinBudgetAsync(
+            normalized, capability, providerAccountId, accountSecrets, accountRevision, cancellationToken, budget.Token)));
+        cancellationToken.ThrowIfCancellationRequested();
+
         var attempted = false;
         var healthy = true;
         var signInProven = false;
-        var statuses = new List<ProviderRuntimeStatus>(capabilities.Length);
-        foreach (var capability in capabilities)
+        foreach (var result in statuses)
         {
-            var baseline = GetManagedStatus(normalized, capability, providerAccountId, accountSecrets, accountRevision);
-            if (!baseline.IsSupported || !baseline.IsEnabled ||
-                baseline.Configuration == ProviderConfigurationState.NeedsConfiguration)
-            {
-                statuses.Add(baseline);
-                continue;
-            }
-
-            var result = await TestManagedProviderCapabilityAsync(
-                normalized,
-                capability,
-                providerAccountId,
-                accountSecrets,
-                cancellationToken, accountRevision);
-            statuses.Add(result);
             attempted |= result.HasCheckResult;
             healthy &= result.Health != ProviderHealthState.Degraded;
             signInProven |= result.Health == ProviderHealthState.Healthy &&
-                CanProveAccountAuthentication(ProviderRuntimeStatusKey.CreateManaged(normalized, capability, providerAccountId));
+                CanProveAccountAuthentication(ProviderRuntimeStatusKey.CreateManaged(normalized, result.Capability, providerAccountId));
         }
 
         return new(attempted && healthy, statuses, signInProven);
+    }
+
+    /// <summary>How long one source or account check may take in all; its capabilities are probed in parallel.</summary>
+    internal TimeSpan ConnectionCheckBudget { get; set; } = TimeSpan.FromSeconds(30);
+
+    private async Task<ProviderRuntimeStatus> TestWithinBudgetAsync(string provider, string capability, Guid providerAccountId,
+        IReadOnlyDictionary<string, string> accountSecrets, long? accountRevision, CancellationToken caller, CancellationToken budget)
+    {
+        var baseline = GetManagedStatus(provider, capability, providerAccountId, accountSecrets, accountRevision);
+        if (!baseline.IsSupported || !baseline.IsEnabled ||
+            baseline.Configuration == ProviderConfigurationState.NeedsConfiguration)
+            return baseline;
+        var startedAt = _clock.UtcNow;
+        // Start the probe off this thread so a probe that blocks before its first await still runs beside the others.
+        var probe = Task.Run(() => TestManagedProviderCapabilityAsync(
+            provider, capability, providerAccountId, accountSecrets, budget, accountRevision), CancellationToken.None);
+        try
+        {
+            return await probe.WaitAsync(budget);
+        }
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested && budget.IsCancellationRequested)
+        {
+            // The probe may still finish later and record its own result; nothing waits for it.
+            _ = probe.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            var key = ProviderRuntimeStatusKey.CreateManaged(provider, capability, providerAccountId);
+            var latency = (long)Math.Max(0, (_clock.UtcNow - startedAt).TotalMilliseconds);
+            var result = baseline with
+            {
+                Health = ProviderHealthState.Degraded,
+                TestedAt = _clock.UtcNow,
+                LatencyMilliseconds = latency,
+                ReasonCode = "timeout",
+                CircuitOpen = false
+            };
+            _health.Record(key, accountRevision, false, latency, result.ReasonCode);
+            if (_recordedChecks.ContainsKey(key)) RestoreCheckResult(key, accountRevision, result);
+            _logger.LogWarning("Provider capability probe timed out: {Provider}/{Capability}", key.Provider, key.Capability);
+            return WithSignInStatus(key, accountRevision, result);
+        }
     }
 
     private ProviderRuntimeStatus BuildBaselineStatus(ProviderRuntimeStatusKey key)

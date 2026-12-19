@@ -1068,10 +1068,14 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public async Task SpotifyAccount_ProbesPlaylistAndNativeLyrics()
     {
-        var handler = new QueuedResponseHandler(
-            SpotifyTotpSecrets(), SpotifyTime(), Json(HttpStatusCode.OK, "{\"accessToken\":\"access-token\"}"),
-            SpotifyTotpSecrets(), SpotifyTime(), Json(HttpStatusCode.OK, "{\"accessToken\":\"access-token\"}"),
-            Json(HttpStatusCode.OK, "{\"lyrics\":{\"syncType\":\"UNSYNCED\",\"lines\":[{\"words\":\"Synthetic words\"}]}}"));
+        // Playlist and lyrics are probed side by side, so each request is answered by what it asks for.
+        var handler = new RepeatingResponseHandler(request =>
+            request.RequestUri!.Host == "raw.githubusercontent.com" ? SpotifyTotpSecrets() :
+            request.RequestUri.AbsolutePath.EndsWith("/api/token", StringComparison.Ordinal)
+                ? Json(HttpStatusCode.OK, "{\"accessToken\":\"access-token\"}") :
+            request.RequestUri.Host == "spclient.wg.spotify.com"
+                ? Json(HttpStatusCode.OK, "{\"lyrics\":{\"syncType\":\"UNSYNCED\",\"lines\":[{\"words\":\"Synthetic words\"}]}}") :
+            SpotifyTime());
         var manager = CreateManager(new Dictionary<string, string?>(),
             httpClientFactory: new HandlerHttpClientFactory(handler, allstarr.Core.Providers.Spotify.SpotifyPlaylistCapabilityAdapter.HttpClientName),
             spotifySettings: new SpotifyApiSettings { Enabled = true, SessionCookie = "deployment-cookie" });
@@ -1083,8 +1087,8 @@ public sealed partial class ProviderStatusManagerTests
             manager.GetManagedStatus("spotify", ProviderCapabilities.Playlist, accountId, secrets).Health);
         Assert.Equal(ProviderHealthState.Healthy,
             manager.GetManagedStatus("spotify", ProviderCapabilities.Lyrics, accountId, secrets).Health);
-        Assert.Equal("spclient.wg.spotify.com", handler.Requests.Last().Host);
-        Assert.Contains("/color-lyrics/v2/track/", handler.Requests.Last().AbsolutePath, StringComparison.Ordinal);
+        Assert.Contains(handler.Requests, uri => uri.Host == "spclient.wg.spotify.com" &&
+            uri.AbsolutePath.Contains("/color-lyrics/v2/track/", StringComparison.Ordinal));
     }
 
     [Fact]

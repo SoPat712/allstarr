@@ -15,8 +15,26 @@ public interface IProviderCheckSessions
 }
 
 public sealed class ProviderCheckSessions(IDbContextFactory<AllstarrDbContext> factory,
-    ExtensionRuntimeCoordinator runtime, ILogger<ProviderCheckSessions>? logger = null) : IProviderCheckSessions
+    ExtensionRuntimeCoordinator runtime, ILogger<ProviderCheckSessions>? logger = null) : IProviderCheckSessions, IProviderSessionViews
 {
+    public async Task<ProviderAccountSession?> ReadAsync(string provider, Guid accountId, CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        var package = await db.ExtensionPackages.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.ExtensionId == provider && row.State == ExtensionPackageState.Active, token);
+        if (package == null) return null;
+        try
+        {
+            return ProviderAccountSession.From(await runtime.SignedSessionStatusAsync(package.Id, token, accountId));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            logger?.LogDebug("Sign-in state for {ProviderId} is unavailable ({ExceptionType})", provider, exception.GetType().Name);
+            return null;
+        }
+    }
+
     // Routing asks this for every signed-in service on every search, artwork and playlist request. A session that can't
     // be read, or an extension that isn't running yet, means that one service isn't signed in; it must never fail the
     // request for every other source.
@@ -85,7 +103,11 @@ public sealed class ProviderAccountCheckRunner(
                 .Where(row => row.Enabled && (providerId == null || row.ProviderId == providerId) &&
                     (accountId == null || row.Id == accountId))
                 .OrderBy(row => row.ProviderId).ThenBy(row => row.Id).ToArrayAsync(token);
-            var targets = accounts.Where(account => !ProviderAccountSettings.IsRemoved(account))
+            // Connections the installed extension no longer uses are only checked when one is asked for by name.
+            var leftovers = accountId == null
+                ? await ExtensionAccountLeftovers.FindAsync(db, accounts, token)
+                : new Dictionary<Guid, string>();
+            var targets = accounts.Where(account => !ProviderAccountSettings.IsRemoved(account) && !leftovers.ContainsKey(account.Id))
                 .SelectMany(account => status.GetAllManagedStatuses(account.ProviderId, account.Id,
                     new Dictionary<string, string>(), account.Revision)
                 .OrderBy(item => item.Capability == ProviderCapabilities.Streaming)
