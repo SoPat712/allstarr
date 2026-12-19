@@ -77,16 +77,16 @@ public partial class JellyfinController
         }
     }
 
+    // Views and root folders keep the music libraries and the playlists folder, as Jellyfin lists them, so apps that
+    // browse by library tiles still show Playlists; other libraries (films, shows) are left out.
     private static bool IsMusicLibraryView(JsonObject candidate, bool rootFoldersOnly)
     {
-        if (!rootFoldersOnly)
-            return string.Equals(candidate["CollectionType"]?.GetValue<string>(), "music", StringComparison.OrdinalIgnoreCase);
-
         var type = candidate["Type"]?.GetValue<string>();
-        return string.Equals(type, "ManualPlaylistsFolder", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(type, "PlaylistsFolder", StringComparison.OrdinalIgnoreCase) ||
-               (string.Equals(type, "CollectionFolder", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(candidate["CollectionType"]?.GetValue<string>(), "music", StringComparison.OrdinalIgnoreCase));
+        var collectionType = candidate["CollectionType"]?.GetValue<string>();
+        if (JellyfinMusicEndpointPolicy.IsPlaylistsFolder(type, collectionType)) return true;
+        return rootFoldersOnly
+            ? JellyfinMusicEndpointPolicy.IsMusicLibraryFolder(type, collectionType)
+            : string.Equals(collectionType, "music", StringComparison.OrdinalIgnoreCase);
     }
 
     [HttpGet("Items/Root", Order = 1)]

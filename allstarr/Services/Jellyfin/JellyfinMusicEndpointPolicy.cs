@@ -142,6 +142,12 @@ public static class JellyfinMusicEndpointPolicy
         string.Equals(itemType, "CollectionFolder", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(collectionType, "music", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The media server's playlists folder, which its views list beside the music libraries.</summary>
+    public static bool IsPlaylistsFolder(string? itemType, string? collectionType) =>
+        string.Equals(itemType, "ManualPlaylistsFolder", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(itemType, "PlaylistsFolder", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(collectionType, "playlists", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsSynthesizedMusicItemId(string itemId) =>
         itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase) ||
         itemId.StartsWith("vplaylist-", StringComparison.OrdinalIgnoreCase) ||

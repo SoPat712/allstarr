@@ -94,7 +94,7 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task JellyfinUserViews_StillExposesOnlyMusicCollectionFolders()
+    public async Task JellyfinUserViews_ExposeMusicLibrariesAndThePlaylistsView()
     {
         var observed = new List<string>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
@@ -119,10 +119,12 @@ public sealed partial class ProtocolRouteFixtureTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("/UserViews?UserId=user-1&ApiKey=fixture-key", Assert.Single(observed));
-        var item = Assert.Single(body.RootElement.GetProperty("Items").EnumerateArray());
-        Assert.Equal("music-root", item.GetProperty("Id").GetString());
-        Assert.True(item.GetProperty("Future").GetProperty("kept").GetBoolean());
-        Assert.Equal(1, body.RootElement.GetProperty("TotalRecordCount").GetInt32());
+        // Jellyfin lists Music and Playlists; apps that browse by library tiles need both. Films stay out.
+        var items = body.RootElement.GetProperty("Items").EnumerateArray().ToArray();
+        Assert.Equal(["music-root", "manual-playlists", "playlists-folder"], items.Select(item => item.GetProperty("Id").GetString()));
+        Assert.True(items[0].GetProperty("Future").GetProperty("kept").GetBoolean());
+        Assert.Equal("playlists", items[1].GetProperty("CollectionType").GetString());
+        Assert.Equal(3, body.RootElement.GetProperty("TotalRecordCount").GetInt32());
     }
 
     [Theory]

@@ -120,7 +120,9 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         if (itemType == null && clientHeaders == null && listenerHeaders != null)
             (itemType, collectionType) = await ReadItemTypeAsync(itemId, proxyService, listenerHeaders);
         var result = new ItemTypeCacheEntry(JellyfinMusicEndpointPolicy.IsMusicItemType(itemType), itemType,
-            JellyfinMusicEndpointPolicy.IsMusicLibraryFolder(itemType, collectionType));
+            // The playlists folder is read like a music library's folder: apps open its tile and artwork.
+            JellyfinMusicEndpointPolicy.IsMusicLibraryFolder(itemType, collectionType) ||
+            JellyfinMusicEndpointPolicy.IsPlaylistsFolder(itemType, collectionType));
         if (itemType != null)
         {
             await cache.SetAsync(cacheKey, result, ItemTypeCacheDuration);
