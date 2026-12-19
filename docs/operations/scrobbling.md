@@ -43,7 +43,7 @@ This recovers through the destination's history, but I can't promise an exactly-
 
 **Scrobble delivery** at the top of **Sources → Accounts** lists your waiting and failed listens, even after playback stops. The same list appears on each scrobbling service and account. It shows the song, when you played it and the saved destination account. Use **Refresh delivery** for the latest status and **Load earlier deliveries** for older ones.
 
-- **Reconnect saved account** appears when the account needs a new sign-in. Save its credentials, then choose **Retry all**. A different account is never used instead.
+- **Sign in again** appears when the account needs a new sign-in. Save its credentials, then choose **Retry all**. A different account is never used instead.
 - For a send with an unknown outcome, check that destination's history first. **Already in history** confirms delivery without sending anything. **Retry** sends it again.
 - **Dismiss** and **Dismiss all** clear deliveries that have no saved completed listen to send.
 

@@ -22,7 +22,7 @@ Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a med
 
 ## Update
 
-Before you update, create and download a backup in **Settings → Backups and health**, and keep the previous image and a stopped copy of the data folder. Then run this in the checkout:
+Before you update, create and download a backup in **Settings → Backups**, and keep the previous image and a stopped copy of the data folder. Then run this in the checkout:
 
 ```bash
 git pull
@@ -137,14 +137,14 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
    ```
 
    Version 3 imports your old settings by itself on this first start, before it opens its ports, then restarts once to load the saved media-server connection. On a Subsonic server it imports what belongs to the whole household; personal Last.fm and ListenBrainz accounts, playlists and kept songs wait for step 7. The container log (`docker compose logs allstarr`) says what was imported, or why the import was left for you; see [automatic import on the first start](legacy-env-import.md#automatic-import-on-the-first-start). Music apps keep working against your library once the ports are open, and `/health` on the music port answers.
-6. Open the dashboard at the same address as before and sign in with a media-server administrator account. If the page says the dashboard is not open to this computer, let your browser in with an access code as described under [the dashboard doesn't open](#if-something-goes-wrong). When the import already ran by itself, Home says **Your Allstarr 2 settings were brought over**; **See what was imported** opens the setup guide's **Review previous settings** step with **What was imported**. On Jellyfin you can then go on to step 11; on Subsonic, go on with step 7 to bring over what waited for you. Otherwise **Continue setup** opens the guide at that step. You can always reach the guide from **Settings → Backups and health**, with **Open** next to **Walk through setup again**.
+6. Open the dashboard at the same address as before and sign in with a media-server administrator account. If the page says the dashboard is not open to this computer, let your browser in with an access code as described under [the dashboard doesn't open](#if-something-goes-wrong). When the import already ran by itself, Home says **Your Allstarr 2 settings were brought over**; **See what was imported** opens the setup guide's **Review previous settings** step with **What was imported**. On Jellyfin you can then go on to step 11; on Subsonic, go on with step 7 to bring over what waited for you. Otherwise **Continue setup** opens the guide at that step. You can always reach the guide from **Settings → Backups**, with **Open** next to **Walk through setup again**.
 7. Otherwise, in the **Bring your Allstarr 2 setup over** card, choose **Show what will be imported**. This reads the `.env` that the version 2 Compose file mounts into the container. You can instead choose a saved copy under **Or use another file** and then **Show what will be imported**. If no `.env` is mounted, see [no `.env` file mounted](legacy-env-import.md#no-env-file-mounted).
 8. Read the preview. **Will be imported** lists your media-server connection, accounts, playlists, settings and kept songs. **Needs you after the import** lists what you have to choose or set up yourself. **Not imported** counts the settings that stay in your Compose file, the ones version 3 no longer uses and the empty ones. Don't worry about notes in red that only say a value you already saved wins. An invalid value, an incomplete service sign-in, or a media-server type or address that doesn't match the running one keeps **Import** unavailable until you fix the file.
 9. Choose **Import**. Do this within 15 minutes of the preview, in the same browser session; after that, show the preview again. **Cancel** closes the preview without importing anything.
 10. When the import saved the media-server connection or a setting that needs a restart, Allstarr restarts itself. It exits, and Docker's restart policy starts it again; the version 2 Compose file has `restart: unless-stopped`. The page reloads when Allstarr is back.
 11. Read **What was imported** in the card. Each imported account shows **switched on** or **left off** with the reason. The list stays in this step, so you can come back to it after the restart. Then choose **Reviewed, continue** and work through the rest of the guide. **Keep your existing songs** follows the check of your old kept and downloaded files, and **Finish the upgrade** asks for a backup.
 12. Check the upgrade: play a song from your library and a streamed song in a music app, and look in **Activity → Jobs** for **Import existing media** and, from about 15 minutes after the import, **Update playlist**.
-13. In **Settings → Backups and health**, choose **Back up now**, wait until the status shows the new backup, then **Download** it.
+13. In **Settings → Backups**, choose **Back up now**, wait until the status shows the new backup, then **Download** it.
 
 **Finish setup** at the bottom of the guide marks the remaining optional steps as skipped. You can reopen the guide later; nothing is reset.
 
@@ -179,7 +179,7 @@ Each Spotify playlist becomes a playlist link owned by the administrator who ran
 - A sync writes the songs you own into the media-server playlist. Streamed songs appear in the playlist when apps open it through Allstarr. The playlist's name, description and cover stay as they are.
 - Songs you added to the playlist yourself stay. The old "local tracks first or last" rule is gone; songs follow the source order.
 - An old entry without a media-server playlist id is linked to the playlist with exactly that name, when there is exactly one. With none or several, it is listed under **Needs you after the import** and is not imported.
-- A playlist whose Spotify account did not pass its check is imported paused, with the reason. Reconnect Spotify in **Sources → Accounts**, then resume the playlist in **Library → Playlists**; it syncs right away.
+- A playlist whose Spotify account did not pass its check is imported paused, with the reason. Sign in to Spotify again in **Sources → Accounts**, then resume the playlist in **Library → Playlists**; it syncs right away.
 - A playlist that needed something the import couldn't find, such as a Spotify account, is listed under **Needs you after the import** and is not imported. Connect the account and run the import again, or add the playlist with **Import playlist** in **Library → Playlists**.
 
 Imported playlists show in **Library → Playlists**, and their schedules in **Activity → Tasks**.
@@ -189,8 +189,8 @@ Imported playlists show in **Library → Playlists**, and their schedules in **A
 An imported account is turned on only when its saved sign-in works. One whose sign-in has expired stays off, with the reason in the import result. To fix it:
 
 1. Open **Sources → Accounts** and find the account.
-2. In its menu, choose **Reconnect** and enter a current sign-in for that service.
-3. Choose **Test connection**, then **Enable**. In the account's own panel the same switch is **Use this account**.
+2. In its menu, choose **Sign in again** and enter a current sign-in for that service.
+3. Choose **Check again**, then **Turn on**. In the account's own panel the same switch is **Use this account**.
 
 Keep the imported account rather than removing it: imported playlists are linked to it. Once a Spotify account is on, open each affected playlist in **Library → Playlists** and choose **Actions → Update now** to sync it at once.
 
@@ -239,7 +239,7 @@ An unchanged version 2 Compose file has no Apple services. Adding Apple is a sep
 
 ## Backup, restore and rollback
 
-Use **Settings → Backups and health** for verified database-and-key-ring archives. The archive excludes media, extension packages, cache, deployment configuration, and optional provider sessions. Stop Allstarr before you copy the complete data folder, and include external mounts and optional provider volumes separately. [Storage operations](storage.md) has the restore steps and how copied folders are checked.
+Use **Settings → Backups** for verified database-and-key-ring archives. The archive excludes media, extension packages, cache, deployment configuration, and optional provider sessions. Stop Allstarr before you copy the complete data folder, and include external mounts and optional provider volumes separately. [Storage operations](storage.md) has the restore steps and how copied folders are checked.
 
 To roll back, stop the new container, restore the complete pre-upgrade folders to their original mounts, and select the previous image. For a new-layout installation, set `ALLSTARR_IMAGE` to its saved tag or digest in `.env`, then run `docker compose up -d --no-deps --pull never allstarr`. Keep the failed upgrade's folders separately for inspection. Never run an older image against a database a newer version has migrated. To go back from version 3 to version 2, see [go back to version 2](#go-back-to-version-2).
 

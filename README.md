@@ -135,7 +135,7 @@ These are the usual first-run problems, and each one is covered in [troubleshoot
 
 ## Update and back up
 
-Always back up first! **Settings → Backups and health** makes verified backups of your settings, accounts and history, and can restore them too. Those backups don't include music files, though. For a complete copy, stop Allstarr and copy the whole data folder (use `sudo cp -a` if Docker created the files as root):
+Always back up first! **Settings → Backups** makes verified backups of your settings, accounts and history, and can restore them too. Those backups don't include music files, though. For a complete copy, stop Allstarr and copy the whole data folder (use `sudo cp -a` if Docker created the files as root):
 
 ```bash
 docker compose stop allstarr

@@ -143,7 +143,7 @@ Open a song to compare it with what actually plays, then:
 - **Nothing fits** rejects the current candidates.
 - The **More** menu has **Rematch**, **Wrong lyrics?** and **Report a problem**.
 
-Choose **Select** to act on several songs at once. **Rematch all** re-runs automatic matching for every song, and your own choices and rejections stay. Saved choices survive playlist refreshes and restarts.
+Choose **Select** to act on several songs at once. **Rematch songs** (administrators only) re-runs automatic matching for every song, and your own choices and rejections stay. Saved choices survive playlist refreshes and restarts.
 
 Allstarr only accepts a match on its own when it's confident both are the same recording. A different version, like karaoke, an instrumental, a cover or a DJ-mix excerpt, isn't accepted on its own; I'd much rather it ask you than play the wrong thing. Among good matches, a song in your library wins; otherwise the streaming order in **Settings → Music sources** decides. If you want the details of how matching scores songs, they're in the [architecture overview](architecture/overview.md).
 
@@ -244,7 +244,7 @@ If a paid account drops to a free tier or a lower plan (it starts sending previe
 
 Connect Last.fm, ListenBrainz, multi-scrobbler or Koito in **Sources → My accounts**. Each listener connects their own. Songs streamed through Allstarr are always scrobbled; songs from your own library are only scrobbled if your administrator turned that on.
 
-Listens that couldn't be sent show at the top of **My accounts**. **Retry all** sends them again, and **Reconnect saved account** fixes an expired sign-in first. If a listen may already have made it, check the service's history and choose **Already in history** or **Retry**. **Confirm destination** picks the account for older listens. Queued listens never move to a different account on their own.
+Listens that couldn't be sent show at the top of **My accounts**. **Retry all** sends them again, and **Sign in again** fixes an expired sign-in first. If a listen may already have made it, check the service's history and choose **Already in history** or **Retry**. **Confirm destination** picks the account for older listens. Queued listens never move to a different account on their own.
 
 Delivery and repair are covered in [scrobble delivery and recovery](operations/scrobbling.md).
 
@@ -308,7 +308,7 @@ Upgrading from version 2? Keep your Compose file and `.env`, and start the new i
 
 **Sources** has two tabs.
 
-- **Services** lists every service Allstarr can use: built-in ones, public ones and installed extensions. Filter by **Needs attention**, **In use**, **Off** or **All**. **Add extension** installs an extension from a catalog, or from a download link with its SHA-256 checksum, and lets you review its access before you enable it.
+- **Services** lists every service Allstarr can use: built-in ones, public ones and installed extensions. Filter by **Needs a look**, **In use**, **Off** or **All**. **Add extension** installs an extension from a catalog, or from a download link with its SHA-256 checksum, and lets you review its access before you enable it.
 - **Accounts** lists every saved account. Listens that couldn't be scrobbled show at the top, and **Shared provider hearts** sits below the list.
 
 A quick bit of vocabulary: a service is something Allstarr can talk to, and an account is a saved sign-in for a service, along with who may use it. Extensions add services.
@@ -319,11 +319,13 @@ Open a service to see:
 
 - **Use this source**: **Everyone** sets the household default, and each listener can override it under **Just you**.
 - **Last 30 checks**, and under **Automatic routing**, any pause after repeated failures, with **Resume now**. Other sources keep playing during a pause.
-- **Settings, accounts and tests**: **Connect account**, **Test connection**, **Measure start time** and any **Server settings**.
+- **Settings, accounts and tests**: **Connect account**, **Measure playback start** and any **Server settings**.
 
-Opening a page never runs a check; **Check now** does. **Test connection** and **Check now** try every capability of the account at once and answer within about 30 seconds; a capability that takes longer shows as timed out. They don't time a play: **Measure start time** does that. A new sign-in is checked straight away, and an older "sign in again" result no longer shows once you've signed in.
+Every service and account says one word: **Working**, **Partly working**, **Sign in needed**, **Not working**, **Off** or **Not checked yet**, with a line saying what does and doesn't work ("Streaming isn't working. Metadata and Playlists work."). Who can use an account reads **Everyone in the household**, **Only you** or **Only** and a name.
 
-When an extension moves to another catalog, its connection from the old catalog stays behind, signed out. Allstarr marks it as left over and stops checking and renewing it, but never deletes it on its own: remove it from **Sources → Accounts**.
+Opening a page never runs a check; **Check again** does. It tries every capability of the account at once and answers within about 30 seconds; a capability that takes longer shows as timed out. It doesn't time a play: **Measure playback start** does that. A new sign-in is checked straight away, and an older "sign in again" result no longer shows once you've signed in.
+
+When an extension moves to another catalog, its connection from the old catalog stays behind, signed out. Allstarr shows it as a quiet card that says "Left over from an older catalog. Allstarr doesn't use it." and stops checking and renewing it, but never deletes it on its own: choose **Remove…** on that card.
 
 To connect a service:
 
@@ -377,13 +379,13 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 
 **Apps**
 
-- **Client API for apps** lets signed-in apps use Allstarr's extra features, such as song details, synced lyrics and mixes. It's off by default. See the [client API](api/README.md).
+- **Apps built for Allstarr** lets signed-in apps use Allstarr's extra features, such as song details, synced lyrics and mixes. It's off by default. See the [client API](api/README.md).
 - **Music-client address** is the address listeners use in their apps. **Connect a music app**, below it and in each listener's settings, shows it along with their username.
-- **Browser apps** lists browser origins allowed to call Allstarr.
+- **Websites that may use the API** lists the browser addresses allowed to call Allstarr.
 
 **Mixes and discovery**
 
-- **AudioMuse** connects sound analysis. Choose **Edit connection** and enter its address and API key. Mood mixes, mixes started from a library song, and **Your sound** in Your taste all use it. See [AudioMuse](operations/audiomuse.md).
+- **AudioMuse** connects sound analysis. Choose **Set up** and enter its address and API key. Mood mixes, mixes started from a library song, and **Your sound** in Your taste all use it. See [AudioMuse](operations/audiomuse.md).
 - **Let listeners add mixes to their apps** is on by default. It only covers mixes; each smart playlist has its own **Show in my apps** switch.
 - Similar-song fallbacks from Last.fm, ListenBrainz and Deezer, used in that order when a service has no suggestions. They also supply the tag charts behind mood and daily mixes. ListenBrainz and Deezer need no account. **How each source answered last** shows whether each one is working, resting after too many requests, refusing, or needs an account; it starts fresh when Allstarr restarts.
 
@@ -416,9 +418,13 @@ These limits apply to new work without a restart. When a limit is reached, new s
 
 After copying a stopped installation's whole data folder, **Saved-file verification** shows its progress checking the kept and downloaded files, and lets you retry. You can follow along in **Activity → Everyone → Jobs**. Changed or missing files stay unavailable; verification never replaces their contents.
 
-**Backups and health**
+**Backups** and **Health**
 
 See [Backups and health](#backups-and-health).
+
+**Setup guide**
+
+The setup checklist, and the import of your Allstarr 2 settings. When everything is done it just says **Setup finished**.
 
 **Advanced**
 
@@ -490,13 +496,13 @@ Open a song to see every copy, the kept one first, with its file, format, length
 
 ### Backups and health
 
-**Backups.** **Settings → Backups and health** shows the last verified backup, its size and the next run. Daily backups are on by default at **03:00 UTC**, keeping 14 daily, 8 weekly and 10 manual copies. You can change **Backup time (UTC)**, **Daily copies**, **Weekly copies**, the **Backup folder** and **Manual copies** in **Backup schedule**. **Back up now** makes a snapshot in the background; wait for it to finish before you **Download** it. A saved backup's **More** menu has **Restore…** and **Remove…**; removing deletes that backup's file from the backup folder.
+**Backups.** **Settings → Backups** shows the last verified backup, its size and the next run. Daily backups are on by default at **03:00 UTC**, keeping 14 daily, 8 weekly and 10 manual copies. You can change **Backup time (your time)**, which you enter in your own time zone and Allstarr saves in UTC, **Daily copies**, **Weekly copies**, the **Backup folder** and **Manual copies** in **Backup schedule**. **Back up now** makes a snapshot in the background; wait for it to finish before you **Download** it. A saved backup's **More** menu has **Restore…** and **Remove…**; removing deletes that backup's file from the backup folder.
 
 A backup holds the database and encryption keys, including the keys that protect extension sign-ins, so PLEASE keep downloaded ZIP files private. Audio, kept songs, the track cache and installed extensions aren't included, so back those up separately. A different backup folder must already exist inside the container; mount synchronized storage first.
 
 To restore, choose **Restore…** on a saved backup or **Restore from a file**, then type `RESTORE`. You're offered **Back up the current state first**, and I'd take it. The restore takes effect the next time Allstarr restarts; it doesn't restart on its own. Details are in [storage operations](operations/storage.md).
 
-**Health checks.** Scheduled checks are off until you turn on **Enable scheduled checks**. They run every 30 minutes by default, and **Run now** works even with scheduling off.
+**Health checks.** **Settings → Health** holds the checks, the support bundle and the one-off tests. Scheduled checks are off until you turn on **Enable scheduled checks**. They run every 30 minutes by default, and **Run now** works even with scheduling off.
 
 - On Jellyfin, checks use the media-server access saved during setup and are read-only: server connection, library search, song details, an audio sample, seeking, artwork and lyrics. They don't create sessions, favorites or playlists.
 - On Subsonic, checks need a dedicated non-administrator **Health listener**. Saving marks that listener as a test listener for good, so its plays are left out of history, mixes and scrobbles.
@@ -505,7 +511,7 @@ An optional **Webhook URL** gets an alert when the same step fails twice in a ro
 
 **Support bundle** gathers the version, settings, health, recent errors and the last log lines for a bug report, with secrets, addresses and ids removed. Don't just take my word for that: open any part to read exactly what it holds, then **Download zip** to attach it.
 
-Under **Advanced: media and playlist tests, request logging**, **Test media pipeline** and **Test playlist readiness** run one-off checks.
+Under **Tests**, **Test media pipeline** and **Test playlist readiness** run one-off checks.
 
 ### Problem reports
 
@@ -518,7 +524,7 @@ A few habits I'd strongly recommend:
 - Keep the dashboard on a trusted network or behind an authenticated proxy. See [dashboard access](operations/webui-access.md).
 - Use a separate service account where a service allows it, and share accounts with the smallest audience.
 - Look over the previews before imports, restores and bulk removals.
-- Make and download a verified backup in **Settings → Backups and health** before an update.
+- Make and download a verified backup in **Settings → Backups** before an update.
 - Back up your configuration, kept music, extension packages and optional service sign-ins separately; see [storage operations](operations/storage.md).
 
 For exact procedures, see [configuration](operations/configuration.md), [storage operations](operations/storage.md) and [client compatibility](operations/client-compatibility.md).

@@ -13,7 +13,7 @@
 
 Open **Settings → Mixes and discovery**. The **AudioMuse** card shows the connection state and how much of your library is analysed.
 
-1. Choose **Edit connection**.
+1. Choose **Set up** (or **Edit connection** once it's set up).
 2. Enter the **AudioMuse address** and its **API key**, then **Save**.
 
 The key is stored encrypted; leave the field blank later to keep it. The status line then reads **Connected** with the number of analysed songs, or explains what is missing:

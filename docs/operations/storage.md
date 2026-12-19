@@ -59,12 +59,12 @@ When stream, conversion or cache capacity is full, Allstarr answers HTTP 503 wit
 
 ## Backups
 
-Set up backups in **Settings → Backups and health**.
+Set up backups in **Settings → Backups**.
 
 | Setting | Default |
 | --- | --- |
 | Daily backups | On |
-| Backup time (UTC) | 03:00 |
+| Backup time (your time) | 03:00 UTC, shown in your time zone |
 | Daily copies | 14 (1 to 90) |
 | Weekly copies | 8 (0 to 52) |
 | Manual copies | 10 (1 to 1000) |
@@ -97,7 +97,7 @@ Recreate the container, then save `/backup-export` as **Backup folder**. I use t
 
 ## Restore a backup
 
-In **Settings → Backups and health**, choose a backup ZIP and confirm **Restore on restart**. Uploads are limited to 1 GiB, with at most 4 GiB of expanded database. Allstarr checks the archive, its schema history, the database and the keys, then stages the files in `restore-pending/`. Nothing changes until you restart Allstarr. While a restore is pending, no other backup or restore can start.
+In **Settings → Backups**, choose a backup ZIP and confirm **Restore on restart**. Uploads are limited to 1 GiB, with at most 4 GiB of expanded database. Allstarr checks the archive, its schema history, the database and the keys, then stages the files in `restore-pending/`. Nothing changes until you restart Allstarr. While a restore is pending, no other backup or restore can start.
 
 On restart, Allstarr moves the current database and key ring to a private `pre-restore-*` folder, then installs the staged pair. It adds the backup's data-protection keys to `data-protection/` beside the ones already there and never removes a key, so sessions saved before or after the backup stay readable. I'd keep the `pre-restore-*` folder until you've checked accounts, playlists and settings; backup retention never removes it. Caches, music and extension packages are not part of a restore.
 

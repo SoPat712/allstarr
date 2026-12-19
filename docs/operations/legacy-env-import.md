@@ -20,14 +20,14 @@ If you'd rather review the import before anything is saved, add `Setup__Automati
 ## Using the import
 
 1. Sign in to the dashboard as a media-server administrator.
-2. Open the setup guide's **Review previous settings** step. After an automatic import, Home's **See what was imported** opens it; before one, **Continue setup** does. Later, open it from **Settings → Backups and health**, with **Open** next to **Walk through setup again**. An installation that started fresh, without version 2's settings, has no such step; its card is under **Bring settings over from Allstarr 2** on that page, where you can upload an old `.env`.
+2. Open the setup guide's **Review previous settings** step. After an automatic import, Home's **See what was imported** opens it; before one, **Continue setup** does. Later, open it from **Settings → Backups**, with **Open** next to **Walk through setup again**. An installation that started fresh, without version 2's settings, has no such step; its card is under **Bring settings over from Allstarr 2** on that page, where you can upload an old `.env`.
 3. In the **Bring your Allstarr 2 setup over** card, choose **Show what will be imported** to read the `.env` mounted in the container, or choose a file under **Or use another file** and then **Show what will be imported**. An uploaded file's name must end in `.env`, and it can be up to 1 MiB.
 4. Review the preview. **Will be imported** lists your media-server connection, accounts, playlists, settings and kept songs; **Needs you after the import** lists what you have to choose or set up yourself; **Not imported** counts the settings that stay in your Compose file, the ones version 3 no longer uses and the empty ones. Each count opens to show the setting names. Notes in red include values you already saved, which win and don't block anything. An invalid value, an incomplete service sign-in (such as a Qobuz token without `QOBUZ_USER_ID`), or a media-server type or address that doesn't match the running one blocks the import until you fix the file.
 5. Choose **Import**. A preview lasts 15 minutes and works only in the administrator session that made it. **Cancel** drops it.
 6. When the import saved the media-server connection or a setting that needs a restart, Allstarr restarts itself and the page reloads.
 7. Review **What was imported**. Each imported account shows **switched on** or **left off** with the reason. The same list stays in this step, so you can read it again after the restart. Fix accounts that stayed off in **Sources → Accounts**; see [accounts that stayed off](deployment-profiles.md#accounts-that-stayed-off).
 8. Check the imported playlists in **Library → Playlists**, and the file check in **Activity → Jobs** (**Import existing media**).
-9. Create and download a verified backup in **Settings → Backups and health**.
+9. Create and download a verified backup in **Settings → Backups**.
 
 Importing from this step marks **Review previous settings** as reviewed, but it doesn't finish the whole guide. After an import that ran by itself, the step stays open until an administrator reviews it, which also marks **What was imported** as read.
 

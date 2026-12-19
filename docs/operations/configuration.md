@@ -49,13 +49,15 @@ If you can't find something, use **Find a setting** at the top of Settings to se
 | Audio quality, playback start, preferring your own copy | Settings → Sound quality |
 | Source order for Search, Downloads, Streaming, Playlists and Lyrics; lyric translation; whether listeners can connect their own accounts | Settings → Music sources |
 | Libraries to use, where added songs go, downloads, imported playlist matching, folders | Settings → Library |
-| Client API for apps, music-client address, browser origins | Settings → Apps |
+| Apps built for Allstarr, music-client address, websites that may use the API | Settings → Apps |
 | AudioMuse, mixes in apps, similar-song fallbacks | Settings → Mixes and discovery |
 | Scrobbling songs from your own library, activity history retention | Settings → History and scrobbling |
 | Listeners, explicit songs for everyone, media-server access, single sign-on, dashboard network | Settings → People and sign-in |
 | Alert and notification channels and events ([details](notifications.md)) | Settings → Alerts |
 | Song cache, streams per listener, conversions, how long searches and apps' searches wait for services | Settings → Storage and speed |
-| Backups, health checks, request logging, setup guide | Settings → Backups and health |
+| Backups and restore | Settings → Backups |
+| Health checks, request logging, support bundle | Settings → Health |
+| Setup checklist, Allstarr 2 import | Settings → Setup guide |
 | Song links, extension installs, challenge solver | Settings → Advanced |
 | Each service's own settings, extensions | Sources → Services |
 | Service accounts and scrobbling accounts | Sources → Accounts |
@@ -72,7 +74,7 @@ Set **Settings → Apps → Music-client address** to the address listeners ente
 
 The address shows under **Connect a music app** in each listener's settings. It only changes what people copy; it doesn't change ports, proxy routing or the media-server connection. A version 2 `PUBLIC_LISTENER_URL` comes over through the legacy import.
 
-**Client API for apps** on the same page is off by default. Turn it on if you want apps such as Songbird use Allstarr's own features (song details, synced lyrics, mixes). See the [client API](../api/README.md).
+**Apps built for Allstarr** on the same page is off by default. Turn it on if you want apps such as Songbird use Allstarr's own features (song details, synced lyrics, mixes). See the [client API](../api/README.md).
 
 ## Media server
 
