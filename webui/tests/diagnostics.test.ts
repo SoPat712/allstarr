@@ -52,6 +52,14 @@ it("explains a download service failure without suggesting setup changes", () =>
     "The source service is unavailable. Try again later.",
   );
 });
+it("says plainly when a source moved or now needs a browser check, without suggesting a retry", () => {
+  expect(
+    diagnosticFailureMessage({ stage: "resolve", reasonCode: "browser-check-required", capability: "streaming" }),
+  ).toContain("check in a web browser");
+  expect(
+    diagnosticFailureMessage({ stage: "resolve", reasonCode: "provider-contract-changed", capability: "streaming" }),
+  ).toContain("Update Allstarr");
+});
 it("explains a diagnostic timeout", () => {
   expect(diagnosticFailureMessage({ stage: "resolve", reasonCode: "timeout" })).toContain("too long");
 });

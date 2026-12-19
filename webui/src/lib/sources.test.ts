@@ -348,6 +348,13 @@ describe("source presentation", () => {
       "Source service unavailable",
     );
     expect(checkGuide("AccountNeedsReauthentication")?.signIn).toBe(true);
+    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "browser-check-required" })).toBe(
+      "Needs a browser check",
+    );
+    expect(checkGuide("browser-check-required")?.signIn).toBeUndefined();
+    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "provider-contract-changed" })).toBe(
+      "Source changed its API",
+    );
     expect(checkGuide("some-new-code")).toBeNull();
     expect(checkGuide(null)).toBeNull();
     expect(sourceStatusLabel("needs_verification")).toBe("Needs sign-in");

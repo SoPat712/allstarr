@@ -26,6 +26,7 @@ export function diagnosticFailureMessage(result: DiagnosticFailure) {
     (result.capability === "lyrics" && ["timeout", "service_unavailable"].includes(code))
   )
     return "The lyrics upstream is busy or timed out. Try another lyrics source.";
+  if (code === "provider-contract-changed" || code === "browser-check-required") return checkGuide(code)!.step;
   if (["service_unavailable", "transientfailure", "transient-failure"].includes(code) || /^http-5\d{2}$/.test(code))
     return checkGuide("service_unavailable")!.step;
   if (

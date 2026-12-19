@@ -85,6 +85,14 @@ const checkGuides: Record<string, CheckGuide> = {
     label: "Blocked by a Cloudflare check",
     step: "This source is behind a Cloudflare check. Add a FlareSolverr or Byparr URL in Settings to use it.",
   },
+  "provider-contract-changed": {
+    label: "Source changed its API",
+    step: "The service now answers in a way this version of Allstarr doesn't understand. Update Allstarr; until then its songs come from other sources.",
+  },
+  "browser-check-required": {
+    label: "Needs a browser check",
+    step: "The service now asks for a check in a web browser before it plays songs. Allstarr runs on a server and can't complete it, so its songs come from other sources until the service changes.",
+  },
   service_unavailable: {
     label: "Source service unavailable",
     step: "The source service is unavailable. Try again later.",
