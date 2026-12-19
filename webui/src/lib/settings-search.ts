@@ -39,6 +39,12 @@ const cards = [
     page: "people",
     words: "oidc authentik login media server access",
   },
+  {
+    key: "password-sign-in",
+    label: "Sign in with media-server password",
+    page: "people",
+    words: "sso only single sign-on password login disconnect unlink",
+  },
   { key: "audiomuse", label: "AudioMuse sound analysis", page: "mixes", words: "mood mixes sound analysis" },
   { key: "library-folder", label: "Library folder", page: "library", words: "where who promote naming tags adding" },
   { key: "scrobbling-accounts", label: "Scrobbling accounts", page: "history", words: "last.fm lastfm listenbrainz" },

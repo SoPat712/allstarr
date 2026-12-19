@@ -33,6 +33,7 @@ public interface IAdminAuthSessionStore
     Task TouchAsync(string id, DateTimeOffset lastSeenAt, CancellationToken cancellationToken);
     Task RemoveAsync(string id, CancellationToken cancellationToken);
     Task RemoveExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AdminAuthSessionRecord>> ListAsync(CancellationToken cancellationToken);
 }
 
 public sealed class EfAdminAuthSessionStore(IDbContextFactory<AllstarrDbContext> factory)
@@ -70,6 +71,12 @@ public sealed class EfAdminAuthSessionStore(IDbContextFactory<AllstarrDbContext>
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
         await context.AdminAuthSessions.Where(item => item.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<AdminAuthSessionRecord>> ListAsync(CancellationToken cancellationToken)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        return await context.AdminAuthSessions.AsNoTracking().ToListAsync(cancellationToken);
+    }
 }
 
 /// <summary>
@@ -84,7 +91,8 @@ public sealed class AdminAuthSessionService(
     AdminOidcBackendAuthentication? oidcBackend = null,
     allstarr.Core.Identity.IdentityOptions? identityOptions = null,
     allstarr.Core.Protocols.IBackendLibraryAccessResolver? libraryAccess = null,
-    IAdminBackendSessionValidator? backendSessionValidator = null)
+    IAdminBackendSessionValidator? backendSessionValidator = null,
+    AdminPasswordSignInPolicy? passwordSignIn = null)
 {
     public const string SessionCookieName = "allstarr_admin_session_v3";
     public const string LegacySessionCookieName = "allstarr_admin_session";
@@ -174,7 +182,8 @@ public sealed class AdminAuthSessionService(
                 !CryptographicOperations.FixedTimeEquals(
                     Convert.FromHexString(session.SessionId),
                     Convert.FromHexString(sessionId)) ||
-                session.ExpiresAtUtc <= DateTime.UtcNow)
+                session.ExpiresAtUtc <= DateTime.UtcNow ||
+                IsRetiredPasswordSession(session))
             {
                 await store.RemoveAsync(sessionId, cancellationToken);
                 return null;
@@ -257,6 +266,34 @@ public sealed class AdminAuthSessionService(
                 exception.GetType().Name);
             return null;
         }
+    }
+
+    // A session that began with a password ends once only single sign-on is allowed, even one the switch-off missed.
+    private bool IsRetiredPasswordSession(AdminAuthSession session) =>
+        session.OidcSecretReferenceId == null && passwordSignIn?.Allowed == false;
+
+    /// <summary>Ends every session that began with a media-server password; single sign-on sessions stay.</summary>
+    public async Task<int> RevokePasswordSessionsAsync(CancellationToken cancellationToken = default)
+    {
+        var removed = 0;
+        foreach (var record in await store.ListAsync(cancellationToken))
+        {
+            bool password;
+            try
+            {
+                password = JsonSerializer.Deserialize<AdminAuthSession>(
+                    _protector.Unprotect(record.ProtectedPayload), _jsonOptions)?.OidcSecretReferenceId == null;
+            }
+            catch (Exception exception) when (exception is CryptographicException or JsonException)
+            {
+                password = true;
+            }
+            if (!password) continue;
+            await store.RemoveAsync(record.Id, cancellationToken);
+            removed++;
+        }
+        if (removed > 0) logger.LogInformation("Ended {Count} dashboard sessions that began with a password", removed);
+        return removed;
     }
 
     private async Task<bool> IsLocallyValidAsync(

@@ -45,6 +45,8 @@
       /* storage can be unavailable; the form still works */
     }
   });
+  // With only single sign-on allowed, the password form appears just for linking a new SSO identity.
+  const ssoOnly = $derived(oidc.enabled && oidc.passwordSignIn === false && !oidc.linkPending && !!oidc.loginUrl);
 </script>
 
 <main class="grid min-h-screen place-items-center p-6">
@@ -59,6 +61,8 @@
         {#if backend.toLowerCase() === "subsonic"}
           Allstarr will keep your media-server credential encrypted to verify future SSO logins.
         {/if}
+      {:else if ssoOnly}
+        Sign in with {oidc.displayName}. Your music apps keep using your {backend} account as before.
       {:else if justConnected}
         Your {backend} server is connected. Sign in with the administrator account you just used.
       {:else}
@@ -66,53 +70,58 @@
       {/if}
     </p>
 
-    <form
-      class="mt-8 space-y-4"
-      aria-busy={busy}
-      onsubmit={event => {
-        event.preventDefault();
-        void onlogin();
-      }}
-    >
-      <label class="field">
-        <span>Username</span>
-        <input bind:value={username} autocomplete="username" required disabled={busy} />
-      </label>
-      <label class="field">
-        <span>Password</span>
-        <input bind:value={password} type="password" autocomplete="current-password" required disabled={busy} />
-      </label>
-      <label class="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
-        <input bind:checked={rememberMe} type="checkbox" class="size-4 accent-signal" disabled={busy} />
-        Keep me signed in
-      </label>
-      {#if backend.toLowerCase() === "subsonic" && !accessAllowed}
-        <label class="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
-          <input bind:checked={managePlaylists} type="checkbox" class="size-4 accent-signal" disabled={busy} />
-          <span>
-            Allow Subsonic access<small class="block text-xs">
-              Keeps your password encrypted so Allstarr can read your library in the background and keep your playlists
-              on {backend} in order.
-            </small>
-          </span>
+    {#if ssoOnly}
+      <div class="mt-8 space-y-4">
+        {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+        <Button class="w-full" href={adminUrl(oidc.loginUrl!)}>Continue with {oidc.displayName}</Button>
+      </div>
+    {:else}<form
+        class="mt-8 space-y-4"
+        aria-busy={busy}
+        onsubmit={event => {
+          event.preventDefault();
+          void onlogin();
+        }}
+      >
+        <label class="field">
+          <span>Username</span>
+          <input bind:value={username} autocomplete="username" required disabled={busy} />
         </label>
-      {/if}
-      {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
-      <button class="auth-submit w-full" type="submit" disabled={busy}>
-        {busy ? "Signing in…" : oidc.linkPending ? "Link account and sign in" : "Sign in"}
-      </button>
-      {#if oidc.enabled && !oidc.linkPending && oidc.loginUrl}
-        <div class="sign-in-divider">or</div>
-        <Button variant="outline" class="w-full" href={adminUrl(oidc.loginUrl)}>
-          Continue with {oidc.displayName}
-        </Button>
-      {/if}
-      {#if oidc.linkPending}
-        <Button variant="outline" class="w-full" type="button" disabled={busy} onclick={() => void oncancel()}>
-          Continue without linking
-        </Button>
-      {/if}
-    </form>
+        <label class="field">
+          <span>Password</span>
+          <input bind:value={password} type="password" autocomplete="current-password" required disabled={busy} />
+        </label>
+        {#if !oidc.linkPending}<label class="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
+            <input bind:checked={rememberMe} type="checkbox" class="size-4 accent-signal" disabled={busy} />
+            Keep me signed in
+          </label>{/if}
+        {#if backend.toLowerCase() === "subsonic" && !accessAllowed}
+          <label class="flex min-h-11 items-center gap-3 text-sm text-ink-muted">
+            <input bind:checked={managePlaylists} type="checkbox" class="size-4 accent-signal" disabled={busy} />
+            <span>
+              Allow Subsonic access<small class="block text-xs">
+                Keeps your password encrypted so Allstarr can read your library in the background and keep your
+                playlists on {backend} in order.
+              </small>
+            </span>
+          </label>
+        {/if}
+        {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+        <button class="auth-submit w-full" type="submit" disabled={busy}>
+          {busy ? "Signing in…" : oidc.linkPending ? "Link account and sign in" : "Sign in"}
+        </button>
+        {#if oidc.enabled && !oidc.linkPending && oidc.loginUrl}
+          <div class="sign-in-divider">or</div>
+          <Button variant="outline" class="w-full" href={adminUrl(oidc.loginUrl)}>
+            Continue with {oidc.displayName}
+          </Button>
+        {/if}
+        {#if oidc.linkPending}
+          <Button variant="outline" class="w-full" type="button" disabled={busy} onclick={() => void oncancel()}>
+            {oidc.passwordSignIn === false ? "Cancel" : "Continue without linking"}
+          </Button>
+        {/if}
+      </form>{/if}
   </section>
 </main>
 

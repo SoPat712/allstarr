@@ -35,6 +35,8 @@ public sealed class AdminAuthController : ControllerBase
     private readonly IAntiforgery? _antiforgery;
     private readonly EncryptedSecretStore? _secrets;
     private readonly DurableJobQueue? _jobs;
+    private readonly AdminPasswordSignInPolicy? _passwordSignIn;
+    private readonly AdminSignInAttemptLimiter? _attempts;
     private string? _pendingOidcKey;
 
     public AdminAuthController(
@@ -51,7 +53,9 @@ public sealed class AdminAuthController : ControllerBase
         AdminOidcLinks? oidcLinks = null,
         IAntiforgery? antiforgery = null,
         EncryptedSecretStore? secrets = null,
-        DurableJobQueue? jobs = null)
+        DurableJobQueue? jobs = null,
+        AdminPasswordSignInPolicy? passwordSignIn = null,
+        AdminSignInAttemptLimiter? attempts = null)
     {
         _configuration = configuration;
         _jellyfinSettings = jellyfinSettings.Value;
@@ -73,6 +77,8 @@ public sealed class AdminAuthController : ControllerBase
         _antiforgery = antiforgery;
         _secrets = secrets;
         _jobs = jobs;
+        _passwordSignIn = passwordSignIn;
+        _attempts = attempts;
     }
 
     [HttpPost("login")]
@@ -80,6 +86,11 @@ public sealed class AdminAuthController : ControllerBase
     [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.SignIn)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
+        // With only single sign-on allowed, a password still proves who someone is while they link a new SSO identity,
+        // which ends in an SSO session. Every other password is refused the same way, whoever it names and whether or
+        // not it is right, and the media server is never asked.
+        if (!request.LinkOidc && _passwordSignIn?.Allowed == false)
+            return Unauthorized(new { error = AdminPasswordSignInPolicy.RefusalMessage });
         if (request.LinkOidc)
         {
             if (_oidcOptions?.IsRequestAllowed(Request) != true) return BadRequest(new { error = "SSO linking requires HTTPS unless the public address uses private/local HTTP on the admin port." });
@@ -91,11 +102,22 @@ public sealed class AdminAuthController : ControllerBase
             _pendingOidcKey = pending.Principal == null ? null : AdminOidcLinks.IdentityKey(pending.Principal, _oidcOptions.ClientId);
             if (_pendingOidcKey == null) return Unauthorized(new { error = "Sign in through SSO again before linking." });
         }
-        if (_backendType == BackendType.Subsonic)
-        {
-            return await LoginWithSubsonicAsync(request);
-        }
 
+        var attemptedName = request.Username?.Trim();
+        if (!string.IsNullOrEmpty(attemptedName) && _attempts?.RetryAfter(attemptedName) is { } wait)
+        {
+            Response.Headers.RetryAfter = Math.Max(1, (long)Math.Ceiling(wait.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { error = AdminSignInRateLimiting.RejectionMessage });
+        }
+        var result = _backendType == BackendType.Subsonic
+            ? await LoginWithSubsonicAsync(request)
+            : await LoginWithJellyfinAsync(request);
+        if (result is UnauthorizedObjectResult && !string.IsNullOrEmpty(attemptedName)) _attempts?.RecordFailure(attemptedName);
+        return result;
+    }
+
+    private async Task<IActionResult> LoginWithJellyfinAsync(LoginRequest request)
+    {
         if (string.IsNullOrWhiteSpace(_jellyfinSettings.Url))
         {
             return StatusCode(500, new { error = "Jellyfin URL is not configured" });
@@ -598,7 +620,6 @@ public sealed class AdminAuthController : ControllerBase
             {
                 return Conflict(new { error = "This SSO identity or media account is already linked. Disconnect its existing link first." });
             }
-            await HttpContext.SignOutAsync(AdminOidcOptions.PendingScheme);
         }
         // The first sign-in after setup creates the listener the library index works for; index now, not at the next
         // quarter-hour.
@@ -609,6 +630,21 @@ public sealed class AdminAuthController : ControllerBase
                 return StatusCode(503, new { error = "Playlist consent could not be saved. Try again." });
             var grant = await _secrets.StoreSubsonicPlaylistGrantAsync(principal, request.Password!, HttpContext.RequestAborted);
             await IndexSubsonicLibraryAsync(principal, grant, HttpContext.RequestAborted);
+        }
+        // A new sign-in always gets a new session, and whatever session this browser carried before ends.
+        foreach (var previous in _sessionService.ReadSessionIds(Request))
+            await _sessionService.RemoveSessionAsync(previous, HttpContext.RequestAborted);
+        if (_pendingOidcKey != null)
+        {
+            // Linking ends in the same session an SSO sign-in makes, never a password session.
+            var linked = await _oidcLinks!.SignInAsync(_pendingOidcKey, HttpContext.RequestAborted);
+            if (linked == null)
+                return StatusCode(503, new { error = "Your account is linked, but the media server didn't confirm it. Sign in with SSO again." });
+            await HttpContext.SignOutAsync(AdminOidcOptions.PendingScheme);
+            SetSessionCookie(linked.SessionId, linked.ExpiresAtUtc);
+            _logger.LogInformation("Admin WebUI SSO link made for {Backend} user {UserName} ({UserId})",
+                backendName, linked.UserName, linked.UserId);
+            return Ok(AuthenticatedSessionResponse(linked));
         }
         var session = await _sessionService.CreateSessionAsync(
             userId,

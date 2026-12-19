@@ -88,6 +88,14 @@ public sealed class AdminOidcTests
     [InlineData("", "secret", false)]
     [InlineData("", "secret", true)]
     [InlineData("/allstarr", "wrong-secret", false)]
+    // A token for another client: named as the authorized party, or sharing the audience without saying who it is for.
+    [InlineData("", "azp", false)]
+    [InlineData("", "multi-aud", false)]
+    [InlineData("", "multi-aud-azp", false)]
+    // The identity provider's own error, and a callback played back after it already worked.
+    [InlineData("/allstarr", "idp-error", false)]
+    [InlineData("", "replay", false)]
+    [InlineData("/allstarr", "replay", true)]
     public async Task AuthorizationCodeFlowVerifiesTokenAndPreservesPrefix(string prefix, string failure, bool privateHttp)
     {
         var authority = privateHttp ? "http://identity.lan" : "https://idp.test";
@@ -107,16 +115,15 @@ public sealed class AdminOidcTests
         var backchannel = new TokenHandler(() => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = failure == "issuer" ? "https://wrong-issuer.test" : authority,
-            Audience = failure == "audience" ? "other-application" : "allstarr-test",
+            Audience = failure switch
+            {
+                "audience" => "other-application",
+                "multi-aud" or "multi-aud-azp" => null,
+                _ => "allstarr-test"
+            },
             Expires = DateTime.UtcNow.AddMinutes(5),
             IssuedAt = DateTime.UtcNow,
-            Claims = new Dictionary<string, object>
-            {
-                ["sub"] = "subject-1",
-                ["nonce"] = failure == "nonce" ? "wrong-nonce" : nonce!,
-                ["email"] = "not-an-identity@test",
-                ["role"] = "admin"
-            },
+            Claims = TokenClaims(failure, nonce!),
             SigningCredentials = signing
         }));
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -193,18 +200,44 @@ public sealed class AdminOidcTests
             Assert.Equal(!privateHttp, cookie.Contains("; secure", StringComparison.Ordinal));
             Assert.Contains(privateHttp ? "samesite=lax" : "samesite=none", cookie);
         });
-        using var callback = new HttpRequestMessage(HttpMethod.Get,
-            QueryHelpers.AddQueryString(prefix + AdminOidcOptions.CallbackPath, new Dictionary<string, string?>
-            {
-                ["code"] = "fixture-code",
-                ["state"] = failure == "state" ? "invalid-state" : parameters["state"]
-            }));
-        if (failure != "cookie") callback.Headers.Add("Cookie", string.Join("; ", cookies.Select(cookie => cookie.Split(';')[0])));
+        HttpRequestMessage Callback()
+        {
+            var query = failure == "idp-error"
+                ? new Dictionary<string, string?>
+                {
+                    ["error"] = "access_denied",
+                    ["error_description"] = "private-detail",
+                    ["state"] = parameters["state"]
+                }
+                : new Dictionary<string, string?>
+                {
+                    ["code"] = "fixture-code",
+                    ["state"] = failure == "state" ? "invalid-state" : parameters["state"]
+                };
+            var message = new HttpRequestMessage(HttpMethod.Get, QueryHelpers.AddQueryString(prefix + AdminOidcOptions.CallbackPath, query));
+            if (failure != "cookie") message.Headers.Add("Cookie", string.Join("; ", cookies.Select(cookie => cookie.Split(';')[0])));
+            return message;
+        }
+        using var callback = Callback();
         using var response = await client.SendAsync(callback);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        if (failure is not ("none" or "secret"))
+        if (failure == "replay")
+        {
+            Assert.Equal(prefix + "/complete", response.Headers.Location!.ToString());
+            // The same answer again, cookies and all, as someone who copied it would send it.
+            using var replay = Callback();
+            using var replayed = await client.SendAsync(replay);
+            Assert.Equal(HttpStatusCode.Redirect, replayed.StatusCode);
+            Assert.EndsWith("/?oidc=failed", replayed.Headers.Location!.ToString());
+            Assert.DoesNotContain(replayed.Headers.TryGetValues("Set-Cookie", out var replayCookies) ? replayCookies : [],
+                cookie => cookie.StartsWith("allstarr_oidc_pending=", StringComparison.Ordinal));
+            return;
+        }
+        if (failure is not ("none" or "secret" or "multi-aud-azp"))
         {
             Assert.EndsWith("/?oidc=failed", response.Headers.Location!.ToString());
+            Assert.DoesNotContain("private", response.Headers.Location!.ToString());
+            Assert.DoesNotContain("access_denied", response.Headers.Location!.ToString());
             Assert.DoesNotContain(response.Headers.TryGetValues("Set-Cookie", out var failedCookies) ? failedCookies : [],
                 cookie => cookie.StartsWith("allstarr_oidc_pending=", StringComparison.Ordinal));
             return;
@@ -224,6 +257,45 @@ public sealed class AdminOidcTests
         Assert.InRange(result.RootElement.GetProperty("expires").GetDateTimeOffset(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5));
         Assert.Contains("code_verifier=", backchannel.RequestBody);
         Assert.Equal(publicUrl + AdminOidcOptions.CallbackPath, QueryHelpers.ParseQuery(backchannel.RequestBody)["redirect_uri"]);
+    }
+
+    private static Dictionary<string, object> TokenClaims(string failure, string nonce)
+    {
+        var claims = new Dictionary<string, object>
+        {
+            ["sub"] = "subject-1",
+            ["nonce"] = failure == "nonce" ? "wrong-nonce" : nonce,
+            ["email"] = "not-an-identity@test",
+            ["role"] = "admin"
+        };
+        if (failure is "multi-aud" or "multi-aud-azp") claims["aud"] = new[] { "allstarr-test", "other-application" };
+        if (failure == "azp") claims["azp"] = "other-application";
+        if (failure == "multi-aud-azp") claims["azp"] = "allstarr-test";
+        return claims;
+    }
+
+    [Theory]
+    [InlineData(new[] { "allstarr-test" }, null, true)]
+    [InlineData(new[] { "allstarr-test" }, "allstarr-test", true)]
+    [InlineData(new[] { "allstarr-test" }, "other-application", false)]
+    [InlineData(new[] { "allstarr-test", "other-application" }, null, false)]
+    [InlineData(new[] { "allstarr-test", "other-application" }, "allstarr-test", true)]
+    [InlineData(new[] { "other-application" }, "allstarr-test", false)]
+    public void OnlyTokensIssuedToThisClientAreAccepted(string[] audiences, string? authorizedParty, bool accepted)
+    {
+        var claims = audiences.Select(audience => new Claim("aud", audience)).ToList();
+        if (authorizedParty != null) claims.Add(new("azp", authorizedParty));
+        Assert.Equal(accepted, AdminOidcRegistration.IssuedToThisClient(new(new ClaimsIdentity(claims, "oidc")), "allstarr-test"));
+    }
+
+    [Fact]
+    public void ASignInAnswerIsUsedOnce()
+    {
+        var guard = new AdminOidcReplayGuard(TimeProvider.System);
+        Assert.True(guard.TryUse("https://idp.test", "nonce-1"));
+        Assert.False(guard.TryUse("https://idp.test", "nonce-1"));
+        Assert.True(guard.TryUse("https://idp.test", "nonce-2"));
+        Assert.True(guard.TryUse("https://other-idp.test", "nonce-1"));
     }
 
     private sealed class TokenHandler(Func<string> token) : HttpMessageHandler

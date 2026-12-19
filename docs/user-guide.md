@@ -12,7 +12,7 @@ The first half of this guide is for everyone. The second half, [For administrato
 Open the dashboard and sign in with the same username and password you use for your media server.
 
 - **Keep me signed in** keeps you signed in on that browser for longer. The session lengths are in [dashboard access](operations/webui-access.md).
-- If your administrator set up single sign-on, choose **Continue with** and then your provider's name. See [OIDC login](operations/webui-access.md).
+- If your administrator set up single sign-on, choose **Continue with** and then your provider's name. The first time, you enter your media-server password once to link the two. If the sign-in page only shows that button, your administrator allowed only single sign-on. See [OIDC login](operations/webui-access.md). Your link and **Disconnect…** are in **Settings → Listening** (administrators: **Settings → People and sign-in**).
 - On a Subsonic server, **Allow Subsonic access** lets Allstarr keep your password (encrypted) so it can read your library in the background and update your playlists. It starts unchecked, and you won't see it if you allowed it a moment ago in the setup's Connect form. You can always turn it on later; see [Allow playlist editing](#allow-playlist-editing).
 
 ## Find your way around
@@ -399,6 +399,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 - **Media-server access** (Jellyfin) keeps playlist sync and library scans working when nobody is signed in. Choose **Change access**, then **Verify access** with a Jellyfin administrator sign-in; this restarts Allstarr. On Subsonic, each listener grants access themselves.
 - **Playlist editing** shows how many listeners allowed it, plus a **Household fallback** sign-in for those who haven't.
 - **Single sign-on** connects an OpenID Connect provider. **Save and restart** applies it. See [OIDC login](operations/webui-access.md).
+- **Signing in** has **Sign in with media-server password**. Turn it off to allow only single sign-on; your music apps aren't affected. It can only go off once SSO works for you and you're signed in with it, and everyone signed in with a password is signed out. The same card shows your own SSO link with **Disconnect…**. See [only allow single sign-on](operations/webui-access.md#only-allow-single-sign-on).
 - **Network** shows which networks can reach the dashboard. These are set in Compose or `.env`.
 
 **Alerts**

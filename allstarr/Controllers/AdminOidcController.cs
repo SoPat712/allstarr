@@ -14,14 +14,19 @@ public sealed class AdminOidcController(
     AdminOidcLinks links,
     AdminAuthSessionService sessions,
     IAntiforgery antiforgery,
-    ILogger<AdminOidcController> logger) : ControllerBase
+    ILogger<AdminOidcController> logger,
+    AdminPasswordSignInPolicy? passwordSignIn = null) : ControllerBase
 {
+    internal const string OnlyWayInMessage =
+        "Password sign-in is off, so single sign-on is your only way in. Turn password sign-in back on before disconnecting.";
+    private bool PasswordSignIn => passwordSignIn?.Allowed != false;
+
     [HttpGet("status")]
     public async Task<IActionResult> Status(CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-cache, no-store";
         Response.Headers.Pragma = "no-cache";
-        if (!options.Enabled) return Ok(new { enabled = false });
+        if (!options.Enabled) return Ok(new { enabled = false, passwordSignIn = true });
         var pending = await HttpContext.AuthenticateAsync(AdminOidcOptions.PendingScheme);
         var session = await sessions.GetValidSessionAsync(Request, cancellationToken);
         return Ok(new
@@ -31,6 +36,8 @@ public sealed class AdminOidcController(
             loginUrl = Request.PathBase + "/api/admin/auth/oidc/login",
             linkPending = pending.Succeeded,
             linked = session != null && await links.IsLinkedAsync(session, cancellationToken),
+            signedInWithSso = session?.OidcSecretReferenceId != null,
+            passwordSignIn = PasswordSignIn,
             csrfToken = AdminFormToken.Issue(antiforgery, HttpContext)
         });
     }
@@ -60,6 +67,9 @@ public sealed class AdminOidcController(
         {
             var session = await links.SignInAsync(key, cancellationToken);
             if (session == null) return Redirect(options.PublicUrl + "/?oidc=link");
+            // A new sign-in always gets a new session, and whatever session this browser carried before ends.
+            foreach (var previous in sessions.ReadSessionIds(Request))
+                await sessions.RemoveSessionAsync(previous, cancellationToken);
             AdminSessionCookies.Write(HttpContext, session);
             await HttpContext.SignOutAsync(AdminOidcOptions.PendingScheme);
             return Redirect(options.PublicUrl + "/");
@@ -78,6 +88,7 @@ public sealed class AdminOidcController(
         var session = await sessions.GetValidSessionAsync(Request, cancellationToken);
         if (session == null) return Unauthorized();
         if (!await antiforgery.IsRequestValidAsync(HttpContext)) return BadRequest(new { error = "Reload the page before disconnecting SSO." });
+        if (!PasswordSignIn) return Conflict(new { error = OnlyWayInMessage, code = "sso_only_way_in" });
         await links.UnlinkAsync(session, cancellationToken);
         await HttpContext.SignOutAsync(AdminOidcOptions.PendingScheme);
         if (session.OidcSecretReferenceId != null) AdminSessionCookies.Delete(HttpContext);

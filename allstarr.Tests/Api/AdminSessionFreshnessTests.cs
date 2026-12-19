@@ -245,6 +245,7 @@ public sealed class AdminSessionFreshnessTests
         public Task TouchAsync(string id, DateTimeOffset seen, CancellationToken token) => inner.TouchAsync(id, seen, token);
         public Task RemoveAsync(string id, CancellationToken token) => inner.RemoveAsync(id, token);
         public Task RemoveExpiredAsync(DateTimeOffset now, CancellationToken token) => inner.RemoveExpiredAsync(now, token);
+        public Task<IReadOnlyList<AdminAuthSessionRecord>> ListAsync(CancellationToken token) => inner.ListAsync(token);
     }
 
     private sealed class BackendHandler(string backendType) : HttpMessageHandler

@@ -4,6 +4,10 @@ The dashboard uses port 5275 and is loopback-only by default. URL prefixes and O
 
 Password checks for dashboard and Jellyfin sign-in, initial setup and playlist reauthentication share two limits: 20 requests per minute for each client address, and 60 requests per minute across all of those actions. The limits count the address as seen after your configured forwarded-header trust. A request over the limit is rejected straight away, not queued, with HTTP 429 and a positive `Retry-After` value. OIDC completion callbacks and ordinary music browsing, playback and seeking don't count against this sign-in budget.
 
+Dashboard sign-in also counts wrong passwords for each username: after 10 within 15 minutes, that username gets the same HTTP 429 answer for the rest of the 15 minutes, whichever address it comes from. Music apps' own sign-in isn't counted here.
+
+Every dashboard sign-in gets a fresh session, and the session the browser had before ends. The session cookie is `HttpOnly` and `SameSite=Strict` (`Lax` when the public address is private HTTP, so the identity provider's redirect still carries it), and `Secure` whenever the request came over HTTPS. Signing out deletes the session on the server, not just the cookie. Changes from the dashboard must come from the dashboard's own pages: the browser's `Sec-Fetch-Site` header is checked on every change, and the single sign-on and access settings also need the page's form token.
+
 Dashboard sessions expire after 12 hours, or after 30 days when you choose **Keep me signed in** for media-server sign-in. Allstarr rechecks the media-server account whenever it validates a dashboard session, so disabling the account, revoking its backend credentials or changing its administrator role means a new sign-in. If the media server is down for a bit, protected requests return HTTP 503 and keep the existing session cookie. Just try again once the media server is back.
 
 ## Reverse-proxy path
@@ -134,7 +138,8 @@ Set `ForwardedHeaders__KnownProxies` in Allstarr's Compose `environment` to the 
 | --- | --- |
 | Dashboard binding | Host loopback by default; broader access requires explicit binding and trusted subnets. |
 | Dashboard session lifetime | 12 hours; **Keep me signed in** uses 30 days. Single sign-on uses 12 hours. These lifetimes are fixed, not dashboard settings. |
-| Sign-in limits | 20 requests per minute per client address and 60 globally across protected sign-in actions; HTTP 429 includes `Retry-After`. These limits are fixed. |
+| Sign-in limits | 20 requests per minute per client address and 60 globally across protected sign-in actions, plus 10 wrong dashboard passwords per username in 15 minutes; HTTP 429 includes `Retry-After`. These limits are fixed. |
+| Password sign-in for the dashboard | On. You can leave only single sign-on once SSO works for you; `ADMIN_PASSWORD_SIGN_IN=true` turns passwords back on. |
 | Install extensions from outside your home network | Off by default (Settings → Advanced). Keep it off; HTTPS music access does not need it. |
 | Music-client address | Set **Settings → Apps → Music-client address** to the HTTPS hostname. Each listener's settings show it. This changes what people copy, not the listener binding. |
 
@@ -164,11 +169,34 @@ Allstarr binds the verified issuer and subject to that exact backend account. Em
 
 For Jellyfin, Allstarr stores the linked account's access token encrypted. For Subsonic, it stores the supplied media-server credential encrypted; the linking screen explains this before submission. Ordinary Subsonic login doesn't keep that credential. On future SSO logins, Allstarr checks the stored credential with the selected media server and reads its current permissions. A changed backend URL, rejected credential, or disabled account prevents SSO login.
 
-SSO creates a normal 12-hour Allstarr session. Signing out ends the local session, not the identity-provider session. If the identity provider is down, media-server username and password sign-in still works.
+Linking ends in the same kind of session as an SSO sign-in, even though you typed your media-server password to do it. SSO creates a normal 12-hour Allstarr session; **Keep me signed in** doesn't apply to it. Signing out ends the local session, not the identity-provider session. If the identity provider is down, media-server username and password sign-in still works, unless you turned it off (see below).
+
+Allstarr checks the identity provider's answer before it trusts it: the state and nonce have to match this browser's sign-in, the code exchange uses PKCE, and the ID token's signature, issuer and audience must be right. A token that names another client as its authorized party, or lists several audiences without naming Allstarr as the one it's for, is refused, and each answer works only once. Any failure, including an error from the identity provider, sends you back to the sign-in page with "SSO sign-in failed" and nothing else from the answer. Allstarr only ever returns you to the **Public Allstarr address**; a link can't send you anywhere else after sign-in.
+
+### Only allow single sign-on
+
+Once SSO works for you, you can turn password sign-in off for the dashboard. It's the **Sign in with media-server password** switch in the **Signing in** card under **Settings → People and sign-in**. Your music apps aren't affected: they keep signing in with their media-server accounts as before.
+
+Allstarr only lets you turn it off when single sign-on is set up and running, your own account is linked, and you signed in with SSO for this session. That way you know SSO actually works for you before passwords stop. Turning it off signs out everyone who signed in with a password, straight away. After that:
+
+- The sign-in page only shows the **Continue with** button.
+- A password sent to the dashboard's sign-in is refused, the same way for every username and password, without asking the media server.
+- Someone whose SSO identity isn't linked yet still links it the usual way: they come back from the identity provider, then enter their media-server password once. That password only works inside this link step, and what they get is an SSO session.
+- **Disconnect** is refused, since SSO is everyone's only way in. Turn password sign-in back on first.
+
+If single sign-on stops running, because you turned it off or its saved keys went missing, password sign-in comes back on its own.
+
+If your identity provider breaks while password sign-in is off, add this line to the `.env` beside your Compose file (or `ADMIN_PASSWORD_SIGN_IN: "true"` under `environment:` in a Compose override) and recreate the container with `docker compose up -d`:
+
+```dotenv
+ADMIN_PASSWORD_SIGN_IN=true
+```
+
+Passwords work again after the restart, whatever the switch says. Once SSO works again, remove the line and recreate the container so the switch decides again. `ADMIN_PASSWORD_SIGN_IN=false` keeps passwords off the same way, but only while SSO is running. The one-time dashboard access code from the container log is a different thing: it only lets one browser past the network check to the sign-in page, and never signs anyone in, so it doesn't get around SSO-only sign-in either.
 
 ### Disconnect and recover
 
-Use **Disconnect SSO** in your profile menu while signed in to remove your link and revoke its stored credential. Existing SSO-created Allstarr sessions stop working; a session from media-server sign-in remains usable. If the stored credential expires, start SSO again and authenticate the same media account to renew the link.
+To remove your link and revoke its stored credential, open **Settings → People and sign-in** (listeners: **Settings → Listening**), find your link in the **Signing in** card and choose **Disconnect…**, then confirm. Existing SSO-created Allstarr sessions stop working, so if you signed in with SSO you're signed out; a session from media-server sign-in remains usable. While password sign-in is off, Allstarr refuses to disconnect anyone, since SSO is their only way in. If the stored credential expires, start SSO again and authenticate the same media account to renew the link.
 
 Turning off single sign-on in Settings → People and sign-in restarts Allstarr and ends existing SSO sessions, without changing music-app sign-in. A verified database-and-key-ring backup preserves account links and encrypted credentials. Browser session protection keys are separate files, so you'll need to sign in again after restoring onto a fresh installation. A stopped copy of the complete data folder includes those protection keys.
 

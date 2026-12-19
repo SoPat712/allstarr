@@ -635,6 +635,10 @@
               title="This settings page could not be opened"
               onretry={() => window.location.reload()}
             />{/await}
+          <!-- Listeners have no People page, so their own single sign-on link lives here. -->
+          {#if !administrator}{#await import("./SignInSettingsCard.svelte") then { default: SignIn }}<SignIn
+                {administrator}
+              />{/await}{/if}
         {:else if active === "appearance"}
           {#await import("./SettingsAppearance.svelte")}<RowsSkeleton
               count={1}
@@ -746,6 +750,12 @@
           {#await import("./AccessSettingsCard.svelte")}<RowsSkeleton count={2} />{:then { default: Access }}<Access
               kind="backend"
             /><Access kind="oidc" />{:catch}<ErrorState
+              title="This settings page could not be opened"
+              onretry={() => window.location.reload()}
+            />{/await}
+          {#await import("./SignInSettingsCard.svelte")}<RowsSkeleton count={2} />{:then { default: SignIn }}<SignIn
+              {administrator}
+            />{:catch}<ErrorState
               title="This settings page could not be opened"
               onretry={() => window.location.reload()}
             />{/await}

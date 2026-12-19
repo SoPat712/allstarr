@@ -14,7 +14,7 @@ public static class AdminSignInRateLimiting
     private const string UnknownAddressPartition = "unknown";
     private const string UnrestrictedPartition = "unrestricted";
     private const string GlobalPartition = "all-admin-sign-ins";
-    private const string RejectionMessage = "Too many sign-in attempts. Try again later.";
+    internal const string RejectionMessage = "Too many sign-in attempts. Try again later.";
 
     public static IServiceCollection AddAdminSignInRateLimiting(this IServiceCollection services) =>
         services.AddAdminSignInRateLimiting(Window, PerAddressPermitLimit, GlobalPermitLimit);
@@ -125,3 +125,52 @@ public static class AdminSignInRateLimiting
 
 [AttributeUsage(AttributeTargets.Method)]
 internal sealed class NativeSignInFallbackAttribute : Attribute { }
+
+/// <summary>
+/// Counts failed dashboard password sign-ins for each username, so guessing one account's password from many addresses
+/// still stops. Ten failures within fifteen minutes refuse that username until the window ends. Music apps' own
+/// sign-in doesn't come through here.
+/// </summary>
+public sealed class AdminSignInAttemptLimiter(TimeProvider time)
+{
+    public const int FailureLimit = 10;
+    public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
+    private const int MaximumTracked = 10_000;
+    private readonly Dictionary<string, (int Failures, DateTimeOffset Ends)> _failures = new(StringComparer.Ordinal);
+    private readonly object _gate = new();
+
+    /// <summary>How long this username has to wait, or null when it may try now.</summary>
+    public TimeSpan? RetryAfter(string username)
+    {
+        var key = Key(username);
+        lock (_gate)
+        {
+            if (!_failures.TryGetValue(key, out var entry)) return null;
+            var left = entry.Ends - time.GetUtcNow();
+            if (left <= TimeSpan.Zero)
+            {
+                _failures.Remove(key);
+                return null;
+            }
+            return entry.Failures >= FailureLimit ? left : null;
+        }
+    }
+
+    public void RecordFailure(string username)
+    {
+        var key = Key(username);
+        var now = time.GetUtcNow();
+        lock (_gate)
+        {
+            if (_failures.Count >= MaximumTracked)
+                foreach (var expired in _failures.Where(item => item.Value.Ends <= now).Select(item => item.Key).ToArray())
+                    _failures.Remove(expired);
+            if (_failures.TryGetValue(key, out var entry) && entry.Ends > now)
+                _failures[key] = (entry.Failures + 1, entry.Ends);
+            else if (_failures.Count < MaximumTracked)
+                _failures[key] = (1, now + Window);
+        }
+    }
+
+    private static string Key(string username) => username.Trim().ToUpperInvariant();
+}

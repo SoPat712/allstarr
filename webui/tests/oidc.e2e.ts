@@ -292,6 +292,8 @@ for (const width of [390, 1280]) {
             loginUrl: "/api/admin/auth/oidc/login",
             linkPending: pending,
             linked,
+            signedInWithSso: linked,
+            passwordSignIn: true,
             csrfToken: "fixture-csrf",
           },
         });
@@ -313,7 +315,8 @@ for (const width of [390, 1280]) {
       if (path === "/api/admin/auth/oidc/link") {
         expect(route.request().method()).toBe("DELETE");
         expect(route.request().headers()["x-allstarr-csrf"]).toBe("fixture-csrf");
-        linked = false;
+        // The session came from single sign-on, so it ends with the link.
+        linked = authenticated = false;
         return route.fulfill({ json: { success: true } });
       }
       if (path === "/api/admin/updates/stream")
@@ -335,15 +338,27 @@ for (const width of [390, 1280]) {
     await page.reload();
     await page.getByLabel("Username", { exact: true }).fill("listener");
     await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+    await expect(page.getByText("Keep me signed in", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Link account and sign in" }).click();
-    // The account area holds the link, on phones inside More; no page header carries it.
-    if (width < 760) await page.getByRole("button", { name: "More destinations", exact: true }).click();
-    const disconnect = page.getByRole("button", { name: /^Disconnect Home SSO/ });
-    await expect(disconnect).toBeVisible();
     expect(submitted).toMatchObject({ username: "listener", password: "fixture-password", linkOidc: true });
+    // Disconnecting is a setting now, never one click away in the sidebar or the phone menu.
+    if (width < 760) await page.getByRole("button", { name: "More destinations", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Disconnect/ })).toHaveCount(0);
+    if (width < 760) await page.keyboard.press("Escape");
+    await page.goto("/#/settings/listening");
+    const card = page.getByRole("article", { name: "Signing in", exact: true });
+    await expect(
+      card.getByText("Your account is linked, so you can sign in with Home SSO.", { exact: false }),
+    ).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    page.once("dialog", dialog => dialog.accept());
-    await disconnect.click();
-    await expect(page.getByRole("button", { name: /^Disconnect Home SSO/ })).toHaveCount(0);
+    await card.getByRole("button", { name: "Disconnect…", exact: true }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("heading", { name: "Disconnect Home SSO?", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(linked).toBe(true);
+    await card.getByRole("button", { name: "Disconnect…", exact: true }).click();
+    await dialog.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Continue with Home SSO" })).toBeVisible();
+    expect(linked).toBe(false);
   });
 }

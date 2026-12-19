@@ -527,10 +527,6 @@
     align-self: center;
   }
 
-  .app-shell.slim .profile-sso {
-    display: none;
-  }
-
   .app-shell.slim .profile .avatar {
     justify-self: center;
   }
@@ -600,30 +596,6 @@
     margin-top: 0.1rem;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-  }
-
-  /* Its own row under the name and sign-out button, so the whole label fits. */
-  .profile-sso {
-    display: block;
-    grid-column: 2 / -1;
-    justify-self: start;
-    max-width: 100%;
-    margin-top: -0.25rem;
-    padding: 0;
-    overflow: hidden;
-    border: 0;
-    background: none;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .profile-sso:is(:hover, :focus-visible) {
-    color: var(--color-signal-text);
-    text-decoration: underline;
   }
 
   .desktop-navigation {

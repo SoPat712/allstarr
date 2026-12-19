@@ -32,6 +32,7 @@ public static class RuntimeEnvConfiguration
             ["ADMIN_OIDC_PUBLIC_URL"] = ["Admin:Oidc:PublicUrl"],
             ["ADMIN_OIDC_DISPLAY_NAME"] = ["Admin:Oidc:DisplayName"],
             ["ADMIN_TRUSTED_SUBNETS"] = ["Admin:TrustedSubnets"],
+            ["ADMIN_PASSWORD_SIGN_IN"] = ["Admin:PasswordSignInOverride"],
             ["ADMIN_ENABLE_ENV_EXPORT"] = ["Admin:EnableEnvExport"],
 
             ["CORS_ALLOWED_ORIGINS"] = ["Cors:AllowedOrigins"],
@@ -197,6 +198,8 @@ public static class RuntimeEnvConfiguration
         "Gateway:PublicListenerUrl",
         "Storage:DataDirectory", "Storage:DatabaseFileName", "Storage:AutoMigrate", "Secrets:KeyRingPath",
         "Admin:BindAnyIp", "Admin:TrustedSubnets", "Admin:BasePath", "Admin:Containerized", "Admin:ContainerGateway",
+        // The way back to password sign-in when the identity provider is broken; it wins over the saved choice.
+        "Admin:PasswordSignInOverride",
         "Extensions:SessionVerification:BaseUrl",
         "Library:DownloadPath", "Library:KeptPath",
         // A deployment's own limit on where added songs may be written; it can only come from the container.

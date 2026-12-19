@@ -4,6 +4,7 @@ import type {
   FileVerification,
   OidcAccess,
   OnboardingState,
+  PasswordSignInAccess,
   PlaylistConsentStatus,
   Session,
 } from "./api";
@@ -64,6 +65,12 @@ export const setupAccess = {
     json<{ requiresRestart: boolean }>("/api/admin/auth/setup", accessBody(value, csrf, "POST")),
   oidc: () => json<{ settings: OidcAccess; csrfToken: string }>("/api/admin/access/oidc"),
   backend: () => json<{ settings: BackendAccess; csrfToken: string }>("/api/admin/access/backend"),
+  signIn: () => json<{ settings: PasswordSignInAccess; csrfToken: string }>("/api/admin/access/sign-in"),
+  saveSignIn: (passwordSignIn: boolean, expectedRevision: number | null, csrf: string) =>
+    json<{ settings: PasswordSignInAccess; csrfToken: string }>(
+      "/api/admin/access/sign-in",
+      accessBody({ passwordSignIn, expectedRevision }, csrf, "PUT"),
+    ),
   save: (kind: "oidc" | "backend", value: object, csrf: string) =>
     json<{ requiresRestart: boolean }>(`/api/admin/access/${kind}`, accessBody(value, csrf, "PUT")),
   files: () => json<{ settings: FileVerification; csrfToken: string }>("/api/admin/storage/files"),

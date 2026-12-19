@@ -456,7 +456,10 @@
         current.authenticated ? loadOnboarding(current) : Promise.resolve(),
       ]);
       if (new URLSearchParams(window.location.search).get("oidc") === "failed") {
-        error = "SSO sign-in failed. Try again, or use your media-server account.";
+        error =
+          oidc.passwordSignIn === false
+            ? "SSO sign-in failed. Try again."
+            : "SSO sign-in failed. Try again, or use your media-server account.";
       }
       if (current.authenticated) liveUpdates.connect(current.user?.isAdministrator ?? false);
     } catch (cause) {
@@ -559,26 +562,6 @@
       oidc = await adminOidc.status().catch(() => ({ enabled: false }));
     } catch (cause) {
       authError = cause instanceof Error ? cause.message : "You are still signed in. Try again.";
-    } finally {
-      authBusy = false;
-    }
-  }
-
-  async function disconnectSso() {
-    if (
-      authBusy ||
-      !confirm(
-        `Disconnect ${oidc.displayName ?? "single sign-on"}? You can still sign in with your media-server account.`,
-      )
-    )
-      return;
-    authBusy = true;
-    authError = "";
-    try {
-      await adminOidc.unlink(oidc.csrfToken ?? "");
-      await bootstrap();
-    } catch (cause) {
-      authError = cause instanceof Error ? cause.message : "Could not disconnect single sign-on.";
     } finally {
       authBusy = false;
     }
@@ -778,16 +761,6 @@
         >
           <UiIcon name="logout" />
         </button>
-        {#if oidc.linked}<button
-            class="profile-sso"
-            type="button"
-            disabled={authBusy}
-            aria-label={`Disconnect ${oidc.displayName}`}
-            title={`Signed in with ${oidc.displayName}`}
-            onclick={() => void disconnectSso()}
-          >
-            Disconnect SSO
-          </button>{/if}
       </div>
     </aside>
 
@@ -997,12 +970,6 @@
                 <small>{themeMode[0].toUpperCase() + themeMode.slice(1)} · switch to {nextTheme}</small>
               </span>
             </button>
-            {#if oidc.linked}<button type="button" disabled={authBusy} onclick={() => void disconnectSso()}>
-                <UiIcon name="unlink" />
-                <span>
-                  <strong>Disconnect {oidc.displayName}</strong> <small>Your media-server sign-in stays</small>
-                </span>
-              </button>{/if}
             <button type="button" disabled={authBusy} onclick={() => void logout()}>
               <UiIcon name="logout" />
               <span>

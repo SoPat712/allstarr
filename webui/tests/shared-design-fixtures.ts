@@ -699,6 +699,21 @@ export async function settingsFixture(page: Page, libraryFailure = false) {
         settings: { supported: true, connectionSaved: true, configured: true, needsReview: false, revision: "1" },
         csrfToken: "test",
       });
+    if (path.endsWith("/access/sign-in"))
+      return reply({
+        settings: {
+          passwordSignIn: true,
+          effective: true,
+          environmentOverride: null,
+          ssoEnabled: false,
+          ssoName: "Single sign-on",
+          linked: false,
+          signedInWithSso: false,
+          cannotTurnOffReason: "Set up single sign-on first. Password sign-in stays on until it works.",
+          revision: null,
+        },
+        csrfToken: "test",
+      });
     if (path.endsWith("/storage/files"))
       return reply({ settings: { available: true, files: 0, pending: false }, csrfToken: "test" });
     if (path.endsWith("/providers/scores"))

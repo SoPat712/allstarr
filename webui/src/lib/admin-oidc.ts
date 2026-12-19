@@ -7,6 +7,10 @@ export type OidcStatus = {
   loginUrl?: string;
   linkPending?: boolean;
   linked?: boolean;
+  /** True when this session came from single sign-on rather than a password. */
+  signedInWithSso?: boolean;
+  /** False when the dashboard accepts only single sign-on. Missing means passwords work. */
+  passwordSignIn?: boolean;
   csrfToken?: string;
 };
 

@@ -20,6 +20,7 @@ services:
       Admin__BindAnyIp: "${ADMIN_BIND_ANY_IP:-false}"
       Admin__TrustedSubnets: "${ADMIN_TRUSTED_SUBNETS:-}"
       Admin__BasePath: "${ADMIN_BASE_PATH:-}"
+      Admin__PasswordSignInOverride: "${ADMIN_PASSWORD_SIGN_IN:-}"
       Extensions__SessionVerification__BaseUrl: "${SESSION_VERIFIER_URL-http://session-verifier:8000}"
     volumes:
     - "${ALLSTARR_DATA_PATH:-./data}:/app/data"

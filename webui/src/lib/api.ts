@@ -3454,6 +3454,18 @@ export type OidcAccessDraft = Pick<OidcAccess, "enabled" | "authority" | "client
   clientSecret: string;
   removeClientSecret: boolean;
 };
+/** Whether the dashboard takes media-server passwords, and why it can't be turned off yet. */
+export type PasswordSignInAccess = {
+  passwordSignIn: boolean;
+  effective: boolean;
+  environmentOverride: boolean | null;
+  ssoEnabled: boolean;
+  ssoName: string;
+  linked: boolean;
+  signedInWithSso: boolean;
+  cannotTurnOffReason: string | null;
+  revision: number | null;
+};
 export type BackendAccess = {
   credentialKind?: string;
   supported: boolean;

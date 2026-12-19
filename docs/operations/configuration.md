@@ -18,6 +18,7 @@ Allstarr keeps its settings in its database, and you change them in the dashboar
 | `BACKEND_TYPE`, `JELLYFIN_URL`, `SUBSONIC_URL` | `Jellyfin`, empty, empty | Optional start-up defaults for the media server. A connection saved in first-run setup takes precedence. |
 | `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the [session helper](../../sidecars/session-verifier/README.md) that signs extensions in and passes Monochrome's browser check. Empty turns its use off. |
 | `SESSION_VERIFIER_INSTANCES` | `1` | `0` stops the sign-in helper's container. |
+| `ADMIN_PASSWORD_SIGN_IN` | empty | `true` turns media-server password sign-in for the dashboard back on, whatever **Settings → People and sign-in** says. It's the way back in if you allowed only single sign-on and your identity provider breaks. `false` keeps passwords off, but only while single sign-on is running. Empty leaves it to the setting. See [only allow single sign-on](webui-access.md#only-allow-single-sign-on). |
 
 The sign-in helper runs by default. If you want it off, set both `SESSION_VERIFIER_INSTANCES=0` and an empty `SESSION_VERIFIER_URL=`, or run `./allstarr.sh disable sessions`, which writes both lines for you. Compose hands the address to Allstarr as `Extensions__SessionVerification__BaseUrl`.
 

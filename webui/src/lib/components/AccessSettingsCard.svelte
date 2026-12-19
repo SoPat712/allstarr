@@ -260,7 +260,7 @@
           </strong>
           <small>
             {kind === "oidc"
-              ? "OpenID Connect. Connection fields appear when switched on. Media-server sign-in stays available."
+              ? "OpenID Connect. Connection fields appear when switched on."
               : "Verify an administrator sign-in. The password is discarded after verification."}
           </small><small class="restart-note">{settingRestartNote("")}</small>
         </div>

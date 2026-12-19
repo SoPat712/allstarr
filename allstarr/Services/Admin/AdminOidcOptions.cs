@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -71,6 +74,11 @@ public static class AdminOidcRegistration
         settings.Validate(basePath);
         services.AddSingleton(settings);
         services.AddSingleton<AdminOidcLinks>();
+        services.AddSingleton<AdminPasswordSignInPolicy>();
+        services.AddSingleton<AdminPasswordSignInSettingsService>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<AdminSignInAttemptLimiter>();
+        var replays = new AdminOidcReplayGuard(TimeProvider.System);
         services.AddSingleton<AdminOidcBackendAuthentication>();
         services.AddHttpClient(AdminOidcBackendAuthentication.HttpClientName, client =>
         {
@@ -149,7 +157,14 @@ public static class AdminOidcRegistration
                     context.Properties.IssuedUtc = DateTimeOffset.UtcNow;
                     context.Properties.ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5);
                     var subject = context.Principal?.FindFirst("sub")?.Value;
+                    var nonce = context.Principal?.FindFirst("nonce")?.Value;
                     if (string.IsNullOrEmpty(subject)) context.Fail("Missing subject.");
+                    else if (!IssuedToThisClient(context.Principal!, settings.ClientId))
+                        context.Fail("The token was issued to another client.");
+                    // The handler already ties the nonce to this browser; remembering it here also stops the same
+                    // answer being played back while it is still valid, in case the identity provider redeems a code twice.
+                    else if (string.IsNullOrEmpty(nonce) || !replays.TryUse(context.SecurityToken.Issuer, nonce))
+                        context.Fail("This sign-in answer was already used.");
                     else context.Principal = new ClaimsPrincipal(new ClaimsIdentity(
                         [new Claim("iss", context.SecurityToken.Issuer), new Claim("sub", subject)], AdminOidcOptions.Scheme));
                     return Task.CompletedTask;
@@ -163,5 +178,36 @@ public static class AdminOidcRegistration
             };
         });
         return services;
+    }
+
+    // OpenID Connect Core 3.1.3.7: with several audiences the authorized party must be named, and it must be this client.
+    internal static bool IssuedToThisClient(ClaimsPrincipal principal, string clientId)
+    {
+        var audiences = principal.FindAll("aud").Select(claim => claim.Value).ToArray();
+        var authorizedParty = principal.FindFirst("azp")?.Value;
+        if (!audiences.Contains(clientId, StringComparer.Ordinal)) return false;
+        if (!string.IsNullOrEmpty(authorizedParty)) return string.Equals(authorizedParty, clientId, StringComparison.Ordinal);
+        return audiences.Length == 1;
+    }
+}
+
+/// <summary>Remembers which sign-in answers were used, for as long as their nonce could still be accepted.</summary>
+internal sealed class AdminOidcReplayGuard(TimeProvider time)
+{
+    // The handler accepts a nonce for an hour by default; keep each one a little longer than that.
+    internal static readonly TimeSpan Remembered = TimeSpan.FromMinutes(70);
+    private const int MaximumRemembered = 50_000;
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _used = new(StringComparer.Ordinal);
+
+    public bool TryUse(string issuer, string nonce)
+    {
+        var now = time.GetUtcNow();
+        if (_used.Count >= MaximumRemembered)
+            foreach (var item in _used.Where(item => item.Value <= now).ToArray())
+                _used.TryRemove(item);
+        // Only answers with a valid signature get here, so a full list means something is badly wrong: refuse.
+        if (_used.Count >= MaximumRemembered) return false;
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(issuer + "\n" + nonce)));
+        return _used.TryAdd(key, now + Remembered);
     }
 }

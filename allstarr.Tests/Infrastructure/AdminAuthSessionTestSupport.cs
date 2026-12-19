@@ -170,4 +170,7 @@ internal sealed class MemoryAdminAuthSessionStore : IAdminAuthSessionStore
         }
         return Task.CompletedTask;
     }
+
+    public Task<IReadOnlyList<AdminAuthSessionRecord>> ListAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<AdminAuthSessionRecord>>(Records.Values.ToList());
 }

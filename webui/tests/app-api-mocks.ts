@@ -253,6 +253,20 @@ const responses: Record<string, unknown> = {
     settings: { supported: false, connectionSaved: false, configured: false, needsReview: false, revision: "r1" },
     csrfToken: "fixture",
   },
+  "/api/admin/access/sign-in": {
+    settings: {
+      passwordSignIn: true,
+      effective: true,
+      environmentOverride: null,
+      ssoEnabled: false,
+      ssoName: "Single sign-on",
+      linked: false,
+      signedInWithSso: false,
+      cannotTurnOffReason: "Set up single sign-on first. Password sign-in stays on until it works.",
+      revision: null,
+    },
+    csrfToken: "fixture",
+  },
   "/api/admin/access/oidc": {
     settings: {
       enabled: false,
