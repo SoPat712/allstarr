@@ -201,7 +201,9 @@ const matches = [
   match("m3", byId.get("s-heroes")!, { providerId: "apple-musickit", title: "\"Heroes\" (Single Version)", seconds: 210 }, .79),
   ...pick("s-midnight", "s-electric", "s-holocene", "s-redbone", "s-lucky").map((item, index) => match(`a${index}`, item, { providerId: index % 2 ? "deezer" : "qobuz" }, .99 - index * .01, "accepted")),
 ];
-const matchStats = { total: 1_212, playlistCount: 7, matched: 1_209, accepted: 1_193, automatic: 1_193, manualMatches: 16, manualRejections: 0, suggested: 0, ambiguous: 3, review: 3, unresolved: 0, rejected: 0, attention: 3 };
+const matchStats = { total: 1_212, playlistCount: 7, matched: 1_209, accepted: 1_193, automatic: 1_193, manualMatches: 16, manualRejections: 0, suggested: 0, ambiguous: 3, review: 3, unresolved: 0, rejected: 0, attention: 3,
+  // Each filter chip's count, as the server sends it (needs a look, matched by Allstarr, chosen by you, no match, all).
+  filters: { needs: 3, automatic: 1_193, manual: 16, rejected: 0, all: 1_212 } };
 
 // The setup guide of a new installation, as the server lists it (Core/Configuration/OnboardingGuide.cs), with the
 // first step done and "Choose your sources" open.
@@ -218,6 +220,7 @@ const onboardingStatus = {
     guideStep("lyrics-kept", "Lyrics and kept songs", "Choose where lyrics come from. Songs you heart and playlists set to keep copies can be saved for everyone on this server.", "#/settings/sources"),
     guideStep("scrobbling", "Listening history and scrobbling", "Connect Last.fm, ListenBrainz or another history service if you want your plays sent there. A play that may not have arrived is shown for you to check; it is not sent a second time on its own.", "#/sources/accounts"),
     guideStep("listeners", "Listener choices", "People sign in with their media-server account, and its role decides what they may do. Choose whether they can connect their own service accounts and which shared settings they can change for themselves.", "#/settings/people"),
+    guideStep("apps", "Connect your music apps", "Set the address your listeners enter in their music apps, usually this server's address with port 5274. Then add a Jellyfin or Subsonic server in each app with that address and the usual media-server sign-in. Apps made for Allstarr, such as Songbird, also need Apps built for Allstarr turned on.", "#/settings/apps"),
     guideStep("apple", "Optional Apple downloads", "Apple downloads are off unless you turn them on, and an Apple account works without them. To turn them on, check the add-on in Sources, run the command shown there on the server, then finish the connection checks.", "#/sources/services/apple-musickit"),
   ],
 };
