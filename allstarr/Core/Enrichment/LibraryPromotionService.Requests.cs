@@ -99,7 +99,7 @@ public sealed partial class LibraryPromotionService
                 Artist = first.AlbumArtist ?? first.Artist,
                 Year = first.Year,
                 SongCount = songs.Count,
-                CoverReference = first.CoverArtUrl,
+                CoverReference = CoverReference(first),
                 Unit = unit,
                 CreatedAt = DateTimeOffset.UtcNow,
                 RequestJson = JsonSerializer.Serialize(request with { Unit = unit }),

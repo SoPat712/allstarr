@@ -197,9 +197,18 @@ public sealed partial class LibraryPromotionService
             !string.IsNullOrWhiteSpace(song.ExternalId)).DistinctBy(song => (song.ExternalProvider, song.ExternalId)));
 
     private static PromotionAlbumSummary AlbumSummary(Song song, int count) => new(song.Album,
-        string.IsNullOrWhiteSpace(song.AlbumArtist) ? song.Artist : song.AlbumArtist, song.Year, count,
-        song.CoverArtUrl ?? song.CoverArtUrlLarge ?? (song.ExternalProvider != null && song.ExternalId != null
-            ? $"ext-{song.ExternalProvider}-song-{song.ExternalId}" : null));
+        string.IsNullOrWhiteSpace(song.AlbumArtist) ? song.Artist : song.AlbumArtist, song.Year, count, CoverReference(song));
+
+    // The dashboard shows only images from Allstarr itself, so a service's own image address would leave the cover
+    // blank. A cover Allstarr serves is kept; otherwise a service song is named, for the dashboard's artwork route.
+    internal static string? CoverReference(Song song)
+    {
+        var cover = song.CoverArtUrl ?? song.CoverArtUrlLarge;
+        if (cover?.StartsWith('/') == true && !cover.StartsWith("//", StringComparison.Ordinal)) return cover;
+        return !song.IsLocal && !string.IsNullOrWhiteSpace(song.ExternalProvider) && !string.IsNullOrWhiteSpace(song.ExternalId)
+            ? $"ext-{song.ExternalProvider}-song-{song.ExternalId}"
+            : cover;
+    }
 
     private static string EncodeCursor(PromotionReceipt item) => Convert.ToBase64String(Encoding.UTF8.GetBytes(
         $"{item.StartedAt.UtcTicks.ToString(CultureInfo.InvariantCulture)}:{item.Id:N}")).TrimEnd('=').Replace('+', '-').Replace('/', '_');

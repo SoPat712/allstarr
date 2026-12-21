@@ -48,6 +48,16 @@ public sealed partial class LibraryPromotionTests
     }
 
     [Fact]
+    public void PromotionCovers_NameTheServiceSongSoTheDashboardCanShowThem()
+    {
+        // The dashboard shows only its own images, so a service's image address would leave the cover blank.
+        var service = new Song { ExternalProvider = "source", ExternalId = "song-1", CoverArtUrl = "https://images.example.test/cover.jpg" };
+        Assert.Equal("ext-source-song-song-1", LibraryPromotionService.CoverReference(service));
+        var served = new Song { ExternalProvider = "source", ExternalId = "song-1", CoverArtUrl = "/api/admin/providers/source/cover/song-1" };
+        Assert.Equal("/api/admin/providers/source/cover/song-1", LibraryPromotionService.CoverReference(served));
+    }
+
+    [Fact]
     public async Task PromotionRequests_DedupeAcrossKeysAndSurviveServiceRestart()
     {
         await SetPromotionRoleAsync(false, false);
