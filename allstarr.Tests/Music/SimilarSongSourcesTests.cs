@@ -4,6 +4,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
+using allstarr.Core.Protocols;
 using allstarr.Core.Providers.Deezer;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -51,6 +52,28 @@ public sealed class SimilarSongSourcesTests
         Assert.Equal("ok", states["deezer"]);
         Assert.All(handler.Requests.Where(item => item.Host == "api.deezer.com"),
             item => Assert.Contains("allstarr@joshpatra.me", item.UserAgent, StringComparison.Ordinal));
+    }
+
+    // ListenBrainz had three seconds of its own before Deezer was asked, which was all a radio's budget, so a slow
+    // ListenBrainz left the radio with no suggestions at all.
+    [Fact]
+    public async Task Slow_listenbrainz_leaves_deezer_time_within_the_callers_budget()
+    {
+        var routes = new RouteHandler()
+            .On("/search/artist", HttpStatusCode.OK, DeezerArtist)
+            .On("/artist/42/radio", HttpStatusCode.OK, DeezerRadio);
+        using var handler = new StalledHostHandler("labs.api.listenbrainz.org", routes);
+        var sources = Create(handler, new SimilarSourceStatus(), listenBrainz: true);
+        var linked = MusicObservationsTests.Context();
+        var context = new ProtocolExecutionContext(linked.Protocol, linked.BackendInstanceId, linked.VerifiedBackendPrincipalId,
+            linked.Principal, linked.CorrelationId, DateTimeOffset.UtcNow.AddSeconds(2), default);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var answer = await sources.FindAsync(context, "Seed Band", "Seed Song", "seed", 10, default);
+
+        Assert.Equal("Deezer", answer.Source);
+        Assert.Equal("listenbrainz: timeout; deezer: ok", answer.Outcome);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1.8), $"The suggestions took {watch.Elapsed}");
     }
 
     [Fact]
@@ -210,7 +233,7 @@ public sealed class SimilarSongSourcesTests
         Assert.All(snapshot, item => Assert.Equal("not-used-yet", item.State));
     }
 
-    private static SimilarSongSources Create(RouteHandler handler, SimilarSourceStatus status, bool lastFm = false,
+    private static SimilarSongSources Create(HttpMessageHandler handler, SimilarSourceStatus status, bool lastFm = false,
         bool listenBrainz = false, PlaybackSettings? playback = null, IScopedRecommendationAccountAccessor? listenBrainzAccounts = null)
     {
         var clients = new Mock<IHttpClientFactory>();
@@ -238,6 +261,17 @@ public sealed class SimilarSongSourcesTests
         {
             using var secret = JsonDocument.Parse(secretJson);
             return await operation(secret.RootElement, cancellationToken);
+        }
+    }
+
+    /// <summary>Never answers one host until the request is cancelled; every other request goes to the routes.</summary>
+    private sealed class StalledHostHandler(string host, HttpMessageHandler routes) : DelegatingHandler(routes)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.Host != host) return await base.SendAsync(request, cancellationToken);
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("A cancelled wait does not end normally.");
         }
     }
 

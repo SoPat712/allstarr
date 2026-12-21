@@ -136,8 +136,9 @@ public sealed class V2TrackReader(
         {
             var target = targets.GetValueOrDefault(id);
             var item = target == null ? null : facts.GetValueOrDefault(target);
+            // A song with no title to show is not a track: it is reported missing, like one this listener can't see.
             var built = item == null ? null : library.TryGetValue(target!, out var local)
-                ? FromLibrary(target!, local, item, albums) with { Transitions = MeasuredOnAdding(item.CanonicalRecordingId) }
+                ? FromLibrary(target!, local, item, albums, MeasuredOnAdding(item.CanonicalRecordingId))
                 : songs.TryGetValue(target!, out var song) ? FromSong(target!, song, item, albums) : null;
             if (built == null)
             {
@@ -218,11 +219,9 @@ public sealed class V2TrackReader(
                 externalIds[provider] = external;
             returned[trackId] = tracks.Count;
             tracks.Add(new(trackId, aliases, item.IsExternal, copy, item.CanonicalRecordingId,
-                item.Provider == null ? null : Provider(item.Provider), externalIds,
+                Provider(item.Provider), externalIds,
                 item.Audio is { } audio ? FormatOf(null, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, null) : null,
-                item.Explicit, item.Saved, item.PlayCount, item.LastPlayedAt, new(item.Keep.State, item.Keep.Progress) { WaitingUntil = item.Keep.WaitingUntil },
-                item.Match == null ? null : new(item.Match.State, item.Match.Confidence, item.Match.Authority),
-                new(item.Lyrics.Available, item.Lyrics.Format, item.Lyrics.Source),
+                item.Explicit, item.Saved, item.PlayCount, V2TrackShape.Timestamp(item.LastPlayedAt), Keep(item.Keep), Match(item.Match), Lyrics(item.Lyrics),
                 Finite(songs.GetValueOrDefault(source)?.ReplayGain?.TrackGain), Finite(songs.GetValueOrDefault(source)?.ReplayGain?.AlbumGain)));
         }
         return new(tracks, missing);
@@ -236,68 +235,97 @@ public sealed class V2TrackReader(
         new[] { requested, source, target, Guid.TryParse(recording, out var parsed) ? CanonicalRecordingRecord.DefaultPublicId(parsed) : null }
             .OfType<string>().Where(alias => alias != id).Distinct(StringComparer.Ordinal).ToArray();
 
-    private static V2Track Compose(string id, ItemDetails item, string? libraryItemId, IReadOnlyDictionary<string, string> externalIds,
-        string title, IReadOnlyList<V2Ref> artists, IReadOnlyList<V2Ref> albumArtists, V2AlbumRef? album, int? disc, int? track,
-        long? durationMs, int? year, V2Artwork? artwork, V2Format? format, double? trackGain, double? albumGain) =>
-        new(id, [], item.IsExternal, libraryItemId,
-            item.Provider == null ? null : Provider(item.Provider),
-            externalIds, title, artists, albumArtists, Featuring(artists, albumArtists), album, disc, track, durationMs, year,
-            item.Explicit, artwork, format,
-            Finite(trackGain), Finite(albumGain), item.Saved, item.PlayCount, item.LastPlayedAt,
-            new(item.Keep.State, item.Keep.Progress) { WaitingUntil = item.Keep.WaitingUntil },
-            item.Match == null ? null : new(item.Match.State, item.Match.Confidence, item.Match.Authority),
-            new(item.Lyrics.Available, item.Lyrics.Format, item.Lyrics.Source))
-        { CanonicalRecordingId = item.CanonicalRecordingId };
-
-    private static V2Provider Provider(ItemDetailsProvider source)
+    /// <summary>Every track is built here and completed by <see cref="V2TrackShape"/>; null when it has no title to show.</summary>
+    private static V2Track? Compose(string id, ItemDetails item, string? libraryItemId, IReadOnlyDictionary<string, string> externalIds,
+        string? title, IReadOnlyList<V2Ref> artists, IReadOnlyList<V2Ref> albumArtists, V2AlbumRef? album, int? disc, int? track,
+        long? durationMs, int? year, V2Artwork? artwork, V2Format? format, double? trackGain, double? albumGain)
     {
-        var provider = V2ProviderUrls.For(source);
-        return new(provider.Id, provider.Name, provider.IconUrl, provider.GlyphUrl);
+        artists = V2TrackShape.Refs(artists);
+        albumArtists = V2TrackShape.Refs(albumArtists);
+        return V2TrackShape.Complete(new(id, [], item.IsExternal, libraryItemId, Provider(item.Provider),
+            externalIds, title!, artists, albumArtists, Featuring(artists, albumArtists), album, disc, track, durationMs, year,
+            item.Explicit, artwork, format,
+            Finite(trackGain), Finite(albumGain), item.Saved, item.PlayCount, item.LastPlayedAt, Keep(item.Keep), Match(item.Match), Lyrics(item.Lyrics))
+        { CanonicalRecordingId = item.CanonicalRecordingId });
     }
 
-    private static V2Track FromLibrary(string target, LibraryItem local, ItemDetails item, Dictionary<string, V2AlbumSummary>? albums)
+    private static V2Provider? Provider(ItemDetailsProvider? source)
+    {
+        if (source == null || string.IsNullOrWhiteSpace(source.Id)) return null;
+        var provider = V2ProviderUrls.For(source);
+        return V2TrackShape.Provider(new(provider.Id, provider.Name, provider.IconUrl, provider.GlyphUrl));
+    }
+
+    private static V2Keep Keep(ItemDetailsKeep? keep) =>
+        V2TrackShape.Keep(keep == null ? null : new(keep.State, keep.Progress) { WaitingUntil = keep.WaitingUntil });
+
+    private static V2Match? Match(ItemDetailsMatch? match) =>
+        V2TrackShape.Match(match == null ? null : new(match.State, match.Confidence, match.Authority));
+
+    private static V2LyricsAvailability Lyrics(ItemDetailsLyrics? lyrics) =>
+        V2TrackShape.Lyrics(lyrics == null ? null : new(lyrics.Available, lyrics.Format, lyrics.Source));
+
+    /// <summary>A library song as a track, from the media server's item; null when the item has no title.</summary>
+    internal static V2Track? FromLibrary(string target, JsonElement element, ItemDetails item) =>
+        FromLibrary(target, LibraryItem.Read(target, element), item, null, null);
+
+    private static V2Track? FromLibrary(string target, LibraryItem local, ItemDetails item, Dictionary<string, V2AlbumSummary>? albums,
+        V2TrackTransitions? transitions)
     {
         var externalIds = new Dictionary<string, string>(StringComparer.Ordinal);
         if (item.Isrc is { Length: > 0 } isrc) externalIds["isrc"] = isrc;
-        if (local.MusicBrainzRecording is { } musicBrainz) externalIds["musicbrainzRecording"] = musicBrainz;
+        if (local.MusicBrainzRecording is { Length: > 0 } musicBrainz) externalIds["musicbrainzRecording"] = musicBrainz;
         var album = LibraryAlbum(local);
         var albumArtwork = V2ArtworkUrls.For(local.AlbumId, local.AlbumImageTag);
-        if (album != null && albums != null)
-            albums.TryAdd(album.Id!, new(album.Id!, album.Name, local.AlbumArtists, local.Year, false, albumArtwork));
         var format = local.Format;
         if (format == null && item.Audio is { } audio) format = FormatOf(null, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, null);
-        return Compose(TrackId(target, item.CanonicalRecordingId), item, target, externalIds, local.Title, local.Artists,
+        var built = Compose(TrackId(target, item.CanonicalRecordingId), item, target, externalIds, local.Title, local.Artists,
             local.AlbumArtists, album, local.Disc, local.Track, local.DurationMs, local.Year,
-            V2ArtworkUrls.For(target, local.ImageTag) ?? albumArtwork, format, local.TrackGain, null) with
-        { SourceVersion = local.SourceVersion };
+            V2ArtworkUrls.For(target, local.ImageTag) ?? albumArtwork, format, local.TrackGain, null);
+        if (built == null) return null;
+        if (album != null && albums != null)
+            albums.TryAdd(album.Id!, new(album.Id!, album.Name, built.AlbumArtists, local.Year, false, albumArtwork));
+        return built with { SourceVersion = local.SourceVersion, Transitions = transitions };
     }
 
-    private static V2Track FromSong(string target, Song song, ItemDetails item, Dictionary<string, V2AlbumSummary>? albums)
+    /// <summary>
+    /// A service song as a track, from whatever its service or stored copy gave. Credits without a name are left out
+    /// and a song without artists is credited to its album artist; null when the song has no title at all.
+    /// </summary>
+    internal static V2Track? FromSong(string target, Song song, ItemDetails item, Dictionary<string, V2AlbumSummary>? albums)
     {
         var externalIds = new Dictionary<string, string>(StringComparer.Ordinal);
         if (item.Isrc is { Length: > 0 } isrc) externalIds["isrc"] = isrc;
         if (song.ExternalProvider is { Length: > 0 } provider && song.ExternalId is { Length: > 0 } externalId && provider != "allstarr")
             externalIds[provider] = externalId;
-        var names = song.Artists.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim()).ToList();
-        if (names.Count == 0 && !string.IsNullOrWhiteSpace(song.Artist)) names.Add(song.Artist.Trim());
-        var artists = names.Select((name, index) => new V2Ref(names.Count == song.ArtistIds.Count ? ArtistId(song.ArtistIds[index])
-            : index == 0 ? ArtistId(song.ArtistId) : null, name)).ToArray();
-        var albumArtistName = !string.IsNullOrWhiteSpace(song.AlbumArtist) ? song.AlbumArtist.Trim() : names.FirstOrDefault();
+        // A service may send its lists as null, and an artist as an id alone; ids stay with the names they came with.
+        var names = song.Artists ?? [];
+        var ids = song.ArtistIds ?? [];
+        var credits = new List<(string Name, string? Id)>();
+        for (var index = 0; index < names.Count; index++)
+            if (!string.IsNullOrWhiteSpace(names[index]))
+                credits.Add((names[index].Trim(), names.Count == ids.Count ? ids[index] : credits.Count == 0 ? song.ArtistId : null));
+        if (credits.Count == 0 && !string.IsNullOrWhiteSpace(song.Artist)) credits.Add((song.Artist.Trim(), ids.Count == 1 ? ids[0] : song.ArtistId));
+        if (credits.Count == 0 && !string.IsNullOrWhiteSpace(song.AlbumArtist)) credits.Add((song.AlbumArtist.Trim(), song.ArtistId));
+        var artists = credits.Select(credit => new V2Ref(ArtistId(credit.Id), credit.Name)).ToArray();
+        var albumArtistName = !string.IsNullOrWhiteSpace(song.AlbumArtist) ? song.AlbumArtist.Trim() : credits.Select(credit => credit.Name).FirstOrDefault();
         V2Ref[] albumArtists = albumArtistName == null ? [] : [new(ArtistId(song.ArtistId), albumArtistName)];
         var album = song.AlbumId is { } albumId && V2Ids.IsValidSource(albumId, V2IdKind.Album) && !string.IsNullOrWhiteSpace(song.Album)
             ? new V2AlbumRef(V2Ids.Album(albumId), song.Album) : null;
         var artwork = V2ArtworkUrls.For(target, JellyfinItemArtwork.PrimaryImageTag(target, false));
-        if (album != null && albums != null)
-            albums.TryAdd(album.Id!, new(album.Id!, album.Name, albumArtists, song.Year, true,
-                V2ArtworkUrls.For(song.AlbumId, JellyfinItemArtwork.AlbumImageTag(song.AlbumId!, false))));
         var duration = song.PreciseDuration is { TotalMilliseconds: > 0 } precise ? (long)precise.TotalMilliseconds
             : song.Duration is > 0 ? song.Duration.Value * 1000L : (long?)null;
         var format = item.Audio is { } audio
             ? FormatOf(song.Container, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, song.Channels) : null;
-        return Compose(TrackId(target, item.CanonicalRecordingId), item, null, externalIds, song.Title, artists, albumArtists, album,
+        var title = !string.IsNullOrWhiteSpace(song.Title) ? song.Title : song.AlternateTitles?.FirstOrDefault(other => !string.IsNullOrWhiteSpace(other));
+        var built = Compose(TrackId(target, item.CanonicalRecordingId), item, null, externalIds, title, artists, albumArtists, album,
             song.DiscNumber is > 0 ? song.DiscNumber : null, song.Track is > 0 ? song.Track : null, duration, song.Year, artwork, format,
-            song.ReplayGain?.TrackGain, song.ReplayGain?.AlbumGain) with
-        { Transitions = V2TrackTransitions.From(song.Transitions) };
+            song.ReplayGain?.TrackGain, song.ReplayGain?.AlbumGain);
+        if (built == null) return null;
+        if (album != null && albums != null)
+            albums.TryAdd(album.Id!, new(album.Id!, album.Name, albumArtists, song.Year, true,
+                V2ArtworkUrls.For(song.AlbumId, JellyfinItemArtwork.AlbumImageTag(song.AlbumId!, false))));
+        return built with { Transitions = V2TrackTransitions.From(song.Transitions) };
     }
 
     /// <summary>The first artist leads the track, so a compilation's lead artist is never listed as featured.</summary>

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using allstarr.Core.Artwork;
 using allstarr.Core.ClientApiV2;
 using Microsoft.AspNetCore.Mvc;
 
@@ -43,4 +44,28 @@ public sealed class SearchController(V2SearchEndpoints search) : ClientApiV2Cont
         [FromQuery, Range(1, 20), Description("Maximum results, from 1 to 20; defaults to 10.")] int limit = 10,
         [FromQuery, Description("False returns the services' hits at once without tracks; defaults to true.")] bool resolve = true) =>
         Respond(await services.SearchAsync(HttpContext, Execution, q, limit, resolve));
+
+    [HttpGet("lyrics/services/art/{key}")]
+    [EndpointName("getLyricsServiceArtworkV2")]
+    [EndpointDescription("Serves a lyrics service's cover named by a result's artwork url, resized to w. 404 when the service has no such picture; 503 with Retry-After when it failed or was too slow. Cannot be batched.")]
+    [ProducesResponseType(typeof(byte[]), 200, "image/jpeg", "image/png", "image/webp")]
+    [ProducesResponseType(304)]
+    public async Task<IActionResult> LyricsServiceArt(
+        [FromServices] V2ServiceLyricsArtwork artwork,
+        string key,
+        [FromQuery, Description("Width in pixels, clamped to 32–2,048; defaults to 600.")] string? w = null)
+    {
+        var read = await artwork.ReadAsync(key, w, Execution.CancellationToken);
+        if (read.State == V2ServiceLyricsArtwork.State.Unavailable)
+        {
+            Response.Headers.RetryAfter = "5";
+            return Respond(new(503, null));
+        }
+        if (read.Asset is not { } asset) return Respond(new(404, null));
+        var etag = ImageConditionalRequestHelper.ComputeStrongETag(asset.Bytes);
+        Response.Headers.ETag = etag;
+        // The url names one picture, so it never shows another.
+        Response.Headers.CacheControl = "private, max-age=604800";
+        return ImageConditionalRequestHelper.MatchesIfNoneMatch(Request.Headers, etag) ? StatusCode(304) : File(asset.Bytes, asset.ContentType);
+    }
 }

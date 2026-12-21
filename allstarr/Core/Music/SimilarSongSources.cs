@@ -55,7 +55,10 @@ public sealed class SimilarSongSources(
         }
         if (listenBrainz != null && !string.IsNullOrWhiteSpace(publicId))
         {
-            var (suggestions, state) = await WithinBudgetAsync(c => listenBrainz.FindWithStateAsync(context, publicId, limit, c), token);
+            // ListenBrainz's similar recordings can be slow; with Deezer still to ask, it gets half of what the caller has
+            // left, so a radio with a few seconds to answer still hears from Deezer.
+            var budget = deezer != null && _playback.DeezerSimilarEnabled ? Share(context, 2) : SourceBudget;
+            var (suggestions, state) = await WithinBudgetAsync(c => listenBrainz.FindWithStateAsync(context, publicId, limit, c), token, budget);
             outcomes.Add("listenbrainz: " + state);
             Record(SimilarSourceStatus.ListenBrainz, state, suggestions.Count);
             if (suggestions.Count > 0) return new(suggestions, "ListenBrainz", Join(outcomes));
@@ -162,11 +165,19 @@ public sealed class SimilarSongSources(
         return (result, result.Length > 0 ? "ok" : "empty");
     }
 
+    // A source's share of the time the caller has left, never more than one source's budget.
+    private static TimeSpan Share(ProtocolExecutionContext context, int sources)
+    {
+        var share = (context.Deadline - DateTimeOffset.UtcNow) / sources;
+        return share > TimeSpan.Zero && share < SourceBudget ? share : SourceBudget;
+    }
+
     private static async Task<(IReadOnlyList<SimilarTrackSuggestion>, string)> WithinBudgetAsync(
-        Func<CancellationToken, Task<(IReadOnlyList<SimilarTrackSuggestion>, string)>> read, CancellationToken token)
+        Func<CancellationToken, Task<(IReadOnlyList<SimilarTrackSuggestion>, string)>> read, CancellationToken token,
+        TimeSpan? within = null)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(SourceBudget);
+        budget.CancelAfter(within ?? SourceBudget);
         try { return await read(budget.Token); }
         catch (PublicSourceException error) { return ([], error.State); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return ([], "timeout"); }

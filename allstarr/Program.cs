@@ -417,7 +417,8 @@ builder.Services.AddOpenApi("v1", options =>
     options.AddOperationTransformer((operation, context, cancellationToken) =>
     {
         if (context.Description.RelativePath is "allstarr/v1/mixes/{id}/cover" or "allstarr/v1/releases/{id}/cover" or
-            "allstarr/v1/models/karaoke/{version}/file" or "allstarr/v1/providers/{id}/icon")
+            "allstarr/v1/models/karaoke/{version}/file" or "allstarr/v1/providers/{id}/icon" or
+            "allstarr/v1/search/lyrics/services/art/{key}")
             if (operation.Responses?.TryGetValue("200", out var image) == true && image.Content != null)
             {
                 image.Content.Remove("application/json");
@@ -523,6 +524,7 @@ builder.Services.AddHostedService(provider => provider.GetRequiredService<V2Stat
 builder.Services.AddScoped<V2SearchStream>();
 builder.Services.AddScoped<V2SearchEndpoints>();
 builder.Services.AddScoped<V2ServiceLyricsSearch>();
+builder.Services.AddSingleton<V2ServiceLyricsArtwork>();
 builder.Services.AddScoped<ClientListeningHistory>();
 builder.Services.AddSingleton<ClientLibraryAdditions>();
 builder.Services.AddSingleton<allstarr.Core.Playlists.PlaylistLibraryAdditions>();

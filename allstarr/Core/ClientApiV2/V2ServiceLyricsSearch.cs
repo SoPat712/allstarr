@@ -9,7 +9,9 @@ using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using allstarr.Services.Common;
+using allstarr.Services.Local;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.ClientApiV2;
@@ -37,7 +39,9 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
         ("qqlyrics", "QQ Music", QqWordLyricsCapabilityAdapter.HttpClientName)
     ];
 
-    internal sealed record Found(string Title, string Artist, string Line, IReadOnlyList<LyricsSearchHighlight> Highlights, string ProviderId);
+    /// <param name="Cover">The service's own id for the song's cover, when its search answer names one.</param>
+    internal sealed record Found(string Title, string Artist, string Line, IReadOnlyList<LyricsSearchHighlight> Highlights, string ProviderId,
+        string? Cover = null);
 
     internal sealed record Asked(Found[] Hits, V2ServiceLyricsProvider[] Providers);
 
@@ -57,12 +61,12 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
             new[] { "q", "limit", "resolve" }.Any(key => http.Request.Query[key].Count > 1)) return new(400, null);
         var owner = execution.Actor?.EffectiveUserId ?? execution.Principal?.UserId;
         var hash = CanonicalCatalogKeys.Hash(query.ToLowerInvariant());
-        var asked = await AskAllAsync(execution, query, limit, $"lyrics:services:hits:v1:{owner}:{limit}:{hash}");
+        var asked = await AskAllAsync(execution, query, limit, $"lyrics:services:hits:v2:{owner}:{limit}:{hash}");
         var (matched, states) = resolve ? await MatchAsync(http, execution, asked, $"lyrics:services:songs:v2:{owner}:{limit}:{hash}")
             : (new V2Track?[asked.Hits.Length], Enumerable.Repeat(Pending, asked.Hits.Length).ToArray());
         var results = asked.Hits.Select((hit, index) => new V2ServiceLyricsHit(hit.Title, hit.Artist,
             new(hit.Line), hit.Highlights, Provider(hit.ProviderId), matched[index])
-        { MatchState = states[index] }).ToArray();
+        { MatchState = states[index], Artwork = V2ServiceLyricsArtwork.For(hit.ProviderId, hit.Cover) }).ToArray();
         var response = new V2ServiceLyricsSearchResponse(results, asked.Providers) { Resolved = resolve };
         return new(200, response);
     }
@@ -144,7 +148,8 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
             var marked = lines.FirstOrDefault(line => line.Contains("<b>", StringComparison.OrdinalIgnoreCase));
             if (marked == null) continue;
             var (text, highlights) = Unmark(marked);
-            if (text.Length > 0) hits.Add(new(title, artist, text, highlights.Count > 0 ? highlights : Highlight(text, query), "neteaselyrics"));
+            var cover = song.TryGetProperty("al", out var album) ? V2ServiceLyricsArtwork.NetEaseCover(Text(album, "picUrl")) : null;
+            if (text.Length > 0) hits.Add(new(title, artist, text, highlights.Count > 0 ? highlights : Highlight(text, query), "neteaselyrics", cover));
         }
         return hits;
     }
@@ -166,7 +171,8 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
             if (title.Length == 0 || artist.Length == 0 || line == null) continue;
             // QQ Music can mark the matching words with <em>; the text goes out plain with the marks as highlights.
             var (text, highlights) = Unmark(line);
-            if (text.Length > 0) hits.Add(new(title, artist, text, highlights.Count > 0 ? highlights : Highlight(text, query), "qqlyrics"));
+            if (text.Length > 0) hits.Add(new(title, artist, text, highlights.Count > 0 ? highlights : Highlight(text, query), "qqlyrics",
+                V2ServiceLyricsArtwork.QqCover(Text(song, "albummid"))));
         }
         return hits;
     }
@@ -184,13 +190,49 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
             await FindAsync(execution, hits, open, ids, states, key);
             await cache.SetAsync(key, new Matching(ids, states), states.Contains(Pending) || !Complete(asked) ? KeptPartly : Kept);
         }
+        var found = await ReadMatchedAsync(http, execution, ids);
+        // A song matched earlier at a source that no longer streams to this listener (paused since, say) is matched
+        // again, so the answer offers a copy that plays, or none.
+        if (kept != null && await NoLongerPlayableAsync(execution, ids, found) is { Length: > 0 } stale)
+        {
+            foreach (var index in stale)
+            {
+                (ids[index], states[index]) = (null, Pending);
+                Searching.TryRemove(key + ":" + index.ToString(CultureInfo.InvariantCulture), out _);
+            }
+            await FindAsync(execution, hits, stale, ids, states, key);
+            await cache.SetAsync(key, new Matching(ids, states), states.Contains(Pending) || !Complete(asked) ? KeptPartly : Kept);
+            found = await ReadMatchedAsync(http, execution, ids);
+        }
+        return (found, states.Select((state, index) => state == Matched && found[index] == null ? Unmatched : state).ToArray());
+    }
+
+    private async Task<V2Track?[]> ReadMatchedAsync(HttpContext http, ProtocolExecutionContext execution, string?[] ids)
+    {
         var wanted = ids.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-        if (wanted.Length == 0) return (new V2Track?[hits.Length], states);
+        if (wanted.Length == 0) return new V2Track?[ids.Length];
         var read = await tracks.ReadAsync(http, execution, wanted, false);
         var byId = read.Tracks.SelectMany(track => track.Aliases.Prepend(track.Id).Select(id => (Id: id, Track: track)))
             .GroupBy(item => item.Id, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Track, StringComparer.Ordinal);
-        var found = ids.Select(id => id != null && byId.TryGetValue(id, out var track) ? track : null).ToArray();
-        return (found, states.Select((state, index) => state == Matched && found[index] == null ? Unmatched : state).ToArray());
+        return ids.Select(id => id != null && byId.TryGetValue(id, out var track) ? track : null).ToArray();
+    }
+
+    // The same decision search makes about a service song: its source streams to this listener now.
+    internal async Task<int[]> NoLongerPlayableAsync(ProtocolExecutionContext execution, string?[] ids, V2Track?[] found)
+    {
+        var services = ids.Select((id, index) => (Index: index, Parsed: id == null || found[index] is not { IsExternal: true }
+                ? default : LocalLibraryService.ParseExternalResource(id)))
+            .Where(item => item.Parsed.isExternal && item.Parsed.type == "song" && item.Parsed.provider != null && item.Parsed.externalId != null)
+            .Select(item => (item.Index, Song: new Song
+            {
+                ExternalProvider = item.Parsed.provider,
+                ExternalId = item.Parsed.externalId,
+                ExplicitContentLyrics = found[item.Index]!.Explicit switch { true => 1, false => 0, null => null }
+            })).ToArray();
+        if (services.Length == 0) return [];
+        var playable = (await providers.ListPlayableSongsAsync(execution, services.Select(item => item.Song).ToArray()))
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        return services.Where(item => !playable.Contains(item.Song)).Select(item => item.Index).ToArray();
     }
 
     private async Task FindAsync(ProtocolExecutionContext execution, IReadOnlyList<Found> hits, int[] open, string?[] ids, string[] states, string key)

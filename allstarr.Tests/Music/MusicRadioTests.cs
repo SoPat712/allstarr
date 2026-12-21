@@ -263,27 +263,84 @@ public sealed class MusicRadioTests
         gateway.Verify(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()), readable ? Times.Never : Times.Once);
     }
 
+    // A song whose check never finished held back every song after it, so the radio answered with the songs before it.
     [Fact]
-    public async Task Radio_QualificationTimeoutKeepsEarlierPlayableRows()
+    public async Task Radio_QualificationTimeoutKeepsEveryPlayableRowCheckedInTime()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var gateway = Gateway();
         gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 50))
             .ReturnsAsync([Song("first"), Song("slow"), Song("later")]);
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         gateway.Setup(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.Is<Song>(song => song.ExternalId == "slow")))
-            .Returns(() => { started.SetResult(); return pending.Task; });
+            .Returns(pending.Task);
+        var stored = Stored(gateway, "ext-deezer-song-first", "ext-deezer-song-later");
+        var linked = MusicObservationsTests.Context();
+        var context = new ProtocolExecutionContext(linked.Protocol, linked.BackendInstanceId, linked.VerifiedBackendPrincipalId,
+            linked.Principal, linked.CorrelationId, clock.GetUtcNow().AddMinutes(1), default);
 
-        var request = Radio(new MusicMixService(gateway.Object, timeProvider: clock), Context(), 50);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var request = Radio(new MusicMixService(gateway.Object, timeProvider: clock), context, 50);
+        await stored.WaitAsync(TimeSpan.FromSeconds(10));
         clock.Advance(TimeSpan.FromSeconds(5));
         var result = await request.WaitAsync(TimeSpan.FromSeconds(10));
         pending.SetResult(true);
 
-        // Songs are checked a few at a time, so the song after the slow one may have been checked, but it is not taken
-        // past the slow one once the budget runs out.
-        Assert.Equal(["ext-deezer-song-seed", "ext-deezer-song-first"], result.Select(row => row.Song!.Id));
+        Assert.Equal(["ext-deezer-song-seed", "ext-deezer-song-first", "ext-deezer-song-later"], result.Select(row => row.Song!.Id));
+    }
+
+    // The service's own similar songs were asked first and the Last.fm, ListenBrainz or Deezer suggestions only after
+    // them, so a service that didn't answer in time left a streaming song's radio with the seed alone.
+    [Fact]
+    public async Task SongRadio_SlowServiceStillLeavesTheSuggestionsFoundInTime()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var gateway = Gateway();
+        var slow = new TaskCompletionSource<List<Song>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 50)).Returns(slow.Task);
+        var studio = Song("studio", "qobuz");
+        studio.Title = "Suggested";
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Suggested", 3, 0, 0, null))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Songs = [studio] });
+        var missing = Song("missing", "qobuz");
+        missing.Title = "Missing";
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Missing", 3, 0, 0, null))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Songs = [missing] });
+        var stored = Stored(gateway, studio.Id, missing.Id);
+        using var handler = new SuggestionsHandler();
+        using var http = new HttpClient(handler);
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(http);
+        var lastFm = new LastFmSimilarTracks(clients.Object, new SuggestionAccount(), NullLogger<LastFmSimilarTracks>.Instance);
+        using var service = new MusicMixService(gateway.Object, new SimilarSongSources(lastFm), timeProvider: clock);
+        var linked = MusicObservationsTests.Context();
+        var context = new ProtocolExecutionContext(linked.Protocol, linked.BackendInstanceId, linked.VerifiedBackendPrincipalId,
+            linked.Principal, linked.CorrelationId, clock.GetUtcNow().AddSeconds(2.5), default);
+
+        var request = Radio(service, context, 50);
+        // Both suggestions were found and checked while the service's own list was still being read.
+        await stored.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(request.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(2.5));
+        var result = await request.WaitAsync(TimeSpan.FromSeconds(10));
+        slow.SetResult([Song("late")]);
+
+        Assert.Equal(["ext-deezer-song-seed", "ext-qobuz-song-studio", "ext-qobuz-song-missing"], result.Select(row => row.Song!.Id));
+        gateway.Verify(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.Is<Song>(song => song.ExternalId == "late")), Times.Never);
+    }
+
+    // Completes once every listed song has been taken; a taken song is remembered for its listener.
+    private static Task Stored(Mock<IProtocolProviderGateway> gateway, params string[] ids)
+    {
+        var waiting = new HashSet<string>(ids, StringComparer.Ordinal);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.RememberTrackAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()))
+            .Callback<ProtocolExecutionContext, string>((_, id) =>
+            {
+                lock (waiting)
+                    if (waiting.Remove(id) && waiting.Count == 0) done.TrySetResult();
+            })
+            .Returns(Task.CompletedTask);
+        return done.Task;
     }
 
     [Fact]

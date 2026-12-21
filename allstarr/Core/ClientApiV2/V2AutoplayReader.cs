@@ -30,11 +30,12 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
     private const int SharedLimit = 10;
     internal const int MaximumSeeds = 3;
     internal const int MaximumExcluded = 200;
-    // A library song's service radio and the neighbours of the other seeds get this long, so a slow service never holds
-    // back the library's own mix; whatever the radio gathered by then is used. The radio's service reads go on with
-    // their own time and are kept, so the next page finds them ready.
+    // A song's service radio and the neighbours of the other seeds get this long, so a slow service never holds back
+    // the library's own mix or the seed's other sources; whatever the radio gathered by then is used.
     private static readonly TimeSpan ServiceBudget = TimeSpan.FromSeconds(2.5);
     private static readonly TimeSpan NeighboursKept = TimeSpan.FromMinutes(10);
+    // What a page keeps back to shape the songs of the source after a radio that ran out of time.
+    private static readonly TimeSpan RenderReserve = TimeSpan.FromMilliseconds(750);
     private static readonly JsonSerializerOptions CursorJson = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
     internal sealed record Cursor(string Seed, int Source, int Offset, string[] Seen);
@@ -126,14 +127,17 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
             // Only the seed's radio and similar songs are reordered; the artist and album keep their own order.
             if (hints.Seeds.Count > 0 && stage < 2)
                 (neighbours, neighboursRead) = Neighbours(http, Bounded(context, deadline, neighbourStop.Token), hints.Seeds);
+            var afterRadio = false;
             while (stage < 4 && result.Count < limit && seen.Count <= MaximumSeen - 4)
             {
-                // Leave time to shape songs retained by radio when its own source budget expires.
-                var sourceDeadline = clock.GetUtcNow().AddSeconds(3);
+                var radio = stage == 0 && source.StartsWith("ext-", StringComparison.Ordinal);
+                // A service song's radio gets as long as a library song's service radio, which leaves time to shape the
+                // songs it gathered and to go on to the next sources when it gathered too few.
+                var sourceDeadline = clock.GetUtcNow().Add(radio ? ServiceBudget : TimeSpan.FromSeconds(3));
+                if (afterRadio && deadline - RenderReserve < sourceDeadline) sourceDeadline = deadline - RenderReserve;
                 if (deadline < sourceDeadline) sourceDeadline = deadline;
                 using var sourceTimeout = new CancellationTokenSource(sourceDeadline > clock.GetUtcNow() ? sourceDeadline - clock.GetUtcNow() : TimeSpan.Zero, clock);
                 using var sourceStop = CancellationTokenSource.CreateLinkedTokenSource(caller.Token, sourceTimeout.Token);
-                var radio = stage == 0 && source.StartsWith("ext-", StringComparison.Ordinal);
                 var wait = radio ? caller.Token : sourceStop.Token;
                 var bounded = Bounded(context, sourceDeadline, wait);
                 IReadOnlyList<string> ids;
@@ -186,7 +190,14 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
                         result.Add(track);
                     }
                 }
-                if (interrupted) { partial = true; break; }
+                if (interrupted)
+                {
+                    partial = true;
+                    // A radio cut short has nothing more to give than what it gathered; once all of it is used, the
+                    // page goes on to the seed's similar songs, artist and album while there is time to shape them.
+                    if (!radio || offset < ids.Count || deadline - clock.GetUtcNow() <= RenderReserve) break;
+                    afterRadio = true;
+                }
                 if (offset >= ids.Count) { stage++; offset = 0; }
             }
         }

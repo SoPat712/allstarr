@@ -102,6 +102,9 @@ public sealed record V2ServiceLyricsHit(
 {
     [JsonPropertyName("matchState"), Description("matched (track set), none (looked up, no playable song) or pending (not looked up yet, or cut off by the time limit; ask again).")]
     public string MatchState { get; init; } = "pending";
+
+    [JsonPropertyName("artwork"), Description("The lyrics service's own cover for the song, on both answers and whatever the match, or null when the service shows none. Load it with the authorization header; once track is set, prefer track.artwork.")]
+    public V2Artwork? Artwork { get; init; }
 }
 
 public sealed record V2ServiceLyricsLine([property: JsonPropertyName("text")] string Text);
