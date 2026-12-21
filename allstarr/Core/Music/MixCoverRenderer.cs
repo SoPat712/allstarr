@@ -39,8 +39,10 @@ public sealed class MixCoverRenderer
             foreach (var picture in pictures)
             {
                 var image = SKImage.FromEncodedData(picture);
-                if (image == null || image.Width < 1 || image.Height < 1) return null;
+                if (image == null) return null;
+                // Added before the size check so the finally block also releases an empty decode.
                 images.Add(image);
+                if (image.Width < 1 || image.Height < 1) return null;
             }
             using var bitmap = new SKBitmap(Size, Size, SKColorType.Rgba8888, SKAlphaType.Premul);
             using var canvas = new SKCanvas(bitmap);

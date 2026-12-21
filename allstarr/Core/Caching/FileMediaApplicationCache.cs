@@ -123,58 +123,12 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
     public TimeSpan CleanupInterval => TimeSpan.FromMinutes(_options.CleanupIntervalMinutes);
 
     public async Task<ApplicationCacheTierUsage> GetUsageAsync(
-        CancellationToken cancellationToken = default)
-    {
-        await FlushWritesAsync().WaitAsync(cancellationToken);
-        await WaitForWriteAsync(cancellationToken);
-        try
-        {
-            var entries = ReadAllMetadata()
-                .Where(item =>
-                    (item.ExpiresAt is null || item.ExpiresAt > _clock.UtcNow) &&
-                    File.Exists(PathsFor(item.Key).Payload))
-                .ToArray();
-            return new ApplicationCacheTierUsage(
-                "media",
-                entries.LongLength,
-                entries.Sum(item => Math.Max(0, item.PayloadBytes)),
-                _options.MaximumBytes,
-                _options.MaximumEntryBytes,
-                IsEnabled,
-                Volatile.Read(ref _hits),
-                Volatile.Read(ref _misses),
-                Volatile.Read(ref _writes),
-                Volatile.Read(ref _evictions));
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        (await GetUsageWithCategoriesAsync(cancellationToken)).Usage;
 
     public async Task<IReadOnlyDictionary<ApplicationCacheCategory, ApplicationCacheCategoryUsage>>
-        GetCategoryUsageAsync(CancellationToken cancellationToken = default)
-    {
-        await FlushWritesAsync().WaitAsync(cancellationToken);
-        await WaitForWriteAsync(cancellationToken);
-        try
-        {
-            return ReadAllMetadata()
-                .Where(item =>
-                    (item.ExpiresAt is null || item.ExpiresAt > _clock.UtcNow) &&
-                    File.Exists(PathsFor(item.Key).Payload))
-                .GroupBy(item => ApplicationCachePolicyRegistry.Classify(item.Key))
-                .ToDictionary(
-                    group => group.Key,
-                    group => new ApplicationCacheCategoryUsage(
-                        group.LongCount(),
-                        group.Sum(item => Math.Max(0, item.PayloadBytes))));
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+        GetCategoryUsageAsync(CancellationToken cancellationToken = default) =>
+        (await GetUsageWithCategoriesAsync(cancellationToken)).Categories;
 
     public async Task<string?> GetStringAsync(string key) => (await ReadEntryAsync(key))?.Value;
 
@@ -314,6 +268,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                     write.WrittenAt,
                     PayloadHash(value),
                     write.ListenerId));
+            TrackStored(key, payloadBytes, write.ExpiresAt, lastAccessAt);
             Interlocked.Add(ref _evictions, await TrimToQuotaAsync());
             Interlocked.Increment(ref _writes);
             return true;
@@ -355,7 +310,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         {
             var paths = PathsFor(key);
             var existed = File.Exists(paths.Payload) || File.Exists(paths.Metadata);
-            DeleteFiles(paths);
+            DeleteFiles(key, paths);
             if (existed)
             {
                 Interlocked.Increment(ref _evictions);
@@ -389,7 +344,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                 .ToArray();
             foreach (var match in matches)
             {
-                DeleteFiles(PathsFor(match.Key));
+                DeleteFiles(match.Key);
             }
 
             Interlocked.Add(ref _evictions, matches.Length);
@@ -424,6 +379,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         }
         finally
         {
+            ResetIndex();
             _gate.Release();
         }
     }
@@ -439,7 +395,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                 .ToArray();
             foreach (var match in matches)
             {
-                DeleteFiles(PathsFor(match.Key));
+                DeleteFiles(match.Key);
             }
 
             Interlocked.Add(ref _evictions, matches.Length);
@@ -470,10 +426,13 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                     continue;
                 }
 
-                DeleteFiles(PathsFor(metadata.Key));
+                DeleteFiles(metadata.Key);
                 deleted++;
             }
 
+            // Cleanup removes sidecars it cannot read back to a key, and files can change behind the cache, so the
+            // trim below counts the folder afresh and the index starts again from what is there.
+            ResetIndex();
             deleted += await TrimToQuotaAsync();
             Interlocked.Add(ref _evictions, deleted);
             Volatile.Write(ref _lastCleanupDeletedEntries, deleted);
@@ -591,10 +550,13 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                 .Where(path => !File.Exists(Path.ChangeExtension(path, ".json")))
                 .Sum(FileLength);
 
-            var overQuota = QuotaOverflow(validEntries);
-            foreach (var entry in overQuota)
+            var candidates = new EntryIndex();
+            foreach (var entry in validEntries)
+                candidates.Set(entry.Key, IndexEntry.For(entry.Key, entry.PayloadBytes, entry.ExpiresAt, entry.LastAccessAt));
+            var overQuota = QuotaOverflow(candidates);
+            foreach (var key in overQuota)
             {
-                var paths = PathsFor(entry.Key);
+                var paths = PathsFor(key);
                 reclaimableBytes += FileLength(paths.Metadata) + FileLength(paths.Payload);
             }
 
@@ -607,7 +569,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                 orphanedPayloads,
                 expiredEntries,
                 noExpiryEntries,
-                overQuota.Length,
+                overQuota.Count,
                 Math.Max(0, reclaimableBytes),
                 Math.Max(60, (int)CleanupInterval.TotalSeconds),
                 LastCleanupAt(),
@@ -800,6 +762,9 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                 continue;
             }
 
+            if (expectedMetadataPath != null &&
+                string.Equals(Path.GetFullPath(metadataPath), expectedMetadataPath, StringComparison.Ordinal))
+                TrackRemoved(metadata!.Key);
             File.Delete(metadataPath);
             File.Delete(payloadPath);
             deleted++;
@@ -819,43 +784,6 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         }
 
         return deleted;
-    }
-
-    private Task<int> TrimToQuotaAsync()
-    {
-        var overflow = QuotaOverflow(ReadAllMetadata());
-        foreach (var entry in overflow) DeleteFiles(PathsFor(entry.Key));
-        return Task.FromResult(overflow.Length);
-    }
-
-    private MediaEntryMetadata[] QuotaOverflow(IEnumerable<MediaEntryMetadata> source)
-    {
-        var entries = source.OrderBy(item => item.LastAccessAt).ThenBy(item => item.Key, StringComparer.Ordinal).ToArray();
-        var removed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var category in entries.GroupBy(item => ApplicationCachePolicyRegistry.Classify(item.Key)))
-        {
-            var policy = ApplicationCachePolicyRegistry.Resolve(category.Key, _settings);
-            var count = category.Count();
-            var bytes = category.Sum(item => Math.Max(0, item.PayloadBytes));
-            foreach (var entry in category)
-            {
-                if (count <= policy.MaximumEntries && bytes <= policy.MaximumBytes) break;
-                removed.Add(entry.Key);
-                count--;
-                bytes -= Math.Max(0, entry.PayloadBytes);
-            }
-        }
-        var remaining = entries.Where(item => !removed.Contains(item.Key)).ToArray();
-        var totalBytes = remaining.Sum(item => Math.Max(0, item.PayloadBytes));
-        var totalCount = remaining.Length;
-        foreach (var entry in remaining)
-        {
-            if (totalBytes <= _options.MaximumBytes && totalCount <= _options.MaximumCleanupFiles) break;
-            removed.Add(entry.Key);
-            totalBytes -= Math.Max(0, entry.PayloadBytes);
-            totalCount--;
-        }
-        return entries.Where(item => removed.Contains(item.Key)).ToArray();
     }
 
     private IEnumerable<MediaEntryMetadata> ReadAllMetadata()
@@ -925,9 +853,12 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
             JsonOptions);
     }
 
-    private static void DeleteFiles(CachePaths paths)
+    private void DeleteFiles(string key) => DeleteFiles(key, PathsFor(key));
+
+    private void DeleteFiles(string key, CachePaths paths)
     {
         File.Delete(paths.Payload);
+        TrackRemoved(key);
         File.Delete(paths.Metadata);
     }
 
@@ -1041,8 +972,7 @@ public sealed partial class HybridApplicationCache(
     public async Task<ApplicationCacheDiagnosticsSnapshot> GetDiagnosticsAsync(CancellationToken cancellationToken = default)
     {
         var memoryCategories = metadata.GetCategoryUsage();
-        var mediaUsage = await media.GetUsageAsync(cancellationToken);
-        var mediaCategories = await media.GetCategoryUsageAsync(cancellationToken);
+        var (mediaUsage, mediaCategories) = await media.GetUsageWithCategoriesAsync(cancellationToken);
         return new(metadata.GetUsageSnapshot(), mediaUsage,
             ApplicationCachePolicyRegistry.All(_settings).Select(policy => ApplicationCacheCategoryDiagnostics.From(
                 policy, ApplicationCachePolicyRegistry.IsEnabled(policy.Category, _settings),

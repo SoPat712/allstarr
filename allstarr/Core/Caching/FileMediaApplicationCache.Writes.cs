@@ -80,7 +80,10 @@ public sealed partial class FileMediaApplicationCache
                         var path = PathsFor(write.Key).Metadata;
                         var current = await ReadMetadataAsync(path);
                         if (current != null && current.WrittenAt == access.WrittenAt && current.PayloadHash == access.PayloadHash)
+                        {
                             await WriteMetadataAsync(path, current with { LastAccessAt = access.LastAccessAt });
+                            TrackUsed(write.Key, access.LastAccessAt);
+                        }
                     }
                     finally { _gate.Release(); }
                 }

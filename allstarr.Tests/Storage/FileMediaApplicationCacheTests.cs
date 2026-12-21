@@ -154,6 +154,68 @@ public sealed class FileMediaApplicationCacheTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WritesKeepTheQuotaWithoutReadingEveryMetadataFileEachTime()
+    {
+        using var cache = new FileMediaApplicationCache(
+            new FileMediaCacheOptions(Path.Combine(_root, "many"), MaximumBytes: 16 * 1024 * 1024, MaximumEntryBytes: 64 * 1024,
+                MaximumCleanupFiles: 100), _clock, NullLogger<FileMediaApplicationCache>.Instance);
+        for (var index = 0; index < 120; index++)
+        {
+            _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+            await cache.SetStringAsync($"artwork:payload:v1:song-{index:D3}", "value");
+            await cache.FlushWritesAsync();
+        }
+
+        // The folder is read once, by the first write; the other writes trim from the kept index.
+        Assert.Equal(1, cache.IndexRebuilds);
+        // The quota still holds exactly, dropping the least recently used songs first.
+        Assert.Equal(100, (await cache.GetUsageAsync()).EntryCount);
+        Assert.Null(await cache.GetStringAsync("artwork:payload:v1:song-019"));
+        Assert.Equal("value", await cache.GetStringAsync("artwork:payload:v1:song-020"));
+
+        // A pattern delete takes its entries out of the index one by one, so later writes still trim without
+        // reading the folder, from what is left.
+        Assert.Equal(10, await cache.DeleteByPatternAsync("artwork:payload:v1:song-02*"));
+        for (var index = 120; index < 135; index++)
+        {
+            _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+            await cache.SetStringAsync($"artwork:payload:v1:song-{index:D3}", "value");
+            await cache.FlushWritesAsync();
+        }
+        Assert.Equal(1, cache.IndexRebuilds);
+        Assert.Equal(100, (await cache.GetUsageAsync()).EntryCount);
+        Assert.Null(await cache.GetStringAsync("artwork:payload:v1:song-034"));
+        Assert.Equal("value", await cache.GetStringAsync("artwork:payload:v1:song-035"));
+    }
+
+    [Fact]
+    public async Task OneLargeWriteDropsAsManyOfTheOldestEntriesAsItsSizeNeeds()
+    {
+        using var cache = new FileMediaApplicationCache(
+            new FileMediaCacheOptions(Path.Combine(_root, "large"), MaximumBytes: 4000, MaximumEntryBytes: 4000),
+            _clock, NullLogger<FileMediaApplicationCache>.Instance);
+        for (var index = 0; index < 40; index++)
+        {
+            _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+            await cache.SetStringAsync($"artwork:payload:v1:small-{index:D2}", new string('s', 100));
+            await cache.FlushWritesAsync();
+        }
+        Assert.Equal(40, (await cache.GetUsageAsync()).EntryCount);
+
+        _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+        await cache.SetStringAsync("artwork:payload:v1:large", new string('l', 3000));
+        await cache.FlushWritesAsync();
+
+        // Thirty of the oldest go, more than the few a full cache usually drops per write, and no newer one.
+        var usage = await cache.GetUsageAsync();
+        Assert.Equal(11, usage.EntryCount);
+        Assert.True(usage.PayloadBytes <= 4000, $"{usage.PayloadBytes} bytes kept");
+        Assert.Null(await cache.GetStringAsync("artwork:payload:v1:small-29"));
+        Assert.Equal(new string('s', 100), await cache.GetStringAsync("artwork:payload:v1:small-30"));
+        Assert.Equal(new string('l', 3000), await cache.GetStringAsync("artwork:payload:v1:large"));
+    }
+
+    [Fact]
     public async Task PatternDelete_RemovesOnlyMatchingMediaKeys()
     {
         await _cache.SetStringAsync("artwork:payload:v1:track-one", "one");
