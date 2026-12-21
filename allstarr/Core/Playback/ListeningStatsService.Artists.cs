@@ -140,7 +140,7 @@ public sealed partial class ListeningStatsService
         AllstarrDbContext db, IntelligenceScope scope, Guid[] recordings, Guid[] identities, CancellationToken token)
     {
         // Keep each indexed lookup small so cancellation can stop between synchronous SQLite reads.
-        const int batchSize = 100;
+        const int batchSize = 500;
         var found = new Dictionary<Guid, ProviderTrackIdentityRecord>();
         foreach (var batch in identities.Chunk(batchSize))
         {
@@ -161,28 +161,66 @@ public sealed partial class ListeningStatsService
         var principal = await db.Users.Where(item => item.Id == scope.OwnerUserId).Select(item => item.BackendPrincipalId).FirstAsync(token);
         var accounts = await db.ProviderAccounts.AsNoTracking().Where(item => item.Enabled &&
             (item.OwnerUserId == null || item.OwnerUserId == scope.OwnerUserId)).Select(item => item.Id).ToArrayAsync(token);
-        var result = new List<(ExternalMetadataSnapshotRecord Snapshot, ProviderTrackIdentityRecord Identity)>();
+        // A long history names thousands of songs, each with snapshots under every account and version, and only each
+        // identity's newest snapshot is ever shown. Reading every payload, one query per account, kind and batch, made a
+        // recap take seconds, so the snapshots are compared without their payloads and only the newest are read in full.
+        var newest = new Dictionary<Guid, (SnapshotStamp Snapshot, ProviderTrackIdentityRecord Identity)>();
         foreach (var provider in found.Values.GroupBy(item => item.ProviderId))
         {
             var byHash = provider.ToLookup(item => item.ExternalIdHash);
-            foreach (var account in accounts.Select(item => (Guid?)item).Prepend(null))
-                foreach (var kind in new[] { "track", "playback-metadata" })
-                    foreach (var batch in byHash.Select(item => item.Key).Chunk(batchSize))
-                    {
-                        token.ThrowIfCancellationRequested();
-                        var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
-                            item.OwnerUserId == scope.OwnerUserId && item.Protocol == scope.Protocol && item.BackendInstanceId == scope.BackendInstanceId &&
-                            item.BackendPrincipalId == principal && item.ProviderId == provider.Key && item.ProviderAccountId == account &&
-                            item.ResourceKind == kind && batch.Contains(item.ExternalIdHash)).ToArrayAsync(token);
-                        token.ThrowIfCancellationRequested();
-                        foreach (var snapshot in snapshots)
-                            foreach (var identity in byHash[snapshot.ExternalIdHash])
-                                if (identity.Scope == ProviderIdentityScope.Catalog || identity.Scope == ProviderIdentityScope.Account &&
-                                    identity.ProviderAccountId != null && identity.ProviderAccountId == snapshot.ProviderAccountId)
-                                    result.Add((snapshot, identity));
-                    }
+            foreach (var batch in byHash.Select(item => item.Key).Chunk(batchSize))
+            {
+                token.ThrowIfCancellationRequested();
+                // One indexed lookup per account, sent together, so no account turns the lookup into a scan.
+                var stamps = accounts.Select(item => (Guid?)item).Prepend(null)
+                    .Select(account => Stamps(db, scope, principal, provider.Key, account, batch))
+                    .Aggregate((all, next) => all.Concat(next));
+                foreach (var snapshot in (await stamps.ToArrayAsync(token)).OrderByDescending(item => item.RetrievedAt)
+                             .ThenBy(item => item.ProviderAccountId.HasValue).ThenBy(item => item.ResourceKind != "track"))
+                    foreach (var identity in byHash[snapshot.ExternalIdHash])
+                        if (identity.Scope == ProviderIdentityScope.Catalog || identity.Scope == ProviderIdentityScope.Account &&
+                            identity.ProviderAccountId != null && identity.ProviderAccountId == snapshot.ProviderAccountId)
+                            newest.TryAdd(identity.Id, (snapshot, identity));
+            }
         }
-        return result.OrderByDescending(item => item.Snapshot.RetrievedAt).ToArray();
+        var payloads = new Dictionary<Guid, ExternalMetadataSnapshotRecord>();
+        foreach (var batch in newest.Values.Select(item => item.Snapshot.Id).Distinct().Chunk(batchSize))
+        {
+            token.ThrowIfCancellationRequested();
+            foreach (var snapshot in await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => batch.Contains(item.Id)).ToArrayAsync(token))
+                payloads[snapshot.Id] = snapshot;
+        }
+        return newest.Values.Where(item => payloads.ContainsKey(item.Snapshot.Id))
+            .OrderByDescending(item => item.Snapshot.RetrievedAt)
+            .ThenBy(item => item.Snapshot.ProviderAccountId.HasValue).ThenBy(item => item.Snapshot.ResourceKind != "track")
+            .Select(item => (payloads[item.Snapshot.Id], item.Identity)).ToArray();
+    }
+
+    private sealed class SnapshotStamp
+    {
+        public Guid Id { get; init; }
+        public Guid? ProviderAccountId { get; init; }
+        public string ResourceKind { get; init; } = "";
+        public string ExternalIdHash { get; init; } = "";
+        public DateTimeOffset RetrievedAt { get; init; }
+    }
+
+    private static IQueryable<SnapshotStamp> Stamps(AllstarrDbContext db, IntelligenceScope scope, string principal, string provider,
+        Guid? account, string[] hashes)
+    {
+        var snapshots = db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == scope.OwnerUserId &&
+            item.Protocol == scope.Protocol && item.BackendInstanceId == scope.BackendInstanceId && item.BackendPrincipalId == principal &&
+            item.ProviderId == provider && (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") &&
+            hashes.Contains(item.ExternalIdHash));
+        snapshots = account is { } id ? snapshots.Where(item => item.ProviderAccountId == id) : snapshots.Where(item => item.ProviderAccountId == null);
+        return snapshots.Select(item => new SnapshotStamp
+        {
+            Id = item.Id,
+            ProviderAccountId = item.ProviderAccountId,
+            ResourceKind = item.ResourceKind,
+            ExternalIdHash = item.ExternalIdHash,
+            RetrievedAt = item.RetrievedAt
+        });
     }
 
     private static string[] SplitArtistNames(string? value, IReadOnlyList<string> known)

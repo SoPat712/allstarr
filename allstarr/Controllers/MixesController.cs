@@ -22,6 +22,7 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
         var enabled = (bool)(await settings.GetAsync(PersonalMixService.PublishKey, token)).Value;
         var cards = await mixes.ListCardsAsync(user.Id, timeZoneId, token);
         var publication = await mixes.PublicationStatusAsync(user, cards, enabled, token);
+        covers?.RememberListed(user.Id, cards.Select(mix => mix.Id));
         return cards.Select(mix => Card(mix, enabled, publication: publication.GetValueOrDefault(mix.Id)));
     }, token);
 
@@ -35,10 +36,14 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
     }, token);
 
     [HttpGet("{id:guid}/cover")]
-    public async Task<IActionResult> Cover(Guid id, CancellationToken token)
+    public async Task<IActionResult> Cover(Guid id, [FromQuery(Name = "v")] string? version = null, CancellationToken token = default)
     {
+        if (version != null && (version.Length != 16 || !version.All(char.IsAsciiHexDigit))) version = null;
         var result = await ExecuteAsync(async user =>
         {
+            // A mix just listed to its owner answers its cover URL from the kept image without reading the mix again.
+            if (version != null && await covers.TryCreateListedResponseAsync(id, user.Id, version, HttpContext) is { } listed)
+                return listed;
             var mix = await mixes.GetCoverAsync(user.Id, id, token);
             var input = MixCoverInput.From(mix);
             if (mix.Kind == "external" && mix.SourcePlaylistId == null)
@@ -47,7 +52,10 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
                 var link = await db.PlaylistLinks.AsNoTracking().SingleAsync(item => item.Id == id && item.OwnerUserId == user.Id, token);
                 input = input with { Source = link.SourceProviderId, SourcePlaylistId = link.SourcePlaylistId };
             }
-            return await covers.CreateResponseAsync(input, HttpContext, owner: user.Id);
+            var made = await covers.CreateResponseAsync(input, HttpContext, version, owner: user.Id);
+            if (version != null && made is FileContentResult or StatusCodeResult { StatusCode: 304 })
+                covers.RememberListedVersion(id, user.Id, version, input);
+            return made;
         }, token);
         return result is OkObjectResult { Value: IActionResult response } ? response : result;
     }

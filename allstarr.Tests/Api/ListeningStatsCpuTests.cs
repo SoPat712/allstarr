@@ -71,9 +71,12 @@ public sealed class ListeningStatsCpuTests
         var before = await OriginalMetadata(db, scope, [recording], identities.Select(item => item.Id).ToArray()).ToArrayAsync();
         var after = await ListeningStatsService.ArtistMetadataAsync(db, scope, [recording], identities.Select(item => item.Id).ToArray(), default);
         Assert.NotEmpty(before);
-        Assert.Equal(before.Select(item => (item.Snapshot.Id, item.Identity.Id)).OrderBy(item => item.Item1).ThenBy(item => item.Item2),
+        // Only each identity's newest snapshot is shown, so only that one is read in full; a tie goes to the track snapshot.
+        var newest = before.GroupBy(item => item.Identity.Id).Select(group => group
+            .OrderByDescending(item => item.Snapshot.RetrievedAt).ThenBy(item => item.Snapshot.ResourceKind != "track").First());
+        Assert.Equal(newest.Select(item => (item.Snapshot.Id, item.Identity.Id)).OrderBy(item => item.Item1).ThenBy(item => item.Item2),
             after.Select(item => (item.Snapshot.Id, item.Identity.Id)).OrderBy(item => item.Item1).ThenBy(item => item.Item2));
-        Assert.Equal(2, after[0].Snapshot.SnapshotVersion);
+        Assert.All(after, item => Assert.Equal(2, item.Snapshot.SnapshotVersion));
         Assert.DoesNotContain(after, item => item.Snapshot.ResourceKind == "artist" ||
             item.Snapshot.ProviderAccountId == accounts[2].Id || item.Snapshot.ProviderAccountId == accounts[3].Id);
     }

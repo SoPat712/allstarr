@@ -4,6 +4,7 @@ using allstarr.Core.Operations;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace allstarr.Core.Music;
 
@@ -64,6 +65,42 @@ public sealed class MixCoverImageService
     // Keep the original input beside the image so a versioned URL can find its bytes without matching songs again.
     internal static Task<bool> RememberInputAsync(IApplicationCache cache, MixCoverInput input, Guid owner) =>
         cache.SetAsync(InputKey(input.Id, owner, Version(input)), input, TimeSpan.FromDays(365));
+
+    // How long a mix the dashboard just listed may show its kept cover without the mix being read again.
+    internal static readonly TimeSpan ListedFor = TimeSpan.FromMinutes(10);
+
+    // Which mixes were just listed, and which version a listed cover URL shows. Both last minutes and only save work, so
+    // they stay in this process: a restart just reads each mix once more.
+    private readonly MemoryCache _listed = new(new MemoryCacheOptions { SizeLimit = 20_000 });
+    private sealed record ListedKey(Guid Id, Guid Owner);
+    private sealed record ListedVersionKey(Guid Id, Guid Owner, string Version);
+
+    // The dashboard lists a listener's mixes and then asks for every cover. Reading a mix again for each cover (its saved
+    // document is close to a megabyte, a service mix also asks the media server) made a page of 100 covers take seconds,
+    // so the mixes just listed to their owner may answer a cover URL with its current version from the kept image.
+    public void RememberListed(Guid owner, IEnumerable<Guid> ids)
+    {
+        if (_cache == null) return;
+        foreach (var id in ids) _listed.Set(new ListedKey(id, owner), true, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = ListedFor });
+    }
+
+    // A service mix's cover is read apart from its card (and one saved without its source playlist gets it from the
+    // playlist link), so the cover it shows has another version than the URL the list gave out. The URL's version leads
+    // to it for a while. Only service covers do this: they are kept for minutes, never as a version's lasting picture.
+    public void RememberListedVersion(Guid id, Guid owner, string listedVersion, MixCoverInput input)
+    {
+        var version = Version(input);
+        if (_cache != null && input.ServiceArtwork != null && version != listedVersion)
+            _listed.Set(new ListedVersionKey(id, owner, listedVersion), version,
+                new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = ListedFor });
+    }
+
+    public async Task<IActionResult?> TryCreateListedResponseAsync(Guid id, Guid owner, string version, HttpContext context)
+    {
+        if (_cache == null || !_listed.TryGetValue(new ListedKey(id, owner), out _)) return null;
+        var shown = _listed.Get<string>(new ListedVersionKey(id, owner, version));
+        return await TryCreateCachedResponseAsync(id, owner, shown ?? version, context);
+    }
 
     public async Task<IActionResult?> TryCreateCachedResponseAsync(Guid id, Guid owner, string version, HttpContext context)
     {

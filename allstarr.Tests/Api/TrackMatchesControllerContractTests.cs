@@ -291,6 +291,6 @@ public sealed class TrackMatchesControllerContractTests
         var method = controller.GetMethod("Row", BindingFlags.Static | BindingFlags.NonPublic)!;
         arguments = [.. arguments, .. Enumerable.Repeat<object?>(null, method.GetParameters().Length - arguments.Length)];
         var row = method.Invoke(null, arguments)!;
-        return JsonSerializer.SerializeToElement(((Func<object>)row.GetType().GetProperty("Value")!.GetValue(row)!)());
+        return JsonSerializer.SerializeToElement(TrackMatchReviewRows.Show(row));
     }
 }

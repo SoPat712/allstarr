@@ -267,7 +267,7 @@ public sealed class ProviderTargetProjectionTests
             }, decision, new ManualTrackOverrideLayers(null, null), source, library,
                 new Dictionary<Guid, ProviderTrackIdentityRecord[]> { [source.CanonicalRecordingId] = identities },
                 new[] { "apple-musickit" }, new HashSet<string>(StringComparer.Ordinal) { "apple-musickit" }, Guid.NewGuid(), true, null, null, null])!;
-        return JsonSerializer.SerializeToElement(((Func<object>)row.GetType().GetProperty("Value")!.GetValue(row)!)(),
+        return JsonSerializer.SerializeToElement(TrackMatchReviewRows.Show(row),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
     }
 

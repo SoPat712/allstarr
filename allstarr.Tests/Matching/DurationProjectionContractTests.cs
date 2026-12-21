@@ -128,7 +128,7 @@ public sealed class DurationProjectionContractTests
 
     private static JsonElement Value(object row)
     {
-        var value = ((Func<object>)row.GetType().GetProperty("Value")!.GetValue(row)!)();
+        var value = TrackMatchReviewRows.Show(row);
         return JsonSerializer.SerializeToElement(value, new JsonSerializerOptions
         {
             PropertyNamingPolicy = null

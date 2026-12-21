@@ -40,7 +40,9 @@ public sealed class TrackMatchesController(
     IEffectiveProviderPolicyResolver? effectivePolicies = null,
     IApplicationCache? applicationCache = null,
     RecordingOdesliEnrichmentQueue? enrichment = null,
-    ILogger<TrackMatchesController>? logger = null) : ControllerBase
+    ILogger<TrackMatchesController>? logger = null,
+    TrackMatchReviewMemo? reviewMemo = null,
+    IBackendLibraryAccessResolver? libraryAccess = null) : ControllerBase
 {
     public sealed record ResolveTrackMatchRequest(
         string TargetType,
@@ -323,15 +325,22 @@ public sealed class TrackMatchesController(
         {
             return StatusCode(403, new { error = "The linked backend identity is unavailable" });
         }
+        string? revision = null;
+        async Task<string> Revision()
+        {
+            if (revision != null) return revision;
+            await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+            return revision = await ReviewRevisionAsync(db, cancellationToken);
+        }
         var summaryKey = page == 1 && pageSize == 1 && string.IsNullOrEmpty(backendLibraryId) &&
             string.IsNullOrEmpty(state) && string.IsNullOrEmpty(search) && externalSnapshotId == null && string.IsNullOrEmpty(sort) &&
             applicationCache?.IsEnabled == true
-            ? await SummaryCacheKeyAsync(session, cancellationToken) : null;
+            ? await SummaryCacheKeyAsync(session, await Revision(), cancellationToken) : null;
         if (summaryKey != null && await applicationCache!.GetStringAsync(summaryKey) is { } cached)
             return Ok(JsonSerializer.Deserialize<JsonElement>(cached));
         var started = Stopwatch.GetTimestamp();
         var (allRows, loaded, prepared, playlistSearch, playlistCount) = await ReviewRowsAsync(session, execution, backendLibraryId, search,
-            externalSnapshotId, cancellationToken);
+            externalSnapshotId, cancellationToken, Revision);
         var filteredRows = allRows.Where(row => InState(row, state, playlistSearch));
         var titles = StringComparer.InvariantCulture;
         var ordered = sort switch
@@ -352,11 +361,13 @@ public sealed class TrackMatchesController(
         var total = rows.Length;
         var pageRows = rows.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
         var projected = Stopwatch.GetTimestamp();
+        // Rows can be shared by several requests, so each request fills in its own copy of the targets it shows.
+        var full = await FullDecisionsAsync(pageRows, cancellationToken);
+        var lookups = pageRows.Select((row, index) => row.TargetLookup(full[index])).ToArray();
         await new TrackMatchTargetResolver(contextFactory, applicationCache, enrichment).EnrichAsync(
-            new(userId, session.IsAdministrator),
-            pageRows.Select(row => row.TargetLookup).OfType<TrackMatchTargetLookup>().ToArray(), cancellationToken);
+            new(userId, session.IsAdministrator), lookups.OfType<TrackMatchTargetLookup>().ToArray(), cancellationToken);
         var enriched = Stopwatch.GetTimestamp();
-        var items = pageRows.Select(row => row.Value()).ToArray();
+        var items = pageRows.Select((row, index) => row.Value(lookups[index]?.Target, full[index])).ToArray();
         logger?.LogInformation("Match review timing: records {Records} ms, sources {Sources} ms, rows {Rows} ms, targets {Targets} ms, details {Details} ms for {Count} songs",
             (int)Stopwatch.GetElapsedTime(started, loaded).TotalMilliseconds, (int)Stopwatch.GetElapsedTime(loaded, prepared).TotalMilliseconds,
             (int)Stopwatch.GetElapsedTime(prepared, projected).TotalMilliseconds, (int)Stopwatch.GetElapsedTime(projected, enriched).TotalMilliseconds,
@@ -421,11 +432,59 @@ public sealed class TrackMatchesController(
             return StatusCode(403, new { error = "The linked backend identity is unavailable" });
         }
         var (rows, _, _, playlistSearch, _) = await ReviewRowsAsync(session!, execution, backendLibraryId, search, null, cancellationToken);
-        return Ok(new { matches = rows.Where(row => InState(row, state, playlistSearch)).Select(row => row.Selection()).ToArray() });
+        var selected = rows.Where(row => InState(row, state, playlistSearch)).ToArray();
+        var full = await FullDecisionsAsync(selected, cancellationToken);
+        return Ok(new { matches = selected.Select((row, index) => row.Selection(full[index])).ToArray() });
     }
+
+    private sealed record ReviewRows(MatchRow[] Rows, long Loaded, long Prepared, bool PlaylistSearch, int PlaylistCount);
 
     private async Task<(MatchRow[] Rows, long Loaded, long Prepared, bool PlaylistSearch, int PlaylistCount)> ReviewRowsAsync(AdminAuthSession session,
         ProtocolExecutionContext execution, string? backendLibraryId, string? search, Guid? externalSnapshotId,
+        CancellationToken cancellationToken, Func<Task<string>>? revision = null)
+    {
+        var userId = session.AllstarrUserId!.Value;
+        var playableProviders = await providerGateway.GetPlayableProviderOrderAsync(execution.RequireActor(), cancellationToken);
+        var providerPolicy = effectivePolicies == null ? execution.Policy :
+            await effectivePolicies.ResolveForUserAsync(userId, cancellationToken);
+        ReviewRows rows;
+        if (reviewMemo == null || externalSnapshotId.HasValue)
+            rows = await BuildReviewRowsAsync(session, backendLibraryId, search, externalSnapshotId, playableProviders, providerPolicy,
+                cancellationToken);
+        else
+        {
+            var access = libraryAccess == null ? null : await libraryAccess.ResolveUserAsync(userId, cancellationToken);
+            string current;
+            if (revision != null) current = await revision();
+            else
+            {
+                await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+                current = await ReviewRevisionAsync(db, cancellationToken);
+            }
+            // Everything the rows depend on that the revision can't see: who asks, the filters that change which songs are
+            // read, the services that can play, the listener's own preferences and which backend libraries they may open.
+            var scope = string.Join('|', userId, session.IsAdministrator, session.BackendType,
+                session.BackendInstanceId, session.UserId, backendLibraryId?.Trim() ?? "", search ?? "",
+                string.Join(',', playableProviders), providerPolicy?.PreferenceRevision,
+                access == null ? "-" : $"{access.Access.Succeeded}:{string.Join(',', access.Access.LibraryIds.Order(StringComparer.Ordinal))}");
+            var key = "track-matches:rows:v1:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
+            var built = false;
+            rows = await reviewMemo.GetAsync(key, current, () =>
+            {
+                built = true;
+                return BuildReviewRowsAsync(session, backendLibraryId, search, null, playableProviders, providerPolicy, CancellationToken.None);
+            }, cancellationToken);
+            if (!built)
+            {
+                var now = Stopwatch.GetTimestamp();
+                rows = rows with { Loaded = now, Prepared = now };
+            }
+        }
+        return (rows.Rows, rows.Loaded, rows.Prepared, rows.PlaylistSearch, rows.PlaylistCount);
+    }
+
+    private async Task<ReviewRows> BuildReviewRowsAsync(AdminAuthSession session, string? backendLibraryId, string? search,
+        Guid? externalSnapshotId, IReadOnlyList<string> playableProviders, EffectiveProviderPolicySnapshot? providerPolicy,
         CancellationToken cancellationToken)
     {
         var userId = session.AllstarrUserId!.Value;
@@ -439,10 +498,26 @@ public sealed class TrackMatchesController(
             playlistSearch ? null : search,
             externalSnapshotId,
             cancellationToken: cancellationToken,
-            playlistSongKeys: playlists.Keys.ToArray());
+            playlistSongKeys: playlists.Keys.ToArray(),
+            includeCandidates: false);
         var loaded = Stopwatch.GetTimestamp();
         var decisions = review.LatestDecisions.ToDictionary(item => item.ExternalSnapshotId);
         var overrides = ManualTrackOverrides.Index(review.Snapshots, review.ActiveOverrides, userId);
+        // Whether a rejection of a library song still applies can depend on the decision's top candidate, so those few
+        // decisions are read in full before their rows are built.
+        static (Guid, string) Song(ExternalMetadataSnapshotRecord item) =>
+            (item.OwnerUserId, SongPlaylistMembershipReader.SongKey(item.ProviderId, item.ExternalIdHash));
+        var rejectingSongs = review.Snapshots.Where(item => overrides[item.Id].All.Any(authority =>
+                authority.Decision == ManualOverrideDecision.Reject && authority.LibraryTrackId.HasValue))
+            .Select(Song).ToHashSet();
+        var rejecting = rejectingSongs.Count == 0 ? [] : review.Snapshots.Where(item => rejectingSongs.Contains(Song(item)))
+            .Select(item => decisions.GetValueOrDefault(item.Id)).OfType<TrackMatchRecord>().ToArray();
+        if (rejecting.Length > 0)
+        {
+            var full = await DecisionsWithCandidatesAsync(rejecting.Select(item => item.Id), cancellationToken);
+            foreach (var decision in rejecting)
+                if (full.TryGetValue(decision.Id, out var read)) decision.CandidateResultsJson = read.CandidateResultsJson;
+        }
         var library = review.LibraryTracks.ToDictionary(item => item.Id);
         var sourceIdentities = review.ProviderIdentities.ToDictionary(item => item.Id);
         var sourceIdentitiesByHash = review.ProviderIdentities
@@ -453,9 +528,6 @@ public sealed class TrackMatchesController(
                 .ToArray(), StringComparer.Ordinal);
         var identities = review.ProviderIdentities
             .GroupBy(item => item.CanonicalRecordingId).ToDictionary(group => group.Key, group => group.ToArray());
-        var playableProviders = await providerGateway.GetPlayableProviderOrderAsync(execution.RequireActor(), cancellationToken);
-        var providerPolicy = effectivePolicies == null ? execution.Policy :
-            await effectivePolicies.ResolveForUserAsync(userId, cancellationToken);
 
         var prepared = Stopwatch.GetTimestamp();
         var rowLibrary = new RowLibrary(library);
@@ -502,30 +574,52 @@ public sealed class TrackMatchesController(
             .ToArray();
         if (playlistSearch)
             allRows = allRows.Where(row => MatchesSongSearch(row, term)).ToArray();
-        return (allRows, loaded, prepared, playlistSearch, playlistCount);
+        return new(allRows, loaded, prepared, playlistSearch, playlistCount);
     }
 
-    private async Task<string> SummaryCacheKeyAsync(AdminAuthSession session, CancellationToken token)
+    // The rows keep their decisions without candidate lists; what a request shows reads its rows' decisions in full.
+    private async Task<IReadOnlyDictionary<Guid, TrackMatchRecord>> DecisionsWithCandidatesAsync(IEnumerable<Guid> ids,
+        CancellationToken cancellationToken)
+    {
+        var wanted = ids.Distinct().ToArray();
+        if (wanted.Length == 0) return new Dictionary<Guid, TrackMatchRecord>();
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        return await db.TrackMatches.AsNoTracking().Where(item => EF.Parameter(wanted).Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+    }
+
+    private async Task<TrackMatchRecord?[]> FullDecisionsAsync(IReadOnlyList<MatchRow> rows, CancellationToken cancellationToken)
+    {
+        var full = await DecisionsWithCandidatesAsync(rows.Select(row => row.DecisionId).OfType<Guid>(), cancellationToken);
+        return rows.Select(row => row.DecisionId is { } id ? full.GetValueOrDefault(id) : null).ToArray();
+    }
+
+    private async Task<string> SummaryCacheKeyAsync(AdminAuthSession session, string revision, CancellationToken token)
     {
         await using var db = await contextFactory.CreateDbContextAsync(token);
-        // Revision aggregates invalidate the short-lived projection for writes from every matching path,
-        // including background work. They read scalar columns without loading payloads or scoring candidates.
-        var revision = await db.Database.SqlQueryRaw<string>("""
+        var scope = $"{db.Database.GetConnectionString()}:{session.AllstarrUserId}:{session.IsAdministrator}:{session.BackendType}:{session.BackendInstanceId}:{session.UserId}:{revision}";
+        return "track-matches:summary:v1:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
+    }
+
+    // Revision aggregates change with writes from every matching path, background work included, so the review rows and
+    // the short-lived summary built from them are dropped. They read scalar columns without loading payloads or scoring
+    // candidates (about 70 ms on a household with 40,000 song snapshots and 70,000 decisions).
+    private static async Task<string> ReviewRevisionAsync(AllstarrDbContext db, CancellationToken token) =>
+        await db.Database.SqlQueryRaw<string>("""
             SELECT
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COALESCE(MAX("DecidedAt"), 0) FROM track_matches) || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("SnapshotVersion"), 0) || ':' || COALESCE(MAX("RetrievedAt"), 0) FROM external_metadata_snapshots WHERE "ResourceKind" IN ('track', 'track-media') AND "ProviderId" != 'allstarr') || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COUNT("RevokedAt") FROM manual_track_overrides) || ':' ||
-                (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) FROM library_tracks) || ':' ||
+                (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COALESCE(MAX("UpdatedAt"), 0) || ':' ||
+                    COALESCE(SUM("AcceptedDecisionVersion"), 0) FROM library_tracks) || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) FROM provider_track_identities) || ':' ||
-                (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) FROM provider_accounts) || ':' ||
+                (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COALESCE(SUM("Enabled"), 0) FROM provider_accounts) || ':' ||
+                (SELECT COUNT(*) || ':' || COUNT("RevokedAt") || ':' || COALESCE(MAX("UpdatedAt"), 0) FROM secret_references) || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) || ':' || COALESCE(SUM("Enabled"), 0) FROM playlist_links) || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("SnapshotVersion"), 0) || ':' || COUNT("PublishedAt") FROM playlist_source_snapshots) || ':' ||
                 (SELECT COUNT(*) FROM playlist_source_entries) || ':' ||
                 (SELECT COUNT(*) || ':' || COALESCE(SUM("Revision"), 0) FROM runtime_settings) AS "Value"
             """).SingleAsync(token);
-        var scope = $"{db.Database.GetConnectionString()}:{session.AllstarrUserId}:{session.IsAdministrator}:{session.BackendType}:{session.BackendInstanceId}:{session.UserId}:{revision}";
-        return "track-matches:summary:v1:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
-    }
 
     [HttpGet("{externalSnapshotId:guid}/current")]
     public async Task<IActionResult> Current(Guid externalSnapshotId, [FromQuery] string? providerId = null,
@@ -634,7 +728,7 @@ public sealed class TrackMatchesController(
                     artworkUrl = track.CoverArtReference == null ? null : LocalArtworkUrl(track.BackendItemId)
                 }
             });
-        if (row.TargetLookup is not { } lookup)
+        if (row.TargetLookup(null) is not { } lookup)
             return Ok(new { externalSnapshotId, target = (object?)null });
 
         await new TrackMatchTargetResolver(contextFactory, applicationCache).EnrichAsync(actor,
@@ -1225,7 +1319,12 @@ public sealed class TrackMatchesController(
         var track = projection.LibraryTrack;
         var trackId = track?.Id;
         var canonicalId = projection.CanonicalRecordingId;
-        var target = TrackMatchTargetResolver.Create(projection, decision);
+        // The target is read from the decision's candidates only for the rows a request shows, and each request gets its own.
+        var route = projection.ReviewState is TrackMatchState.Accepted or TrackMatchState.Pinned ? projection.PrimaryProviderRoute : null;
+        TrackMatchTargetLookup? TargetLookup(TrackMatchRecord? full) =>
+            route != null && TrackMatchTargetResolver.Create(projection, full ?? decision) is { } target
+            ? new(canonicalId, snapshot.OwnerUserId, target, snapshot, route.IsManual)
+            : null;
         var providerIdentities = projection.ProviderIdentities
             .DistinctBy(item => (AppleMusicClient.NormalizeProviderId(item.ProviderId), item.ExternalId))
             .Select(item => new
@@ -1255,7 +1354,7 @@ public sealed class TrackMatchesController(
         var hasManualMatch = manualAuthorities.Any(item => item.Kind != "rejection");
         var hasManualRejection = manualAuthorities.Any(item => item.Kind == "rejection");
         // Only the rows on the page are shown, so only they read their full details.
-        object Details()
+        object Details(TrackMatchTarget? target, TrackMatchRecord? full)
         {
             var metadata = Metadata(snapshot.PayloadJson);
             var measured = new Song();
@@ -1338,7 +1437,7 @@ public sealed class TrackMatchesController(
                 target,
                 providerIdentities,
                 candidates = TrackMatchReviewCandidates.Build(
-                    snapshot, decision, projection, library.Tracks, playableProviderSet, indexedLibraryTrackIds),
+                    snapshot, full ?? decision, projection, library.Tracks, playableProviderSet, indexedLibraryTrackIds),
                 reasons = decision == null && sourceIdentity != null
                     ? ["Existing canonical provider identity is available."]
                     : ParseArray(decision?.ReasonsJson),
@@ -1350,7 +1449,7 @@ public sealed class TrackMatchesController(
             };
         }
         // Selecting a whole filter returns only what the bulk actions read, so thousands of songs stay small.
-        object Selection()
+        object Selection(TrackMatchRecord? full)
         {
             var metadata = Metadata(snapshot.PayloadJson);
             return new
@@ -1359,11 +1458,12 @@ public sealed class TrackMatchesController(
                 providerId = snapshot.ProviderId,
                 title = metadata.Title,
                 artist = metadata.Artist,
-                target = target == null ? null : new { providerId = target.ProviderId, externalId = target.ExternalId },
+                target = route == null ? null
+                    : new { providerId = AppleMusicClient.NormalizeProviderId(route.ProviderId), externalId = route.ExternalId },
                 localTrack = track == null ? null : new { id = track.Id, backendItemId = track.BackendItemId, title = track.Title },
                 providerIdentities = providerIdentities.Select(item => new { item.providerId, item.externalId, item.scope, item.verification }),
                 candidates = TrackMatchReviewCandidates.Build(
-                    snapshot, decision, projection, library.Tracks, playableProviderSet, indexedLibraryTrackIds, routesOnly: true),
+                    snapshot, full ?? decision, projection, library.Tracks, playableProviderSet, indexedLibraryTrackIds, routesOnly: true),
                 manualAuthorities,
                 allowedAuthorityScopes = isAdministrator ? new[] { "personal", "household" } : ["personal"]
             };
@@ -1382,8 +1482,9 @@ public sealed class TrackMatchesController(
             labels.Artist ?? "",
             labels.Album ?? "",
             snapshot.ProviderId,
-            target == null ? null : new(canonicalId, snapshot.OwnerUserId, target, snapshot,
-                projection.PrimaryProviderRoute?.IsManual == true), track);
+            TargetLookup,
+            track,
+            decision?.Id);
     }
 
     private static (string? Title, string? Artist, string? Album, string? ArtworkUrl, string? Isrc, long? DurationMilliseconds, bool? IsExplicit, string? DurationProvenance) Metadata(string json)
@@ -1618,16 +1719,17 @@ public sealed class TrackMatchesController(
         double? Confidence,
         bool HasManualMatch,
         bool HasManualRejection,
-        Func<object> Value,
-        Func<object> Selection,
+        Func<TrackMatchTarget?, TrackMatchRecord?, object> Value,
+        Func<TrackMatchRecord?, object> Selection,
         Func<string> Title,
         DateTimeOffset? DecidedAt,
         IReadOnlyList<string> PlaylistNames,
         string Artist,
         string Album,
         string ProviderId,
-        TrackMatchTargetLookup? TargetLookup = null,
-        LibraryTrackRecord? LocalTrack = null);
+        Func<TrackMatchRecord?, TrackMatchTargetLookup?> TargetLookup,
+        LibraryTrackRecord? LocalTrack = null,
+        Guid? DecisionId = null);
 
     private sealed record RowLibrary(IReadOnlyDictionary<Guid, LibraryTrackRecord> Tracks)
     {

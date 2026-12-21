@@ -157,7 +157,8 @@ public interface ITrackMatchRepository
         Guid? externalSnapshotId = null,
         int scanLimit = 5000,
         CancellationToken cancellationToken = default,
-        string[]? playlistSongKeys = null);
+        string[]? playlistSongKeys = null,
+        bool includeCandidates = true);
 
     Task<IReadOnlyList<LibraryTrackRecord>> SearchLocalTracksAsync(
         TrackMatchActor actor,

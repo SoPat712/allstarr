@@ -291,7 +291,8 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
                 limit.CancelAfter(BuildLimit);
                 await using var db = await factory.CreateDbContextAsync(limit.Token);
                 var result = await ReadAsync(db, key.Scope, key.Interval, zone, limit.Token, clock.UtcNow, tags,
-                    key.CleanOnly, jellyfin, libraryAccess, headers, exclusions);
+                    key.CleanOnly, jellyfin, libraryAccess, headers, exclusions,
+                    (source, token) => CreditsAsync(db, new(key with { Interval = AnyPeriod }, plays, finished), source, headers, token));
                 cache.Set(key, new KeptRecap(result, plays, finished, clock.UtcNow + KeptFor), new MemoryCacheEntryOptions
                 {
                     Size = 1,
@@ -303,6 +304,29 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
                 return result;
             }
             finally { building.TryRemove(KeyValuePair.Create((key, plays, finished), self)); }
+        }
+    }
+
+    // Artist credits are read over the whole history, which every period shares, so recaps of other periods (the
+    // warm-up reads five) use one read while the plays are unchanged instead of matching thousands of songs each.
+    private sealed record CreditsKey(RecapKey Recap, long Plays, long Finished);
+    private static readonly ListeningStatsPeriod AnyPeriod = new(null, DateTimeOffset.MinValue, "");
+
+    private async Task<Dictionary<(string, Guid?, string?), ListeningArtist[]>> CreditsAsync(AllstarrDbContext db, CreditsKey key,
+        IQueryable<ListeningEventRecord> source, IHeaderDictionary? headers, CancellationToken token)
+    {
+        var work = cache.GetOrCreate(key, entry =>
+        {
+            entry.Size = 1;
+            entry.AbsoluteExpirationRelativeToNow = StaleFor;
+            return new Lazy<Task<Dictionary<(string, Guid?, string?), ListeningArtist[]>>>(() =>
+                ArtistCreditsAsync(db, key.Recap.Scope, source, token, jellyfin, libraryAccess, headers));
+        })!;
+        try { return await work.Value.WaitAsync(token); }
+        catch when (work.Value.IsFaulted || work.Value.IsCanceled)
+        {
+            cache.Remove(key);
+            throw;
         }
     }
 
@@ -359,7 +383,8 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
     internal static async Task<ListeningStats> ReadAsync(AllstarrDbContext db, IntelligenceScope scope,
         ListeningStatsPeriod period, TimeZoneInfo zone, CancellationToken token, DateTimeOffset? now = null, SharedTagStore? tags = null,
         bool cleanOnly = false, JellyfinProxyService? jellyfin = null, IBackendLibraryAccessResolver? libraryAccess = null, IHeaderDictionary? headers = null,
-        allstarr.Core.Music.ListeningExclusions? exclusions = null)
+        allstarr.Core.Music.ListeningExclusions? exclusions = null,
+        Func<IQueryable<ListeningEventRecord>, CancellationToken, Task<Dictionary<(string, Guid?, string?), ListeningArtist[]>>>? readCredits = null)
     {
         var listened = ListenedQuery(db, scope);
         // Plays during private listening, or of songs in a playlist left out, stay in history but not in Recap.
@@ -399,7 +424,9 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
             };
         }).OrderByDescending(item => item.PlayCount).ThenBy(item => item.Artist, StringComparer.Ordinal)
             .ThenBy(item => item.Title, StringComparer.Ordinal).ThenBy(item => item.Album, StringComparer.Ordinal).Take(TopLimit).ToArray();
-        var credits = await ArtistCreditsAsync(db, scope, qualified.Where(item => (item.ListenedAt ?? item.StartedAt) < period.To), token, jellyfin, libraryAccess, headers);
+        // Credits only name the artists of the plays looked up in them, so a shared read may cover the whole history.
+        var credits = readCredits != null ? await readCredits(qualified, token)
+            : await ArtistCreditsAsync(db, scope, qualified.Where(item => (item.ListenedAt ?? item.StartedAt) < period.To), token, jellyfin, libraryAccess, headers);
         var artistGroups = plays.SelectMany(item => credits.GetValueOrDefault((item.TrackReference, item.CanonicalRecordingId, item.Artist)) ?? [])
             .GroupBy(item => item.Name.Trim(), StringComparer.OrdinalIgnoreCase).ToArray();
         var artists = artistGroups.Select(StatsArtist)

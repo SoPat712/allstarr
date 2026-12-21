@@ -1097,6 +1097,24 @@ public sealed class TrackMatchCandidateIndex
     // Two rips of one song differ by a second or two; the rules still decide whether a song found this way matches.
     private const long SameArtistLengthToleranceMilliseconds = 3_000;
 
+    // Which library songs a stored song snapshot could match depends only on that snapshot version and this index, and an
+    // index lives while the library is unchanged. The Matches list asks it for thousands of snapshots each time it is
+    // built, so the answers are kept here instead of reading every snapshot's metadata again.
+    private const int MaximumSnapshotCandidates = 100_000;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid SnapshotId, int SnapshotVersion), Guid[]> _snapshotCandidates = new();
+
+    internal IReadOnlyList<Guid> CandidateLibraryTrackIds(ExternalMetadataSnapshotRecord snapshot)
+    {
+        var key = (snapshot.Id, snapshot.SnapshotVersion);
+        if (_snapshotCandidates.TryGetValue(key, out var known)) return known;
+        var ids = TrackSnapshotMetadata.MatchingSource(snapshot) is { } source
+            ? Select(source).Select(item => item.LibraryTrackId).ToArray()
+            : [];
+        if (_snapshotCandidates.Count >= MaximumSnapshotCandidates) _snapshotCandidates.Clear();
+        _snapshotCandidates[key] = ids;
+        return ids;
+    }
+
     public TrackMatchCandidateIndex(IEnumerable<LocalTrackMatchCandidate> candidates, TrackMatchCandidateIndex? previous = null)
     {
         var items = candidates.ToArray();

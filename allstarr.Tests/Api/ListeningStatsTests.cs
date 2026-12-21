@@ -88,6 +88,38 @@ public sealed class ListeningStatsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RecapsOfOtherPeriodsShareOneArtistCreditsReadUntilThePlaysChange()
+    {
+        var credits = new CreditReads();
+        var options = new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(credits).Options;
+        using var counted = new ListeningStatsService(new Factory(options), clock) { FreshWait = TimeSpan.FromMinutes(1) };
+        await Add(Play("2026-10-25T12:00:00Z"));
+
+        foreach (var period in new[] { "30d", "all", "year", "7d" })
+            Assert.Equal("Artist", Assert.Single((await counted.GetAsync(Session(), period, null, default)).TopArtists).Artist);
+        Assert.Equal(1, credits.Reads);
+
+        await Add(Play("2026-10-27T12:00:00Z"));
+        Assert.Equal(2, Assert.Single((await counted.GetAsync(Session(), "30d", null, default)).TopArtists).PlayCount);
+        Assert.Equal(2, credits.Reads);
+    }
+
+    // Counts the artist-credit reads, the one recap read that selects every play's MusicBrainz facts.
+    private sealed class CreditReads : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private int reads;
+        public int Reads => reads;
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("\"MusicBrainzFactsJson\"", StringComparison.Ordinal)) Interlocked.Increment(ref reads);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task EmptyHistoryReturnsCoverageAndEmptyTops()
     {
         var result = await stats.GetAsync(Session(), "all", null, default);

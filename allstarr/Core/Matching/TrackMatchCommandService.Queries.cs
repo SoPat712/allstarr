@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Services.Common;
@@ -137,14 +138,16 @@ public sealed partial class TrackMatchCommandService
         Guid? externalSnapshotId = null,
         int scanLimit = 5000,
         CancellationToken cancellationToken = default,
-        string[]? playlistSongKeys = null) =>
+        string[]? playlistSongKeys = null,
+        bool includeCandidates = true) =>
         GetReviewDataCoreAsync(actor, backendLibraryId, search, externalSnapshotId, scanLimit, cancellationToken, false,
-            playlistSongKeys: playlistSongKeys);
+            playlistSongKeys: playlistSongKeys, includeCandidates: includeCandidates);
 
     private async Task<TrackMatchReviewData> GetReviewDataCoreAsync(
         TrackMatchActor actor, string? backendLibraryId, string? search, Guid? externalSnapshotId,
         int scanLimit, CancellationToken cancellationToken, bool includeSourceHistory, TrackMatchLibraryMemo? libraryMemo = null,
-        Guid[]? sourceIds = null, Dictionary<Guid, TrackMatchReviewData>? batches = null, string[]? playlistSongKeys = null)
+        Guid[]? sourceIds = null, Dictionary<Guid, TrackMatchReviewData>? batches = null, string[]? playlistSongKeys = null,
+        bool includeCandidates = true)
     {
         var timings = new List<(string Step, long At)> { ("start", Stopwatch.GetTimestamp()) };
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
@@ -218,11 +221,14 @@ public sealed partial class TrackMatchCommandService
                 ExternalSnapshotId = group.Key,
                 DecisionVersion = group.Max(item => item.DecisionVersion)
             });
-        var decisions = await decisionQuery.Join(
+        var latestDecisions = decisionQuery.Join(
                 latestVersions,
                 item => new { item.ExternalSnapshotId, item.DecisionVersion },
                 latest => new { latest.ExternalSnapshotId, latest.DecisionVersion },
-                (item, _) => item)
+                (item, _) => item);
+        // A decision's candidate list is most of its size (megabytes over a large review); a list of every song reads it
+        // only for the songs it shows.
+        var decisions = await (includeCandidates ? latestDecisions : PlaylistMatchReads.WithoutCandidates(latestDecisions))
             .ToListAsync(cancellationToken);
         timings.Add(("decisions", Stopwatch.GetTimestamp()));
         var overrides = await ManualTrackOverrides.LoadAsync(
@@ -285,9 +291,8 @@ public sealed partial class TrackMatchCommandService
         var indexes = loadedLibrary.Indexes;
         foreach (var snapshot in snapshots)
         {
-            if (indexes.TryGetValue(snapshot.BackendInstanceId, out var index) &&
-                TrackSnapshotMetadata.MatchingSource(snapshot) is { } source)
-                libraryIds.UnionWith(index.Select(source).Select(item => item.LibraryTrackId));
+            if (indexes.TryGetValue(snapshot.BackendInstanceId, out var index))
+                libraryIds.UnionWith(index.CandidateLibraryTrackIds(snapshot));
         }
         var knownRecordingIds = canonicalIds.ToHashSet();
         library = library.Where(item => libraryIds.Contains(item.Id) ||
@@ -341,8 +346,8 @@ public sealed partial class TrackMatchCommandService
                 var selectedLibraryIds = selectedDecisions.Where(item => item.LibraryTrackId.HasValue).Select(item => item.LibraryTrackId!.Value)
                     .Concat(selectedOverrides.Where(item => item.LibraryTrackId.HasValue).Select(item => item.LibraryTrackId!.Value)).ToHashSet();
                 foreach (var snapshot in history)
-                    if (indexes.TryGetValue(snapshot.BackendInstanceId, out var index) && TrackSnapshotMetadata.MatchingSource(snapshot) is { } matchSource)
-                        selectedLibraryIds.UnionWith(index.Select(matchSource).Select(item => item.LibraryTrackId));
+                    if (indexes.TryGetValue(snapshot.BackendInstanceId, out var index))
+                        selectedLibraryIds.UnionWith(index.CandidateLibraryTrackIds(snapshot));
                 batches[source.Id] = new(history, selectedDecisions, selectedOverrides,
                     library.Where(item => selectedLibraryIds.Contains(item.Id) || item.CanonicalRecordingId is { } recording && recordings.Contains(recording)).ToArray(),
                     identities.Where(item => recordings.Contains(item.CanonicalRecordingId)).ToArray());

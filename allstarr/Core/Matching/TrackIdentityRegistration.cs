@@ -21,6 +21,7 @@ public static class TrackIdentityRegistration
         services.TryAddSingleton<IMatchLibraryClient, JellyfinMatchLibraryClient>();
         services.TryAddSingleton<MatchLibrarySearch>();
         services.TryAddSingleton<TrackMatchCommandService>();
+        services.TryAddSingleton<TrackMatchReviewMemo>();
         services.TryAddSingleton<PlaylistRematchService>();
         services.TryAddSingleton<PlaylistMatchPublication>();
         services.TryAddSingleton<TrackRematchAllService>();
