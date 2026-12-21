@@ -54,6 +54,8 @@ public class AdminStaticFilesMiddlewareTests
             <script>{bootstrap}</script>
             <link rel="modulepreload" href="/_app/immutable/entry/start.js">
             <link rel="icon" href="/favicon.svg">
+            <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+            <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
             """;
         var webRoot = CreateTempWebRoot();
         await File.WriteAllTextAsync(Path.Combine(webRoot, "index.html"), html);
@@ -82,6 +84,8 @@ public class AdminStaticFilesMiddlewareTests
             Assert.Contains("name=\"allstarr-base-path\" content=\"/admin\"", transformed);
             Assert.Contains("href=\"/admin/_app/immutable/entry/start.js\"", transformed);
             Assert.Contains("href=\"/admin/favicon.svg\"", transformed);
+            Assert.Contains("href=\"/admin/apple-touch-icon.png\"", transformed);
+            Assert.Contains("href=\"/admin/manifest.webmanifest\"", transformed);
             Assert.Contains($"'sha256-{newHash}'", transformed);
             Assert.DoesNotContain($"'sha256-{oldHash}'", transformed);
             Assert.Equal("no-store", context.Response.Headers.CacheControl);
@@ -136,6 +140,29 @@ public class AdminStaticFilesMiddlewareTests
             Assert.Equal("no-store", context.Response.Headers.CacheControl);
             Assert.Equal("no-cache", context.Response.Headers.Pragma);
             Assert.Equal("0", context.Response.Headers.Expires);
+        }
+        finally
+        {
+            DeleteTempWebRoot(webRoot);
+        }
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WebManifest_ServesManifestContentType()
+    {
+        var webRoot = CreateTempWebRoot();
+        await File.WriteAllTextAsync(Path.Combine(webRoot, "manifest.webmanifest"), "{\"name\":\"Allstarr\"}");
+
+        try
+        {
+            var middleware = CreateMiddleware(webRoot, out var nextInvoked);
+            var context = CreateContext(localPort: 5275, path: "/manifest.webmanifest");
+
+            await middleware.InvokeAsync(context);
+
+            Assert.False(nextInvoked());
+            Assert.Equal("application/manifest+json", context.Response.ContentType);
+            Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
         }
         finally
         {

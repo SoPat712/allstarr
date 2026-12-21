@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import { createRawSnippet } from "svelte";
 import RefreshButton from "../RefreshButton.svelte";
@@ -11,6 +11,7 @@ import GroupedRow from "./GroupedRow.svelte";
 import RowsSkeleton from "./RowsSkeleton.svelte";
 import ErrorState from "./ErrorState.svelte";
 import SplitButton from "./SplitButton.svelte";
+import AppMark from "./AppMark.svelte";
 
 describe("shared pattern accessibility", () => {
   it("shows plain status text with a strong total and separate legend markers", () => {
@@ -184,5 +185,24 @@ describe("shared pattern accessibility", () => {
       props: { label: "Use version", value: "personal", options: [{ id: "personal", label: "For me" }] },
     }).body;
     expect(html).toContain("Use version: For me; choose scope");
+  });
+});
+
+describe("app mark", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the record as a decorative image at the asked size", () => {
+    const html = render(AppMark, { props: { size: 32 } }).body;
+    expect(html).toContain('src="/images/providers/brands/allstarr/color.svg"');
+    expect(html).toContain('width="32"');
+    expect(html).toContain('alt=""');
+  });
+
+  it("loads the record under the dashboard's base path", () => {
+    vi.stubGlobal("document", {
+      querySelector: vi.fn().mockReturnValue({ getAttribute: vi.fn().mockReturnValue("/admin") }),
+    });
+    const html = render(AppMark, {}).body;
+    expect(html).toContain('src="/admin/images/providers/brands/allstarr/color.svg"');
   });
 });

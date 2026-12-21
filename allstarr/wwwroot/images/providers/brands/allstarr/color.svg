@@ -1,39 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512"><svg xmlns="http://www.w3.org/2000/svg" x="41.00" y="41.00" width="430.00" height="430.00" viewBox="1.25 1.25 61.5 61.5">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="groove" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#1e1e24"/>
-      <stop offset="60%" stop-color="#121216"/>
-      <stop offset="100%" stop-color="#0a0a0c"/>
-    </radialGradient>
-    <radialGradient id="center-label" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ff4d4d"/>
-      <stop offset="70%" stop-color="#e6004c"/>
-      <stop offset="100%" stop-color="#990033"/>
-    </radialGradient>
-    <linearGradient id="shine" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="white" stop-opacity="0.15"/>
-      <stop offset="50%" stop-color="white" stop-opacity="0.0"/>
-      <stop offset="100%" stop-color="white" stop-opacity="0.12"/>
+    <linearGradient id="allstarr-vinyl" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a3f4a"/>
+      <stop offset=".5" stop-color="#1f2228"/>
+      <stop offset="1" stop-color="#121418"/>
     </linearGradient>
+    <linearGradient id="allstarr-label" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b7cf0"/>
+      <stop offset=".6" stop-color="#0b57d0"/>
+      <stop offset="1" stop-color="#0842a0"/>
+    </linearGradient>
+    <radialGradient id="allstarr-glint" gradientUnits="userSpaceOnUse" cx="256" cy="256" r="220">
+      <stop offset=".4" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".72" stop-color="#fff" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".1"/>
+    </radialGradient>
   </defs>
-
-  <!-- Outer Vinyl Disc -->
-  <circle cx="32" cy="32" r="30" fill="url(#groove)" stroke="#2b2b36" stroke-width="1.5"/>
-
-  <!-- Vinyl Grooves -->
-  <circle cx="32" cy="32" r="26" fill="none" stroke="#282832" stroke-width="1" opacity="0.6"/>
-  <circle cx="32" cy="32" r="22" fill="none" stroke="#22222a" stroke-width="1" opacity="0.7"/>
-  <circle cx="32" cy="32" r="18" fill="none" stroke="#282832" stroke-width="1" opacity="0.6"/>
-
-  <!-- Vinyl Light Sheen Angle -->
-  <path d="M 32 2 A 30 30 0 0 1 62 32 L 32 32 Z" fill="url(#shine)"/>
-  <path d="M 32 32 L 2 32 A 30 30 0 0 1 32 62 Z" fill="url(#shine)"/>
-
-  <!-- Glowing Center Label -->
-  <circle cx="32" cy="32" r="11" fill="url(#center-label)" stroke="#ff8080" stroke-width="0.75"/>
-  <circle cx="32" cy="32" r="9.5" fill="none" stroke="#ffffff" stroke-width="0.5" opacity="0.4"/>
-
-  <!-- Center Spindle Hole -->
-  <circle cx="32" cy="32" r="3" fill="#0a0a0c" stroke="#1f1f24" stroke-width="0.75"/>
-  <circle cx="32" cy="32" r="1.2" fill="#ffffff" opacity="0.9"/>
-</svg></svg>
+  <!-- record, with a light rim so it holds on dark pages -->
+  <circle cx="256" cy="256" r="220" fill="url(#allstarr-vinyl)"/>
+  <circle cx="256" cy="256" r="214" fill="none" stroke="#7d8594" stroke-width="12" stroke-opacity=".8"/>
+  <!-- grooves -->
+  <path fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="5" stroke-linecap="round" d="M102.2 211.9A160 160 0 0 1 206.56 103.83M409.8 300.1A160 160 0 0 1 305.44 408.17M68.46 242.89A188 188 0 0 1 249.44 68.11M443.54 269.11A188 188 0 0 1 262.56 443.89M307.82 75.28A188 188 0 0 1 418.81 162M204.18 436.72A188 188 0 0 1 93.19 350"/>
+  <!-- glint -->
+  <path fill="url(#allstarr-glint)" d="M342.23 62.33A212 212 0 0 1 413.55 114.14L364.5 158.31A146 146 0 0 0 315.38 122.62ZM169.77 449.67A212 212 0 0 1 98.45 397.86L147.5 353.69A146 146 0 0 0 196.62 389.38Z"/>
+  <!-- star label with the spindle hole -->
+  <path fill="url(#allstarr-label)" stroke="url(#allstarr-label)" stroke-width="10" stroke-linejoin="round" fill-rule="evenodd" d="M249.51 142.62Q256 128 262.49 142.62L287.37 198.68Q291.27 207.46 300.82 208.45L361.82 214.79Q377.74 216.45 365.83 227.14L320.21 268.13Q313.06 274.54 315.07 283.93L327.89 343.91Q331.24 359.55 317.39 351.54L264.31 320.81Q256 316 247.69 320.81L194.61 351.54Q180.76 359.55 184.11 343.91L196.93 283.93Q198.94 274.54 191.79 268.13L146.17 227.14Q134.26 216.45 150.18 214.79L211.18 208.45Q220.73 207.46 224.63 198.68ZM238 256a18 18 0 1 0 36 0a18 18 0 1 0 -36 0Z"/>
+</svg>

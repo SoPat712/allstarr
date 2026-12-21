@@ -25,7 +25,7 @@ public class AdminStaticFilesMiddleware
         @"(?<prefix>\bcontent\s*=\s*)(?<quote>[""'])(?<value>.*?)\k<quote>",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.Singleline);
     private static readonly Regex GeneratedAssetUrl = new(
-        @"(?<quote>[""'])/(?<asset>_app/|favicon\.svg(?=[?#""']))",
+        @"(?<quote>[""'])/(?<asset>_app/|(?:favicon\.svg|apple-touch-icon\.png|manifest\.webmanifest)(?=[?#""']))",
         RegexOptions.Compiled);
     private static readonly Regex InlineScript = new(
         @"<script\b(?<attributes>[^>]*)>(?<body>.*?)</script\s*>",
@@ -316,6 +316,7 @@ public class AdminStaticFilesMiddleware
             ".css" => "text/css",
             ".js" => "application/javascript",
             ".json" => "application/json",
+            ".webmanifest" => "application/manifest+json",
             ".png" => "image/png",
             ".jpg" or ".jpeg" => "image/jpeg",
             ".gif" => "image/gif",

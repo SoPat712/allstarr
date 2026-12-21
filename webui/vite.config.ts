@@ -22,6 +22,11 @@ export default defineConfig({
       "/fonts": "http://127.0.0.1:5275",
       "/images": "http://127.0.0.1:5275",
       "/favicon.svg": "http://127.0.0.1:5275",
+      "/apple-touch-icon.png": "http://127.0.0.1:5275",
+      "/manifest.webmanifest": "http://127.0.0.1:5275",
+      "/icon-192.png": "http://127.0.0.1:5275",
+      "/icon-512.png": "http://127.0.0.1:5275",
+      "/icon-maskable-512.png": "http://127.0.0.1:5275",
     },
   },
 });
