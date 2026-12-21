@@ -199,8 +199,12 @@ internal static class ActivityJobPresentation
             try
             {
                 using var payload = JsonDocument.Parse(job.PayloadJson);
-                if (payload.RootElement.TryGetProperty("Cursor", out var cursor) && cursor.TryGetInt32(out var completed) &&
-                    payload.RootElement.TryGetProperty("Total", out var count) && count.TryGetInt32(out var total) && total > 0)
+                // Total stays null until the job has counted the songs, for example while it waits for the listener's
+                // library. Reading a null as a number throws, which failed every Activity and Home read showing the job.
+                if (payload.RootElement.TryGetProperty("Cursor", out var cursor) && cursor.ValueKind == JsonValueKind.Number &&
+                    cursor.TryGetInt32(out var completed) &&
+                    payload.RootElement.TryGetProperty("Total", out var count) && count.ValueKind == JsonValueKind.Number &&
+                    count.TryGetInt32(out var total) && total > 0)
                 {
                     var progress = $"{Math.Clamp(completed, 0, total)} of {total} songs checked; {Math.Max(0, total - completed)} remaining.";
                     return job.LastErrorCode == null ? progress : $"{progress} {Safe(job.LastErrorMessage) ?? "Waiting to retry a source that could not be reached."}";

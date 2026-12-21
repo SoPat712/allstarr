@@ -493,6 +493,34 @@ public sealed partial class AdminUiActivityTests
         Assert.Equal("40 of 100 songs checked; 60 remaining.", Assert.Single(page.Items, item => item.Id == jobId.ToString("N")).Detail);
     }
 
+    [Fact]
+    public async Task Activity_ShowsAHistoryResolutionThatHasNotCountedItsSongsYet()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        Guid jobId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            // The job waits for the listener's library before it counts, so its payload keeps a null total.
+            var job = HistoryJob(owner, "listening-history.resolve", DurableJobState.RetryScheduled, "deferred", DateTimeOffset.UtcNow);
+            job.PayloadJson = """{"Cursor":0,"RetryOffset":0,"Summary":null,"ThroughputPerSecond":null,"Total":null}""";
+            job.LastErrorCode = "history_resolution_library_unavailable";
+            job.LastErrorMessage = "Waiting for the listener's library access.";
+            jobId = job.Id;
+            db.Jobs.Add(job);
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+        var controller = Controller(factory, matches, owner);
+        var page = Assert.IsType<AdminUiActivityPage>(Assert.IsType<OkObjectResult>(await controller.GetDashboardActivity()).Value);
+        var row = Assert.Single(page.Items, item => item.Id == jobId.ToString("N"));
+        Assert.Equal("Find imported songs", row.Label);
+        Assert.DoesNotContain("songs checked", row.Detail, StringComparison.Ordinal);
+        Assert.NotNull(await controller.ReadHomeActivityAsync());
+    }
+
     [Theory]
     [InlineData("Background task", "succeeded", "info", true)]
     [InlineData("History Resolution", "running", "info", true)]

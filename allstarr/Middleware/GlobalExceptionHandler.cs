@@ -75,14 +75,15 @@ public class GlobalExceptionHandler : IExceptionHandler
         if (jellyfin && exception is UnauthorizedAccessException) statusCode = StatusCodes.Status403Forbidden;
         var routePattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched";
         // An answer in the 400s blames the request, and a gateway timeout means the request ran out of time rather
-        // than hit a fault, so both are warnings; the stack stays for finding the cause.
+        // than hit a fault, so both are warnings. The log keeps no stack, so the line names the code it came from.
         _logger.Log(
             statusCode < 500 || statusCode == StatusCodes.Status504GatewayTimeout ? LogLevel.Warning : LogLevel.Error,
             exception,
-            "Unhandled {ErrorKind} on route {RoutePattern}; returning {StatusCode}",
+            "Unhandled {ErrorKind} on route {RoutePattern}; returning {StatusCode} (from {Origin})",
             exception.GetType().Name,
             routePattern,
-            statusCode);
+            statusCode,
+            ExceptionOrigin.Frame(exception) ?? "unknown");
 
         httpContext.Response.StatusCode = statusCode;
         if (jellyfin)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using allstarr.Core.Protocols;
 using allstarr.Middleware;
@@ -107,16 +108,40 @@ public sealed class GlobalExceptionHandlerTests
         Assert.Equal([false, false, true], logger.HadException);
     }
 
+    [Fact]
+    public async Task TheLoggedLineNamesTheCodeThatThrew()
+    {
+        // The console log keeps no stack, so without the origin an unhandled 400 cannot be traced to its cause.
+        var logger = new LevelLogger();
+        var handler = new GlobalExceptionHandler(logger);
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/admin/ui/activity";
+        context.Response.Body = new MemoryStream();
+        Exception thrown;
+        try { ThrowFromFixture(); throw new UnreachableException(); }
+        catch (InvalidOperationException error) { thrown = error; }
+
+        Assert.True(await handler.TryHandleAsync(context, thrown, default));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Contains("(from GlobalExceptionHandlerTests.ThrowFromFixture", Assert.Single(logger.Messages), StringComparison.Ordinal);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void ThrowFromFixture() => throw new InvalidOperationException("fixture");
+
     private sealed class LevelLogger : ILogger<GlobalExceptionHandler>
     {
         public List<LogLevel> Levels { get; } = [];
         public List<bool> HadException { get; } = [];
+        public List<string> Messages { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             Levels.Add(logLevel);
             HadException.Add(exception != null);
+            Messages.Add(formatter(state, exception));
         }
     }
 
