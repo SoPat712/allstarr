@@ -98,7 +98,7 @@ Choose **Import playlist** to bring a playlist into your apps. Nothing changes o
 
 **Import playlist → From a file** brings in a playlist saved as a file, up to 2 MB. That can be a CSV, TSV or text file (such as Exportify's Spotify CSV, any table with a header row, or one `Artist - Title` per line), an M3U or M3U8 playlist, or JSON (including Allstarr's own export). Allstarr reads the file and shows you the songs it found before anything is imported. For a table, check under **Columns** which column holds the title, artist, album, length, ISRC and link, and fix any it guessed wrong. Lines that don't name a song are left out. Name the playlist and choose **Import playlist**: it's imported once as a new playlist, and its songs are matched like any other import's.
 
-After the import, songs Allstarr is unsure about wait for you in [Matches](#matches), and songs with no match show as not playable in the playlist's details. Through Allstarr, your apps play the playlist with its service songs. The copy stored in your media server only holds songs from your library, so it still works if you open it without Allstarr.
+After the import, songs Allstarr is unsure about wait for you in [Matches](#matches), and songs with no match show as not playable in the playlist's details. Through Allstarr, your apps play the playlist with its service songs. The copy stored in your media server only holds songs from your library, so it still works if you open it without Allstarr. Liked Songs (on Apple Music, Library songs) has no cover of its own, so on Jellyfin its playlist gets the same heart cover the dashboard shows, as long as the playlist syncs its artwork.
 
 Open a playlist to see its songs and details. Its **Actions** menu has:
 

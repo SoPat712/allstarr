@@ -435,7 +435,9 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
             var target = _targets.Resolve(link.TargetProtocol);
             ProviderPlaylistArtwork? resolvedArtwork = null;
             string? artworkIssue = null;
-            if (link.SyncArtwork && snapshot.ArtworkReferenceKey != null && !reusingOneTimeImport)
+            // Saved songs have no cover at the service; their playlist gets Allstarr's own, where the media server takes one.
+            var savedSongs = SavedSongsCover.Applies(link);
+            if (link.SyncArtwork && snapshot.ArtworkReferenceKey != null && !reusingOneTimeImport && !savedSongs)
             {
                 if (!target.Capabilities.CanWriteArtwork)
                 {
@@ -466,6 +468,9 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                         read.ErrorCode ?? read.Status.ToString(), before, backendWriteAttempted: false,
                         cancellationToken);
             }
+            var savedSongsCover = savedSongs && link.SyncArtwork && !reusingOneTimeImport && target.Capabilities.CanWriteArtwork &&
+                await NeedsSavedSongsCoverAsync(link, before, plan.Mode == PlaylistPlanMode.Recreate, cancellationToken);
+            if (savedSongsCover) resolvedArtwork = new(SavedSongsCover.Bytes, SavedSongsCover.ContentType);
 
             var claims = before != null && plan.Mode == PlaylistPlanMode.Reconcile && link.ImportMode != PlaylistImportMode.OneTime
                 ? await FindTargetClaimsAsync(currentDb, link, plan, before, ownedEntries, cancellationToken)
@@ -521,6 +526,8 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                 : verificationRead.ErrorCode ?? verificationRead.Status.ToString().ToLowerInvariant();
             if (verificationRead.IsSuccess && verificationRead.Value != null)
                 receipt = receipt with { Snapshot = verificationRead.Value };
+            if (savedSongsCover && verificationError == null)
+                await RecordSavedSongsCoverAsync(execution, link, receipt.Snapshot, cancellationToken);
 
             return await PersistSuccessAsync(
                 runId, link, plan, before, receipt,
