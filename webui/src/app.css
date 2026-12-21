@@ -586,14 +586,14 @@
     white-space: nowrap;
   }
 
-  /* The sidebar is narrow, so a name gets two lines before it's cut; the link's title has it whole. */
+  /* The sidebar is narrow, so a name gets two lines before it's cut. It wraps only between words: one word too
+     long for the column ends in an ellipsis instead of breaking mid-word. The link's title has it whole. */
   .profile strong {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     line-height: 1.25;
-    overflow-wrap: anywhere;
     white-space: normal;
   }
 
@@ -6840,6 +6840,8 @@
     padding: var(--space-4) 0;
     border-top: 1px solid var(--color-edge);
   }
+  /* The checklist sits in a side panel narrower than the window, so the step's action moves below its copy when
+     the two don't fit side by side, instead of squeezing the copy into a column of single words. */
   .apple-checklist li > div {
     min-width: 0;
     flex: 1 1 16rem;
@@ -7786,6 +7788,20 @@ select:focus-visible {
   opacity: var(--disabled-opacity);
 }
 
+@media (max-width: 899px), (pointer: coarse) {
+  /* The switch looks 32px tall on phones; like a button's, its ::after area keeps the tap target at 44px. */
+  .ui-switch::after {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 100%;
+    height: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    transform: translate(-50%, -50%);
+    content: "";
+  }
+}
+
 @media (min-width: 900px) and (pointer: fine) {
   .ui-switch {
     width: 32px;
@@ -8026,7 +8042,8 @@ summary > svg:last-child {
       summary,
       [role="button"]:not([data-slot="button"]):not(.touch-target),
       [role="tab"]:not([data-slot="button"]):not(.touch-target),
-      .bits-menu-item
+      .bits-menu-item,
+      .select-item
     ) {
     min-height: 2.75rem;
   }

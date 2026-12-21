@@ -742,9 +742,11 @@
   .comparison th {
     font-weight: 500;
     color: var(--color-ink-muted);
+    overflow-wrap: break-word;
   }
+  /* Room for the longest row label ("Version") at 320px, so labels never break mid-word. */
   .comparison th:first-child {
-    width: 16%;
+    width: max(16%, 4.5rem);
   }
   .comparison th:last-child {
     width: 20%;

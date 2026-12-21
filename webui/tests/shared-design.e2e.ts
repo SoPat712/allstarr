@@ -115,6 +115,12 @@ async function sharedControls(page: Page, width: number) {
       expect(bounds.width).toBeGreaterThanOrEqual(44);
       expect(bounds.height).toBeGreaterThanOrEqual(44);
     }
+    for (const control of await page.locator(".ui-switch").all()) {
+      if (!(await control.isVisible())) continue;
+      expect((await touchTarget(control)).height, "a switch keeps a 44px tap target on phones").toBeGreaterThanOrEqual(
+        44,
+      );
+    }
   }
   for (const count of await page.locator(".filter-segments .segment-count").all()) {
     await expect(count.locator("..")).toHaveAttribute("role", "radio");
@@ -288,6 +294,32 @@ for (const width of [1280, 390])
         expect(await page.pageErrors()).toEqual([]);
       });
     }
+
+test("Phone select lists and switches keep 44px tap targets", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await panelFixture(page);
+  await page.goto("/#/library/playlists");
+  await page.getByRole("button", { name: "Sort playlists", exact: true }).click();
+  const options = page.getByRole("option");
+  await expect(options).toHaveText(["Name", "Tracks", "Coverage", "Updated"]);
+  for (const option of await options.all())
+    expect((await option.boundingBox())!.height, "an option row is a 44px tap target").toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Open Evening mix playlist details", exact: true }).click();
+  const toggle = page.locator("[data-side-panel] .ui-switch").first();
+  await toggle.scrollIntoViewIfNeeded();
+  // The switch looks 32px tall; a tap just above it still lands on the switch.
+  const reach = await toggle.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const above = document.elementFromPoint(box.left + box.width / 2, box.top - 4);
+    return { height: box.height, hits: above === element };
+  });
+  expect(reach.height).toBeLessThan(44);
+  expect(reach.hits).toBe(true);
+  expect(await page.pageErrors()).toEqual([]);
+});
 
 for (const width of [1280, 390])
   for (const theme of ["dark", "light"] as const) {

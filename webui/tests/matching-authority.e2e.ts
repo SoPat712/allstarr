@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
-import { expectContainedMobileGeometry } from "./mobile-geometry";
+import { brokenWords, expectContainedMobileGeometry } from "./mobile-geometry";
 
 type AuthorityOptions = {
   administrator: boolean;
@@ -303,6 +303,10 @@ test("match panel shows field scores at 320px in dark mode", async ({ page }) =>
   const dialog = page.getByRole("dialog", { name: "Layered song" });
   await expect(dialog.locator(".evidence-chips")).toContainText("Title matches exactly");
   await expect(dialog.locator(".evidence-chips")).toContainText("Length within 1 second");
+  // The comparison's row labels keep whole words in the narrow first column.
+  const labels = dialog.locator(".comparison tbody th");
+  await expect(labels).toContainText(["Length", "Version"]);
+  expect(await brokenWords(labels)).toEqual([]);
   await dialog.locator(".evidence details summary").click();
   await expect(dialog.locator(".evidence details")).toContainText("title");
   await expect(dialog.locator(".evidence details")).toContainText("duration");

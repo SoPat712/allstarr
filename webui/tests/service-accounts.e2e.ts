@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectContainedMobileGeometry, widenText } from "./mobile-geometry";
+import { brokenWords, expectContainedMobileGeometry, widenText } from "./mobile-geometry";
 import {
   openSourceSettings,
   waitForSettledOptions,
@@ -886,6 +886,13 @@ for (const width of [390, 1280])
       await page.reload();
       await expect(checklist.getByText("Sign in needed", { exact: true })).toBeVisible();
       await expect(checklist).toContainText("j***@example.test");
+      // In the side panel a step's copy keeps a readable column and its action moves below it when both don't fit.
+      for (const step of await checklist.locator("li").all()) {
+        const copy = step.locator(":scope > div");
+        expect((await copy.boundingBox())!.width).toBeGreaterThanOrEqual(250);
+        expect(await copy.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        expect(await brokenWords(copy.locator("strong"))).toEqual([]);
+      }
       await page.getByText("Advanced server settings", { exact: true }).click();
       await expect(page.locator(".source-configuration-form output")).toHaveText("http://bundled-gateway.test");
       await expect(page.locator('input[name="APPLE_DOWNLOAD_URL"]')).toHaveCount(0);

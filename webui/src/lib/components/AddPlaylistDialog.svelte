@@ -1542,6 +1542,12 @@
   .account-group-toggle[aria-expanded="false"] :global(svg) {
     transform: rotate(-90deg);
   }
+  /* An empty or failed list sits inside the group's border with the same inset as its playlist rows. */
+  .account-playlist-group > .pl-help {
+    margin: 0;
+    border-top: 1px solid var(--color-edge);
+    padding: var(--space-3);
+  }
   .account-playlist-choice {
     display: flex;
     align-items: center;

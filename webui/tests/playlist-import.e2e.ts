@@ -609,3 +609,26 @@ test("URL import keeps a later browsing choice when its preview arrives", async 
   await expect(dialog.getByRole("radio", { name: /Source Mix/ })).toBeChecked();
   await expect(dialog.getByRole("button", { name: "Next" })).toBeEnabled();
 });
+
+test("An account's empty or failed playlist list keeps the group's inset on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.route("**/api/admin/playlist-sources/*/playlists**", route =>
+    route.fulfill({ status: 500, json: { error: "Unavailable" } }),
+  );
+  await page.goto("#/library/playlists");
+  await page.getByRole("button", { name: "Import playlist" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import a playlist" });
+  await dialog.getByRole("tab", { name: "From my accounts", exact: true }).click();
+  const message = dialog.getByText("Playlists could not be loaded. Reopen to try again.", { exact: true }).first();
+  await expect(message).toBeVisible();
+  const inset = await message.evaluate(element => {
+    const group = element.closest(".account-playlist-group")!.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect();
+    return { left: text.left - group.left, top: text.top - element.getBoundingClientRect().top };
+  });
+  expect(inset.left).toBeGreaterThanOrEqual(12);
+  expect(inset.top).toBeGreaterThanOrEqual(8);
+});

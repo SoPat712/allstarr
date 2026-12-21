@@ -90,7 +90,7 @@ export async function expectContainedMobileGeometry(page: Page) {
     const undersizedTargets: string[] = [];
     const targets = new Set(
       document.querySelectorAll<HTMLElement>(
-        "button, [role=button], [role=tab], summary, [data-slot=button], .mobile-navigation a",
+        "button, [role=button], [role=tab], [role=switch], [role=option], summary, [data-slot=button], .mobile-navigation a",
       ),
     );
     const touchTargets = window.innerWidth <= 899 || matchMedia("(pointer: coarse)").matches;
@@ -100,6 +100,12 @@ export async function expectContainedMobileGeometry(page: Page) {
       if (target.matches('[data-slot="checkbox"]')) {
         const hit = getComputedStyle(target, "::after");
         if (hit.content !== "none" && Number.parseFloat(hit.width) >= 44 && Number.parseFloat(hit.height) >= 44)
+          continue;
+      }
+      // A switch looks 32px tall; its ::after area provides the 44px target.
+      if (target.matches(".ui-switch")) {
+        const hit = getComputedStyle(target, "::after");
+        if (hit.content !== "none" && Number.parseFloat(hit.minWidth) >= 44 && Number.parseFloat(hit.minHeight) >= 44)
           continue;
       }
       // Buttons look 40px tall (Material 3); their ::after area provides the 44px target.
@@ -144,6 +150,27 @@ export async function expectContainedMobileGeometry(page: Page) {
   expect(audit.groupEscapes, "controls must stay inside their navigation/action outline").toEqual([]);
   expect(audit.undersizedTargets, "touch controls must provide a 44px target").toEqual([]);
   expect(audit.navReserveErrors, "fixed mobile navigation must have matching content clearance").toEqual([]);
+}
+
+/** Words that wrap onto a second line inside the given elements. Text should break between words, never inside one. */
+export async function brokenWords(elements: Locator) {
+  return elements.evaluateAll(elements =>
+    elements.flatMap(element => {
+      const broken: string[] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        for (const match of (node.nodeValue ?? "").matchAll(/[\p{L}\p{N}]+/gu)) {
+          const range = document.createRange();
+          range.setStart(node, match.index);
+          range.setEnd(node, match.index + match[0].length);
+          const lines = new Set(
+            [...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top)),
+          );
+          if (lines.size > 1) broken.push(match[0]);
+        }
+      return broken;
+    }),
+  );
 }
 
 /** The area a finger can hit: a control's own box, or its ::after touch area when that is larger (Material 3 buttons look 40px and tap at 44px). */

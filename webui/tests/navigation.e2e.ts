@@ -570,6 +570,48 @@ test("Profile artwork is stable in full, slim, and mobile navigation", async ({ 
     .toBe(36);
 });
 
+test("Sidebar profile names wrap between words and never break one mid-word", async ({ page }) => {
+  await mockApi(page);
+  let name = "Administrator";
+  await page.route("**/api/admin/auth/me", route =>
+    route.fulfill({
+      json: { authenticated: true, backend: "Jellyfin", user: { id: "user", name, isAdministrator: true } },
+    }),
+  );
+  const measure = () =>
+    page.locator(".profile strong").evaluate(element => {
+      const text = element.firstChild!;
+      const broken = [...(text.nodeValue ?? "").matchAll(/\S+/g)].filter(match => {
+        const range = document.createRange();
+        range.setStart(text, match.index);
+        range.setEnd(text, match.index + match[0].length);
+        const lines = new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => rect.top));
+        return lines.size > 1;
+      });
+      const style = getComputedStyle(element);
+      return {
+        broken: broken.map(match => match[0]),
+        lines: Math.round(element.getBoundingClientRect().height / Number.parseFloat(style.lineHeight)),
+        cut: element.scrollWidth > element.clientWidth,
+        ellipsis: style.textOverflow,
+      };
+    });
+  for (const width of [1280, 924]) {
+    await page.setViewportSize({ width, height: 844 });
+    name = "Administrator";
+    await page.goto("#/");
+    await expect(page.locator(".profile strong")).toHaveText(name);
+    // One word longer than the column keeps its letters together on one line and ends in an ellipsis.
+    expect(await measure()).toEqual({ broken: [], lines: 1, cut: true, ellipsis: "ellipsis" });
+    name = "Avery Lindqvist Harrington";
+    await page.reload();
+    await expect(page.locator(".profile strong")).toHaveText(name);
+    const several = await measure();
+    expect(several.broken).toEqual([]);
+    expect(several.lines).toBe(2);
+  }
+});
+
 test("Segmented navigation and unified provider filters support keyboard use", async ({ page }) => {
   await mockApi(page);
   await page.goto("#/library/playlists");
