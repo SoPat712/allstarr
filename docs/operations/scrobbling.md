@@ -1,8 +1,8 @@
 # Scrobble delivery and recovery
 
-Allstarr sends completed listens to Last.fm, ListenBrainz and ListenBrainz-compatible services through its durable playback jobs. Each listen gets one delivery record per listener and destination. Progress and stop reports for the same play share that record. Now-playing updates are separate and never count as a completed listen.
+When you finish a song, Allstarr sends the listen to Last.fm, ListenBrainz or a ListenBrainz-compatible service. The sending runs as a background job that survives restarts, and each listen gets one delivery record per listener and destination, so the progress and stop reports an app sends for the same play all land on that one record. Now-playing updates are separate and never count as a finished listen.
 
-The destination account and its revision are saved when the playback report arrives. Disabling, revoking, replacing or editing that account doesn't send waiting listens somewhere else. To get them moving again, reconnect the original account, then retry its listens. Tokens and application secrets stay encrypted.
+Allstarr remembers which account (and which version of it) a listen was meant for as soon as the playback report arrives. Turning that account off, revoking it, replacing it or editing it never sends waiting listens somewhere else. To get them moving again, sign in to the original account again, then retry its listens. Tokens and application secrets stay encrypted.
 
 ## Connect a destination
 

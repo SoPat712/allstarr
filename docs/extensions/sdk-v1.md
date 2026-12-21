@@ -141,7 +141,7 @@ media-server writes; intelligence extensions do not write playlists through this
 
 ## Accounts and settings
 
-Extension credentials live in provider accounts under Sources → Accounts. Account fields declared as secrets are encrypted before persistence. Source status and capability readiness are shown in Sources → Services, and source order in Settings → Music sources; neither is a second credential store.
+Extension credentials that someone enters live in provider accounts under Sources → Accounts. A connection the extension makes by itself, such as a signed session, isn't listed there: it stays with the extension in Sources → Services as an automatic connection and doesn't count as an account. Account fields declared as secrets are encrypted before persistence. Source status and capability readiness are shown in Sources → Services, and source order in Settings → Music sources; neither is a second credential store.
 
 Capability `accountScopes` accepts `personal` and `shared`. Legacy `user` and `global` declarations are translated to those audiences at manifest validation. Library-scoped accounts are unsupported and rejected during validation. Built-in and extension capabilities use the same owner checks, account ordering and encrypted credential leases.
 
@@ -221,7 +221,7 @@ Error-contract fields are returned to the script with the response.
 
 A sign-in belongs to the extension ID and the registry the package came from; packages installed from a direct link without a catalog share one sign-in. Updates from the same registry keep it; a package with the same ID from another source starts signed out. Uninstalling the last package of that source deletes its session, and uninstalling the last package of the extension deletes all of its runtime state.
 
-Administrators sign in from the extension's panel in Sources → Services. An active package with a signed session shows a **Sign-in** section: choose **Start verification**, open the verification page, paste the **Sign-in link or code** it shows, and choose **Complete sign-in**. The same section offers **Reconnect** after expiry and **Sign out**. Each action applies to the package version on screen; if the package changes meanwhile, the action is refused and sign-in starts again. Extension activity records each step without codes or tokens.
+Administrators sign in from the extension's panel in Sources → Services. An active package with a signed session shows a **Sign-in** section. With the [session helper](../../sidecars/session-verifier/README.md) running, **Sign in** does the whole thing; if the helper can't finish, you get **Try the helper again** and **Verify by hand**. By hand (or without the helper), choose **Start verification**, open the verification page, paste the **Sign-in link or code** it shows, and choose **Complete sign-in**. After a session expires the same section offers **Sign in** again, and a signed-in package has **Sign out**. Each action applies to the package version on screen; if the package changes meanwhile, the action is refused and sign-in starts again. Extension activity records each step without codes or tokens.
 
 ### SpotiFLAC packages
 

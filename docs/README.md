@@ -19,7 +19,7 @@ Pick the guide for what you're trying to do. These pages describe Allstarr as it
 - [Music Assistant](operations/music-assistant.md): connecting Music Assistant's Jellyfin or OpenSubsonic provider.
 - [Apple download provider](operations/apple-download-provider.md): optional Apple Music playback and downloads.
 - [Apple download gateway](../sidecars/apple-gateway/README.md): the optional gateway service behind Apple downloads.
-- [Extension session verifier](../sidecars/session-verifier/README.md): automatic renewal of extension sign-ins, on by default.
+- [Session verifier](../sidecars/session-verifier/README.md): the session helper, on by default, that renews extension sign-ins and passes Monochrome's browser check.
 - [AudioMuse](operations/audiomuse.md): optional AudioMuse connection for mixes built from how songs sound.
 - [Privacy policy](../PRIVACY.md): what stays on your server and what each connected service receives.
 - [Security policy](../SECURITY.md): reporting a vulnerability privately.

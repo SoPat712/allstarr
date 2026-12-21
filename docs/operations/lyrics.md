@@ -89,4 +89,4 @@ The old `spotify-lyrics` container and Compose profile are retired. Old `spotify
 
 ## Lyric translation for apps
 
-**Translate lyrics for apps** in **Settings → Music sources → Lyrics** is on by default. Apps that use the [client API](../api/README.md) can ask for a translation; the result is shared with everyone who asks for the same lyrics. Allstarr tries Google, then MyMemory, then your own LibreTranslate server when you save its address in **Optional LibreTranslate URL**. The client API itself is off until you turn on **Client API for apps** in Settings → Apps.
+**Translate lyrics for apps** in **Settings → Music sources → Lyrics** is on by default. Apps that use the [client API](../api/README.md) can ask for a translation; the result is shared with everyone who asks for the same lyrics. Allstarr tries Google, then MyMemory, then your own LibreTranslate server when you save its address in **Optional LibreTranslate URL**. The client API itself is off until you turn on **Apps built for Allstarr** in **Settings → Apps**.

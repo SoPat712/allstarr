@@ -1,8 +1,8 @@
 # HTTPS, private dashboard access and SSO
 
-The dashboard uses port 5275 and is loopback-only by default. URL prefixes and OpenID Connect (OIDC) login are opt-in, so nothing here changes unless you set it up. Music clients keep using port 5274 with their media-server credentials.
+Out of the box, the dashboard on port 5275 only answers on the host's loopback address, and that's on purpose. URL prefixes and OpenID Connect (OIDC) sign-in are opt-in, so nothing on this page changes anything until you set it up. Music apps keep using port 5274 with their media-server accounts either way.
 
-Password checks for dashboard and Jellyfin sign-in, initial setup and playlist reauthentication share two limits: 20 requests per minute for each client address, and 60 requests per minute across all of those actions. The limits count the address as seen after your configured forwarded-header trust. A request over the limit is rejected straight away, not queued, with HTTP 429 and a positive `Retry-After` value. OIDC completion callbacks and ordinary music browsing, playback and seeking don't count against this sign-in budget.
+Password checks for the dashboard and Jellyfin sign-in, first setup and playlist re-authentication share two limits: 20 requests a minute from each client address, and 60 a minute across all of those together. The address that counts is the one left after your forwarded-header trust is applied. A request over the limit is turned away straight away, not queued, with HTTP 429 and a positive `Retry-After` value. OIDC completion callbacks and ordinary browsing, playback and seeking don't count against this sign-in budget.
 
 Dashboard sign-in also counts wrong passwords for each username: after 10 within 15 minutes, that username gets the same HTTP 429 answer for the rest of the 15 minutes, whichever address it comes from. Music apps' own sign-in isn't counted here.
 
