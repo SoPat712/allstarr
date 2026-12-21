@@ -70,6 +70,22 @@ test("Home shows no account count for sources that need no account", async ({ pa
       },
     }),
   );
+  // The two that need no account passed their checks; "working" means checked and passing.
+  await page.route("**/api/admin/providers/status", route =>
+    route.fulfill({
+      json: ["artistgrid", "genius"].map(provider => ({
+        provider,
+        capability: "metadata",
+        supported: true,
+        enabled: true,
+        configuration: "configured",
+        health: "healthy",
+        ready: true,
+        canAttempt: true,
+        canTest: true,
+      })),
+    }),
+  );
   await page.goto("#/");
   const setup = page.getByRole("region", { name: "Your setup", exact: true });
   const sources = setup

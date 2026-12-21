@@ -134,7 +134,8 @@ describe("source presentation", () => {
     );
     expect(counts.inUse.map(item => item.id)).toEqual(["lrclib", "genius", "kugou"]);
     expect(counts.attention.map(item => item.id)).toEqual(["kugou"]);
-    expect(counts.working).toBe(2);
+    // Genius has no checks yet, so only LRCLib counts as working.
+    expect(counts.working).toBe(1);
     expect(counts.total).toBe(6);
     // Lyrics services work, but none of them plays music.
     expect(counts.playing).toEqual([]);

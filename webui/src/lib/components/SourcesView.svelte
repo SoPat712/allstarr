@@ -453,11 +453,12 @@
   );
   // Accounts are sign-ins someone added. Connections an extension makes for itself belong to its service, not here.
   const listedAccounts = $derived(accounts.filter(account => !account.automatic));
+  const signInsFor = (id: string) => providerAccounts(id).filter(account => !account.automatic && !account.leftover);
   const filteredAccounts = $derived(
     listedAccounts
       .filter(account =>
-      `${providerDisplayName(providers, account.providerId)} ${account.displayName} ${account.ownerDisplayName ?? ""}`
-        .toLowerCase()
+        `${providerDisplayName(providers, account.providerId)} ${account.displayName} ${account.ownerDisplayName ?? ""}`
+          .toLowerCase()
           .includes(search.trim().toLowerCase()),
       )
       .toSorted(
@@ -1005,7 +1006,9 @@
     <dd>{scoreOf(source.id) ?? "Not measured yet"}</dd>
     <dt>Accounts</dt>
     <dd>
-      {providerAccounts(source.id).filter(account => account.enabled).length} of {providerAccounts(source.id).length} on
+      {#if signInsFor(source.id).length}{signInsFor(source.id).filter(account => account.enabled).length} of {signInsFor(
+          source.id,
+        ).length} on{:else if providerAccounts(source.id).length}None needed. Allstarr connects by itself{:else}None{/if}
     </dd>
     <dt>Start time</dt>
     <dd>
@@ -1080,9 +1083,9 @@
       <table class="accounts-table" aria-label="Accounts">
         <thead>
           <tr>
-            <th>Account</th><th class="shared-column">Who can use it</th><th>State</th><th
-              ><span class="sr-only">Actions</span></th
-            >
+            <th>Account</th><th class="shared-column">Who can use it</th><th>State</th><th>
+              <span class="sr-only">Actions</span>
+            </th>
           </tr>
         </thead><tbody>
           {#each filteredAccounts as account (account.id)}
@@ -1105,9 +1108,9 @@
                   data-sveltekit-noscroll
                   aria-label={`Open ${name} account${detail ? `, ${detail}` : ""}`}
                 >
-                  <ProviderArtwork id={account.providerId} {definition} decorative /><span class="account-name"
-                    ><strong>{name}</strong>{#if detail}<small>{detail}</small>{/if}</span
-                  >
+                  <ProviderArtwork id={account.providerId} {definition} decorative /><span class="account-name">
+                    <strong>{name}</strong>{#if detail}<small>{detail}</small>{/if}
+                  </span>
                 </a>
               </td>
               <td data-label="Who can use it">{account.leftover ? "" : accountAudience(account, currentUserId)}</td>
@@ -1126,10 +1129,11 @@
               </td>
               <td>
                 <div class="account-menus">
-                  {#if account.canManage || account.canChangeAudience}{@render accountMenu(
-                      [account],
-                      name,
-                    )}{:else}<span class="muted">Read only</span>{/if}
+                  {#if account.canManage || account.canChangeAudience}{@render accountMenu([account], name)}{:else}<span
+                      class="muted"
+                    >
+                      Read only
+                    </span>{/if}
                 </div>
               </td>
             </tr>
@@ -1395,16 +1399,16 @@
             >
               <header>
                 <span class="service-account-title">
-                  <strong
-                    >{account.automatic
+                  <strong>
+                    {account.automatic
                       ? "Automatic connection"
-                      : accountDisplayLabel(account, source.name) || source.name}</strong
-                  >
-                  <small
-                    >{account.automatic
+                      : accountDisplayLabel(account, source.name) || source.name}
+                  </strong>
+                  <small>
+                    {account.automatic
                       ? "Allstarr connects to this service by itself. There's nothing to sign in to."
-                      : accountOwnershipLabel(account, currentUserId)}</small
-                  >
+                      : accountOwnershipLabel(account, currentUserId)}
+                  </small>
                 </span>
                 <StatePill tone={sourceWordTone(word)} text={word} />
               </header>
@@ -1717,7 +1721,10 @@
                 : []),
             ]
           : [
-              { label: `${mySources.length - needsSetup.length} of ${mySources.length} working` },
+              // Only sources whose checks pass count as working; "Not checked yet" claims nothing.
+              {
+                label: `${counts.working} of ${mySources.length} working`,
+              },
               ...(needsSetup.length
                 ? [{ label: `${countLabel(needsSetup.length, "needs", "need")} a look`, tone: "stop" as const }]
                 : []),
@@ -1963,7 +1970,9 @@
                     extensionId={pageSource.id}
                     onchanged={refreshAndFollow}
                   />{/await}{/if}
-              <Button variant="outline" href="#/sources/accounts">Accounts</Button>
+              {#if signInsFor(pageSource.id).length}<Button variant="outline" href="#/sources/accounts">
+                  Accounts
+                </Button>{/if}
             {/if}
             {#if administrator && pageSource && (!panelAccount || !["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId))}<Button
                 disabled={Boolean(action) || (panelAccount ? !panelAccount.canManage : !canCheckSource(pageSource))}
