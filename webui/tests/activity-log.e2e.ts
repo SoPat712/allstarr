@@ -264,6 +264,10 @@ for (const width of [390, 1280]) {
           await expect(page.getByRole("progressbar", { name: /50%/ })).toBeVisible();
           for (const state of ["Waiting", "Running"])
             await expect(page.getByText(state, { exact: true }).first()).toBeVisible();
+          const running = page.locator(".activity-outcome", { hasText: /^Running$/ }).first();
+          const waiting = page.locator(".activity-outcome", { hasText: /^Waiting$/ }).first();
+          await expect(running.locator("svg.activity-spin")).toHaveCount(1);
+          await expect(waiting.locator("svg.activity-spin")).toHaveCount(0);
           await page.locator(".job-row").getByRole("button", { name: "Cancel", exact: true }).first().click();
           await page
             .getByRole("alertdialog", { name: "Cancel this job?" })

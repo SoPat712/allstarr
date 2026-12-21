@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, CircleAlert, CircleMinus, LoaderCircle, TriangleAlert } from "@lucide/svelte";
+  import { Check, CircleAlert, CircleDot, CircleMinus, Clock, LoaderCircle, TriangleAlert } from "@lucide/svelte";
   import { activityTone, humanize } from "$lib/activity";
   import { Badge } from "$lib/components/ui/badge";
 
@@ -8,16 +8,37 @@
   const icons = {
     success: Check,
     danger: CircleAlert,
-    accent: LoaderCircle,
+    accent: CircleDot,
     warning: TriangleAlert,
     neutral: CircleMinus,
   };
-  const Icon = $derived(icons[tone]);
+  // Only work that is happening now spins; work waiting for its turn or a later time shows a clock.
+  const normalized = $derived(state.toLowerCase().replaceAll(/[-_ ]/g, ""));
+  const spinning = $derived(
+    tone === "accent" && ["running", "leased", "inprogress", "started", "syncing", "checking"].includes(normalized),
+  );
+  const waiting = $derived(tone === "accent" && ["waiting", "pending", "queued", "scheduled"].includes(normalized));
+  const Icon = $derived(spinning ? LoaderCircle : waiting ? Clock : icons[tone]);
 </script>
 
-<Badge {tone} class="activity-outcome"><Icon size={14} aria-hidden="true" />{label ?? humanize(state)}</Badge>
+<Badge {tone} class="activity-outcome">
+  <Icon size={14} class={spinning ? "activity-spin" : undefined} aria-hidden="true" />{label ?? humanize(state)}
+</Badge>
 
 <style>
+  :global(.activity-outcome .activity-spin) {
+    animation: activity-spin 1s linear infinite;
+  }
+  @keyframes activity-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(.activity-outcome .activity-spin) {
+      animation: none;
+    }
+  }
   :global(.activity-outcome) {
     gap: var(--space-1);
     border-color: transparent;
