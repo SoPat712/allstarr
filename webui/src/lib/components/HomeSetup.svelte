@@ -7,7 +7,7 @@
   import type { ActivityTask, MatchReviewResponse, StorageOverview } from "$lib/api";
   import type { HomeSnapshot } from "$lib/home";
   import { homeSourceHealth, nextScheduledWork, summarizeHome } from "$lib/home";
-  import type { sourceCounts } from "$lib/sources";
+  import { sourceCountParts, type sourceSummary } from "$lib/source-summary";
   import { Button } from "$lib/components/ui/button";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import { Skeleton } from "$lib/components/ui/skeleton";
@@ -31,7 +31,7 @@
     indexedSongs: number | null;
     listeners: number | null;
     tasks: ActivityTask[];
-    sources?: ReturnType<typeof sourceCounts> | null;
+    sources?: ReturnType<typeof sourceSummary> | null;
     loaded: {
       audio: boolean;
       matchStats: boolean;
@@ -128,7 +128,8 @@
                 : "Library only",
           tone: sources.attention.length ? "warn" : sources.inUse.length && sources.playing.length ? "ok" : "neutral",
           number: formatCount(sources.working),
-          label: `of ${formatCount(sources.inUse.length)} working`,
+          // As the Services page says it: what works, then what is in use with nothing wrong but no check yet.
+          label: sources.inUse.length ? ["working", ...sourceCountParts(sources).slice(1)].join(" · ") : "in use",
           detail: sources.playing.length
             ? null
             : "Song details and lyrics work. Add an account or extension to play music you don't own.",

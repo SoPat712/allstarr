@@ -21,6 +21,8 @@
   let scans = $state(true),
     busy = $state(false),
     saved = $state(false),
+    // Setup signs in the administrator it just verified, so the dashboard opens straight after the restart.
+    signedIn = $state(false),
     error = $state(""),
     loadError = $state("");
   // Media servers answering at the usual Docker addresses; offered as choices, never chosen for the person.
@@ -66,11 +68,12 @@
     error = "";
     try {
       if (!saved) {
-        await setupAccess.connect(
+        const result = await setupAccess.connect(
           { backend, url, username, password, useForLibraryScans: scans },
           status?.csrfToken ?? "",
         );
         saved = true;
+        signedIn = result?.signedIn === true;
         try {
           sessionStorage.setItem("allstarr.setup.username", username);
           // Subsonic access was just allowed with this account, so sign-in needn't offer it again.
@@ -110,7 +113,11 @@
       Choose Jellyfin or Subsonic / OpenSubsonic. Allstarr verifies an administrator before saving this household's
       connection.
     </p>
-    {#if saved}<p class="mt-4" role="status">Your connection is saved. Waiting for Allstarr to restart…</p>{/if}
+    {#if saved}<p class="mt-4" role="status">
+        {signedIn
+          ? "Your connection is saved and you're signed in. Waiting for Allstarr to restart…"
+          : "Your connection is saved. Waiting for Allstarr to restart…"}
+      </p>{/if}
     {#if status && !status.storageReady}<Notice tone="error" class="mt-4">
         The data folder is not ready. Check its persistent mount and permissions, then restart Allstarr.
       </Notice>{/if}

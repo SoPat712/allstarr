@@ -13,7 +13,7 @@ namespace allstarr.Controllers;
 [Route("api/admin/auth/setup")]
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class BackendSetupController(BackendSetupService setup, DurableStorageState storage,
-    IAntiforgery antiforgery, IHostApplicationLifetime lifetime) : ControllerBase
+    IAntiforgery antiforgery, IHostApplicationLifetime lifetime, AdminSetupSignIn? signIn = null) : ControllerBase
 {
     [HttpGet]
     public IActionResult Status()
@@ -49,9 +49,20 @@ public sealed class BackendSetupController(BackendSetupService setup, DurableSto
             return BadRequest(new { error = "Reload setup before saving the media server.", code = "setup_csrf_required" });
         try
         {
-            await setup.SaveAsync(request, token);
+            var saved = await setup.SaveAsync(request, token);
+            // The administrator just proved who they are; their session waits in storage for the restarted process.
+            var session = signIn == null ? null : await signIn.SignInAsync(saved, request.Username, request.Password, token);
+            if (session != null) AdminSessionCookies.Write(HttpContext, session);
             AdminProcessRestart.Schedule(HttpContext, lifetime);
-            return Ok(new { saved = true, requiresRestart = true, message = "The media server is saved. Allstarr will restart; sign in when it returns." });
+            return Ok(new
+            {
+                saved = true,
+                requiresRestart = true,
+                signedIn = session != null,
+                message = session != null
+                    ? "The media server is saved. Allstarr will restart and keep you signed in."
+                    : "The media server is saved. Allstarr will restart; sign in when it returns."
+            });
         }
         catch (BackendSetupException error)
         {

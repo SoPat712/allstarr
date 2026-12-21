@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { schema, responses, mockApi } from "./app-api-mocks";
+import { schema, responses, mockApi, chooseMenuItem, chooseOption } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -107,7 +107,7 @@ test("Settings fields share columns, control baselines, and a compact action rai
       fullPage: true,
     });
   await section.getByRole("button", { name: "Download mode", exact: true }).click();
-  await page.getByRole("option", { name: "Album", exact: true }).click();
+  await chooseOption(page, "Album");
   await expect(page.getByText("Saved · Download mode", { exact: true })).toBeVisible();
 });
 
@@ -586,7 +586,7 @@ for (const width of [390, 1280])
       await expect(group.getByText("Drag to reorder. Saves as you drop.", { exact: true })).toBeVisible();
       await expect(group.getByRole("listitem").first()).toContainText("Deezer");
       await group.getByRole("button", { name: "Move SoundCloud", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+      await chooseMenuItem(page, "Move up");
       await expect.poll(() => writes.at(-1)?.MULTI_PROVIDER_METADATA_ORDER).toBe("soundcloud,deezer");
       await expect(group.getByRole("listitem").first()).toContainText("SoundCloud");
       await page.screenshot({ path: `test-results/search-order-${width}-${theme}.png`, fullPage: true });
@@ -752,12 +752,12 @@ for (const width of [390, 1280])
     });
   }
 
-test("People keeps the household fallback sentence but no unusable button when the server can't use it", async ({
+test("People says what happens without a listener's permission but offers no unusable button when the server can't", async ({
   page,
 }) => {
   await mockApi(page);
   await page.goto("#/settings/people");
   const permissions = page.getByRole("region", { name: "Playlist editing", exact: true });
-  await expect(permissions).toContainText("Your media server doesn’t support it.");
+  await expect(permissions).toContainText("Your media server doesn’t support this");
   await expect(permissions.getByRole("button", { name: "Set up…", exact: true })).toHaveCount(0);
 });

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  addedExtensions,
+  extensionAddsSentence,
+  extensionCapabilityLabel,
   extensionAttentionRow,
   extensionReviewAction,
   availablePackages,
@@ -257,5 +260,35 @@ describe("extension review actions", () => {
     [{ needsPermissions: false, update: true, retry: true, busy: true }, "Updating…"],
   ])("describes the reviewed action for %j", (input, label) => {
     expect(extensionReviewAction(input)).toBe(label);
+  });
+});
+
+describe("what extensions added", () => {
+  it("lists those turned on and those waiting for their review, not ones turned off", () => {
+    const added = addedExtensions([
+      pkg({ id: "d2", extensionId: "deezer", displayName: "Deezer" }),
+      pkg({ id: "s1", extensionId: "soundcloud", displayName: "SoundCloud", active: false, state: "reviewrequired" }),
+      pkg({ id: "t1", extensionId: "tidal", displayName: "Tidal", active: false, state: "disabled" }),
+      // A newer version waiting for review doesn't list Deezer twice.
+      pkg({
+        id: "d3",
+        extensionId: "deezer",
+        displayName: "Deezer",
+        active: false,
+        state: "staged",
+        stagedAt: "2026-02-01T00:00:00Z",
+      }),
+    ]);
+    expect(added.on.map(item => item.id)).toEqual(["d2"]);
+    expect(added.waiting.map(item => item.id)).toEqual(["s1"]);
+  });
+
+  it("says what an extension adds in plain words", () => {
+    expect(extensionAddsSentence(["metadata", "streaming", "playlist"])).toBe(
+      "Adds search, song details, streaming and playlists.",
+    );
+    expect(extensionAddsSentence(["lyrics"])).toBe("Adds lyrics.");
+    expect(extensionAddsSentence([])).toBe("Adds a source.");
+    expect(extensionCapabilityLabel("scrobbling")).toBe("Listening history");
   });
 });

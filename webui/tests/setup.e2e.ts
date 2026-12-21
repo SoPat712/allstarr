@@ -79,9 +79,51 @@ for (const width of [390, 1280])
       await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeHidden();
       pending = false;
       await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+      // Setup couldn't keep this administrator signed in, so the page says why it asks again, with the name filled in.
+      await expect(page.getByText(/couldn't keep you signed in/)).toBeVisible();
+      await expect(page.getByLabel("Username")).toHaveValue("fixture");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
   }
+
+for (const width of [390, 1280])
+  test(`Fresh setup keeps the administrator it verified signed in across the restart ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await guideFixture(page);
+    let saved = false,
+      restarted = false;
+    // Routes added later win: until the restart, the page is the unconfigured one setup starts from.
+    await page.route("**/api/admin/auth/me", route =>
+      restarted
+        ? route.fallback()
+        : route.fulfill({
+            json: { authenticated: false, backend: "Jellyfin", backendConfigured: saved, restartPending: saved },
+          }),
+    );
+    await page.route("**/api/admin/auth/setup", route => {
+      if (route.request().method() === "GET")
+        return route.fulfill({ json: { storageReady: true, configured: false, csrfToken: "fixture-csrf" } });
+      saved = true;
+      return route.fulfill({ json: { requiresRestart: true, signedIn: true } });
+    });
+    await page.route("**/api/admin/auth/setup/discover", route => route.fulfill({ json: { candidates: [] } }));
+    await page.route("**/health", route => route.fulfill({ json: { status: "healthy" } }));
+    await page.goto("#/");
+    await page.getByLabel("Media server address").fill("http://jellyfin.invalid:8096");
+    await page.getByLabel("Administrator username").fill("fixture");
+    await page.getByLabel("Administrator password").fill("fixture-only");
+    await page.getByRole("button", { name: "Verify and save" }).click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Your connection is saved and you're signed in. Waiting for Allstarr to restart…",
+    );
+    await page.screenshot({ path: `test-results/setup-signed-in-saving-${width}.png`, fullPage: true });
+    restarted = true;
+    // Straight into the guide: no second sign-in with the account that was just verified.
+    const guide = page.getByRole("region", { name: "Set up Allstarr" });
+    await expect(guide.getByRole("heading", { name: "Your media server", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
 
 test("Fresh setup keeps verification errors recoverable and refuses unavailable storage", async ({ page }) => {
   await page.route("**/api/admin/auth/me", route =>
@@ -676,6 +718,7 @@ test("The setup guide asks whether to use the SpotiFLAC extension catalog and ad
     },
   ]);
   const registries: Array<Record<string, unknown>> = [];
+  const installed: Array<Record<string, unknown>> = [];
   let posted: Record<string, unknown> | null = null;
   const item = (id: string, displayName: string) => ({
     id,
@@ -699,6 +742,7 @@ test("The setup guide asks whether to use the SpotiFLAC extension catalog and ad
       return route.fulfill({ json: registries[0] });
     }
     if (path.endsWith("/extensions/registries")) return route.fulfill({ json: registries });
+    if (path.endsWith("/extensions/packages")) return route.fulfill({ json: installed });
     if (path.endsWith("/extensions/store"))
       return route.fulfill({
         json: {
@@ -748,10 +792,52 @@ test("The setup guide asks whether to use the SpotiFLAC extension catalog and ad
   ]);
   await expect(list.getByRole("listitem").filter({ hasText: "Deezer" })).toContainText("No account needed");
   await expect(list.getByRole("listitem").filter({ hasText: "Amazon Music" })).not.toContainText("No account needed");
+  await expect(hint.getByRole("region", { name: "Added to your sources" })).toHaveCount(0);
+  // Deezer was turned on in the dialog; SoundCloud was downloaded but its review isn't done.
+  const pkg = (extensionId: string, displayName: string, active: boolean, capabilities: string[]) => ({
+    id: `${extensionId}-package`,
+    registryId: "catalog-1",
+    extensionId,
+    displayName,
+    version: "1.0.0",
+    lifecycle: active ? "active" : "staged",
+    state: active ? "active" : "reviewrequired",
+    active,
+    installed: active,
+    permissionReviewRequired: !active,
+    hasPermissions: true,
+    capabilities,
+    stagedAt: "2026-01-01T00:00:00Z",
+    revision: 1,
+  });
+  installed.push(
+    pkg("deezer", "Deezer", true, ["metadata", "streaming", "playlist"]),
+    pkg("soundcloud", "SoundCloud", false, ["streaming"]),
+  );
   await dialog.getByRole("button", { name: "Cancel" }).click();
   // Once added, the guide says so and offers to choose services instead.
   await expect(hint.getByText("Added", { exact: true })).toBeVisible();
   await expect(hint.getByRole("button", { name: "Choose services" })).toBeVisible();
+  // It also says what turning extensions on added, and what comes next.
+  const addedHere = hint.getByRole("region", { name: "Added to your sources" });
+  const rows = addedHere.getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("Deezer");
+  await expect(rows.first()).toContainText("Adds search, song details, streaming and playlists.");
+  await expect(rows.first()).toContainText("On");
+  await expect(addedHere.getByRole("link", { name: "Open Deezer in Sources", exact: true })).toHaveAttribute(
+    "href",
+    "#/sources/services/deezer",
+  );
+  await expect(rows.last()).toContainText("SoundCloud");
+  await expect(rows.last()).toContainText("Not on yet");
+  await expect(addedHere).toContainText("In the next step, choose which source Allstarr asks first.");
+  await hint.screenshot({ path: "test-results/catalog-offer-added.png" });
+  // The one waiting for its review points to Sources, where its review and the switch to turn it on are.
+  await expect(addedHere.getByRole("link", { name: "Review SoundCloud in Sources", exact: true })).toHaveAttribute(
+    "href",
+    "#/sources/services",
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

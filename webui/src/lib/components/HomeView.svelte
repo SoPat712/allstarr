@@ -51,7 +51,8 @@
     type HomeSnapshot,
   } from "$lib/home";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
-  import { findProviderDefinition, formatPlaybackSource, providerDisplayName, sourceCounts } from "$lib/sources";
+  import { findProviderDefinition, formatPlaybackSource, providerDisplayName } from "$lib/sources";
+  import { sourceSummary } from "$lib/source-summary";
   import { reportHref } from "$lib/support";
 
   let { administrator }: { administrator: boolean } = $props();
@@ -235,7 +236,7 @@
   const currentChecks = $derived(sourceChecks?.filter(row => !row.stale && !row.accountLeftover) ?? null);
   const sourceTotals = $derived(
     snapshot?.providerCatalog && sourceAccounts && currentChecks
-      ? sourceCounts(snapshot.providerCatalog, sourceAccounts, currentChecks)
+      ? sourceSummary(snapshot.providerCatalog, sourceAccounts, currentChecks)
       : null,
   );
   const sourceIssues = $derived(playbackSourceIssues(snapshot?.providerCatalog ?? [], snapshot?.providers ?? []));

@@ -95,7 +95,7 @@ test("Home shows no account count for sources that need no account", async ({ pa
   // with no account connected, are not in use. Neither of the two plays music, so the household plays its library only.
   await expect(sources).toContainText("Library only");
   await expect(sources.locator(".tile-number")).toHaveText("2");
-  await expect(sources.locator(".tile-label")).toHaveText("of 2 working");
+  await expect(sources.locator(".tile-label")).toHaveText("working");
   await expect(sources).toContainText(
     "Song details and lyrics work. Add an account or extension to play music you don't own.",
   );
@@ -111,12 +111,65 @@ test("Home counts sources the way the Services page does", async ({ page }) => {
     .filter({ has: page.getByRole("heading", { name: "Sources", exact: true }) });
   await expect(sources.locator(".tile-number")).toBeVisible();
   const working = (await sources.locator(".tile-number").textContent())?.trim();
-  const inUse = (await sources.locator(".tile-label").textContent())?.match(/of (\d+) working/)?.[1];
-  // The card gives one count, "N of M working"; no second "in use of" line or contradicting badge.
-  await expect(sources).not.toContainText(/in use of|Checked/);
+  const rest = (await sources.locator(".tile-label").textContent())?.trim().replace(/^working( · )?/, "") ?? "";
+  // The card gives one count, "N working", and what the other sources in use are; no "of M" that reads as M - N broken.
+  await expect(sources).not.toContainText(/in use of|Checked| of \d+ working/);
   await page.goto("#/sources/services");
   const status = page.getByRole("region", { name: "Services status" });
-  await expect(status).toContainText(`${working} of ${inUse} working`);
+  await expect(status).toContainText(`${working} working`);
+  for (const part of rest.split(" · ").filter(Boolean)) await expect(status).toContainText(part);
+  await expect(status).not.toContainText(/ of \d+ working/);
+});
+
+test("Services tells same-named sources apart and doesn't count a healthy new install as broken", async ({ page }) => {
+  await mockApi(page);
+  await page.addInitScript(() => localStorage.setItem("allstarr.sources.filter", "in-use"));
+  const definitions = [
+    { id: "deezer-fixture", name: "Deezer", implementationOrigin: "built-in", categories: ["streaming"] },
+    { id: "mornye-deezer", name: "Deezer", implementationOrigin: "extension", categories: ["streaming"] },
+    { id: "genius", name: "Genius", categories: ["lyrics"] },
+    { id: "playlist-file", name: "Playlist file", status: "unknown", categories: ["playlist"] },
+    { id: "artistgrid", name: "ArtistGrid", useMode: "manualOnly", categories: ["metadata"] },
+  ];
+  await page.route("**/api/admin/ui/schema", route => route.fulfill({ json: { ...schema, providers: definitions } }));
+  await page.route("**/api/admin/provider-accounts", route =>
+    route.fulfill({ json: { accounts: [], audienceUsers: [] } }),
+  );
+  await page.route("**/api/admin/providers/status", route =>
+    route.fulfill({
+      json: [
+        ["deezer-fixture", "streaming"],
+        ["genius", "lyrics"],
+      ].map(([provider, capability]) => ({
+        provider,
+        capability,
+        supported: true,
+        enabled: true,
+        configuration: "configured",
+        health: "healthy",
+        ready: true,
+        canAttempt: true,
+        canTest: true,
+      })),
+    }),
+  );
+  await page.goto("#/sources/services");
+  const services = page.getByRole("list", { name: "Services", exact: true });
+  // The two Deezers say which is which; a name nothing else shares stays as it is.
+  await expect(services.getByRole("link", { name: "Open Deezer · built-in", exact: true })).toBeVisible();
+  await expect(services.getByRole("link", { name: "Open Deezer · extension", exact: true })).toBeVisible();
+  await expect(services.getByRole("link", { name: "Open Genius", exact: true })).toBeVisible();
+  // Two pass their checks; the other three are in use with nothing wrong, and the page says so instead of "2 of 5".
+  const status = page.getByRole("region", { name: "Services status" });
+  await expect(status).toContainText("2 working");
+  await expect(status).toContainText("3 ready to use");
+  await expect(status).not.toContainText(/of \d+ working|need/);
+  // Something with nothing to check is available, not "Unknown".
+  const playlistFile = services.getByRole("listitem").filter({ hasText: "Playlist file" });
+  await expect(playlistFile).toContainText("Available");
+  await expect(services).not.toContainText("Unknown");
+  await services.getByRole("link", { name: "Open Deezer · extension", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Deezer · extension", exact: true })).toBeVisible();
 });
 
 test("Home stays inside runtime and request budgets", async ({ page }) => {

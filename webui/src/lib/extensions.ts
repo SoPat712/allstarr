@@ -1,4 +1,5 @@
 import type { ExtensionPackage, ExtensionSession, ExtensionStoreItem } from "$lib/api";
+import { humanize } from "./activity";
 import { formatLocalDateTime } from "./dates";
 
 export type SessionSummary = {
@@ -193,6 +194,52 @@ export function currentPackages(items: ExtensionPackage[]) {
     if (!existing || new Date(item.stagedAt ?? 0) >= new Date(existing.stagedAt ?? 0)) current.set(key, item);
   }
   return [...current.values()];
+}
+
+/**
+ * What extensions added to the sources: those turned on, one per extension, and those downloaded but waiting for their
+ * review before they can be turned on. One the administrator turned off isn't listed.
+ */
+export function addedExtensions(items: ExtensionPackage[]) {
+  const on = new Map<string, ExtensionPackage>();
+  for (const item of items) if (item.active) on.set(item.extensionId.toLowerCase(), item);
+  const waiting = currentPackages(items).filter(
+    item =>
+      !item.active &&
+      !on.has(item.extensionId.toLowerCase()) &&
+      (item.permissionReviewRequired || ["staged", "reviewrequired"].includes(item.state.toLowerCase())),
+  );
+  const byName = (left: ExtensionPackage, right: ExtensionPackage) => left.displayName.localeCompare(right.displayName);
+  return { on: [...on.values()].toSorted(byName), waiting: waiting.toSorted(byName) };
+}
+
+const capabilityLabels: Readonly<Record<string, string>> = {
+  metadata: "Search and song details",
+  streaming: "Streaming",
+  download: "Downloads",
+  downloads: "Downloads",
+  playlist: "Playlists",
+  playlists: "Playlists",
+  lyrics: "Lyrics",
+  scrobbling: "Listening history",
+};
+
+export const extensionCapabilityLabel = (value: string) => capabilityLabels[value.toLowerCase()] ?? humanize(value);
+
+/** "Adds search, song details, streaming and playlists." from what an extension says it can do. */
+export function extensionAddsSentence(capabilities: string[] = []) {
+  const words = [
+    ...new Set(
+      capabilities.flatMap(value =>
+        value.toLowerCase() === "metadata"
+          ? ["search", "song details"]
+          : [extensionCapabilityLabel(value).toLowerCase()],
+      ),
+    ),
+  ];
+  if (!words.length) return "Adds a source.";
+  const list = words.length < 2 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+  return `Adds ${list}.`;
 }
 
 // Extensions that only repeat what Allstarr itself does are not offered for install; one already installed keeps its

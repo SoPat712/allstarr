@@ -41,6 +41,7 @@
     permissionWording,
     redundantOffers,
     valueChanges,
+    extensionCapabilityLabel,
   } from "$lib/extensions";
   import { humanize, sourceDescription } from "$lib/sources";
 
@@ -355,26 +356,13 @@
     ];
   }
 
-  function capabilityLabel(value: string) {
-    const labels: Record<string, string> = {
-      metadata: "Search and song details",
-      streaming: "Streaming",
-      download: "Downloads",
-      downloads: "Downloads",
-      playlist: "Playlists",
-      playlists: "Playlists",
-      lyrics: "Lyrics",
-      scrobbling: "Listening history",
-    };
-    return labels[value.toLowerCase()] ?? humanize(value);
-  }
+  const capabilityLabel = extensionCapabilityLabel;
 
   function permissionCopy(kind: string, value: string) {
     const normalized = kind.toLowerCase();
     const icon = normalized === "network" ? Globe : normalized === "secret" ? KeyRound : Database;
     return { icon, ...permissionWording(kind, value) };
   }
-
 
   function stateLabel(item: ExtensionPackage) {
     const state = item.state.toLowerCase();

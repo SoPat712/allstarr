@@ -30,8 +30,9 @@
     onlogin: () => Promise<void>;
     oncancel: () => Promise<void>;
   } = $props();
-  // Right after setup saves the media-server connection, the administrator who just typed their account signs in with
-  // it again; the name is carried over for this browser tab only (never the password).
+  // Setup signs in the administrator it verified. Only when that didn't hold across the restart (the media server didn't
+  // answer, or the session couldn't be kept) do they land here; the name is carried over for this browser tab only
+  // (never the password).
   let justConnected = $state(false),
     accessAllowed = $state(false);
   $effect.pre(() => {
@@ -69,7 +70,8 @@
       {:else if ssoOnly}
         Sign in with {oidc.displayName}. Your music apps keep using your {backend} account as before.
       {:else if justConnected}
-        Your {backend} server is connected. Sign in with the administrator account you just used.
+        Your {backend} server is connected. Allstarr restarted to use it and couldn't keep you signed in, so sign in once
+        more with the administrator account you just used.
       {:else}
         Use your {backend} account: the same username and password your music apps use.
       {/if}

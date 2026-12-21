@@ -33,7 +33,18 @@ public interface IBackendConnectionVerifier
     /// </summary>
     Task EndSessionAsync(BackendType backend, string endpoint, AdminOidcBackendUser verified, CancellationToken token) =>
         Task.CompletedTask;
+
+    /// <summary>
+    /// Signs an administrator in to a Jellyfin server for a dashboard session of its own, the way the sign-in page does,
+    /// apart from the token setup may keep for library scans: signing out of the dashboard then never ends scan access.
+    /// Null when the server does not confirm an active administrator.
+    /// </summary>
+    Task<BackendDashboardSignIn?> SignInForDashboardAsync(string endpoint, string username, string password, CancellationToken token) =>
+        Task.FromResult<BackendDashboardSignIn?>(null);
 }
+
+/// <summary>A media-server sign-in made for one dashboard session.</summary>
+public sealed record BackendDashboardSignIn(AdminOidcBackendUser User, string? ServerId);
 
 public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBackendConnectionVerifier
 {
@@ -174,6 +185,50 @@ public sealed class BackendConnectionVerifier(IHttpClientFactory clients) : IBac
         finally
         {
             // A sign-in that did not verify an administrator is never used, so its session is closed at once.
+            if (administrator is not { IsAdministrator: true })
+                await LogoutAsync(client, endpoint, accessToken, CancellationToken.None);
+        }
+    }
+
+    public async Task<BackendDashboardSignIn?> SignInForDashboardAsync(string endpoint, string username, string password,
+        CancellationToken token)
+    {
+        using var client = clients.CreateClient(HttpClientName);
+        client.Timeout = TimeSpan.FromSeconds(15);
+        client.MaxResponseContentBufferSize = 1024 * 1024;
+        using var login = new HttpRequestMessage(HttpMethod.Post, endpoint + "/Users/AuthenticateByName")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { Username = username, Pw = password }), Encoding.UTF8, "application/json")
+        };
+        // The same client name as the sign-in page, and a device of its own: Jellyfin ends earlier sessions of a device
+        // when it signs in again, so sharing setup's device would end the token kept for library scans.
+        login.Headers.TryAddWithoutValidation("Authorization",
+            AuthHeaderHelper.CreateAuthHeader("", "AllstarrAdmin", "WebUI", Guid.NewGuid().ToString("N"), "1.0.0"));
+        using var result = await client.SendAsync(login, token);
+        if (!result.IsSuccessStatusCode) return null;
+        using var authentication = JsonDocument.Parse(await result.Content.ReadAsByteArrayAsync(token));
+        var root = authentication.RootElement;
+        if (!root.TryGetProperty("AccessToken", out var access) || access.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(access.GetString()) || !root.TryGetProperty("User", out var userObject) ||
+            !userObject.TryGetProperty("Id", out var userId) || userId.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(userId.GetString())) return null;
+        var accessToken = access.GetString()!;
+        var serverId = root.TryGetProperty("ServerId", out var server) && server.ValueKind == JsonValueKind.String
+            ? server.GetString() : null;
+        AdminOidcBackendUser? administrator = null;
+        try
+        {
+            using var verify = new HttpRequestMessage(HttpMethod.Get, endpoint + "/Users/Me");
+            verify.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(accessToken));
+            using var verified = await client.SendAsync(verify, token);
+            if (!verified.IsSuccessStatusCode) return null;
+            using var identity = JsonDocument.Parse(await verified.Content.ReadAsByteArrayAsync(token));
+            return AdminBackendIdentity.TryReadJellyfin(identity.RootElement, userId.GetString()!, accessToken, out administrator) &&
+                administrator.IsAdministrator
+                ? new BackendDashboardSignIn(administrator, serverId) : null;
+        }
+        finally
+        {
             if (administrator is not { IsAdministrator: true })
                 await LogoutAsync(client, endpoint, accessToken, CancellationToken.None);
         }

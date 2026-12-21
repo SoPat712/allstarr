@@ -20,6 +20,12 @@ public sealed class BackendSetupRequest
     public bool UseForLibraryScans { get; set; }
 }
 
+/// <summary>
+/// The connection setup saved and the administrator it verified, without any token: what the dashboard needs to sign that
+/// same administrator in.
+/// </summary>
+public sealed record BackendSetupResult(BackendType Backend, string Endpoint, string UserId, string Name);
+
 public sealed class BackendSetupException(string code, string message) : Exception(message)
 {
     public string Code { get; } = code;
@@ -31,7 +37,7 @@ public sealed partial class BackendSetupService(IDbContextFactory<AllstarrDbCont
 {
     public bool IsConfigured => configuration["Setup:BackendConfigured"] == "true";
 
-    public async Task SaveAsync(BackendSetupRequest request, CancellationToken token)
+    public async Task<BackendSetupResult> SaveAsync(BackendSetupRequest request, CancellationToken token)
     {
         if (storage.GetSnapshot().Readiness != DurableStorageReadiness.Ready)
             throw new BackendSetupException("storage_unavailable", "The data folder is not ready. Check its mount and restart Allstarr.");
@@ -56,6 +62,7 @@ public sealed partial class BackendSetupService(IDbContextFactory<AllstarrDbCont
             // The check signed in to the media server; unless that session became the saved scan access, it is closed.
             if (!kept) await verifier.EndSessionAsync(backend, endpoint, verified, CancellationToken.None);
         }
+        return new BackendSetupResult(backend, endpoint, verified.UserId, verified.Name);
     }
 
     // Saves the verified connection; true when the verification's own session was kept for library scans.

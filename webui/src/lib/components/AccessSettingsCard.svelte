@@ -42,9 +42,9 @@
   let validationAttempted = $state(false);
   let playlistListeners = $state<{ playlistEditingAllowed?: boolean }[] | null>(null);
   const playlistEditingNote = $derived(
-    `Each listener turns it on for themselves in Sources › Accounts.${
+    `Listeners allow it for their own playlists in Sources › Accounts.${
       playlistListeners?.length
-        ? ` Turned on by ${playlistListeners.filter(listener => listener.playlistEditingAllowed).length} of ${countLabel(playlistListeners.length, "listener")} so far.`
+        ? ` Allowed by ${playlistListeners.filter(listener => listener.playlistEditingAllowed).length} of ${countLabel(playlistListeners.length, "listener")} so far.`
         : ""
     }`,
   );
@@ -462,18 +462,20 @@
     <PageHeader
       level={3}
       title="Playlist editing"
-      description="Keeps media-server playlists in the same order as their source."
+      description="Allstarr keeps the playlists it adds to your media server in the same order as their source. To change someone’s playlists, it needs their permission or your media-server access."
     />
     <div class="settings-row">
-      <div><strong>Per listener</strong> <small>{playlistEditingNote}</small></div>
+      <div><strong>Each listener’s permission</strong> <small>{playlistEditingNote}</small></div>
       <Button variant="text" href="#/settings/people">See who</Button>
     </div>
     <div class="settings-row">
       <div>
-        <strong>Household fallback</strong>
+        <strong>If a listener hasn’t allowed it</strong>
         <small>
-          An administrator sign-in used when a listener hasn’t allowed it.{#if !backend?.supported}{" "}Your media
-            server doesn’t support it.{:else if !backend.connectionSaved}{" "}Save the media-server connection first.{/if}
+          {#if !backend?.supported}Your media server doesn’t support this, so only listeners who allowed it get their
+            playlists kept in order.{:else if !backend.connectionSaved}Save the media-server connection first.{:else if connected}Allstarr
+            uses the media-server access above instead.{:else}Set up media-server access so Allstarr can keep their
+            playlists in order too.{/if}
         </small>
       </div>
       {#if backend?.supported}<Button

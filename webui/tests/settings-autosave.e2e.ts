@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem } from "./app-api-mocks";
 
 async function fixture(page: Page, libraryFailure = false) {
   const writes: Record<string, unknown>[] = [];
@@ -442,7 +443,7 @@ for (const [width, theme] of [
         await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
       } else if (section === "backups") {
         await page.getByRole("button", { name: /^Actions for / }).click();
-        await page.getByRole("menuitem", { name: "Restore…", exact: true }).click();
+        await chooseMenuItem(page, "Restore…");
         const dialog = page.getByRole("dialog");
         await expect(dialog).toBeVisible();
         await expect(dialog.getByRole("button", { name: "Restore on restart", exact: true })).toBeDisabled();
@@ -685,7 +686,7 @@ test("Restore waits for a verified safety backup before staging state", async ({
   });
   await page.goto("/#/settings/backups");
   await page.getByRole("button", { name: /^Actions for / }).click();
-  await page.getByRole("menuitem", { name: "Restore…", exact: true }).click();
+  await chooseMenuItem(page, "Restore…");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("checkbox", { name: "Back up the current state first", exact: true })).toBeChecked();
   await dialog.getByLabel("Type RESTORE to confirm", { exact: true }).fill("RESTORE");
@@ -764,7 +765,7 @@ test("A failed safety backup prevents restore staging", async ({ page }) => {
   });
   await page.goto("/#/settings/backups");
   await page.getByRole("button", { name: /^Actions for / }).click();
-  await page.getByRole("menuitem", { name: "Restore…", exact: true }).click();
+  await chooseMenuItem(page, "Restore…");
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Type RESTORE to confirm", { exact: true }).fill("RESTORE");
   await dialog.getByRole("button", { name: "Restore on restart", exact: true }).click();
@@ -816,14 +817,19 @@ test("Settings structure keeps source orders inside their card and playlist perm
   await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   await page.goto("/#/settings/people");
   const permissions = page.getByRole("region", { name: "Playlist editing", exact: true });
-  await expect(permissions.getByText("Per listener", { exact: true })).toBeVisible();
+  // Plain words a new administrator follows: whose permission is used, and what happens without it.
+  await expect(permissions).toContainText(
+    "Allstarr keeps the playlists it adds to your media server in the same order as their source.",
+  );
+  await expect(permissions.getByText("Each listener’s permission", { exact: true })).toBeVisible();
   await expect(
     permissions.getByText(
-      "Each listener turns it on for themselves in Sources › Accounts. Turned on by 1 of 1 listener so far.",
+      "Listeners allow it for their own playlists in Sources › Accounts. Allowed by 1 of 1 listener so far.",
       { exact: true },
     ),
   ).toBeVisible();
-  await expect(permissions.getByText("Household fallback", { exact: true })).toBeVisible();
+  await expect(permissions.getByText("If a listener hasn’t allowed it", { exact: true })).toBeVisible();
+  await expect(permissions).not.toContainText(/Per listener|Household fallback/);
   await expect(permissions.getByRole("link", { name: "See who", exact: true })).toHaveAttribute(
     "href",
     "#/settings/people",

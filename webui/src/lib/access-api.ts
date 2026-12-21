@@ -62,7 +62,7 @@ export const setupAccess = {
   discover: (signal?: AbortSignal) =>
     json<{ candidates: BackendCandidate[] }>("/api/admin/auth/setup/discover", { signal }),
   connect: (value: object, csrf: string) =>
-    json<{ requiresRestart: boolean }>("/api/admin/auth/setup", accessBody(value, csrf, "POST")),
+    json<{ requiresRestart: boolean; signedIn?: boolean }>("/api/admin/auth/setup", accessBody(value, csrf, "POST")),
   oidc: () => json<{ settings: OidcAccess; csrfToken: string }>("/api/admin/access/oidc"),
   backend: () => json<{ settings: BackendAccess; csrfToken: string }>("/api/admin/access/backend"),
   signIn: () => json<{ settings: PasswordSignInAccess; csrfToken: string }>("/api/admin/access/sign-in"),

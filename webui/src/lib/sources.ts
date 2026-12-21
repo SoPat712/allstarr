@@ -575,7 +575,7 @@ export function sourceCounts(providers: ProviderDefinition[], accounts: Provider
         check.configuration !== "not_configured",
     ),
   );
-  // Working means its checks pass. A source nothing has checked yet doesn't count, so "N of M working" never claims more.
+  // Working means its checks pass. A source nothing has checked yet doesn't count, so "N working" never claims more.
   const working = inUse.filter(item => sourceStatus(item, accounts, health) === "healthy").length;
   return { inUse, attention, working, total: providers.length, playing };
 }

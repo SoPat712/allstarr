@@ -225,6 +225,17 @@ public sealed class AdminAuthController : ControllerBase
     [HttpGet("me")]
     public async Task<IActionResult> GetCurrentSession()
     {
+        // Between saving the first media-server connection and the restart that uses it, this process can't check any
+        // session. The one setup made for its administrator stays, cookie included, for the restarted process to check.
+        if (_configuration["Setup:BackendRestartRequired"] == "true")
+            return Ok(new
+            {
+                authenticated = false,
+                backendConfigured = true,
+                restartPending = true,
+                backend = _backendType.ToString(),
+                listenersCanConnectOwnAccounts = _providerAccountOptions.ListenersCanConnectOwnAccounts
+            });
         var session = await _sessionService.GetValidSessionAsync(Request, HttpContext.RequestAborted);
         if (session is null)
         {

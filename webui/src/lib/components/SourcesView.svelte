@@ -81,7 +81,6 @@
     sourceNeedsAccount,
     sourceOriginLabel,
     sourceStatus,
-    sourceCounts,
     sourceUpdateNeedsRefresh,
     sourceTimingLabel,
     sourceStartTimeLabel,
@@ -92,6 +91,7 @@
     isPausedCheck,
     sourceMetrics,
   } from "$lib/sources";
+  import { sourceCountParts, sourceDisplayName, sourceSummary } from "$lib/source-summary";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
 
   let {
@@ -461,7 +461,7 @@
 
   const canConnectAccounts = $derived(administrator || listenersCanConnectOwnAccounts);
   // Home repeats these counts, so both read them from one place.
-  const counts = $derived(sourceCounts(providers, accounts, health));
+  const counts = $derived(sourceSummary(providers, accounts, health));
   const mySources = $derived(counts.inUse);
   const needsSetup = $derived(counts.attention);
   const pageId = $derived(
@@ -635,6 +635,8 @@
     if (state === "healthy") return "Working";
     // Connected but not checked since the server started: nothing yet says it works.
     if (state === "configured") return "Not checked yet";
+    // A source in use with nothing to check (a playlist file, public charts) is there to use, not in doubt.
+    if (state === "unknown" && !providerHealth(item.id).length) return "Available";
     return sourceStatusLabel(state);
   }
   function sourceTone(item: ProviderDefinition): "ok" | "stop" | "warn" | "neutral" {
@@ -1785,10 +1787,12 @@
                 : []),
             ]
           : [
-              // Only sources whose checks pass count as working; "Not checked yet" claims nothing.
-              {
-                label: `${counts.working} of ${mySources.length} working`,
-              },
+              // Only sources whose checks pass count as working; the rest in use say what they are instead of
+              // reading as "not working", so a healthy new install doesn't look broken.
+              ...sourceCountParts(counts).map(label => ({
+                label,
+                ...(label.endsWith("paused for now") ? { tone: "warn" as const } : {}),
+              })),
               ...(needsSetup.length
                 ? [{ label: `${countLabel(needsSetup.length, "needs", "need")} a look`, tone: "stop" as const }]
                 : []),
@@ -1875,10 +1879,10 @@
         {#each filteredSources as item (item.id)}
           <div class="source-row" role="listitem">
             <ItemRow
-              title={item.name}
+              title={sourceDisplayName(item, providers)}
               subtitle={sourceFact(item)}
               href={servicePath(item.id)}
-              actionLabel={`Open ${item.name}`}
+              actionLabel={`Open ${sourceDisplayName(item, providers)}`}
               selected={pageId === item.id}
               attention={needsSetup.includes(item)}
             >
@@ -1909,7 +1913,9 @@
         open={true}
         title={panelAccount
           ? providerDisplayName(providers, panelAccount.providerId)
-          : (pageSource?.name ?? "Source unavailable")}
+          : pageSource
+            ? sourceDisplayName(pageSource, providers)
+            : "Source unavailable"}
         description={panelAccount
           ? [
               panelAccount.scope === "Personal" ? "Personal account" : "Shared account",

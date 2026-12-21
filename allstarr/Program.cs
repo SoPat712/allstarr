@@ -551,6 +551,7 @@ builder.Services.AddScoped(provider => new allstarr.Core.Releases.ReleaseArtwork
 
 builder.Services.AddSingleton<allstarr.Services.Admin.IAdminAuthSessionStore, allstarr.Services.Admin.EfAdminAuthSessionStore>();
 builder.Services.AddSingleton<allstarr.Services.Admin.AdminAuthSessionService>();
+builder.Services.AddSingleton<allstarr.Services.Admin.AdminSetupSignIn>();
 builder.Services.AddSingleton<allstarr.Services.Admin.AdminBasePath>();
 builder.Services.AddAdminOidc(builder.Configuration);
 builder.Services.AddSingleton<allstarr.Services.Admin.AdminProtocolExecutionContextFactory>();
