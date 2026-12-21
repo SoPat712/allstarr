@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { chooseMenuItem, chooseOption, clickWhenStable } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 async function json(route: Route, body: unknown, status = 200) {
@@ -191,7 +192,7 @@ for (const width of [390, 1280]) {
       await page.keyboard.press("Escape");
 
       await page.getByRole("button", { name: "Actions for kept songs", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Remove all", exact: true }).click();
+      await chooseMenuItem(page, "Remove all");
       const bulkDialog = page.getByRole("alertdialog", { name: /Remove all kept songs/i });
       await expect(bulkDialog).toBeVisible();
       await expect(bulkDialog).toContainText(/1 explicit Keep/i);
@@ -200,7 +201,7 @@ for (const width of [390, 1280]) {
       await bulkDialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
       await keptRow.getByRole("button", { name: "Actions for Fixture Song", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Stop keeping", exact: true }).click();
+      await chooseMenuItem(page, "Stop keeping");
       const dialog = page.getByRole("alertdialog", { name: /Stop keeping/i });
       await expect(dialog).toBeVisible();
       await expect(dialog).toContainText(/24-hour grace period|other interests/i);
@@ -353,7 +354,7 @@ for (const width of [390, 1280]) {
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
       expect(deletionRequests).toHaveLength(0);
       await menu.click();
-      await remove.click();
+      await clickWhenStable(remove);
       await dialog.getByRole("button", { name: "Delete kept copy", exact: true }).click();
       await expect.poll(() => deletionRequests.length).toBe(1);
       expect(deletionRequests[0]).toMatchObject({
@@ -411,7 +412,7 @@ test("kept deletion keeps a changed confirmation open and requires a fresh previ
   const menu = page.getByRole("button", { name: "Actions for Fixture Song", exact: true });
   await menu.click();
   const remove = page.getByRole("menuitem", { name: "Delete kept copy…", exact: true });
-  await remove.click();
+  await clickWhenStable(remove);
   const dialog = page.getByRole("alertdialog", { name: "Delete the kept copy of Fixture Song?" });
   await dialog.getByRole("button", { name: "Delete kept copy", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("The references changed");
@@ -419,7 +420,7 @@ test("kept deletion keeps a changed confirmation open and requires a fresh previ
   expect(requests).toHaveLength(1);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await menu.click();
-  await remove.click();
+  await clickWhenStable(remove);
   await dialog.getByRole("button", { name: "Delete kept copy", exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]).toMatchObject({ revision: 2, referenceFingerprint: "proof-2" });
@@ -484,7 +485,7 @@ test("kept search and copy actions stay reachable without library status", async
   await expect(page.locator(".library-download-row")).toHaveCount(2);
   const actions = page.getByRole("button", { name: "Actions for kept songs", exact: true });
   await actions.click();
-  await page.getByRole("menuitem", { name: "Search and sort", exact: true }).click();
+  await chooseMenuItem(page, "Search and sort");
   await page.getByRole("searchbox", { name: "Filter kept songs", exact: true }).fill("Second");
   await expect(page.locator(".library-download-row")).toHaveCount(1);
   await page.getByRole("searchbox", { name: "Filter kept songs", exact: true }).fill("");
@@ -498,9 +499,9 @@ test("kept search and copy actions stay reachable without library status", async
   const row = page.locator(".library-download-row");
   await expect(row).toContainText("Second copy");
   await page.getByRole("button", { name: "Sort songs", exact: true }).click();
-  await page.getByRole("option", { name: "Size", exact: true }).click();
+  await chooseOption(page, "Size");
   await page.getByRole("button", { name: "Source", exact: true }).click();
-  await page.getByRole("option", { name: "Apple Music", exact: true }).click();
+  await chooseOption(page, "Apple Music");
   await row.getByRole("button", { name: "Open song details for Second copy", exact: true }).click();
   const panel = page.locator("[data-side-panel][data-state=open]");
   await expect(panel).toContainText("Apple Music");
@@ -516,7 +517,7 @@ test("kept search and copy actions stay reachable without library status", async
   await expectContainedMobileGeometry(page);
   await panel.getByRole("button", { name: "Close", exact: true }).click();
   await actions.click();
-  await page.getByRole("menuitem", { name: "Remove all", exact: true }).click();
+  await chooseMenuItem(page, "Remove all");
   const dialog = page.getByRole("alertdialog", { name: "Remove all kept songs?", exact: true });
   await expect(dialog).toContainText("1 explicit Keep");
   await expect(dialog).toContainText("1 unreferenced kept copy");
@@ -671,7 +672,7 @@ for (const storage of ["cached", "kept"])
     await row.getByRole("button", { name: "Actions for Fixture Song", exact: true }).click();
     if (storage === "cached") {
       await expect(page.getByRole("menuitem", { name: "Download", exact: true })).toBeVisible();
-      await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+      await chooseMenuItem(page, "Remove");
       await expect(page.getByRole("alertdialog", { name: "Remove this song?" })).toBeVisible();
     } else {
       await expect(page.getByRole("menuitem", { name: "Stop keeping", exact: true })).toBeVisible();

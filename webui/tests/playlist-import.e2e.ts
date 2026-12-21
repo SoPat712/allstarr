@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { openOtherPlaylistSources, nextPlaylistOptions, responses, routeRelease, mockApi } from "./app-api-mocks";
+import {
+  openOtherPlaylistSources,
+  nextPlaylistOptions,
+  responses,
+  routeRelease,
+  mockApi,
+  chooseOption,
+} from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -66,7 +73,7 @@ test("Import playlist separates source, import mode, destination, updates, and s
   await nextPlaylistOptions(dialog);
   await dialog.getByRole("button", { name: "Update schedule" }).click();
   await expect(page.getByRole("option", { name: "Daily at 3:00 AM" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("option", { name: "Daily at 3:00 AM" }).click();
+  await chooseOption(page, "Daily at 3:00 AM", false);
   await expect(dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/ })).toBeVisible();
   await expect(dialog).toContainText("show its playable songs as a playlist in your apps");
   await expect(dialog).toContainText("Shows in your apps using the source name.");

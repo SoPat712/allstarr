@@ -214,12 +214,10 @@
       onclick={() => {
         password = "";
         dialogOpen = false;
-      }}>Not now</Button
-    ><Button
-      type="submit"
-      form={formId}
-      disabled={pending || !password}
+      }}
     >
+      Not now
+    </Button><Button type="submit" form={formId} disabled={pending || !password}>
       {pending ? "Allowing…" : jellyfin ? "Allow editing" : "Allow Subsonic access"}
     </Button>
   {/snippet}

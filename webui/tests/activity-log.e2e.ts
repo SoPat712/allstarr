@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { routeRelease, mockApi } from "./app-api-mocks";
+import { routeRelease, mockApi, chooseOption, clickWhenStable } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -437,7 +437,7 @@ test("Activity queue refreshes after reconnect and sends server-side filters", a
   await expect(page.getByText("Update playlist", { exact: true })).toBeVisible();
   await page.getByText("More filters", { exact: true }).click();
   await page.getByRole("button", { name: "Job state", exact: true }).click();
-  await page.getByRole("option", { name: "Running", exact: true }).click();
+  await chooseOption(page, "Running");
   await expect.poll(() => selectedState).toBe("Running");
   completed = true;
   await page.evaluate(() => window.__emitAllstarrUpdate?.());
@@ -591,7 +591,7 @@ for (const width of [390, 1280])
       await expect(page.getByText("Unknown Source", { exact: true })).toHaveCount(0);
       await expect(page.getByText("private-other-id", { exact: true })).not.toBeVisible();
       await other.locator(".row-action").click();
-      await page.locator("[data-side-panel]").getByText("Technical details", { exact: true }).click();
+      await clickWhenStable(page.locator("[data-side-panel]").getByText("Technical details", { exact: true }));
       await expect(page.locator("[data-side-panel]").getByText("private-other-id", { exact: true })).toBeVisible();
       await expectContainedMobileGeometry(page);
       if (process.env.ALLSTARR_SCREENSHOT_DIR)

@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 const listener = "11111111-1111-4111-8111-111111111111";
@@ -102,7 +103,7 @@ for (const width of [390, 1280])
       await expect(steps.last()).toContainText("Opening the source · Apple Music");
       await expect(steps.last()).toContainText("1 second");
       await page.getByRole("button", { name: /^Actions for / }).click();
-      await page.getByRole("menuitem", { name: "Copy diagnostics", exact: true }).click();
+      await chooseMenuItem(page, "Copy diagnostics");
       await expect(page.getByText("Copied — paste it to your admin.", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(redacted);
       if (width === 390) await expectContainedMobileGeometry(page);
@@ -149,7 +150,7 @@ test("Diagnostics can be copied when the clipboard service is unavailable", asyn
   await page.evaluate(() => navigator.clipboard.writeText("Earlier clipboard contents"));
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
   await page.getByRole("button", { name: /^Actions for / }).click();
-  await page.getByRole("menuitem", { name: "Copy diagnostics", exact: true }).click();
+  await chooseMenuItem(page, "Copy diagnostics");
   await expect(page.getByText("Copied — paste it to your admin.", { exact: true })).toBeVisible();
   expect(
     await page.evaluate(() => {

@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem, chooseOption } from "./app-api-mocks";
 import { expectContainedMobileGeometry, widenText } from "./mobile-geometry";
 
 const userId = "11111111-1111-4111-8111-111111111111";
@@ -347,10 +348,10 @@ test("Activity requests reuse jobs when returning to an unfinished filter", asyn
   await expect.poll(() => reads.length).toBe(2);
   try {
     await page.getByRole("button", { name: "Job type", exact: true }).click();
-    await page.getByRole("option", { name: "Update playlist", exact: true }).click();
+    await chooseOption(page, "Update playlist");
     await expect.poll(() => reads.length).toBe(4);
     await page.getByRole("button", { name: "Job type", exact: true }).click();
-    await page.getByRole("option", { name: "All work", exact: true }).click();
+    await chooseOption(page, "All work");
     await expect(page.getByRole("button", { name: "Job type", exact: true })).toContainText("All work");
     expect(reads).toHaveLength(4);
   } finally {
@@ -617,7 +618,7 @@ test("Activity report marks fixed from its row menu and keeps captured details",
   await expect(panel.getByRole("button", { name: /Mark fixed|Save status/ })).toHaveCount(0);
   await expect(panel).not.toContainText("Opening a report leaves its status unchanged.");
   await page.getByRole("button", { name: /^Actions for the report about/ }).click();
-  await page.getByRole("menuitem", { name: "Mark fixed", exact: true }).click();
+  await chooseMenuItem(page, "Mark fixed");
   await expect.poll(() => state.writes.at(-1)?.body).toEqual({ status: "fixed", expectedRevision: 1 });
   await expect(panel.getByRole("button", { name: "Report status", exact: true })).toContainText("Fixed");
 });

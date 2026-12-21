@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { chooseOption } from "./app-api-mocks";
 import { appearance, capture, mockForYou } from "./for-you-fixtures";
 for (const width of [390, 1280])
   for (const theme of ["light", "dark"] as const)
@@ -11,7 +12,7 @@ for (const width of [390, 1280])
       await expect(page.getByLabel("History file")).toHaveAttribute("multiple", "");
       await page.getByRole("radio", { name: "Past years", exact: true }).click();
       await page.getByRole("button", { name: "Year in review", exact: true }).click();
-      await page.getByRole("option", { name: "2025", exact: true }).click();
+      await chooseOption(page, "2025");
       await expect(page.getByText("2025 in music", { exact: true })).toBeVisible();
       await capture(page, "recap", width, theme);
     });
@@ -20,7 +21,7 @@ test("A past year shows the available yearly highlights", async ({ page }) => {
   await page.goto("/#/for-you?section=recap");
   await page.getByRole("radio", { name: "Past years", exact: true }).click();
   await page.getByRole("button", { name: "Year in review", exact: true }).click();
-  await page.getByRole("option", { name: "2025", exact: true }).click();
+  await chooseOption(page, "2025");
   const summary = page.getByRole("region", { name: "Summary" });
   await expect(summary.getByText("North", { exact: true })).toBeVisible();
   await expect(

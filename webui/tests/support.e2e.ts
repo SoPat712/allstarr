@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { chooseOption, clickWhenStable } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 const listenerId = "11111111-1111-4111-8111-111111111111";
@@ -481,7 +482,7 @@ test("administrator inbox opens without changing status and protects a stale edi
   state.status = "fixed";
   state.revision = 2;
   await status.click();
-  await page.getByRole("option", { name: "Seen", exact: true }).click();
+  await chooseOption(page, "Seen");
   await expect(page.getByRole("alert")).toContainText("This report changed.");
   await expect(status).toBeDisabled();
   expect(state.updates[0]).toEqual({ status: "seen", expectedRevision: 1 });
@@ -489,7 +490,7 @@ test("administrator inbox opens without changing status and protects a stale edi
   await expect(status).toContainText("Fixed");
   state.conflict = false;
   await status.click();
-  await page.getByRole("option", { name: "Seen", exact: true }).click();
+  await chooseOption(page, "Seen");
   await expect(page.getByRole("article", { name: "Report note" }).getByRole("status")).toHaveText(
     "Report marked seen.",
   );
@@ -1094,7 +1095,7 @@ test("reopening a report discards a late match review read", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Loading match…", exact: true })).toBeDisabled();
   await page.locator("[data-side-panel]").getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: `Open report for ${captured.song.title}`, exact: true }).click();
-  await page.getByRole("button", { name: "Review match", exact: true }).click();
+  await clickWhenStable(page.getByRole("button", { name: "Review match", exact: true }));
   const dialog = page.getByRole("dialog", { name: captured.song.title, exact: true });
   await expect(dialog).toBeVisible();
   release();

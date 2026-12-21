@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { schema, mockApi, expectUnderlineTabs } from "./app-api-mocks";
+import { schema, mockApi, expectUnderlineTabs, openFirstMapping } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -624,7 +624,7 @@ test("Segmented navigation and unified provider filters support keyboard use", a
   await expect(page).toHaveURL(/#\/library\/matches$/);
   await expect(page.getByRole("tab", { name: "Matches" })).toHaveAttribute("aria-selected", "true");
 
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const dialog = page.getByRole("dialog", { name: "Test song - Remix", exact: true });
   await dialog.getByRole("button", { name: "Search for another version…", exact: true }).click();
   await dialog.getByLabel("Search local library and playable providers").fill("Kiss Me More");

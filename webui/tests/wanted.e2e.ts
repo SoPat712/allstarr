@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseOption } from "./app-api-mocks";
 import type { WantedSong } from "../src/lib/wanted-api";
 import { mockForYou } from "./for-you-fixtures";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
@@ -190,7 +191,7 @@ test("An administrator looks at another listener's wanted songs", async ({ page 
   await expect(page.locator(".wanted-list .item-row")).toHaveCount(4);
   await page.getByRole("button", { name: "Listener", exact: true }).click();
   await expect(page.getByRole("option", { name: "Avery Quinn" })).toHaveCount(0);
-  await page.getByRole("option", { name: "Robin Lake" }).click();
+  await chooseOption(page, "Robin Lake", false);
   await expect(page.locator(".wanted-list .item-row")).toHaveCount(1);
   await expect(page.getByRole("region", { name: "Shared mix" })).toBeVisible();
   expect(state.reads.at(-1)).toBe(otherListener);
@@ -199,11 +200,11 @@ test("An administrator looks at another listener's wanted songs", async ({ page 
   expect(state.retries).toEqual([{ id: "c0000000-0000-4000-8000-000000000001", userId: otherListener }]);
   state.others = [];
   await page.getByRole("button", { name: "Listener", exact: true }).click();
-  await page.getByRole("option", { name: "You" }).click();
+  await chooseOption(page, "You", false);
   await expect(page.locator(".wanted-list .item-row")).toHaveCount(4);
   expect(state.reads.at(-1)).toBeNull();
   await page.getByRole("button", { name: "Listener", exact: true }).click();
-  await page.getByRole("option", { name: "Robin Lake" }).click();
+  await chooseOption(page, "Robin Lake", false);
   await expect(page.getByRole("heading", { name: "Nothing is missing for Robin Lake" })).toBeVisible();
 });
 

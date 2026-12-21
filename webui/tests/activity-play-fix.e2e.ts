@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { chooseMenuItem, clickWhenStable } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 const playId = "11111111-1111-4111-8111-111111111111";
@@ -238,8 +239,8 @@ async function openPlay(page: Page) {
 }
 
 async function playAction(page: Page, name: string) {
-  await page.getByRole("button", { name: /^Actions for / }).click();
-  await page.getByRole("menuitem", { name, exact: true }).click();
+  await clickWhenStable(page.getByRole("button", { name: /^Actions for / }));
+  await chooseMenuItem(page, name);
 }
 
 async function choose(page: Page, row: Locator, version: "library" | "streaming" = "library") {
@@ -440,7 +441,7 @@ test("A library play explains why there is nothing to change", async ({ page }) 
   await row.locator(".row-action").click();
   const panel = page.locator("[data-side-panel]");
   await expect(panel).toContainText("This played from your library, so there is nothing to change here.");
-  await page.getByRole("button", { name: /^Actions for / }).click();
+  await clickWhenStable(page.getByRole("button", { name: /^Actions for / }));
   await expect(page.getByRole("menuitem", { name: "Copy diagnostics", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel.getByRole("button", { name: "Wrong song?", exact: true })).toHaveCount(0);

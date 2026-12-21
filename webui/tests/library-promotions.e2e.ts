@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { chooseMenuItem, clickWhenStable } from "./app-api-mocks";
 import { resolve } from "node:path";
 
 const recording = "10000000-0000-0000-0000-000000000003";
@@ -397,7 +398,7 @@ test("kept selections survive a change to search filters", async ({ page }) => {
   await page.getByRole("button", { name: "Choose songs to add", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select Backseat Freestyle", exact: true }).click();
   await page.getByRole("button", { name: "Actions for kept songs", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Search and sort", exact: true }).click();
+  await chooseMenuItem(page, "Search and sort");
   await page.getByRole("searchbox", { name: "Filter kept songs", exact: true }).fill("Nicole");
   const rows = page.getByRole("table", { name: "Kept songs", exact: true }).locator(".library-download-row");
   await expect(rows).toHaveCount(1);
@@ -650,7 +651,7 @@ test("starts an album when the browser has no randomUUID function", async ({ pag
   const mutations = await mockPromotions(page);
   await page.goto("/#/library/kept");
   await page.getByRole("button", { name: "Open song details for Backseat Freestyle", exact: true }).click();
-  await page.getByRole("button", { name: "Add album to library", exact: true }).click();
+  await clickWhenStable(page.getByRole("button", { name: "Add album to library", exact: true }));
   await expect(page).toHaveURL(new RegExp(`to-library\\?run=${runId}`));
   expect(mutations[0].body.requestKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });

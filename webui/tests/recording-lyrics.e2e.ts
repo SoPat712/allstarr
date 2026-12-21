@@ -19,6 +19,7 @@ import {
   spicyTrack,
   spicyUnlinkedMaker,
   mockSpicySource,
+  chooseMenuItem,
 } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
@@ -191,7 +192,7 @@ for (const width of [390, 1280])
       const dialog = page.getByRole("dialog", { name: "Fixture song" });
       const open = dialog.getByRole("button", { name: "Actions for Fixture song", exact: true });
       await open.click();
-      await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
+      await chooseMenuItem(page, "Wrong lyrics?");
       const picker = dialog.getByRole("region", { name: "Lyrics sources" });
       await expect(picker).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Nothing fits", exact: true })).toHaveCount(0);
@@ -280,7 +281,7 @@ test("Recording lyrics conflict reloads the preview without repeating a write", 
     .getByRole("dialog", { name: "Fixture song" })
     .getByRole("button", { name: "Actions for Fixture song", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
+  await chooseMenuItem(page, "Wrong lyrics?");
   const picker = page.getByRole("region", { name: "Lyrics sources" });
   await expect(picker.getByRole("radio", { name: "Household", exact: true })).toHaveCount(0);
   await picker.getByRole("button", { name: /LRCLIB.*Plain/ }).click();
@@ -306,7 +307,7 @@ test("Recording lyrics say when a chosen source is also written into the song's 
     .getByRole("dialog", { name: "Fixture song" })
     .getByRole("button", { name: "Actions for Fixture song", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
+  await chooseMenuItem(page, "Wrong lyrics?");
   const picker = page.getByRole("region", { name: "Lyrics sources" });
   await expect(picker.getByText("is also written into this song's file")).toBeVisible();
   await page.screenshot({ path: "/tmp/allstarr-lyrics-picker-file.png" });
@@ -319,7 +320,7 @@ test("Recording lyrics unavailable sources can be reloaded", async ({ page }) =>
     .getByRole("dialog", { name: "Fixture song" })
     .getByRole("button", { name: "Actions for Fixture song", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
+  await chooseMenuItem(page, "Wrong lyrics?");
   const picker = page.getByRole("region", { name: "Lyrics sources" });
   await expect(picker).toContainText("Lyrics sources are temporarily unavailable.");
   await picker.getByRole("button", { name: "Reload sources", exact: true }).click();
@@ -703,14 +704,14 @@ for (const width of [390, 1280])
       await group.locator("li").first().dispatchEvent("dragend");
       await expect(group.locator("li strong")).toHaveText(["Kept LRC", "Media server lyrics", "LRCLib", "Verse"]);
       await group.getByRole("button", { name: "Move Kept LRC", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Move down", exact: true }).click();
+      await chooseMenuItem(page, "Move down");
       await group.getByRole("button", { name: "Move LRCLib", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("menuitem", { name: "Move up", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(group.locator("li strong")).toHaveText(["Media server lyrics", "LRCLib", "Kept LRC", "Verse"]);
       await group.getByRole("button", { name: "Move LRCLib", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Move to top", exact: true }).click();
+      await chooseMenuItem(page, "Move to top");
       await expect.poll(() => saved).toEqual({ MULTI_PROVIDER_LYRICS_ORDER: "lrclib,backend,kept,verse" });
       await expect(group.locator("li strong")).toHaveText(["LRCLib", "Media server lyrics", "Kept LRC", "Verse"]);
       await expect(group.locator("header")).toContainText("Drag to reorder. Saves as you drop.");
@@ -950,7 +951,7 @@ for (const width of [320, 390, 718, 1280])
         .getByRole("dialog", { name: "Fixture song" })
         .getByRole("button", { name: "Actions for Fixture song", exact: true })
         .click();
-      await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
+      await chooseMenuItem(page, "Wrong lyrics?");
       const picker = page.getByRole("region", { name: "Lyrics sources" });
       const credits = picker.getByRole("region", { name: "Lyrics credits" });
       await expect(credits).toContainText(`Synced by ${spicyUnlinkedMaker}`);

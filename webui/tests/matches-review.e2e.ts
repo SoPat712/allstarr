@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem, waitForPanel } from "./app-api-mocks";
 import { mkdir } from "node:fs/promises";
 import { expectContainedMobileGeometry, touchTarget } from "./mobile-geometry";
 import { trackMatchFilterCounts, trackMatchSearch, trackMatchStateFilter } from "./track-matches-fixtures";
@@ -170,7 +171,7 @@ async function openSong(page: Page, title = "Song One") {
   const row = page.locator(".mapping-row").filter({ has: page.getByText(title, { exact: true }) });
   const opener = row.locator(".open-match:visible, .row-action:visible");
   await opener.click();
-  return { panel: page.getByRole("dialog", { name: title, exact: true }), opener };
+  return { panel: await waitForPanel(page.getByRole("dialog", { name: title, exact: true })), opener };
 }
 
 for (const width of [390, 1280])
@@ -298,7 +299,7 @@ for (const scope of ["For me", "For the household"])
     await panel.locator(".candidate-card .row-action").click();
     await expect(panel.getByRole("table")).toContainText("Same");
     await panel.locator(".split-trigger").click();
-    await page.getByRole("menuitemradio", { name: scope, exact: true }).click();
+    await chooseMenuItem(page, scope, { role: "menuitemradio" });
     await panel.getByRole("button", { name: "Use Apple Music version", exact: true }).click();
     await expect.poll(() => writes.length).toBe(1);
     expect(writes[0]).toMatchObject({

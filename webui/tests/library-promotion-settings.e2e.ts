@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem, chooseOption } from "./app-api-mocks";
 import type { HouseholdPromotionProfile, PromotionProfile } from "../src/lib/promotion-profile-api";
 import { appearance, mockForYou } from "./for-you-fixtures";
 
@@ -144,7 +145,7 @@ async function scriptField(page: Page) {
 }
 async function select(page: Page, label: string, option: string) {
   await page.getByRole("button", { name: label, exact: true }).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
+  await chooseOption(page, option);
 }
 
 test("Builds a name by dragging fields and tokens, then edits literal text", async ({ page }) => {
@@ -179,7 +180,7 @@ test("Builds a name with arrow keys and the move menu and removes a token", asyn
   await expect(page.getByRole("button", { name: "Title, token 1", exact: true })).toBeFocused();
   await expect(script).toHaveValue("%title%%artist%");
   await page.getByRole("button", { name: "Actions for token 1", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Move to end", exact: true }).click();
+  await chooseMenuItem(page, "Move to end");
   await expect(script).toHaveValue("%artist%%title%");
   await page.getByRole("button", { name: "Remove token 1", exact: true }).click();
   await expect(script).toHaveValue("%title%");

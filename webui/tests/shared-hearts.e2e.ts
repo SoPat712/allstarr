@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { chooseOption } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 const jf = {
@@ -151,9 +152,9 @@ function fixtureLink(state: "merging" | "shared" | "needs_attention") {
 async function choosePair(page: Page) {
   const card = page.getByRole("region", { name: "Shared provider hearts", exact: true });
   await card.getByRole("button", { name: "Jellyfin profile", exact: true }).click();
-  await page.getByRole("option", { name: /Alex.*JF-0123456789ab/ }).click();
+  await chooseOption(page, /Alex.*JF-0123456789ab/);
   await card.getByRole("button", { name: "Subsonic profile", exact: true }).click();
-  await page.getByRole("option", { name: /Alex.*SUB-abcdef012345/ }).click();
+  await chooseOption(page, /Alex.*SUB-abcdef012345/);
   await card.getByRole("button", { name: "Review profiles", exact: true }).click();
   return card;
 }

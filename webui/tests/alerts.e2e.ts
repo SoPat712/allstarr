@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { chooseMenuItem, chooseOption } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 const personal = {
@@ -247,14 +248,14 @@ test("Channels save without reading destinations and tests queue only on explici
   state.fail = "";
   expect(state.tests).toBe(0);
   await page.getByRole("button", { name: "Actions for My alerts", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Send test to My alerts", exact: true }).click();
+  await chooseMenuItem(page, "Send test to My alerts");
   await expect(
     page.getByText("Test notification queued. Check last delivery for the result.", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "Your alert channels", exact: true })).toContainText("Waiting to send");
   state.fail = "test";
   await page.getByRole("button", { name: "Actions for My alerts", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Send test to My alerts", exact: true }).click();
+  await chooseMenuItem(page, "Send test to My alerts");
   await expect(page.getByText("Wait one minute before sending another test.", { exact: true })).toBeVisible();
   const dismiss = page.getByRole("button", { name: "Dismiss notification", exact: true });
   while (await dismiss.count()) await dismiss.first().click();
@@ -262,7 +263,7 @@ test("Channels save without reading destinations and tests queue only on explici
   dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Save the channel to choose events and send a test.");
   await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
-  await page.getByRole("option", { name: "Webhook", exact: true }).click();
+  await chooseOption(page, "Webhook");
   await expect(dialog.getByRole("button", { name: "Channel type", exact: true })).toContainText("Webhook");
   await dialog.getByLabel("Channel name", { exact: true }).fill("My webhook");
   await dialog.getByLabel("Destination URL", { exact: true }).fill("https://notify.example/private?token=secret-value");

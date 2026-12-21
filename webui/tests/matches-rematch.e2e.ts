@@ -1,6 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import { responses, routeRelease, mockApi } from "./app-api-mocks";
+import {
+  responses,
+  routeRelease,
+  mockApi,
+  chooseMenuItem,
+  chooseOption,
+  openFirstMapping,
+  clickWhenStable,
+} from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -155,7 +163,7 @@ test("Chosen by you and No match tabs expose explicit rematch and delete control
   await page.getByRole("radio", { name: "Chosen by you 1", exact: true }).click();
   await expect(page.locator(".mapping-row .state-pill")).toHaveText("By you");
   await expect(page.locator(".mapping-row .state-pill")).toHaveAttribute("data-tone", "neutral");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const manualMatch = page.locator(".manual-authority-row");
   await expect(manualMatch).toContainText("Manual Jellyfin match");
   const rematch = page.waitForRequest(
@@ -174,7 +182,7 @@ test("Chosen by you and No match tabs expose explicit rematch and delete control
   await page.getByRole("radio", { name: "No match 1", exact: true }).click();
   await expect(page.locator(".mapping-row .state-pill")).toHaveText("No match");
   await expect(page.locator(".mapping-row .state-pill")).toHaveAttribute("data-tone", "stop");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const manualRejection = page.locator(".manual-authority-row");
   await expect(manualRejection).toContainText("Manual rejection");
   const deletion = page.waitForRequest(
@@ -241,7 +249,7 @@ test("Matches deep links preserve full title, provider search and review decisio
   await expect(panel).toBeHidden();
   const request = page.waitForRequest(request => new URL(request.url()).searchParams.get("sort") === "confidence_desc");
   await page.getByRole("button", { name: "Sort matches", exact: true }).click();
-  await page.getByRole("option", { name: "Most sure first", exact: true }).click();
+  await chooseOption(page, "Most sure first");
   await request;
   await page.getByRole("radio", { name: "Needs a look 1", exact: true }).click();
   await expect(page.locator(".mapping-row")).toHaveCount(1);
@@ -482,7 +490,7 @@ test("Cached and Kept keep media facts and actions readable on mobile", async ({
   await expectReadableRow();
   await expect(row.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", /downloads\/file/);
   await row.getByRole("button", { name: `Actions for ${title}`, exact: true }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await chooseMenuItem(page, "Remove");
   const removal = page.getByRole("alertdialog", { name: "Remove this song?", exact: true });
   await expect(removal).toContainText("audio file and its lyrics");
   await expectContainedMobileGeometry(page);
@@ -609,7 +617,7 @@ test("mapping and playlist review actions communicate work instead of silently i
     .getByRole("button", { name: /^Actions for / })
     .filter({ visible: true })
     .click();
-  await page.getByRole("menuitem", { name: "Rematch", exact: true }).click();
+  await chooseMenuItem(page, "Rematch");
   await expect(mappingRow.getByRole("button", { name: /^Actions for / }).filter({ visible: true })).toBeDisabled();
   mappingRematch.release();
   await expect(page.getByText("Test song - Remix rematched.", { exact: true })).toBeVisible();
@@ -623,7 +631,7 @@ test("mapping and playlist review actions communicate work instead of silently i
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const playlist = page.getByRole("dialog", { name: "Test playlist" });
-  await playlist.getByRole("button", { name: "Open mapping details for Test song" }).click();
+  await clickWhenStable(playlist.getByRole("button", { name: "Open mapping details for Test song" }));
   await expect(playlist.getByRole("button", { name: "Loading mapping details for Test song" })).toBeDisabled();
   await expect(playlist.getByText("Loading Test song…", { exact: true })).toBeVisible();
   matchDetails.release();
@@ -640,7 +648,7 @@ for (const width of [390, 1280])
       await mockApi(page);
       await page.goto("#/library/playlists");
       await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
-      await page.getByRole("button", { name: "Open mapping details for Test song" }).click();
+      await clickWhenStable(page.getByRole("button", { name: "Open mapping details for Test song" }));
       const dialog = page.getByRole("dialog", { name: "Test song" });
       await expect(dialog).toBeVisible();
       await page.screenshot({ path: `test-results/match-dialog-${width}-${theme}.png` });

@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { mockApi } from "./app-api-mocks";
+import { clickWhenStable, mockApi } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 test.afterEach(async ({ page }) => {
@@ -38,10 +38,10 @@ async function openExport(page: Page) {
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const panel = page.getByRole("dialog", { name: "Test playlist" });
-  await panel.getByRole("button", { name: "Actions" }).click();
+  await clickWhenStable(panel.getByRole("button", { name: "Actions" }));
   const item = page.getByRole("menuitem", { name: "Export playlist…" });
   await expect(item).toBeEnabled();
-  await item.click();
+  await clickWhenStable(item);
   const dialog = page.getByRole("dialog", { name: "Export playlist", exact: true });
   await expect(dialog).toBeVisible();
   return { panel, dialog };

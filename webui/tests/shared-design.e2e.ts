@@ -1,5 +1,6 @@
 import { touchTarget } from "./mobile-geometry";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { chooseOption, openFirstMapping } from "./app-api-mocks";
 import { mkdir } from "node:fs/promises";
 import { panelFixture, settingsFixture, homeFixture } from "./shared-design-fixtures";
 
@@ -712,7 +713,7 @@ for (const [width, theme] of themeVariants) {
     // An administrator reaches the raw schedule only through the "Custom time…" choice.
     await expect(panel.getByText("Cron schedule", { exact: true })).toHaveCount(0);
     await panel.getByRole("button", { name: "Sync time", exact: true }).click();
-    await page.getByRole("option", { name: "Custom time…", exact: true }).click();
+    await chooseOption(page, "Custom time…");
     const custom = panel.getByRole("form", { name: "Custom time", exact: true });
     await expect(custom.getByText("Cron schedule", { exact: true })).toBeVisible();
     await custom.scrollIntoViewIfNeeded();
@@ -729,7 +730,7 @@ for (const [width, theme] of themeVariants) {
     expect((await bounds(select)).height).toBeCloseTo((await bounds(sort)).height, 0);
     expect(await css(sort, "background-color")).toBe(transparent);
     await themeShot(page, "11-matches-toolbar", width, theme, page.locator(".matches-toolbar"));
-    await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+    await openFirstMapping(page);
     const identity = panel.locator(".identity-details");
     await expectFold(identity, "flush");
     await openFold(identity);

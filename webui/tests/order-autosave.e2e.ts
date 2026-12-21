@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem } from "./app-api-mocks";
 import { appearance, capture, mockForYou } from "./for-you-fixtures";
 
 async function routing(page: Page, conflict = false, slow = false) {
@@ -80,12 +81,12 @@ for (const width of [390, 1280])
       await page.clock.install();
       await page.clock.pauseAt(new Date());
       await soundcloud.click();
-      await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+      await chooseMenuItem(page, "Move up");
       await expect(page.locator(".routing-group").getByRole("status")).toHaveText("SoundCloud moved to position 1.");
       await expect(page.getByRole("region", { name: "Notifications", exact: true }).getByRole("status")).toHaveCount(0);
       await page.clock.runFor(600);
       await page.getByRole("button", { name: "Move Media server", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+      await chooseMenuItem(page, "Move up");
       await page.clock.runFor(799);
       expect(fixture.writes).toEqual([]);
       await page.clock.runFor(1);
@@ -133,7 +134,7 @@ test("Source order saves drag and score changes automatically", async ({ page })
 test("Source order reloads after a conflict without retrying stale moves", async ({ page }) => {
   const fixture = await routing(page, true);
   await page.getByRole("button", { name: "Move SoundCloud", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+  await chooseMenuItem(page, "Move up");
   await expect(page.getByText("Order changed in another session.", { exact: true })).toBeVisible();
   await expect(page.locator(".routing-group li strong")).toHaveText(["Media server", "SoundCloud", "Deezer"]);
   expect(fixture.writes).toHaveLength(1);
@@ -142,10 +143,10 @@ test("Source order reloads after a conflict without retrying stale moves", async
 test("Source order retains moves made while a save is pending", async ({ page }) => {
   const fixture = await routing(page, false, true);
   await page.getByRole("button", { name: "Move SoundCloud", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+  await chooseMenuItem(page, "Move up");
   await expect.poll(() => fixture.writes.length).toBe(1);
   await page.getByRole("button", { name: "Move Media server", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+  await chooseMenuItem(page, "Move up");
   fixture.release();
   await expect
     .poll(() => fixture.writes.at(-1))
@@ -179,7 +180,7 @@ test("Source order conflict waits for a pending refresh before reloading", async
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => held).toBe(true);
   await page.getByRole("button", { name: "Move SoundCloud", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+  await chooseMenuItem(page, "Move up");
   await page.waitForFunction(() => (window as unknown as { orderConflictRead?: boolean }).orderConflictRead);
   release();
   await expect(page.locator(".routing-group li strong")).toHaveText(["Media server", "SoundCloud", "Deezer"]);

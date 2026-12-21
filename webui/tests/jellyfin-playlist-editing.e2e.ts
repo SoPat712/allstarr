@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { clickWhenStable } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -312,7 +313,7 @@ for (const code of ["order,removal", "credential_expired"]) {
     await expect(page.getByRole("button", { name: "Rebuild", exact: true })).toHaveCount(0);
     await expect(page.getByText(/Order in Jellyfin differs|Saved Jellyfin sign-in expired/)).toHaveCount(0);
     await page.getByRole("button", { name: "Open Evening mix playlist details" }).click();
-    await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
+    await clickWhenStable(page.getByRole("button", { name: "Actions for Evening mix", exact: true }));
     await expect(page.getByRole("menuitem", { name: /Rebuild/ })).toHaveCount(0);
   });
 }

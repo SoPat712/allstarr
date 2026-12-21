@@ -2,12 +2,13 @@ import { expect, test } from "@playwright/test";
 import { brokenWords, expectContainedMobileGeometry, widenText } from "./mobile-geometry";
 import {
   openSourceSettings,
-  waitForSettledOptions,
   schema,
   responses,
   routeRelease,
   mockApi,
   mockSignedSessionExtension,
+  chooseMenuItem,
+  chooseOption,
 } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
@@ -776,7 +777,7 @@ test("Source deep links are consumed once and account actions expose their pendi
   await page.goto("#/integrations/accounts");
   const actions = page.getByRole("button", { name: "Actions for Lumen account" });
   await actions.click();
-  await page.getByRole("menuitem", { name: "Turn off", exact: true }).click();
+  await chooseMenuItem(page, "Turn off");
   await expect(actions).toBeDisabled();
   toggleAccount.release();
   await expect(actions).toBeEnabled();
@@ -865,13 +866,11 @@ for (const width of [390, 1280])
       const connect = page.locator(".connect-source-dialog");
       await expect(connect.getByRole("button", { name: "Account owner" })).toHaveText("Avery (you)");
       await connect.getByRole("button", { name: "Account owner" }).click();
-      await waitForSettledOptions(page.getByRole("listbox"), "Avery (you)");
-      await page.getByRole("option", { name: "Allstarr", exact: true }).click();
+      await chooseOption(page, "Allstarr");
       await expect(connect.getByRole("button", { name: "Account owner" })).toHaveText("Allstarr");
       await expect(connect.getByText("Only that user's listening will use this account.")).toBeVisible();
       await connect.getByRole("button", { name: "Account owner" }).click();
-      await waitForSettledOptions(page.getByRole("listbox"), "Avery (you)");
-      await page.getByRole("option", { name: "Avery (you)", exact: true }).click();
+      await chooseOption(page, "Avery (you)");
       await expect(connect.getByRole("button", { name: "Account owner" })).toHaveText("Avery (you)");
       await connect.getByLabel("Media user token").fill("fixture-account-token");
       await connect.getByRole("button", { name: /^(Connect|Save changes)$/ }).click();
@@ -1156,7 +1155,7 @@ for (const width of [390, 1280])
         };
         await page.reload();
         await page.getByRole("button", { name: "Actions for Lumen account", exact: true }).click();
-        await page.getByRole("menuitem", { name: "Edit access", exact: true }).click();
+        await chooseMenuItem(page, "Edit access");
         const dialog = page.locator(".access-dialog");
         await expect(dialog.getByRole("radio", { name: /^Personal/ })).toBeVisible();
         await expect(dialog.getByRole("radio", { name: /^Shared/ })).toBeVisible();
@@ -1174,7 +1173,7 @@ for (const width of [390, 1280])
       account = { ...account, supportedAudiences: ["Personal"] };
       await page.reload();
       await page.getByRole("button", { name: "Actions for Lumen account", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Edit access", exact: true }).click();
+      await chooseMenuItem(page, "Edit access");
       await expect(page.locator(".access-dialog").getByRole("radio", { name: /^Shared/ })).toHaveCount(0);
       await expect(page.locator(".access-dialog").getByRole("radio", { name: /^Personal/ })).toBeVisible();
       await page.screenshot({ path: `test-results/account-audience-${width}-${theme}.png`, fullPage: true });
@@ -1266,7 +1265,7 @@ for (const width of [390, 1280])
         await expect(async () => {
           if (!(await dialog.isVisible())) {
             await card.getByRole("button", { name: "Actions for Signed Audio", exact: true }).click();
-            await page.getByRole("menuitem", { name: "Edit access", exact: true }).click();
+            await chooseMenuItem(page, "Edit access");
           }
           await expect(dialog).toBeVisible({ timeout: 2_000 });
         }).toPass();

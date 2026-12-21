@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { chooseOption } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 const listenerId = "11111111-1111-4111-8111-111111111111";
@@ -220,7 +221,7 @@ for (const source of [
     await dialog.getByRole("radio", { name: new RegExp(`^${source.label}`) }).check();
     if ("period" in source) {
       await dialog.getByRole("button", { name: "Top tracks period" }).click();
-      await page.getByRole("option", { name: source.period.label, exact: true }).click();
+      await chooseOption(page, source.period.label);
     }
     await finishOnce(dialog);
     expect(state.created).toHaveLength(1);
@@ -294,7 +295,7 @@ test("A Last.fm source can stay linked to an existing playlist with its chosen s
   await dialog.getByRole("radio", { name: /Evening music/ }).check();
   await nextPlaylistOptions(dialog);
   await dialog.getByRole("button", { name: "Update schedule", exact: true }).click();
-  await page.getByRole("option", { name: "Every hour", exact: true }).click();
+  await chooseOption(page, "Every hour");
   await dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/, exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(state.created).toHaveLength(1);

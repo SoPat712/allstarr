@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { schema, routeRelease, mockApi, mockSignedSessionExtension } from "./app-api-mocks";
+import { schema, routeRelease, mockApi, mockSignedSessionExtension, chooseMenuItem } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -916,7 +916,7 @@ test("extension updates stay beside the shared management menu", async ({ page }
   await expect(page.getByRole("menuitem", { name: /^(Disable|Pause)$/ })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Rollback" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Review access" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "Review access" }).click();
+  await chooseMenuItem(page, "Review access", { exact: false });
   const access = page.getByRole("alertdialog", { name: "Review access for Lumen Audio?" });
   await expect(access).toContainText("runtime will stop");
   await access.getByRole("button", { name: "Stop and review" }).click();
@@ -926,7 +926,7 @@ test("extension updates stay beside the shared management menu", async ({ page }
   await review.getByRole("button", { name: "Close review" }).click();
   await actions.getByRole("button", { name: "Actions for Lumen Audio" }).click();
   await expect(page.getByRole("menuitem", { name: "Uninstall" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "Uninstall" }).click();
+  await chooseMenuItem(page, "Uninstall", { exact: false });
   const uninstall = page.getByRole("alertdialog", { name: "Uninstall Lumen Audio?" });
   await expect(uninstall).toBeVisible();
   await uninstall.getByRole("button", { name: "Cancel" }).click();

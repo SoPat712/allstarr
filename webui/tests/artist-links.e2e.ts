@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem, clickWhenStable } from "./app-api-mocks";
 import { mkdir } from "node:fs/promises";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
@@ -271,8 +272,8 @@ test("Not the same can be saved just for you, and a decided artist explains itse
   await page.goto("#/library/matches?view=artists");
   await page.getByRole("button", { name: "Open Addison Rae", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Addison Rae", exact: true });
-  await panel.getByRole("button", { name: /^Same artist: Household; choose scope$/ }).click();
-  await page.getByRole("menuitemradio", { name: "Just me", exact: true }).click();
+  await clickWhenStable(panel.getByRole("button", { name: /^Same artist: Household; choose scope$/ }));
+  await chooseMenuItem(page, "Just me", { role: "menuitemradio" });
   await panel
     .getByRole("region", { name: "Not linked yet" })
     .getByRole("button", { name: "Not the same", exact: true })

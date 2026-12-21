@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem } from "./app-api-mocks";
 import type { FollowedReleaseArtist, ReleaseInbox, ReleaseInboxEntry } from "../src/lib/api";
 import { appearance, capture, mockIntelligence } from "./intelligence-fixtures";
 import { expectContainedMobileGeometry, widenText } from "./mobile-geometry";
@@ -145,7 +146,7 @@ async function openReleases(page: Page) {
 
 async function openFollowConfirmation(page: Page) {
   await page.getByRole("button", { name: "Actions for new releases", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Follow artists from my hearts", exact: true }).click();
+  await chooseMenuItem(page, "Follow artists from my hearts");
 }
 
 test("A failed load says so in the status line instead of still checking", async ({ page }) => {
@@ -274,7 +275,7 @@ test("Dismissing a release updates the inbox and keeps other releases", async ({
   const state = await mockReleases(page);
   await openReleases(page);
   await page.getByRole("button", { name: "Actions for Aurora", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Dismiss Aurora", exact: true }).click();
+  await chooseMenuItem(page, "Dismiss Aurora");
   await page.getByRole("alertdialog").getByRole("button", { name: "Dismiss release", exact: true }).click();
   await expect(page.getByRole("article", { name: "Aurora by North", exact: true })).toHaveCount(0);
   await expect(page.getByRole("article", { name: "Contours by Mira", exact: true })).toBeVisible();

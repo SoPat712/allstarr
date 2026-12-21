@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { chooseOption } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 type PreferenceState = {
@@ -490,10 +491,10 @@ for (const administrator of [false, true]) {
     await expect(page.getByRole("link", { name: "Change the household limit", exact: true })).toHaveCount(0);
     await quality.click();
     await expect(page.getByRole("option", { name: "Best available", exact: true })).toHaveCount(0);
-    await page.getByRole("option", { name: "High lossy · about 320 kbps", exact: true }).click();
+    await chooseOption(page, "High lossy · about 320 kbps");
     await expect(quality).toBeEnabled();
     await quality.click();
-    await page.getByRole("option", { name: "Same as household · CD lossless · 16-bit/44.1 kHz", exact: true }).click();
+    await chooseOption(page, "Same as household · CD lossless · 16-bit/44.1 kHz");
     await expect.poll(() => writes.length).toBe(2);
     expect(writes.map(body => body.qualityLimit)).toEqual(["High", ""]);
     await expect(quality).toContainText("Same as household");
@@ -503,5 +504,5 @@ for (const administrator of [false, true]) {
 
 async function chooseFilter(page: Page, label: string) {
   await page.getByRole("button", { name: "Explicit songs", exact: true }).click();
-  await page.getByRole("option", { name: label, exact: true }).click();
+  await chooseOption(page, label);
 }

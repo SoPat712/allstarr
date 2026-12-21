@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseOption } from "./app-api-mocks";
 import type {
   SmartPlaylistCard,
   SmartPlaylistFields,
@@ -248,7 +249,7 @@ test("Lists smart playlists and edits one with a live preview", async ({ page })
 
   await panel.getByRole("button", { name: "Add rule" }).click();
   await panel.getByRole("button", { name: "Rule 3 field" }).click();
-  await page.getByRole("option", { name: "Artist", exact: true }).click();
+  await chooseOption(page, "Artist");
   await panel.getByRole("textbox", { name: "Rule 3 value" }).fill("Mira");
   await expect(preview).toContainText("1 song matches now");
   expect(state.previews.at(-1)!.rules).toEqual({
@@ -279,7 +280,7 @@ test("A rule the server refuses explains why, and a change saved elsewhere keeps
   const panel = page.getByRole("dialog", { name: "Forgotten hearts" });
   await panel.getByRole("button", { name: "Add rule" }).click();
   await panel.getByRole("button", { name: "Rule 3 field" }).click();
-  await page.getByRole("option", { name: "Title", exact: true }).click();
+  await chooseOption(page, "Title");
   await expect(panel.getByRole("region", { name: "Preview" })).toContainText("Title needs a value.");
   await expect(panel.getByRole("button", { name: "Save changes" })).toBeDisabled();
   await panel.getByRole("textbox", { name: "Rule 3 value" }).fill("nope");
@@ -342,7 +343,7 @@ test("Designs a mix from shares of sources", async ({ page }) => {
   await mixPanel.getByRole("spinbutton", { name: "Share for hearted songs" }).fill("27");
   await expect(mixPanel.getByText("Shares add up to 100%.", { exact: true })).toBeVisible();
   await mixPanel.getByRole("button", { name: "Made again" }).click();
-  await page.getByRole("option", { name: "Every Friday" }).click();
+  await chooseOption(page, "Every Friday", false);
   await mixPanel.getByRole("button", { name: "Remove rule 1" }).click();
   await mixPanel.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Friday evening is saved.", { exact: false })).toBeVisible();

@@ -120,7 +120,7 @@ test("administrator toggles lock and reloads a revision conflict", async ({ page
   await page.getByRole("button", { name: "Open Sam", exact: true }).click();
   const sam = page.getByRole("dialog", { name: "Sam", exact: true });
   const toggle = sam.getByRole("switch", { name: "Lock clean only", exact: true });
-  await toggle.click();
+  await clickWhenStable(toggle);
   await expect(toggle).toBeChecked();
   await expect(page.getByRole("status").filter({ hasText: "Listener settings saved." })).toBeVisible();
   expect(fixture.writes).toEqual([{ locked: true, expectedRevision: "first" }]);

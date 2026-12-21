@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clickWhenStable } from "./app-api-mocks";
 import { mkdir, readFile } from "node:fs/promises";
 
 const providers = [
@@ -404,7 +405,7 @@ for (const [width, theme] of [
     await page.getByRole("link", { name: "Open ListenBrainz account" }).click();
     const panel = page.getByRole("dialog", { name: "ListenBrainz", exact: true });
     await expect(panel).toContainText("2 need their destination confirmed");
-    await panel.getByRole("button", { name: "Previous account", exact: true }).click();
+    await clickWhenStable(panel.getByRole("button", { name: "Previous account", exact: true }));
     const previousPanel = page.getByRole("dialog", { name: "Apple Music", exact: true });
     await expect(previousPanel).toBeVisible();
     await previousPanel.getByRole("button", { name: "Next account", exact: true }).click();

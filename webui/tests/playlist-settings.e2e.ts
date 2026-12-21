@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { responses, routeRelease, mockApi } from "./app-api-mocks";
+import { responses, routeRelease, mockApi, chooseMenuItem, clickWhenStable } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -188,8 +188,8 @@ test("Served playlist settings keep the playlist in apps", async ({ page }) => {
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const details = page.getByRole("dialog", { name: "Test playlist" });
-  await details.getByRole("button", { name: "Actions" }).click();
-  await page.getByRole("menuitem", { name: "Edit settings" }).click();
+  await clickWhenStable(details.getByRole("button", { name: "Actions" }));
+  await chooseMenuItem(page, "Edit settings", { exact: false });
   const settings = page.getByRole("dialog", { name: "Edit playlist settings" });
   const update = page.waitForRequest(
     request => request.method() === "PUT" && request.url().endsWith("/api/admin/playlist-links/playlist-link"),
@@ -247,7 +247,7 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
     request.url().includes("/api/admin/media-targets/22222222-2222-2222-2222-222222222222/playlists"),
   );
   await details.getByRole("button", { name: "Actions" }).click();
-  await page.getByRole("menuitem", { name: "Edit settings" }).click();
+  await chooseMenuItem(page, "Edit settings", { exact: false });
   let settings = page.getByRole("dialog", { name: "Edit playlist settings" });
   await exactTarget;
   const newTarget = settings.getByRole("radio", { name: /New playlist/ });
@@ -284,7 +284,7 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
     await route.fallback();
   });
   await details.getByRole("button", { name: "Actions" }).click();
-  await page.getByRole("menuitem", { name: "Edit settings" }).click();
+  await chooseMenuItem(page, "Edit settings", { exact: false });
   settings = page.getByRole("dialog", { name: "Edit playlist settings" });
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(settings.getByRole("alert")).toContainText("resource changed");
@@ -346,8 +346,8 @@ for (const viewport of [
     await page.goto("#/library/playlists");
     await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
     const details = page.getByRole("dialog", { name: "Test playlist" });
-    await details.getByRole("button", { name: "Actions" }).click();
-    await page.getByRole("menuitem", { name: "Preview changes to Spotify" }).click();
+    await clickWhenStable(details.getByRole("button", { name: "Actions" }));
+    await chooseMenuItem(page, "Preview changes to Spotify", { exact: false });
 
     const preview = page.getByRole("dialog", { name: "Update Spotify?" });
     await expect(preview).toBeVisible();
@@ -443,8 +443,8 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
     item => item.method() === "GET" && item.url().endsWith("/api/admin/playlist-links/rematch/preview"),
   );
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
-  await page.getByRole("button", { name: "Actions for Test playlist", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Rematch playlist songs", exact: true }).click();
+  await clickWhenStable(page.getByRole("button", { name: "Actions for Test playlist", exact: true }));
+  await chooseMenuItem(page, "Rematch playlist songs");
   await rematchPreview;
   const rematchDialog = page.getByRole("dialog", { name: "Rematch playlist songs" });
   await expect(rematchDialog).toContainText("Allstarr will look again at the 1 song in your playlists");
@@ -489,7 +489,7 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await openPlaylist.click();
   await expect(dialog.getByRole("button", { name: "Plays from" })).toContainText("Plays from anywhere");
   await expect(dialog.getByRole("button", { name: "Actions" })).toBeInViewport();
-  await dialog.getByRole("button", { name: "Actions" }).click();
+  await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
   await expect(page.getByRole("menuitem", { name: "Update now" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Rematch playlist songs" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Refresh source" })).toBeVisible();
@@ -775,7 +775,7 @@ for (const viewport of [
     await filter.focus();
     const before = await scroll.evaluate(element => element.scrollTop);
     await dialog.getByRole("button", { name: "Actions" }).click();
-    await page.getByRole("menuitem", { name: "Update now" }).click();
+    await chooseMenuItem(page, "Update now", { exact: false });
     await filter.focus();
     await expect.poll(() => detailRequests).toBe(2);
 
@@ -841,7 +841,7 @@ test("Playlist operations show durable progress and confirm cancellation", async
       item.postDataJSON().snapshotId === "playlist-snapshot",
   );
   await dialog.getByRole("button", { name: "Actions" }).click();
-  await page.getByRole("menuitem", { name: "Update now" }).click();
+  await chooseMenuItem(page, "Update now", { exact: false });
   await update;
   await expect(page.getByRole("status").filter({ hasText: "Playlist update queued." })).toBeVisible();
   await dialog.getByRole("button", { name: /Operation details:/ }).click();
@@ -934,7 +934,7 @@ test("playlist projections, operations, and cancellation keep the selected playl
   await cancel.getByRole("button", { name: "Keep running" }).click();
 
   await details.getByRole("button", { name: "Actions" }).click();
-  await page.getByRole("menuitem", { name: "Update now" }).click();
+  await chooseMenuItem(page, "Update now", { exact: false });
   await expect(details.getByRole("button", { name: /Operation details:/ })).toBeVisible();
   await details.getByRole("button", { name: "Close" }).click();
 
@@ -992,7 +992,7 @@ for (const width of [390, 1280]) {
       await page.goto("#/library/playlists");
       await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
       const dialog = page.getByRole("dialog", { name: "Test playlist" });
-      await dialog.getByRole("button", { name: "Actions" }).click();
+      await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
       const item = page.getByRole("menuitem", { name: `Export missing songs as ${format.toUpperCase()}` });
       // The item stays disabled until the playlist details load, and the menu settles its own focus first.
       await expect(item).toBeEnabled();
@@ -1029,13 +1029,13 @@ test("Missing-song export failures keep playlist details open for retry", async 
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const dialog = page.getByRole("dialog", { name: "Test playlist" });
-  await dialog.getByRole("button", { name: "Actions" }).click();
-  await page.getByRole("menuitem", { name: "Export missing songs as CSV" }).click();
+  await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
+  await chooseMenuItem(page, "Export missing songs as CSV", { exact: false });
   await expect(dialog.getByRole("alert")).toHaveText("This playlist is outside the authenticated scope");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Actions" }).click();
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("menuitem", { name: "Export missing songs as CSV" }).click();
+  await chooseMenuItem(page, "Export missing songs as CSV", { exact: false });
   expect((await downloaded).suggestedFilename()).toBe("missing-songs.csv");
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   expect(requests).toBe(2);

@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { chooseMenuItem, chooseOption, clickWhenStable } from "./app-api-mocks";
 import type { MixCard } from "../src/lib/api";
 import { capture } from "./for-you-fixtures";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
@@ -257,7 +258,7 @@ test("Every imported playlist stays in one filterable and sortable list", async 
   await expect(rows).toContainText("Collection 24");
   await page.getByRole("radio", { name: /^All/ }).click();
   await page.getByRole("button", { name: "Sort playlists", exact: true }).click();
-  await page.getByRole("option", { name: "Tracks", exact: true }).click();
+  await chooseOption(page, "Tracks");
   await expect(rows).toHaveCount(25);
   await expect(rows.first()).toContainText("Collection 24");
 });
@@ -344,7 +345,7 @@ for (const width of [390, 1280])
       expect(reads.filter(path => path === `/api/admin/mixes/${builtInMixes[3].id}`)).toHaveLength(0);
       await page.goto("/#/library/playlists");
       await page.getByRole("button", { name: `Actions for ${keptMix.name}`, exact: true }).click();
-      await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
+      await chooseMenuItem(page, "Remove from apps");
       await page.getByRole("alertdialog").getByRole("button", { name: "Remove from apps", exact: true }).click();
       await expect(rows.filter({ hasText: keptMix.name })).toHaveCount(0);
       await capture(page, "playlist-after-remove", width, theme);
@@ -371,11 +372,11 @@ test("Removing a mix from playlists keeps it available to add again", async ({ p
   await page.goto("/#/library/playlists");
   const remove = page.getByRole("button", { name: `Actions for ${keptMix.name}`, exact: true });
   await remove.click();
-  await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
+  await chooseMenuItem(page, "Remove from apps");
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
   expect(cards[0].inApps).toBe(true);
   await remove.click();
-  await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
+  await chooseMenuItem(page, "Remove from apps");
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove from apps", exact: true }).click();
   await expect(page.locator(".playlist-row")).toHaveCount(0);
   expect(reads).toContain(`DELETE /api/admin/mixes/${keptMix.id}/in-apps`);
@@ -392,7 +393,7 @@ test("A failed removal keeps the mix and can be retried", async ({ page }) => {
   await page.route("**/in-apps", route => (failing ? route.fulfill({ status: 503, json: {} }) : route.fallback()));
   await page.goto("/#/library/playlists");
   await page.getByRole("button", { name: `Actions for ${keptMix.name}`, exact: true }).click();
-  await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
+  await chooseMenuItem(page, "Remove from apps");
   const dialog = page.getByRole("alertdialog"),
     confirm = dialog.getByRole("button", { name: "Remove from apps", exact: true });
   await confirm.click();
@@ -410,7 +411,7 @@ test("Playlist removal lives in the panel or overflow menu and confirms", async 
   await page.getByRole("button", { name: `Open ${mixPlaylist.name} playlist details` }).click();
   const action = page.getByRole("dialog").getByRole("button", { name: "Remove from apps", exact: true });
   await expect(action).toBeVisible();
-  await action.click();
+  await clickWhenStable(action);
   await expect(page.getByRole("alertdialog")).toContainText(mixPlaylist.name);
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
 });

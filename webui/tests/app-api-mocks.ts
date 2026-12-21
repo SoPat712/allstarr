@@ -63,37 +63,69 @@ async function clickWhenStable(control: Locator) {
   await control.click();
 }
 
-async function openSourceSettings(page: Page, name: string) {
-  const panel = page.getByRole("dialog", { name, exact: true });
+// A side panel slides in; a click on it while it moves can land beside its target and be lost.
+async function waitForPanel(panel: Locator) {
   await expect(panel).toBeVisible();
-  // The panel slides in; a click on it while it moves can land beside its target and be lost.
   await panel.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+  return panel;
+}
+
+// Opens the first song on Matches in its side panel and waits for the panel to stop moving.
+async function openFirstMapping(page: Page) {
+  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  return waitForPanel(page.locator("[data-side-panel][data-state=open]"));
+}
+
+async function openSourceSettings(page: Page, name: string) {
+  const panel = await waitForPanel(page.getByRole("dialog", { name, exact: true }));
   const details = panel.locator(".source-more");
   if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
 }
 
-async function waitForSettledOptions(options: Locator, expectedText: string) {
+async function waitForSettledOptions(options: Locator, expected: string | RegExp) {
   await expect(options).toBeVisible();
   await expect(options.getByRole("option").last()).toBeVisible();
   let previousOptions = "";
   await expect
     .poll(
       async () => {
-        const current = await options.getByRole("option").evaluateAll(items =>
-          JSON.stringify(
-            items.map(item => {
-              const box = item.getBoundingClientRect();
-              return [item.textContent, box.x, box.y, box.width, box.height];
-            }),
-          ),
+        const items = await options.getByRole("option").evaluateAll(elements =>
+          elements.map(element => {
+            const box = element.getBoundingClientRect();
+            return [element.textContent ?? "", box.x, box.y, box.width, box.height] as const;
+          }),
         );
-        const settled = current === previousOptions && current.includes(expectedText);
+        const current = JSON.stringify(items);
+        const settled =
+          current === previousOptions &&
+          items.some(([text]) => (typeof expected === "string" ? text.includes(expected) : expected.test(text)));
         previousOptions = current;
         return settled;
       },
       { message: "Options finish loading and positioning before selection" },
     )
     .toBe(true);
+}
+
+// Picks an option from the list that is open. The list slides open while its options load; an option picked while
+// it moves can land on its neighbour.
+async function chooseOption(page: Page, name: string | RegExp, exact = true) {
+  const option = page.getByRole("option", { name, exact });
+  await waitForSettledOptions(page.getByRole("listbox").filter({ has: option }), name);
+  await option.click();
+}
+
+// Picks an item from the menu that is open. The menu grows from its button; an item clicked while it moves can land
+// on its neighbour or be lost.
+async function chooseMenuItem(
+  page: Page,
+  name: string | RegExp,
+  {
+    role = "menuitem",
+    exact = true,
+  }: { role?: "menuitem" | "menuitemradio" | "menuitemcheckbox"; exact?: boolean } = {},
+) {
+  await clickWhenStable(page.getByRole(role, { name, exact }));
 }
 
 const schema = {
@@ -1951,8 +1983,12 @@ export {
   nextPlaylistOptions,
   viewports,
   clickWhenStable,
+  waitForPanel,
+  openFirstMapping,
   openSourceSettings,
   waitForSettledOptions,
+  chooseOption,
+  chooseMenuItem,
   schema,
   responses,
   routeRelease,

@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { HouseholdPromotionProfile, PromotionProfile } from "../src/lib/promotion-profile-api";
-import { waitForSettledOptions } from "./app-api-mocks";
+import { chooseOption } from "./app-api-mocks";
 
 const profile: PromotionProfile = {
   namingScript: "%artist%/%title%.%_extension%",
@@ -180,9 +180,7 @@ test("Household approval choices persist and control listener library permission
     await page.goto("/#/settings/adding-to-library");
     await page.getByRole("radio", { name: "Household default", exact: true }).click();
     await page.getByRole("button", { name: "Who adds without approval", exact: true }).click();
-    // The list slides open; an option picked while it moves can land on its neighbour.
-    await waitForSettledOptions(page.getByRole("listbox"), option);
-    await page.getByRole("option", { name: option, exact: true }).click();
+    await chooseOption(page, option);
   }
   await choosePolicy("Admins");
   await expect.poll(() => state.household.addWithoutApproval).toBe("admins");

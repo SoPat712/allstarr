@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clickWhenStable } from "./app-api-mocks";
 import { appearance, mockForYou } from "./for-you-fixtures";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
@@ -398,7 +399,7 @@ for (const [width, theme] of [
     });
     await page.goto("/#/library/kept");
     await page.getByRole("button", { name: "Open song details for Check", exact: true }).click();
-    await page.getByRole("link", { name: "Open library settings", exact: true }).click();
+    await clickWhenStable(page.getByRole("link", { name: "Open library settings", exact: true }));
     const folders = page.getByRole("list", { name: "Library folders", exact: true });
     await expect(folders.getByRole("listitem")).toHaveCount(3);
     await expect(folders.getByText("Available", { exact: true })).toHaveCount(3);

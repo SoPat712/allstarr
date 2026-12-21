@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clickWhenStable } from "./app-api-mocks";
 import type { DuplicateCopy, DuplicateGroup, QuarantineEntry } from "../src/lib/library-duplicates";
 import { mockForYou } from "./for-you-fixtures";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
@@ -311,7 +312,7 @@ test("A group that changed since the list was made is not moved", async ({ page 
   await page.goto("/#/library/duplicates");
   await page.getByRole("button", { name: "Open Golden hour by Mira" }).click();
   const panel = page.getByRole("dialog", { name: "Golden hour" });
-  await panel.getByRole("button", { name: "Move 1 copy aside…" }).click();
+  await clickWhenStable(panel.getByRole("button", { name: "Move 1 copy aside…" }));
   await expect(panel.getByRole("alert")).toHaveText("This duplicate group has changed. Reload the list.");
   await expect(panel.getByRole("region", { name: /aside\?$/ })).toHaveCount(0);
   expect(state.quarantined).toEqual([]);
@@ -509,7 +510,7 @@ for (const width of [360, 768, 1280])
 
       await page.getByRole("button", { name: "Open Blue morning by North" }).click();
       const panel = page.getByRole("dialog", { name: "Blue morning" });
-      await panel.getByRole("button", { name: "Move 1 copy aside…" }).click();
+      await clickWhenStable(panel.getByRole("button", { name: "Move 1 copy aside…" }));
       await expect(panel.getByRole("region", { name: "Move 1 copy of Blue morning aside?" })).toBeVisible();
       expect(await fits()).toBe(true);
       await page.screenshot({ path: `${shots}/duplicates-confirm-${width}-${theme}.png` });

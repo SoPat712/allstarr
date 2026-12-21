@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { clickWhenStable } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 import { capture } from "./for-you-fixtures";
 const jobId = "11111111-1111-4111-8111-111111111111";
@@ -262,7 +263,7 @@ test("Activity lifecycle uses the latest result while retaining earlier failures
   await expect(group.locator(".item-row .activity-status-icon")).toHaveAttribute("data-tone", "success");
   await group.locator(".row-action").click();
   await expect(page.locator("[data-side-panel]")).toContainText("The first source timed out.");
-  await page.locator("[data-side-panel]").getByRole("button", { name: "Close", exact: true }).click();
+  await clickWhenStable(page.locator("[data-side-panel]").getByRole("button", { name: "Close", exact: true }));
   await page.getByRole("radio", { name: /^Problems/ }).click();
   await expect(page.getByText("Nothing matches these filters", { exact: true })).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { chooseMenuItem } from "./app-api-mocks";
 import { appearance, capture, mockForYou, openHome, songs } from "./for-you-fixtures";
 
 test.afterEach(async ({ page }) => {
@@ -165,7 +166,7 @@ test("More today and hiding an artist use song actions", async ({ page }) => {
     .getByRole("button", { name: "Actions for Quiet water", exact: true });
   await expect(quietActions).toBeEnabled();
   await quietActions.click();
-  await page.getByRole("menuitem", { name: "Don't play this artist", exact: true }).click();
+  await chooseMenuItem(page, "Don't play this artist");
   await expect.poll(() => state.calls.some(call => call.body?.kind === "neverArtist")).toBe(true);
 });
 

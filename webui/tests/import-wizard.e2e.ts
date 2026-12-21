@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { chooseOption } from "./app-api-mocks";
 import { mkdir } from "node:fs/promises";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 import { expectPageSurface } from "./library-layout";
@@ -950,14 +951,14 @@ test("Import clears choices and status when switching accounts within a service"
   await discover(page);
   await page.getByRole("checkbox", { name: "Select Liked Songs", exact: true }).check();
   await page.getByRole("button", { name: "Spotify account", exact: true }).click();
-  await page.getByRole("option", { name: "Another Spotify", exact: true }).click();
+  await chooseOption(page, "Another Spotify");
   await expect(page.getByRole("checkbox", { name: "Select Liked Songs", exact: true })).not.toBeChecked();
   expect(fixture.writes).toEqual([]);
   await page.getByRole("checkbox", { name: "Select Liked Songs", exact: true }).check();
   await page.getByRole("button", { name: "Start import", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Matching your music…", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Spotify account", exact: true }).click();
-  await page.getByRole("option", { name: "My Spotify", exact: true }).click();
+  await chooseOption(page, "My Spotify");
   expect(
     fixture.writes.filter(write => write.path === "/api/admin/migrations").map(write => write.body.ProviderAccountId),
   ).toEqual([secondAccount.id]);

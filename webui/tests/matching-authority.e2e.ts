@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+import { chooseMenuItem, chooseOption, openFirstMapping } from "./app-api-mocks";
 import { brokenWords, expectContainedMobileGeometry } from "./mobile-geometry";
 
 type AuthorityOptions = {
@@ -287,7 +288,7 @@ for (const theme of ["light", "dark"] as const) {
     await mockMatching(page, { administrator: false });
     await page.goto("#/library/mappings");
     await expect(page.locator(".mapping-row").first()).toBeVisible();
-    await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+    await openFirstMapping(page);
     const panel = page.getByRole("dialog", { name: "Layered song", exact: true });
     await expect(panel.getByRole("button", { name: "Clear personal", exact: true })).toBeVisible();
     await expectContainedMobileGeometry(page);
@@ -299,7 +300,7 @@ test("match panel shows field scores at 320px in dark mode", async ({ page }) =>
   await page.setViewportSize({ width: 320, height: 844 });
   await mockMatching(page, { administrator: false });
   await page.goto("#/library/mappings");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const dialog = page.getByRole("dialog", { name: "Layered song" });
   await expect(dialog.locator(".evidence-chips")).toContainText("Title matches exactly");
   await expect(dialog.locator(".evidence-chips")).toContainText("Length within 1 second");
@@ -431,7 +432,7 @@ for (const width of [390, 1280])
         }),
       );
       await page.goto("#/library/mappings");
-      await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+      await openFirstMapping(page);
       const dialog = page.getByRole("dialog", { name: "Power Trip (feat. Miguel)" });
       await expect(dialog.locator(".panel-header-extra")).toContainText("Explicit");
       await dialog.getByRole("button", { name: "Search for another version…", exact: true }).click();
@@ -545,7 +546,7 @@ for (const [width, colorScheme] of [
       });
     });
     await page.goto("#/library/mappings");
-    await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+    await openFirstMapping(page);
     const dialog = page.getByRole("dialog", { name: "Communicate (v3)" });
     await expect(dialog.getByRole("button", { name: "Search another source" })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Search for another version…", exact: true }).click();
@@ -623,7 +624,7 @@ test("match panel prefills the full title despite a legacy search query", async 
     await json(route, { tracks: [], providers: [] });
   });
   await page.goto("#/library/mappings");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const dialog = page.getByRole("dialog", { name: "Layered song - Live" });
   await dialog.getByRole("button", { name: "Search for another version…", exact: true }).click();
   await expect(dialog.getByLabel("Search local library and playable providers")).toHaveValue("Layered song - Live");
@@ -649,7 +650,7 @@ test("match panel keeps the current recording in comparison and alternatives in 
     },
   });
   await page.goto("#/library/mappings");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const dialog = page.getByRole("dialog", { name: "Layered song" });
   const candidates = dialog.locator(".candidate-card");
   await expect(
@@ -708,7 +709,7 @@ test("match titles mark only flagged ArtistGrid versions and preserve their scor
     }),
   );
   await page.goto("#/library/mappings");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const dialog = page.getByRole("dialog", { name: "Layered song" });
   const candidates = dialog.locator(".candidate-card");
   await expect(candidates).toHaveCount(5);
@@ -743,7 +744,7 @@ test("listener uses personal authority and cannot choose or edit household", asy
     },
   });
   await page.goto("#/library/mappings");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const dialog = page.getByRole("dialog", { name: "Layered song" });
   const household = dialog.locator(".manual-authority-row").filter({ hasText: "Household" });
   await expect(household).toContainText("Superseded by personal");
@@ -765,9 +766,9 @@ test("listener uses personal authority and cannot choose or edit household", asy
     "aria-checked",
     "true",
   );
-  await page.getByRole("menuitemradio", { name: "For me", exact: true }).click();
+  await chooseMenuItem(page, "For me", { role: "menuitemradio" });
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   await dialog.getByRole("button", { name: "Use Jellyfin version", exact: true }).click();
   await expect.poll(() => resolution).not.toBeNull();
   expect(resolution).toMatchObject({
@@ -796,7 +797,7 @@ test("matching sends an actual local library filter as backendLibraryId", async 
     const url = new URL(request.url());
     return url.pathname === "/api/admin/track-matches" && url.searchParams.get("backendLibraryId") === "music-library";
   });
-  await page.getByRole("option", { name: "music-library", exact: true }).click();
+  await chooseOption(page, "music-library");
   const query = new URL((await filtered).url()).searchParams;
   expect(query.has("libraryScopeId")).toBe(false);
 });
@@ -811,7 +812,7 @@ test("administrator household save binds the household row while personal is eff
     },
   });
   await page.goto("#/library/mappings");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const dialog = page.getByRole("dialog", { name: "Layered song" });
   await expect(dialog.locator(".split-trigger")).toContainText("For the household");
   await dialog.locator(".split-trigger").click();
@@ -819,7 +820,7 @@ test("administrator household save binds the household row while personal is eff
     "aria-checked",
     "true",
   );
-  await page.getByRole("menuitemradio", { name: "For the household", exact: true }).click();
+  await chooseMenuItem(page, "For the household", { role: "menuitemradio" });
   await dialog.locator(".candidate-card .row-action").click();
   expect(requestBody).toBeNull();
   await dialog.getByRole("button", { name: "Use Jellyfin version", exact: true }).click();
@@ -843,7 +844,7 @@ test("authority clear and rematch send their displayed scope and revision", asyn
     },
   });
   await page.goto("#/library/mappings");
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const panel = page.getByRole("dialog", { name: "Layered song", exact: true });
   const household = panel.locator(".manual-authority-row").filter({ hasText: "Household" });
   await household.getByRole("button", { name: "Clear household and rematch", exact: true }).click();
@@ -861,7 +862,7 @@ test("authority clear and rematch send their displayed scope and revision", asyn
   });
 
   await expect(panel).not.toBeVisible();
-  await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+  await openFirstMapping(page);
   const personal = panel.locator(".manual-authority-row").filter({ hasText: "Personal" });
   await personal.getByRole("button", { name: "Clear personal", exact: true }).click();
   const clearDialog = page.getByRole("alertdialog", { name: "Clear personal decision?" });

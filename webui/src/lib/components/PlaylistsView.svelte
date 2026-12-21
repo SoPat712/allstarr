@@ -1660,32 +1660,32 @@
   onConfirm={removeMix}
 />
 {#if exportUsed}{#await import("$lib/components/PlaylistExportDialog.svelte") then module}<module.default
-    bind:open={exportOpen}
-    playlist={exporting}
-  />{/await}{/if}
+      bind:open={exportOpen}
+      playlist={exporting}
+    />{/await}{/if}
 
 {#if removalUsed}{#await import("$lib/components/PlaylistRemovalDialog.svelte") then module}<module.default
-  bind:open={
-    () => Boolean(removingPlaylist),
-    value => {
-      if (!value) {
-        removingPlaylist = null;
-        removalPreview = null;
-        removalPreviewError = "";
-        removalPreviewRequest++;
-        removalPreviewLoading = false;
+      bind:open={
+        () => Boolean(removingPlaylist),
+        value => {
+          if (!value) {
+            removingPlaylist = null;
+            removalPreview = null;
+            removalPreviewError = "";
+            removalPreviewRequest++;
+            removalPreviewLoading = false;
+          }
+        }
       }
-    }
-  }
-  name={removingPlaylist?.name ?? "this playlist"}
-  preview={removalPreview}
-  loading={removalPreviewLoading}
-  previewError={removalPreviewError}
-  disabled={removing}
-  error={removeError}
-  onRetry={loadRemovalPreview}
-  onConfirm={removePlaylist}
-/>{/await}{/if}
+      name={removingPlaylist?.name ?? "this playlist"}
+      preview={removalPreview}
+      loading={removalPreviewLoading}
+      previewError={removalPreviewError}
+      disabled={removing}
+      error={removeError}
+      onRetry={loadRemovalPreview}
+      onConfirm={removePlaylist}
+    />{/await}{/if}
 <ConfirmDialog
   bind:open={
     () => Boolean(rebuildingPlaylist),

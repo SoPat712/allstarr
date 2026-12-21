@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { mockApi } from "./app-api-mocks";
+import { mockApi, chooseOption } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 test.afterEach(async ({ page }) => {
@@ -103,7 +103,7 @@ test("Playlist file import rereads with another column and imports under the cho
   const calls = await mockFiles(page);
   const dialog = await openAndChoose(page);
   await dialog.getByRole("button", { name: "Album column", exact: true }).click();
-  await page.getByRole("option", { name: "Not in this file", exact: true }).click();
+  await chooseOption(page, "Not in this file");
   await expect(dialog.getByText("1 song found in this", { exact: false })).toBeVisible();
   const name = dialog.getByRole("textbox", { name: "Playlist name" });
   await name.fill("Summer road trip");

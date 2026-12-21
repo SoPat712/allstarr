@@ -1244,8 +1244,7 @@
         <div>
           <h3 id="playlist-add-import">Import behavior</h3>
           <p class="pl-help">
-            The original playlist stays as it is. Your apps get every song, from your library or a connected
-            service.
+            The original playlist stays as it is. Your apps get every song, from your library or a connected service.
           </p>
         </div>
         {#if initialSource}<p class="pl-help">Importing {sourcePlaylistName} from {sourceName}.</p>{/if}

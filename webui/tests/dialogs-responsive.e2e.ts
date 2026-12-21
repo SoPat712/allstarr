@@ -10,6 +10,9 @@ import {
   mockApi,
   routes,
   stateRoutes,
+  chooseMenuItem,
+  chooseOption,
+  openFirstMapping,
 } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
@@ -75,7 +78,7 @@ for (const viewport of viewports) {
       });
 
       await details.getByRole("button", { name: "Actions" }).click();
-      await page.getByRole("menuitem", { name: "Edit settings" }).click();
+      await chooseMenuItem(page, "Edit settings", { exact: false });
       const settings = page.getByRole("dialog", { name: "Edit playlist settings" });
       await expect(settings).not.toContainText(
         /native playlist|hybrid|materialized|write-back|projection mode|backend/i,
@@ -291,7 +294,7 @@ for (const viewport of viewports) {
         .locator(".service-account")
         .getByRole("button", { name: /^Actions for / })
         .click();
-      await page.getByRole("menuitem", { name: "Edit access" }).click();
+      await chooseMenuItem(page, "Edit access", { exact: false });
       const access = page.locator(".access-dialog");
       await expect(access).toBeVisible();
       await access.getByRole("radio", { name: "Personal" }).check();
@@ -308,7 +311,7 @@ for (const viewport of viewports) {
         .locator(".service-account")
         .getByRole("button", { name: /^Actions for / })
         .click();
-      await page.getByRole("menuitem", { name: "Edit access" }).click();
+      await chooseMenuItem(page, "Edit access", { exact: false });
       await expect(page.getByRole("radio", { name: "One library" })).toHaveCount(0);
       await page.getByRole("radio", { name: "Shared" }).check();
       await page.getByRole("button", { name: "Save access" }).click();
@@ -343,7 +346,7 @@ for (const viewport of viewports) {
       await audience.click();
       await expect(page.getByRole("option", { name: "Shared", exact: true })).toHaveCount(0);
       await expect(page.getByRole("option", { name: "One library" })).toHaveCount(0);
-      await page.getByRole("option", { name: "Just me", exact: true }).click();
+      await chooseOption(page, "Just me");
       await dialog.getByLabel("Spotify session cookie").fill("fixture-only-cookie");
       await dialog.getByRole("button", { name: /^(Connect|Save changes)$/ }).click();
       await expect(dialog).toBeHidden();
@@ -411,7 +414,7 @@ for (const viewport of viewports) {
     test("Match and removal dialogs remain usable", async ({ page }) => {
       await mockApi(page);
       await page.goto("#/library/mappings");
-      await page.locator(".mapping-row .open-match:visible, .mapping-row .row-action:visible").first().click();
+      await openFirstMapping(page);
       await expect(page.getByRole("dialog", { name: "Test song" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Nothing fits" })).toBeInViewport();
       await page.getByRole("button", { name: "Nothing fits" }).click();
@@ -426,7 +429,7 @@ for (const viewport of viewports) {
 
       await page.goto("#/library/cached");
       await page.getByRole("button", { name: "Actions for Test song", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+      await chooseMenuItem(page, "Remove");
       const removal = page.getByRole("alertdialog", { name: "Remove this song?" });
       await expect(removal).toBeVisible();
       await expect(removal.locator(".dialog-actions")).toHaveCSS("border-top-width", "0px");
@@ -1020,7 +1023,7 @@ for (const width of [390, 1280]) {
     const region = page.getByRole("region", { name: "Notifications" });
     await page.locator(".source-more > summary").click();
     await panel.getByRole("button", { name: "Actions for Lumen account" }).click();
-    await page.getByRole("menuitem", { name: "Turn off", exact: true }).click();
+    await chooseMenuItem(page, "Turn off");
     const undo = region.getByRole("button", { name: "Undo", exact: true });
     await undo.focus();
     await expect(undo).toBeFocused();
@@ -1030,7 +1033,7 @@ for (const width of [390, 1280]) {
     await expect(panel).toBeVisible();
 
     await panel.getByRole("button", { name: "Actions for Lumen account" }).click();
-    await page.getByRole("menuitem", { name: "Turn off", exact: true }).click();
+    await chooseMenuItem(page, "Turn off");
     await expect(undo).toBeVisible();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
     await expect(panel).toHaveCount(0);
