@@ -403,6 +403,28 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         return (await ServiceMixesAsync(user, token, id)).SingleOrDefault() ?? throw new KeyNotFoundException();
     }
 
+    /// <summary>
+    /// The service songs among <paramref name="ids"/> that this listener's own mixes hold, as the mix kept them when it was
+    /// made. A song found by a background job may be stored nowhere else, so a read of a mix's songs finds them here
+    /// instead of asking each one's service again. Only the saved mixes are read: nothing is refreshed or written.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, Song>> StoredSongsAsync(ProtocolExecutionContext context, IReadOnlyCollection<string> ids)
+    {
+        var result = new Dictionary<string, Song>(StringComparer.Ordinal);
+        if (ids.Count == 0 || context.Actor?.EffectiveUserId is not { } owner) return result;
+        var token = context.CancellationToken;
+        await using var db = await factory.CreateDbContextAsync(token);
+        var user = await BrowseUserAsync(db, owner, token, context);
+        var row = user == null ? null : await RowAsync(db, user, token);
+        if (row == null) return result;
+        var wanted = ids.ToHashSet(StringComparer.Ordinal);
+        var document = JsonSerializer.Deserialize<PersonalMixDocument>(row.PayloadJson);
+        foreach (var song in document?.Mixes.Values.SelectMany(mix => mix.Songs).Select(item => item.Song) ?? [])
+            if (!song.IsLocal && !string.IsNullOrWhiteSpace(song.ExternalProvider) && wanted.Contains(song.Id))
+                result.TryAdd(song.Id, song);
+        return result;
+    }
+
     public async Task<IReadOnlyList<PersonalMix>> GenerateAsync(Guid owner, Guid? mixId = null, bool dryRun = false,
         string? timeZoneId = null, CancellationToken token = default, bool scheduled = false, bool allowProviderReads = true,
         bool afterNewHistory = false)

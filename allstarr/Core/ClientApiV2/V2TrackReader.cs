@@ -30,8 +30,13 @@ public sealed class V2TrackReader(
     private static readonly HashSet<string> LosslessCodecs = new(StringComparer.OrdinalIgnoreCase)
         { "flac", "alac", "wav", "aiff", "ape", "wavpack", "pcm_s16le", "pcm_s24le", "pcm_s32le" };
 
+    /// <summary>
+    /// <paramref name="storedSongs"/>, by id, are the copies the caller already holds of some of the songs, such as a
+    /// playlist's stored rows; a song nothing fresher is stored for is read from them instead of from its service.
+    /// </summary>
     public async Task<V2TracksResponse> ReadAsync(HttpContext http, ProtocolExecutionContext execution, IReadOnlyList<string> ids,
-        bool includeAlbums) => (await ReadWithSourcesAsync(http, execution, ids, includeAlbums)).Response;
+        bool includeAlbums, IReadOnlyDictionary<string, Song>? storedSongs = null) =>
+        (await ReadWithSourcesAsync(http, execution, ids, includeAlbums, storedSongs: storedSongs)).Response;
 
     /// <summary>
     /// Also returns, for each returned track id, the library or service item it was read from. A service song reads as
@@ -43,7 +48,8 @@ public sealed class V2TrackReader(
         ProtocolExecutionContext execution, IReadOnlyList<string> ids, bool includeAlbums,
         IReadOnlyDictionary<string, Song>? searchSongs = null,
         Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>>>? keepCopies = null,
-        IReadOnlyDictionary<string, JsonElement>? libraryItems = null, bool matchSummaries = true)
+        IReadOnlyDictionary<string, JsonElement>? libraryItems = null, bool matchSummaries = true,
+        IReadOnlyDictionary<string, Song>? storedSongs = null)
     {
         var token = execution.CancellationToken;
         var requested = ids.Distinct(StringComparer.Ordinal).ToArray();
@@ -79,7 +85,12 @@ public sealed class V2TrackReader(
         var targetIds = targets.Values.Distinct(StringComparer.Ordinal).ToArray();
 
         // Facts also decide what this listener may see: anything they leave out is reported missing.
-        var (read, detailSongs) = await details.ReadWithSongsAsync(http, execution, targetIds, observedSongs: searchSongs, libraryItems: libraryItems,
+        // Songs the search read are also the fuller copies below; stored copies only stand in for what nothing else holds.
+        var observedSongs = storedSongs is not { Count: > 0 } ? searchSongs
+            : searchSongs is not { Count: > 0 } ? storedSongs
+            : storedSongs.Concat(searchSongs).GroupBy(pair => pair.Key, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Last().Value, StringComparer.Ordinal);
+        var (read, detailSongs) = await details.ReadWithSongsAsync(http, execution, targetIds, observedSongs: observedSongs, libraryItems: libraryItems,
             matchSummaries: matchSummaries);
         var facts = read.Items.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var matchesLeftOut = read.MatchesLeftOut;

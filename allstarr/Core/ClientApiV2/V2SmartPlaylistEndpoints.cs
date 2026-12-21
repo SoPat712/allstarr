@@ -1,6 +1,7 @@
 using allstarr.Core.ClientApi;
 using allstarr.Core.Playlists.Smart;
 using allstarr.Core.Protocols;
+using allstarr.Models.Domain;
 
 namespace allstarr.Core.ClientApiV2;
 
@@ -27,7 +28,7 @@ public sealed class V2SmartPlaylistEndpoints(SmartPlaylistService playlists, V2T
     {
         if (!TryId(id, out var playlistId)) return new(400, null);
         var playlist = await playlists.GetAsync(Owner(execution), playlistId, execution.CancellationToken);
-        var result = await tracks.ReadAsync(http, execution, playlist.Songs.Select(item => item.Song.Id).ToArray(), false);
+        var result = await tracks.ReadAsync(http, execution, playlist.Songs.Select(item => item.Song.Id).ToArray(), false, Stored(playlist.Songs));
         return new(200, new V2SmartPlaylistTracks(Id(playlistId), playlist.RefreshedAt, result.Tracks, result.Missing));
     });
 
@@ -54,7 +55,7 @@ public sealed class V2SmartPlaylistEndpoints(SmartPlaylistService playlists, V2T
     public Task<V2Result> PreviewAsync(HttpContext http, ProtocolExecutionContext execution, V2SmartPlaylistInput input) => ExecuteAsync(async () =>
     {
         var preview = await playlists.PreviewAsync(Owner(execution), Request(input), execution.CancellationToken);
-        var result = await tracks.ReadAsync(http, execution, preview.Songs.Select(item => item.Song.Id).ToArray(), false);
+        var result = await tracks.ReadAsync(http, execution, preview.Songs.Select(item => item.Song.Id).ToArray(), false, Stored(preview.Songs));
         return new(200, new V2SmartPlaylistPreview(preview.Matched, preview.Description, result.Tracks, result.Missing, preview.Shortfall));
     });
 
@@ -76,6 +77,12 @@ public sealed class V2SmartPlaylistEndpoints(SmartPlaylistService playlists, V2T
         new(input.Name, input.Rules, input.Sort, input.Order, input.Limit, input.InApps, input.TimeZoneId,
             input.Recipe is { } recipe ? new(recipe.Size, (recipe.Ingredients ?? []).Select(item => new MixRecipeIngredient(item.Source, item.Share)).ToArray(),
                 recipe.Hour, recipe.Weekday, recipe.Broaden) : null);
+
+    // The playlist keeps each service song it chose, so its tracks need not be asked of their services again. A read
+    // fills in its own copy, never the playlist's.
+    private static Dictionary<string, Song> Stored(IReadOnlyList<SmartPlaylistItem> songs) =>
+        songs.Select(item => item.Song).Where(song => !song.IsLocal && !string.IsNullOrWhiteSpace(song.ExternalProvider))
+            .DistinctBy(song => song.Id, StringComparer.Ordinal).ToDictionary(song => song.Id, song => song.Copy(), StringComparer.Ordinal);
 
     private static Guid Owner(ProtocolExecutionContext execution) =>
         execution.Actor?.EffectiveUserId ?? throw new UnauthorizedAccessException();

@@ -30,7 +30,7 @@ public sealed class ItemDetailsReader(
     ItemMatchReader matches,
     ILibraryItemAccess libraryAccess,
     IProtocolProviderGateway? gateway = null, ILibraryIndexService? libraryIndex = null, LyricsRefreshStore? refreshStore = null,
-    ILogger<ItemDetailsReader>? logger = null)
+    ILogger<ItemDetailsReader>? logger = null, PersonalMixService? mixes = null)
 {
     // Every snapshot column but the payload, the largest by far.
     internal static readonly System.Linq.Expressions.Expression<Func<ExternalMetadataSnapshotRecord, ExternalMetadataSnapshotRecord>> WithoutPayload =
@@ -271,11 +271,21 @@ public sealed class ItemDetailsReader(
             song ??= observedSongs?.GetValueOrDefault(source.Id);
             readSongs.Add((source, recording, snapshot, song));
         }
+        // A mix's songs are stored with the mix, so a read of them (its rows' facts, a page of its tracks) finds them
+        // there instead of asking each song's service again, a few at a time.
+        var unstored = readSongs.Where(item => item.Song == null && (item.Source.Provider != "allstarr" || item.Recording != null))
+            .Select(item => item.Source.Id).ToArray();
+        if (unstored.Length > 0 && mixes != null)
+        {
+            var kept = await mixes.StoredSongsAsync(execution, unstored);
+            for (var index = 0; index < readSongs.Count && kept.Count > 0; index++)
+                if (readSongs[index].Song == null && kept.GetValueOrDefault(readSongs[index].Source.Id) is { } mixSong)
+                    readSongs[index] = readSongs[index] with { Song = mixSong };
+        }
         Step("stored songs");
-        // A song nothing is stored or cached for here, such as a mix row found by a background job or a song played long
-        // ago, is still the song the media-server item route opens: it is read from its service the same way, a few at a
-        // time and within a time limit, instead of being reported missing. A recording is read from the services its
-        // verified links name.
+        // A song nothing is stored or cached for here, such as a song played long ago, is still the song the media-server
+        // item route opens: it is read from its service the same way, a few at a time and within a time limit, instead
+        // of being reported missing. A recording is read from the services its verified links name.
         // A recording id that names no recording is unknown, and stays so.
         var unread = readSongs.Where(item => item.Song == null && (item.Source.Provider != "allstarr" || item.Recording != null))
             .Select(item => new SongFetch(item.Source, item.Source.Provider != "allstarr" ? [] : links
