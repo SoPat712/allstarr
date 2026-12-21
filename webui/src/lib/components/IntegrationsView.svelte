@@ -1,6 +1,5 @@
 <script lang="ts">
   import SourcesView from "$lib/components/SourcesView.svelte";
-  import SharedProviderHearts from "$lib/components/SharedProviderHearts.svelte";
   import "$lib/components/settings-surface.css";
   import SegmentedNav from "$lib/components/SegmentedNav.svelte";
 
@@ -55,6 +54,8 @@
     {focusAccount}
   />
   {#if administrator && section === "accounts" && !serviceId && !initialSource && !initialConnect}
-    <SharedProviderHearts {administrator} />
+    {#await import("$lib/components/SharedProviderHearts.svelte") then { default: SharedProviderHearts }}<SharedProviderHearts
+        {administrator}
+      />{/await}
   {/if}
 </section>

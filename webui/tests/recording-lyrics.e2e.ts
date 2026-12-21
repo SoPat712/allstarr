@@ -169,7 +169,7 @@ for (const width of [390, 1280])
       await dialog.getByRole("button", { name: /^(Connect|Save changes)$/ }).click();
       await expect.poll(() => created?.secret).toEqual({ userToken: debugInfo });
       await expect(dialog).toHaveCount(0);
-      await page.locator(".service-account").getByRole("button", { name: "Edit configuration", exact: true }).click();
+      await page.locator(".service-account").getByRole("button", { name: "Edit sign-in", exact: true }).click();
       const configure = page.getByRole("dialog", { name: "Configure Musixmatch" });
       await expect(configure.locator('textarea[name="userToken"]')).toHaveValue("");
       await expect(configure.getByText("Configured · replace", { exact: true })).toBeVisible();

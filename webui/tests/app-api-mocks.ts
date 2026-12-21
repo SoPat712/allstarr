@@ -1343,9 +1343,54 @@ async function mockSignedSessionExtension(page: Page, initial: Record<string, un
   let session: Record<string, unknown> = initial === "unavailable" ? { state: "signed_out" } : initial;
   let statusFailures = initial === "unavailable" ? 1 : 0;
   type SessionResponse = { status?: number; body: Record<string, unknown> };
-  const responses: Record<string, SessionResponse[]> = { start: [], grant: [], clear: [] };
+  const queued: Record<string, SessionResponse[]> = { start: [], grant: [], clear: [] };
   const writes: Array<{ action: string; body: Record<string, unknown> }> = [];
   const pending = { state: "verification_pending", verificationUrl: "https://verify.example.test/challenge/opaque" };
+  // The extension's service and the connection Allstarr made for it, whose card holds the sign-in.
+  await page.route("**/api/admin/ui/schema", route =>
+    route.fulfill({
+      json: {
+        ...schema,
+        providers: [
+          ...schema.providers,
+          {
+            id: "signed-audio",
+            name: "Signed Audio",
+            categories: ["streaming"],
+            accountSettings: [],
+            usesSignedSession: true,
+            implementationOrigin: "extension",
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/admin/provider-accounts", route => {
+    const fixture = responses["/api/admin/provider-accounts"] as { accounts: Record<string, unknown>[] };
+    return route.fulfill({
+      json: {
+        ...fixture,
+        accounts: [
+          ...fixture.accounts,
+          {
+            id: "signed-account",
+            providerId: "signed-audio",
+            displayName: "Signed Audio",
+            scope: "Shared",
+            ownerUserId: null,
+            automatic: true,
+            canManage: true,
+            canChangeAudience: true,
+            enabled: true,
+            revision: 1,
+            secret: { configured: false, revoked: false },
+            createdAt: "2026-01-01",
+            updatedAt: "2026-01-01",
+          },
+        ],
+      },
+    });
+  });
   await page.route("**/api/admin/extensions/packages", route =>
     route.fulfill({
       contentType: "application/json",
@@ -1383,7 +1428,7 @@ async function mockSignedSessionExtension(page: Page, initial: Record<string, un
     }
     const action = path.endsWith("/start") ? "start" : path.endsWith("/grant") ? "grant" : "clear";
     writes.push({ action, body: request.postDataJSON() as Record<string, unknown> });
-    const next: SessionResponse = responses[action].shift() ?? {
+    const next: SessionResponse = queued[action].shift() ?? {
       body:
         action === "start"
           ? pending
@@ -1402,7 +1447,7 @@ async function mockSignedSessionExtension(page: Page, initial: Record<string, un
     writes,
     pending,
     respond: (action: "start" | "grant" | "clear", body: Record<string, unknown>, status?: number) =>
-      responses[action].push({ status, body }),
+      queued[action].push({ status, body }),
     updatePackage: () => {
       revision++;
     },

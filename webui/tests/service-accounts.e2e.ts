@@ -282,10 +282,11 @@ test("account titles use provider definitions and keep custom labels in subtitle
   await expect(row.locator('td[data-label="Who can use it"]')).toHaveText("Everyone in the household");
   await row.getByRole("link", { name: /^Open Lumen Audio account, Road trip/ }).click();
   await expect(page.getByRole("heading", { name: "Lumen Audio", level: 2 })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Lumen Audio", exact: true }).locator(".source-facts")).toContainText(
-    "Everyone in the household · Road trip",
+  // The account's card names it and says who can use it, once.
+  await expect(page.locator(".service-account.focused .service-account-title strong")).toHaveText("Road trip");
+  await expect(page.locator(".service-account.focused .service-account-title small")).toHaveText(
+    "Everyone in the household",
   );
-  await expect(page.locator(".service-account.focused")).toContainText("Everyone in the household · Road trip");
 });
 
 test("Service settings actions keep phone touch targets", async ({ page }) => {
@@ -418,7 +419,7 @@ test("Integrations keep primary actions visible and report scoped degradation", 
   );
   await page.goto("#/sources");
   const lumenSource = page.locator(".source-row").filter({ hasText: "Lumen Audio" });
-  await expect(lumenSource).toContainText("Not measured yet");
+  await expect(lumenSource).toContainText("Streaming isn't working. Metadata works.");
   await lumenSource.getByRole("link").first().click();
   const sourceDetails = page.getByRole("dialog", { name: "Lumen Audio", exact: true });
   await sourceDetails.locator(".source-more > summary").click();
@@ -428,7 +429,7 @@ test("Integrations keep primary actions visible and report scoped degradation", 
   await expect(sourceDetails.getByText("Region")).toBeVisible();
   await expect(sourceDetails.getByText("ca", { exact: true })).toBeVisible();
   await expect(sourceDetails.getByRole("button", { name: "Connect account", exact: true })).toBeVisible();
-  await sourceDetails.getByRole("button", { name: "Edit configuration" }).click();
+  await sourceDetails.getByRole("button", { name: "Edit sign-in" }).click();
   const sourceEditor = page.getByRole("dialog", { name: "Configure Lumen Audio" });
   await expect(sourceEditor.getByRole("button", { name: "Region" })).toHaveText("ca");
   await expect(sourceEditor.getByLabel("Access token")).toHaveValue("");
@@ -461,7 +462,7 @@ test("Integrations keep primary actions visible and report scoped degradation", 
       return { contained: item.scrollWidth <= item.clientWidth, width: rect.width, x: rect.x };
     }),
   );
-  expect(appleProgress).toHaveLength(3);
+  expect(appleProgress).toHaveLength(2);
   expect(appleProgress.every(item => item.contained)).toBe(true);
   expect(
     Math.max(...appleProgress.map(item => item.width)) - Math.min(...appleProgress.map(item => item.width)),
@@ -474,9 +475,9 @@ test("Integrations keep primary actions visible and report scoped degradation", 
   await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
   const accountDetails = page.locator(".service-account.focused");
   await expect(page.getByRole("button", { name: "Check again", exact: true })).toBeVisible();
-  await expect(accountDetails.getByRole("button", { name: "Edit configuration" })).toBeVisible();
+  await expect(accountDetails.getByRole("button", { name: "Edit sign-in" })).toBeVisible();
   const metadataCapability = accountDetails.locator(".service-check").filter({ hasText: "Metadata" });
-  await expect(metadataCapability.locator('[data-slot="badge"]')).toHaveText("Ready");
+  await expect(metadataCapability.locator('[data-slot="badge"]')).toHaveText("Working");
   const successColor = await page.evaluate(() => {
     const sample = document.createElement("span");
     sample.style.color = "var(--color-success)";
@@ -1176,7 +1177,14 @@ for (const width of [390, 1280])
             ...schema,
             providers: [
               ...schema.providers,
-              { id: "signed-audio", name: "Signed Audio", categories: ["streaming"], accountSettings: [] },
+              {
+                id: "signed-audio",
+                name: "Signed Audio",
+                categories: ["streaming"],
+                accountSettings: [],
+                usesSignedSession: true,
+                implementationOrigin: "extension",
+              },
             ],
           },
         }),
@@ -1227,31 +1235,39 @@ for (const width of [390, 1280])
       );
       await page.goto("#/integrations/services/signed-audio");
       await openSourceSettings(page, "Signed Audio");
-      const panel = page.locator(".extension-session");
-      const audience = panel.locator(".extension-session-connection");
-      await expect(audience).toContainText("Who can use this sign-in");
-      await expect(audience).toContainText("Everyone in the household");
-      await expect(panel.getByRole("button", { name: "Signed connection", exact: true })).toHaveCount(0);
-      await expect(panel.getByRole("button", { name: /Add Personal connection/ })).toHaveCount(0);
+      // The connection's card says who can use it and holds its sign-in; the sign-in no longer repeats the audience.
+      const card = page.locator("#connection-account");
+      const panel = card.locator(".extension-session");
+      const audience = card.locator(".service-account-title small");
+      await expect(audience).toHaveText("Everyone in the household");
+      await expect(panel.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+      await expect(panel).not.toContainText("Who can use");
+      await expect(page.getByRole("button", { name: /Add Personal connection/ })).toHaveCount(0);
       const dialog = page.locator(".access-dialog");
-      // On a phone the settings sheet can still be settling when the first press lands.
-      await expect(async () => {
-        if (!(await dialog.isVisible())) await audience.getByRole("button", { name: "Change", exact: true }).click();
-        await expect(dialog).toBeVisible({ timeout: 2_000 });
-      }).toPass();
+      const editAccess = async () => {
+        // On a phone the settings sheet can still be settling when the first press lands.
+        await expect(async () => {
+          if (!(await dialog.isVisible())) {
+            await card.getByRole("button", { name: "Actions for Signed Audio", exact: true }).click();
+            await page.getByRole("menuitem", { name: "Edit access", exact: true }).click();
+          }
+          await expect(dialog).toBeVisible({ timeout: 2_000 });
+        }).toPass();
+      };
+      await editAccess();
       await dialog.getByRole("radio", { name: "Personal", exact: true }).check();
       await dialog.getByRole("button", { name: "Save access", exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(audienceWrites.at(-1)).toMatchObject({ scope: "Personal", ownerUserId: "user" });
-      await expect(audience).toContainText("Only Tester");
+      await expect(audience).toContainText("Only you");
       await expect(panel.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
-      await audience.getByRole("button", { name: "Change", exact: true }).click();
+      await editAccess();
       await dialog.getByRole("radio", { name: "Shared", exact: true }).check();
       await dialog.getByRole("button", { name: "Save access", exact: true }).click();
       await page.getByRole("button", { name: "Share with household", exact: true }).click();
       await expect(dialog).toBeHidden();
-      await expect(audience).toContainText("Everyone in the household");
-      expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await expect(audience).toHaveText("Everyone in the household");
+      expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       await page.screenshot({ path: `test-results/signed-audience-${width}-${theme}.png`, fullPage: true });
     });
   }
@@ -1336,16 +1352,13 @@ for (const width of [390, 1280])
       await expect(page.getByText(/Setup needed/)).toHaveCount(0);
       const check = page.locator(".service-check").filter({ hasText: "Streaming" }).first();
       await expect(check).toContainText("Needs sign-in");
-      // The account says it once, in its banner, instead of on every check.
+      // The account card says it once, in its own sign-in line, instead of on every check or in a second banner.
       await expect(check).not.toContainText("Sign in again");
-      const banner = page.locator(".account-sign-in");
-      await expect(banner).toContainText("Sign in to Signed Audio again");
-      await expect(banner).toContainText("Metadata and Streaming need it.");
+      await expect(page.locator(".account-sign-in")).toHaveCount(0);
+      const signIn = page.locator("#connection-account").getByRole("region", { name: "Sign-in" });
+      await expect(signIn).toContainText("Sign in needed.");
       await page.screenshot({ path: `test-results/needs-verification-${width}-${theme}.png`, fullPage: true });
-      await banner.getByRole("button", { name: "Sign in", exact: true }).click();
-      await expect(
-        page.locator(".extension-session").getByRole("button", { name: "Sign in", exact: true }),
-      ).toBeFocused();
+      await expect(signIn.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
   }

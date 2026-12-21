@@ -40,6 +40,8 @@
     type ProviderSummary,
     type UiSchema,
     type ScrobbleDelivery,
+    extensions,
+    type ExtensionPackage,
   } from "$lib/api";
   import ConnectivityBars from "$lib/components/ConnectivityBars.svelte";
   import SourceUseSettings from "$lib/components/SourceUseSettings.svelte";
@@ -48,10 +50,10 @@
   import SelectField from "$lib/components/SelectField.svelte";
   import { fieldValue } from "$lib/settings";
   import { relativeTime } from "$lib/activity";
+  import { sessionSummary } from "$lib/extensions";
   import { deliveryCounts, deliveryBreakdown } from "$lib/source-deliveries";
   import {
     accountSettings,
-    accountSubtitle,
     accountAudience,
     accountDisplayLabel,
     retryLine,
@@ -83,6 +85,9 @@
     settingDefault,
     sourceServerFields,
     sourceDescription,
+    serviceWorkSentence,
+    isPausedCheck,
+    sourceMetrics,
   } from "$lib/sources";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
 
@@ -155,6 +160,8 @@
           null,
       }));
   });
+  const playsMusic = (item: ProviderDefinition) =>
+    item.categories?.some(category => ["streaming", "download"].includes(category.toLowerCase())) ?? false;
   const tryable = new Set(["metadata", "lyrics", "playlist", "streaming", "download", "scrobbling"]);
 
   function openTry(
@@ -171,8 +178,11 @@
     tryOpen = true;
   }
 
-  function goToSignIn() {
-    const panel = document.querySelector<HTMLElement>(".extension-session");
+  // A session extension signs in inside its account card; take the reader there and focus the step to take.
+  function goToSignIn(account?: ProviderAccount) {
+    const panel = document.querySelector<HTMLElement>(
+      account ? `#connection-${CSS.escape(account.id)} .extension-session` : ".extension-session",
+    );
     if (!panel) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     panel.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
@@ -184,8 +194,10 @@
   // One banner per account says what needs a sign-in, instead of the same sentence on every check.
   function accountSignIn(account: ProviderAccount, capabilities: ProviderHealth[]) {
     if (account.leftover || !account.enabled) return null;
-    // A session extension's sign-in is its session: an older check that said "sign in" doesn't count once it's signed in.
+    // A session extension's sign-in is its session: an older check that said "sign in" doesn't count once it's signed in,
+    // and the card's own sign-in line says what to do.
     if (provider(account.providerId)?.usesSignedSession && account.session?.state === "signed-in") return null;
+    if (sessionPackage(account)) return null;
     const needing = capabilities
       .filter(item => !item.stale && !item.ready && checkGuide(item.reasonCode)?.signIn)
       .map(item => checkName(item.capability));
@@ -201,12 +213,47 @@
     };
   }
   function signIn(account: ProviderAccount) {
-    if (provider(account.providerId)?.usesSignedSession) goToSignIn();
+    if (provider(account.providerId)?.usesSignedSession) goToSignIn(account);
     else configure(account);
+  }
+  // Extension packages, read only when an administrator opens a service whose extension keeps a sign-in.
+  let packages = $state<ExtensionPackage[]>([]);
+  let packagesRead = "";
+  $effect(() => {
+    const source = pageSource;
+    if (!administrator || !source?.usesSignedSession || packagesRead === source.id) return;
+    packagesRead = source.id;
+    void extensions
+      .packages()
+      .then(items => {
+        packages = items;
+      })
+      .catch(() => {});
+  });
+  // The sign-in of an extension connection in a sentence, for readers who don't manage it.
+  function sessionLine(account: ProviderAccount) {
+    const state = account.session?.state ?? "signed-out";
+    const summary = sessionSummary({
+      state:
+        state === "signed-in"
+          ? "signed_in"
+          : state === "needs-verification"
+            ? "verification_pending"
+            : state === "expired"
+              ? "expired"
+              : "signed_out",
+      expiresAt: account.session?.expiresAt,
+      renewsAutomatically: account.session?.renewsAutomatically,
+    });
+    return `${summary.label}. ${summary.detail}`;
+  }
+  // The extension package whose sign-in an account card shows, when an administrator can act on it.
+  function sessionPackage(account: ProviderAccount) {
+    if (!administrator || account.leftover || !provider(account.providerId)?.usesSignedSession) return undefined;
+    return packages.find(item => item.active && item.usesSignedSession && item.extensionId === account.providerId);
   }
   let appleStatus = $state<AppleDownloadStatus | null>(null);
   let appleStatusError = $state("");
-  let applePlaybackResult = $state("");
   let appleRequest = 0;
   const appleAccount = $derived(
     accounts.find(
@@ -282,15 +329,8 @@
     const details = cause instanceof ApiError ? (normalizeResponse(cause.details) as DiagnosticFailure) : {};
     return diagnosticFailureMessage({ ...details, capability });
   }
-  async function testApplePlayback() {
-    if (!appleAccount?.canManage || action) return;
-    const result = await test(appleAccount);
-    if (result?.metric === "cts")
-      applePlaybackResult =
-        (result.healthy ?? result.success) ? "Playback test passed." : diagnosticFailureMessage(result);
-    else await measure(appleAccount);
-  }
   let configureOpen = $state(false);
+  let checkingAll = $state(false);
   let accessOpen = $state(false);
   let selectedAccount = $state<ProviderAccount | null>(null);
   let listFilter = $state("attention");
@@ -500,24 +540,80 @@
       undoing = false;
     }
   }
-  function sourceFact(item: ProviderDefinition) {
+  // What a service row and the panel's summary say about a service, after its one word.
+  function sourceState(item: ProviderDefinition) {
     const problem = sourceProblemLabel(item, accounts, health);
     const state = sourceStatus(item, accounts, health);
     const timing = sourceTimingLabel(item, summary(item.id));
-    const fact =
-      item.useMode === "off" || state === "disabled"
-        ? "Not used"
-        : problem
-          ? workSentence(sourceWork(item).working, sourceWork(item).failing, sourceWork(item).paused) || problem
-          : state === "needs_verification"
-            ? "Sign in again to use it"
-            : state === "needs_config"
-              ? accountOff(item)
-                ? "Sign in again to switch the account on"
-                : "Connect an account to use this source"
-              : [qualityOf(item.id), timing === "Not applicable" ? "" : timing].filter(Boolean).join(" · ") ||
-                (sourceNeedsAccount(item) ? "Account connected" : "No account needed");
-    return `${sourceOriginLabel(item)} · ${fact}`;
+    return item.useMode === "off" || state === "disabled"
+      ? "Not used"
+      : problem || state === "degraded"
+        ? sourceWorkLine(item) || problem || "Some checks aren't passing"
+        : state === "needs_verification"
+          ? "Sign in again to use it"
+          : state === "needs_config"
+            ? accountOff(item)
+              ? "Sign in again to switch the account on"
+              : "Connect an account to use this source"
+            : [qualityOf(item.id), ["Not applicable", "Not measured yet"].includes(timing) ? "" : timing]
+                .filter(Boolean)
+                .join(" · ") ||
+              (sourceNeedsAccount(item)
+                ? "Account connected"
+                : automaticOnly(item)
+                  ? "Connects by itself"
+                  : "No account needed");
+  }
+  function sourceFact(item: ProviderDefinition) {
+    return `${sourceOriginLabel(item)} · ${sourceState(item)}`;
+  }
+  // The panel's summary: the service's state and when it was last checked. The header already names its origin.
+  function panelSentence(item: ProviderDefinition) {
+    const state = sourceStatus(item, accounts, health);
+    const line = ["healthy", "degraded"].includes(state)
+      ? sourceWorkLine(item) || sourceState(item)
+      : sourceState(item);
+    const checkedAt = sourceMetrics(item, inUseChecks(item)).checkedAt;
+    return checkedAt && item.useMode !== "off" && state !== "disabled"
+      ? `${line} Checked ${relativeTime(checkedAt)}.`.replace(/([^.])\s+Checked/, "$1. Checked")
+      : line;
+  }
+  // A service whose only connections are ones its extension made by itself: nobody signs in to it.
+  const automaticOnly = (item: ProviderDefinition) => {
+    const own = providerAccounts(item.id).filter(account => !account.leftover);
+    return own.length > 0 && own.every(account => account.automatic);
+  };
+  // The checks of a service that count: its own and those of accounts in use, never a leftover's.
+  const inUseChecks = (item: ProviderDefinition) =>
+    providerHealth(item.id).filter(check => !check.accountLeftover && !check.stale);
+  // When the service lets Allstarr use what it paused again: the soonest retry it gave.
+  function sourceRetryAt(item: ProviderDefinition) {
+    return (
+      inUseChecks(item)
+        .filter(check => isPausedCheck(check))
+        .map(check => check.retryAt ?? check.automaticRetryAt)
+        .filter((value): value is string => Boolean(value))
+        .toSorted()[0] ??
+      providerAccounts(item.id)
+        .map(account => account.retryAt)
+        .filter((value): value is string => Boolean(value))
+        .toSorted()[0]
+    );
+  }
+  function sourceWorkLine(item: ProviderDefinition) {
+    return serviceWorkSentence(
+      inUseChecks(item),
+      id => {
+        const account = accounts.find(entry => entry.id === id);
+        if (!account) return "one account";
+        const label = accountDisplayLabel(account, item.name);
+        if (label) return label;
+        if (account.scope === "Shared") return "the shared account";
+        if (account.ownerUserId === currentUserId) return "your account";
+        return account.ownerDisplayName ? `${account.ownerDisplayName}'s account` : "a personal account";
+      },
+      sourceRetryAt(item),
+    );
   }
   // An account that is connected but switched off (an imported one whose sign-in failed) is not missing setup.
   const accountOff = (item: ProviderDefinition) =>
@@ -580,7 +676,7 @@
           ? { working: account.working ?? [], failing: [], paused: account.failing ?? [] }
           : { working: account.working ?? [], failing: account.failing ?? [], paused: [] }
         : workSplit(capabilities);
-    return workSentence(split.working, split.failing, split.paused);
+    return workSentence(split.working, split.failing, split.paused, account.retryAt);
   }
   const panelIndex = $derived(
     panelAccount
@@ -607,18 +703,28 @@
       providerHealth(item.id).some(check => check.canTest)
     );
   }
+  // Check again checks every account of the service in use, one after another, or the service itself without one.
   async function checkSource(item: ProviderDefinition) {
-    const account = providerAccounts(item.id).find(
-      account => account.enabled && account.canManage && !account.leftover,
-    );
-    if (account) await test(account);
-    else {
+    const own = providerAccounts(item.id).filter(account => account.enabled && account.canManage && !account.leftover);
+    if (own.length) {
+      checkingAll = true;
+      try {
+        for (const account of own) await test(account);
+      } finally {
+        checkingAll = false;
+      }
+    } else {
       const check = item.runtimeCapabilities?.find(check => check.canTest);
       const capability = check?.id ?? providerHealth(item.id).find(check => check.canTest)?.capability;
       if (capability) await testWithoutAccount(item, capability);
     }
   }
   const canManageAllAccounts = $derived(administrator);
+  // An account has something to sign in with only when its service asks for settings; extension connections that sign
+  // in through their own sign-in, and automatic ones, have none.
+  const editsSignIn = (account: ProviderAccount) =>
+    !account.automatic &&
+    accountSettings(provider(account.providerId) ?? { id: account.providerId, name: account.displayName }).length > 0;
 
   function provider(id: string) {
     return providers.find(item => item.id.toLowerCase() === id.toLowerCase());
@@ -662,7 +768,10 @@
     error = "";
     const requests: Promise<unknown>[] = [home.schema(), sources.accounts()];
     if (administrator) requests.push(home.providers(), sources.health(), sources.cts(), settings.config());
+    // A session extension's package revision changes when it updates; its sign-in actions must send the current one.
+    const packagesRequest = administrator && pageSource?.usesSignedSession ? extensions.packages() : null;
     const results = await Promise.allSettled(requests);
+    if (packagesRequest) packages = await packagesRequest.catch(() => packages);
     if (results[0].status === "fulfilled") schema = results[0].value as UiSchema;
     if (results[1].status === "fulfilled") {
       const response = results[1].value as {
@@ -729,7 +838,7 @@
     if (item.id === "apple-musickit")
       return "Browse the public catalog and connect your personal library with a Media User Token and storefront. Playback, downloads and synced lyrics use the same account after step 2.";
     if (item.id === "spotiflac-apple-music")
-      return "Apple Music extension metadata and Media User Token lyrics, including configured translation or pronunciation.";
+      return "Apple Music song details, playlists and lyrics through an extension, including configured translation or pronunciation.";
     if (item.description) return sourceDescription(item.description);
     const uses: Record<string, string> = {
       metadata: "song details",
@@ -855,11 +964,7 @@
       const pausedOnly = Boolean(parts?.paused.length && !parts.failing.length);
       if (pausedOnly) {
         const retryAt = result.capabilities?.find(item => item.retryAt)?.retryAt;
-        checkNotification(
-          key,
-          `${name}: ${workSentence(parts!.working, [], parts!.paused)}${retryAt ? ` ${retryLine(retryAt).replace("The service asked Allstarr to slow down. ", "")}` : ""}`,
-          "info",
-        );
+        checkNotification(key, `${name}: ${workSentence(parts!.working, [], parts!.paused, retryAt)}`, "info");
       } else if (diagnosticIsNeutral(result))
         checkNotification(key, diagnosticFailureMessage({ ...result, capability }), "info");
       else checkNotification(key, message, (result.healthy ?? result.success) ? "success" : "error");
@@ -920,12 +1025,10 @@
         ? `${provider(account.providerId)?.name ?? account.providerId} click-to-stream measured${result.seekRung ? `: ${humanize(result.seekRung)}` : ""}.`
         : diagnosticFailureMessage(result);
       toast.show(message, passed ? "success" : diagnosticIsNeutral(result) ? "info" : "error");
-      if (account.providerId === "apple-musickit") applePlaybackResult = passed ? "Playback test passed." : message;
       await refresh();
     } catch (cause) {
       const message = diagnosticError(cause);
       toast.error(message);
-      if (account.providerId === "apple-musickit") applePlaybackResult = message;
     } finally {
       action = "";
     }
@@ -999,24 +1102,25 @@
     onSaved={refresh}
     onUndo={(providerId, run) => (sourceUndo = { providerId, run })}
   />
+  {@const plays = playsMusic(source)}
+  {@const signIns = signInsFor(source.id)}
+  <!-- Only facts that apply: sound quality and start time for services that play music, accounts where anyone signs in. -->
   <dl class="source-facts">
-    <dt>Quality</dt>
-    <dd>{qualityOf(source.id) || "Not measured yet"}</dd>
+    {#if plays}<dt>Quality</dt>
+      <dd>{qualityOf(source.id) || "Not measured yet"}</dd>{/if}
     <dt>Score</dt>
     <dd>{scoreOf(source.id) ?? "Not measured yet"}</dd>
-    <dt>Accounts</dt>
-    <dd>
-      {#if signInsFor(source.id).length}{signInsFor(source.id).filter(account => account.enabled).length} of {signInsFor(
-          source.id,
-        ).length} on{:else if providerAccounts(source.id).length}None needed. Allstarr connects by itself{:else}None{/if}
-    </dd>
-    <dt>Start time</dt>
-    <dd>
-      {sourceStartTimeLabel(
-        measurements.find(item => item.providerId === source.id),
-        scores.find(item => item.providerId.toLowerCase() === source.id.toLowerCase()),
-      )}
-    </dd>
+    {#if signIns.length || sourceNeedsAccount(source)}<dt>Accounts</dt>
+      <dd>
+        {#if signIns.length}{signIns.filter(account => account.enabled).length} of {signIns.length} on{:else}None{/if}
+      </dd>{/if}
+    {#if plays}<dt>Start time</dt>
+      <dd>
+        {sourceStartTimeLabel(
+          measurements.find(item => item.providerId === source.id),
+          scores.find(item => item.providerId.toLowerCase() === source.id.toLowerCase()),
+        )}
+      </dd>{/if}
   </dl>
 {/snippet}
 
@@ -1027,8 +1131,11 @@
   >
     Account details
   </DropdownMenu.Item>
-  {#if account.canManage}<DropdownMenu.Item class="bits-menu-item" onSelect={() => configure(account)}>
-      Sign in again
+  {#if account.canManage && editsSignIn(account)}<DropdownMenu.Item
+      class="bits-menu-item"
+      onSelect={() => configure(account)}
+    >
+      Edit sign-in
     </DropdownMenu.Item>{/if}
   {#if account.canChangeAudience}<DropdownMenu.Item class="bits-menu-item" onSelect={() => manageAccess(account)}>
       Edit access
@@ -1161,6 +1268,9 @@
 )}
   {@const guide = check.ready ? null : checkGuide(check.reasonCode)}
   {@const apple = check.reasonCode === "apple-download-sign-in-required"}
+  {@const pausedUntil = isPausedCheck(check)
+    ? ((check as ProviderHealth).retryAt ?? (check as ProviderHealth).automaticRetryAt)
+    : null}
   <li class="service-check">
     <span class="service-check-name">{label}</span>
     <span class="service-check-status"><Badge state={checkStatusState(check)}>{checkStatusLabel(check)}</Badge></span>
@@ -1195,11 +1305,9 @@
     {:else}<span></span>{/if}
     <!-- Sign-in problems are explained once, in the account's banner. -->
     {#if (guide && !(guide.signIn && signInBanner)) || apple}<p class="service-check-reason">
-        {#if guide && !(guide.signIn && signInBanner)}{guide.step}{#if guide.signIn}{" "}<button
-              type="button"
-              class="text-button"
-              onclick={goToSignIn}
-            >
+        {#if guide && !(guide.signIn && signInBanner)}{pausedUntil
+            ? retryLine(pausedUntil)
+            : guide.step}{#if guide.signIn}{" "}<button type="button" class="text-button" onclick={() => goToSignIn()}>
               Sign in
             </button>{/if}{/if}{#if apple}{#if administrator}<button
               type="button"
@@ -1297,14 +1405,20 @@
 {/snippet}
 
 {#snippet servicePage(source: ProviderDefinition)}
-  {@const sourceAccounts = providerAccounts(source.id)}
+  {@const allAccounts = providerAccounts(source.id)}
+  <!-- An account's own panel shows only that account; the service panel shows them all. -->
+  {@const sourceAccounts = panelAccount ? allAccounts.filter(account => account.id === panelAccount.id) : allAccounts}
+  {@const inUse = allAccounts.filter(account => !account.leftover)}
   {@const fields = accountSettings(source)}
-  {@const streams = source.categories?.some(item => ["streaming", "download"].includes(item.toLowerCase())) ?? false}
+  <!-- Some settings are used once to sign in and never kept, so there is nothing to show for them afterwards. -->
+  {@const shownFields = fields.filter(field => !(source.id === "lastfm" && field.key === "password"))}
+  {@const streams = source.categories?.some(item => item.toLowerCase() === "streaming") ?? false}
+  {@const nothingToSignIn = automaticOnly(source) && !fields.length && !source.usesSignedSession}
   {@const usesAccounts = sourceNeedsAccount(source) || fields.length > 0 || sourceAccounts.length > 0}
   <section class="service-page service-advanced" aria-label={`${source.name} settings and tests`}>
     <p class="service-description">{sourcePurpose(source)}</p>
     <div class="panel-secondary-actions">
-      {#if administrator && streams && !sourceNeedsAccount(source)}<Button
+      {#if administrator && streams && !sourceNeedsAccount(source) && !inUse.length}<Button
           variant="outline"
           size="sm"
           disabled={Boolean(action)}
@@ -1312,7 +1426,7 @@
         >
           Measure start time
         </Button>{/if}
-      {#if canConnectAccounts && usesAccounts}<Button
+      {#if canConnectAccounts && usesAccounts && !nothingToSignIn && !panelAccount}<Button
           variant="outline"
           size="sm"
           onclick={() => {
@@ -1349,14 +1463,15 @@
       <section class="settings-card service-accounts" aria-labelledby="service-accounts-title">
         <header>
           <div>
-            <h3 id="service-accounts-title">Accounts</h3>
-            <small>
-              {sourceAccounts.length && sourceAccounts.every(account => account.automatic || account.leftover)
-                ? "Nobody signs in to this service; Allstarr connects by itself."
-                : sourceNeedsAccount(source)
+            <h3 id="service-accounts-title">
+              {panelAccount ? "This account" : automaticOnly(source) ? "Connection" : "Accounts"}
+            </h3>
+            <!-- An automatic connection says what it is on its own card. -->
+            {#if !automaticOnly(source) && !panelAccount}<small>
+                {sourceNeedsAccount(source)
                   ? "This service needs an account to work."
                   : "Optional accounts unlock more of this service."}
-            </small>
+              </small>{/if}
           </div>
         </header>
         {#each sourceAccounts as account (account.id)}
@@ -1392,6 +1507,8 @@
                 </div>{/if}
             </article>
           {:else}
+            {@const pkg = sessionPackage(account)}
+            {@const session = provider(account.providerId)?.usesSignedSession}
             <article
               class="service-account"
               id={`connection-${account.id}`}
@@ -1406,17 +1523,72 @@
                   </strong>
                   <small>
                     {account.automatic
-                      ? "Allstarr connects to this service by itself. There's nothing to sign in to."
-                      : accountOwnershipLabel(account, currentUserId)}
+                      ? session
+                        ? `Allstarr made it for the extension · ${accountAudience(account, currentUserId)}`
+                        : "Allstarr connects to this service by itself. There's nothing to sign in to."
+                      : accountOwnershipLabel(account, currentUserId, false)}
                   </small>
                 </span>
-                <StatePill tone={sourceWordTone(word)} text={word} />
+                <span class="service-account-state">
+                  <StatePill tone={sourceWordTone(word)} text={word} />
+                  {#if account.canChangeAudience || (account.canManage && !panelAccount)}
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger
+                        class="icon-button"
+                        disabled={Boolean(action)}
+                        aria-label={`Actions for ${account.displayName}`}
+                      >
+                        <MoreHorizontal size={18} aria-hidden="true" />
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Portal>
+                        <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
+                          {#if account.canChangeAudience}<DropdownMenu.Item
+                              class="bits-menu-item"
+                              onSelect={() => manageAccess(account)}
+                            >
+                              Edit access
+                            </DropdownMenu.Item>{/if}
+                          <!-- In an account's own panel its switch and Remove sit in the panel itself. -->
+                          {#if account.canManage && !panelAccount}<DropdownMenu.Item
+                              class="bits-menu-item"
+                              disabled={Boolean(action)}
+                              onSelect={() => void toggle(account)}
+                            >
+                              {account.enabled ? "Turn off" : "Turn on"}
+                            </DropdownMenu.Item><DropdownMenu.Separator /><DropdownMenu.Item
+                              class="bits-menu-item danger-item"
+                              disabled={Boolean(action)}
+                              onSelect={() => {
+                                removal = account;
+                                removeOpen = true;
+                              }}
+                            >
+                              Remove
+                            </DropdownMenu.Item>{/if}
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Portal>
+                    </DropdownMenu.Root>
+                  {/if}
+                </span>
               </header>
-              {#if account.enabled && (accountWork(account, capabilities) || account.checkedAt)}
-                <p class="service-account-work">
-                  {accountWork(account, capabilities)}{#if account.checkedAt}{" "}Checked {relativeTime(
-                      account.checkedAt,
-                    )}.{/if}
+              <!-- With one account the service's summary already says what works from its checks; several accounts, an
+                account's own panel, or an account known only by its summary say it on the card. -->
+              {#if account.enabled && (inUse.length > 1 || panelAccount || !capabilities.length) && accountWork(account, capabilities)}
+                <p class="service-account-work">{accountWork(account, capabilities)}</p>
+              {/if}
+              {#if pkg && account.enabled}
+                {#await import("$lib/components/ExtensionSessionPanel.svelte") then { default: ExtensionSessionPanel }}
+                  <ExtensionSessionPanel
+                    item={pkg}
+                    accountId={account.id}
+                    canManage={account.canManage}
+                    onchanged={refreshAndFollow}
+                  />
+                {/await}
+              {:else if session && account.session && account.enabled}
+                <p class="extension-session-state">
+                  <strong>Sign-in</strong>
+                  <span>{sessionLine(account)}</span>
                 </p>
               {/if}
               {#if signInNeeded && account.enabled}
@@ -1442,7 +1614,7 @@
                         tryable.has(capability.capability.toLowerCase())
                         ? () => openTry(source, account, capability.capability)
                         : undefined,
-                      Boolean(signInNeeded),
+                      Boolean(signInNeeded) || Boolean(pkg),
                     )}
                   {/each}
                 </ul>
@@ -1452,9 +1624,9 @@
                   Apple's web-player token couldn't be fetched. Run this account's test again later.
                 </p>
               {/if}
-              {#if fields.length || accountCts}
+              {#if shownFields.length || accountCts}
                 <dl class="service-settings">
-                  {#each fields as field}
+                  {#each shownFields as field}
                     <div>
                       <dt>{field.label}</dt>
                       <dd>{accountSettingValue(account, field)}</dd>
@@ -1471,66 +1643,25 @@
                   Move your Spotify collection
                 </Button>
               {/if}
-              <div class="service-account-actions">
-                {#if administrator && account.canManage && sourceAccounts.filter(item => !item.leftover).length > 1}<Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={!account.enabled || Boolean(action)}
-                    onclick={() => void test(account)}
-                  >
-                    {action === `${account.id}:all` ? "Checking…" : "Check this account"}
-                  </Button>{/if}
-                {#if administrator && account.canManage && streams}<Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={!account.enabled || Boolean(action)}
-                    onclick={() => void measure(account)}
-                  >
-                    {action === `${account.id}:cts` ? "Measuring…" : "Measure playback start"}
-                  </Button>{/if}
-                {#if account.canManage}<Button variant="text" size="sm" onclick={() => configure(account)}>
-                    Edit configuration
-                  </Button>{/if}
-                {#if account.canManage || account.canChangeAudience}
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger
-                      class="icon-button"
-                      disabled={Boolean(action)}
-                      aria-label={`Actions for ${account.displayName}`}
+              {#if (administrator && account.canManage && streams) || (account.canManage && editsSignIn(account))}
+                <div class="service-account-actions">
+                  {#if administrator && account.canManage && streams}<Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!account.enabled || Boolean(action)}
+                      onclick={() => void measure(account)}
                     >
-                      <MoreHorizontal size={18} aria-hidden="true" />
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                      <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-                        {#if account.canChangeAudience}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            onSelect={() => manageAccess(account)}
-                          >
-                            Edit access
-                          </DropdownMenu.Item>{/if}
-                        {#if account.canManage}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            disabled={Boolean(action)}
-                            onSelect={() => void toggle(account)}
-                          >
-                            {account.enabled ? "Turn off" : "Turn on"}
-                          </DropdownMenu.Item>{/if}
-                        <DropdownMenu.Separator />
-                        {#if account.canManage}<DropdownMenu.Item
-                            class="bits-menu-item danger-item"
-                            disabled={Boolean(action)}
-                            onSelect={() => {
-                              removal = account;
-                              removeOpen = true;
-                            }}
-                          >
-                            Remove
-                          </DropdownMenu.Item>{/if}
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
-                  </DropdownMenu.Root>
-                {/if}
-              </div>
+                      {action === `${account.id}:cts` ? "Measuring…" : "Measure playback start"}
+                    </Button>{/if}
+                  {#if account.canManage && editsSignIn(account)}<Button
+                      variant="text"
+                      size="sm"
+                      onclick={() => configure(account)}
+                    >
+                      Edit sign-in
+                    </Button>{/if}
+                </div>
+              {/if}
             </article>
           {/if}
         {:else}
@@ -1627,20 +1758,6 @@
             </div>
             {#if administrator}<Button variant="secondary" onclick={() => (appleDownloadOpen = true)}>
                 {appleStatus?.logged_in ? "Manage Apple Music sign-in" : "Sign in to Apple Music"}
-              </Button>{/if}
-          </li>
-          <li>
-            <div>
-              <strong>3. Test playback</strong>
-              <p>Check the saved account and measure how quickly its audio starts.</p>
-              {#if applePlaybackResult}<p role="status">{applePlaybackResult}</p>{/if}
-            </div>
-            {#if administrator}<Button
-                variant="outline"
-                disabled={!appleAccount?.canManage || Boolean(action)}
-                onclick={() => void testApplePlayback()}
-              >
-                Test playback
               </Button>{/if}
           </li>
         </ol>
@@ -1844,7 +1961,12 @@
           ? providerDisplayName(providers, panelAccount.providerId)
           : (pageSource?.name ?? "Source unavailable")}
         description={panelAccount
-          ? `${panelAccount.scope === "Personal" ? "Personal account" : "Shared account"} · ${panelAccount.ownerDisplayName || panelAccount.displayName}`
+          ? [
+              panelAccount.scope === "Personal" ? "Personal account" : "Shared account",
+              accountDisplayLabel(panelAccount, providerDisplayName(providers, panelAccount.providerId)),
+            ]
+              .filter(Boolean)
+              .join(" · ")
           : pageSource
             ? `${sourceOriginLabel(pageSource)} · ${(pageSource.categories ?? []).map(humanize).join(", ")}`
             : "This source may have been removed"}
@@ -1867,17 +1989,12 @@
                   onchanged={() => deliveryRefresh++}
                 />{/await}
             {/if}
+            <!-- Who can use it and its settings are on the account's card below; here only who added it and when. -->
             <dl class="source-facts">
-              <dt>Owner</dt>
-              <dd>{panelAccount.ownerDisplayName || panelAccount.creatorDisplayName || "Unknown"}</dd>
-              <dt>Who can use it</dt>
-              <dd>{accountSubtitle(panelAccount, currentUserId)}</dd>
+              <dt>Added by</dt>
+              <dd>{panelAccount.creatorDisplayName || panelAccount.ownerDisplayName || "Allstarr"}</dd>
               <dt>Connected</dt>
               <dd>{new Date(panelAccount.createdAt).toLocaleDateString()}</dd>
-              {#each accountSettings(pageSource ?? { id: panelAccount.providerId, name: panelAccount.displayName }) as field}<dt>
-                  {field.label}
-                </dt>
-                <dd>{accountSettingValue(panelAccount, field)}</dd>{/each}
             </dl>
             {#if panelAccount.canManage}
               <div class="account-send-setting">
@@ -1898,28 +2015,16 @@
                   }}
                 />
               </div>
-              <Button variant="outline" onclick={() => configure(panelAccount)}>Sign in again</Button>
             {/if}
-            {#if panelAccount.canChangeAudience}<Button variant="text" onclick={() => manageAccess(panelAccount)}>
-                Edit access
-              </Button>{/if}
-            {#if panelAccount.providerId === "spotify" && panelAccount.scope === "Personal" && panelAccount.enabled && panelAccount.ownerUserId === currentUserId}<Button
-                variant="outline"
-                href={`#/library/import?account=${encodeURIComponent(panelAccount.id)}`}
-              >
-                Move your Spotify collection
-              </Button>{/if}
             {#if pageSource}<AdvancedFold placement="flush" class="source-more" label="Settings and tests" open>
                 {@render servicePage(pageSource)}
               </AdvancedFold>{/if}
           {:else if pageSource}
             <div class="source-summary" data-tone={sourceTone(pageSource)} role="status">
               <StatePill tone={sourceTone(pageSource)} text={sourceLabel(pageSource)} />
-              <p>{sourceFact(pageSource)}</p>
-              {#if needsSetup.includes(pageSource)}<p>
-                  {providerHealth(pageSource.id).some(check => !check.canAttempt && check.enabled && check.supported)
-                    ? "Playback skips this source while it is paused. Other sources can still play."
-                    : "Playback can use other available sources. Open the latest checks for the next step."}
+              <p>{panelSentence(pageSource)}</p>
+              {#if needsSetup.includes(pageSource) && providerHealth(pageSource.id).some(check => !check.canAttempt && check.enabled && check.supported && !isPausedCheck(check))}<p>
+                  Allstarr skips what's paused here until it works again. Your other sources fill in.
                 </p>{/if}
             </div>
             {#if administrator}
@@ -1979,15 +2084,20 @@
                     extensionId={pageSource.id}
                     onchanged={refreshAndFollow}
                   />{/await}{/if}
-              {#if signInsFor(pageSource.id).length}<Button variant="outline" href="#/sources/accounts">
+              {#if signInsFor(pageSource.id).length && !panelAccount}<Button
+                  variant="outline"
+                  href="#/sources/accounts"
+                >
                   Accounts
                 </Button>{/if}
             {/if}
             {#if administrator && pageSource && (!panelAccount || !["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId))}<Button
-                disabled={Boolean(action) || (panelAccount ? !panelAccount.canManage : !canCheckSource(pageSource))}
+                disabled={Boolean(action) ||
+                  checkingAll ||
+                  (panelAccount ? !panelAccount.canManage : !canCheckSource(pageSource))}
                 onclick={() => (panelAccount ? void test(panelAccount) : void checkSource(pageSource!))}
               >
-                {action ? "Checking…" : "Check again"}
+                {action || checkingAll ? "Checking…" : "Check again"}
               </Button>{/if}
           </div>
         {/snippet}

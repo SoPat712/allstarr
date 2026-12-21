@@ -653,12 +653,16 @@ test("extension sign-in shows automatic renewal without starting verification", 
   });
   await page.goto("#/integrations/services/signed-audio");
   const panel = page.getByRole("region", { name: "Sign-in" });
-  await expect(
-    panel.getByText(
-      `Renews automatically. Session valid until ${new Date("2099-06-15T12:00:00Z").toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`,
-      { exact: true },
-    ),
-  ).toBeVisible();
+  // The sign-in sits in the card of the connection Allstarr made for the extension, not in the Extension section.
+  await expect(page.locator("#connection-signed-account").getByRole("region", { name: "Sign-in" })).toBeVisible();
+  await expect(page.locator(".service-extension .extension-session")).toHaveCount(0);
+  await expect(page.locator("#connection-signed-account .service-account-title")).toContainText(
+    "Allstarr made it for the extension",
+  );
+  await expect(page.locator("#connection-signed-account")).not.toContainText("nothing to sign in to");
+  await expect(panel).toContainText(
+    `Signed in. Renews automatically. Session valid until ${new Date("2099-06-15T12:00:00Z").toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`,
+  );
   await expect(panel.getByRole("status")).toContainText("Last automatic renewal failed");
   await expect(panel.getByRole("status")).toContainText("Your sign-in was kept");
   await expect(panel.getByRole("button", { name: "Start verification" })).toHaveCount(0);
@@ -678,7 +682,8 @@ test("extension sign-in goes to the sign-in helper without opening the verificat
   ).toBeVisible();
   await expect(panel.getByRole("link", { name: "Open verification page" })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Refresh" })).toBeVisible();
-  expect(mock.writes.at(-1)).toEqual({ action: "start", body: { expectedRevision: 1 } });
+  // The card signs in its own connection, so each write names it.
+  expect(mock.writes.at(-1)).toEqual({ action: "start", body: { expectedRevision: 1, accountId: "signed-account" } });
 });
 
 test("extension sign-in offers the verification page only after the sign-in helper could not sign in", async ({
@@ -694,7 +699,10 @@ test("extension sign-in offers the verification page only after the sign-in help
   await expect(panel.getByRole("button", { name: "Try the helper again" })).toBeVisible();
   await panel.getByRole("button", { name: "Verify by hand" }).click();
   await expect(panel.getByRole("link", { name: "Open verification page" })).toBeVisible();
-  expect(mock.writes.at(-1)).toEqual({ action: "start", body: { expectedRevision: 1, manual: true } });
+  expect(mock.writes.at(-1)).toEqual({
+    action: "start",
+    body: { expectedRevision: 1, accountId: "signed-account", manual: true },
+  });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -736,17 +744,13 @@ test("extension sign-in explains each verification step and failure", async ({ p
   await panel.getByLabel("Sign-in link or code").fill("signed-audio://auth?grant=fresh");
   await panel.getByRole("button", { name: "Complete sign-in" }).click();
   await expect(panel.getByRole("status")).toHaveText("Signed in.");
-  await expect(panel.getByText("Signed in", { exact: true })).toBeVisible();
-  await expect(
-    panel.getByText(
-      `Session valid until ${new Date("2099-06-15T12:00:00Z").toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`,
-      { exact: true },
-    ),
-  ).toBeVisible();
+  await expect(panel.locator(".extension-session-state")).toContainText(
+    `Signed in. Session valid until ${new Date("2099-06-15T12:00:00Z").toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`,
+  );
   await expect(panel.getByLabel("Sign-in link or code")).toHaveCount(0);
   expect(mock.writes.at(-1)).toEqual({
     action: "grant",
-    body: { grant: "signed-audio://auth?grant=fresh", expectedRevision: 1 },
+    body: { grant: "signed-audio://auth?grant=fresh", expectedRevision: 1, accountId: "signed-account" },
   });
 
   const signOut = panel.getByRole("button", { name: "Sign out" });
@@ -762,7 +766,7 @@ test("extension sign-in explains each verification step and failure", async ({ p
   await expect(confirm).toBeHidden();
   await expect(panel.getByRole("status")).toHaveText("Signed out.");
   await expect(panel.getByText("Not signed in")).toBeVisible();
-  expect(mock.writes.at(-1)).toEqual({ action: "clear", body: { expectedRevision: 1 } });
+  expect(mock.writes.at(-1)).toEqual({ action: "clear", body: { expectedRevision: 1, accountId: "signed-account" } });
 });
 
 test("extension sign-in recovers from expiry, cancellation and package changes on a small screen", async ({ page }) => {
@@ -776,7 +780,7 @@ test("extension sign-in recovers from expiry, cancellation and package changes o
 
   await page.unroute("**/api/admin/extensions/packages/signed/session**");
   const expired = await mockSignedSessionExtension(page, { state: "expired", expiresAt: "2026-01-01T00:00:00Z" });
-  await panel.getByRole("button", { name: "Check again" }).click();
+  await panel.getByRole("button", { name: "Try again" }).click();
   await expect(panel.getByText("Sign in needed")).toBeVisible();
   expect(mock.writes).toHaveLength(0);
 

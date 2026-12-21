@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { ProviderAccount, ProviderDefinition, ProviderHealth, ProviderScore } from "./api";
 import {
   retryLine,
+  retryTime,
+  serviceWorkSentence,
+  sourceOnlyPaused,
   sourceHasChecks,
   supportedAudiences,
   sharingDescription,
@@ -691,7 +694,7 @@ it("labels unchecked capabilities plainly and merges checks that share a cause",
   expect(checkStatusLabel({ ready: false, health: "unknown", configuration: "not_required" })).toBe("Not checked yet");
   expect(checkStatusLabel({ ready: false, health: "unknown", configuration: "configured" })).toBe("Not checked yet");
   expect(checkStatusLabel({ ready: false, configuration: "needs_configuration" })).toBe("Needs setup");
-  expect(checkStatusLabel({ ready: true, configuration: "not_required" })).toBe("Ready");
+  expect(checkStatusLabel({ ready: true, configuration: "not_required" })).toBe("Working");
   const gateway = "apple-download-gateway-update-required";
   const groups = groupSourceChecks([
     { id: "metadata", ready: false, health: "unknown", configuration: "not_required" },
@@ -798,5 +801,63 @@ describe("one word for what works", () => {
     expect(sourceWordTone("Partly working")).toBe("warn");
     expect(sourceWordTone("Not working")).toBe("stop");
     expect(sourceWordTone("3 waiting")).toBe("warn");
+  });
+});
+
+describe("pauses and several accounts", () => {
+  const check = (capability: string, health: string, extra: Partial<ProviderHealth> = {}): ProviderHealth => ({
+    provider: "deezer",
+    providerAccountId: null,
+    providerAccountName: null,
+    capability,
+    accountScope: "shared",
+    supported: true,
+    enabled: true,
+    configuration: "configured",
+    health,
+    ready: health === "healthy",
+    canAttempt: true,
+    canTest: true,
+    ...extra,
+  });
+
+  it("says until when the service paused something", () => {
+    const now = new Date();
+    const later = new Date(now.getTime() + 60 * 60_000);
+    expect(retryTime(later.toISOString(), now)).toMatch(/^(at|\w+day at) \d/);
+    expect(retryTime(new Date(now.getTime() - 1000).toISOString(), now)).toBe("");
+    expect(workSentence(["metadata"], [], ["download"], later.toISOString())).toMatch(
+      /^The service paused Downloads\. Allstarr tries again (at|\w+day at) .+\. Metadata works\.$/,
+    );
+  });
+
+  it("never says a capability both works and doesn't when accounts disagree", () => {
+    const checks = [
+      check("metadata", "healthy", { providerAccountId: "mine" }),
+      check("streaming", "healthy", { providerAccountId: "mine" }),
+      check("metadata", "healthy", { providerAccountId: "family" }),
+      check("streaming", "degraded", { providerAccountId: "family", reasonCode: "service_unavailable" }),
+    ];
+    expect(serviceWorkSentence(checks, id => (id === "family" ? "Family" : "your account"))).toBe(
+      "Streaming isn't working on Family. Metadata works.",
+    );
+    expect(serviceWorkSentence(checks.slice(0, 2), () => "")).toBe("Metadata and Streaming all work.");
+  });
+
+  it("leaves a source the service only paused out of what needs a look", () => {
+    const provider = { id: "deezer", name: "Deezer", status: "available" } as ProviderDefinition;
+    const paused = [check("metadata", "healthy"), check("download", "degraded", { reasonCode: "rate-limited" })];
+    expect(sourceOnlyPaused(provider, paused)).toBe(true);
+    expect(sourceCounts([provider], [], paused).attention).toEqual([]);
+    const broken = [...paused, check("streaming", "degraded", { reasonCode: "timeout" })];
+    expect(sourceOnlyPaused(provider, broken)).toBe(false);
+    expect(sourceCounts([provider], [], broken).attention).toEqual([provider]);
+    expect(checkStatusState({ ready: false, health: "degraded", reasonCode: "RateLimited" })).toBe("suggested");
+  });
+
+  it("leaves the account's own label out of its card subtitle when the title already shows it", () => {
+    const shared = { ...account(), scope: "Shared" as const, customLabel: "Family" };
+    expect(accountOwnershipLabel(shared)).toBe("Everyone in the household · Family");
+    expect(accountOwnershipLabel(shared, "", false)).toBe("Everyone in the household");
   });
 });

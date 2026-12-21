@@ -18,7 +18,6 @@
   } from "$lib/api";
   import { Badge } from "$lib/components/ui/badge";
   import { Button, buttonVariants } from "$lib/components/ui/button";
-  import ExtensionSessionPanel from "$lib/components/ExtensionSessionPanel.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import ProviderArtwork from "$lib/components/ProviderArtwork.svelte";
@@ -859,7 +858,6 @@
           </DropdownMenu.Root>
         </div>
       </div>
-      {#if item.active && item.usesSignedSession}<ExtensionSessionPanel {item} onchanged={changed} />{/if}
     </div>
   </li>
 {/snippet}
@@ -1288,7 +1286,7 @@
     <header>
       <div>
         <h3 id="service-extension-title">Extension</h3>
-        <small>This source comes from an extension. Updates, permissions and sign-in live here.</small>
+        <small>This source comes from an extension. Its version, updates and permissions live here.</small>
       </div>
     </header>
 
@@ -1729,18 +1727,12 @@
   .extension-controls :global(.badge) {
     text-transform: none;
   }
-  .extension-layout > :global(.extension-session) {
-    grid-column: 2 / -1;
-  }
   @container (max-width: 560px) {
     .extension-layout {
       grid-template-columns: 2.5rem minmax(0, 1fr);
     }
     .extension-copy {
       display: contents;
-    }
-    .extension-layout > :global(.extension-session) {
-      grid-column: 1 / -1;
     }
     .extension-title {
       grid-column: 2;

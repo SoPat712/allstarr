@@ -290,7 +290,7 @@ for (const width of [390, 1280])
         await expect(dialog).toHaveCount(0);
         expect(created).toMatchObject({ providerId: id, secret: { token: "private-fixture-token", baseUrl } });
         await expect(page.getByText("private-fixture-token", { exact: true })).toHaveCount(0);
-        await page.getByRole("button", { name: "Edit configuration", exact: true }).click();
+        await page.getByRole("button", { name: "Edit sign-in", exact: true }).click();
         const edit = page.getByRole("dialog", { name: `Configure ${id === "koito" ? "Koito" : id}` });
         await expect(edit.locator('input[name="token"]')).toHaveValue("");
         await expect(edit.locator('input[name="token"]')).not.toHaveAttribute("required", "");

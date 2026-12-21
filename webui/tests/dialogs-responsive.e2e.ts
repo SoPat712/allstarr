@@ -395,18 +395,14 @@ for (const viewport of viewports) {
       await expect(page.locator(".connect-source-dialog")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Connect account" })).toHaveCount(0);
       await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
-      await expect(page.getByRole("button", { name: "Edit configuration", exact: true })).toBeVisible();
-      await page
-        .locator(".service-account")
-        .getByRole("button", { name: /^Actions for / })
-        .click();
-      await expect(page.getByRole("menuitem", { name: "Turn off", exact: true })).toBeVisible();
-      await expect(page.getByRole("menuitem", { name: "Edit access" })).toHaveCount(0);
-      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: "Edit sign-in", exact: true })).toBeVisible();
+      // In the account's own panel its switch turns it off; the card has no menu when access can't change.
+      await expect(page.getByRole("switch", { name: "Use this account", exact: true })).toBeVisible();
+      await expect(page.locator(".service-account").getByRole("button", { name: /^Actions for / })).toHaveCount(0);
       shared = true;
       await page.reload();
       await expect(page.getByRole("heading", { name: "Lumen Audio", level: 2 })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Edit configuration", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Edit sign-in", exact: true })).toHaveCount(0);
       await expect(page.locator(".service-account").getByRole("button", { name: /^Actions for / })).toHaveCount(0);
       if (viewport.width < 768) await expectContainedMobileGeometry(page);
       else expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

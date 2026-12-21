@@ -1,30 +1,22 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { ExternalLink } from "@lucide/svelte";
-  import {
-    ApiError,
-    extensions,
-    sources,
-    type ProviderAccount,
-    type ExtensionPackage,
-    type ExtensionSession,
-  } from "$lib/api";
-  import AccountAccessDialog from "$lib/components/AccountAccessDialog.svelte";
-  import { sharingDescription } from "$lib/sources";
+  import { ApiError, extensions, type ExtensionPackage, type ExtensionSession } from "$lib/api";
   import { AlertDialog } from "$lib/components/ui/alert-dialog";
-  import { Badge } from "$lib/components/ui/badge";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import { renewalFailureText, sessionReasonText, sessionSummary, verificationHost } from "$lib/extensions";
 
-  let { item, onchanged }: { item: ExtensionPackage; onchanged: () => Promise<void> } = $props();
+  // The sign-in of one extension connection, shown inside that connection's account card: its state in a sentence and
+  // the one action it needs. Who can use the connection lives on the card itself.
+  let {
+    item,
+    accountId = "",
+    canManage = true,
+    onchanged,
+  }: { item: ExtensionPackage; accountId?: string; canManage?: boolean; onchanged: () => Promise<void> } = $props();
 
   let session = $state<ExtensionSession | null>(null);
   let loadFailed = $state(false);
-  let accounts = $state<ProviderAccount[]>([]);
-  let users = $state<{ id: string; displayName: string }[]>([]);
-  let accountId = $state("");
-  let accessOpen = $state(false);
-  const selectedAccount = $derived(accounts.find(account => account.id === accountId) ?? null);
   let busy = $state<"" | "start" | "grant" | "clear">("");
   let grant = $state("");
   let message = $state("");
@@ -34,11 +26,11 @@
   let verificationLink = $state<HTMLElement | null>(null);
   let signOutButton = $state<HTMLElement | null>(null);
 
-  const titleId = $derived(`extension-session-${item.id}`);
-  const grantId = $derived(`extension-session-grant-${item.id}`);
+  const titleId = $derived(`extension-session-${item.id}-${accountId}`);
+  const grantId = $derived(`extension-session-grant-${item.id}-${accountId}`);
   const summary = $derived(session ? sessionSummary(session) : null);
   const host = $derived(verificationHost(session?.verificationUrl));
-  const packageKey = $derived(`${item.id}:${item.revision}`);
+  const packageKey = $derived(`${item.id}:${item.revision}:${accountId}`);
   // While the sign-in helper can do it, it signs in; the verification page is for when it could not, or is off.
   const helper = $derived(session?.helper ?? null);
   const helperWorking = $derived(helper === "working" && session?.state !== "signed_in");
@@ -78,22 +70,11 @@
 
   async function load(target: ExtensionPackage) {
     try {
-      const available = await sources.accounts();
-      accounts = available.accounts.filter(account => account.providerId === target.extensionId);
-      users = available.audienceUsers ?? [];
-      // Each signed extension has one connection; the server picks it.
-      session = await extensions.session(target);
-      accountId = session.accountId ?? "";
+      session = await extensions.session(target, accountId || undefined);
       loadFailed = false;
     } catch {
       loadFailed = true;
     }
-  }
-
-  async function accessSaved(value: string) {
-    message = value;
-    await load(item);
-    await onchanged();
   }
 
   async function act(
@@ -191,36 +172,16 @@
 </script>
 
 <section class="extension-session" aria-labelledby={titleId} aria-busy={busy ? "true" : undefined}>
-  <header>
+  <p class="extension-session-state">
+    <strong id={titleId}>Sign-in</strong>
     <span>
-      <strong id={titleId}>Sign-in</strong>
-      <small>
-        {summary ? summary.detail : loadFailed ? "Sign-in status is unavailable right now." : "Checking sign-in…"}
-      </small>
+      {summary
+        ? `${summary.label}. ${summary.detail}`
+        : loadFailed
+          ? "Sign-in status is unavailable right now."
+          : "Checking sign-in…"}
     </span>
-    {#if summary}<Badge state={summary.badge}>{summary.label}</Badge>{/if}
-  </header>
-  {#if selectedAccount}
-    <div class="extension-session-connection">
-      <div class="extension-connection-row">
-        <span>
-          <strong>Who can use this sign-in</strong>
-          <small>
-            {selectedAccount.scope === "Shared"
-              ? sharingDescription(selectedAccount)
-              : `Only ${selectedAccount.ownerDisplayName ?? "its owner"} can use it.`}
-          </small>
-        </span>
-        {#if selectedAccount.canChangeAudience}<Button
-            size="sm"
-            variant="secondary"
-            onclick={() => (accessOpen = true)}
-          >
-            Change
-          </Button>{/if}
-      </div>
-    </div>
-  {/if}
+  </p>
   {#if problem}<p class="notice-error" role="alert">{problem}</p>{:else if message}<p
       class="extension-session-message"
       role="status"
@@ -233,8 +194,10 @@
 
   {#if loadFailed && !session}
     <div class="extension-session-actions">
-      <Button size="sm" variant="secondary" onclick={() => void load(item)}>Check again</Button>
+      <Button size="sm" variant="secondary" onclick={() => void load(item)}>Try again</Button>
     </div>
+  {:else if !canManage}
+    <!-- Only someone who manages this connection signs it in. -->
   {:else if session?.state === "verification_pending"}
     <ol class="extension-session-steps">
       <li>
@@ -361,5 +324,3 @@
     </AlertDialog.Content>
   </AlertDialog.Portal>
 </AlertDialog.Root>
-
-<AccountAccessDialog bind:open={accessOpen} account={selectedAccount} {users} onSaved={accessSaved} />

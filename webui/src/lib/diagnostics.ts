@@ -62,7 +62,7 @@ export function diagnosticFailureMessage(result: DiagnosticFailure) {
     code.includes("needsconfiguration") ||
     code.includes("accountneedsconfiguration")
   )
-    return "The connection needs attention. Check its saved account details and sign-in, then test again.";
+    return "The service didn't accept the saved account details. Edit the sign-in, then test again.";
   const messages: Record<string, string> = {
     capability: "This source does not offer playback testing. Choose a source with streaming support.",
     "account-resolution": "Check this account's account access and whether it is enabled, then test again.",

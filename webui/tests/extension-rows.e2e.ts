@@ -64,7 +64,31 @@ async function fixture(page: Page) {
       },
     }),
   );
-  await page.route("**/api/admin/extensions/packages/deezer/session", route =>
+  // The connection Allstarr makes for a session extension; its card holds the sign-in.
+  await page.route("**/api/admin/provider-accounts", route =>
+    route.fulfill({
+      json: {
+        audienceUsers: [],
+        accounts: [
+          {
+            id: "deezer-connection",
+            providerId: "deezer",
+            displayName: "Deezer",
+            scope: "Shared",
+            automatic: true,
+            canManage: true,
+            canChangeAudience: true,
+            enabled: true,
+            revision: 1,
+            secret: { configured: false, revoked: false },
+            createdAt: "2026-01-01",
+            updatedAt: "2026-01-01",
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/admin/extensions/packages/deezer/session**", route =>
     route.fulfill({
       json: {
         state: "verification_pending",

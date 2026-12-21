@@ -189,7 +189,8 @@ export function checkStatusLabel(check: Omit<SourceCheck, "id">) {
   if (check.reasonCode === "probe_not_available") return "Not checked yet";
   if (check.reasonCode === "download-not-verified") return "Not verified";
   if (check.reasonCode === "sample-unavailable") return "Sample unavailable";
-  if (check.ready) return "Ready";
+  // The same word the account and the service use.
+  if (check.ready) return "Working";
   const guide = checkGuide(check.reasonCode);
   if (guide) return guide.label;
   if (check.reasonCode) return providerReadinessLabel(check.reasonCode);
@@ -204,6 +205,8 @@ export function checkStatusLabel(check: Omit<SourceCheck, "id">) {
 export function checkStatusState(check: Omit<SourceCheck, "id">) {
   if (isNeutralCheck(check)) return "";
   if (check.ready) return "healthy";
+  // Paused by the service: a wait, not a fault.
+  if (isPausedCheck(check)) return "suggested";
   if (checkGuide(check.reasonCode)?.signIn) return "needs_verification";
   if (check.health === "degraded" || check.health === "unavailable") return "degraded";
   if (check.reasonCode || check.configuration === "needs_configuration") return "suggested";
@@ -318,15 +321,20 @@ export function accountAudience(
   return account.ownerDisplayName ? `Only ${account.ownerDisplayName}` : "Only you";
 }
 
+// When a pause ends, in words: "at 6:30 PM", "Sunday at 9:00 AM", or "" when the time has passed or is unknown.
+export function retryTime(retryAt?: string | null, now = new Date()) {
+  const at = new Date(retryAt ?? "");
+  if (!retryAt || Number.isNaN(at.getTime()) || at <= now) return "";
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return at.toDateString() === now.toDateString()
+    ? `at ${time}`
+    : `${at.toLocaleDateString([], { weekday: "long" })} at ${time}`;
+}
+
 // A service that said "too many requests" isn't broken: it asked Allstarr to wait, and Allstarr tries again on its own.
 export function retryLine(retryAt: string, now = new Date()) {
-  const at = new Date(retryAt);
-  if (Number.isNaN(at.getTime()) || at <= now)
-    return "The service asked Allstarr to slow down. Allstarr tries again soon.";
-  const sameDay = at.toDateString() === now.toDateString();
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const day = sameDay ? "" : `${at.toLocaleDateString([], { weekday: "long" })} `;
-  return `The service asked Allstarr to slow down. Allstarr tries again ${day ? `${day}at ` : "at "}${time}.`;
+  const when = retryTime(retryAt, now);
+  return `The service asked Allstarr to slow down. Allstarr tries again ${when || "soon"}.`;
 }
 
 export function accountSubtitle(
@@ -357,7 +365,9 @@ export function audienceLabel(account: ProviderAccount, currentUserId = "") {
   return accountAudience(account, currentUserId);
 }
 
-export function accountOwnershipLabel(account: ProviderAccount, currentUserId = "") {
+// Who can use an account and who added it; the account's own label is left out when the card already shows it as its
+// title.
+export function accountOwnershipLabel(account: ProviderAccount, currentUserId = "", withLabel = true) {
   const differentCreator =
     account.scope === "Personal" &&
     account.creatorDisplayName &&
@@ -366,7 +376,7 @@ export function accountOwnershipLabel(account: ProviderAccount, currentUserId = 
       : account.creatorDisplayName !== account.ownerDisplayName);
   const audience = accountAudience(account, currentUserId);
   const label = differentCreator ? `${audience} · added by ${account.creatorDisplayName}` : audience;
-  return account.customLabel ? `${label} · ${account.customLabel}` : label;
+  return withLabel && account.customLabel ? `${label} · ${account.customLabel}` : label;
 }
 
 /** The one word the Sources page, Home and the accounts table use for an account or a service. */
@@ -390,11 +400,18 @@ export function sourceWordTone(word: string): "ok" | "stop" | "warn" | "neutral"
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** "Streaming isn't working. Metadata and Playlists work." from what works and what doesn't. */
-export function workSentence(working: string[], failing: string[], paused: string[] = []) {
+/** "Streaming isn't working. Metadata and Playlists work." from what works and what doesn't. A pause says until when
+ * when the service said so. */
+export function workSentence(working: string[], failing: string[], paused: string[] = [], retryAt?: string | null) {
   const names = (ids: string[]) => listLabel([...new Set(ids.map(checkName))]);
   const parts: string[] = [];
-  if (paused.length) parts.push(`The service paused ${names(paused)} for a while.`);
+  const until = retryTime(retryAt);
+  if (paused.length)
+    parts.push(
+      until
+        ? `The service paused ${names(paused)}. Allstarr tries again ${until}.`
+        : `The service paused ${names(paused)} for a while.`,
+    );
   if (failing.length)
     parts.push(`${capitalized(names(failing))} ${failing.length === 1 ? "isn't" : "aren't"} working.`);
   if (working.length)
@@ -402,6 +419,56 @@ export function workSentence(working: string[], failing: string[], paused: strin
       failing.length || paused.length
         ? `${capitalized(names(working))} ${working.length === 1 ? "works" : "work"}.`
         : `${capitalized(names(working))} ${working.length === 1 ? "works" : "all work"}.`,
+    );
+  return parts.join(" ");
+}
+
+/**
+ * What works for a service across its accounts, in one or two sentences. A capability that works on one account and
+ * fails on another is named with the account it fails on, so the sentence never says it both works and doesn't.
+ */
+export function serviceWorkSentence(
+  checks: {
+    capability: string;
+    ready: boolean;
+    health: string;
+    reasonCode?: string | null;
+    stale?: boolean;
+    providerAccountId?: string | null;
+  }[],
+  accountName: (accountId: string) => string,
+  retryAt?: string | null,
+) {
+  const groups = new Map<string, typeof checks>();
+  for (const check of checks) {
+    const key = check.providerAccountId ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), check]);
+  }
+  if (groups.size < 2) {
+    const split = workSplit(checks);
+    return workSentence(split.working, split.failing, split.paused, retryAt);
+  }
+  const splits = [...groups].map(([id, items]) => ({ id, ...workSplit(items) }));
+  const working = new Set(splits.flatMap(item => item.working));
+  const failing = new Set(splits.flatMap(item => item.failing));
+  const paused = new Set(splits.flatMap(item => item.paused));
+  const everywhere = [...failing].filter(capability => !working.has(capability));
+  const pausedEverywhere = [...paused].filter(capability => !working.has(capability) && !failing.has(capability));
+  const names = (ids: string[]) => listLabel([...new Set(ids.map(checkName))]);
+  const parts = [workSentence([], everywhere, pausedEverywhere, retryAt)].filter(Boolean);
+  for (const split of splits) {
+    const somewhere = split.failing.filter(capability => working.has(capability));
+    if (somewhere.length)
+      parts.push(
+        `${capitalized(names(somewhere))} ${somewhere.length === 1 ? "isn't" : "aren't"} working on ${accountName(split.id)}.`,
+      );
+  }
+  const fine = [...working].filter(capability => !failing.has(capability) && !paused.has(capability));
+  if (fine.length)
+    parts.push(
+      parts.length
+        ? `${capitalized(names(fine))} ${fine.length === 1 ? "works" : "work"}.`
+        : `${capitalized(names(fine))} ${fine.length === 1 ? "works" : "all work"}.`,
     );
   return parts.join(" ");
 }
@@ -478,8 +545,12 @@ export function sourceCounts(providers: ProviderDefinition[], accounts: Provider
       item.useMode !== "off" &&
       sourceStatus(item, accounts, health) !== "disabled",
   );
-  const attention = inUse.filter(item =>
-    ["degraded", "needs_verification", "needs_config", "partial_config"].includes(sourceStatus(item, accounts, health)),
+  // A source the service only paused (rate limits) needs nobody: Allstarr waits and tries again by itself.
+  const attention = inUse.filter(
+    item =>
+      ["degraded", "needs_verification", "needs_config", "partial_config"].includes(
+        sourceStatus(item, accounts, health),
+      ) && !sourceOnlyPaused(item, health),
   );
   // Sources that can play music nobody here owns: in use, with a streaming check that is set up and switched on.
   // Song details and lyrics services count as working without being one of these.
@@ -498,6 +569,17 @@ export function sourceCounts(providers: ProviderDefinition[], accounts: Provider
   const working = inUse.filter(item => sourceStatus(item, accounts, health) === "healthy").length;
   return { inUse, attention, working, total: providers.length, playing };
 }
+
+/** True when everything failing about a source is a pause the service asked for. */
+export function sourceOnlyPaused(provider: ProviderDefinition, health: ProviderHealth[]) {
+  const failing = sourceChecks(provider, health)
+    .filter(isChecked)
+    .filter(item => item.health === "degraded" || item.health === "unavailable");
+  return failing.length > 0 && failing.every(item => isPausedCheck(item));
+}
+
+export const isPausedCheck = (check: { reasonCode?: string | null }) =>
+  pausedReasons.has((check.reasonCode ?? "").toLowerCase());
 
 export function sourceUpdateNeedsRefresh(update: UpdateEvent) {
   if (!update.resource) return true;
