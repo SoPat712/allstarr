@@ -80,6 +80,15 @@ public interface ILibraryIndexService
     Task<string?> ResolveKnownTrackAsync(ProtocolExecutionContext context, string publicId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The recording of each of these library songs that the listener also has in another library file, such as a single
+    /// and the deluxe album that carries it. Such a song's track id is its recording's, so a read names the one copy that
+    /// recording resolves to through <see cref="FindKnownRecordingTracksAsync"/>, never whichever file it was asked by.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Guid>> FindSharedRecordingsAsync(ProtocolExecutionContext context,
+        IReadOnlyCollection<string> backendItemIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid>());
+
     Task WarmOwnershipAsync(ProtocolExecutionContext context, CancellationToken cancellationToken = default);
 
     /// <summary>Library songs whose title and artist hold every word of a search, best first.</summary>

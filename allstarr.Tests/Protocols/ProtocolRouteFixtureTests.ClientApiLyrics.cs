@@ -457,6 +457,9 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<LibraryRecordingLookup> lookups, CancellationToken _) =>
                 (IReadOnlyDictionary<string, string>)lookups.Where(lookup => libraryCopy != null && lookup.RecordingId == recording)
                     .ToDictionary(lookup => lookup.PublicId, _ => libraryCopy!, StringComparer.Ordinal));
+        // Each library song here is the only file of its recording.
+        library.Setup(service => service.FindSharedRecordingsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, Guid>());
         var policies = new Mock<IEffectiveProviderPolicyResolver>();
         policies.Setup(service => service.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid user, CancellationToken _) => new EffectiveProviderPolicySnapshot(

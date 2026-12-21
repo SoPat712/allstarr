@@ -243,6 +243,50 @@ public sealed partial class LibraryIndexService
         }
     }
 
+    public async Task<IReadOnlyDictionary<string, Guid>> FindSharedRecordingsAsync(ProtocolExecutionContext context,
+        IReadOnlyCollection<string> backendItemIds, CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (context.Principal == null || backendItemIds.Count == 0) return result;
+            EnsureStorageReady();
+            var spellings = backendItemIds.SelectMany(id => Guid.TryParse(id, out var parsed)
+                ? new[] { id, parsed.ToString("N"), parsed.ToString("D") } : [id]).Distinct(StringComparer.Ordinal).ToArray();
+            await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+            // Most songs are their recording's only file: one indexed read says so before the listener's libraries are asked for.
+            var protocol = context.Protocol.ToString().ToLowerInvariant();
+            var gone = LibraryTrackRecord.Gone;
+            var indexed = db.LibraryTracks.AsNoTracking().Where(track => track.Protocol == protocol &&
+                track.BackendInstanceId == context.BackendInstanceId && track.IndexedAt != gone);
+            if (!await indexed.AnyAsync(track => spellings.Contains(track.BackendItemId) && track.CanonicalRecordingId != null &&
+                    indexed.Any(other => other.CanonicalRecordingId == track.CanonicalRecordingId && other.BackendItemId != track.BackendItemId),
+                    cancellationToken))
+                return result;
+            var access = await _libraryAccess.ResolveAsync(context, cancellationToken);
+            if (!access.Succeeded || access.LibraryIds.Length == 0) return result;
+            var visible = LibraryTrackAccess.Query(db, context, access);
+            var shared = await visible.Where(track => spellings.Contains(track.BackendItemId) && track.CanonicalRecordingId != null &&
+                    visible.Any(other => other.CanonicalRecordingId == track.CanonicalRecordingId && other.BackendItemId != track.BackendItemId))
+                .Select(track => new { track.BackendItemId, track.CanonicalRecordingId }).ToArrayAsync(cancellationToken);
+            if (shared.Length == 0) return result;
+            var byItem = shared.GroupBy(item => ItemKey(item.BackendItemId), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First().CanonicalRecordingId!.Value, StringComparer.Ordinal);
+            foreach (var id in backendItemIds)
+                if (byItem.TryGetValue(ItemKey(id), out var recording)) result[id] = recording;
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || context.CancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            _logger?.LogWarning("Shared recording lookup unavailable ({ErrorType}); reading songs as asked", error.GetType().Name);
+            return new Dictionary<string, Guid>(StringComparer.Ordinal);
+        }
+
+        static string ItemKey(string id) => Guid.TryParse(id, out var parsed) ? parsed.ToString("N") : id;
+    }
+
     internal static string? CleanIsrc(string? value)
     {
         var normalized = value?.Trim().Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();

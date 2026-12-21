@@ -57,9 +57,10 @@ public sealed class V2TrackReader(
         foreach (var id in requested)
             if (V2Ids.TryDecode(id, V2IdKind.Track, out var decoded))
                 sources[id] = decoded.Recording is { } recording ? CanonicalRecordingRecord.DefaultPublicId(recording) : decoded.Source!;
+        var resolveAs = await V2RowIds.ResolveAsAsync(libraryIndex, execution, sources);
 
         // A service song that is also in the library reads as the library copy.
-        var external = sources.Values.Where(IsExternal).Distinct(StringComparer.Ordinal).ToArray();
+        var external = resolveAs.Values.Where(IsExternal).Distinct(StringComparer.Ordinal).ToArray();
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         if (external.Length > 0)
         {
@@ -81,7 +82,8 @@ public sealed class V2TrackReader(
                 using (RequestTiming.Current?.Stage("owned"))
                     foreach (var pair in await KeptAsync(await libraryIndex.FindKnownRecordingTracksAsync(execution, lookups, token))) copies[pair.Key] = pair.Value;
         }
-        var targets = sources.ToDictionary(pair => pair.Key, pair => copies.GetValueOrDefault(pair.Value) ?? pair.Value, StringComparer.Ordinal);
+        // A library song read as its recording keeps its own file when the recording names no copy.
+        var targets = sources.ToDictionary(pair => pair.Key, pair => copies.GetValueOrDefault(resolveAs[pair.Key]) ?? pair.Value, StringComparer.Ordinal);
         var targetIds = targets.Values.Distinct(StringComparer.Ordinal).ToArray();
 
         // Facts also decide what this listener may see: anything they leave out is reported missing.
@@ -201,22 +203,25 @@ public sealed class V2TrackReader(
         foreach (var id in requested)
             if (V2Ids.TryDecode(id, V2IdKind.Track, out var decoded))
                 sources[id] = decoded.Recording is { } recording ? CanonicalRecordingRecord.DefaultPublicId(recording) : decoded.Source!;
-        var (read, songs) = await details.ReadWithSongsAsync(http, execution, sources.Values.Distinct(StringComparer.Ordinal).ToArray(), resolveServingProvider: true);
+        // A recording or service song the listener has in the library names that copy, as a track read does; so does a
+        // library song whose recording names another of the listener's files, and its facts are that copy's.
+        var copies = rowIds == null ? null : await rowIds.ResolveAsync(execution, sources.Values);
+        string ReadAs(string source) => !IsExternal(source) && copies?.GetValueOrDefault(source)?.LibraryItemId is { } copy ? copy : source;
+        var (read, songs) = await details.ReadWithSongsAsync(http, execution, sources.Values.Select(ReadAs).Distinct(StringComparer.Ordinal).ToArray(),
+            resolveServingProvider: true);
         var facts = read.Items.ToDictionary(item => item.Id, StringComparer.Ordinal);
-        // A recording or service song the listener has in the library names that copy, as a track read does.
-        var copies = rowIds == null ? null : await rowIds.ResolveAsync(execution, sources.Values.Where(IsExternal));
         var tracks = new List<V2TrackFacts>();
         var returned = new Dictionary<string, int>(StringComparer.Ordinal);
         var missing = new List<string>();
         foreach (var id in requested)
         {
-            if (!sources.TryGetValue(id, out var source) || !facts.TryGetValue(source, out var item))
+            if (!sources.TryGetValue(id, out var source) || !facts.TryGetValue(ReadAs(source), out var item))
             {
                 missing.Add(id);
                 continue;
             }
             var trackId = TrackId(source, item.CanonicalRecordingId);
-            var copy = IsExternal(source) ? copies?.GetValueOrDefault(source)?.LibraryItemId : source;
+            var copy = IsExternal(source) ? copies?.GetValueOrDefault(source)?.LibraryItemId : ReadAs(source);
             var aliases = Aliases(trackId, id, source, copy ?? source, item.CanonicalRecordingId);
             if (returned.TryGetValue(trackId, out var index))
             {
@@ -233,7 +238,7 @@ public sealed class V2TrackReader(
                 Provider(item.Provider), externalIds,
                 item.Audio is { } audio ? FormatOf(null, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, null) : null,
                 item.Explicit, item.Saved, item.PlayCount, V2TrackShape.Timestamp(item.LastPlayedAt), Keep(item.Keep), Match(item.Match), Lyrics(item.Lyrics),
-                Finite(songs.GetValueOrDefault(source)?.ReplayGain?.TrackGain), Finite(songs.GetValueOrDefault(source)?.ReplayGain?.AlbumGain)));
+                Finite(songs.GetValueOrDefault(ReadAs(source))?.ReplayGain?.TrackGain), Finite(songs.GetValueOrDefault(ReadAs(source))?.ReplayGain?.AlbumGain)));
         }
         return new(tracks, missing);
     }

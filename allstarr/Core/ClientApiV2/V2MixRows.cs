@@ -43,7 +43,8 @@ public sealed class V2RowIds(ITrackIdentityService identities, ILibraryIndexServ
     {
         var token = execution.CancellationToken;
         var sources = ids.Distinct(StringComparer.Ordinal).ToArray();
-        var external = sources.Where(IsExternal).ToArray();
+        var resolveAs = await ResolveAsAsync(libraryIndex, execution, sources.ToDictionary(id => id, id => id, StringComparer.Ordinal));
+        var external = resolveAs.Values.Where(IsExternal).Distinct(StringComparer.Ordinal).ToArray();
         IReadOnlyDictionary<string, CanonicalRecordingIdentity?> known = external.Length == 0
             ? new Dictionary<string, CanonicalRecordingIdentity?>()
             : await identities.ResolveRecordingsAsync(execution.RequireActor(), external, token);
@@ -62,14 +63,16 @@ public sealed class V2RowIds(ITrackIdentityService identities, ILibraryIndexServ
         }).ToArray();
         if (lookups.Length > 0)
             foreach (var pair in await libraryIndex.FindKnownRecordingTracksAsync(execution, lookups, token)) targets[pair.Key] = pair.Value;
-        var native = sources.Select(id => targets.GetValueOrDefault(id) ?? id).Where(id => !IsExternal(id)).Distinct(StringComparer.Ordinal).ToArray();
+        // A library song read as its recording keeps its own file when the recording names no copy.
+        string Target(string source) => targets.GetValueOrDefault(resolveAs[source]) ?? source;
+        var native = sources.Select(Target).Where(id => !IsExternal(id)).Distinct(StringComparer.Ordinal).ToArray();
         var stored = await LibraryRecordingsAsync(execution, native, token);
         var result = new Dictionary<string, V2RowId>(StringComparer.Ordinal);
         foreach (var source in sources)
         {
-            var target = targets.GetValueOrDefault(source) ?? source;
+            var target = Target(source);
             var inLibrary = !IsExternal(target);
-            var recording = (inLibrary && stored.TryGetValue(NativeKey(target), out var owned) ? owned : null) ?? known.GetValueOrDefault(source)?.Id;
+            var recording = (inLibrary && stored.TryGetValue(NativeKey(target), out var owned) ? owned : null) ?? known.GetValueOrDefault(resolveAs[source])?.Id;
             var id = recording is { } value ? V2Ids.Track(value) : V2Ids.TrackSource(target);
             var aliases = new[] { source, target, recording is { } canonical ? CanonicalRecordingRecord.DefaultPublicId(canonical) : null }
                 .OfType<string>().Where(alias => alias != id).Distinct(StringComparer.Ordinal).ToArray();
@@ -92,7 +95,23 @@ public sealed class V2RowIds(ITrackIdentityService identities, ILibraryIndexServ
             group => group.Select(item => item.CanonicalRecordingId).FirstOrDefault(item => item != null), StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// The id each song's library copy is worked out from: the song itself, except a library song whose recording the
+    /// listener also has in another file (a single and the deluxe album, say). Its track id is the recording's, so it is
+    /// worked out from the recording, as a read of that id is, and every route names the one copy the id resolves to.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, string>> ResolveAsAsync(ILibraryIndexService libraryIndex,
+        ProtocolExecutionContext execution, IReadOnlyDictionary<string, string> sources)
+    {
+        var native = sources.Values.Where(id => !IsExternal(id)).Distinct(StringComparer.Ordinal).ToArray();
+        var shared = native.Length == 0 ? null : await libraryIndex.FindSharedRecordingsAsync(execution, native, execution.CancellationToken);
+        return sources.ToDictionary(pair => pair.Key, pair => shared != null && shared.TryGetValue(pair.Value, out var recording)
+            ? CanonicalRecordingRecord.DefaultPublicId(recording) : pair.Value, StringComparer.Ordinal);
+    }
+
     internal static bool IsExternal(string id) => id.StartsWith("ext-", StringComparison.Ordinal);
+
+    internal static bool SameItem(string first, string second) => NativeKey(first) == NativeKey(second);
 
     private static string NativeKey(string id) => Guid.TryParse(id, out var parsed) ? parsed.ToString("N") : id;
 }
@@ -173,8 +192,10 @@ public sealed class V2MixRowsReader(MixReader mixes, V2RowIds rowIds, LibraryPro
         var mix = await mixes.ItemsAsync(http, execution, mixId);
         var ids = await rowIds.ResolveAsync(execution, mix.Items.Select(item => item.ItemId));
         var libraryProvider = ids.Values.Any(id => id.LibraryItemId != null) ? await libraryProviders.ResolveAsync(http, execution) : null;
-        var copies = await CopyArtworkAsync(http, execution, mix.Items.Select(item => item.ItemId).Where(V2RowIds.IsExternal)
-            .Where(source => ids[source].LibraryItemId != null).Distinct(StringComparer.Ordinal).ToDictionary(source => source, source => ids[source].LibraryItemId!));
+        // Rows read through another item: a service song's library copy, or the copy a library song's recording names.
+        var copies = await CopyRefsAsync(http, execution, mix.Items.Select(item => item.ItemId)
+            .Where(source => ids[source].LibraryItemId is { } copy && (V2RowIds.IsExternal(source) || !V2RowIds.SameItem(source, copy)))
+            .Distinct(StringComparer.Ordinal).ToDictionary(source => source, source => ids[source].LibraryItemId!));
         var rows = new List<V2MixRow>();
         foreach (var item in mix.Items)
         {
@@ -185,35 +206,38 @@ public sealed class V2MixRowsReader(MixReader mixes, V2RowIds rowIds, LibraryPro
             IReadOnlyList<V2Ref> artists = item.Artists is { Count: > 0 } credits
                 ? credits.Select(artist => new V2Ref(V2Ids.ArtistRef(artist.Id), artist.Name)).ToArray()
                 : string.IsNullOrWhiteSpace(item.Artist) ? [] : [new(V2Ids.ArtistRef(item.ArtistId), item.Artist)];
-            rows.Add(new(row.Id, row.Aliases, row.LibraryItemId, item.Title, artists,
-                string.IsNullOrWhiteSpace(item.Album) ? null : new(Valid(item.AlbumId, V2IdKind.Album) ? V2Ids.Album(item.AlbumId!) : null, item.Album),
-                item.DurationMs, copies.TryGetValue(item.ItemId, out var copy) ? copy : V2ArtworkUrls.FromImagePath(item.ArtworkUrl), !inLibrary, provider == null ? null : Provider(provider)));
+            // A row read through a copy shows that copy's album and picture, as its track read does.
+            var copy = copies.GetValueOrDefault(item.ItemId);
+            var album = copy?.Album ?? (string.IsNullOrWhiteSpace(item.Album) ? null
+                : new V2AlbumRef(Valid(item.AlbumId, V2IdKind.Album) ? V2Ids.Album(item.AlbumId!) : null, item.Album));
+            rows.Add(new(row.Id, row.Aliases, row.LibraryItemId, item.Title, artists, album,
+                item.DurationMs, copy != null ? copy.Artwork : V2ArtworkUrls.FromImagePath(item.ArtworkUrl), !inLibrary, provider == null ? null : Provider(provider)));
         }
         return new(V2Ids.Mix(mixId), mix.UpdatedAt, rows);
     }
 
     /// <summary>
-    /// A service song the listener has in the library shows the library copy's picture, as its track read does, so the row
-    /// and the track name one cover. The copies' refs are read once and kept with the ones history rows keep.
+    /// A song read through a library copy shows that copy's album and picture, as its track read does, so the row and the
+    /// track name one cover. The copies' refs are read once and kept with the ones history rows keep.
     /// </summary>
-    private async Task<Dictionary<string, V2Artwork?>> CopyArtworkAsync(HttpContext http, ProtocolExecutionContext execution,
+    private async Task<Dictionary<string, V2RowRefs.Entry>> CopyRefsAsync(HttpContext http, ProtocolExecutionContext execution,
         Dictionary<string, string> copies)
     {
-        var result = new Dictionary<string, V2Artwork?>(StringComparer.Ordinal);
+        var result = new Dictionary<string, V2RowRefs.Entry>(StringComparer.Ordinal);
         if (copies.Count == 0 || tracks == null) return result;
         var owner = execution.RequireActor().EffectiveUserId!.Value;
         string Kept(string source) => source + "\n" + copies[source];
         var unread = new List<string>();
         foreach (var source in copies.Keys)
-            if (rowRefs?.Get(owner, Kept(source)) is { } known) result[source] = known.Artwork;
+            if (rowRefs?.Get(owner, Kept(source)) is { } known) result[source] = known;
             else unread.Add(source);
         if (unread.Count == 0) return result;
         var read = await tracks.LibraryRefsAsync(http, execution, unread.Select(source => copies[source]).Distinct(StringComparer.Ordinal).ToArray());
         foreach (var source in unread)
         {
             if (read.GetValueOrDefault(copies[source]) is not { } local) continue;
-            result[source] = local.Artwork;
-            rowRefs?.Set(owner, Kept(source), new(local.Artists, local.Album, local.Artwork));
+            result[source] = new(local.Artists, local.Album, local.Artwork);
+            rowRefs?.Set(owner, Kept(source), result[source]);
         }
         return result;
     }
