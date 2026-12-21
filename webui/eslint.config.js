@@ -117,6 +117,10 @@ export default defineConfig(
         { elements: ["details"], message: "Use AdvancedFold (lib/components/patterns) for folds." },
         { elements: ["dialog"], message: "Use AppDialog or ConfirmDialog for dialogs." },
         { elements: ["select"], message: "Use SelectField for dropdowns." },
+        {
+          elements: ["dl", "dt", "dd"],
+          message: "Use Facts and Fact (lib/components/patterns) for label and value lists.",
+        },
       ],
       "no-restricted-syntax": [
         "error",
@@ -131,6 +135,22 @@ export default defineConfig(
         {
           selector: "SvelteElement[name.object.name='DropdownMenu'][name.property.name='Root']",
           message: "Use OverflowMenu (lib/components/patterns) for action menus.",
+        },
+      ],
+    },
+  },
+  {
+    // Copying goes through CopyButton or copyText (lib/components/patterns/clipboard.ts), which fall back to the copy
+    // command where the Clipboard API is missing (a dashboard opened over plain HTTP) and tell the person what happened.
+    files: ["src/**/*.svelte", "src/**/*.ts"],
+    ignores: ["src/lib/components/patterns/**"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "navigator",
+          property: "clipboard",
+          message: "Use CopyButton, or copyText from lib/components/patterns/clipboard.ts.",
         },
       ],
     },

@@ -22,6 +22,7 @@
   import { Headphones } from "@lucide/svelte";
   import { Textarea } from "$lib/components/ui/input";
   import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import { copyText } from "$lib/components/patterns/clipboard";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import Field from "$lib/components/patterns/Field.svelte";
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
@@ -316,25 +317,8 @@
     copying = true;
     try {
       const text = await playTraces.diagnostics(id);
-      try {
-        if (!navigator.clipboard?.writeText) throw new Error();
-        await navigator.clipboard.writeText(text);
-      } catch {
-        const focus = document.activeElement;
-        const field = document.createElement("textarea");
-        field.value = text;
-        field.setAttribute("aria-hidden", "true");
-        field.style.cssText = "position:fixed;left:-9999px;opacity:0";
-        const dialog = document.getElementById(`play-${id}`)?.closest('[role="dialog"]');
-        (dialog ?? document.body).appendChild(field);
-        try {
-          field.select();
-          if (!document.execCommand("copy")) throw new Error();
-        } finally {
-          field.remove();
-          if (focus instanceof HTMLElement) focus.focus({ preventScroll: true });
-        }
-      }
+      const within = document.getElementById(`play-${id}`)?.closest('[role="dialog"]');
+      if (!(await copyText(text, { within }))) throw new Error("not copied");
       toast.success("Copied — paste it to your admin.");
     } catch {
       toast.error("Diagnostics could not be copied. Try again.");

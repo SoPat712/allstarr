@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { countLabel } from "$lib/count-label";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
@@ -1136,23 +1138,19 @@
   {@const plays = playsMusic(source)}
   {@const signIns = signInsFor(source.id)}
   <!-- Only facts that apply: sound quality and start time for services that play music, accounts where anyone signs in. -->
-  <dl class="source-facts">
-    {#if plays}<dt>Quality</dt>
-      <dd>{qualityOf(source.id) || "Not measured yet"}</dd>{/if}
-    <dt>Score</dt>
-    <dd>{scoreOf(source.id) ?? "Not measured yet"}</dd>
-    {#if signIns.length || sourceNeedsAccount(source)}<dt>Accounts</dt>
-      <dd>
+  <Facts class="source-facts">
+    {#if plays}<Fact label="Quality">{qualityOf(source.id) || "Not measured yet"}</Fact>{/if}
+    <Fact label="Score">{scoreOf(source.id) ?? "Not measured yet"}</Fact>
+    {#if signIns.length || sourceNeedsAccount(source)}<Fact label="Accounts">
         {#if signIns.length}{signIns.filter(account => account.enabled).length} of {signIns.length} on{:else}None{/if}
-      </dd>{/if}
-    {#if plays}<dt>Start time</dt>
-      <dd>
+      </Fact>{/if}
+    {#if plays}<Fact label="Start time">
         {sourceStartTimeLabel(
           measurements.find(item => item.providerId === source.id),
           scores.find(item => item.providerId.toLowerCase() === source.id.toLowerCase()),
         )}
-      </dd>{/if}
-  </dl>
+      </Fact>{/if}
+  </Facts>
 {/snippet}
 
 {#snippet accountList()}
@@ -1578,18 +1576,14 @@
                 </Notice>
               {/if}
               {#if shownFields.length || accountCts}
-                <dl class="service-settings">
+                <Facts layout="tiles" dense tile="10rem" class="service-settings">
                   {#each shownFields as field}
-                    <div>
-                      <dt>{field.label}</dt>
-                      <dd>{accountSettingValue(account, field)}</dd>
-                    </div>
+                    <Fact label={field.label}>{accountSettingValue(account, field)}</Fact>
                   {/each}
-                  {#if accountCts}<div>
-                      <dt>Click to stream</dt>
-                      <dd>{ctsMeasurementLabel(accountCts)} · {relativeTime(accountCts.testedAt)}</dd>
-                    </div>{/if}
-                </dl>
+                  {#if accountCts}<Fact label="Click to stream">
+                      {ctsMeasurementLabel(accountCts)} · {relativeTime(accountCts.testedAt)}
+                    </Fact>{/if}
+                </Facts>
               {/if}
               {#if account.providerId === "spotify" && account.scope === "Personal" && account.enabled && account.ownerUserId === currentUserId}
                 <Button variant="secondary" href={`#/library/import?account=${encodeURIComponent(account.id)}`}>
@@ -1946,12 +1940,12 @@
                 />{/await}
             {/if}
             <!-- Who can use it and its settings are on the account's card below; here only who added it and when. -->
-            <dl class="source-facts">
-              <dt>Added by</dt>
-              <dd>{panelAccount.creatorDisplayName || panelAccount.ownerDisplayName || "Allstarr"}</dd>
-              <dt>Connected</dt>
-              <dd>{dayLabel(panelAccount.createdAt, new Date(), { weekday: false })}</dd>
-            </dl>
+            <Facts class="source-facts">
+              <Fact label="Added by">
+                {panelAccount.creatorDisplayName || panelAccount.ownerDisplayName || "Allstarr"}
+              </Fact>
+              <Fact label="Connected">{dayLabel(panelAccount.createdAt, new Date(), { weekday: false })}</Fact>
+            </Facts>
             <!-- A leftover connection is never used: nothing to switch on or check, only to remove. -->
             {#if panelAccount.canManage && !panelAccount.leftover}
               <div class="account-send-setting">
@@ -2225,20 +2219,6 @@
     display: grid;
     min-width: 0;
     gap: var(--space-5);
-  }
-  .source-facts {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
-    gap: var(--space-3);
-    margin: 0;
-    font-size: var(--text-sm);
-  }
-  .source-facts dt {
-    color: var(--color-ink-muted);
-  }
-  .source-facts dd {
-    margin: 0;
-    overflow-wrap: anywhere;
   }
   .source-setting-undo {
     display: flex;

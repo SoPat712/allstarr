@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import { onMount, untrack } from "svelte";
   import { home, sources } from "$lib/api";
   import { ApiError } from "$lib/api-client";
@@ -261,29 +263,27 @@
       {#if waiting}<Notice tone="warn">
           {waiting}. Its turn was moved back an hour instead of counting as a try.
         </Notice>{/if}
-      <dl class="wanted-facts">
-        <dt>From</dt>
-        <dd>{selected.kind === "playlist" ? selected.playlistName || "A playlist" : "A library addition"}</dd>
-        {#if selected.album}<dt>Album</dt>
-          <dd>{selected.album}</dd>{/if}
-        <dt>Tries</dt>
-        <dd>{wantedAttempts(selected.attempts)}</dd>
-        <dt>First seen</dt>
-        <dd><time datetime={selected.firstSeenAt}>{formatLocalDateTime(selected.firstSeenAt)}</time></dd>
-        <dt>Last tried</dt>
-        <dd>
+      <Facts>
+        <Fact label="From">
+          {selected.kind === "playlist" ? selected.playlistName || "A playlist" : "A library addition"}
+        </Fact>
+        {#if selected.album}<Fact label="Album">{selected.album}</Fact>{/if}
+        <Fact label="Tries">{wantedAttempts(selected.attempts)}</Fact>
+        <Fact label="First seen">
+          <time datetime={selected.firstSeenAt}>{formatLocalDateTime(selected.firstSeenAt)}</time>
+        </Fact>
+        <Fact label="Last tried">
           {#if selected.lastTriedAt}<time datetime={selected.lastTriedAt}>
               {formatLocalDateTime(selected.lastTriedAt)}
             </time>{:else}Not yet{/if}
-        </dd>
-        <dt>Next try</dt>
-        <dd>
+        </Fact>
+        <Fact label="Next try">
           <time datetime={selected.nextTryAt}>{formatLocalDateTime(selected.nextTryAt)}</time> · {wantedNextTryShort(
             selected,
             now,
           )}
-        </dd>
-      </dl>
+        </Fact>
+      </Facts>
     </div>
   {/if}
   {#snippet footer()}
@@ -359,21 +359,6 @@
     font-size: var(--text-sm);
     line-height: 1.5;
   }
-  .wanted-facts {
-    display: grid;
-    grid-template-columns: 6.5rem minmax(0, 1fr);
-    gap: 10px 12px;
-    margin: 0;
-    font-size: var(--text-sm);
-  }
-  .wanted-facts dt {
-    color: var(--color-ink-muted);
-  }
-  .wanted-facts dd {
-    margin: 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
   .wanted-footer {
     display: flex;
     width: 100%;
@@ -405,13 +390,6 @@
       top: 50%;
       right: 12px;
       transform: translateY(-50%);
-    }
-    .wanted-facts {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
-    }
-    .wanted-facts dd + dt {
-      margin-top: 8px;
     }
   }
 </style>

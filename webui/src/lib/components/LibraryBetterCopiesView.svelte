@@ -19,6 +19,8 @@
     type BetterCopyFilter,
   } from "$lib/library-better-copies-presentation";
   import PageStatus from "./patterns/PageStatus.svelte";
+  import Fact from "./patterns/Fact.svelte";
+  import Facts from "./patterns/Facts.svelte";
   import FilterSegments from "./patterns/FilterSegments.svelte";
   import ItemRow from "./patterns/ItemRow.svelte";
   import StatePill from "./patterns/StatePill.svelte";
@@ -245,14 +247,9 @@
       </div>
       <section aria-labelledby={`${id}-compare`}>
         <h3 class="sec-label" id={`${id}-compare`}>Now and after</h3>
-        <dl class="better-compare">
-          <dt></dt>
-          <dd class="better-col">Now</dd>
-          <dd class="better-col">Better copy</dd>
-          {#each comparison(selected) as row (row.label)}<dt>{row.label}</dt>
-            <dd>{row.now}</dd>
-            <dd>{row.after}</dd>{/each}
-        </dl>
+        <Facts dense columns={["Now", "Better copy"]} class="better-compare">
+          {#each comparison(selected) as row (row.label)}<Fact label={row.label} values={[row.now, row.after]} />{/each}
+        </Facts>
         <p class="better-reason">{selected.reasonText}</p>
       </section>
       <section aria-labelledby={`${id}-evidence`}>
@@ -437,27 +434,8 @@
     font-size: var(--text-xs);
     line-height: 1.5;
   }
-  .better-compare {
-    display: grid;
-    grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px 12px;
-    margin: 0 0 var(--space-2);
-    font-size: var(--text-sm);
-    line-height: 1.5;
-  }
-  .better-compare dt {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-  }
-  .better-compare dd {
-    min-width: 0;
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .better-compare .better-col {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
+  :global(.better-compare) {
+    margin-bottom: var(--space-2);
   }
   .better-reason,
   .better-note {
@@ -524,9 +502,6 @@
     }
     .better-list :global(.row-copy p) {
       white-space: normal;
-    }
-    .better-compare {
-      grid-template-columns: 4.5rem minmax(0, 1fr) minmax(0, 1fr);
     }
   }
 </style>

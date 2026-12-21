@@ -6,6 +6,8 @@
   import { humanize } from "$lib/sources";
   import { Button } from "$lib/components/ui/button";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
@@ -23,6 +25,8 @@
     onPurge: (target: string) => void;
   } = $props();
 
+  // At most three tiles a row, and two on a phone: a tile is at least 9rem and more than a quarter of the card.
+  const tile = "max(9rem, 28%)";
   const totalBytes = $derived((snapshot?.memory.payloadBytes ?? 0) + (snapshot?.media.payloadBytes ?? 0));
   const reclaimableBytes = $derived(
     (preview?.metadata.reclaimableBytes ?? 0) +
@@ -64,53 +68,30 @@
     {#snippet actions()}<span class="cache-total">{bytes(totalBytes)}</span>{/snippet}
   </PageHeader>
 
-  <dl class="cache-tier-grid">
-    <div>
-      <dt>Memory</dt>
-      <dd>{bytes(snapshot?.memory.payloadBytes)} of {bytes(snapshot?.memory.maximumBytes)}</dd>
+  <Facts layout="tiles" dense {tile} class="cache-tier-grid">
+    <Fact label="Memory">
+      {bytes(snapshot?.memory.payloadBytes)} of {bytes(snapshot?.memory.maximumBytes)}
       <span class="cache-meter" aria-hidden="true">
         <span style={`width: ${share(snapshot?.memory.payloadBytes, snapshot?.memory.maximumBytes)}%`}></span>
       </span>
-    </div>
-    <div>
-      <dt>Disk</dt>
-      <dd>{bytes(snapshot?.media.payloadBytes)} of {bytes(snapshot?.media.maximumBytes)}</dd>
+    </Fact>
+    <Fact label="Disk">
+      {bytes(snapshot?.media.payloadBytes)} of {bytes(snapshot?.media.maximumBytes)}
       <span class="cache-meter" aria-hidden="true">
         <span style={`width: ${share(snapshot?.media.payloadBytes, snapshot?.media.maximumBytes)}%`}></span>
       </span>
-    </div>
-    <div>
-      <dt>Can be cleaned now</dt>
-      <dd>{preview ? bytes(reclaimableBytes) : "Counting…"}</dd>
-    </div>
-  </dl>
+    </Fact>
+    <Fact label="Can be cleaned now">{preview ? bytes(reclaimableBytes) : "Counting…"}</Fact>
+  </Facts>
 
-  <dl class="cache-activity" aria-label="Cache activity">
-    <div>
-      <dt>Memory hit / miss</dt>
-      <dd>{hitMiss(snapshot?.memory)}</dd>
-    </div>
-    <div>
-      <dt>Disk hit / miss</dt>
-      <dd>{hitMiss(snapshot?.media)}</dd>
-    </div>
-    <div>
-      <dt>Shared requests</dt>
-      <dd>{(coalescingRatio * 100).toFixed(0)}%</dd>
-    </div>
-    <div>
-      <dt>Stale serves</dt>
-      <dd>{snapshot?.activity.staleServes ?? 0}</dd>
-    </div>
-    <div>
-      <dt>Downloads avoided</dt>
-      <dd>{bytes(snapshot?.activity.upstreamBytesAvoided)}</dd>
-    </div>
-    <div>
-      <dt>Evictions</dt>
-      <dd>{(snapshot?.memory.evictions ?? 0) + (snapshot?.media.evictions ?? 0)}</dd>
-    </div>
-  </dl>
+  <Facts layout="tiles" dense {tile} class="cache-activity" label="Cache activity">
+    <Fact label="Memory hit / miss">{hitMiss(snapshot?.memory)}</Fact>
+    <Fact label="Disk hit / miss">{hitMiss(snapshot?.media)}</Fact>
+    <Fact label="Shared requests">{(coalescingRatio * 100).toFixed(0)}%</Fact>
+    <Fact label="Stale serves">{snapshot?.activity.staleServes ?? 0}</Fact>
+    <Fact label="Downloads avoided">{bytes(snapshot?.activity.upstreamBytesAvoided)}</Fact>
+    <Fact label="Evictions">{(snapshot?.memory.evictions ?? 0) + (snapshot?.media.evictions ?? 0)}</Fact>
+  </Facts>
 
   <AdvancedFold
     label="Category budgets"
@@ -149,66 +130,41 @@
     description="what a cleanup would remove, before anything is deleted"
   >
     {#if !preview}<p class="mb-2 text-sm text-ink-muted">Counting what a cleanup would remove…</p>{/if}
-    <dl class="cache-preview-grid">
-      <div>
-        <dt>Artwork entry limit</dt>
-        <dd>{bytes(snapshot?.artworkLimits.maximumEntryBytes)}</dd>
-      </div>
-      <div>
-        <dt>Decoded artwork limit</dt>
-        <dd>{countLabel(snapshot?.artworkLimits.maximumDecodedPixels ?? 0, "pixel")}</dd>
-      </div>
+    <Facts layout="tiles" dense {tile} class="cache-preview-grid">
+      <Fact label="Artwork entry limit">{bytes(snapshot?.artworkLimits.maximumEntryBytes)}</Fact>
+      <Fact label="Decoded artwork limit">
+        {countLabel(snapshot?.artworkLimits.maximumDecodedPixels ?? 0, "pixel")}
+      </Fact>
       {#if preview}
-        <div>
-          <dt>Cleanup runs every</dt>
-          <dd>{duration(preview?.media.cleanupIntervalSeconds ?? 0)}</dd>
-        </div>
-        <div>
-          <dt>Expired</dt>
-          <dd>{(preview?.metadata.expiredEntries ?? 0) + (preview?.media.expiredEntries ?? 0)}</dd>
-        </div>
-        <div>
-          <dt>No expiry</dt>
-          <dd>{(preview?.metadata.noExpiryEntries ?? 0) + (preview?.media.noExpiryEntries ?? 0)}</dd>
-        </div>
-        <div>
-          <dt>Stale account scopes</dt>
-          <dd>{preview?.metadata.staleAuthorizationScopeEntries ?? 0}</dd>
-        </div>
-        <div>
-          <dt>Obsolete revisions</dt>
-          <dd>{preview?.metadata.supersededEntries ?? 0}</dd>
-        </div>
-        <div>
-          <dt>Orphaned or malformed</dt>
-          <dd>
-            {(preview?.metadata.unknownOwnerEntries ?? 0) +
-              (preview?.media.orphanedMetadataFiles ?? 0) +
-              (preview?.media.orphanedPayloadFiles ?? 0) +
-              (preview?.media.malformedMetadataFiles ?? 0) +
-              (preview?.unreferencedArtworkPayloads ?? 0)}
-          </dd>
-        </div>
-        <div>
-          <dt>Over quota</dt>
-          <dd>{(preview?.metadata.overQuotaEntries ?? 0) + (preview?.media.overQuotaEntries ?? 0)}</dd>
-        </div>
+        <Fact label="Cleanup runs every">{duration(preview?.media.cleanupIntervalSeconds ?? 0)}</Fact>
+        <Fact label="Expired">{(preview?.metadata.expiredEntries ?? 0) + (preview?.media.expiredEntries ?? 0)}</Fact>
+        <Fact label="No expiry">
+          {(preview?.metadata.noExpiryEntries ?? 0) + (preview?.media.noExpiryEntries ?? 0)}
+        </Fact>
+        <Fact label="Stale account scopes">{preview?.metadata.staleAuthorizationScopeEntries ?? 0}</Fact>
+        <Fact label="Obsolete revisions">{preview?.metadata.supersededEntries ?? 0}</Fact>
+        <Fact label="Orphaned or malformed">
+          {(preview?.metadata.unknownOwnerEntries ?? 0) +
+            (preview?.media.orphanedMetadataFiles ?? 0) +
+            (preview?.media.orphanedPayloadFiles ?? 0) +
+            (preview?.media.malformedMetadataFiles ?? 0) +
+            (preview?.unreferencedArtworkPayloads ?? 0)}
+        </Fact>
+        <Fact label="Over quota">
+          {(preview?.metadata.overQuotaEntries ?? 0) + (preview?.media.overQuotaEntries ?? 0)}
+        </Fact>
       {/if}
-      <div>
-        <dt>Extension storage</dt>
-        <dd>{bytes(snapshot?.extensionStorage.payloadBytes)} of {bytes(snapshot?.extensionStorage.maximumBytes)}</dd>
-      </div>
+      <Fact label="Extension storage">
+        {bytes(snapshot?.extensionStorage.payloadBytes)} of {bytes(snapshot?.extensionStorage.maximumBytes)}
+      </Fact>
       {#if preview}
-        <div>
-          <dt>Last automatic cleanup</dt>
-          <dd>
-            {preview?.media.lastCleanupAt
-              ? `${formatLocalDateTime(preview.media.lastCleanupAt, "Invalid Date")} · ${preview.media.lastCleanupDeletedEntries} removed`
-              : "Not yet run"}
-          </dd>
-        </div>
+        <Fact label="Last automatic cleanup">
+          {preview?.media.lastCleanupAt
+            ? `${formatLocalDateTime(preview.media.lastCleanupAt, "Invalid Date")} · ${preview.media.lastCleanupDeletedEntries} removed`
+            : "Not yet run"}
+        </Fact>
       {/if}
-    </dl>
+    </Facts>
     {#if preview?.metadata.scanLimitReached || preview?.media.scanLimitReached || preview?.artworkReferenceScanLimitReached}
       <div class="cache-scan-warning">
         <Notice tone="warn">The preview stopped at its scan limit, so another cleanup may find more to remove.</Notice>

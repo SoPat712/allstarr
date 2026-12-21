@@ -32,6 +32,8 @@ Use Google Material 3 as the interaction and visual grammar, but adapt it to All
   - `OverflowMenu` for every "⋯" menu, named "Actions for …", destructive actions last.
   - `Notice` for every inline message (info, ok, warn, error).
   - `PageHeader` for every section header; `InlineLoading` for a part of a page that is loading.
+  - `Facts` (with `Fact` for a value that needs markup) for every label and value list. The grid layout keeps labels in one column as wide as the longest label and wraps a long value in its own column, with each label above its value on phones; `inline` puts the facts on one line; `tiles` is for counts and measurements; `dense` packs technical details closer; `code` marks identifiers and paths.
+  - `CopyButton` for every copy action, and `copyText` for a copy from a menu. Both fall back to the browser's copy command where the Clipboard API is missing, as it is on a dashboard opened over plain HTTP, and highlight the value when nothing could be copied.
 - When a page needs something a shared component can't do, extend the component; don't fork it.
 - Provider identity uses the existing provider mark and artwork components.
 - Creative canvas effects need a GPL-compatible implementation or license. I don't vendor Canvas UI, since its Commons Clause adds distribution restrictions that conflict with this repository's GPL terms.

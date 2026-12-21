@@ -1,8 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Button } from "$lib/components/ui/button";
-  import { Copy } from "@lucide/svelte";
-  import { toast } from "$lib/toasts";
+  import CopyButton from "$lib/components/patterns/CopyButton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import { listenerSupport, musicClientUrl, type ListenerContext } from "$lib/support";
@@ -19,18 +18,6 @@
   const kind = $derived(context?.backend === "Subsonic" ? "Subsonic" : "Jellyfin");
   const unset = $derived(context?.addressSource === "unconfigured");
 
-  async function copy(value: string, input?: HTMLInputElement) {
-    if (!value) return;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error();
-      await navigator.clipboard.writeText(value);
-      toast.success("Copied.");
-    } catch {
-      input?.focus();
-      input?.select();
-      toast.info("Select and copy the highlighted text.");
-    }
-  }
   async function load() {
     try {
       const next = await listenerSupport.context();
@@ -84,14 +71,7 @@
           readonly={!unset || administrator}
           placeholder={administrator ? "" : "https://music.example.com"}
         />
-        <Button
-          variant="secondary"
-          disabled={!usableAddress}
-          aria-label="Copy server address"
-          onclick={() => void copy(usableAddress!, addressField)}
-        >
-          <Copy size={16} aria-hidden="true" />Copy
-        </Button>
+        <CopyButton label="Copy server address" value={usableAddress} select={addressField} />
       </span>
     </div>
     {#if address && !usableAddress}<p class="notice-info" role="status">
@@ -101,13 +81,7 @@
       <div><label for="connect-username"><strong>Username</strong></label></div>
       <span class="connect-value">
         <input id="connect-username" bind:this={usernameField} value={context.username} readonly />
-        <Button
-          variant="secondary"
-          aria-label="Copy username"
-          onclick={() => void copy(context!.username, usernameField)}
-        >
-          <Copy size={16} aria-hidden="true" />Copy
-        </Button>
+        <CopyButton label="Copy username" value={context.username} select={usernameField} />
       </span>
     </div>
     {#if kind === "Jellyfin"}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { onMount } from "svelte";
   import {
@@ -588,52 +590,38 @@
               {qualityWarning(selectedFile!)?.label}: {qualityWarning(selectedFile!)?.detail}
             </p>{/if}
           {#if lowerDownloadQuality(selectedFile!)}<p class="copy-warning">This copy is below CD quality.</p>{/if}
-          <dl>
-            <dt>Song</dt>
-            <dd>{selectedFile?.title || selectedFile?.fileName}</dd>
-            <dt>Artist</dt>
-            <dd>{selectedFile?.artist || "Unknown artist"}</dd>
-            <dt>Album</dt>
-            <dd>{selectedFile?.album || "Unknown album"}</dd>
-            <dt>Duration</dt>
-            <dd>{formatDuration(selectedFile?.durationMilliseconds)}</dd>
-            {#if selectedFile?.externalId}<dt>Source ID</dt>
-              <dd>{selectedFile.externalId}</dd>{/if}
-            <dt>Quality</dt>
-            <dd>{selectedFile?.quality || selectedFile?.codec}</dd>
-            <dt>Location</dt>
-            <dd>Kept</dd>
-            <dt>Status</dt>
-            <dd>
+          <Facts dense>
+            <Fact label="Song">{selectedFile?.title || selectedFile?.fileName}</Fact>
+            <Fact label="Artist">{selectedFile?.artist || "Unknown artist"}</Fact>
+            <Fact label="Album">{selectedFile?.album || "Unknown album"}</Fact>
+            <Fact label="Duration">{formatDuration(selectedFile?.durationMilliseconds)}</Fact>
+            {#if selectedFile?.externalId}<Fact label="Source ID" code>{selectedFile.externalId}</Fact>{/if}
+            <Fact label="Quality">{selectedFile?.quality || selectedFile?.codec}</Fact>
+            <Fact label="Location">Kept</Fact>
+            <Fact label="Status">
               {selectedFile?.publicationState === "Imported"
                 ? "Imported original · read-only"
                 : selectedFile?.publicationState}
-            </dd>
-            <dt>Last access</dt>
-            <dd>
+            </Fact>
+            <Fact label="Last access">
               <time datetime={selectedFile?.lastAccessedAt} title={selectedFile?.lastAccessedAt}>
                 {relativeTime(selectedFile!.lastAccessedAt)}
               </time>
-            </dd>
-            {#if selectedFile?.expiresAt}<dt>Leaves cache</dt>
-              <dd>
+            </Fact>
+            {#if selectedFile?.expiresAt}<Fact label="Leaves cache">
                 <time datetime={selectedFile.expiresAt} title={selectedFile.expiresAt}>
                   {relativeTime(selectedFile.expiresAt)}
                 </time>
-              </dd>{/if}
-            <dt>Your Keep</dt>
-            <dd>{selectedFile?.explicitlyKept ? "Active" : "None"}</dd>
-            <dt>Size</dt>
-            <dd>{countLabel(selectedFile!.size, "byte")}</dd>
-            <dt>Updated</dt>
-            <dd>
+              </Fact>{/if}
+            <Fact label="Your Keep">{selectedFile?.explicitlyKept ? "Active" : "None"}</Fact>
+            <Fact label="Size">{countLabel(selectedFile!.size, "byte")}</Fact>
+            <Fact label="Updated">
               <time datetime={selectedFile?.lastModified} title={selectedFile?.lastModified}>
                 {relativeTime(selectedFile!.lastModified)}
               </time>
-            </dd>
-            <dt>Filename</dt>
-            <dd>{selectedFile?.fileName}</dd>
-          </dl>
+            </Fact>
+            <Fact label="Filename" code>{selectedFile?.fileName}</Fact>
+          </Facts>
         </AdvancedFold>
         <SongPlaylistMembership
           file={{
@@ -754,22 +742,8 @@
     font-size: var(--text-xs);
     line-height: 1.5;
   }
-  :global(.copy-facts) dl {
-    display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.8fr);
-    gap: var(--space-2);
-    margin: 0;
-  }
-  :global(.copy-facts) dt {
-    color: var(--color-ink-muted);
-  }
-  :global(.copy-facts) dd {
-    min-width: 0;
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
   :global(.copy-facts > p),
-  :global(.copy-facts > dl) {
+  :global(.copy-facts > .facts) {
     margin-block: var(--space-3);
   }
   .kept-copy .copy-warning {

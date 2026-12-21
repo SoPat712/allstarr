@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import { countLabel } from "$lib/count-label";
   import { formatCount } from "$lib/intelligence";
   import { type PlaylistRematchPreview, type TrackRematchAllPreview, playlistLinks } from "$lib/api";
@@ -155,14 +157,11 @@
       {copy.summary}{#if copy.note}<span>{copy.note}</span>{/if}
     </p>
 
-    <dl class="bulk-rematch-counts" aria-label="Songs to rematch">
+    <Facts layout="tiles" tile="6rem" label="Songs to rematch">
       {#each copy.counts as count}
-        <div>
-          <dt>{count.label}</dt>
-          <dd>{formatCount(count.value)}</dd>
-        </div>
+        <Fact label={count.label}>{formatCount(count.value)}</Fact>
       {/each}
-    </dl>
+    </Facts>
   {/if}
   {#snippet footer()}
     <Dialog.Close class={buttonVariants({ variant: "text" })}>{copy.canApply ? "Cancel" : "Close"}</Dialog.Close>
@@ -185,31 +184,5 @@
 
   .bulk-rematch-summary span {
     color: var(--color-ink-muted);
-  }
-
-  .bulk-rematch-counts {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin: 0;
-  }
-
-  .bulk-rematch-counts div {
-    display: grid;
-    min-width: 0;
-    gap: var(--space-1);
-    border-block-start: 1px solid var(--color-edge);
-    padding: 0.875rem var(--space-3);
-  }
-
-  .bulk-rematch-counts dt {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    line-height: 1.3;
-  }
-
-  .bulk-rematch-counts dd {
-    margin: 0;
-    font-size: 1.15rem;
-    font-weight: 700;
   }
 </style>

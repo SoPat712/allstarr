@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { tick, type Snippet } from "svelte";
   import {
@@ -513,48 +515,26 @@
                     </span>{/if}
                   <p class="candidate-reasons">{candidateReason(target)}</p>
                   <AdvancedFold placement="flush" class="target-evidence" label={`Full scoring for ${target.title}`}>
-                    <dl>
-                      <div>
-                        <dt>Result order</dt>
-                        <dd>{results.indexOf(target) + 1}</dd>
-                      </div>
-                      <div>
-                        <dt>Source ISRC</dt>
-                        <dd>{match.isrc || "Not provided"}</dd>
-                      </div>
-                      <div>
-                        <dt>ISRC</dt>
-                        <dd>{target.isrc || "Not provided"}</dd>
-                      </div>
-                      <div>
-                        <dt>Routing preference</dt>
-                        <dd>{targetRoutingPreference(target) || "Not provided"}</dd>
-                      </div>
-                      <div>
-                        <dt>Album edition</dt>
-                        <dd>
-                          {target.matchesSourceAlbum == null
-                            ? "Not provided"
-                            : target.matchesSourceAlbum
-                              ? "Same album edition"
-                              : "Different album"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Content</dt>
-                        <dd>
-                          {target.isExplicit == null ? "Not provided" : target.isExplicit ? "Explicit" : "Not explicit"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Reported audio</dt>
-                        <dd>{reportedAudio(target.media)}; the delivered format can differ.</dd>
-                      </div>
-                      {#each scoreComponents(target) as [key, value]}<div>
-                          <dt>{key}</dt>
-                          <dd>{percent(value)}</dd>
-                        </div>{/each}
-                    </dl>
+                    <Facts dense class="match-facts">
+                      <Fact label="Result order">{results.indexOf(target) + 1}</Fact>
+                      <Fact label="Source ISRC">{match.isrc || "Not provided"}</Fact>
+                      <Fact label="ISRC">{target.isrc || "Not provided"}</Fact>
+                      <Fact label="Routing preference">{targetRoutingPreference(target) || "Not provided"}</Fact>
+                      <Fact label="Album edition">
+                        {target.matchesSourceAlbum == null
+                          ? "Not provided"
+                          : target.matchesSourceAlbum
+                            ? "Same album edition"
+                            : "Different album"}
+                      </Fact>
+                      <Fact label="Content">
+                        {target.isExplicit == null ? "Not provided" : target.isExplicit ? "Explicit" : "Not explicit"}
+                      </Fact>
+                      <Fact label="Reported audio">
+                        {reportedAudio(target.media)}; the delivered format can differ.
+                      </Fact>
+                      {#each scoreComponents(target) as [key, value]}<Fact label={key}>{percent(value)}</Fact>{/each}
+                    </Facts>
                   </AdvancedFold>
                 </div>
               {:else}{#if searched && !searching}<EmptyState
@@ -577,65 +557,37 @@
               </span>{/each}
           </div>
           <AdvancedFold placement="flush" label="Full scoring">
-            <dl>
-              <div>
-                <dt>Candidate ID</dt>
-                <dd>{preview.externalId || preview.backendItemId || preview.id}</dd>
-              </div>
-              <div>
-                <dt>Match score</dt>
-                <dd>{formatConfidence(preview.confidence)}</dd>
-              </div>
-              <div>
-                <dt>Routing preference</dt>
-                <dd>{routingPreference(preview.components) || targetRoutingPreference(preview) || "Not provided"}</dd>
-              </div>
+            <Facts dense class="match-facts">
+              <Fact label="Candidate ID" code>{preview.externalId || preview.backendItemId || preview.id}</Fact>
+              <Fact label="Match score">{formatConfidence(preview.confidence)}</Fact>
+              <Fact label="Routing preference">
+                {routingPreference(preview.components) || targetRoutingPreference(preview) || "Not provided"}
+              </Fact>
               {#if previewCandidate}
-                <div>
-                  <dt>Normalized source title</dt>
-                  <dd>{previewCandidate.normalizedSourceTitle || "Not provided"}</dd>
-                </div>
-                <div>
-                  <dt>Normalized candidate title</dt>
-                  <dd>{previewCandidate.normalizedCandidateTitle || "Not provided"}</dd>
-                </div>
-                <div>
-                  <dt>Source ISRC</dt>
-                  <dd>{previewCandidate.sourceIsrc || match.isrc || "Not provided"}</dd>
-                </div>
-                <div>
-                  <dt>Candidate ISRC</dt>
-                  <dd>{previewCandidate.candidateIsrc || "Not provided"}</dd>
-                </div>
-                <div>
-                  <dt>Artist overlap</dt>
-                  <dd>{percent(previewCandidate.artistOverlap)}</dd>
-                </div>
-                <div>
-                  <dt>Album evidence</dt>
-                  <dd>{percent(previewCandidate.albumEvidence)}</dd>
-                </div>
-                <div>
-                  <dt>Duration difference</dt>
-                  <dd>
-                    {previewCandidate.durationDeltaMilliseconds == null
-                      ? "Not provided"
-                      : `${previewCandidate.durationDeltaMilliseconds} ms`}
-                  </dd>
-                </div>
-                {#each Object.entries(previewCandidate.providerTrackIds ?? {}) as [id, trackId]}<div>
-                    <dt>{name(id)} track ID</dt>
-                    <dd>{trackId}</dd>
-                  </div>{/each}
-              {/if}{#each scoreComponents(preview) as [key, value]}<div>
-                  <dt>{key}</dt>
-                  <dd>{percent(value)}</dd>
-                </div>{/each}
-              {#each [...(preview.reasons ?? []), ...(preview.warnings ?? [])] as reason}<div>
-                  <dt>Evidence</dt>
-                  <dd>{reason}</dd>
-                </div>{/each}
-            </dl>
+                <Fact label="Normalized source title">{previewCandidate.normalizedSourceTitle || "Not provided"}</Fact>
+                <Fact label="Normalized candidate title">
+                  {previewCandidate.normalizedCandidateTitle || "Not provided"}
+                </Fact>
+                <Fact label="Source ISRC">{previewCandidate.sourceIsrc || match.isrc || "Not provided"}</Fact>
+                <Fact label="Candidate ISRC">{previewCandidate.candidateIsrc || "Not provided"}</Fact>
+                <Fact label="Artist overlap">{percent(previewCandidate.artistOverlap)}</Fact>
+                <Fact label="Album evidence">{percent(previewCandidate.albumEvidence)}</Fact>
+                <Fact label="Duration difference">
+                  {previewCandidate.durationDeltaMilliseconds == null
+                    ? "Not provided"
+                    : `${previewCandidate.durationDeltaMilliseconds} ms`}
+                </Fact>
+                {#each Object.entries(previewCandidate.providerTrackIds ?? {}) as [id, trackId]}<Fact
+                    label={`${name(id)} track ID`}
+                    code
+                  >
+                    {trackId}
+                  </Fact>{/each}
+              {/if}{#each scoreComponents(preview) as [key, value]}<Fact label={key}>{percent(value)}</Fact>{/each}
+              {#each [...(preview.reasons ?? []), ...(preview.warnings ?? [])] as reason}<Fact label="Evidence">
+                  {reason}
+                </Fact>{/each}
+            </Facts>
             {#if hasOwnArtwork(match) && preview.artworkUrl}<ArtworkSimilarity
                 source={match.sourceArtworkUrl!}
                 candidate={preview.artworkUrl}
@@ -644,32 +596,16 @@
         </section>{/if}
       {@render authorities?.()}
       <AdvancedFold placement="flush" class="identity-details" label="Database and identity details">
-        <dl>
-          <div>
-            <dt>Source snapshot</dt>
-            <dd>{match.externalSnapshotId}</dd>
-          </div>
-          <div>
-            <dt>Source provider</dt>
-            <dd>{match.providerId}</dd>
-          </div>
-          <div>
-            <dt>Canonical recording</dt>
-            <dd>{match.canonicalRecordingId || "Not provided"}</dd>
-          </div>
-          <div>
-            <dt>Library track</dt>
-            <dd>{match.libraryTrackId || "Not provided"}</dd>
-          </div>
-          <div>
-            <dt>Algorithm</dt>
-            <dd>{match.algorithmVersion || "Not provided"}</dd>
-          </div>
-          {#each reviewProviderIdentities(match) as identity}<div>
-              <dt>{name(identity.providerId)}</dt>
-              <dd>{identity.externalId} · {identity.verification}</dd>
-            </div>{/each}
-        </dl>
+        <Facts dense class="match-facts">
+          <Fact label="Source snapshot" code>{match.externalSnapshotId}</Fact>
+          <Fact label="Source provider">{match.providerId}</Fact>
+          <Fact label="Canonical recording" code>{match.canonicalRecordingId || "Not provided"}</Fact>
+          <Fact label="Library track" code>{match.libraryTrackId || "Not provided"}</Fact>
+          <Fact label="Algorithm">{match.algorithmVersion || "Not provided"}</Fact>
+          {#each reviewProviderIdentities(match) as identity}<Fact label={name(identity.providerId)} code>
+              {identity.externalId} · {identity.verification}
+            </Fact>{/each}
+        </Facts>
       </AdvancedFold>
     {/if}
   {/if}
@@ -790,25 +726,9 @@
     background: var(--color-panel-raised);
     font-size: var(--text-xs);
   }
-  :global(.settings-fold) > dl {
-    padding-block: var(--space-2);
-    font-size: 0.8125rem;
-  }
-  dl {
-    margin: 0;
-  }
-  dl > div {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
-    gap: var(--space-2);
-    padding-block: var(--space-1);
-  }
-  dt {
-    color: var(--color-ink-muted);
-  }
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
+  /* The folds sit flush in the panel, so the list keeps a gap before whatever follows the fold. */
+  :global(.match-facts) {
+    margin-bottom: var(--space-3);
   }
   .decision-footer {
     width: 100%;

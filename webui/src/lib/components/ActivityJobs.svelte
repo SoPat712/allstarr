@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { formatLocalDateTime } from "$lib/dates";
   import { countLabel } from "$lib/count-label";
@@ -642,30 +644,18 @@
       {:else if info.message || info.playlist || info.track}<p>
           {[info.message, info.playlist, info.track].filter(Boolean).join(" · ")}
         </p>{/if}
-      <dl class="job-facts">
-        <div>
-          <dt>For</dt>
-          <dd>{selectedJob.ownerName || "Household"}</dd>
-        </div>
-        <div>
-          <dt>Started</dt>
-          <dd>{time(selectedJob.startedAt)}</dd>
-        </div>
-        <div>
-          <dt>Finished</dt>
-          <dd>
-            {selectedJob.completedAt
-              ? time(selectedJob.completedAt)
-              : queueStates.includes(selectedJob.state)
-                ? "Still in progress"
-                : "Not recorded"}
-          </dd>
-        </div>
-        <div>
-          <dt>Attempts</dt>
-          <dd>{selectedJob.attemptCount ?? 0}</dd>
-        </div>
-      </dl>
+      <Facts>
+        <Fact label="For">{selectedJob.ownerName || "Household"}</Fact>
+        <Fact label="Started">{time(selectedJob.startedAt)}</Fact>
+        <Fact label="Finished">
+          {selectedJob.completedAt
+            ? time(selectedJob.completedAt)
+            : queueStates.includes(selectedJob.state)
+              ? "Still in progress"
+              : "Not recorded"}
+        </Fact>
+        <Fact label="Attempts">{selectedJob.attemptCount ?? 0}</Fact>
+      </Facts>
       {#if selectedJob.targetName}<p>{activityText(selectedJob.targetName)}</p>{/if}
       {#if !matching && jobSummary(selectedJob.summary)}<p>{jobSummary(selectedJob.summary)}</p>{/if}
       {#if selectedJob.lastErrorMessage && selectedJob.lastErrorMessage !== selectedJob.summary}<p>
@@ -689,23 +679,18 @@
       {/if}
       {@render attemptHistory(selectedJob)}
       <AdvancedFold placement="flush" class="event-technical" label="Technical details">
-        <dl>
-          <div>
-            <dt>Job reference</dt>
-            <dd>{selectedJob.id}</dd>
-          </div>
-          <div>
-            <dt>Operation</dt>
-            <dd>{selectedJob.type}</dd>
-          </div>
-          {#if selectedJob.lastErrorCode}<div>
-              <dt>Reason code</dt>
-              <dd>{selectedJob.lastErrorCode}</dd>
-            </div>{/if}{#each Object.entries(selectedJob.technicalDetails ?? {}) as [name, value]}<div>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>{/each}
-        </dl>
+        <Facts dense>
+          <Fact label="Job reference" code>{selectedJob.id}</Fact>
+          <Fact label="Operation" code>{selectedJob.type}</Fact>
+          {#if selectedJob.lastErrorCode}<Fact label="Reason code" code>
+              {selectedJob.lastErrorCode}
+            </Fact>{/if}{#each Object.entries(selectedJob.technicalDetails ?? {}) as [name, value]}<Fact
+              label={name}
+              code
+            >
+              {value}
+            </Fact>{/each}
+        </Facts>
       </AdvancedFold>
     </div>
     {#snippet footer()}<div class="job-panel-footer">
@@ -780,23 +765,6 @@
   .job-panel {
     display: grid;
     gap: var(--space-4);
-  }
-  .job-facts {
-    display: grid;
-    gap: var(--space-3);
-    margin: 0;
-  }
-  .job-facts > div {
-    display: grid;
-    grid-template-columns: 90px minmax(0, 1fr);
-    gap: var(--space-3);
-  }
-  dt,
-  dd {
-    color: var(--color-ink-muted);
-    margin: 0;
-    font-size: var(--text-xs);
-    overflow-wrap: anywhere;
   }
   .job-panel-footer {
     display: flex;

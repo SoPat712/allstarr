@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import { adminUrl } from "$lib/admin-url";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -412,42 +414,27 @@
                     </div>
                   {/if}
                   <AdvancedFold placement="flush" label="Full scoring evidence">
-                    <dl>
-                      <div>
-                        <dt>Candidate ID</dt>
-                        <dd>
-                          {candidate.libraryTrackId || candidate.backendItemId || candidateExternalId(candidate) || "—"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Match score</dt>
-                        <dd>{matchScore(candidate.confidence)}</dd>
-                      </div>
-                      {#if routingPreference(candidate.components)}<div>
-                          <dt>Routing preference</dt>
-                          <dd>{routingPreference(candidate.components)}</dd>
-                        </div>{/if}
+                    <Facts dense class="match-facts">
+                      <Fact label="Candidate ID" code>
+                        {candidate.libraryTrackId || candidate.backendItemId || candidateExternalId(candidate) || "—"}
+                      </Fact>
+                      <Fact label="Match score">{matchScore(candidate.confidence)}</Fact>
+                      {#if routingPreference(candidate.components)}<Fact label="Routing preference">
+                          {routingPreference(candidate.components)}
+                        </Fact>{/if}
                       {#each candidateFacts(candidate) as [label, value]}
-                        <div>
-                          <dt>{label}</dt>
-                          <dd>{value}</dd>
-                        </div>
+                        <Fact {label}>{value}</Fact>
                       {/each}
                       {#each scoreComponents(candidate) as [name, value]}
-                        <div>
-                          <dt>{evidenceLabel(name)}</dt>
-                          <dd>{percent(value)}</dd>
-                        </div>
+                        <Fact label={evidenceLabel(name)}>{percent(value)}</Fact>
                       {/each}
-                      {#each candidate.reasons ?? [] as reason}<div>
-                          <dt>Reason</dt>
-                          <dd>{evidenceLabel(reason)}</dd>
-                        </div>{/each}
-                      {#each candidate.warnings ?? [] as warning}<div>
-                          <dt>Warning</dt>
-                          <dd>{evidenceLabel(warning)}</dd>
-                        </div>{/each}
-                    </dl>
+                      {#each candidate.reasons ?? [] as reason}<Fact label="Reason">
+                          {evidenceLabel(reason)}
+                        </Fact>{/each}
+                      {#each candidate.warnings ?? [] as warning}<Fact label="Warning">
+                          {evidenceLabel(warning)}
+                        </Fact>{/each}
+                    </Facts>
                   </AdvancedFold>
                 </div>
               </article>
@@ -572,60 +559,30 @@
               </span>
             </button>
             <AdvancedFold placement="flush" class="match-result-evidence" label={`Evidence for ${target.title}`}>
-              <dl>
-                <div>
-                  <dt>Result order</dt>
-                  <dd>#{results.indexOf(target) + 1}</dd>
-                </div>
-                <div>
-                  <dt>Candidate ID</dt>
-                  <dd>{target.externalId || target.backendItemId || target.id}</dd>
-                </div>
-                <div>
-                  <dt>Match score</dt>
-                  <dd>{matchScore(target.confidence)}</dd>
-                </div>
-                <div>
-                  <dt>Source ISRC</dt>
-                  <dd>{match.isrc || "Not provided"}</dd>
-                </div>
-                {#if target.isrc}<div>
-                    <dt>ISRC</dt>
-                    <dd>{target.isrc}</dd>
-                  </div>{/if}
-                {#if targetRoutingPreference(target)}<div>
-                    <dt>Routing preference</dt>
-                    <dd>{targetRoutingPreference(target)}</dd>
-                  </div>{/if}
-                {#if target.isExplicit != null}<div>
-                    <dt>Explicit content</dt>
-                    <dd>{target.isExplicit ? "Explicit" : "Not explicit"}</dd>
-                  </div>{/if}
-                {#if target.matchesSourceAlbum != null}<div>
-                    <dt>Same album edition</dt>
-                    <dd>{target.matchesSourceAlbum ? "Yes" : "No"}</dd>
-                  </div>{/if}
-                <div>
-                  <dt>Reported audio</dt>
-                  <dd>
-                    {reportedAudio(target.media)}. Available metadata for this result; the delivered format can differ.
-                  </dd>
-                </div>
+              <Facts dense class="match-facts">
+                <Fact label="Result order">#{results.indexOf(target) + 1}</Fact>
+                <Fact label="Candidate ID" code>{target.externalId || target.backendItemId || target.id}</Fact>
+                <Fact label="Match score">{matchScore(target.confidence)}</Fact>
+                <Fact label="Source ISRC">{match.isrc || "Not provided"}</Fact>
+                {#if target.isrc}<Fact label="ISRC">{target.isrc}</Fact>{/if}
+                {#if targetRoutingPreference(target)}<Fact label="Routing preference">
+                    {targetRoutingPreference(target)}
+                  </Fact>{/if}
+                {#if target.isExplicit != null}<Fact label="Explicit content">
+                    {target.isExplicit ? "Explicit" : "Not explicit"}
+                  </Fact>{/if}
+                {#if target.matchesSourceAlbum != null}<Fact label="Same album edition">
+                    {target.matchesSourceAlbum ? "Yes" : "No"}
+                  </Fact>{/if}
+                <Fact label="Reported audio">
+                  {reportedAudio(target.media)}. Available metadata for this result; the delivered format can differ.
+                </Fact>
                 {#each scoreComponents({ components: target.components }) as [name, value]}
-                  <div>
-                    <dt>{evidenceLabel(name)}</dt>
-                    <dd>{percent(value)}</dd>
-                  </div>
+                  <Fact label={evidenceLabel(name)}>{percent(value)}</Fact>
                 {/each}
-                {#each target.reasons ?? [] as reason}<div>
-                    <dt>Reason</dt>
-                    <dd>{evidenceLabel(reason)}</dd>
-                  </div>{/each}
-                {#each target.warnings ?? [] as warning}<div>
-                    <dt>Warning</dt>
-                    <dd>{evidenceLabel(warning)}</dd>
-                  </div>{/each}
-              </dl>
+                {#each target.reasons ?? [] as reason}<Fact label="Reason">{evidenceLabel(reason)}</Fact>{/each}
+                {#each target.warnings ?? [] as warning}<Fact label="Warning">{evidenceLabel(warning)}</Fact>{/each}
+              </Facts>
             </AdvancedFold>
           {:else}
             {#if searched && !loading}
@@ -636,34 +593,18 @@
       </section>
 
       <AdvancedFold placement="flush" label="Database and identity details">
-        <dl>
-          <div>
-            <dt>Source snapshot</dt>
-            <dd>{match.externalSnapshotId}</dd>
-          </div>
-          <div>
-            <dt>Source provider</dt>
-            <dd>{match.providerId}</dd>
-          </div>
-          {#if match.canonicalRecordingId}<div>
-              <dt>Canonical recording</dt>
-              <dd>{match.canonicalRecordingId}</dd>
-            </div>{/if}
-          {#if match.libraryTrackId}<div>
-              <dt>Library track</dt>
-              <dd>{match.libraryTrackId}</dd>
-            </div>{/if}
-          {#if match.algorithmVersion}<div>
-              <dt>Algorithm</dt>
-              <dd>{match.algorithmVersion}</dd>
-            </div>{/if}
+        <Facts dense class="match-facts">
+          <Fact label="Source snapshot" code>{match.externalSnapshotId}</Fact>
+          <Fact label="Source provider">{match.providerId}</Fact>
+          {#if match.canonicalRecordingId}<Fact label="Canonical recording" code>
+              {match.canonicalRecordingId}
+            </Fact>{/if}
+          {#if match.libraryTrackId}<Fact label="Library track" code>{match.libraryTrackId}</Fact>{/if}
+          {#if match.algorithmVersion}<Fact label="Algorithm">{match.algorithmVersion}</Fact>{/if}
           {#each reviewProviderIdentities(match) as identity}
-            <div>
-              <dt>{providerName(identity.providerId)}</dt>
-              <dd>{identity.externalId} · {identity.verification}</dd>
-            </div>
+            <Fact label={providerName(identity.providerId)} code>{identity.externalId} · {identity.verification}</Fact>
           {/each}
-        </dl>
+        </Facts>
       </AdvancedFold>
     {/if}
   {/if}
@@ -720,24 +661,9 @@
   .target-results > :global(.match-result-evidence) {
     padding: 0 var(--space-4) 0 calc(3rem + 2 * var(--space-4));
   }
-  dl {
-    display: grid;
-    margin: 0 0 var(--space-3);
-    font-size: var(--text-xs);
-  }
-  dl > div {
-    display: grid;
-    grid-template-columns: minmax(8rem, 0.4fr) minmax(0, 1fr);
-    gap: var(--space-3);
-    padding-block: var(--space-1);
-  }
-  dt {
-    color: var(--color-ink-muted);
-  }
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-    font-variant-numeric: tabular-nums;
+  /* The folds sit flush in the panel, so the list keeps a gap before whatever follows the fold. */
+  :global(.match-facts) {
+    margin-bottom: var(--space-3);
   }
   :global(.match-review-dialog > footer) {
     flex-wrap: wrap;

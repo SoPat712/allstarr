@@ -8,6 +8,8 @@
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { Popover } from "$lib/components/ui/popover";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
@@ -1241,12 +1243,14 @@
                 if (details?.id === id) details = { ...details, schedule: value };
               }}
             />{/await}{/key}
-        <dl class="playlist-panel-facts">
-          <dt>Last synced</dt>
-          <dd>{relativeTime(selected.lastRunAt, "Not yet")}</dd>
-          <dt>Source</dt>
-          <dd>{providerName(selected.sourceProviderId)}</dd>
-        </dl>
+        <Facts
+          dense
+          class="playlist-panel-facts"
+          items={[
+            { label: "Last synced", value: relativeTime(selected.lastRunAt, "Not yet") },
+            { label: "Source", value: providerName(selected.sourceProviderId) },
+          ]}
+        />
         <AdvancedFold
           placement="flush"
           class="playlist-more"
@@ -1271,91 +1275,79 @@
               </div>
             {/if}
 
-            <dl class="playlist-facts">
-              <div>
-                <dt>Updates</dt>
-                <dd>
-                  {#if selected.importMode === "oneTime"}
-                    <strong>Imported once</strong>
-                    <span class="fact-detail">Later changes to the original are ignored</span>
-                  {:else if details.schedule?.enabled}
-                    <strong>
-                      {scheduleCadence(details.schedule.cronExpression)}{scheduleZoneLabel(details.schedule.timeZoneId)
-                        ? ` ${scheduleZoneLabel(details.schedule.timeZoneId)}`
-                        : ""}
-                    </strong>
-                    <span class="fact-detail">
-                      Next {relativeTime(details.schedule.nextRunAt, "not scheduled yet")}
-                    </span>
-                  {:else if details.schedule}
-                    <strong>Automatic updates paused</strong>
-                    <span class="fact-detail">{scheduleCadence(details.schedule.cronExpression)} when resumed</span>
-                  {:else}
-                    <strong>No automatic updates</strong>
-                  {/if}
-                  {#if selected.importMode === "linked" && administrator}<Popover.Root bind:open={scheduleEditorOpen}>
-                      <Popover.Trigger class="schedule-edit-button" onclick={editSchedule}>
-                        {details.schedule ? "Edit schedule" : "Set schedule"}
-                      </Popover.Trigger>
-                      <Popover.Portal>
-                        <Popover.Content class="bits-menu schedule-editor" sideOffset={6} align="end">
-                          <form onsubmit={saveSchedule}>
-                            <Field label="Cron schedule">
-                              {#snippet children({ id, describedby, invalid })}<Input
-                                  {id}
-                                  aria-describedby={describedby}
-                                  {invalid}
-                                  bind:value={scheduleCron}
-                                  required
-                                  spellcheck="false"
-                                />{/snippet}
-                            </Field>
-                            <Field label="Time zone">
-                              {#snippet children({ id, describedby, invalid })}<Input
-                                  {id}
-                                  aria-describedby={describedby}
-                                  {invalid}
-                                  bind:value={scheduleTimeZone}
-                                  required
-                                  spellcheck="false"
-                                />{/snippet}
-                            </Field>
-                            <label class="schedule-enabled">
-                              <Checkbox bind:checked={scheduleEnabled} />
-                              Automatic updates enabled
-                            </label>
-                            {#if scheduleError}<Notice tone="error" urgent>{scheduleError}</Notice>{/if}
-                            <Button type="submit" disabled={scheduleSaving}>
-                              {scheduleSaving ? "Saving…" : "Save schedule"}
-                            </Button>
-                          </form>
-                        </Popover.Content>
-                      </Popover.Portal>
-                    </Popover.Root>{/if}
-                </dd>
-              </div>
-              <div>
-                <dt>Original checked</dt>
-                <dd>
-                  <strong>{relativeTime(details.retrievedAt, "Not yet")}</strong>
-                  {#if sourceChanges}<span class="fact-detail">{sourceChanges}</span>{/if}
-                </dd>
-              </div>
-              <div>
-                <dt>Songs rematched</dt>
-                <dd><strong>{relativeTime(details.lastRematchedAt, "Not yet")}</strong></dd>
-              </div>
-              <div class="playlist-fact-run">
-                <dt>Latest run</dt>
-                <dd>
-                  {#if details}{#await import("$lib/components/OperationConsole.svelte") then module}<module.default
-                        playlistName={details.name}
-                        requestedJobId={operationJobId}
-                        onTerminal={refresh}
-                      />{/await}{/if}
-                </dd>
-              </div>
-            </dl>
+            <Facts class="playlist-facts">
+              <Fact label="Updates">
+                {#if selected.importMode === "oneTime"}
+                  <strong>Imported once</strong>
+                  <span class="fact-detail">Later changes to the original are ignored</span>
+                {:else if details.schedule?.enabled}
+                  <strong>
+                    {scheduleCadence(details.schedule.cronExpression)}{scheduleZoneLabel(details.schedule.timeZoneId)
+                      ? ` ${scheduleZoneLabel(details.schedule.timeZoneId)}`
+                      : ""}
+                  </strong>
+                  <span class="fact-detail">
+                    Next {relativeTime(details.schedule.nextRunAt, "not scheduled yet")}
+                  </span>
+                {:else if details.schedule}
+                  <strong>Automatic updates paused</strong>
+                  <span class="fact-detail">{scheduleCadence(details.schedule.cronExpression)} when resumed</span>
+                {:else}
+                  <strong>No automatic updates</strong>
+                {/if}
+                {#if selected.importMode === "linked" && administrator}<Popover.Root bind:open={scheduleEditorOpen}>
+                    <Popover.Trigger class="schedule-edit-button" onclick={editSchedule}>
+                      {details.schedule ? "Edit schedule" : "Set schedule"}
+                    </Popover.Trigger>
+                    <Popover.Portal>
+                      <Popover.Content class="bits-menu schedule-editor" sideOffset={6} align="end">
+                        <form onsubmit={saveSchedule}>
+                          <Field label="Cron schedule">
+                            {#snippet children({ id, describedby, invalid })}<Input
+                                {id}
+                                aria-describedby={describedby}
+                                {invalid}
+                                bind:value={scheduleCron}
+                                required
+                                spellcheck="false"
+                              />{/snippet}
+                          </Field>
+                          <Field label="Time zone">
+                            {#snippet children({ id, describedby, invalid })}<Input
+                                {id}
+                                aria-describedby={describedby}
+                                {invalid}
+                                bind:value={scheduleTimeZone}
+                                required
+                                spellcheck="false"
+                              />{/snippet}
+                          </Field>
+                          <label class="schedule-enabled">
+                            <Checkbox bind:checked={scheduleEnabled} />
+                            Automatic updates enabled
+                          </label>
+                          {#if scheduleError}<Notice tone="error" urgent>{scheduleError}</Notice>{/if}
+                          <Button type="submit" disabled={scheduleSaving}>
+                            {scheduleSaving ? "Saving…" : "Save schedule"}
+                          </Button>
+                        </form>
+                      </Popover.Content>
+                    </Popover.Portal>
+                  </Popover.Root>{/if}
+              </Fact>
+              <Fact label="Original checked">
+                <strong>{relativeTime(details.retrievedAt, "Not yet")}</strong>
+                {#if sourceChanges}<span class="fact-detail">{sourceChanges}</span>{/if}
+              </Fact>
+              <Fact label="Songs rematched"><strong>{relativeTime(details.lastRematchedAt, "Not yet")}</strong></Fact>
+              <Fact label="Latest run" class="playlist-fact-run">
+                {#if details}{#await import("$lib/components/OperationConsole.svelte") then module}<module.default
+                      playlistName={details.name}
+                      requestedJobId={operationJobId}
+                      onTerminal={refresh}
+                    />{/await}{/if}
+              </Fact>
+            </Facts>
           </section>
 
           {#if detailError}
@@ -1828,28 +1820,13 @@
     margin-bottom: var(--space-5);
     font-size: var(--text-sm);
   }
-  .playlist-panel-facts {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--space-3);
+  :global(.playlist-panel-facts) {
     margin-block: var(--space-5);
-    font-size: var(--text-xs);
-  }
-  .playlist-panel-facts dt {
-    color: var(--color-ink-muted);
-  }
-  .playlist-panel-facts dd {
-    text-align: right;
-    margin: 0;
   }
   :global(.playlist-more) {
     --detail-gutter: 0px;
     min-width: 0;
     max-width: 100%;
-  }
-  :global(.playlist-more) .playlist-facts {
-    display: grid;
-    grid-template-columns: 1fr;
   }
   :global(.playlist-more) .track-toolbar {
     display: flex;

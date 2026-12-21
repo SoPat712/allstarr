@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import { countLabel } from "$lib/count-label";
   import { formatSize } from "$lib/format-size";
   import { adminUrl } from "$lib/admin-url";
@@ -91,50 +93,42 @@
     </Notice>
     {#if warning}<Notice tone="warn" title={warning.label}><p>{warning.detail}</p></Notice>{/if}
     {#if lowerQuality}<p class="lower-quality">This copy is below CD quality.</p>{/if}
-    <dl aria-label="Song facts">
-      <dt>Played from</dt>
-      <dd>
+    <Facts label="Song facts">
+      <Fact label="Played from">
         <span class="source-name">
           <ProviderMark id={file.provider || "file"} definition={provider} label={providerName} />{providerName}
         </span>
-      </dd>
-      <dt>Quality</dt>
-      <dd>{qualityDetails(file).join(" · ") || file.quality}</dd>
-      <dt>Size</dt>
-      <dd>{file.sizeFormatted}</dd>
-      <dt>Saved</dt>
-      <dd><time datetime={file.lastModified} title={file.lastModified}>{relativeTime(file.lastModified)}</time></dd>
-      {#if file.lastPlayedAt}<dt>Last played</dt>
-        <dd><time datetime={file.lastPlayedAt}>{formatLocalDateTime(file.lastPlayedAt)}</time></dd>{/if}
-    </dl>
+      </Fact>
+      <Fact label="Quality">{qualityDetails(file).join(" · ") || file.quality}</Fact>
+      <Fact label="Size">{file.sizeFormatted}</Fact>
+      <Fact label="Saved">
+        <time datetime={file.lastModified} title={file.lastModified}>{relativeTime(file.lastModified)}</time>
+      </Fact>
+      {#if file.lastPlayedAt}<Fact label="Last played">
+          <time datetime={file.lastPlayedAt}>{formatLocalDateTime(file.lastPlayedAt)}</time>
+        </Fact>{/if}
+    </Facts>
     <SongPlaylistMembership {file} {open} />
     <AdvancedFold placement="flush">
-      <dl class="fold-facts">
-        <dt>Artist</dt>
-        <dd>{file.artist || "Unknown artist"}</dd>
-        <dt>Album</dt>
-        <dd>{file.album || "Unknown album"}</dd>
-        <dt>Duration</dt>
-        <dd>{formatDuration(file.durationMilliseconds)}</dd>
-        {#if file.externalId}<dt>Source ID</dt>
-          <dd class="file-value">{file.externalId}</dd>{/if}
-        <dt>Status</dt>
-        <dd>{file.publicationState === "Imported" ? "Imported original · read-only" : file.publicationState}</dd>
-        <dt>Your Keep</dt>
-        <dd>{file.explicitlyKept ? "Active" : "None"}</dd>
-        <dt>Last accessed</dt>
-        <dd>
+      <Facts class="fold-facts">
+        <Fact label="Artist">{file.artist || "Unknown artist"}</Fact>
+        <Fact label="Album">{file.album || "Unknown album"}</Fact>
+        <Fact label="Duration">{formatDuration(file.durationMilliseconds)}</Fact>
+        {#if file.externalId}<Fact label="Source ID" code>{file.externalId}</Fact>{/if}
+        <Fact label="Status">
+          {file.publicationState === "Imported" ? "Imported original · read-only" : file.publicationState}
+        </Fact>
+        <Fact label="Your Keep">{file.explicitlyKept ? "Active" : "None"}</Fact>
+        <Fact label="Last accessed">
           <time datetime={file.lastAccessedAt} title={file.lastAccessedAt}>{relativeTime(file.lastAccessedAt)}</time>
-        </dd>
-        {#if file.referenceCount != null}<dt>References</dt>
-          <dd>{countLabel(file.referenceCount, "household reference")}</dd>{/if}
-        <dt>File size</dt>
-        <dd>{formatSize(file.size)}</dd>
-        <dt>Filename</dt>
-        <dd class="file-value">{file.fileName}</dd>
-        <dt>Path</dt>
-        <dd class="file-value">{file.path}</dd>
-      </dl>
+        </Fact>
+        {#if file.referenceCount != null}<Fact label="References">
+            {countLabel(file.referenceCount, "household reference")}
+          </Fact>{/if}
+        <Fact label="File size">{formatSize(file.size)}</Fact>
+        <Fact label="Filename" code>{file.fileName}</Fact>
+        <Fact label="Path" code>{file.path}</Fact>
+      </Facts>
     </AdvancedFold>
   </div>
   {#snippet footer()}
@@ -180,22 +174,6 @@
     color: var(--warning);
     font-size: var(--text-sm);
   }
-  dl {
-    display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.8fr);
-    gap: var(--space-3);
-    margin: 0;
-    font-size: var(--text-sm);
-    line-height: 1.5;
-  }
-  dt {
-    color: var(--color-ink-muted);
-  }
-  dd {
-    min-width: 0;
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
   .source-name {
     display: inline-flex;
     align-items: center;
@@ -205,10 +183,7 @@
     width: var(--space-4);
     height: var(--space-4);
   }
-  .file-value {
-    font-size: var(--text-xs);
-  }
-  .fold-facts {
+  :global(.fold-facts) {
     margin-top: var(--space-3);
   }
 </style>

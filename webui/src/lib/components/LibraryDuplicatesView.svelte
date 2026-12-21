@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import { onMount, tick } from "svelte";
   import { ApiError } from "$lib/api-client";
   import { toast } from "$lib/toasts";
@@ -381,10 +382,7 @@
                 <StatePill filled compact tone={action.tone} text={action.label} />
               </div>
               <p class="dupe-reason">{copy.reason}</p>
-              <dl class="dupe-facts">
-                {#each copyFacts(copy) as fact (fact.label)}<dt>{fact.label}</dt>
-                  <dd>{fact.value}</dd>{/each}
-              </dl>
+              <Facts dense items={copyFacts(copy)} />
             </li>
           {/each}
         </ol>
@@ -614,22 +612,6 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
-  .dupe-facts {
-    display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
-    gap: 6px 12px;
-    margin: 0;
-    font-size: var(--text-xs);
-    line-height: 1.5;
-  }
-  .dupe-facts dt {
-    color: var(--color-ink-muted);
-  }
-  .dupe-facts dd {
-    min-width: 0;
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
   .dupe-footer {
     display: flex;
     width: 100%;
@@ -667,13 +649,6 @@
     }
     .dupe-list :global(.row-copy p) {
       white-space: normal;
-    }
-    .dupe-facts {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
-    }
-    .dupe-facts dd + dt {
-      margin-top: 6px;
     }
   }
 </style>

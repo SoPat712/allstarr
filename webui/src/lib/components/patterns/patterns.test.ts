@@ -12,6 +12,9 @@ import RowsSkeleton from "./RowsSkeleton.svelte";
 import ErrorState from "./ErrorState.svelte";
 import SplitButton from "./SplitButton.svelte";
 import AppMark from "./AppMark.svelte";
+import Facts from "./Facts.svelte";
+import Fact from "./Fact.svelte";
+import CopyButton from "./CopyButton.svelte";
 
 describe("shared pattern accessibility", () => {
   it("shows plain status text with a strong total and separate legend markers", () => {
@@ -204,5 +207,94 @@ describe("app mark", () => {
     });
     const html = render(AppMark, {}).body;
     expect(html).toContain('src="/admin/images/providers/brands/allstarr/color.svg"');
+  });
+});
+
+describe("facts", () => {
+  const text = (html: string) => html.replaceAll(/<!--.*?-->/g, "");
+
+  it("lists each label with its value and leaves out facts with no value", () => {
+    const html = text(
+      render(Facts, {
+        props: {
+          label: "Song facts",
+          items: [
+            { label: "Quality", value: "FLAC" },
+            { label: "Album", value: null },
+            { label: "Plays", value: 0 },
+          ],
+        },
+      }).body,
+    );
+    expect(html).toMatch(/<dl class="facts[^"]*"[^>]*data-layout="grid"/);
+    expect(html).toContain('aria-label="Song facts"');
+    expect(html.match(/<div class="fact[^"]*">/g)).toHaveLength(2);
+    expect(html).toMatch(/<dt>\s*Quality\s*<\/dt>\s*<dd>\s*FLAC\s*<\/dd>/);
+    expect(html).toMatch(/<dt>\s*Plays\s*<\/dt>\s*<dd>\s*0\s*<\/dd>/);
+    expect(html).not.toContain("Album");
+  });
+  it("names the layout and density for the shared styles", () => {
+    const inline = render(Facts, { props: { layout: "inline", items: [{ label: "Size", value: "1 MB" }] } }).body;
+    expect(inline).toContain('data-layout="inline"');
+    expect(inline).not.toContain("data-dense");
+    const tiles = render(Facts, { props: { layout: "tiles", dense: true, tile: "10rem", items: [] } }).body;
+    expect(tiles).toContain('data-layout="tiles"');
+    expect(tiles).toContain('data-dense=""');
+    expect(tiles).toContain("--fact-tile: 10rem");
+  });
+  it("marks identifiers as code and keeps a page's class", () => {
+    const html = render(Facts, {
+      props: { class: "source-facts", items: [{ label: "Path", value: "/music/a.flac", code: true }] },
+    }).body;
+    expect(html).toMatch(/class="facts source-facts/);
+    expect(html).toContain('<dd data-code="">');
+  });
+  it("renders a value with markup and a label with markup", () => {
+    const html = text(
+      render(Fact, {
+        props: {
+          label: "Saved",
+          children: createRawSnippet(() => ({ render: () => '<time datetime="2026-01-01">Jan 1</time>' })),
+        },
+      }).body,
+    );
+    expect(html).toMatch(/<dt>\s*Saved\s*<\/dt>\s*<dd>\s*<time datetime="2026-01-01">Jan 1<\/time>\s*<\/dd>/);
+    const key = text(
+      render(Fact, {
+        props: { value: "Open song", term: createRawSnippet(() => ({ render: () => "<kbd>Enter</kbd>" })) },
+      }).body,
+    );
+    expect(key).toMatch(/<dt>\s*<kbd>Enter<\/kbd>\s*<\/dt>/);
+    expect(key).toContain("Open song");
+  });
+  it("compares values side by side and names each column for screen readers", () => {
+    const html = text(render(Facts, { props: { columns: ["Now", "Better copy"] } }).body);
+    expect(html).toContain('data-compare=""');
+    expect(html).toContain("--fact-values: 2");
+    expect(html).toMatch(/<div class="fact fact-columns[^"]*" aria-hidden="true">/);
+    expect(html).toContain("Better copy");
+  });
+});
+
+describe("copy button", () => {
+  const button = (props: Record<string, unknown>) =>
+    render(CopyButton, { props: props as never }).body.replaceAll(/<!--.*?-->/g, "");
+  const disabled = /<button[^>]*\sdisabled(?:=""|\s|>)/;
+
+  it("names what it copies and shows Copy with an icon", () => {
+    const html = button({ label: "Copy server address", value: "https://music.example.com" });
+    expect(html).toContain('aria-label="Copy server address"');
+    expect(html).toContain("Copy</button>");
+    expect(html).toContain("<svg");
+    expect(html).not.toMatch(disabled);
+  });
+  it("is disabled while there is nothing to copy", () => {
+    expect(button({ label: "Copy redirect URI", value: "" })).toMatch(disabled);
+  });
+  it("keeps its name as a tooltip when it shows only the icon", () => {
+    const html = button({ label: "Copy username", value: "listener", iconOnly: true });
+    expect(html).toContain('title="Copy username"');
+    expect(html).toContain('data-size="icon"');
+    expect(html).not.toContain("Copy</button>");
   });
 });

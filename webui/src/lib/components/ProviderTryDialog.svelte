@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import { countLabel } from "$lib/count-label";
   import { formatSize } from "$lib/format-size";
   import { tick, untrack } from "svelte";
@@ -1018,12 +1020,9 @@
               <strong>{media.fileName ?? picks[tab]?.[0]?.title ?? "Sample song"}</strong>
             </div>
             <audio controls preload="metadata" src={adminUrl(media.url)}></audio>
-            <dl class="try-media-facts">
-              {#each audioFacts(media) as [label, value]}<div>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>{/each}
-            </dl>
+            <Facts layout="tiles" tile="9.5rem" class="try-media-facts">
+              {#each audioFacts(media) as [label, value]}<Fact {label}>{value}</Fact>{/each}
+            </Facts>
             {#if media.kind === "download"}
               <div class="try-media-actions">
                 <small>The file is kept for 15 minutes, then deleted.</small>
@@ -1488,26 +1487,6 @@
 
       .try-media audio {
         width: 100%;
-      }
-
-      .try-media-facts {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-        gap: var(--space-3) var(--space-4);
-        margin: 0;
-      }
-
-      .try-media-facts dt {
-        color: var(--color-ink-muted);
-        font-size: var(--text-sm);
-      }
-
-      .try-media-facts dd {
-        margin: 0;
-        color: var(--color-ink);
-        font-size: var(--text-md);
-        font-variant-numeric: tabular-nums;
-        font-weight: 500;
       }
 
       .try-media-actions {

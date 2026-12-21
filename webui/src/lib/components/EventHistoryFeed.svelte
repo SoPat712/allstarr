@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { formatLocalDateTime } from "$lib/dates";
   import { countLabel } from "$lib/count-label";
@@ -624,14 +626,11 @@
                 {#if action}<Button variant="secondary" size="sm" href={action.href}>{action.label}</Button>{/if}
                 {#if details.length}
                   <AdvancedFold placement="flush" class="event-technical" label="Technical details">
-                    <dl>
+                    <Facts dense>
                       {#each details as [name, value]}
-                        <div>
-                          <dt>{humanize(name)}</dt>
-                          <dd>{value}</dd>
-                        </div>
+                        <Fact label={humanize(name)} code>{value}</Fact>
                       {/each}
-                    </dl>
+                    </Facts>
                   </AdvancedFold>
                 {/if}
               </div>
@@ -768,11 +767,6 @@
   }
   :global(.event-technical) {
     width: 100%;
-  }
-  :global(.event-technical) dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-    font-size: var(--text-xs);
   }
   .event-child :global(.event-art) {
     width: 36px;

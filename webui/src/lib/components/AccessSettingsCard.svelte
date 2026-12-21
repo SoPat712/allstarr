@@ -4,6 +4,7 @@
   import { settingRestartNote } from "$lib/settings-fields";
   import { onMount } from "svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import CopyButton from "$lib/components/patterns/CopyButton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
@@ -14,9 +15,7 @@
   import { consumeAccessRestored, markAccessRestored, savedBeforeRestart, waitForRestart } from "$lib/restart";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
-  import { Copy } from "@lucide/svelte";
   import { countLabel } from "$lib/count-label";
-  import { toast } from "$lib/toasts";
   import { oidcDraftDirty, oidcRedirectUri, validateOidcDraft } from "$lib/oidc-settings";
   import { adminUrl } from "$lib/admin-url";
   let { kind }: { kind: "oidc" | "backend" } = $props();
@@ -66,23 +65,6 @@
     validationAttempted && oidc ? validateOidcDraft(draft, oidc, adminUrl("/").replace(/\/+$/, "")) : {},
   );
   const abort = new AbortController();
-  async function copyRedirectUri() {
-    if (!redirectUri) return;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error();
-      await navigator.clipboard.writeText(redirectUri);
-      toast.success("Copied.");
-    } catch {
-      if (redirectText) {
-        const range = document.createRange();
-        range.selectNodeContents(redirectText);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-      }
-      toast.info("Select and copy the highlighted text.");
-    }
-  }
   function requestSave() {
     if (busy || !snapshot) return;
     if (oidc) {
@@ -345,15 +327,12 @@
               </span>
             </p>
           </div>
-          <Button
-            variant="secondary"
-            aria-label="Copy redirect URI"
-            disabled={!redirectUri}
+          <CopyButton
+            label="Copy redirect URI"
+            value={redirectUri}
+            select={redirectText}
             onpointerdown={event => event.preventDefault()}
-            onclick={() => void copyRedirectUri()}
-          >
-            <Copy size={16} aria-hidden="true" />Copy
-          </Button>
+          />
         </div>
         <label class="settings-row">
           <div>

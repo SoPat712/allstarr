@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Copy, PackagePlus } from "@lucide/svelte";
+  import { PackagePlus } from "@lucide/svelte";
   import { toast } from "$lib/toasts";
   import { extensions, type ExtensionPackage } from "$lib/api";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import CopyButton from "$lib/components/patterns/CopyButton.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import ProviderArtwork from "$lib/components/ProviderArtwork.svelte";
@@ -51,18 +52,6 @@
     packages = installed.status === "fulfilled" && Array.isArray(installed.value) ? installed.value : [];
   }
 
-  async function copy() {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error();
-      await navigator.clipboard.writeText(spotiflacCatalog.url);
-      toast.success("Copied.");
-    } catch {
-      field?.focus();
-      field?.select();
-      toast.info("Select and copy the highlighted text.");
-    }
-  }
-
   // Checked when the guide opens and again whenever the catalog dialog closes.
   $effect(() => {
     if (!adding) void check();
@@ -94,9 +83,7 @@
         spellcheck="false"
         value={spotiflacCatalog.url}
       />
-      <Button variant="secondary" aria-label="Copy catalog address" onclick={() => void copy()}>
-        <Copy size={16} aria-hidden="true" />Copy
-      </Button>
+      <CopyButton label="Copy catalog address" value={spotiflacCatalog.url} select={field} />
     </span>
   </div>
   <footer>

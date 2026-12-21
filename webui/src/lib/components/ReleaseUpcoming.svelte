@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { Copy } from "@lucide/svelte";
   import { releaseInbox, type ReleaseCalendarAddress, type UpcomingRelease } from "$lib/api";
   import { countLabel } from "$lib/count-label";
   import { upcomingType, upcomingWhen } from "$lib/release-follows";
@@ -8,6 +7,7 @@
   import { Switch } from "$lib/components/ui/switch";
   import { Input } from "$lib/components/ui/input";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import CopyButton from "$lib/components/patterns/CopyButton.svelte";
   import Field from "$lib/components/patterns/Field.svelte";
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
@@ -60,18 +60,6 @@
   $effect(() => {
     if (calendarOpen) void loadCalendar();
   });
-  async function copy() {
-    if (!address) return;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error();
-      await navigator.clipboard.writeText(address);
-      toast.success("Calendar address copied.");
-    } catch {
-      addressField?.focus();
-      addressField?.select();
-      toast.info("Select and copy the highlighted address.");
-    }
-  }
   async function reset() {
     if (resetting) return;
     resetting = true;
@@ -145,9 +133,13 @@
                 spellcheck="false"
               />{/snippet}
           </Field>
-          <Button variant="secondary" aria-label="Copy calendar address" onclick={() => void copy()}>
-            <Copy size={16} aria-hidden="true" />Copy
-          </Button>
+          <CopyButton
+            label="Copy calendar address"
+            value={address}
+            select={addressField}
+            copied="Calendar address copied."
+            fallback="Select and copy the highlighted address."
+          />
         </span>
         {#if !calendar.url}<p class="muted">
             Put your server's music address in front of this path. An administrator can set the music address in

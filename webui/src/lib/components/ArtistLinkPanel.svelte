@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import type { ProviderDefinition } from "$lib/api";
   import {
     artistScopes,
@@ -129,12 +131,12 @@
       {:else}<p class="none">
           No service has an artist by this name yet. Allstarr looks again when it next checks your artists.
         </p>{/each}
-      <dl>
-        <dt>In apps now</dt>
-        <dd>{inAppsNow(artist)}</dd>
-        {#if checkedAt}<dt>Checked</dt>
-          <dd><time datetime={checkedAt}>{formatLocalDateTime(checkedAt)}</time></dd>{/if}
-      </dl>
+      <Facts>
+        <Fact label="In apps now">{inAppsNow(artist)}</Fact>
+        {#if checkedAt}<Fact label="Checked">
+            <time datetime={checkedAt}>{formatLocalDateTime(checkedAt)}</time>
+          </Fact>{/if}
+      </Facts>
     </div>
   {/if}
 </SidePanel>
@@ -221,21 +223,5 @@
     margin: 0;
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
-  }
-  dl {
-    display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.8fr);
-    gap: var(--space-3);
-    margin: 0;
-    font-size: var(--text-sm);
-    line-height: 1.5;
-  }
-  dt {
-    color: var(--color-ink-muted);
-  }
-  dd {
-    min-width: 0;
-    margin: 0;
-    overflow-wrap: anywhere;
   }
 </style>

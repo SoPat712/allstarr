@@ -26,6 +26,8 @@
   } from "$lib/matching-api";
   import MatchKindSwitch from "$lib/components/MatchKindSwitch.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
@@ -1130,12 +1132,13 @@
   description="Use these keys while you are outside a text field."
   closeLabel="Close shortcuts"
 >
-  <dl class="shortcut-keys">
-    {#each [["↑ / ↓", "Previous / next song"], ["Enter", "Open song"], ["A", "Use selected version and choose scope"], ["R", "Rematch selected song"], ["/", "Focus search"], ["Esc", "Close panel"], ["?", "Show shortcuts"]] as [key, label]}<div>
-        <dt><kbd>{key}</kbd></dt>
-        <dd>{label}</dd>
-      </div>{/each}
-  </dl>
+  <Facts>
+    {#each [["↑ / ↓", "Previous / next song"], ["Enter", "Open song"], ["A", "Use selected version and choose scope"], ["R", "Rematch selected song"], ["/", "Focus search"], ["Esc", "Close panel"], ["?", "Show shortcuts"]] as [key, label]}<Fact
+        value={label}
+      >
+        {#snippet term()}<kbd>{key}</kbd>{/snippet}
+      </Fact>{/each}
+  </Facts>
 </AppDialog>
 
 <style>
@@ -1415,17 +1418,6 @@
   .manual-authority-row > div {
     display: flex;
     flex-wrap: wrap;
-  }
-  .shortcut-keys {
-    margin: 0;
-  }
-  .shortcut-keys > div {
-    display: flex;
-    gap: var(--space-4);
-    margin-block: var(--space-2);
-  }
-  .shortcut-keys dd {
-    margin: 0;
   }
   @media (min-width: 1100px) {
     .matches-toolbar {

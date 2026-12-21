@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import { countLabel } from "$lib/count-label";
   import { Dialog } from "$lib/components/ui/dialog";
   import { Button, buttonVariants } from "$lib/components/ui/button";
@@ -124,24 +126,12 @@
       </p>
     </section>
 
-    <dl class="playlist-source-update-counts" aria-label="Planned playlist changes">
-      <div>
-        <dt>Add</dt>
-        <dd>{preview.addedCount}</dd>
-      </div>
-      <div>
-        <dt>Remove</dt>
-        <dd>{preview.removedCount}</dd>
-      </div>
-      <div>
-        <dt>Move</dt>
-        <dd>{preview.movedCount}</dd>
-      </div>
-      <div>
-        <dt>Skip</dt>
-        <dd>{preview.skippedCount}</dd>
-      </div>
-    </dl>
+    <Facts layout="tiles" tile="7rem" class="playlist-source-update-counts" label="Planned playlist changes">
+      <Fact label="Add">{preview.addedCount}</Fact>
+      <Fact label="Remove">{preview.removedCount}</Fact>
+      <Fact label="Move">{preview.movedCount}</Fact>
+      <Fact label="Skip">{preview.skippedCount}</Fact>
+    </Facts>
 
     <p class="playlist-source-update-total">
       {preview.providerName} currently has {songs(preview.currentCount)}. The confirmed result has {songs(

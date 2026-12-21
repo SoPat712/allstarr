@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fact from "$lib/components/patterns/Fact.svelte";
+  import Facts from "$lib/components/patterns/Facts.svelte";
   import { formatLocalDateTime, formatLocalTime } from "$lib/dates";
   import Notice from "./patterns/Notice.svelte";
   import Field from "./patterns/Field.svelte";
@@ -408,9 +410,8 @@
         </div>
         <p class="quality-caption">Measured sound cut-off: {frequency(cutoff)} kHz · 0–22 kHz</p>
       {/if}
-      <dl class="promotion-facts">
-        {#if reviewTrack.provider}<dt>From</dt>
-          <dd>
+      <Facts dense class="promotion-facts">
+        {#if reviewTrack.provider}<Fact label="From">
             {sourceName(reviewTrack.provider, providers)}{sourceQuality({
               codec: reviewTrack.song.codec,
               bitDepth: quality?.claimedBitDepth ?? reviewTrack.song.bitDepth,
@@ -418,10 +419,9 @@
             })
               ? ` · ${sourceQuality({ codec: reviewTrack.song.codec, bitDepth: quality?.claimedBitDepth ?? reviewTrack.song.bitDepth, sampleRate: quality?.claimedSampleRate ?? reviewTrack.song.sampleRate })}${quality ? " (claimed)" : ""}`
               : ""}
-          </dd>{/if}
-        <dt>Rest of album</dt>
-        <dd>{run.counts.added} of {run.counts.total} songs passed and were added</dd>
-      </dl>
+          </Fact>{/if}
+        <Fact label="Rest of album">{run.counts.added} of {run.counts.total} songs passed and were added</Fact>
+      </Facts>
       <section>
         <h3 class="sec-label">What next</h3>
         <div class="promotion-steps">
@@ -907,19 +907,8 @@
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
   }
-  .promotion-facts {
-    display: grid;
-    grid-template-columns: 85px minmax(0, 1fr);
-    gap: 8px 10px;
-    margin: 12px 0;
-    font-size: 0.8rem;
-  }
-  dt {
-    color: var(--color-ink-muted);
-  }
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
+  :global(.promotion-facts) {
+    margin-block: var(--space-3);
   }
   :global(.confirm-dialog .reason-field) {
     margin: var(--space-4) var(--space-4) 0;
