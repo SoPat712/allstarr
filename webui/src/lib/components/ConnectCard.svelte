@@ -127,8 +127,9 @@
 {/if}
 
 <style>
-  /* A whole address should be readable beside its Copy button. */
-  @media (min-width: 651px) {
+  /* A whole address should be readable beside its Copy button once the card has room for both; a narrower card keeps
+     the shared row columns, so the label isn't squeezed under the field. */
+  @container (min-width: 40rem) {
     :global(.settings-surface) .connect-card .settings-row {
       grid-template-columns: minmax(0, 1fr) minmax(10rem, 24rem);
     }

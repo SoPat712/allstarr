@@ -44,6 +44,7 @@
     "tests/intelligence-taste.e2e.ts": 19.4,
     "tests/jellyfin-playlist-editing.e2e.ts": 31.3,
     "tests/kept-panel-setup.e2e.ts": 16.9,
+    "tests/layout-walk.e2e.ts": 277.0,
     "tests/library-allowance.e2e.ts": 17.0,
     "tests/library-better-copies-frozen.e2e.ts": 0.8,
     "tests/library-downloads.e2e.ts": 23.1,
