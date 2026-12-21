@@ -517,6 +517,53 @@ for (const action of ["try-next-source", "add-anyway", "skip"] as const)
     }
   });
 
+for (const width of [1280, 390])
+  test(`a song no service had is tried again from its review at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 960 });
+    await mockPromotions(page);
+    let resumed = 0;
+    await page.route(`**/api/admin/library-promotions/${lookId}/resume`, route => {
+      resumed++;
+      return json(route, heldRun("Running", "Queued"), 202);
+    });
+    const heldRun = (outcome: string, track: string) => ({
+      id: lookId,
+      title: "Midnights (3am Edition)",
+      artist: "Taylor Swift",
+      unit: "album",
+      counts: { total: 1, added: 0, needsLook: outcome === "Running" ? 0 : 1 },
+      state: outcome === "Running" ? "active" : "needs-look",
+      outcome,
+      step: "Acquire",
+      startedAt: "2026-11-06T14:00:00Z",
+      profileSteps: [],
+      tracks: [
+        {
+          recordingId: recording,
+          song: { title: "Anti-Hero", artist: "Taylor Swift", album: "Midnights (3am Edition)", track: 3 },
+          step: "Acquire",
+          outcome: track,
+          reason: "None of your download services has a copy of this song that fits.",
+          steps: [],
+        },
+      ],
+    });
+    await page.route(`**/api/admin/library-promotions/${lookId}`, route =>
+      json(route, resumed ? heldRun("Running", "Queued") : heldRun("Needs review", "Needs review")),
+    );
+    await page.goto(`/#/library/to-library?run=${lookId}`);
+    const panel = page.getByRole("dialog", { name: "Anti-Hero", exact: true });
+    await expect(panel).toContainText("No copy to add yet.");
+    await expect(panel).toContainText("None of your download services has a copy of this song that fits.");
+    await expect(panel.getByRole("button", { name: "Skip", exact: true })).toBeVisible();
+    await expectGeometry(page, width);
+    await capture(page, `after-held-${width}`);
+    await panel.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect.poll(() => resumed).toBe(1);
+    const albumPanel = page.getByRole("dialog", { name: "Midnights (3am Edition)", exact: true });
+    await expect(albumPanel.locator(".promotion-songs .state-pill")).toHaveText(["Queued"]);
+  });
+
 for (const viewport of [
   { width: 1280, theme: "dark" },
   { width: 390, theme: "light" },

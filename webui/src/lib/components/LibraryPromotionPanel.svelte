@@ -20,6 +20,7 @@
   import {
     canCancelPromotion,
     canResumePromotion,
+    canRetrySong,
     resumeLabel,
     promotionRequestStatus,
     requestLibraryFact,
@@ -161,7 +162,11 @@
     ),
   );
   const quality = $derived(reviewTrack?.qualityCheck);
-  const wording = $derived(qualityWording(quality, reviewTrack?.reason));
+  const wording = $derived(
+    reviewTrack?.step === "Acquire"
+      ? { title: "No copy to add yet.", detail: reviewTrack.reason }
+      : qualityWording(quality, reviewTrack?.reason),
+  );
   const cutoff = $derived(
     quality?.effectiveBandwidthHz != null && quality.effectiveBandwidthHz > 0 ? quality.effectiveBandwidthHz : null,
   );
@@ -425,6 +430,18 @@
       <section>
         <h3 class="sec-label">What next</h3>
         <div class="promotion-steps">
+          {#if onresume && canRetrySong(run, reviewTrack)}<div class="promotion-step">
+              <div><b>Try again</b><small>Every song still held in this addition is tried again</small></div>
+              <Button
+                size="sm"
+                class="rounded-full"
+                variant="secondary"
+                disabled={busy || actionBusy}
+                onclick={() => void resume()}
+              >
+                Try again
+              </Button>
+            </div>{/if}
           {#if reviewTrack.nextSource}<div class="promotion-step">
               <div><b>Try the next source</b><small>{sourceLabel(reviewTrack.nextSource, providers)}</small></div>
               <Button

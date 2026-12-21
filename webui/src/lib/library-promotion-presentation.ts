@@ -136,6 +136,12 @@ export function canResumePromotion(run: PromotionRun) {
     )
   );
 }
+// A song held because no source had it, or because the library folder would not take it, is tried again with the run.
+export function canRetrySong(run: PromotionRun, track: PromotionTrack) {
+  return (
+    run.outcome === "Needs review" && track.outcome === "Needs review" && ["Acquire", "Placement"].includes(track.step)
+  );
+}
 export function resumeLabel(run: PromotionRun) {
   return run.outcome === "Cancelled" ? "Resume adding" : "Try again";
 }

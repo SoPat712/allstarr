@@ -52,7 +52,7 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
                 ? registry?.FindByCapability(ProviderCapabilityKind.Metadata, includeNonOperational: true).Select(item => item.Id).ToHashSet() ?? []
                 : null;
             var sources = Sources(profile, track, songs, order, rated, registry == null ? null : registry.ResolveProviderId);
-            if (sources.Length == 0) return new(null, false, "No authorized download identity remains for this recording.");
+            if (sources.Length == 0) return new(null, false, "None of your download services has a copy of this song that fits.");
             var queued = await jobs.EnqueueAsync(new DurableJobEnqueueRequest<PromotionDownloadPayload>(JobType,
                 $"promotion:{runId:N}:{track.RecordingId:N}:{track.SourceAttempt}", new(runId, track.RecordingId, sources, profile), owner,
                 MaxAttempts: 3), token);

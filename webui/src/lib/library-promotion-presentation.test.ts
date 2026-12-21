@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canCancelPromotion,
   canResumePromotion,
+  canRetrySong,
   resumeLabel,
   promotionRequestStatus,
   requestSummary,
@@ -308,6 +309,13 @@ describe("timeline stage states", () => {
     ).toBe(true);
     expect(canResumePromotion(run({ outcome: "Running", tracks: [track()] }))).toBe(false);
     expect(canCancelPromotion(run({ outcome: "Failed", state: "needs-look" }))).toBe(false);
+  });
+  it("offers to try a held song again only once the run has stopped for it", () => {
+    const held = track({ step: "Acquire", outcome: "Needs review" });
+    expect(canRetrySong(run({ outcome: "Needs review" }), held)).toBe(true);
+    expect(canRetrySong(run({ outcome: "Needs review" }), { ...held, step: "Placement" })).toBe(true);
+    expect(canRetrySong(run({ outcome: "Needs review" }), { ...held, step: "Quality" })).toBe(false);
+    expect(canRetrySong(run({ outcome: "Running" }), held)).toBe(false);
   });
   it("marks an upcoming disabled check as off rather than next", () => {
     const steps = promotionTimeline(
