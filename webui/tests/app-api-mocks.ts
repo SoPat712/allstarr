@@ -66,6 +66,8 @@ async function clickWhenStable(control: Locator) {
 async function openSourceSettings(page: Page, name: string) {
   const panel = page.getByRole("dialog", { name, exact: true });
   await expect(panel).toBeVisible();
+  // The panel slides in; a click on it while it moves can land beside its target and be lost.
+  await panel.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
   const details = panel.locator(".source-more");
   if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
 }
@@ -1788,17 +1790,24 @@ async function mockTry(page: Page, requests: Record<string, unknown>[] = []) {
   await page.route("**/api/admin/providers/try/media/**", route => route.fulfill({ status: 204 }));
 }
 
+// Opens the Lumen account from Accounts and then one of its checks' test panel. The account opens in a side panel
+// that slides in while its last parts load, and a click on the moving panel can land beside the button and be lost.
+async function openSourceTests(page: Page, check = "Metadata") {
+  await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
+  await clickWhenStable(
+    page
+      .locator(".service-account.focused .service-check")
+      .filter({ hasText: check })
+      .getByRole("button", { name: `Open ${check} tests` }),
+  );
+  return page.getByRole("dialog", { name: "Test Lumen Audio" });
+}
+
 async function openLyricsTry(page: Page, requests: Record<string, unknown>[]) {
   await mockApi(page);
   await mockTry(page, requests);
   await page.goto("#/integrations/accounts");
-  await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
-  await page
-    .locator(".service-account.focused .service-check")
-    .filter({ hasText: "Metadata" })
-    .getByRole("button", { name: "Open Metadata tests" })
-    .click();
-  const dialog = page.getByRole("dialog", { name: "Test Lumen Audio" });
+  const dialog = await openSourceTests(page);
   await dialog.getByRole("tab", { name: "Lyrics" }).click();
   return dialog;
 }
@@ -1959,6 +1968,7 @@ export {
   tryTracks,
   mockTry,
   openLyricsTry,
+  openSourceTests,
   spicyDefinition,
   spicyCredits,
   spicyTrack,

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { PromotionAllowanceStatus, PromotionRun } from "../src/lib/library-promotion-api";
 import type { HouseholdPromotionProfile, PromotionAllowance, PromotionProfile } from "../src/lib/promotion-profile-api";
+import { waitForSettledOptions } from "./app-api-mocks";
 import { mockForYou } from "./for-you-fixtures";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
@@ -77,6 +78,8 @@ async function settingsFixture(
 
 async function choose(page: Page, label: string, option: string) {
   await page.getByRole("button", { name: label, exact: true }).click();
+  // The list slides open; an option picked while it moves can land on its neighbour.
+  await waitForSettledOptions(page.getByRole("listbox"), option);
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 

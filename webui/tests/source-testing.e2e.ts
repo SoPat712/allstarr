@@ -1,5 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { openSourceSettings, schema, mockApi, tryCatalog, tryTracks, mockTry } from "./app-api-mocks";
+import {
+  clickWhenStable,
+  openSourceSettings,
+  openSourceTests,
+  schema,
+  mockApi,
+  tryCatalog,
+  tryTracks,
+  mockTry,
+} from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -47,7 +56,7 @@ test("A running source test shows progress until its result arrives", async ({ p
   await page.goto("#/integrations/accounts");
   await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
   const row = page.locator(".service-account.focused .service-check").filter({ hasText: "Metadata" });
-  await row.getByRole("button", { name: "Test", exact: true }).click();
+  await clickWhenStable(row.getByRole("button", { name: "Test", exact: true }));
   const region = page.getByRole("region", { name: "Notifications" });
   await expect(row.getByRole("button", { name: "Testing…" })).toBeDisabled();
   await expect(region.getByRole("status")).toContainText("Checking Lumen Audio Metadata…");
@@ -113,7 +122,7 @@ for (const providerId of ["artistgrid", "lumen-audio"]) {
     });
     await page.goto(`#/integrations/services/${providerId}`);
     await openSourceSettings(page, name);
-    await page.getByRole("button", { name: "Open Metadata tests" }).click();
+    await clickWhenStable(page.getByRole("button", { name: "Open Metadata tests" }));
     const dialog = page.getByRole("dialog", { name: `Test ${name}` });
     await dialog.getByRole("searchbox", { name: "Search" }).fill("version");
     await dialog.getByRole("button", { name: "Search", exact: true }).click();
@@ -134,13 +143,7 @@ test("Source test panel Find chips support keyboard selection and one tab stop",
   const requests: Record<string, unknown>[] = [];
   await mockTry(page, requests);
   await page.goto("#/integrations/accounts");
-  await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
-  await page
-    .locator(".service-account.focused .service-check")
-    .filter({ hasText: "Metadata" })
-    .getByRole("button", { name: "Open Metadata tests" })
-    .click();
-  const dialog = page.getByRole("dialog", { name: "Test Lumen Audio" });
+  const dialog = await openSourceTests(page);
   const group = dialog.getByRole("radiogroup", { name: "Find" });
   const songs = group.getByRole("radio", { name: "Songs", exact: true });
   await expect(songs).toHaveAttribute("tabindex", "0");
@@ -195,13 +198,7 @@ for (const choice of ["track", "isrc", "albums"]) {
       });
     });
     await page.goto("#/integrations/accounts");
-    await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
-    await page
-      .locator(".service-account.focused .service-check")
-      .filter({ hasText: "Metadata" })
-      .getByRole("button", { name: "Open Metadata tests" })
-      .click();
-    const dialog = page.getByRole("dialog", { name: "Test Lumen Audio" });
+    const dialog = await openSourceTests(page);
     await expect(dialog.getByRole("radiogroup", { name: "Find" })).toHaveCount(0);
     await dialog.getByRole("searchbox").fill("fixture");
     await dialog.getByRole("searchbox").press("Enter");
@@ -225,7 +222,7 @@ test("Source test panel searches one source and sends a result to lyrics, playba
   await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
   const row = page.locator(".service-account.focused .service-check").filter({ hasText: "Metadata" });
   await expect(row.getByRole("button", { name: "Test", exact: true })).toBeVisible();
-  await row.getByRole("button", { name: "Open Metadata tests" }).click();
+  await clickWhenStable(row.getByRole("button", { name: "Open Metadata tests" }));
 
   const dialog = page.getByRole("dialog", { name: "Test Lumen Audio" });
   await expect(dialog).toContainText("Uses Lumen account.");
@@ -472,13 +469,7 @@ for (const width of [390, 1280]) {
         });
       });
       await page.goto("#/integrations/accounts");
-      await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
-      await page
-        .locator(".service-account.focused .service-check")
-        .filter({ hasText: "Metadata" })
-        .getByRole("button", { name: "Open Metadata tests" })
-        .click();
-      const dialog = page.getByRole("dialog", { name: "Test Lumen Audio" });
+      const dialog = await openSourceTests(page);
       await dialog.getByRole("tab", { name: "Download" }).click();
       await dialog.getByLabel("Song").fill("get lucky");
       await dialog.getByRole("button", { name: "Find" }).click();

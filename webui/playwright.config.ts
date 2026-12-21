@@ -31,5 +31,7 @@ export default defineConfig({
     command: webServerCommand,
     url: `http://127.0.0.1:${port}/`,
     reuseExistingServer: !process.env.CI,
+    // Preview serves the server's own images and fonts, since no server runs behind its proxy (see vite.config.ts).
+    env: { ALLSTARR_TEST_ASSETS: "1" },
   },
 });

@@ -59,14 +59,16 @@ public sealed class FileMediaApplicationCacheTests : IAsyncLifetime
     public async Task CachedWordTimingSurvivesAFileCacheRestart()
     {
         var options = new FileMediaCacheOptions(Path.Combine(_root, "timing"), MaximumBytes: 16_384, MaximumEntryBytes: 8192);
-        var first = new FileMediaApplicationCache(options, _clock, NullLogger<FileMediaApplicationCache>.Instance);
+        // Both caches are disposed before the folder is removed: a read queues a background access-time write, and a
+        // write still landing while the folder is deleted made the cleanup fail now and then.
+        using var first = new FileMediaApplicationCache(options, _clock, NullLogger<FileMediaApplicationCache>.Instance);
         var data = new ProviderLyricsResult(ProviderLyricsAvailabilityState.Available, "fixture",
             ProviderLyricsFormat.LineTimed, "[00:01.235]Words", timedLines:
             [new("Words", TimeSpan.FromSeconds(1), segments: [new("Words", TimeSpan.FromTicks(12_345_678), null, true, false)])]);
         const string key = "lyrics:v3:musixmatch:fixture";
         Assert.True(await first.SetAsync(key, data, TimeSpan.FromHours(1)));
         await first.FlushWritesAsync();
-        var restarted = new FileMediaApplicationCache(options, _clock, NullLogger<FileMediaApplicationCache>.Instance);
+        using var restarted = new FileMediaApplicationCache(options, _clock, NullLogger<FileMediaApplicationCache>.Instance);
         var retained = await restarted.GetAsync<ProviderLyricsResult>(key);
         Assert.NotNull(retained);
         var segment = Assert.Single(Assert.Single(retained.TimedLines!).Segments!);

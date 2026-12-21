@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { clickWhenStable } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 async function json(route: Route, body: unknown, status = 200) {
@@ -148,7 +149,8 @@ for (const surface of ["table", "panel"])
         : tableToggle;
     await expect(toggle).toBeEnabled();
     fixture.unavailable();
-    await toggle.click();
+    // The panel slides in; a click while it moves can land beside the switch and never reach it.
+    await clickWhenStable(toggle);
     await expect(page.getByRole("alert").filter({ hasText: "Listener settings could not be saved." })).toBeVisible();
     await expect(toggle).not.toBeChecked();
     await expect(tableToggle).not.toBeChecked();

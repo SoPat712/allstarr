@@ -76,6 +76,8 @@ jobs:
       - name: Build
         run: python3 tools/tests/timing_report.py --name dotnet-build -- dotnet build --configuration Release --no-restore -p:TreatWarningsAsErrors=true
 
+      # A test that hangs is stopped after five minutes and named in the log, instead of the whole shard running into
+      # its watchdog with no word on which test held it.
       - name: Test
         run: |
           test_filter="$(python3 tools/tests/backend_test_shards.py --shard ${{ matrix.shard }})"
@@ -88,6 +90,7 @@ jobs:
             dotnet test --configuration Release --no-build \
             --filter "$test_filter" \
             --verbosity minimal \
+            --blame-hang-timeout 5m --blame-hang-dump-type none \
             --logger "trx;LogFileName=${{ runner.temp }}/build-and-test-${{ matrix.shard }}.trx"
 
       - name: Upload .NET test results
@@ -132,6 +135,7 @@ jobs:
           dotnet test --configuration Release --no-build
           --filter "Lane=ReleaseCritical"
           --verbosity minimal
+          --blame-hang-timeout 5m --blame-hang-dump-type none
           --logger "trx;LogFileName=${{ runner.temp }}/release-critical-tests.trx"
 
       - name: Upload release-critical test results
@@ -236,25 +240,38 @@ jobs:
         working-directory: webui
         run: |
           npm ci
-          if [[ "${{ steps.browser-cache.outputs.cache-hit }}" == true ]]; then
-            npx playwright install-deps chromium
-          else
-            npx playwright install --with-deps chromium
-          fi
+          # The system packages come from the runner's apt mirrors, which now and then refuse a request for a
+          # minute; try again before giving up.
+          for attempt in 1 2 3; do
+            if [[ "${{ steps.browser-cache.outputs.cache-hit }}" == true ]]; then
+              npx playwright install-deps chromium && break
+            else
+              npx playwright install --with-deps chromium && break
+            fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 30))
+          done
 
       - name: WebUI build
         working-directory: webui
         run: python3 ../tools/tests/timing_report.py --name webui-build -- npm run build
 
+      # Playwright's --shard splits by test count, which left the slow specs together on one shard near its
+      # limit; the shards are dealt by measured seconds instead. The global timeout stops Playwright before the
+      # outer watchdog, so an overrun still writes its report and names the tests that were still running.
       - name: WebUI E2E
         working-directory: webui
-        run: >-
-          python3 ../tools/tests/timing_report.py
-          --name webui-e2e-${{ matrix.shard }}
-          --timeout-seconds 480
-          --require-tests
-          --playwright-json "$RUNNER_TEMP/allstarr-playwright-${{ matrix.shard }}.json"
-          -- npm run test:e2e:existing-build -- --shard=${{ matrix.shard }}/8 --workers=2
+        run: |
+          python3 ../tools/tests/browser_test_shards.py --self-test
+          python3 ../tools/tests/browser_test_shards.py --plan --total 8
+          specs_text="$(python3 ../tools/tests/browser_test_shards.py --shard ${{ matrix.shard }} --total 8)"
+          mapfile -t specs <<< "$specs_text"
+          python3 ../tools/tests/timing_report.py \
+            --name webui-e2e-${{ matrix.shard }} \
+            --timeout-seconds 480 \
+            --require-tests \
+            --playwright-json "$RUNNER_TEMP/allstarr-playwright-${{ matrix.shard }}.json" \
+            -- npm run test:e2e:existing-build -- "${specs[@]}" --workers=2 --global-timeout=450000
 
       - name: Upload browser test results
         if: always()

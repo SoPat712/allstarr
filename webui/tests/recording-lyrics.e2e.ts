@@ -13,6 +13,7 @@ import {
   tryTracks,
   mockTry,
   openLyricsTry,
+  openSourceTests,
   spicyDefinition,
   spicyCredits,
   spicyTrack,
@@ -188,7 +189,7 @@ for (const width of [390, 1280])
       const fixture = await mockRecordingLyrics(page);
       await page.goto("#/library/mappings?review=snapshot");
       const dialog = page.getByRole("dialog", { name: "Fixture song" });
-      const open = dialog.getByRole("button", { name: "More", exact: true });
+      const open = dialog.getByRole("button", { name: "Actions for Fixture song", exact: true });
       await open.click();
       await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
       const picker = dialog.getByRole("region", { name: "Lyrics sources" });
@@ -266,7 +267,7 @@ for (const width of [390, 1280])
       await page.keyboard.press("Enter");
       await expect(picker).toHaveCount(0);
       await expect(dialog.getByRole("button", { name: "Nothing fits", exact: true })).toBeVisible();
-      await expect(dialog.getByRole("button", { name: "More", exact: true })).toBeFocused();
+      await expect(dialog.getByRole("button", { name: "Actions for Fixture song", exact: true })).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
     });
@@ -275,7 +276,10 @@ for (const width of [390, 1280])
 test("Recording lyrics conflict reloads the preview without repeating a write", async ({ page }) => {
   const fixture = await mockRecordingLyrics(page, { administrator: false, conflict: true });
   await page.goto("#/library/mappings?review=snapshot");
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Fixture song" })
+    .getByRole("button", { name: "Actions for Fixture song", exact: true })
+    .click();
   await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
   const picker = page.getByRole("region", { name: "Lyrics sources" });
   await expect(picker.getByRole("radio", { name: "Household", exact: true })).toHaveCount(0);
@@ -298,7 +302,10 @@ test("Recording lyrics conflict reloads the preview without repeating a write", 
 test("Recording lyrics say when a chosen source is also written into the song's file", async ({ page }) => {
   await mockRecordingLyrics(page, { savesToFile: true });
   await page.goto("#/library/mappings?review=snapshot");
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Fixture song" })
+    .getByRole("button", { name: "Actions for Fixture song", exact: true })
+    .click();
   await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
   const picker = page.getByRole("region", { name: "Lyrics sources" });
   await expect(picker.getByText("is also written into this song's file")).toBeVisible();
@@ -308,7 +315,10 @@ test("Recording lyrics say when a chosen source is also written into the song's 
 test("Recording lyrics unavailable sources can be reloaded", async ({ page }) => {
   const fixture = await mockRecordingLyrics(page, { failFirst: true });
   await page.goto("#/library/mappings?review=snapshot");
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Fixture song" })
+    .getByRole("button", { name: "Actions for Fixture song", exact: true })
+    .click();
   await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
   const picker = page.getByRole("region", { name: "Lyrics sources" });
   await expect(picker).toContainText("Lyrics sources are temporarily unavailable.");
@@ -362,11 +372,12 @@ test("Lyrics details allow ISRC alone, refine text and remember disclosure for t
     .toMatchObject({ title: "Get Lucky", artist: "Daft Punk", album: "Random Access Memories", durationSeconds: 369 });
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await page.reload();
-  await page
-    .locator(".service-account.focused .service-check")
-    .filter({ hasText: "Metadata" })
-    .getByRole("button", { name: "Open Metadata tests" })
-    .click();
+  await clickWhenStable(
+    page
+      .locator(".service-account.focused .service-check")
+      .filter({ hasText: "Metadata" })
+      .getByRole("button", { name: "Open Metadata tests" }),
+  );
   dialog = page.getByRole("dialog", { name: "Test Lumen Audio" });
   await dialog.getByRole("tab", { name: "Lyrics" }).click();
   await expect(dialog.getByRole("button", { name: "More details" })).toHaveAttribute("aria-expanded", "true");
@@ -528,7 +539,8 @@ for (const width of [390, 1280])
       await expect(page.locator(".toaster .toast")).toHaveCount(0);
       await dialog.getByRole("button", { name: "More details" }).click();
       await expect(dialog.getByLabel("Artist", { exact: true })).toBeVisible();
-      await dialog.locator(".try-body").evaluate(element => element.scrollTo(0, element.scrollHeight));
+      // The dialog body scrolls; the lyric search stays pinned above the results.
+      await dialog.locator(".app-dialog-body").evaluate(element => element.scrollTo(0, element.scrollHeight));
       await expect(dialog.getByRole("searchbox", { name: "Song", exact: true })).toBeInViewport({ ratio: 1 });
       await expect(dialog.getByRole("button", { name: "Done", exact: true })).toBeInViewport({ ratio: 1 });
       expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -604,13 +616,7 @@ for (const width of [390, 1280])
         });
       });
       await page.goto("#/integrations/accounts");
-      await page.getByRole("link", { name: "Open Lumen Audio account" }).click();
-      await page
-        .locator(".service-account.focused .service-check")
-        .filter({ hasText: "Metadata" })
-        .getByRole("button", { name: "Open Metadata tests" })
-        .click();
-      const dialog = page.getByRole("dialog", { name: "Test Lumen Audio" });
+      const dialog = await openSourceTests(page);
       await dialog.getByRole("tab", { name: "Lyrics" }).click();
       await dialog.getByRole("searchbox", { name: "Song", exact: true }).fill("Fixture song");
       await dialog.getByRole("button", { name: "Use what I typed" }).click();
@@ -942,7 +948,7 @@ for (const width of [320, 390, 718, 1280])
       await page.goto("#/library/mappings?review=snapshot");
       await page
         .getByRole("dialog", { name: "Fixture song" })
-        .getByRole("button", { name: "More", exact: true })
+        .getByRole("button", { name: "Actions for Fixture song", exact: true })
         .click();
       await page.getByRole("menuitem", { name: "Wrong lyrics?", exact: true }).click();
       const picker = page.getByRole("region", { name: "Lyrics sources" });

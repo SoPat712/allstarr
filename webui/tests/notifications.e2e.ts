@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
+import { waitForSettledOptions } from "./app-api-mocks";
 
 test.use({ timezoneId: "Europe/Berlin" });
 
@@ -252,6 +253,8 @@ for (const width of [360, 768, 1280])
       await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Add an alert channel", exact: true });
       await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
+      // The list slides open; an option picked while it moves can land on its neighbour.
+      await waitForSettledOptions(page.getByRole("listbox"), "Telegram");
       await page.getByRole("option", { name: "Telegram", exact: true }).click();
       await expect(dialog.getByLabel("Bot token", { exact: true })).toBeVisible();
       await expectContainedMobileGeometry(page);
@@ -268,6 +271,8 @@ test("Telegram and Gotify channels save their details once and never show them a
   await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
+  // The list slides open; an option picked while it moves can land on its neighbour.
+  await waitForSettledOptions(page.getByRole("listbox"), "Telegram");
   await page.getByRole("option", { name: "Telegram", exact: true }).click();
   await dialog.getByLabel("Channel name", { exact: true }).fill("Family chat");
   const save = dialog.getByRole("button", { name: "Save channel", exact: true });
@@ -316,10 +321,14 @@ test("Telegram and Gotify channels save their details once and never show them a
   dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Gotify server", { exact: true })).toHaveValue("");
   await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
+  // The list slides open; an option picked while it moves can land on its neighbour.
+  await waitForSettledOptions(page.getByRole("listbox"), "ntfy");
   await page.getByRole("option", { name: "ntfy", exact: true }).click();
   await expect(dialog).toContainText("enter them again to change the type");
   await expect(dialog.getByRole("button", { name: "Save channel", exact: true })).toBeDisabled();
   await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
+  // The list slides open; an option picked while it moves can land on its neighbour.
+  await waitForSettledOptions(page.getByRole("listbox"), "Gotify");
   await page.getByRole("option", { name: "Gotify", exact: true }).click();
   await dialog.getByLabel("Gotify server", { exact: true }).fill("https://gotify.example.com");
   await dialog.getByLabel("Application token", { exact: true }).fill("AbCdEf.123");
@@ -343,6 +352,8 @@ test("A list opened inside the channel dialog stays on its field when the page b
   await page.getByRole("button", { name: "Add personal channel", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Channel type", exact: true }).click();
+  // The list slides open; an option picked while it moves can land on its neighbour.
+  await waitForSettledOptions(page.getByRole("listbox"), "Telegram");
   const telegram = page.getByRole("option", { name: "Telegram", exact: true });
   await expect(telegram).toBeVisible();
   // Scrolling the page under the dialog (a click scrolling an option into view does the same) must not move the list.
