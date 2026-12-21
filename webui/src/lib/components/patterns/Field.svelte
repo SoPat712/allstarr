@@ -44,12 +44,15 @@
 </div>
 
 <style>
+  /* One column no wider than the field, so a long unbroken help line or error wraps instead of widening the box. */
   .ui-field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     min-width: 0;
   }
   label {
+    overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
     font-weight: 650;
@@ -58,6 +61,7 @@
     color: var(--color-danger);
   }
   small {
+    overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     line-height: 1.45;

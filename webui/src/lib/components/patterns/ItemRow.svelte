@@ -101,12 +101,17 @@
 </div>
 
 <style>
+  /* The title keeps at least 6rem: in a narrow box (beside a side panel, or in one) the pill and the controls move to
+     a second line instead of squeezing the title to nothing. The title grows to fill its line, so only a wrapped line
+     packs to the end. */
   .item-row {
     position: relative;
     display: flex;
     min-width: 0;
     min-height: 56px;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--space-3);
     isolation: isolate;
     border-bottom: 1px solid var(--color-edge);
@@ -166,7 +171,7 @@
   }
   .row-copy {
     min-width: 0;
-    flex: 1;
+    flex: 1 1 6rem;
   }
   h3 {
     overflow: hidden;
@@ -193,6 +198,11 @@
     align-items: center;
     gap: var(--space-1);
     margin-top: var(--space-2);
+  }
+  .row-chips :global(.badge) {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .row-control {
     position: relative;
@@ -222,7 +232,6 @@
   @media (max-width: 899px) {
     .item-row {
       min-height: 64px;
-      flex-wrap: wrap;
       gap: var(--space-2);
       padding-inline: var(--space-3);
     }

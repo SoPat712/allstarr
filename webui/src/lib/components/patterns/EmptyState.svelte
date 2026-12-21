@@ -47,15 +47,19 @@
     background: var(--color-panel-raised);
     color: var(--color-ink-muted);
   }
+  /* Titles and descriptions can carry names; a long one wraps inside the box. */
   h3 {
+    max-width: 100%;
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--color-ink);
     font-size: var(--text-md);
     font-weight: 600;
   }
   p {
-    max-width: 36rem;
+    max-width: min(36rem, 100%);
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
     line-height: 1.5;

@@ -57,7 +57,7 @@
     <MoreHorizontal size={18} aria-hidden="true" />
   </DropdownMenu.Trigger>
   <DropdownMenu.Portal>
-    <DropdownMenu.Content preventScroll={false} align="end" class="bits-menu">
+    <DropdownMenu.Content preventScroll={false} align="end" class="bits-menu overflow-menu">
       {#each ordered as item, index (item.label)}
         {#if item.destructive && index > 0 && !ordered[index - 1].destructive}<DropdownMenu.Separator
             class="bits-menu-separator"
@@ -67,7 +67,7 @@
               {@render label(item)}
             </DropdownMenu.SubTrigger>
             <DropdownMenu.Portal>
-              <DropdownMenu.SubContent class="bits-menu">
+              <DropdownMenu.SubContent class="bits-menu overflow-menu">
                 {#each item.submenu as choice (choice.label)}{@render entry(choice)}{/each}
               </DropdownMenu.SubContent>
             </DropdownMenu.Portal>
@@ -78,9 +78,15 @@
 </DropdownMenu.Root>
 
 <style>
+  /* A long label or hint wraps inside a menu no wider than the window allows. */
+  :global(.bits-menu.overflow-menu) {
+    max-width: min(24rem, calc(100vw - 2rem));
+  }
   .overflow-item {
     display: grid;
+    min-width: 0;
     gap: 2px;
+    overflow-wrap: anywhere;
   }
   :global(.bits-menu-separator) {
     height: 1px;

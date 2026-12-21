@@ -162,6 +162,8 @@ npm run test:e2e:existing-build
 
 Run the browser checks after the production build, and keep the keyboard, responsive, light/dark, reduced-motion and no-overflow coverage for the flows you touched.
 
+The shared pieces in `webui/src/lib/components/patterns/` and `ui/` have a component gallery: `npm run gallery` opens it at `http://localhost:5180/` (add `?section=notice`, say, for one section). It shows each piece with normal text, long text and nothing in it, at the page's width and in narrow boxes, and it isn't part of the dashboard's build. `tests/component-gallery.e2e.ts` checks it at desktop and phone widths in both themes for text that runs out of its box and for accessibility, and saves a screenshot of each section per width and theme in `webui/test-results/component-gallery/`. When you add a shared piece or a new state of one, add it to `webui/tests/gallery/Gallery.svelte`.
+
 There's also a separate, read-only accessibility and consistency audit: run `npm run audit:ui -- --workers=1` after building. It uses the browser fixtures, blocks API writes and external requests, and writes measurements and annotated screenshots to `webui/test-results/ui-audit/`. Start with `report.md` for coverage, limitations and the most widespread findings; `report.json` has the individual measurements. Rare styles and wording differences are worth a look, not automatic failures. The audit isn't part of ordinary browser runs or CI.
 
 ## Provider extensions

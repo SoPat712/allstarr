@@ -65,7 +65,7 @@
     };
   });
 
-  // A narrower window or a rotated phone can push the selected tab out of view as well.
+  // A narrower window, a rotated phone or a tab that grows can push the selected tab out of view as well.
   $effect(() => {
     if (!tablist || typeof ResizeObserver === "undefined") return;
     let frame = 0;
@@ -74,6 +74,9 @@
       frame = requestAnimationFrame(revealSelected);
     });
     observer.observe(tablist);
+    // A tab that widens later (a late font, a longer label) moves the selected tab without resizing the bar.
+    void items.length;
+    for (const tab of tablist.querySelectorAll<HTMLElement>('[role="tab"]')) observer.observe(tab);
     return () => {
       observer.disconnect();
       if (frame) cancelAnimationFrame(frame);

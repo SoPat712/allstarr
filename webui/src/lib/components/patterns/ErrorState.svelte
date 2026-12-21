@@ -56,8 +56,10 @@
 </div>
 
 <style>
+  /* Try again stays beside the message while the message keeps 12rem, and moves under it in a narrow box. */
   .error-state {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-4);
     border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--color-edge));
@@ -71,10 +73,11 @@
   }
   .error-copy {
     min-width: 0;
-    flex: 1;
+    flex: 1 1 12rem;
   }
   h3 {
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--color-ink);
     font-size: var(--text-sm);
     font-weight: 600;

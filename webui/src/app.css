@@ -3447,9 +3447,13 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  /* Equal columns on a phone: a label longer than its half wraps inside the button instead of running out of it. */
   .dialog-actions > * {
     width: 100%;
+    height: auto;
     min-height: var(--control-md);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .dialog-actions > :last-child:nth-child(odd) {

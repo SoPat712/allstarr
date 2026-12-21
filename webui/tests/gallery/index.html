@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="allstarr-base-path" content="" />
+    <title>Allstarr component gallery</title>
+    <script>
+      // The dashboard's own theme start-up (src/app.html), plus ?theme=light|dark for tests and links.
+      (() => {
+        const asked = new URLSearchParams(location.search).get("theme");
+        const saved = asked || localStorage.getItem("allstarr.theme") || "system";
+        const dark = saved === "dark" || (saved === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.dataset.theme = saved;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="gallery"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

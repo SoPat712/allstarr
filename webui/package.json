@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "gallery": "svelte-kit sync && vite --config tests/gallery/vite.config.ts",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "svelte-kit sync && eslint .",

@@ -61,7 +61,9 @@
 </section>
 
 <style>
+  /* The group's own width decides its layout, so it stacks the same way on a phone and in a narrow side panel. */
   .grouped-row {
+    container-type: inline-size;
     overflow: hidden;
     border: 1px solid var(--color-edge);
     border-radius: var(--radius-list);
@@ -111,12 +113,14 @@
   }
   .group-copy {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
     gap: var(--space-1);
   }
   .group-summary {
     font-size: var(--text-sm);
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
   .group-count {
     font-variant-numeric: tabular-nums;
@@ -149,7 +153,7 @@
   .group-members {
     border-top: 1px solid var(--color-edge);
   }
-  @media (max-width: 599px) {
+  @container (max-width: 599px) {
     .group-heading {
       flex-wrap: wrap;
       gap: 0 var(--space-2);
@@ -182,6 +186,7 @@
   }
   .group-label {
     margin: 0;
+    overflow-wrap: anywhere;
     padding: 10px 14px;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);

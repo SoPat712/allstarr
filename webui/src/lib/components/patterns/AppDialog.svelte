@@ -124,4 +124,8 @@
   .app-dialog-media {
     display: flex;
   }
+  /* The eyebrow can name a source or a playlist; a long one wraps instead of running under the close button. */
+  .eyebrow {
+    overflow-wrap: anywhere;
+  }
 </style>

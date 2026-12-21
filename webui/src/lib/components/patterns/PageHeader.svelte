@@ -50,6 +50,8 @@
   }
   .page-header-text {
     display: grid;
+    /* One column no wider than the header, so a long name in the title wraps instead of widening the column. */
+    grid-template-columns: minmax(0, 1fr);
     flex: 1 1 24rem;
     gap: var(--space-1);
     min-width: 0;
@@ -57,6 +59,7 @@
   h2,
   h3 {
     margin: 0;
+    overflow-wrap: anywhere;
     font-family: var(--font-display);
     font-weight: 750;
   }
@@ -69,6 +72,7 @@
   p {
     max-width: 44rem;
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
     line-height: 1.5;

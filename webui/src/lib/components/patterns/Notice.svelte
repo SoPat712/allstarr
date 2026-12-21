@@ -28,17 +28,19 @@
 
 <div class={`notice ${className}`} data-tone={tone} role={urgent ? "alert" : "status"}>
   <Icon class="notice-icon" size={18} aria-hidden="true" />
-  <div class="notice-text">
-    {#if title}<strong>{title}</strong>{/if}
-    {#if children}<div>{@render children()}</div>{/if}
+  <div class="notice-body">
+    <div class="notice-text">
+      {#if title}<strong>{title}</strong>{/if}
+      {#if children}<div>{@render children()}</div>{/if}
+    </div>
+    {#if action}<div class="notice-action">{@render action()}</div>{/if}
   </div>
-  {#if action}<div class="notice-action">{@render action()}</div>{/if}
 </div>
 
 <style>
   .notice {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
     gap: var(--space-3);
     border-radius: var(--radius-md);
@@ -68,8 +70,18 @@
   .notice :global(.notice-icon) {
     margin-top: 1px;
   }
+  /* The action sits beside the text while the text keeps at least 16rem, and moves under it in a narrower notice (a
+     phone, or a box beside a side panel), so a long action label never squeezes the text to a sliver. */
+  .notice-body {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
   .notice-text {
     display: grid;
+    flex: 1 1 16rem;
     /* One column no wider than the text area, so a line that doesn't wrap is cut off instead of running under the action. */
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
@@ -80,14 +92,24 @@
     margin: 0;
   }
   .notice-action {
-    align-self: center;
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
-  @media (max-width: 650px) {
-    .notice {
-      grid-template-columns: auto minmax(0, 1fr);
-    }
-    .notice-action {
-      grid-column: 2;
+  /* A label longer than the notice wraps inside its button instead of running out of it. */
+  .notice-action > :global([data-slot="button"]) {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--control-md);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Small buttons keep their own height on desktop; touch screens keep every button at the 44px target. */
+  @media (min-width: 761px) {
+    .notice-action > :global([data-slot="button"]:is([data-size="sm"], [data-size="xs"])) {
+      min-height: var(--control-sm);
     }
   }
 </style>

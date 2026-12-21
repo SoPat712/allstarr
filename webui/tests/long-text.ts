@@ -74,7 +74,7 @@ const accents: Record<string, string> = {
   U: "Ü",
 };
 const filler = ["lóñg", "wörðš", "fór", "tráñšláţíöñ", "ţéšţ", "ëxţrá", "ţéxţ"];
-const unbroken = "ŜüþërçåłïƒŕåĝïłïšţïçÉxþïåłïðöçïöüšRémášţéréð";
+export const unbroken = "ŜüþërçåłïƒŕåĝïłïšţïçÉxþïåłïðöçïöüšRémášţéréð";
 
 function hash(value: string) {
   let result = 0;

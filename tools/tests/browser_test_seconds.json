@@ -9,6 +9,7 @@
     "tests/artist-links.e2e.ts": 9.9,
     "tests/backups.e2e.ts": 42.2,
     "tests/capacity.e2e.ts": 17.6,
+    "tests/component-gallery.e2e.ts": 313.6,
     "tests/conformance.e2e.ts": 5.5,
     "tests/covers-home.e2e.ts": 8.3,
     "tests/covers-mix.e2e.ts": 13.6,
