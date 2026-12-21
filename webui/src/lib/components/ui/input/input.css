@@ -1,0 +1,43 @@
+/* Text boxes match the dropdown trigger (.select-trigger) so a form's controls line up. */
+.ui-input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-md);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-md);
+  background: var(--color-panel-raised);
+  color: var(--color-ink);
+  padding: 0 var(--space-3);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+.ui-textarea {
+  min-height: 6rem;
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.5;
+  resize: vertical;
+}
+.ui-input::placeholder {
+  color: var(--color-ink-muted);
+}
+.ui-input:hover:not(:disabled) {
+  border-color: var(--color-ink-muted);
+}
+.ui-input:focus-visible {
+  border-color: var(--color-signal);
+  outline: 1px solid var(--color-signal);
+  outline-offset: 0;
+}
+.ui-input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+.ui-input:disabled {
+  opacity: 0.6;
+}
+@media (pointer: coarse) {
+  /* 16px keeps iOS from zooming into the field. */
+  .ui-input {
+    font-size: max(16px, var(--text-sm));
+  }
+}

@@ -1,0 +1,91 @@
+<!--
+  The one dialog. Title, optional description, a close button, a scrolling body and an optional
+  footer of actions. Sizes are fixed so dialogs line up across pages; `nested` lifts a dialog
+  opened from inside a side panel or another dialog. Confirmations use ConfirmDialog instead.
+-->
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { X } from "@lucide/svelte";
+  import { Dialog } from "$lib/components/ui/dialog";
+
+  let {
+    open = $bindable(false),
+    title,
+    description,
+    size = "md",
+    nested = false,
+    closeLabel,
+    eyebrow,
+    preventScroll = true,
+    busy = false,
+    onclose,
+    children,
+    footer,
+    class: className = "",
+  }: {
+    open: boolean;
+    title: string;
+    description?: string;
+    /** sm 28rem (a question or one field), md 38rem (a form), lg 52rem (a comparison or a list). */
+    size?: "sm" | "md" | "lg";
+    nested?: boolean;
+    /** Screen-reader name of the close button; defaults to "Close {title}". */
+    closeLabel?: string;
+    /** A small line above the title, such as the source or step. */
+    eyebrow?: string;
+    preventScroll?: boolean;
+    busy?: boolean;
+    onclose?: () => void;
+    children: Snippet;
+    footer?: Snippet;
+    class?: string;
+  } = $props();
+
+  const widths = { sm: "28rem", md: "38rem", lg: "52rem" } as const;
+</script>
+
+<Dialog.Root
+  bind:open
+  onOpenChange={next => {
+    if (!next) onclose?.();
+  }}
+>
+  <Dialog.Portal>
+    <Dialog.Overlay class={`dialog-overlay ${nested ? "match-dialog-overlay" : ""}`} />
+    <Dialog.Content
+      class={`source-dialog app-dialog ${nested ? "match-dialog" : ""} ${className}`}
+      style={`--dialog-width:${widths[size]}`}
+      {preventScroll}
+      aria-busy={busy}
+    >
+      <header>
+        <div>
+          {#if eyebrow}<span class="eyebrow">{eyebrow}</span>{/if}
+          <Dialog.Title>{title}</Dialog.Title>
+          {#if description}<Dialog.Description>{description}</Dialog.Description>{/if}
+        </div>
+        <Dialog.Close class="icon-button" aria-label={closeLabel ?? `Close ${title}`}>
+          <X size={18} aria-hidden="true" />
+        </Dialog.Close>
+      </header>
+      <div class="app-dialog-body">{@render children()}</div>
+      {#if footer}<footer class="dialog-actions">{@render footer()}</footer>{/if}
+    </Dialog.Content>
+  </Dialog.Portal>
+</Dialog.Root>
+
+<style>
+  :global(.app-dialog) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  .app-dialog-body {
+    display: grid;
+    align-content: start;
+    gap: var(--space-4);
+    min-height: 0;
+    overflow: auto;
+    padding: var(--space-4);
+  }
+</style>

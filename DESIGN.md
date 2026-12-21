@@ -25,6 +25,14 @@ Use Google Material 3 as the interaction and visual grammar, but adapt it to All
 - Keep the existing Svelte, Bits UI, Tailwind, shadcn-style primitives, and Lucide stack. Don't add Material Web and end up duplicating the control layer.
 - Routes compose shared Button, Checkbox, Select, Dialog, Menu, Tabs, Badge, Progress, Skeleton, Tooltip, and table patterns. They do not restyle raw controls.
 - Page-level patterns such as side panels, page status bars, empty and error states, advanced folds and row skeletons live in `webui/src/lib/components/patterns/`. Reuse them before writing route CSS.
+- Each pattern has exactly one component, and pages don't rebuild it:
+  - `DataTable` for every table: column list, sortable headers with a direction arrow, the action column and the narrow-screen layout.
+  - `Input` and `Textarea` (`ui/input`) inside `Field` (label, help, error) for every text box.
+  - `AppDialog` for every dialog (sizes sm, md, lg); `ConfirmDialog` for every confirmation.
+  - `OverflowMenu` for every "⋯" menu, named "Actions for …", destructive actions last.
+  - `Notice` for every inline message (info, ok, warn, error).
+  - `PageHeader` for every section header; `InlineLoading` for a part of a page that is loading.
+- When a page needs something a shared component can't do, extend the component; don't fork it.
 - Provider identity uses the existing provider mark and artwork components.
 - Creative canvas effects need a GPL-compatible implementation or license. I don't vendor Canvas UI, since its Commons Clause adds distribution restrictions that conflict with this repository's GPL terms.
 
