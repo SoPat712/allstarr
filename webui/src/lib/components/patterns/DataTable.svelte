@@ -148,7 +148,9 @@
           {#each columns as column, index (column.key)}<th
               bind:this={headCells[index]}
               scope="col"
-              aria-label={resizable && index < columns.length - 1 ? column.label || column.srLabel || undefined : undefined}
+              aria-label={resizable && index < columns.length - 1
+                ? column.label || column.srLabel || undefined
+                : undefined}
               class={column.class}
               class:end={column.align === "end"}
               class:wide={column.wide}

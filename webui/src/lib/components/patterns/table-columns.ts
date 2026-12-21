@@ -67,7 +67,11 @@ export function resizeWithKey(table: ResizableTable, index: number, key: string,
   if (key === "Escape") return resetWidths(table);
   settle(table);
   const column = table.keys[index];
-  setWidth(table, column, (table.widths()[column] ?? minimumColumn) + (key === "ArrowRight" ? 1 : -1) * (wide ? step * 4 : step));
+  setWidth(
+    table,
+    column,
+    (table.widths()[column] ?? minimumColumn) + (key === "ArrowRight" ? 1 : -1) * (wide ? step * 4 : step),
+  );
   saveWidths(table.label, table.widths());
 }
 
