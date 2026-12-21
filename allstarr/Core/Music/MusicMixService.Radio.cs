@@ -47,6 +47,9 @@ public sealed partial class MusicMixService : IDisposable
         var gate = new object();
         var taken = new List<(int Source, int Index, Song Song, MusicSearchEntry<TPayload> Row)>();
         var full = false;
+        // The songs found are remembered for the next minute only when every source answered or the list filled up; a
+        // source the budget cut off is asked again next time instead of leaving a short list for a minute.
+        var cutShort = false;
         using var checkSlots = new SemaphoreSlim(RadioChecks);
         // Ends the reads and checks once the list is full or the answer goes out.
         using var enough = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -118,7 +121,7 @@ public sealed partial class MusicMixService : IDisposable
             caller.Token.ThrowIfCancellationRequested();
         }
 
-        if (!cached && cacheKey != null && candidates.Count > 0)
+        if (!cached && cacheKey != null && candidates.Count > 0 && (full || !cutShort))
             radioCache.Set(cacheKey, new CachedRadio(clock.GetUtcNow().AddMinutes(1), candidates.ToArray(), seedArtist),
                 new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1) });
         if (taste != null && context.Actor?.EffectiveUserId is { } listener && accepted.Count > 0)
@@ -207,7 +210,7 @@ public sealed partial class MusicMixService : IDisposable
         {
             IReadOnlyList<Song> similar;
             using (RequestTiming.Current?.Stage("sources"))
-                similar = await ReadRadioSourceAsync(providers.GetSimilarSongsAsync(context, providerId, externalId, limit), enough.Token) ?? [];
+                similar = await ReadSourceAsync(providers.GetSimilarSongsAsync(context, providerId, externalId, limit)) ?? [];
             await OfferAsync(similar, 0);
         }
 
@@ -221,19 +224,20 @@ public sealed partial class MusicMixService : IDisposable
                     suggestions = (await similarSongs.FindAsync(context, seed.Artist, seed.Title, seed.Id,
                         Math.Min(limit, SuggestionLookups), enough.Token).WaitAsync(enough.Token)).Suggestions;
             }
+            catch (OperationCanceledException) when (enough.IsCancellationRequested && !IsCallerAbort()) { cutShort = true; return; }
             catch (Exception) when (!IsCallerAbort()) { return; }
             // The suggestions are looked up a few at a time, and each one's songs are checked as soon as it is found.
             using var lookupSlots = new SemaphoreSlim(4);
             await Task.WhenAll(suggestions.Select(async (suggestion, index) =>
             {
                 try { await lookupSlots.WaitAsync(enough.Token); }
-                catch (OperationCanceledException) { return; }
+                catch (OperationCanceledException) { cutShort = true; return; }
                 allstarr.Models.Search.SearchResult? found;
                 try
                 {
                     using (RequestTiming.Current?.Stage("sources"))
-                        found = await ReadRadioSourceAsync(providers.SearchAsync(context,
-                            $"{suggestion.Artist} {suggestion.Title}", 3, 0, 0), enough.Token);
+                        found = await ReadSourceAsync(providers.SearchAsync(context,
+                            $"{suggestion.Artist} {suggestion.Title}", 3, 0, 0));
                 }
                 finally { lookupSlots.Release(); }
                 var artist = FuzzyMatcher.NormalizeForMatching(suggestion.Artist);
@@ -245,18 +249,26 @@ public sealed partial class MusicMixService : IDisposable
 
         async Task ArtistAsync()
         {
-            await OfferAsync((await ReadRadioSourceAsync(providers.GetArtistTracksAsync(context, providerId, externalId), enough.Token) ?? [])
+            await OfferAsync((await ReadSourceAsync(providers.GetArtistTracksAsync(context, providerId, externalId)) ?? [])
                 .Take(10).ToArray(), 0);
-            if (enough.IsCancellationRequested) return;
-            var related = await ReadRadioSourceAsync(providers.GetSimilarArtistsAsync(context, providerId, externalId, 5), enough.Token) ?? [];
+            if (enough.IsCancellationRequested) { cutShort = true; return; }
+            var related = await ReadSourceAsync(providers.GetSimilarArtistsAsync(context, providerId, externalId, 5)) ?? [];
             var source = 1;
             foreach (var artist in related.Take(5))
             {
-                if (enough.IsCancellationRequested) break;
+                if (enough.IsCancellationRequested) { cutShort = true; break; }
                 if (string.IsNullOrWhiteSpace(artist.ExternalId) || string.IsNullOrWhiteSpace(artist.ExternalProvider)) continue;
-                await OfferAsync((await ReadRadioSourceAsync(providers.GetArtistTracksAsync(context,
-                    artist.ExternalProvider, artist.ExternalId), enough.Token) ?? []).Take(10).ToArray(), source++);
+                await OfferAsync((await ReadSourceAsync(providers.GetArtistTracksAsync(context,
+                    artist.ExternalProvider, artist.ExternalId)) ?? []).Take(10).ToArray(), source++);
             }
+        }
+
+        // A source's answer, or nothing once the reads end; a source that had not answered by then marks the list short.
+        async Task<T?> ReadSourceAsync<T>(Task<T> read)
+        {
+            var value = await ReadRadioSourceAsync(read, enough.Token);
+            if (!read.IsCompleted) cutShort = true;
+            return value;
         }
 
         // One source's songs, ranked by taste, each checked and taken when it plays.

@@ -136,6 +136,31 @@ public sealed class MusicRadioTests
     }
 
     [Fact]
+    public async Task Radio_SourceTheBudgetCutOffIsAskedAgainOnTheNextRequest()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var gateway = Gateway();
+        var pending = new TaskCompletionSource<List<Song>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = 0;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 50))
+            .Returns(() => { if (Interlocked.Increment(ref asked) == 1) started.SetResult(); return pending.Task; });
+        var service = new MusicMixService(gateway.Object, timeProvider: clock);
+
+        var first = Radio(service, Context(), 50);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Single(await first.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        // The service answers now; the next radio asks it again rather than reusing the seed-only list for a minute.
+        pending.SetResult([Song("similar")]);
+        var second = await Radio(service, Context(), 50).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(["ext-deezer-song-seed", "ext-deezer-song-similar"], second.Select(row => row.Song!.Id));
+        Assert.Equal(2, asked);
+    }
+
+    [Fact]
     public async Task Radio_CacheIsScopedExpiresAndRechecksPlayability()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);

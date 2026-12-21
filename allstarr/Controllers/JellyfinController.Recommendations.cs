@@ -63,7 +63,9 @@ public partial class JellyfinController
                     JsonSerializer.Serialize(json.Value, json.SerializerSettings as JsonSerializerOptions ?? options), json.ContentType ?? "application/json", 200),
                 _ => null
             };
-            if (response != null && !linked.IsCancellationRequested)
+            // An answer that used the whole budget may be one the budget cut short (a radio of only its seed); keeping it
+            // for six hours would leave the listener that short list every time, so only answers in time are kept.
+            if (response != null && !linked.IsCancellationRequested && clock.GetUtcNow() < bounded.Deadline)
             {
                 using var body = JsonDocument.Parse(response.Body);
                 if (body.RootElement.TryGetProperty("Items", out var items) && items.GetArrayLength() > 0 &&
