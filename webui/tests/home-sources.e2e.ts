@@ -487,6 +487,106 @@ for (const run of [1, 3]) {
   });
 }
 
+for (const width of [1024, 1280, 1700])
+  test(`Home's source warning keeps its text clear of its button at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await mockApi(page);
+    const definitions = [
+      { id: "lyrics-genie", name: "Genie Lyrics", categories: ["lyrics"] },
+      { id: "orchard", name: "Orchard Music", categories: ["streaming"] },
+      { id: "tidewater", name: "Tidewater", categories: ["streaming"] },
+    ];
+    const failed = (providerId: string) => ({
+      providerId,
+      enabledAccountCount: 0,
+      capabilityTotal: 1,
+      healthyCapabilityCount: 0,
+      failedCapabilityCount: 1,
+      lastFailureCode: "service_unavailable",
+      consecutiveFailures: 3,
+    });
+    await page.route("**/api/admin/ui/home", route =>
+      route.fulfill({
+        json: {
+          ...(responses["/api/admin/ui/home"] as Record<string, unknown>),
+          schema: { ...schema, providers: definitions },
+          providerHealth: { providers: definitions.map(item => failed(item.id)) },
+        },
+      }),
+    );
+    await page.goto("#/");
+    const banner = page.getByRole("region", { name: "Needs your attention" });
+    await expect(banner.locator("strong")).toHaveText("3 sources are failing checks");
+    const line = await banner.locator(".attention-line").boundingBox();
+    const button = await banner.getByRole("link", { name: "Review sources" }).boundingBox();
+    expect(line && button).toBeTruthy();
+    // The text ends before the button starts, and the button sits inside the warning.
+    expect(line!.x + line!.width).toBeLessThanOrEqual(button!.x);
+    const box = await banner.boundingBox();
+    expect(button!.x + button!.width).toBeLessThanOrEqual(box!.x + box!.width);
+    await banner.screenshot({ path: testInfo.outputPath(`home-warning-${width}.png`) });
+  });
+
+test("Home's source warning leaves out a source the service only paused, as the Sources card does", async ({
+  page,
+}) => {
+  await mockApi(page);
+  const definitions = [
+    { id: "orchard", name: "Orchard Music", categories: ["streaming"] },
+    { id: "tidewater", name: "Tidewater", categories: ["streaming"] },
+    { id: "brightline", name: "Brightline", categories: ["streaming"] },
+  ];
+  await page.route("**/api/admin/ui/home", route =>
+    route.fulfill({
+      json: {
+        ...(responses["/api/admin/ui/home"] as Record<string, unknown>),
+        schema: { ...schema, providers: definitions },
+        providerHealth: {
+          providers: definitions.map(item => ({
+            providerId: item.id,
+            enabledAccountCount: 0,
+            capabilityTotal: 1,
+            healthyCapabilityCount: 0,
+            failedCapabilityCount: 1,
+            lastFailureCode: "service_unavailable",
+            consecutiveFailures: 3,
+          })),
+        },
+      },
+    }),
+  );
+  // Brightline's only failing check is the service asking Allstarr to wait.
+  const check = (provider: string, reasonCode: string) => ({
+    provider,
+    providerAccountId: null,
+    providerAccountName: null,
+    capability: "streaming",
+    accountScope: "shared",
+    supported: true,
+    enabled: true,
+    configuration: "configured",
+    health: "degraded",
+    ready: false,
+    canAttempt: true,
+    testedAt: "2026-12-21T12:00:00Z",
+    reasonCode,
+  });
+  await page.route("**/api/admin/providers/status", route =>
+    route.fulfill({
+      json: [
+        check("orchard", "service_unavailable"),
+        check("tidewater", "service_unavailable"),
+        check("brightline", "rate_limited"),
+      ],
+    }),
+  );
+  await page.goto("#/");
+  const banner = page.getByRole("region", { name: "Needs your attention" });
+  await expect(banner.locator("strong")).toHaveText("2 sources are failing checks");
+  await expect(banner).not.toContainText("Brightline");
+});
+
 test("Home and Kept say a paused playlist and version 2's waiting songs as they are", async ({ page }) => {
   await mockApi(page);
   const home = structuredClone(responses["/api/admin/ui/home"]) as { stats: Record<string, unknown> };

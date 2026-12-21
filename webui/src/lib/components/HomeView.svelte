@@ -51,7 +51,7 @@
     type HomeSnapshot,
   } from "$lib/home";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
-  import { findProviderDefinition, formatPlaybackSource, providerDisplayName } from "$lib/sources";
+  import { findProviderDefinition, formatPlaybackSource, providerDisplayName, sourceOnlyPaused } from "$lib/sources";
   import { sourceSummary } from "$lib/source-summary";
   import { reportHref } from "$lib/support";
 
@@ -240,8 +240,16 @@
       : null,
   );
   const sourceIssues = $derived(playbackSourceIssues(snapshot?.providerCatalog ?? [], snapshot?.providers ?? []));
+  // A source the service only asked to wait (rate limits and the like) is "paused for now", as the Sources card and
+  // the Services page say; it needs nobody, so the warning leaves it out and its count agrees with that card.
+  const failingSources = $derived(
+    sourceHealth.failing.filter(source => {
+      const provider = snapshot?.providerCatalog?.find(item => item.id === source.providerId);
+      return !(provider && currentChecks && sourceOnlyPaused(provider, currentChecks));
+    }),
+  );
   const failingNames = $derived(
-    sourceHealth.failing.map(provider => providerDisplayName(snapshot?.providerCatalog ?? [], provider.providerId)),
+    failingSources.map(provider => providerDisplayName(snapshot?.providerCatalog ?? [], provider.providerId)),
   );
   // Lyrics-only sources don't play anything, so their consequence is about lyrics, not playback.
   const lyricsOnly = (providerId: string) =>
@@ -249,20 +257,20 @@
       ?.find(provider => provider.id === providerId)
       ?.categories?.every(category => category === "lyrics") === true;
   const failingConsequence = $derived(
-    sourceHealth.failing.every(source => lyricsOnly(source.providerId))
+    failingSources.every(source => lyricsOnly(source.providerId))
       ? "Lyrics come from the other sources meanwhile."
-      : sourceHealth.failing.some(source => lyricsOnly(source.providerId))
+      : failingSources.some(source => lyricsOnly(source.providerId))
         ? "Playback and lyrics fall back to the other sources."
         : otherPlaybackSourceWorks(
               snapshot?.providerCatalog ?? [],
-              sourceHealth.failing.map(source => source.providerId),
+              failingSources.map(source => source.providerId),
             )
           ? "Playback falls back to the others."
           : "Streamed songs wait until a source works again. Your library still plays.",
   );
   const transientOnly = $derived(
-    sourceHealth.failing.length > 0 &&
-      sourceHealth.failing.every(
+    failingSources.length > 0 &&
+      failingSources.every(
         source => /transient/i.test(source.lastFailureCode ?? "") && source.consecutiveFailures === 1,
       ),
   );

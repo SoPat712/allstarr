@@ -41,6 +41,10 @@
     busy?: boolean;
     /** False while work that must finish is running: Escape, a click outside and the close button do nothing. */
     dismissible?: boolean;
+    /**
+     * Called when the person closes the dialog (close button, Escape, a click outside). Not called when the page
+     * itself sets `open` to false, so a page that closes the dialog after its own action does its follow-up there.
+     */
     onclose?: () => void;
     /** Where focus goes on opening and closing, when it isn't the first control and the opener. */
     onOpenAutoFocus?: (event: Event) => void;
