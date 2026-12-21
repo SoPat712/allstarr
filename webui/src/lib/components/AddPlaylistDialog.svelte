@@ -15,6 +15,7 @@
     type TargetPlaylist,
   } from "$lib/api";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
+  import LikedSongsArt from "$lib/components/patterns/LikedSongsArt.svelte";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
   import SegmentedNav from "$lib/components/SegmentedNav.svelte";
@@ -1182,8 +1183,9 @@
                     </form>{/if}
                   <div class="pl-options" role="radiogroup" aria-labelledby="playlist-add-source">
                     {#if selectedAccount?.providerId === "spotify"}
-                      <label class="pl-option" class:active={sourcePlaylistId === "liked-songs"}>
+                      <label class="pl-option pl-option-media" class:active={sourcePlaylistId === "liked-songs"}>
                         <input bind:group={sourcePlaylistId} type="radio" name="playlist-source" value="liked-songs" />
+                        <LikedSongsArt class="playlist-art" />
                         <span class="pl-option-text">
                           <strong>Liked Songs</strong> <small>Saved songs from this Spotify account.</small>
                         </span>
