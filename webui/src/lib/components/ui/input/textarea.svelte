@@ -19,5 +19,4 @@
   bind:value
   class={`ui-input ui-textarea ${className}`}
   aria-invalid={invalid || undefined}
-  {...rest}
-></textarea>
+  {...rest}></textarea>

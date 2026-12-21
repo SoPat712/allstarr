@@ -87,9 +87,9 @@
                       size={14}
                       aria-hidden="true"
                     />{/if}
-                </button>{:else if column.label}{column.label}{:else if column.srLabel}<span class="sr-only"
-                  >{column.srLabel}</span
-                >{/if}
+                </button>{:else if column.label}{column.label}{:else if column.srLabel}<span class="sr-only">
+                  {column.srLabel}
+                </span>{/if}
             </th>{/each}
         </tr>{/if}
     </thead>
