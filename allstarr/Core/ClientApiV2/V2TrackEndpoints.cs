@@ -110,6 +110,8 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
     public async Task<V2Result> AutoplayAsync(HttpContext http, ProtocolExecutionContext execution, string id, string? cursor, int limit,
         IEnumerable<string?>? seeds = null, IEnumerable<string?>? exclude = null)
     {
+        // The page's time limits count from here, so reading the seed track is part of them.
+        var started = clock.GetUtcNow();
         if (limit is < 1 or > 50 || !V2AutoplayReader.TryCursor(id, cursor, out var position) ||
             !V2AutoplayReader.TryHints(id, seeds ?? [], exclude ?? [], out var hints)) return new(400, null);
         var deadline = PageDeadline(execution);
@@ -129,7 +131,8 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
         // A service song first seen by its source id gains a recording once a page remembers it, which changes the id
         // the track reads with; the cursor still names the same song when it carries the id it was asked by.
         if (cursor != null && !SameSeed(position.Seed, id, track)) return new(400, null);
-        var (page, _) = await autoplay.ReadAsync(http, V2AutoplayReader.Bounded(execution, deadline, execution.CancellationToken), track, sources[track.Id], position, limit, hints);
+        var (page, _) = await autoplay.ReadAsync(http, V2AutoplayReader.Bounded(execution, deadline, execution.CancellationToken), track, sources[track.Id], position, limit, hints,
+            started);
         return new(200, page);
     }
 

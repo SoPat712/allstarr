@@ -95,9 +95,9 @@ public sealed partial class ProtocolRouteFixtureTests
         if (slow)
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            // The service never answers in time: at the end of its budget the page is the library's own mix, still
-            // without the excluded song.
-            clock.Advance(TimeSpan.FromSeconds(2.5));
+            // The service never answers in time: once its first answer is due the page is the library's own mix,
+            // still without the excluded song.
+            clock.Advance(TimeSpan.FromSeconds(1.5));
             var page = JsonNode.Parse(await request.WaitAsync(TimeSpan.FromSeconds(10)))!;
             Assert.Equal(["Mix Song", "C song"], AutoplayTitles(page));
             pending.SetResult([]);
