@@ -1,8 +1,12 @@
 <script lang="ts">
   import RefreshButton from "$lib/components/RefreshButton.svelte";
-  import { Dialog } from "$lib/components/ui/dialog";
+  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import { Button } from "$lib/components/ui/button";
-  import { X } from "@lucide/svelte";
+  import { Input } from "$lib/components/ui/input";
   import { appleDownload, ApiError, normalizeResponse, type AppleDownloadStatus } from "$lib/api";
   import { toast } from "$lib/toasts";
   import { diagnosticFailureMessage } from "$lib/diagnostics";
@@ -93,125 +97,141 @@
   });
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class="source-dialog apple-download-dialog">
-      <header>
-        <div>
-          <Dialog.Title>Sign in to Apple Music</Dialog.Title>
-          <Dialog.Description>
-            Use the same Apple account as your Media User Token. This sign-in enables playback, downloads and synced
-            lyrics.
-          </Dialog.Description>
-        </div>
-        <Dialog.Close class="icon-button" aria-label="Close Apple Music sign-in">
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      <div class="apple-manager-body">
-        {#if !checked}
-          <p class="inline-status" role="status">Checking setup…</p>
-        {:else}
-          {#if gatewayReady}
-            {#if awaiting2fa}
-              <form
-                class="apple-manager-form"
-                onsubmit={event => {
-                  event.preventDefault();
-                  void run(
-                    "2fa",
-                    () => appleDownload.submit2fa(code),
-                    "2FA code submitted. Refresh status if sign-in is still pending.",
-                  );
-                }}
-              >
-                <label class="field">
-                  <span>2FA code</span><input
-                    bind:value={code}
-                    inputmode="numeric"
-                    autocomplete="one-time-code"
-                    required
-                  />
-                </label>
-                <Button type="submit" disabled={Boolean(action)}>Submit 2FA</Button>
-              </form>
-            {:else if !status?.logged_in}
-              <form
-                class="apple-manager-form"
-                onsubmit={event => {
-                  event.preventDefault();
-                  void run(
-                    "login",
-                    () => appleDownload.login(username, password),
-                    "Sign-in submitted. Enter your 2FA code if requested.",
-                  );
-                }}
-              >
-                <label class="field">
-                  <span>Apple ID</span><input bind:value={username} autocomplete="username" required />
-                </label>
-                <label class="field">
-                  <span>Password</span><input
-                    bind:value={password}
-                    type="password"
-                    autocomplete="current-password"
-                    required
-                  />
-                </label>
-                <Button type="submit" disabled={Boolean(action)}>
-                  {action === "login" ? "Signing in…" : "Sign in"}
-                </Button>
-              </form>
-            {:else}
-              <div class="compact-empty">
-                <strong>Signed in to Apple Music</strong>
-                <p>{status.account?.maskedIdentifier || "The playback session is ready."}</p>
-              </div>
-            {/if}
-          {/if}
-          <details bind:open={advanced} class="apple-advanced">
-            <summary>Advanced setup</summary>
-            <p>
-              Gateway: {gatewayReady ? "Running" : "Not set up"}. Package: {packageReady ? "Installed" : "Missing"}.
-            </p>
-            {#if !packageReady}
-              <form
-                class="apple-manager-form"
-                onsubmit={event => {
-                  event.preventDefault();
-                  void uploadPackage();
-                }}
-              >
-                <label class="field">
-                  <span>Apple Music package</span><input
-                    type="file"
-                    accept=".apk,.apkm,application/vnd.android.package-archive"
-                    required
-                    onchange={event => (packageFile = event.currentTarget.files?.[0] ?? null)}
-                  /><small>Choose a legally obtained APK or APKM, up to 512 MB.</small>
-                </label>
-                <Button type="submit" disabled={!packageFile || Boolean(action)}>Upload package</Button>
-              </form>
-            {:else if !gatewayReady}
-              <section class="apple-host-action">
-                <strong>{upload?.fileName || "Apple Music package"} is staged</strong>
-                <p>Run this on the Docker host to verify the package, build the gateway, and start it.</p>
-                <code>./allstarr.sh enable apple</code>
-              </section>
-            {:else}<p>
-                The gateway is already installed. API contract: {status?.api_version || "Not discovered"}.
-              </p>{/if}
-          </details>
-        {/if}
-        {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+<AppDialog
+  bind:open
+  size="lg"
+  class="apple-download-dialog"
+  title="Sign in to Apple Music"
+  description="Use the same Apple account as your Media User Token. This sign-in enables playback, downloads and synced lyrics."
+  closeLabel="Close Apple Music sign-in"
+  busy={Boolean(action)}
+>
+  {#if !checked}
+    <InlineLoading label="Checking setup" />
+  {:else}
+    {#if gatewayReady}
+      {#if awaiting2fa}
+        <form
+          class="apple-manager-form"
+          onsubmit={event => {
+            event.preventDefault();
+            void run(
+              "2fa",
+              () => appleDownload.submit2fa(code),
+              "2FA code submitted. Refresh status if sign-in is still pending.",
+            );
+          }}
+        >
+          <Field label="2FA code">
+            {#snippet children({ id, describedby, invalid })}<Input
+                {id}
+                aria-describedby={describedby}
+                {invalid}
+                bind:value={code}
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                required
+              />{/snippet}
+          </Field>
+          <Button type="submit" disabled={Boolean(action)}>Submit 2FA</Button>
+        </form>
+      {:else if !status?.logged_in}
+        <form
+          class="apple-manager-form"
+          onsubmit={event => {
+            event.preventDefault();
+            void run(
+              "login",
+              () => appleDownload.login(username, password),
+              "Sign-in submitted. Enter your 2FA code if requested.",
+            );
+          }}
+        >
+          <Field label="Apple ID">
+            {#snippet children({ id, describedby, invalid })}<Input
+                {id}
+                aria-describedby={describedby}
+                {invalid}
+                bind:value={username}
+                autocomplete="username"
+                required
+              />{/snippet}
+          </Field>
+          <Field label="Password">
+            {#snippet children({ id, describedby, invalid })}<Input
+                {id}
+                aria-describedby={describedby}
+                {invalid}
+                bind:value={password}
+                type="password"
+                autocomplete="current-password"
+                required
+              />{/snippet}
+          </Field>
+          <Button type="submit" disabled={Boolean(action)}>
+            {action === "login" ? "Signing in…" : "Sign in"}
+          </Button>
+        </form>
+      {:else}
+        <Notice tone="ok" title="Signed in to Apple Music">
+          {status?.account?.maskedIdentifier || "The playback session is ready."}
+        </Notice>
+      {/if}
+    {/if}
+    <AdvancedFold label="Advanced setup" placement="flush" bind:open={advanced}>
+      <div class="apple-advanced-body">
+        <p>
+          Gateway: {gatewayReady ? "Running" : "Not set up"}. Package: {packageReady ? "Installed" : "Missing"}.
+        </p>
+        {#if !packageReady}
+          <form
+            class="apple-manager-form"
+            onsubmit={event => {
+              event.preventDefault();
+              void uploadPackage();
+            }}
+          >
+            <Field label="Apple Music package" help="Choose a legally obtained APK or APKM, up to 512 MB.">
+              {#snippet children({ id, describedby, invalid })}<Input
+                  {id}
+                  aria-describedby={describedby}
+                  {invalid}
+                  type="file"
+                  accept=".apk,.apkm,application/vnd.android.package-archive"
+                  required
+                  onchange={event => (packageFile = event.currentTarget.files?.[0] ?? null)}
+                />{/snippet}
+            </Field>
+            <Button type="submit" disabled={!packageFile || Boolean(action)}>Upload package</Button>
+          </form>
+        {:else if !gatewayReady}
+          <section class="apple-host-action">
+            <strong>{upload?.fileName || "Apple Music package"} is staged</strong>
+            <p>Run this on the Docker host to verify the package, build the gateway, and start it.</p>
+            <code>./allstarr.sh enable apple</code>
+          </section>
+        {:else}<p>
+            The gateway is already installed. API contract: {status?.api_version || "Not discovered"}.
+          </p>{/if}
       </div>
-      <footer class="dialog-actions">
-        <Button variant="secondary" href="#/sources/services/apple-musickit" onclick={() => (open = false)}>
-          Provider settings
-        </Button>
-        <RefreshButton disabled={Boolean(action)} onrefresh={() => load()} label="Refresh status" />
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+    </AdvancedFold>
+  {/if}
+  {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
+  {#snippet footer()}
+    <Button variant="secondary" href="#/sources/services/apple-musickit" onclick={() => (open = false)}>
+      Provider settings
+    </Button>
+    <RefreshButton disabled={Boolean(action)} onrefresh={() => load()} label="Refresh status" />
+  {/snippet}
+</AppDialog>
+
+<style>
+  .apple-advanced-body {
+    display: grid;
+    gap: var(--space-3);
+    padding-block: var(--space-3);
+  }
+  .apple-advanced-body > p {
+    margin: 0;
+  }
+</style>

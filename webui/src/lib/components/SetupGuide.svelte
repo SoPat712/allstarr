@@ -56,6 +56,7 @@
     "#/sources/services/apple-musickit": "Apple downloads",
     "#/settings": "Settings",
     "#/settings/people": "People and sign-in",
+    "#/settings/apps": "Apps",
     "#/settings/quality": "Sound quality",
     "#/settings/sources": "Music sources",
     "#/settings/backups": "Backups",
@@ -73,6 +74,7 @@
     "lyrics-kept": "Music sources",
     scrobbling: "Accounts",
     listeners: "People and sign-in",
+    apps: "Apps",
     apple: "Apple downloads",
     "original-media": "Kept songs",
     deployment: "Backups",
@@ -287,6 +289,15 @@
             >
               {openLabel(current.href ?? "#/sources/services")}
             </Button>
+          {:else if current.id === "routing-quality"}<div class="step-links">
+              <!-- The order lives on Music sources and the quality on Sound quality: the step covers both. -->
+              <Button variant="outline" href="#/settings/sources">Open Music sources</Button><Button
+                variant="outline"
+                href={current.href ?? "#/settings/quality"}
+              >
+                {openLabel(current.href ?? "#/settings/quality")}
+              </Button>
+            </div>
           {:else if current.href}<Button variant="outline" href={current.href}>{openLabel(current.href)}</Button>{/if}
           <div class="step-actions">
             <span class="settings-muted">Progress saves for your account.</span>
@@ -432,6 +443,11 @@
   }
   .setup-content {
     min-width: 0;
+  }
+  .step-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
   .setup-content header {
     display: grid;

@@ -17,6 +17,7 @@
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import { Button } from "$lib/components/ui/button";
@@ -185,10 +186,9 @@
       {@const listens = listenCount(group.items)}
       {@const reason = deliveryGroupReason(first, listens)}
       <div class="delivery-group">
-        {#if accountId}<p class="delivery-reason">
-            <strong>{listens} {deliveryReasonLabel(first)}.</strong>
+        {#if accountId}<Notice tone="warn" class="delivery-reason" title={`${listens} ${deliveryReasonLabel(first)}.`}>
             {reason}
-          </p>{/if}
+          </Notice>{/if}
         <GroupedRow
           count={listens}
           summary={`${deliveryReasonLabel(first)} · ${targetNames(group.items)}`}
@@ -368,14 +368,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
-  }
-  .delivery-reason {
-    margin: 0;
-    padding: var(--space-3);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--warning) 10%, var(--color-panel));
-    font-size: var(--text-sm);
-    overflow-wrap: anywhere;
   }
   .listen-row {
     display: flex;

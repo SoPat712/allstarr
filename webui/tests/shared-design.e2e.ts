@@ -195,7 +195,8 @@ for (const width of [1280, 390])
                       ? ".promotion-page-heading"
                       : ".library-downloads-heading",
               );
-              await expect(title.locator("h2")).toHaveCSS("font-weight", "600");
+              // Playlists, Cached and Kept use the shared PageHeader, whose titles are 750.
+              await expect(title.locator("h2")).toHaveCSS("font-weight", path.endsWith("matches") ? "600" : "750");
               expect((await title.boundingBox())!.x).toBeCloseTo(
                 (await page.locator(".library-tabs").boundingBox())!.x,
                 0,

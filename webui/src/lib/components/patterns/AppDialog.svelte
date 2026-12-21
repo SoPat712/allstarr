@@ -20,9 +20,11 @@
     busy = false,
     dismissible = true,
     onclose,
+    onOpenAutoFocus,
     onCloseAutoFocus,
     children,
     footer,
+    media,
     class: className = "",
   }: {
     open: boolean;
@@ -40,10 +42,13 @@
     /** False while work that must finish is running: Escape, a click outside and the close button do nothing. */
     dismissible?: boolean;
     onclose?: () => void;
-    /** Where focus goes when the dialog closes; call event.preventDefault() to move it yourself. */
+    /** Where focus goes on opening and closing, when it isn't the first control and the opener. */
+    onOpenAutoFocus?: (event: Event) => void;
     onCloseAutoFocus?: (event: Event) => void;
     children: Snippet;
     footer?: Snippet;
+    /** Artwork or a mark shown before the title, such as the song a match dialog is about. */
+    media?: Snippet;
     class?: string;
   } = $props();
 
@@ -62,6 +67,7 @@
       class={`source-dialog app-dialog ${nested ? "match-dialog" : ""} ${className}`}
       style={`--dialog-width:${widths[size]}`}
       {preventScroll}
+      {onOpenAutoFocus}
       {onCloseAutoFocus}
       aria-busy={busy}
       onEscapeKeydown={event => {
@@ -72,10 +78,14 @@
       }}
     >
       <header>
-        <div>
+        {#snippet heading()}
           {#if eyebrow}<span class="eyebrow">{eyebrow}</span>{/if}
           <Dialog.Title>{title}</Dialog.Title>
           {#if description}<Dialog.Description>{description}</Dialog.Description>{/if}
+        {/snippet}
+        <div class:app-dialog-with-media={Boolean(media)}>
+          {#if media}<span class="app-dialog-media">{@render media()}</span>
+            <div>{@render heading()}</div>{:else}{@render heading()}{/if}
         </div>
         <Dialog.Close class="icon-button" aria-label={closeLabel ?? `Close ${title}`} disabled={!dismissible}>
           <X size={18} aria-hidden="true" />
@@ -100,5 +110,14 @@
     min-height: 0;
     overflow: auto;
     padding: var(--space-4);
+  }
+  .app-dialog-with-media {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .app-dialog-media {
+    display: flex;
   }
 </style>

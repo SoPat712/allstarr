@@ -8,6 +8,9 @@
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import { Button } from "$lib/components/ui/button";
+  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import { sourceCheckCard } from "$lib/source-check-card";
   import CheckStrip from "$lib/components/CheckStrip.svelte";
 
@@ -18,11 +21,14 @@
     onRetryWindow,
     automatic = true,
     checksSupported = true,
+    lastCheckedAt = null,
     afterStrip,
   }: {
     providerId: string;
     automatic?: boolean;
     checksSupported?: boolean;
+    /** When the page's summary says the source was last checked, so the empty history never says "no checks". */
+    lastCheckedAt?: string | null;
     statuses: ProviderHealth[];
     refreshKey: string;
     onRetryWindow: () => Promise<void>;
@@ -168,7 +174,13 @@
           : "ok";
   }
 
-  const emptyLabel = $derived(checksSupported ? "No checks yet" : "This source isn't checked automatically");
+  const emptyLabel = $derived(
+    lastCheckedAt
+      ? "The check history starts with the next check."
+      : checksSupported
+        ? "No checks yet"
+        : "This source isn't checked automatically",
+  );
   const empty = $derived(history !== null && history.checks.length === 0);
   const recentChecks = $derived(history?.checks.slice(0, 30) ?? []);
   const stripSlots = $derived([...Array<null>(30 - recentChecks.length).fill(null), ...recentChecks.toReversed()]);
@@ -272,17 +284,14 @@
 
 {#if pauses.length}
   <section class="settings-card" aria-label="Automatic routing">
-    <header>
-      <div>
-        <h3>Automatic routing</h3>
-        <small>
-          Other eligible sources can be used during these temporary skips. Your source switches still apply.
-        </small>
-      </div>
-    </header>
+    <PageHeader
+      level={3}
+      title="Automatic routing"
+      description="Other eligible sources can be used during these temporary skips. Your source switches still apply."
+    />
     {#each pauses as pause}
-      <div class="settings-row" style="grid-template-columns: minmax(0, 1fr);">
-        <div style="overflow-wrap: anywhere;">
+      <div class="pause-row">
+        <div>
           <strong>
             Paused from automatic use{pause.failureCount && pause.failureCount > 1 ? " after repeated failures" : ""}
           </strong>
@@ -305,7 +314,9 @@
         </div>
       </div>
     {/each}
-    {#if resumeError}<p class="settings-impact" role="alert">Couldn’t resume automatic use. Try again.</p>{/if}
+    {#if resumeError}<Notice tone="error" urgent class="pause-error">
+        Couldn’t resume automatic use. Try again.
+      </Notice>{/if}
   </section>
 {/if}
 
@@ -396,75 +407,60 @@
 {/if}
 {@render afterStrip?.()}
 {#if !empty}
-  <details class="settings-card check-details" aria-label="Recent diagnostic checks">
-    <summary
-      class="settings-row"
-      style="grid-template-columns: minmax(0, 1fr); min-height: var(--control-md); cursor: pointer;"
-    >
-      <div>
-        <strong>Latest checks</strong>
-        <small>
-          {#if history}{history.counts.passed} passed · {history.counts.failed} failed · {history.counts.neutral} neutral{:else if loading}Loading
-            recent checks…{:else}Recent checks unavailable{/if}
-        </small>
-      </div>
-    </summary>
-    <div class="settings-row" style="grid-template-columns: minmax(0, 1fr);">
-      <div>
-        <small>
-          The latest recorded checks from the last 30 days. Includes recent attempts from this server session. These
-          samples do not measure every stream.
-        </small>
-      </div>
-    </div>
-    {#if error}
-      <div class="settings-row" style="grid-template-columns: minmax(0, 1fr) auto;">
-        <div role="status">
-          <small>
-            Couldn’t load recent checks.{#if history}
-              Showing the last loaded results.{/if}
-          </small>
-        </div>
-        <Button variant="secondary" disabled={retrying} onclick={() => void load(true)}>
-          {retrying ? "Retrying…" : "Retry"}
-        </Button>
-      </div>
-    {/if}
-    {#if history?.checks.length}
-      <ul style="margin: 0; padding: 0; list-style: none;">
-        {#each history.checks.slice(0, visibleCount) as check}
-          <li
-            class="settings-row"
-            style="grid-template-columns: minmax(0, 1fr) auto; border-top: 1px solid var(--color-edge);"
-          >
-            <div style="overflow-wrap: anywhere;">
-              <strong>{humanize(check.capability)} · {check.accountLabel}</strong>
-              <small>{humanize(check.accountScope)} · {timeLabel(check.testedAt)}</small>
-              {#if check.reasonCode}<small>
-                  {checkGuide(check.reasonCode)?.label ??
-                    (check.outcome === "neutral" ? "Not checked" : "Check failed")}
-                </small>{/if}
-              {#if check.latencyMs != null && Number.isFinite(check.latencyMs) && check.latencyMs >= 0}<small>
-                  {check.latencyMs === 0 ? "Under 1 ms" : `${Math.round(check.latencyMs)} ms`}
-                </small>{/if}
-            </div>
-            <Badge tone={check.outcome === "passed" ? "success" : check.outcome === "failed" ? "danger" : "neutral"}>
-              {humanize(check.outcome)}
-            </Badge>
-          </li>
-        {/each}
-      </ul>
-      {#if history.checks.length > visibleCount}
-        <div class="settings-row" style="grid-template-columns: minmax(0, 1fr);">
-          <Button variant="text" onclick={() => (visibleCount = history?.checks.length ?? 30)}>Show more checks</Button>
-        </div>
+  <AdvancedFold
+    placement="flush"
+    class="check-details"
+    ariaLabel="Recent diagnostic checks"
+    label="Latest checks"
+    description={history
+      ? `${history.counts.passed} passed · ${history.counts.failed} failed · ${history.counts.neutral} neutral`
+      : loading
+        ? ""
+        : "Recent checks unavailable"}
+  >
+    <div class="check-list">
+      <p class="check-note">
+        The latest recorded checks from the last 30 days. Includes recent attempts from this server session. These
+        samples do not measure every stream.
+      </p>
+      {#if error}
+        <Notice tone="warn">
+          Couldn’t load recent checks.{#if history}
+            Showing the last loaded results.{/if}
+          {#snippet action()}<Button variant="secondary" disabled={retrying} onclick={() => void load(true)}>
+              {retrying ? "Retrying…" : "Retry"}
+            </Button>{/snippet}
+        </Notice>
       {/if}
-    {:else if history}
-      <div class="settings-row" style="grid-template-columns: minmax(0, 1fr);">
-        <div><small>No recorded diagnostic checks.</small></div>
-      </div>
-    {/if}
-  </details>
+      {#if history?.checks.length}
+        <ul>
+          {#each history.checks.slice(0, visibleCount) as check}
+            <li>
+              <div>
+                <strong>{humanize(check.capability)} · {check.accountLabel}</strong>
+                <small>{humanize(check.accountScope)} · {timeLabel(check.testedAt)}</small>
+                {#if check.reasonCode}<small>
+                    {checkGuide(check.reasonCode)?.label ??
+                      (check.outcome === "neutral" ? "Not checked" : "Check failed")}
+                  </small>{/if}
+                {#if check.latencyMs != null && Number.isFinite(check.latencyMs) && check.latencyMs >= 0}<small>
+                    {check.latencyMs === 0 ? "Under 1 ms" : `${Math.round(check.latencyMs)} ms`}
+                  </small>{/if}
+              </div>
+              <Badge tone={check.outcome === "passed" ? "success" : check.outcome === "failed" ? "danger" : "neutral"}>
+                {humanize(check.outcome)}
+              </Badge>
+            </li>
+          {/each}
+        </ul>
+        {#if history.checks.length > visibleCount}
+          <Button variant="text" onclick={() => (visibleCount = history?.checks.length ?? 30)}>Show more checks</Button>
+        {/if}
+      {:else if history}
+        <p class="check-note">No recorded diagnostic checks.</p>
+      {/if}
+    </div>
+  </AdvancedFold>
 {/if}
 
 <style>
@@ -506,8 +502,66 @@
     gap: var(--space-2);
     color: var(--color-ink);
   }
-  .settings-card.check-details > summary.settings-row {
-    padding-inline: 0;
+  .pause-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-3);
+    border-top: 1px solid var(--color-edge);
+    padding: var(--space-3) var(--space-6);
+    overflow-wrap: anywhere;
+  }
+  .pause-row > div:first-child {
+    display: grid;
+    min-width: 0;
+  }
+  .pause-row small,
+  .check-list small {
+    display: block;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+  }
+  .pause-row strong,
+  .check-list strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  :global(.pause-error) {
+    margin: 0 var(--space-6) var(--space-4);
+  }
+  .check-list {
+    display: grid;
+    gap: var(--space-3);
+    padding-block: var(--space-3);
+  }
+  .check-list ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .check-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-3);
+    border-top: 1px solid var(--color-edge);
+    padding-block: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+  .check-list :global([data-slot="button"]) {
+    justify-self: start;
+  }
+  .check-note {
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    line-height: 1.45;
+  }
+  @media (max-width: 650px) {
+    .pause-row {
+      grid-template-columns: minmax(0, 1fr);
+      padding-inline: var(--space-4);
+    }
   }
   .check-axis {
     display: flex;

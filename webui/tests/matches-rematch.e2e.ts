@@ -320,9 +320,10 @@ test("Match review pages from cache and acts on several selected songs", async (
   const bar = page.getByRole("toolbar", { name: "Actions for selected songs" });
   await expect(bar).toContainText("2 selected");
   await page.getByRole("checkbox", { name: "Select Second song" }).uncheck();
-  await expect(page.getByRole("checkbox", { name: "Select all songs on this page" })).toHaveJSProperty(
-    "indeterminate",
-    true,
+  // The shared checkbox reports a partial selection as aria-checked="mixed".
+  await expect(page.getByRole("checkbox", { name: "Select all songs on this page" })).toHaveAttribute(
+    "aria-checked",
+    "mixed",
   );
   await page.getByRole("checkbox", { name: "Select Second song" }).check();
   await bar.getByRole("button", { name: "Rematch", exact: true }).click();
@@ -357,7 +358,7 @@ test("Mappings keep phone filters, differences and menus readable", async ({ pag
     .toBe(true);
   const row = page.locator(".mapping-row").first();
   await expect(row.locator(".item-row")).toContainText("Original, not the remix");
-  const more = row.getByRole("button", { name: "More actions for Test song - Remix" });
+  const more = row.getByRole("button", { name: "Actions for Test song - Remix" });
   await expect(more).toBeInViewport();
   await more.click();
   await expect(page.getByRole("menuitem", { name: "Rematch", exact: true })).toBeVisible();
@@ -605,11 +606,11 @@ test("mapping and playlist review actions communicate work instead of silently i
   await page.goto("#/library/mappings");
   const mappingRow = page.locator(".mapping-row").first();
   await mappingRow
-    .getByRole("button", { name: /More actions/ })
+    .getByRole("button", { name: /^Actions for / })
     .filter({ visible: true })
     .click();
   await page.getByRole("menuitem", { name: "Rematch", exact: true }).click();
-  await expect(mappingRow.getByRole("button", { name: /More actions/ }).filter({ visible: true })).toBeDisabled();
+  await expect(mappingRow.getByRole("button", { name: /^Actions for / }).filter({ visible: true })).toBeDisabled();
   mappingRematch.release();
   await expect(page.getByText("Test song - Remix rematched.", { exact: true })).toBeVisible();
 

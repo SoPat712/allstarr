@@ -50,7 +50,8 @@ test("extension review scrolls long permission lists", async ({ page }) => {
     .click();
   const review = page.getByRole("dialog", { name: "Review permissions" });
   await expect(review).toBeVisible();
-  const body = review.locator(".extension-review-body");
+  // The shared dialog body is the scroller.
+  const body = review.locator(".app-dialog-body");
   await body.hover();
   await page.mouse.wheel(0, 2000);
   await expect.poll(() => body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
@@ -394,7 +395,7 @@ test("failed extension packages can be retried without automatic activation", as
   await page.goto("#/integrations/extensions");
   const row = page.getByRole("list", { name: "Extensions", exact: true }).getByRole("listitem");
   await expect(row).toContainText("The extension failed runtime validation before it could start.");
-  await row.getByRole("button", { name: "Manage extension" }).click();
+  await row.getByRole("button", { name: "Actions for Failed Audio" }).click();
   await expect(page.getByRole("menuitem", { name: "Retry" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Uninstall" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -597,9 +598,7 @@ test("uninstall keeps refresh failures on the page after its dialog closes", asy
   await uninstall.getByRole("button", { name: "Uninstall" }).click();
   await expect.poll(() => uninstallRequests).toBe(1);
   await expect(uninstall).toBeHidden();
-  await expect(
-    page.locator(".degraded-banner").filter({ hasText: "Some extension data is unavailable." }),
-  ).toBeVisible();
+  await expect(page.locator(".notice").filter({ hasText: "Some extension data is unavailable." })).toBeVisible();
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
 });
 
@@ -913,7 +912,7 @@ test("extension updates stay beside the shared management menu", async ({ page }
   await page.goto("#/settings/extensions");
   const actions = page.getByRole("list", { name: "Extensions", exact: true }).locator(".row-controls");
   await expect(actions.getByRole("button", { name: "Update" })).toBeInViewport();
-  await actions.getByRole("button", { name: "Manage extension" }).click();
+  await actions.getByRole("button", { name: "Actions for Lumen Audio" }).click();
   await expect(page.getByRole("menuitem", { name: /^(Disable|Pause)$/ })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Rollback" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Review access" })).toBeVisible();
@@ -925,7 +924,7 @@ test("extension updates stay beside the shared management menu", async ({ page }
   const review = page.getByRole("dialog", { name: "Review permissions" });
   await expect(review).toBeVisible();
   await review.getByRole("button", { name: "Close review" }).click();
-  await actions.getByRole("button", { name: "Manage extension" }).click();
+  await actions.getByRole("button", { name: "Actions for Lumen Audio" }).click();
   await expect(page.getByRole("menuitem", { name: "Uninstall" })).toBeVisible();
   await page.getByRole("menuitem", { name: "Uninstall" }).click();
   const uninstall = page.getByRole("alertdialog", { name: "Uninstall Lumen Audio?" });

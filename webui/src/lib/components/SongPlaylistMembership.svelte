@@ -1,6 +1,7 @@
 <script lang="ts">
   import { playlistLinks, type ManagedDownload, type SongPlaylistIdentity } from "$lib/api";
   import { canonicalProviderId } from "$lib/sources";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
 
   let { file, open = false }: { file: ManagedDownload; open?: boolean } = $props();
   let playlists = $state<{ id: string; name: string }[]>([]);
@@ -44,7 +45,7 @@
 
 <section aria-label="In your playlists" aria-busy={loading}>
   <h3>In your playlists</h3>
-  {#if loading}<p class="empty-playlists">Loading playlists…</p>
+  {#if loading}<InlineLoading label="Loading playlists" />
   {:else}{#each playlists as playlist (playlist.id)}<a
         class="playlist-link"
         href={`#/library/playlists?playlist=${encodeURIComponent(playlist.id)}`}

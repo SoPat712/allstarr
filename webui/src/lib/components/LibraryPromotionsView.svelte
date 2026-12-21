@@ -20,6 +20,8 @@
   } from "$lib/library-promotion-presentation";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
+  import { formatLocalTime } from "$lib/dates";
+  import PageHeader from "./patterns/PageHeader.svelte";
   import PageStatus from "./patterns/PageStatus.svelte";
   import FilterSegments from "./patterns/FilterSegments.svelte";
   import ItemRow from "./patterns/ItemRow.svelte";
@@ -323,9 +325,7 @@
   // A run whose next download waits its turn on a paced service account says when it starts.
   function waitingLabel(run: PromotionRun) {
     const until = promotionWaitingUntil(run);
-    return until
-      ? ` · next song starts ${new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-      : "";
+    return until ? ` · next song starts ${formatLocalTime(until)}` : "";
   }
   const scheduler = createRefreshScheduler(refresh, 250, 1000);
   $effect(() => {
@@ -384,7 +384,7 @@
 </script>
 
 <section class="promotion-page" class:panel-open={open} aria-label="To library">
-  <h2>Adding to your library</h2>
+  <PageHeader title="Adding to your library" />
   {#if meter}<PromotionAllowanceMeter {meter} />{/if}
   {#if data}<PageStatus
       label="Library additions"
@@ -498,7 +498,7 @@
                 promotionProgress(run)}
               <ItemRow
                 title={run.title}
-                subtitle={`${run.artist} · ${state.id === "needs-look" ? `${run.counts.needsLook} ${run.counts.needsLook === 1 ? "song needs" : "songs need"} a look` : state.id === "active" ? `${progress.added} of ${progress.total} songs added${waitingLabel(run)}` : `${run.counts.total} ${run.counts.total === 1 ? "song" : "songs"}${run.finishedAt ? ` · ${new Date(run.finishedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`}`}
+                subtitle={`${run.artist} · ${state.id === "needs-look" ? `${run.counts.needsLook} ${run.counts.needsLook === 1 ? "song needs" : "songs need"} a look` : state.id === "active" ? `${progress.added} of ${progress.total} songs added${waitingLabel(run)}` : `${run.counts.total} ${run.counts.total === 1 ? "song" : "songs"}${run.finishedAt ? ` · ${formatLocalTime(run.finishedAt)}` : ""}`}`}
                 selected={open && selected?.id === run.id}
                 attention={state.id === "needs-look"}
                 onclick={() => openRun(run.id, run)}
@@ -572,11 +572,6 @@
   }
   .promotion-page > :global(*) {
     max-width: 100%;
-  }
-  h2 {
-    margin: 0;
-    font-size: 1.35rem;
-    font-weight: 600;
   }
   .promotion-list {
     width: 100%;

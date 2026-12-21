@@ -3,7 +3,6 @@
   import { onMount, type Component } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import BackendAccessWarning from "$lib/components/BackendAccessWarning.svelte";
   import { auth, onboarding } from "$lib/access-api";
   import type { OnboardingState, Session } from "$lib/api";
   import { adminUrl } from "$lib/admin-url";
@@ -84,6 +83,8 @@
   let onboardingState = $state<OnboardingState | null>(null);
   let onboardingError = $state("");
   let BackendSetupPanel = $state<Component<any>>();
+  // Shown to administrators on Home and Settings only, so it stays out of the first download.
+  let BackendAccessWarning = $state<Component<any>>();
   let sidebarSlim = $state(false);
   let mobileMenuOpen = $state(false);
   let SignInView = $state<Component<any>>(),
@@ -455,6 +456,16 @@
           loadedRoute = path;
         }
       });
+  });
+
+  const showsBackendAccess = $derived(administrator && (route === "/" || route.startsWith("/settings")));
+  $effect(() => {
+    if (showsBackendAccess && !BackendAccessWarning) {
+      void import("$lib/components/BackendAccessWarning.svelte").then(
+        ({ default: warning }) => (BackendAccessWarning = warning),
+        () => {},
+      );
+    }
   });
 
   $effect(() => {
@@ -858,7 +869,7 @@
         </Notice>
       {/if}
 
-      {#if administrator && (route === "/" || route.startsWith("/settings"))}<BackendAccessWarning />{/if}
+      {#if showsBackendAccess && BackendAccessWarning}<BackendAccessWarning />{/if}
 
       {#if Notice && authError}
         <Notice tone="error" urgent title="Sign out failed." class="mb-4">
@@ -955,6 +966,7 @@
     </main>
   </div>
 
+  <!-- eslint-disable-next-line no-restricted-syntax -- the phone navigation drawer is part of the shell, not a page dialog -->
   <Dialog.Root bind:open={mobileMenuOpen}>
     <Dialog.Portal>
       <Dialog.Overlay class="dialog-overlay" />

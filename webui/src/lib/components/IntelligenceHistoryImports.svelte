@@ -20,10 +20,13 @@
   } from "$lib/history-import";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { Button } from "$lib/components/ui/button";
-  import { Dialog } from "$lib/components/ui/dialog";
   import { Progress } from "$lib/components/ui/progress";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
-  import DisclosureLabel from "$lib/components/DisclosureLabel.svelte";
+  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
 
   type PreviewFile = { name: string; item?: HistoryImport; error?: string };
@@ -386,8 +389,7 @@
           </div>
         </div>
         {#if group.items.length > 1}
-          <details class="history-files">
-            <summary class="disclosure-summary"><DisclosureLabel title="Show files" /></summary>
+          <AdvancedFold placement="flush" label="Show files" class="history-files">
             <ul class="history-file-list">
               {#each group.items as item (item.importId)}<li>
                   <strong>{item.displayFileName}</strong>
@@ -399,7 +401,7 @@
                   </small><span>{importState(item)}</span>
                 </li>{/each}
             </ul>
-          </details>
+          </AdvancedFold>
         {/if}
       </li>
     {/each}
@@ -407,15 +409,12 @@
 {/snippet}
 
 <section class="settings-card history-imports" aria-labelledby="history-imports-heading">
-  <header>
-    <div>
-      <h3 id="history-imports-heading">Listening history from other services</h3>
-      <small>
-        Bring in your history from Spotify, Apple Music, Last.fm, ListenBrainz, Maloja or Koito. Completed imported
-        plays appear in Recap at their original dates and never scrobble.
-      </small>
-    </div>
-  </header>
+  <PageHeader
+    level={3}
+    id="history-imports-heading"
+    title="Listening history from other services"
+    description="Bring in your history from Spotify, Apple Music, Last.fm, ListenBrainz, Maloja or Koito. Completed imported plays appear in Recap at their original dates and never scrobble."
+  />
   <div class="settings-row">
     <div>
       <a class="spotify-hint" href="https://www.spotify.com/account/privacy/" target="_blank" rel="noreferrer">
@@ -447,28 +446,28 @@
       <Progress value={percent} aria-label="History upload" />
     </div>
   {/if}
-  {#if error}<p class="history-message notice-error" role="alert">{error}</p>{/if}
-  {#if summary}<p class="history-message" role="status">{summary}</p>{/if}
-  <header>
-    <h3>Your imports</h3>
-    <RefreshButton label="Refresh imports" disabled={uploading || action} onrefresh={() => load(true)} />
-  </header>
-  {#if loading}<p class="history-message" role="status">Loading imports…</p>
+  {#if error}<div class="history-message"><Notice tone="error" urgent>{error}</Notice></div>{/if}
+  {#if summary}<div class="history-message"><Notice tone="ok">{summary}</Notice></div>{/if}
+  <PageHeader level={3} title="Your imports">
+    {#snippet actions()}<RefreshButton
+        label="Refresh imports"
+        disabled={uploading || action}
+        onrefresh={() => load(true)}
+      />{/snippet}
+  </PageHeader>
+  {#if loading}<div class="history-message"><InlineLoading label="Loading imports" /></div>
   {:else if !items.length}<p class="history-message">No imports yet.</p>
   {:else}
     {#if items.length > 3 && !items.some(active)}
-      <details class="imports-details">
-        <summary class="disclosure-summary">
-          <DisclosureLabel
-            title={`Show ${countLabel(items.length, "import")}`}
-            description={`${countLabel(
-              items.reduce((sum, item) => sum + item.importedRows, 0),
-              "play",
-            )} added`}
-          />
-        </summary>
+      <AdvancedFold
+        label={`Show ${countLabel(items.length, "import")}`}
+        description={`${countLabel(
+          items.reduce((sum, item) => sum + item.importedRows, 0),
+          "play",
+        )} added`}
+      >
         {@render importRows()}
-      </details>
+      </AdvancedFold>
     {:else}
       {@render importRows()}
     {/if}
@@ -482,139 +481,117 @@
   {/if}
 </section>
 
-<Dialog.Root bind:open={recheckOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" /><Dialog.Content class="source-dialog recheck-dialog">
-      <header>
-        <div>
-          <Dialog.Title>Check matched songs</Dialog.Title><Dialog.Description>
-            These past plays are matched to a song whose title doesn't agree. Most are only written differently. Unmatch
-            the wrong ones: their plays stay in your history and won't be matched to a song again.
-          </Dialog.Description>
-        </div>
-      </header>
-      {#if recheckError}<p class="notice-error" role="alert">{recheckError}</p>{/if}
-      {#if !recheck && !recheckError}
-        <div class="history-preview" role="status">
-          <p>Checking your matched songs…</p>
-          <Progress value={null} aria-label="Checking matched songs" />
-        </div>
-      {:else if recheck && !recheck.examples.length}
-        <p class="history-preview">All {formatCount(recheck.songs)} matched songs agree with their titles.</p>
-      {:else if recheck}
-        <ul class="recheck-list" aria-label="Songs to check">
-          {#each recheck.examples as song (songKey(song))}
-            <li>
-              <div>
-                <strong>{song.title}</strong>
-                <small>{song.artist ?? "Unknown artist"} · {historyPlays(song.plays)}</small>
-                <small>
-                  Matched to {song.matchedTitle}{song.matchedArtist && song.matchedArtist !== song.artist
-                    ? ` · ${song.matchedArtist}`
-                    : ""}
-                </small>
-              </div>
-              {#if unmatched[songKey(song)]}<span class="history-state">Unmatched</span>
-              {:else}<Button variant="outline" disabled={Boolean(unmatching)} onclick={() => void unmatch(song)}>
-                  {unmatching === songKey(song) ? "Unmatching…" : "Unmatch"}
-                </Button>{/if}
-            </li>
-          {/each}
+<AppDialog
+  bind:open={recheckOpen}
+  title="Check matched songs"
+  description="These past plays are matched to a song whose title doesn't agree. Most are only written differently. Unmatch the wrong ones: their plays stay in your history and won't be matched to a song again."
+>
+  {#if recheckError}<Notice tone="error" urgent>{recheckError}</Notice>{/if}
+  {#if !recheck && !recheckError}
+    <InlineLoading label="Checking your matched songs" />
+  {:else if recheck && !recheck.examples.length}
+    <p class="history-preview">All {formatCount(recheck.songs)} matched songs agree with their titles.</p>
+  {:else if recheck}
+    <ul class="recheck-list" aria-label="Songs to check">
+      {#each recheck.examples as song (songKey(song))}
+        <li>
+          <div>
+            <strong>{song.title}</strong>
+            <small>{song.artist ?? "Unknown artist"} · {historyPlays(song.plays)}</small>
+            <small>
+              Matched to {song.matchedTitle}{song.matchedArtist && song.matchedArtist !== song.artist
+                ? ` · ${song.matchedArtist}`
+                : ""}
+            </small>
+          </div>
+          {#if unmatched[songKey(song)]}<span class="history-state">Unmatched</span>
+          {:else}<Button variant="outline" disabled={Boolean(unmatching)} onclick={() => void unmatch(song)}>
+              {unmatching === songKey(song) ? "Unmatching…" : "Unmatch"}
+            </Button>{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#snippet footer()}<Button type="button" variant="secondary" onclick={() => (recheckOpen = false)}>
+      Done
+    </Button>{/snippet}
+</AppDialog>
+
+<!-- Closing the review in any way is Cancel: it deletes the new previews first and stays open if that fails. -->
+<AppDialog
+  bind:open={
+    () => previewOpen,
+    value => {
+      if (value) previewOpen = true;
+      else void cancel();
+    }
+  }
+  title="Import history"
+  description="Review your history before importing. Completed imported plays appear in Recap at their original dates and never scrobble."
+  closeLabel="Cancel import"
+  busy={action}
+>
+  <form
+    id="history-preview-form"
+    onsubmit={event => {
+      event.preventDefault();
+      void confirm();
+    }}
+  >
+    <div class="history-preview">
+      {#if previews.length}
+        <strong>{source(previews)}</strong>
+        <p>{historyDateRange(total.earliest, total.latest)}</p>
+        <ul>
+          <li>{historyPlays(total.completed)}</li>
+          <li>{countLabel(total.skipped, "skip")}</li>
+          <li>{countLabel(total.songs, "song")}</li>
+          <li>{countLabel(total.malformed, "row")} not recognized</li>
+        </ul>
+        {#if previews.length > 1}<small>The same song can appear in more than one file.</small>{/if}
+        {#if total.unresolvedNewRows}<p>
+            {countLabel(total.unresolvedNewRows, "listen is", "listens are")} new to Allstarr and will be matched to songs
+            after you import.
+          </p>{/if}
+        {#if total.duplicateInFile || total.duplicateExisting}<p>
+            {formatCount(total.duplicateInFile + total.duplicateExisting)} duplicate {total.duplicateInFile +
+              total.duplicateExisting ===
+            1
+              ? "listen will"
+              : "listens will"} be left out.
+          </p>{/if}
+        {#if total.outsideRetentionRows}<p>
+            {countLabel(total.outsideRetentionRows, "older listen is", "older listens are")} outside your history retention
+            and will be left out.
+          </p>{/if}
+      {/if}
+      {#if previewFiles.length > 1}
+        <ul class="history-file-list" aria-label="Selected files">
+          {#each previewFiles as row}<li>
+              <strong>{row.name}</strong>{#if row.item}<small>
+                  {historyPlays(row.item.preview.completed)} · {historyDateRange(
+                    row.item.preview.earliest,
+                    row.item.preview.latest,
+                  )}
+                </small>{/if}<span>
+                {row.error
+                  ? `${row.item ? "" : "Skipped · "}${row.error}`
+                  : row.item && importPhase(row.item) !== "previewed"
+                    ? importState(row.item)
+                    : "Ready"}
+              </span>
+            </li>{/each}
         </ul>
       {/if}
-      <footer class="dialog-actions">
-        <Button type="button" variant="secondary" onclick={() => (recheckOpen = false)}>Done</Button>
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
-
-<Dialog.Root bind:open={previewOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" /><Dialog.Content
-      class="source-dialog"
-      onEscapeKeydown={event => {
-        event.preventDefault();
-        void cancel();
-      }}
-      onInteractOutside={event => {
-        event.preventDefault();
-        void cancel();
-      }}
-    >
-      <header>
-        <div>
-          <Dialog.Title>Import history</Dialog.Title><Dialog.Description>
-            Review your history before importing. Completed imported plays appear in Recap at their original dates and
-            never scrobble.
-          </Dialog.Description>
-        </div>
-      </header>
-      <form
-        onsubmit={event => {
-          event.preventDefault();
-          void confirm();
-        }}
-      >
-        <div class="history-preview">
-          {#if previews.length}
-            <strong>{source(previews)}</strong>
-            <p>{historyDateRange(total.earliest, total.latest)}</p>
-            <ul>
-              <li>{historyPlays(total.completed)}</li>
-              <li>{countLabel(total.skipped, "skip")}</li>
-              <li>{countLabel(total.songs, "song")}</li>
-              <li>{countLabel(total.malformed, "row")} not recognized</li>
-            </ul>
-            {#if previews.length > 1}<small>The same song can appear in more than one file.</small>{/if}
-            {#if total.unresolvedNewRows}<p>
-                {countLabel(total.unresolvedNewRows, "listen is", "listens are")} new to Allstarr and will be matched to songs
-                after you import.
-              </p>{/if}
-            {#if total.duplicateInFile || total.duplicateExisting}<p>
-                {formatCount(total.duplicateInFile + total.duplicateExisting)} duplicate {total.duplicateInFile +
-                  total.duplicateExisting ===
-                1
-                  ? "listen will"
-                  : "listens will"} be left out.
-              </p>{/if}
-            {#if total.outsideRetentionRows}<p>
-                {countLabel(total.outsideRetentionRows, "older listen is", "older listens are")} outside your history retention
-                and will be left out.
-              </p>{/if}
-          {/if}
-          {#if previewFiles.length > 1}
-            <ul class="history-file-list" aria-label="Selected files">
-              {#each previewFiles as row}<li>
-                  <strong>{row.name}</strong>{#if row.item}<small>
-                      {historyPlays(row.item.preview.completed)} · {historyDateRange(
-                        row.item.preview.earliest,
-                        row.item.preview.latest,
-                      )}
-                    </small>{/if}<span>
-                    {row.error
-                      ? `${row.item ? "" : "Skipped · "}${row.error}`
-                      : row.item && importPhase(row.item) !== "previewed"
-                        ? importState(row.item)
-                        : "Ready"}
-                  </span>
-                </li>{/each}
-            </ul>
-          {/if}
-          {#if previewError}<p class="notice-error" role="alert">{previewError}</p>{/if}
-        </div>
-        <footer class="dialog-actions">
-          <Button type="button" variant="text" disabled={action} onclick={() => void cancel()}>Cancel</Button><Button
-            type="submit"
-            disabled={action || !waiting.length}
-          >
-            {action ? "Please wait…" : previewFiles.length > 1 ? "Import all" : "Import"}
-          </Button>
-        </footer>
-      </form>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+      {#if previewError}<Notice tone="error" urgent>{previewError}</Notice>{/if}
+    </div>
+  </form>
+  {#snippet footer()}<Button type="button" variant="text" disabled={action} onclick={() => void cancel()}>
+      Cancel
+    </Button><Button type="submit" form="history-preview-form" disabled={action || !waiting.length}>
+      {action ? "Please wait…" : previewFiles.length > 1 ? "Import all" : "Import"}
+    </Button>{/snippet}
+</AppDialog>
 
 <ConfirmDialog
   bind:open={deleteOpen}
@@ -702,16 +679,9 @@
   .history-list strong {
     overflow-wrap: anywhere;
   }
-  .imports-details > summary {
-    min-height: 44px;
-    padding: var(--space-3) var(--space-6);
-    cursor: pointer;
-  }
-  .history-files {
+  .history-list :global(.history-files) {
     padding: 0 var(--space-6) var(--space-4);
-  }
-  .history-files summary {
-    min-height: 44px;
+    border-top: 0;
   }
   .recheck-row {
     border-top: 1px solid var(--color-edge);
@@ -732,7 +702,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-6);
+    padding-block: var(--space-3);
   }
   .recheck-list li + li {
     border-top: 1px solid var(--color-edge);
@@ -756,11 +726,6 @@
     }
     .history-actions {
       justify-content: start;
-    }
-  }
-  @media (max-width: 650px) {
-    .recheck-list li {
-      padding-inline: var(--space-4);
     }
   }
 </style>

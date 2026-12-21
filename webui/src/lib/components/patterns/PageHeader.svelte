@@ -12,23 +12,29 @@
     id,
     status,
     actions,
+    inline = false,
     class: className = "",
   }: {
     title: string;
-    description?: string;
+    /** Plain words, or a snippet when the description holds a link. */
+    description?: string | Snippet;
     level?: 2 | 3;
     id?: string;
     /** A PageStatus or similar summary under the description. */
     status?: Snippet;
     actions?: Snippet;
+    /** Keep a few short actions beside a title that has no description, even on a phone. */
+    inline?: boolean;
     class?: string;
   } = $props();
 </script>
 
-<header class={`page-header ${className}`} data-level={level}>
+<header class={`page-header ${className}`} class:inline data-level={level}>
   <div class="page-header-text">
     {#if level === 2}<h2 {id}>{title}</h2>{:else}<h3 {id}>{title}</h3>{/if}
-    {#if description}<p>{description}</p>{/if}
+    {#if description}<p>
+        {#if typeof description === "string"}{description}{:else}{@render description()}{/if}
+      </p>{/if}
     {@render status?.()}
   </div>
   {#if actions}<div class="page-header-actions">{@render actions()}</div>{/if}
@@ -66,6 +72,16 @@
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
     line-height: 1.5;
+  }
+  .inline {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .inline .page-header-text {
+    flex-basis: auto;
+  }
+  .inline .page-header-actions {
+    flex: none;
   }
   .page-header-actions {
     display: flex;

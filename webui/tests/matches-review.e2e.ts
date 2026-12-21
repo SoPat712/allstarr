@@ -225,7 +225,7 @@ for (const width of [390, 1280])
       await expect(panel.getByRole("table")).toContainText("Original");
       await expect(panel).toContainText("Other choices");
       await expect(panel).toContainText("in First playlist, Second playlist");
-      await panel.getByRole("button", { name: "More", exact: true }).focus();
+      await panel.getByRole("button", { name: "Actions for Song One", exact: true }).focus();
       await page.keyboard.press("ArrowDown");
       const songTwo = page.getByRole("dialog", { name: "Song Two", exact: true });
       await expect(songTwo).toBeVisible();
@@ -426,7 +426,7 @@ for (const width of [320, 390, 760, 899])
     await expect(page.locator(".mapping-row").first()).toBeVisible();
     for (const control of [
       page.getByRole("button", { name: "Refresh", exact: true }),
-      page.getByRole("button", { name: "More actions for Song One", exact: true }),
+      page.getByRole("button", { name: "Actions for Song One", exact: true }),
     ]) {
       const bounds = await touchTarget(control);
       expect(bounds!.width).toBeGreaterThanOrEqual(44);
@@ -445,7 +445,13 @@ for (const width of [320, 390, 760, 899])
         );
       }),
     ).toBe(true);
-    for (const label of ["Previous song", "Next song", "More", "Close", "Search for another version…"]) {
+    for (const label of [
+      "Previous song",
+      "Next song",
+      "Actions for Song One",
+      "Close",
+      "Search for another version…",
+    ]) {
       const bounds = await touchTarget(panel.getByRole("button", { name: label, exact: true }));
       expect(bounds!.width).toBeGreaterThanOrEqual(44);
       expect(bounds!.height).toBeGreaterThanOrEqual(44);
@@ -464,7 +470,13 @@ test.describe("Matches with a coarse pointer", () => {
     expect(refresh!.width).toBeGreaterThanOrEqual(44);
     expect(refresh!.height).toBeGreaterThanOrEqual(44);
     const { panel } = await openSong(page);
-    for (const label of ["Previous song", "Next song", "More", "Close", "Search for another version…"]) {
+    for (const label of [
+      "Previous song",
+      "Next song",
+      "Actions for Song One",
+      "Close",
+      "Search for another version…",
+    ]) {
       const bounds = await touchTarget(panel.getByRole("button", { name: label, exact: true }));
       expect(bounds!.width).toBeGreaterThanOrEqual(44);
       expect(bounds!.height).toBeGreaterThanOrEqual(44);
@@ -499,7 +511,7 @@ test("Matches keeps desktop status, rows and panel controls compact", async ({ p
   const row = page.locator('.mapping-row[data-snapshot="One"]');
   await expect(row.locator(".source-copy strong")).toHaveCSS("color", ink);
   await expect(row.locator(".plays-as > span")).toHaveCSS("color", ink);
-  const menu = row.getByRole("button", { name: "More actions for Song One", exact: true });
+  const menu = row.getByRole("button", { name: "Actions for Song One", exact: true });
   // One button opens the match; the chevron is only a cue.
   await expect(row.getByRole("button", { name: /^(Open|Show) match for Song One$/ })).toHaveCount(1);
   await expect(row.getByRole("button", { name: "Open match for Song One", exact: true })).toHaveCount(1);
@@ -555,7 +567,7 @@ test("Matches keeps desktop status, rows and panel controls compact", async ({ p
   expect(placeholderFits).toBe(true);
   const { panel } = await openSong(page);
   expect((await panel.locator(".panel-header").boundingBox())!.height).toBeLessThanOrEqual(110);
-  for (const label of ["Previous song", "Next song", "More", "Close"]) {
+  for (const label of ["Previous song", "Next song", "Actions for Song One", "Close"]) {
     const control = panel.getByRole("button", { name: label, exact: true });
     expect((await control.boundingBox())!.width).toBe(32);
     expect((await control.boundingBox())!.height).toBe(32);
@@ -595,7 +607,7 @@ test("Matches keeps desktop status, rows and panel controls compact", async ({ p
   await panel.locator(".panel-body").evaluate(element => (element.scrollTop = element.scrollHeight));
   expect((await panel.locator(".panel-footer").boundingBox())!.y).toBe(footer!.y);
   await expect(panel.getByRole("heading", { name: "Other choices", exact: true })).toHaveCSS("text-transform", "none");
-  const more = await panel.getByRole("button", { name: "More", exact: true }).boundingBox();
+  const more = await panel.getByRole("button", { name: "Actions for Song One", exact: true }).boundingBox();
   await page.mouse.click(more!.x + more!.width / 2, more!.y - 4);
   await expect(page.getByRole("menu")).toBeVisible();
 });
@@ -763,7 +775,7 @@ test("A failed provider catalog stays on the Matches banner until Try again", as
     },
   );
   await page.goto("#/library/matches");
-  const banner = page.locator(".degraded-banner");
+  const banner = page.locator(".matches-notice");
   await expect(banner).toContainText("Provider presentation is unavailable.");
   await expect(page.getByRole("region", { name: "Page status", exact: true })).toContainText(
     "5 songs from 2 playlists",

@@ -3,7 +3,6 @@
   import { countLabel } from "$lib/count-label";
   import { onMount, type Component } from "svelte";
   import { goto } from "$app/navigation";
-  import { X } from "@lucide/svelte";
   import {
     releaseInbox,
     type FollowedReleaseArtist,
@@ -17,10 +16,11 @@
   import { releaseDate, releaseArtistImage } from "$lib/intelligence";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
-  import UiIcon from "$lib/components/UiIcon.svelte";
+  import { Button } from "$lib/components/ui/button";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
@@ -28,7 +28,6 @@
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
-  import DisclosureLabel from "$lib/components/DisclosureLabel.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
   import ReleaseArtistChoice from "$lib/components/ReleaseArtistChoice.svelte";
@@ -416,25 +415,19 @@
           { value: "oldest", label: "Oldest first" },
         ]}
       />
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="icon-button" aria-label="Release actions">
-          <UiIcon name="more" />
-        </DropdownMenu.Trigger><DropdownMenu.Portal>
-          <DropdownMenu.Content preventScroll={false} class="bits-menu release-menu" align="end">
-            <DropdownMenu.Item class="bits-menu-item" onSelect={() => void followTop()}>
-              Follow my top artists
-            </DropdownMenu.Item><DropdownMenu.Item
-              class="bits-menu-item"
-              onSelect={() => {
-                followError = "";
-                followOpen = true;
-              }}
-            >
-              Follow artists from my hearts
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      <OverflowMenu
+        name="new releases"
+        items={[
+          { label: "Follow my top artists", onSelect: () => void followTop() },
+          {
+            label: "Follow artists from my hearts",
+            onSelect: () => {
+              followError = "";
+              followOpen = true;
+            },
+          },
+        ]}
+      />
     </div>
   </div>
   {#if error}<ErrorState
@@ -494,10 +487,12 @@
             </button>
             <div class="release-foot">
               {#if entry.editions?.length}
-                <details class="edition-fold">
-                  <summary aria-label={`${countLabel(entry.editions.length, "other edition")} of ${entry.title}`}>
-                    {countLabel(entry.editions.length, "other edition")}
-                  </summary>
+                <AdvancedFold
+                  placement="flush"
+                  class="edition-fold"
+                  label={countLabel(entry.editions.length, "other edition")}
+                  summaryLabel={`${countLabel(entry.editions.length, "other edition")} of ${entry.title}`}
+                >
                   <ul>
                     {#each editionNames(entry) as edition (edition.entry.id)}<li>
                         <button
@@ -509,23 +504,21 @@
                         </button><small>{releaseDate(edition.entry.releaseDate)}</small>
                       </li>{/each}
                   </ul>
-                </details>
+                </AdvancedFold>
               {/if}
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger class="icon-button release-card-menu" aria-label={`Actions for ${entry.title}`}>
-                  <UiIcon name="more" />
-                </DropdownMenu.Trigger><DropdownMenu.Portal>
-                  <DropdownMenu.Content preventScroll={false} class="bits-menu release-menu" align="end">
-                    <DropdownMenu.Item
-                      class="bits-menu-item destructive"
-                      disabled={Boolean(pendingAction)}
-                      onSelect={() => askDismiss(entry)}
-                    >
-                      Dismiss {entry.title}
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
+              <span class="release-card-menu">
+                <OverflowMenu
+                  name={entry.title}
+                  items={[
+                    {
+                      label: `Dismiss ${entry.title}`,
+                      destructive: true,
+                      disabled: Boolean(pendingAction),
+                      onSelect: () => askDismiss(entry),
+                    },
+                  ]}
+                />
+              </span>
             </div>
           </article>
         {/each}
@@ -549,16 +542,17 @@
           {checking ? "Checking…" : "Check again"}
         </Button>
       </div>{/if}
-    {#if hidden.length}<details class="release-disclosure">
-        <summary class="disclosure-summary">
-          <DisclosureLabel title={`Hidden: ${countLabel(hidden.length, "release")}`} />
-        </summary>
+    {#if hidden.length}<AdvancedFold
+        placement="standalone"
+        class="release-disclosure"
+        label={`Hidden: ${countLabel(hidden.length, "release")}`}
+      >
         <ul>
           {#each hidden as entry}<li>
               <strong>{entry.title}</strong> · {entry.artist} · {hiddenReason(entry.exclusionReason)}
             </li>{/each}
         </ul>
-      </details>{/if}
+      </AdvancedFold>{/if}
   {/if}
 </div>
 {#if initialRelease && !loading && ReleasePanel}<ReleasePanel
@@ -590,101 +584,91 @@
   onConfirm={() => (unfollowTarget ? unfollow(unfollowTarget) : undefined)}
 />
 
-<Dialog.Root bind:open={artistsOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class="source-dialog releases-artists-dialog">
-      <header>
-        <div>
-          <Dialog.Title>Followed artists ({artists.length})</Dialog.Title><Dialog.Description>
-            Artists you follow for new releases.
-          </Dialog.Description>
-        </div>
-        <Dialog.Close class="icon-button" aria-label="Close followed artists">
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      <div class="artists-body">
-        <h3>Follow artists</h3>
-        <SearchField
-          bind:value={artistQuery}
-          label="Find an artist to follow"
-          placeholder="Find an artist to follow"
-          hiddenLabel
-        />
-        {#if artistQuery.trim().length >= 2}
-          <ul class="followed-artists found-artists" aria-label="Artists found">
-            {#each found as artist (`${artist.providerId}:${artist.artistId}`)}
-              <li>
-                <MediaArtwork
-                  url={`/api/admin/stats/art?${new URLSearchParams({ artist: artist.displayName })}`}
-                  class="found-art"
-                /><strong>{artist.displayName}</strong>
-                <Button
-                  variant="secondary"
-                  disabled={isFollowed(artist) || Boolean(pendingAction)}
-                  onclick={() => void followArtist(artist)}
+<AppDialog
+  bind:open={artistsOpen}
+  title={`Followed artists (${artists.length})`}
+  description="Artists you follow for new releases."
+  closeLabel="Close followed artists"
+>
+  <div class="artists-body">
+    <PageHeader level={3} title="Follow artists" />
+    <SearchField
+      bind:value={artistQuery}
+      label="Find an artist to follow"
+      placeholder="Find an artist to follow"
+      hiddenLabel
+    />
+    {#if artistQuery.trim().length >= 2}
+      <ul class="followed-artists found-artists" aria-label="Artists found">
+        {#each found as artist (`${artist.providerId}:${artist.artistId}`)}
+          <li>
+            <MediaArtwork
+              url={`/api/admin/stats/art?${new URLSearchParams({ artist: artist.displayName })}`}
+              class="found-art"
+            /><strong>{artist.displayName}</strong>
+            <Button
+              variant="secondary"
+              disabled={isFollowed(artist) || Boolean(pendingAction)}
+              onclick={() => void followArtist(artist)}
+            >
+              {isFollowed(artist) ? "Following" : "Follow"}
+            </Button>
+          </li>
+        {:else}
+          <li>
+            {#if searching}<InlineLoading label="Searching" />{:else}<span>No artists found.</span>{/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if artists.length}
+      <ul class="followed-artists">
+        {#each artists as artist, index (`${index}:${artist.providerId}:${artist.artistId}`)}
+          <li class="followed-artist">
+            <div class="artist-copy">
+              <strong>{artist.displayName}</strong>
+              <p class="artist-rule">{ruleLine(artist)}</p>
+              {#if artist.libraryArtistId && needsArtistChoice(artist)}<p>
+                  {artistReason(artist) || "Choose an artist to check releases from a music service."}
+                </p>
+              {:else if artist.libraryArtistId && artist.providerId === "jellyfin" && artist.listenerConfirmed}<p>
+                  No service artist selected.
+                </p>{/if}
+            </div>
+            <div class="artist-controls">
+              {#if artist.libraryArtistId}<Button
+                  variant={needsArtistChoice(artist) ? "outline" : "text"}
+                  disabled={Boolean(pendingAction)}
+                  aria-label={`${needsArtistChoice(artist) ? "Choose the right artist" : "Change artist"} for ${artist.displayName}`}
+                  onclick={() => askArtistChoice(artist)}
                 >
-                  {isFollowed(artist) ? "Following" : "Follow"}
-                </Button>
-              </li>
-            {:else}
-              <li><span>{searching ? "Searching…" : "No artists found."}</span></li>
-            {/each}
-          </ul>
-        {/if}
-        {#if artists.length}
-          <ul class="followed-artists">
-            {#each artists as artist, index (`${index}:${artist.providerId}:${artist.artistId}`)}
-              <li class="followed-artist">
-                <div class="artist-copy">
-                  <strong>{artist.displayName}</strong>
-                  <p class="artist-rule">{ruleLine(artist)}</p>
-                  {#if artist.libraryArtistId && needsArtistChoice(artist)}<p>
-                      {artistReason(artist) || "Choose an artist to check releases from a music service."}
-                    </p>
-                  {:else if artist.libraryArtistId && artist.providerId === "jellyfin" && artist.listenerConfirmed}<p>
-                      No service artist selected.
-                    </p>{/if}
-                </div>
-                <div class="artist-controls">
-                  {#if artist.libraryArtistId}<Button
-                      variant={needsArtistChoice(artist) ? "outline" : "text"}
-                      disabled={Boolean(pendingAction)}
-                      aria-label={`${needsArtistChoice(artist) ? "Choose the right artist" : "Change artist"} for ${artist.displayName}`}
-                      onclick={() => askArtistChoice(artist)}
-                    >
-                      {needsArtistChoice(artist) ? "Choose the right artist" : "Change artist"}
-                    </Button>{/if}
-                  <Button
-                    variant="text"
-                    disabled={Boolean(pendingAction)}
-                    aria-label={`Release rule for ${artist.displayName}`}
-                    onclick={() => askRule(artist)}
-                  >
-                    Rule
-                  </Button>
-                  <Button
-                    variant="text"
-                    class="destructive"
-                    disabled={Boolean(pendingAction)}
-                    aria-label={`Unfollow ${artist.displayName}`}
-                    onclick={() => askUnfollow(artist)}
-                  >
-                    Unfollow
-                  </Button>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {:else}<p>You aren't following any artists yet.</p>{/if}
-      </div>
-      <footer class="dialog-actions">
-        <Dialog.Close class={buttonVariants({ variant: "secondary" })}>Done</Dialog.Close>
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+                  {needsArtistChoice(artist) ? "Choose the right artist" : "Change artist"}
+                </Button>{/if}
+              <Button
+                variant="text"
+                disabled={Boolean(pendingAction)}
+                aria-label={`Release rule for ${artist.displayName}`}
+                onclick={() => askRule(artist)}
+              >
+                Rule
+              </Button>
+              <Button
+                variant="text"
+                class="destructive"
+                disabled={Boolean(pendingAction)}
+                aria-label={`Unfollow ${artist.displayName}`}
+                onclick={() => askUnfollow(artist)}
+              >
+                Unfollow
+              </Button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {:else}<p>You aren't following any artists yet.</p>{/if}
+  </div>
+  {#snippet footer()}<Button variant="secondary" onclick={() => (artistsOpen = false)}>Done</Button>{/snippet}
+</AppDialog>
 {#if ruleOpen && ruleTarget}<ReleaseRuleDialog
     bind:open={ruleOpen}
     artist={ruleTarget}
@@ -821,49 +805,44 @@
     gap: var(--space-1);
     margin-top: var(--space-1);
   }
-  .release-foot :global(.release-card-menu) {
+  .release-card-menu {
     flex: none;
-    margin-top: 0;
+    margin-left: auto;
+    color: var(--color-signal-text);
   }
-  .edition-fold {
+  .release-foot :global(.edition-fold) {
     flex: 1;
     min-width: 0;
+    border-top: 0;
     font-size: var(--text-xs);
     color: var(--color-ink-muted);
   }
-  .edition-fold summary {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    cursor: pointer;
-    color: var(--color-signal-text);
+  .release-foot :global(.edition-fold > summary) {
+    font-size: var(--text-xs);
   }
-  .edition-fold ul {
+  .release-foot :global(.edition-fold[open] > summary) {
+    border-bottom: 0;
+  }
+  :global(.edition-fold) ul {
     display: grid;
     gap: var(--space-1);
     list-style: none;
     margin: 0;
     padding: 0;
   }
-  .edition-fold li {
+  :global(.edition-fold) li {
     display: grid;
     min-width: 0;
   }
-  .edition-fold button {
+  :global(.edition-fold) button {
     min-height: 32px;
     text-align: left;
     color: var(--color-ink);
     overflow-wrap: anywhere;
   }
-  .edition-fold button:focus-visible {
+  :global(.edition-fold) button:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
-  }
-  .release-card :global(.release-card-menu) {
-    display: flex;
-    margin-top: var(--space-1);
-    margin-left: auto;
-    color: var(--color-signal-text);
   }
   .checking-note {
     display: flex;
@@ -877,19 +856,7 @@
   .checking-note > :global(.settings-fold) {
     border-top: 0;
   }
-  .release-disclosure {
-    padding: var(--space-3);
-    border-top: 1px solid var(--color-edge);
-    font-size: var(--text-sm);
-    color: var(--color-ink-muted);
-  }
-  .release-disclosure summary {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    cursor: pointer;
-  }
-  .release-disclosure ul,
+  :global(.release-disclosure) ul,
   .checking-note ul {
     display: grid;
     gap: var(--space-2);
@@ -898,13 +865,9 @@
     overflow-wrap: anywhere;
   }
   .artists-body {
-    overflow-y: auto;
-    padding: var(--surface-gutter);
-  }
-  .artists-body > h3 {
-    margin-bottom: var(--space-2);
-    font-size: var(--text-sm);
-    font-weight: 600;
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
   }
   .followed-artists {
     display: grid;
@@ -963,10 +926,6 @@
     border-radius: 50%;
     overflow: hidden;
   }
-  :global(.release-menu .bits-menu-item) {
-    min-height: 44px;
-  }
-  :global(.release-menu .destructive),
   .followed-artists :global(.destructive) {
     color: var(--danger);
   }

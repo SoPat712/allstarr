@@ -14,27 +14,39 @@
       source: {credits.catalog}.
     </p>
     {#if credits.contributors.length}
-      <div
-        class="panel-heading-actions"
-        style="display: flex; flex-direction: column; align-items: start; justify-content: start"
-      >
+      <div class="contributors">
         {#each credits.contributors as contributor}
           {#if contributor.url}
-            <Button
-              variant="link"
-              href={contributor.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              style="height: auto; white-space: normal; overflow-wrap: anywhere; text-align: start; justify-content: start"
-            >
+            <Button variant="link" href={contributor.url} target="_blank" rel="noopener noreferrer">
               {contributor.role}
               {contributor.name}
             </Button>
           {:else}
-            <span style="max-width: 100%; overflow-wrap: anywhere">{contributor.role} {contributor.name}</span>
+            <span>{contributor.role} {contributor.name}</span>
           {/if}
         {/each}
       </div>
     {/if}
   </section>
 {/if}
+
+<style>
+  .contributors {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: var(--space-3);
+  }
+  .contributors > :global(*) {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .contributors :global([data-slot="button"]) {
+    height: auto;
+    min-height: var(--control-md);
+    padding-inline: var(--space-4);
+    justify-content: start;
+    white-space: normal;
+    text-align: start;
+  }
+</style>

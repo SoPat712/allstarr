@@ -343,7 +343,7 @@ for (const width of [390, 1280])
       expect(reads.filter(path => path === `/api/admin/mixes/${id}`)).toHaveLength(0);
       expect(reads.filter(path => path === `/api/admin/mixes/${builtInMixes[3].id}`)).toHaveLength(0);
       await page.goto("/#/library/playlists");
-      await page.getByRole("button", { name: `More options for ${keptMix.name}`, exact: true }).click();
+      await page.getByRole("button", { name: `Actions for ${keptMix.name}`, exact: true }).click();
       await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Remove from apps", exact: true }).click();
       await expect(rows.filter({ hasText: keptMix.name })).toHaveCount(0);
@@ -369,7 +369,7 @@ test("Removing a mix from playlists keeps it available to add again", async ({ p
   const cards = [{ ...keptMix }];
   const reads = await mockCopies(page, false, false, [], cards);
   await page.goto("/#/library/playlists");
-  const remove = page.getByRole("button", { name: `More options for ${keptMix.name}`, exact: true });
+  const remove = page.getByRole("button", { name: `Actions for ${keptMix.name}`, exact: true });
   await remove.click();
   await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
@@ -391,7 +391,7 @@ test("A failed removal keeps the mix and can be retried", async ({ page }) => {
   let failing = true;
   await page.route("**/in-apps", route => (failing ? route.fulfill({ status: 503, json: {} }) : route.fallback()));
   await page.goto("/#/library/playlists");
-  await page.getByRole("button", { name: `More options for ${keptMix.name}`, exact: true }).click();
+  await page.getByRole("button", { name: `Actions for ${keptMix.name}`, exact: true }).click();
   await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
   const dialog = page.getByRole("alertdialog"),
     confirm = dialog.getByRole("button", { name: "Remove from apps", exact: true });

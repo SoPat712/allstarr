@@ -136,7 +136,7 @@ test("Linked playlist removal confirms from its row and panel, then supports Und
   await page.goto("/#/library/playlists");
   const rows = page.locator(".playlist-row");
   await expect(rows).toHaveCount(2);
-  await page.getByRole("button", { name: "More options for Evening mix", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
   const rowRemoval = page.getByRole("menuitem", { name: "Remove from apps", exact: true });
   await expect(rowRemoval).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -198,7 +198,7 @@ for (const width of [1280, 390]) {
       ],
     });
     await page.goto("/#/library/playlists");
-    await page.getByRole("button", { name: "More options for Evening mix", exact: true }).click();
+    await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
     await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
     const confirm = page.getByRole("alertdialog");
     await expect(confirm).toContainText("Remove “Evening mix” from your apps?");
@@ -239,7 +239,7 @@ test("A failed removal preview blocks removal and offers retry", async ({ page }
       : route.fallback(),
   );
   await page.goto("/#/library/playlists");
-  await page.getByRole("button", { name: "More options for Evening mix", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
   await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm.getByRole("alert")).toHaveText("Songs added in Jellyfin could not load. Try again.");
@@ -266,7 +266,7 @@ test("A loading removal preview keeps removal disabled", async ({ page }) => {
     await route.fulfill({ json: { userAddedSongs: [] } });
   });
   await page.goto("/#/library/playlists");
-  await page.getByRole("button", { name: "More options for Evening mix", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
   await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm.getByRole("status")).toHaveText("Checking songs added in Jellyfin…");
@@ -282,7 +282,7 @@ test("A loading removal preview keeps removal disabled", async ({ page }) => {
 test("Undo reports songs that could not be restored", async ({ page }) => {
   const { writes } = await fixture(page, [{ ...playlist }], { skippedItemCount: 2 });
   await page.goto("/#/library/playlists");
-  await page.getByRole("button", { name: "More options for Evening mix", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
   await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove from apps", exact: true }).click();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
@@ -296,7 +296,7 @@ test("Undo reports songs that could not be restored", async ({ page }) => {
 test("A linked playlist can be removed directly from the row menu", async ({ page }) => {
   const { writes } = await fixture(page);
   await page.goto("/#/library/playlists");
-  await page.getByRole("button", { name: "More options for Evening mix", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
   await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove from apps", exact: true }).click();
   await expect(page.locator(".playlist-row")).toHaveCount(0);
@@ -312,7 +312,7 @@ test("A removal error keeps the playlist and displays the server message", async
       : route.fallback(),
   );
   await page.goto("/#/library/playlists");
-  await page.getByRole("button", { name: "More options for Evening mix", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
   await page.getByRole("menuitem", { name: "Remove from apps", exact: true }).click();
   const confirm = page.getByRole("alertdialog");
   await confirm.getByRole("button", { name: "Remove from apps", exact: true }).click();
@@ -335,8 +335,8 @@ test("Removal follows the server permission while paused playlists stay listed",
   ]);
   await page.goto("/#/library/playlists");
   await expect(page.locator(".playlist-row")).toHaveCount(3);
-  await expect(page.getByRole("button", { name: "More options for Evening mix", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "More options for Imported once", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actions for Evening mix", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actions for Imported once", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Open Evening mix playlist details", exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Remove from apps", exact: true })).toHaveCount(0);
   await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();

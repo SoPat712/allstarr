@@ -35,6 +35,7 @@
     children,
     minWidth,
     fixed = false,
+    frameClass = "",
     class: className = "",
   }: {
     label: string;
@@ -50,6 +51,8 @@
     /** Use the column widths exactly (table-layout: fixed). */
     fixed?: boolean;
     class?: string;
+    /** A class for the scrolling frame around the table, for a page that caps its height. */
+    frameClass?: string;
   } = $props();
 
   function direction(key: K): SortDirection | "none" {
@@ -57,10 +60,10 @@
   }
 </script>
 
-<div class="data-table-frame">
+<div class={`data-table-frame ${frameClass}`}>
   <table
     class={`data-table ${className}`}
-    class:fixed
+    class:layout-fixed={fixed}
     aria-label={label}
     style={minWidth ? `--data-table-min:${minWidth}` : undefined}
   >
@@ -109,7 +112,8 @@
     font-size: var(--text-sm);
     text-align: left;
   }
-  .data-table.fixed {
+  /* Not "fixed": Tailwind's .fixed utility would make the table position: fixed. */
+  .data-table.layout-fixed {
     table-layout: fixed;
   }
   .data-table :global(:is(th, td)) {

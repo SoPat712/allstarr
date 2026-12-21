@@ -159,8 +159,10 @@ for (const [width, theme] of [
     const selected = page.locator(".library-rows .item-row.selected");
     await expectSubtleSelection(selected, selected.locator("h3"));
     await expectSingleRowFooter(panel);
-    await expect(panel.locator(".panel-body").getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
-    await panel.locator(".panel-header").getByRole("button", { name: "Actions", exact: true }).click();
+    await expect(
+      panel.locator(".panel-body").getByRole("button", { name: "Actions for Evening mix", exact: true }),
+    ).toHaveCount(0);
+    await panel.locator(".panel-header").getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: "Refresh source", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Edit settings", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");

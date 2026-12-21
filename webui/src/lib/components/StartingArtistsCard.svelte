@@ -5,6 +5,8 @@
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
   import SearchField from "$lib/components/SearchField.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   // The artists a listener picks so their mixes have somewhere to start before they have listening history.
   // Each change saves at once; the server keeps the order and drops repeats.
@@ -83,17 +85,13 @@
 
 {#if picked}
   <section class="settings-card preferences-panel starting-artists" aria-label="Starting artists" aria-busy={saving}>
-    <header>
-      {#if administrator}<div class="settings-card-title">
-          <h3>Starting artists</h3>
-          <span class="scope-tag" data-scope="you">Just you</span>
-        </div>
-      {:else}<h3>Starting artists</h3>{/if}
-      <p>
-        Discover Weekly and your mood mixes grow from the artists you play most. Until you have played enough, they
-        start from these, up to {picked.maximum}. With none, they start from the charts.
-      </p>
-    </header>
+    <PageHeader
+      level={3}
+      title="Starting artists"
+      description={`Discover Weekly and your mood mixes grow from the artists you play most. Until you have played enough, they start from these, up to ${picked.maximum}. With none, they start from the charts.`}
+    >
+      {#snippet actions()}{#if administrator}<span class="scope-tag" data-scope="you">Just you</span>{/if}{/snippet}
+    </PageHeader>
     <div class="starting-body">
       {#if picked.names.length}
         <ul class="picked" aria-label="Your starting artists">
@@ -134,9 +132,9 @@
             {/each}
             {#if !found.some(name => name.localeCompare(typed, undefined, { sensitivity: "accent" }) === 0)}
               <li>
-                <span class="muted">
-                  {searching ? "Searching…" : found.length ? "Not listed?" : "No artists found."}
-                </span>
+                {#if searching}<InlineLoading label="Searching" />{:else}<span class="muted">
+                    {found.length ? "Not listed?" : "No artists found."}
+                  </span>{/if}
                 <Button
                   variant="text"
                   disabled={saving || has(typed)}
@@ -159,19 +157,8 @@
     min-width: 0;
     overflow: hidden;
   }
-  header {
+  .starting-artists > :global(.page-header) {
     padding: var(--space-3) var(--space-4);
-  }
-  h3 {
-    margin: 0;
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-  header p {
-    margin: var(--space-1) 0 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    line-height: 1.5;
   }
   .starting-body {
     display: grid;

@@ -4,6 +4,9 @@
   import { toast } from "$lib/toasts";
   import { Switch } from "$lib/components/ui/switch";
   import SelectField from "$lib/components/SelectField.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import { Input } from "$lib/components/ui/input";
   import { scheduleCadence } from "$lib/playlists";
 
   let {
@@ -223,23 +226,30 @@
           void changeSchedule({ cronExpression: String(fields.get("cron")), timeZoneId: String(fields.get("zone")) });
         }}
       >
-        <label class="field">
-          <span>Cron schedule</span><input
-            name="cron"
-            value={cron}
-            required
-            spellcheck="false"
-            onchange={event => void changeSchedule({ cronExpression: event.currentTarget.value })}
-          />
-        </label><label class="field">
-          <span>Time zone</span><input
-            name="zone"
-            value={schedule?.timeZoneId ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
-            required
-            spellcheck="false"
-            onchange={event => void changeSchedule({ timeZoneId: event.currentTarget.value })}
-          />
-        </label>
+        <Field label="Cron schedule">
+          {#snippet children({ id, describedby, invalid })}<Input
+              {id}
+              aria-describedby={describedby}
+              {invalid}
+              name="cron"
+              value={cron}
+              required
+              spellcheck="false"
+              onchange={event => void changeSchedule({ cronExpression: event.currentTarget.value })}
+            />{/snippet}
+        </Field>
+        <Field label="Time zone">
+          {#snippet children({ id, describedby, invalid })}<Input
+              {id}
+              aria-describedby={describedby}
+              {invalid}
+              name="zone"
+              value={schedule?.timeZoneId ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
+              required
+              spellcheck="false"
+              onchange={event => void changeSchedule({ timeZoneId: event.currentTarget.value })}
+            />{/snippet}
+        </Field>
       </form>{/if}
     <div class="setting">
       <div><strong>Songs removed in {sourceName}</strong> <small>Also leave the {targetName} copy</small></div>
@@ -274,7 +284,7 @@
       disabled={saving}
     />
   </div>
-  {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+  {#if error}<Notice tone="error" urgent class="sync-error">{error}</Notice>{/if}
 </section>
 
 <style>
@@ -317,9 +327,12 @@
     font-size: var(--text-xs);
     padding-inline: var(--space-2);
   }
+  .sync-settings :global(.sync-error) {
+    margin-top: var(--space-3);
+  }
   .sync-custom {
     display: grid;
-    gap: var(--space-2);
+    gap: var(--space-3);
     padding-block: var(--space-3);
     border-bottom: 1px solid var(--color-edge);
   }

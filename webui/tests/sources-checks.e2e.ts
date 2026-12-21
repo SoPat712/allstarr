@@ -701,7 +701,7 @@ for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await fixture(page);
     await page.goto("#/sources/services/qobuz");
-    const latest = page.locator('details[aria-label="Recent diagnostic checks"] summary strong');
+    const latest = page.locator('details[aria-label="Recent diagnostic checks"] > summary');
     await expect(latest).toBeVisible();
     await expect(page.getByRole("heading", { name: "Last 30 checks", exact: true })).toBeVisible();
     const offset = await latest.evaluate(element => {
@@ -945,7 +945,7 @@ test("Sources history load errors stay recoverable", async ({ page }) => {
   await page.route("**/health-history?*", route => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
   await page.goto("#/sources/services/qobuz");
   await expect(page.getByText("Checks could not be loaded", { exact: true })).toBeVisible();
-  await expect(page.getByText("Recent checks unavailable", { exact: true })).toBeVisible();
+  await expect(page.getByText("Latest checks: Recent checks unavailable", { exact: true })).toBeVisible();
   await expect(page.getByText("No checks yet", { exact: true })).toHaveCount(0);
   await page.route("**/health-history?*", route =>
     route.fulfill({
@@ -957,7 +957,10 @@ test("Sources history load errors stay recoverable", async ({ page }) => {
     }),
   );
   await page.getByRole("button", { name: "Try again", exact: true }).click();
-  await expect(page.getByText("No checks yet", { exact: true })).toBeVisible();
+  // The summary says when Qobuz was last checked, so the empty history doesn't claim there are no checks.
+  await expect(page.locator(".source-summary")).toContainText("Checked");
+  await expect(page.getByText("The check history starts with the next check.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No checks yet", { exact: true })).toHaveCount(0);
 });
 
 test("Account rows list each sign-in on its own and leave out connections an extension makes by itself", async ({
@@ -1035,7 +1038,9 @@ for (const width of [390, 1280])
     await tiles.first().focus();
     await page.keyboard.press("ArrowDown");
     await expect(tiles.nth(width === 390 ? 2 : 4)).toBeFocused();
-    await expect(dialog.locator(".dialog-actions")).toHaveCSS("position", "sticky");
+    // The footer sits outside the dialog's scrolling body, so it stays on screen.
+    await expect(dialog.locator(".dialog-actions")).toBeInViewport();
+    await expect(dialog.locator(".app-dialog-body .dialog-actions")).toHaveCount(0);
   });
 
 for (const counts of [
@@ -1175,7 +1180,7 @@ async function queuePanelFollowUps(page: Page) {
   await page.route("**/api/admin/extensions/packages", route => route.fulfill({ json: [item] }));
   await page.goto("#/sources/services/qobuz?section=configuration");
   const panel = page.getByRole("dialog", { name: "Qobuz", exact: true });
-  await panel.getByRole("button", { name: "Manage extension", exact: true }).click();
+  await panel.getByRole("button", { name: "Actions for Qobuz", exact: true }).click();
   const refreshed = [
     "/ui/schema",
     "/provider-accounts",
@@ -1187,7 +1192,7 @@ async function queuePanelFollowUps(page: Page) {
   await page.getByRole("menuitem", { name: "Disable", exact: true }).press("Enter");
   await Promise.all((await Promise.all(refreshed)).map(response => response.finished()));
   await expect(page.getByText("Extension disabled.", { exact: true })).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Manage extension", exact: true })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "Actions for Qobuz", exact: true })).toBeEnabled();
 }
 
 test("Sources paused panel keeps its elements across refreshes and replaces them on source change", async ({

@@ -12,6 +12,10 @@
   import { defaultLyricsSourceId, rankedLyricsSources } from "$lib/lyrics-ranking";
   import { toast } from "$lib/toasts";
   import LyricsAttribution from "$lib/components/LyricsAttribution.svelte";
+  import { Textarea } from "$lib/components/ui/input";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   let {
     recordingId,
@@ -112,13 +116,11 @@
 </script>
 
 <section class="lyrics-picker" aria-label="Lyrics sources" aria-busy={loading || saving}>
-  <header>
-    <h3>Lyrics sources</h3>
-    <p>
-      Preview the available words, then choose a source for this recording. This saves a source preference; its words
-      may change later.
-    </p>
-  </header>
+  <PageHeader
+    level={3}
+    title="Lyrics sources"
+    description="Preview the available words, then choose a source for this recording. This saves a source preference; its words may change later."
+  />
   {#if allowHousehold}
     <fieldset disabled={saving}>
       <legend>Save lyrics choice for</legend>
@@ -135,13 +137,14 @@
       ? "Household previews use shared or public sources. Listeners with a personal choice keep their own preference."
       : "Your choice overrides the household default for you. An unavailable source falls back to your automatic source order."}
   </p>
-  {#if actionError}<p class="lyrics-error" role="alert">{actionError}</p>{/if}
+  {#if actionError}<Notice tone="error" urgent>{actionError}</Notice>{/if}
   {#if loading}
-    <div class="skeleton" aria-hidden="true" style="height: 6rem"></div>
-    <span role="status">Loading lyric sources…</span>
+    <InlineLoading label="Loading lyric sources" />
   {:else if loadError}
-    <p class="lyrics-error" role="alert">{loadError}</p>
-    <Button variant="secondary" onclick={() => refresh++}>Reload sources</Button>
+    <Notice tone="error" urgent>
+      {loadError}
+      {#snippet action()}<Button variant="secondary" onclick={() => refresh++}>Reload sources</Button>{/snippet}
+    </Notice>
   {:else if snapshot}
     <p class="lyrics-help">
       {#if savedChoice}Saved source: {sourceName(
@@ -178,11 +181,14 @@
         {#if selected?.available}
           <h4>{sourceName(selected.sourceId)}</h4>
           <LyricsAttribution sourceId={selected.sourceId} attribution={selected.attribution} />
-          <textarea
-            readonly
+          <!-- A read-only view of the text: the source's name above labels it, so it has no field label of its own. -->
+          <Textarea
             aria-label="Lyrics preview"
+            class="lyrics-text"
+            readonly
             rows={Math.min(12, Math.max(3, selected.preview?.split("\n").length ?? 3))}
-            value={selected.preview ?? ""}></textarea>
+            value={selected.preview ?? ""}
+          />
           {#if selected.truncated}<p class="lyrics-help">
               Preview shortened. The choice applies to the complete source result.
             </p>{/if}
@@ -213,30 +219,23 @@
     display: grid;
     gap: var(--space-3);
   }
-  .lyrics-picker header,
   .lyrics-preview {
+    display: grid;
+    gap: var(--space-2);
     min-width: 0;
   }
-  h3,
   h4,
   p {
     margin: 0;
     overflow-wrap: anywhere;
   }
-  h3 {
-    font-size: var(--text-md);
-  }
   h4 {
     font-size: var(--text-sm);
   }
-  header p,
   .lyrics-help {
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
     line-height: 1.5;
-  }
-  header p {
-    margin-top: var(--space-2);
   }
   fieldset {
     display: flex;
@@ -289,22 +288,12 @@
   .lyrics-source-list small {
     font-weight: 400;
   }
-  textarea {
-    width: 100%;
-    min-width: 0;
+  /* Lyrics read as lines of a song: a little more leading, long lines wrap. */
+  .lyrics-preview :global(.lyrics-text) {
     max-height: 18rem;
-    resize: vertical;
-    background: transparent;
-    color: inherit;
-    overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font: inherit;
-    font-size: var(--text-sm);
     line-height: 1.65;
-    border: 1px solid var(--color-edge);
-    padding: var(--space-3);
-    border-radius: var(--radius-md);
   }
   .lyrics-actions {
     display: flex;
@@ -316,11 +305,6 @@
     height: auto;
     min-height: var(--control-md);
     padding-block: var(--space-2);
-  }
-  .lyrics-error {
-    color: var(--color-danger);
-    font-size: var(--text-sm);
-    line-height: 1.5;
   }
   @media (max-width: 650px) {
     .lyrics-comparison {

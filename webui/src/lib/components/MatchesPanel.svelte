@@ -1,7 +1,6 @@
 <script lang="ts">
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { tick, type Snippet } from "svelte";
-  import { MoreHorizontal } from "@lucide/svelte";
   import {
     matchReview,
     type MatchAuthorityScope,
@@ -36,8 +35,13 @@
   import { findProviderDefinition, providerDisplayName } from "$lib/sources";
   import { formatDuration } from "$lib/playlists";
   import { reportHref } from "$lib/support";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
+  import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
+  import DataTable from "$lib/components/patterns/DataTable.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
@@ -45,7 +49,6 @@
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
-  import RecordingLyricsPicker from "$lib/components/RecordingLyricsPicker.svelte";
   import ArtworkSimilarity from "$lib/components/ArtworkSimilarity.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
@@ -95,7 +98,7 @@
   let scopeOpen = $state(false);
   let showLyrics = $state(false);
   let searchOpen = $state(false);
-  let searchField = $state<HTMLInputElement>();
+  let searchField = $state<HTMLInputElement | null>(null);
   let previousAccept = 0;
   let previousLyrics = 0;
   let searchVersion = 0;
@@ -263,7 +266,7 @@
   async function backToMatch() {
     showLyrics = false;
     await tick();
-    document.querySelector<HTMLButtonElement>('.panel-controls [aria-label="More"]')?.focus();
+    document.querySelector<HTMLButtonElement>(".panel-controls .overflow-trigger")?.focus();
   }
   async function toggleSearch() {
     searchOpen = !searchOpen;
@@ -344,59 +347,51 @@
   {/snippet}
   {#snippet menu()}
     {#if match}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger class={buttonVariants({ variant: "text", size: "icon" })} aria-label="More">
-          <MoreHorizontal size={18} aria-hidden="true" />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end" sideOffset={4}>
-            <DropdownMenu.Item class="bits-menu-item" onSelect={() => onRematch(match!)}>Rematch</DropdownMenu.Item>
-            <DropdownMenu.Item
-              class="bits-menu-item"
-              disabled={!match.canonicalRecordingId}
-              onSelect={() => (showLyrics = !showLyrics)}
-            >
-              Wrong lyrics?
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              class="bits-menu-item"
-              onSelect={() => {
-                open = false;
-                window.location.hash = reportHref(
-                  { externalSnapshotId: match!.externalSnapshotId },
-                  "/library/matches",
-                );
-              }}
-            >
-              Report a problem
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      <OverflowMenu
+        name={match.title || "this song"}
+        items={[
+          { label: "Rematch", onSelect: () => onRematch(match!) },
+          { label: "Wrong lyrics?", disabled: !match.canonicalRecordingId, onSelect: () => (showLyrics = !showLyrics) },
+          {
+            label: "Report a problem",
+            onSelect: () => {
+              open = false;
+              window.location.hash = reportHref({ externalSnapshotId: match!.externalSnapshotId }, "/library/matches");
+            },
+          },
+        ]}
+      />
     {/if}
   {/snippet}
   {#if match}
     {#if showLyrics && match.canonicalRecordingId}
       <Button variant="text" onclick={() => void backToMatch()}>Back to match</Button>
-      <RecordingLyricsPicker
-        recordingId={match.canonicalRecordingId}
-        {providers}
-        allowHousehold={allowedAuthorityScopes(match).includes("household")}
-      />
+      <!-- Loaded when lyrics are opened, keeping the Matches page inside its size budget. -->
+      {#await import("./RecordingLyricsPicker.svelte") then { default: RecordingLyricsPicker }}<RecordingLyricsPicker
+          recordingId={match.canonicalRecordingId}
+          {providers}
+          allowHousehold={allowedAuthorityScopes(match).includes("household")}
+        />{/await}
     {:else}
       <section class="comparison-section" aria-label="Recording comparison">
-        {#if loadingFacts}<p class="preview-label" role="status">Loading current recording details…</p>{/if}
+        {#if loadingFacts}<InlineLoading label="Loading current recording details" />{/if}
         {#if !preview}<p class="preview-label">No current match</p>{/if}
-        <table class="comparison">
-          <thead>
-            <tr>
-              <th><span class="sr-only">Detail</span></th><th>Your playlist</th><th>
-                {preview
-                  ? `${previewIsCurrent ? "Plays as" : "Would play"} · ${name(preview.externalProvider)}`
-                  : "Plays as"}
-              </th><th><span class="sr-only">Verdict</span></th>
-            </tr>
-          </thead>
+        <DataTable
+          label="Recording comparison"
+          class="comparison"
+          fixed
+          columns={[
+            { key: "detail", label: "", srLabel: "Detail", width: "max(16%, 4.5rem)" },
+            { key: "original", label: "Your playlist" },
+            {
+              key: "current",
+              label: preview
+                ? `${previewIsCurrent ? "Plays as" : "Would play"} · ${name(preview.externalProvider)}`
+                : "Plays as",
+            },
+            { key: "verdict", label: "", srLabel: "Verdict", width: "20%" },
+          ]}
+        >
           <tbody>
             {#each comparison as row}<tr>
                 <th scope="row">{row.label}</th><td>{row.original}</td><td>{row.current}</td><td>
@@ -415,7 +410,7 @@
                 </td>
               </tr>{/each}
           </tbody>
-        </table>
+        </DataTable>
       </section>
       <section class="choices" aria-labelledby="other-choices">
         <h3 id="other-choices" class="sec-label">Other choices</h3>
@@ -467,15 +462,17 @@
                 void search();
               }}
             >
-              <label class="field grow">
-                <span class="sr-only">Search local library and playable providers</span><input
-                  bind:this={searchField}
-                  bind:value={query}
-                  required
-                  minlength="2"
-                  placeholder="Artist and title"
-                />
-              </label>
+              <Field label="Search local library and playable providers" hideLabel class="grow">
+                {#snippet children({ id, describedby })}<Input
+                    {id}
+                    aria-describedby={describedby}
+                    bind:ref={searchField}
+                    bind:value={query}
+                    required
+                    minlength={2}
+                    placeholder="Artist and title"
+                  />{/snippet}
+              </Field>
               <Button type="submit" disabled={searching}>{searching ? "Searching…" : "Search"}</Button>
             </form>
             <p class="search-help">
@@ -566,7 +563,7 @@
                   />{/if}{/each}
             </div>
           </div>{/if}
-        {#if error}<p role="alert" class="notice-error">{error}</p>{/if}
+        {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
       </section>
       {#if preview}<section class="evidence">
           <h3 class="sec-label">What we compared</h3>
@@ -725,34 +722,18 @@
     font-size: 0.8125rem;
     margin: var(--space-2) 0;
   }
-  .comparison {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-    font-size: var(--text-xs);
-  }
-  .comparison th,
-  .comparison td {
-    text-align: left;
+  .comparison-section :global(.comparison :is(th, td)) {
     padding: var(--space-2) var(--space-1);
-    border-bottom: 1px solid var(--color-edge);
     overflow-wrap: anywhere;
     vertical-align: top;
   }
-  .comparison th {
-    font-weight: 500;
+  .comparison-section :global(.comparison thead th) {
+    white-space: normal;
+  }
+  .comparison-section :global(.comparison tbody th) {
     color: var(--color-ink-muted);
-    overflow-wrap: break-word;
-  }
-  /* Room for the longest row label ("Version") at 320px, so labels never break mid-word. */
-  .comparison th:first-child {
-    width: max(16%, 4.5rem);
-  }
-  .comparison th:last-child {
-    width: 20%;
-  }
-  .comparison thead th {
     font-size: var(--text-xs);
+    font-weight: 500;
   }
   .verdict {
     font-weight: 500;
@@ -791,13 +772,6 @@
     align-items: center;
     gap: var(--space-2);
     margin-top: var(--space-2);
-  }
-  .grow {
-    min-width: 0;
-    flex: 1;
-  }
-  .grow input {
-    width: 100%;
   }
   .search-help {
     margin: var(--space-2) 0 0;

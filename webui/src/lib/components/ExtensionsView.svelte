@@ -2,13 +2,18 @@
   import { toast } from "$lib/toasts";
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
-  import { AlertDialog } from "$lib/components/ui/alert-dialog";
   import { Checkbox } from "$lib/components/ui/checkbox";
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
+  import { Input } from "$lib/components/ui/input";
   import { Progress } from "$lib/components/ui/progress";
   import { Skeleton } from "$lib/components/ui/skeleton";
-  import { Check, CircleAlert, Database, Globe, KeyRound, MoreHorizontal, X } from "@lucide/svelte";
+  import { Check, CircleAlert, Database, Globe, KeyRound, X } from "@lucide/svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import OverflowMenu, { type MenuAction } from "$lib/components/patterns/OverflowMenu.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import {
     extensions,
     type ExtensionPackage,
@@ -17,7 +22,7 @@
     type ExtensionStoreItem,
   } from "$lib/api";
   import { Badge } from "$lib/components/ui/badge";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
+  import { Button } from "$lib/components/ui/button";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import ProviderArtwork from "$lib/components/ProviderArtwork.svelte";
@@ -32,6 +37,8 @@
     extensionReviewAction,
     noAccountFirst,
     noAccountRank,
+    permissionHost,
+    permissionWording,
     redundantOffers,
     valueChanges,
   } from "$lib/extensions";
@@ -175,6 +182,27 @@
     return catalog.find(entry => entry.id.toLowerCase() === item.extensionId.toLowerCase());
   }
 
+  // An installed extension's menu, the same on its source page and in the list of extensions that need you.
+  function extensionActions(item: ExtensionPackage): (MenuAction | false | null | undefined)[] {
+    const state = item.state.toLowerCase();
+    const disabled = Boolean(action);
+    return [
+      item.permissionReviewRequired &&
+        updateFor(item) && { label: "Review permissions", disabled, onSelect: () => void openReview(item) },
+      item.active && {
+        label: "Disable",
+        disabled,
+        onSelect: () => void run(item.id, () => extensions.disable(item), "Extension disabled."),
+      },
+      item.hasPermissions &&
+        state === "active" && { label: "Review access", disabled, onSelect: () => confirmPermissionReview(item) },
+      item.hasPermissions &&
+        state === "disabled" && { label: "Review and enable", disabled, onSelect: () => confirmPermissionReview(item) },
+      state === "failed" && { label: "Retry", disabled, onSelect: () => void retryPackage(item) },
+      { label: "Uninstall", destructive: true, disabled, onSelect: () => confirmRemoval(item) },
+    ];
+  }
+
   async function refresh() {
     const results = await Promise.allSettled([
       extensions.packages(),
@@ -306,13 +334,7 @@
     }
   }
 
-  function networkHost(value: string) {
-    try {
-      return new URL(value).host;
-    } catch {
-      return value;
-    }
-  }
+  const networkHost = permissionHost;
 
   function registryOrigin(item: ExtensionPackage) {
     const registry = registries.find(entry => entry.id === item.registryId);
@@ -349,27 +371,10 @@
 
   function permissionCopy(kind: string, value: string) {
     const normalized = kind.toLowerCase();
-    if (normalized === "network") {
-      let host = value;
-      try {
-        host = new URL(value).host;
-      } catch {
-        /* keep the raw value */
-      }
-      return { icon: Globe, title: `Connect to ${host}`, detail: `Only this address: ${value}` };
-    }
-    if (normalized === "secret")
-      return {
-        icon: KeyRound,
-        title: `Read the saved “${value}” setting`,
-        detail: "Only this one encrypted account setting.",
-      };
-    return {
-      icon: Database,
-      title: `Store “${value}” data in its own cache`,
-      detail: "Uses a size-limited cache only this extension can see.",
-    };
+    const icon = normalized === "network" ? Globe : normalized === "secret" ? KeyRound : Database;
+    return { icon, ...permissionWording(kind, value) };
   }
+
 
   function stateLabel(item: ExtensionPackage) {
     const state = item.state.toLowerCase();
@@ -800,62 +805,7 @@
               Open source
             </Button>
           {/if}
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger
-              class="icon-button"
-              aria-label="Manage extension"
-              title={`More actions for ${item.displayName}`}
-            >
-              <MoreHorizontal size={18} aria-hidden="true" />
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-                {#if item.permissionReviewRequired && update}<DropdownMenu.Item
-                    class="bits-menu-item"
-                    disabled={Boolean(action)}
-                    onSelect={() => void openReview(item)}
-                  >
-                    Review permissions
-                  </DropdownMenu.Item>{/if}
-                {#if item.active}<DropdownMenu.Item
-                    class="bits-menu-item"
-                    disabled={Boolean(action)}
-                    onSelect={() => void run(item.id, () => extensions.disable(item), "Extension disabled.")}
-                  >
-                    Disable
-                  </DropdownMenu.Item>{/if}
-                {#if item.hasPermissions && item.state.toLowerCase() === "active"}<DropdownMenu.Item
-                    class="bits-menu-item"
-                    disabled={Boolean(action)}
-                    onSelect={() => confirmPermissionReview(item)}
-                  >
-                    Review access
-                  </DropdownMenu.Item>{/if}
-                {#if item.hasPermissions && item.state.toLowerCase() === "disabled"}<DropdownMenu.Item
-                    class="bits-menu-item"
-                    disabled={Boolean(action)}
-                    onSelect={() => confirmPermissionReview(item)}
-                  >
-                    Review and enable
-                  </DropdownMenu.Item>{/if}
-                {#if item.state.toLowerCase() === "failed"}<DropdownMenu.Item
-                    class="bits-menu-item"
-                    disabled={Boolean(action)}
-                    onSelect={() => void retryPackage(item)}
-                  >
-                    Retry
-                  </DropdownMenu.Item>{/if}
-                <DropdownMenu.Separator />
-                <DropdownMenu.Item
-                  class="bits-menu-item danger-item"
-                  disabled={Boolean(action)}
-                  onSelect={() => confirmRemoval(item)}
-                >
-                  Uninstall
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
+          <OverflowMenu name={item.displayName} items={extensionActions(item)} />
         </div>
       </div>
     </div>
@@ -863,7 +813,7 @@
 {/snippet}
 
 {#if view === "remove" && focused}
-  {#if dataUnavailable}<p class="degraded-banner" role="status">{extensionDataUnavailable}</p>{/if}
+  {#if dataUnavailable}<Notice tone="warn">{extensionDataUnavailable}</Notice>{/if}
   <Button
     variant="text"
     class="extension-remove-link"
@@ -875,7 +825,7 @@
 {/if}
 
 {#if view === "catalog"}
-  <Dialog.Root
+  <AppDialog
     bind:open={
       () => open && catalogDialogOpen,
       value => {
@@ -885,251 +835,237 @@
         }
       }
     }
+    title="Add an extension"
+    description="Extensions add services Allstarr can search, stream or download from. Choose one, review its access, then enable it."
+    size="lg"
+    closeLabel="Close add an extension"
+    busy={Boolean(action)}
+    class="extension-catalog-dialog"
   >
-    <Dialog.Portal>
-      <Dialog.Overlay class="dialog-overlay" /><Dialog.Content class="source-dialog extension-catalog-dialog">
-        <header class="dialog-heading">
-          <div>
-            <Dialog.Title>Add an extension</Dialog.Title><Dialog.Description>
-              Extensions add services Allstarr can search, stream or download from. Choose one, review its access, then
-              enable it.
-            </Dialog.Description>
-          </div>
-          <Dialog.Close class="icon-button" aria-label="Close add an extension" disabled={Boolean(action)}>
-            <X size={18} aria-hidden="true" />
-          </Dialog.Close>
-        </header>
-        {#if catalogTab !== "catalogs"}{@render installSteps(0)}{/if}
-        <SegmentedNav
-          variant="segments"
-          items={catalogTabs}
-          active={catalogTab}
-          label="Ways to add an extension"
-          class="route-tabs extension-tabs"
-          onchange={id => {
-            if (!action) catalogTab = id as typeof catalogTab;
-          }}
+    {#if catalogTab !== "catalogs"}{@render installSteps(0)}{/if}
+    <SegmentedNav
+      variant="segments"
+      items={catalogTabs}
+      active={catalogTab}
+      label="Ways to add an extension"
+      class="route-tabs extension-tabs"
+      onchange={id => {
+        if (!action) catalogTab = id as typeof catalogTab;
+      }}
+    />
+    {#if catalogError}<Notice tone="error" urgent>{catalogError}</Notice>{/if}
+    {#if dataUnavailable}<Notice tone="warn">{extensionDataUnavailable}</Notice>{/if}
+    {#if loading}
+      <InlineLoading label="Loading catalogs" />
+    {:else if catalogTab === "catalog"}
+      <section class="extension-catalog">
+        <p class="extension-flow-note">
+          The download is verified before Allstarr reads its capabilities and requested access. It stays off until you
+          review and enable it.
+        </p>
+        <SearchField
+          class="extension-search"
+          label="Search extensions"
+          placeholder="Search extensions"
+          hiddenLabel
+          bind:value={search}
         />
-        <div class="extension-catalog-body">
-          {#if catalogError}<p class="notice-error" role="alert">{catalogError}</p>{/if}
-
-          {#if dataUnavailable}<p class="degraded-banner" role="status">{extensionDataUnavailable}</p>{/if}
-          {#if loading}
-            <p class="service-empty">Loading catalogs…</p>
-          {:else if catalogTab === "catalog"}
-            <section class="extension-catalog">
-              <p class="extension-flow-note">
-                The download is verified before Allstarr reads its capabilities and requested access. It stays off until
-                you review and enable it.
+        {#each storeErrors as item}<Notice tone="error">{item.repository}: {item.message}</Notice>{/each}
+        <ul class="source-list dialog-list" aria-label="Available extensions">
+          {#each available as item}
+            {@const installedVersion = installed.find(
+              entry => entry.extensionId.toLowerCase() === item.id.toLowerCase(),
+            )?.version}
+            <li class="extension-row">
+              <ProviderArtwork id={item.id} definition={definition(item)} />
+              <div class="extension-copy">
+                <span class="extension-title">
+                  <strong>{item.displayName}</strong>
+                  <small>
+                    Version {item.version}{item.author ? ` · ${item.author}` : ""}
+                  </small>{#if noAccountRank(item.id) >= 0}<Badge state="healthy" class="normal-case">
+                      No account needed
+                    </Badge>{/if}
+                </span>
+                <p>
+                  {item.description ? sourceDescription(item.description) : "No description from the publisher."}
+                </p>
+              </div>
+              <span></span>
+              <div class="extension-actions">
+                <Button
+                  variant="outline"
+                  disabled={!item.sha256 || Boolean(action)}
+                  title={!item.sha256
+                    ? "This registry did not publish the SHA-256 checksum required for a safe install."
+                    : undefined}
+                  aria-label={!item.sha256 ? `Cannot install ${item.displayName}: checksum unavailable` : undefined}
+                  onclick={() => void stage(item)}
+                >
+                  {!item.sha256
+                    ? "Checksum unavailable"
+                    : action === `install:${item.id}`
+                      ? "Downloading and verifying…"
+                      : installedVersion
+                        ? `Review update ${installedVersion} → ${item.version}`
+                        : "Download and review"}
+                </Button>
+              </div>
+            </li>
+          {:else}<li class="compact-empty">
+              <strong>Nothing new to install</strong>
+              <p>
+                {registries.length
+                  ? "Everything from your catalogs is installed and up to date."
+                  : "Add a catalog under Manage catalogs to browse extensions."}
               </p>
-              <SearchField
-                class="extension-search"
-                label="Search extensions"
-                placeholder="Search extensions"
-                hiddenLabel
-                bind:value={search}
-              />
-              {#each storeErrors as item}<p class="notice-error">{item.repository}: {item.message}</p>{/each}
-              <ul class="source-list" aria-label="Available extensions">
-                {#each available as item}
-                  {@const installedVersion = installed.find(
-                    entry => entry.extensionId.toLowerCase() === item.id.toLowerCase(),
-                  )?.version}
-                  <li class="extension-row">
-                    <ProviderArtwork id={item.id} definition={definition(item)} />
-                    <div class="extension-copy">
-                      <span class="extension-title">
-                        <strong>{item.displayName}</strong>
-                        <small>
-                          Version {item.version}{item.author ? ` · ${item.author}` : ""}
-                        </small>{#if noAccountRank(item.id) >= 0}<Badge state="healthy" class="normal-case">
-                            No account needed
-                          </Badge>{/if}
-                      </span>
-                      <p>
-                        {item.description ? sourceDescription(item.description) : "No description from the publisher."}
-                      </p>
-                    </div>
-                    <span></span>
-                    <div class="extension-actions">
-                      <Button
-                        variant="outline"
-                        disabled={!item.sha256 || Boolean(action)}
-                        title={!item.sha256
-                          ? "This registry did not publish the SHA-256 checksum required for a safe install."
-                          : undefined}
-                        aria-label={!item.sha256
-                          ? `Cannot install ${item.displayName}: checksum unavailable`
-                          : undefined}
-                        onclick={() => void stage(item)}
-                      >
-                        {!item.sha256
-                          ? "Checksum unavailable"
-                          : action === `install:${item.id}`
-                            ? "Downloading and verifying…"
-                            : installedVersion
-                              ? `Review update ${installedVersion} → ${item.version}`
-                              : "Download and review"}
-                      </Button>
-                    </div>
-                  </li>
-                {:else}<li class="compact-empty">
-                    <strong>Nothing new to install</strong>
-                    <p>
-                      {registries.length
-                        ? "Everything from your catalogs is installed and up to date."
-                        : "Add a catalog under Manage catalogs to browse extensions."}
-                    </p>
-                  </li>{/each}
-              </ul>
-              {#each notOffered as item}<p class="extension-flow-note">
-                  {item.name} is not offered: {item.reason}
-                </p>{/each}
-            </section>
-          {:else if catalogTab === "url"}
-            <form
-              id="extension-install-form"
-              class="extension-install-form"
-              onsubmit={event => void stageDirect(event)}
-            >
-              <p class="extension-flow-note">
-                Use a direct HTTPS download link and the publisher's checksum. Allstarr must download and verify it
-                before showing its access. Nothing runs yet.
-              </p>
-              <label class="form-field">
-                <span>Download link</span><input
-                  name="downloadUrl"
+            </li>{/each}
+        </ul>
+        {#each notOffered as item}<p class="extension-flow-note">
+            {item.name} is not offered: {item.reason}
+          </p>{/each}
+      </section>
+    {:else if catalogTab === "url"}
+      <form id="extension-install-form" class="extension-install-form" onsubmit={event => void stageDirect(event)}>
+        <p class="extension-flow-note">
+          Use a direct HTTPS download link and the publisher's checksum. Allstarr must download and verify it before
+          showing its access. Nothing runs yet.
+        </p>
+        <Field label="Download link" help="A direct link to the extension archive.">
+          {#snippet children({ id, describedby })}<Input
+              {id}
+              aria-describedby={describedby}
+              name="downloadUrl"
+              type="url"
+              required
+              pattern="https://.*"
+              autocomplete="off"
+              placeholder="https://example.org/extension.zip"
+              disabled={Boolean(action)}
+            />{/snippet}
+        </Field>
+        <Field
+          label="SHA-256 checksum"
+          help="The publisher lists this next to the download. It must contain 64 hexadecimal characters."
+        >
+          {#snippet children({ id, describedby })}<Input
+              {id}
+              aria-describedby={describedby}
+              name="sha256"
+              required
+              minlength={64}
+              maxlength={64}
+              pattern="[A-Fa-f0-9]{64}"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="64 hexadecimal characters"
+              disabled={Boolean(action)}
+            />{/snippet}
+        </Field>
+        <label class="form-field">
+          <span>Catalog</span><SelectField
+            name="registryId"
+            label="Registry attribution"
+            value=""
+            options={[
+              { value: "", label: "None (direct package)" },
+              ...registries.filter(item => item.enabled).map(item => ({ value: item.id, label: item.name })),
+            ]}
+          />
+        </label>
+      </form>
+    {:else}
+      <div class="extension-registry-layout">
+        <form class="settings-card extension-registry-form" onsubmit={event => void addRegistry(event)}>
+          <PageHeader level={3} title="Add a catalog" description="Allstarr checks the address before saving it." />
+          <div class="registry-fields">
+            <Field label="Name">
+              {#snippet children({ id })}<Input
+                  {id}
+                  name="name"
+                  required
+                  maxlength={200}
+                  placeholder="Community catalog"
+                  value={suggestion?.name ?? ""}
+                />{/snippet}
+            </Field>
+            <Field label="Registry JSON URL">
+              {#snippet children({ id })}<Input
+                  {id}
+                  name="registryUrl"
                   type="url"
                   required
                   pattern="https://.*"
-                  autocomplete="off"
-                  placeholder="https://example.org/extension.zip"
+                  placeholder="https://example.org/registry.json"
+                  value={suggestion?.url ?? ""}
+                />{/snippet}
+            </Field>
+          </div>
+          <footer>
+            <Button type="submit" disabled={Boolean(action)}>
+              {action === "registry:add" ? "Validating…" : "Validate and add"}
+            </Button>
+          </footer>
+        </form>
+        <ul class="source-list dialog-list extension-registry-list" aria-label="Catalogs">
+          {#each registries as item}
+            {@const usedBy = dependencies(item)}
+            <li class="extension-row">
+              <span class="extension-registry-icon" aria-hidden="true"><Globe size={18} /></span>
+              <div class="extension-copy">
+                <span class="extension-title"><strong>{item.name}</strong></span>
+                <p>{item.registryUrl}</p>
+                {#if usedBy.length}<p class="extension-failure">
+                    Remove {usedBy.length} installed package version{usedBy.length === 1 ? "" : "s"} from this catalog first.
+                  </p>{/if}
+              </div>
+              <Badge state={item.enabled ? "healthy" : "suggested"}>{item.enabled ? "On" : "Off"}</Badge>
+              <div class="extension-actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
                   disabled={Boolean(action)}
-                /><small>A direct link to the extension archive.</small>
-              </label>
-              <label class="form-field">
-                <span>SHA-256 checksum</span><input
-                  name="sha256"
-                  required
-                  minlength="64"
-                  maxlength="64"
-                  pattern="[A-Fa-f0-9]{64}"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="64 hexadecimal characters"
-                  disabled={Boolean(action)}
-                /><small>
-                  The publisher lists this next to the download. It must contain 64 hexadecimal characters.
-                </small>
-              </label>
-              <label class="form-field">
-                <span>Catalog</span><SelectField
-                  name="registryId"
-                  label="Registry attribution"
-                  value=""
-                  options={[
-                    { value: "", label: "None (direct package)" },
-                    ...registries.filter(item => item.enabled).map(item => ({ value: item.id, label: item.name })),
-                  ]}
-                />
-              </label>
-            </form>
-          {:else}
-            <div class="extension-registry-layout">
-              <form class="settings-card extension-registry-form" onsubmit={event => void addRegistry(event)}>
-                <header>
-                  <div>
-                    <h3>Add a catalog</h3>
-                    <small>Allstarr checks the address before saving it.</small>
-                  </div>
-                </header>
-                <label class="settings-row">
-                  <div><strong>Name</strong></div>
-                  <input
-                    name="name"
-                    required
-                    maxlength="200"
-                    placeholder="Community catalog"
-                    value={suggestion?.name ?? ""}
-                  />
-                </label>
-                <label class="settings-row">
-                  <div><strong>Registry JSON URL</strong></div>
-                  <input
-                    name="registryUrl"
-                    type="url"
-                    required
-                    pattern="https://.*"
-                    placeholder="https://example.org/registry.json"
-                    value={suggestion?.url ?? ""}
-                  />
-                </label>
-                <footer>
-                  <Button type="submit" disabled={Boolean(action)}>
-                    {action === "registry:add" ? "Validating…" : "Validate and add"}
-                  </Button>
-                </footer>
-              </form>
-              <ul class="source-list extension-registry-list" aria-label="Catalogs">
-                {#each registries as item}
-                  {@const usedBy = dependencies(item)}
-                  <li class="extension-row">
-                    <span class="extension-registry-icon" aria-hidden="true"><Globe size={18} /></span>
-                    <div class="extension-copy">
-                      <span class="extension-title"><strong>{item.name}</strong></span>
-                      <p>{item.registryUrl}</p>
-                      {#if usedBy.length}<p class="extension-failure">
-                          Remove {usedBy.length} installed package version{usedBy.length === 1 ? "" : "s"} from this catalog
-                          first.
-                        </p>{/if}
-                    </div>
-                    <Badge state={item.enabled ? "healthy" : "suggested"}>{item.enabled ? "On" : "Off"}</Badge>
-                    <div class="extension-actions">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={Boolean(action)}
-                        onclick={() =>
-                          void run(
-                            `registry:${item.id}`,
-                            () => extensions.setRegistryEnabled(item, !item.enabled),
-                            `Registry ${item.enabled ? "disabled" : "enabled"}.`,
-                          )}
-                      >
-                        {action === `registry:${item.id}` ? "Saving…" : item.enabled ? "Disable" : "Enable"}
-                      </Button><Button
-                        variant="text"
-                        class="extension-remove-link"
-                        size="sm"
-                        disabled={usedBy.length > 0 || Boolean(action)}
-                        onclick={() => confirmRemoval(item)}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  </li>
-                {:else}<li class="compact-empty">
-                    <strong>No catalogs connected</strong>
-                    <p>Add a catalog's registry address to browse its extensions.</p>
-                  </li>{/each}
-              </ul>
-            </div>
-          {/if}
-        </div>
-        <footer class="dialog-actions">
-          <Dialog.Close class={buttonVariants({ variant: "text" })} disabled={Boolean(action)}>
-            Cancel
-          </Dialog.Close>{#if catalogTab === "url"}<Button
-              type="submit"
-              form="extension-install-form"
-              disabled={Boolean(action)}
-            >
-              {action === "install:" ? "Downloading and verifying…" : "Download and review"}
-            </Button>{/if}
-        </footer>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>
+                  onclick={() =>
+                    void run(
+                      `registry:${item.id}`,
+                      () => extensions.setRegistryEnabled(item, !item.enabled),
+                      `Registry ${item.enabled ? "disabled" : "enabled"}.`,
+                    )}
+                >
+                  {action === `registry:${item.id}` ? "Saving…" : item.enabled ? "Disable" : "Enable"}
+                </Button><Button
+                  variant="text"
+                  class="extension-remove-link"
+                  size="sm"
+                  disabled={usedBy.length > 0 || Boolean(action)}
+                  onclick={() => confirmRemoval(item)}
+                >
+                  Remove
+                </Button>
+              </div>
+            </li>
+          {:else}<li class="compact-empty">
+              <strong>No catalogs connected</strong>
+              <p>Add a catalog's registry address to browse its extensions.</p>
+            </li>{/each}
+        </ul>
+      </div>
+    {/if}
+    {#snippet footer()}
+      <Button
+        variant="text"
+        disabled={Boolean(action)}
+        onclick={() => {
+          catalogDialogOpen = false;
+          open = false;
+        }}
+      >
+        Cancel
+      </Button>{#if catalogTab === "url"}<Button type="submit" form="extension-install-form" disabled={Boolean(action)}>
+          {action === "install:" ? "Downloading and verifying…" : "Download and review"}
+        </Button>{/if}
+    {/snippet}
+  </AppDialog>
 {:else if loading}
   {#if view === "package"}<Skeleton
       class="panel skeleton-panel extension-skeleton"
@@ -1154,7 +1090,7 @@
             {action === "bulk" ? "Getting updates…" : `Update and review all (${bulkTargets})`}
           </Button>{/if}
       </div>
-      {#if dataUnavailable}<p class="degraded-banner" role="status">{extensionDataUnavailable}</p>{/if}
+      {#if dataUnavailable}<Notice tone="warn">{extensionDataUnavailable}</Notice>{/if}
       {#if attention.length}
         <div role="list" aria-label="Extensions" data-sveltekit-keepfocus data-sveltekit-noscroll>
           {#each attention as item (item.id)}
@@ -1216,62 +1152,7 @@
                     </Button>{/if}
                 {/snippet}
                 {#snippet menu()}
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger
-                      class="icon-button"
-                      aria-label="Manage extension"
-                      title={`More actions for ${item.displayName}`}
-                    >
-                      <MoreHorizontal size={18} aria-hidden="true" />
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                      <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-                        {#if item.permissionReviewRequired && update}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            disabled={Boolean(action)}
-                            onSelect={() => void openReview(item)}
-                          >
-                            Review permissions
-                          </DropdownMenu.Item>{/if}
-                        {#if item.active}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            disabled={Boolean(action)}
-                            onSelect={() => void run(item.id, () => extensions.disable(item), "Extension disabled.")}
-                          >
-                            Disable
-                          </DropdownMenu.Item>{/if}
-                        {#if item.hasPermissions && item.state.toLowerCase() === "active"}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            disabled={Boolean(action)}
-                            onSelect={() => confirmPermissionReview(item)}
-                          >
-                            Review access
-                          </DropdownMenu.Item>{/if}
-                        {#if item.hasPermissions && item.state.toLowerCase() === "disabled"}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            disabled={Boolean(action)}
-                            onSelect={() => confirmPermissionReview(item)}
-                          >
-                            Review and enable
-                          </DropdownMenu.Item>{/if}
-                        {#if item.state.toLowerCase() === "failed"}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            disabled={Boolean(action)}
-                            onSelect={() => void retryPackage(item)}
-                          >
-                            Retry
-                          </DropdownMenu.Item>{/if}
-                        <DropdownMenu.Separator />
-                        <DropdownMenu.Item
-                          class="bits-menu-item danger-item"
-                          disabled={Boolean(action)}
-                          onSelect={() => confirmRemoval(item)}
-                        >
-                          Uninstall
-                        </DropdownMenu.Item>
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
-                  </DropdownMenu.Root>
+                  <OverflowMenu name={item.displayName} items={extensionActions(item)} />
                 {/snippet}
               </ItemRow>
             </div>
@@ -1282,13 +1163,13 @@
   {/if}
 {:else if view === "package" && focused}
   <section class="settings-card service-extension" aria-labelledby="service-extension-title">
-    {#if dataUnavailable}<p class="degraded-banner" role="status">{extensionDataUnavailable}</p>{/if}
-    <header>
-      <div>
-        <h3 id="service-extension-title">Extension</h3>
-        <small>This source comes from an extension. Its version, updates and permissions live here.</small>
-      </div>
-    </header>
+    {#if dataUnavailable}<Notice tone="warn">{extensionDataUnavailable}</Notice>{/if}
+    <PageHeader
+      level={3}
+      id="service-extension-title"
+      title="Extension"
+      description="This source comes from an extension. Its version, updates and permissions live here."
+    />
 
     <ul class="source-list extension-list extension-package" aria-label={`${focused.displayName} extension`}>
       {@render packageRow(focused, false)}
@@ -1296,7 +1177,7 @@
   </section>
 {/if}
 
-<Dialog.Root
+<AppDialog
   bind:open={
     () => reviewOpen,
     value => {
@@ -1306,270 +1187,239 @@
       }
     }
   }
+  title="Review permissions"
+  description="The extension is downloaded and stays off while you review what it can do and where it can connect."
+  closeLabel="Close permission review"
+  busy={Boolean(action)}
+  class="extension-review-dialog"
 >
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" /><Dialog.Content class="source-dialog extension-review-dialog">
-      <header class="dialog-heading">
+  {@render installSteps(1)}
+  <div class="extension-review-body">
+    {#if reviewPackage}
+      <div class="extension-review-summary">
+        <ProviderArtwork id={reviewPackage.extensionId} definition={definition(reviewPackage)} />
         <div>
-          <Dialog.Title>Review permissions</Dialog.Title><Dialog.Description>
-            The extension is downloaded and stays off while you review what it can do and where it can connect.
-          </Dialog.Description>
+          <strong>{reviewPackage.displayName}</strong>
+          <small>
+            Version {reviewPackage.version}{reviewPackage.author ? ` · ${reviewPackage.author}` : ""}
+          </small>{#if reviewOrigin}<small>From {reviewOrigin}</small>{/if}
         </div>
-        <Dialog.Close class="icon-button" aria-label="Close permission review" disabled={Boolean(action)}>
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      {@render installSteps(1)}
-      <div class="extension-review-body">
-        {#if reviewPackage}
-          <div class="extension-review-summary">
-            <ProviderArtwork id={reviewPackage.extensionId} definition={definition(reviewPackage)} />
-            <div>
-              <strong>{reviewPackage.displayName}</strong>
-              <small>
-                Version {reviewPackage.version}{reviewPackage.author ? ` · ${reviewPackage.author}` : ""}
-              </small>{#if reviewOrigin}<small>From {reviewOrigin}</small>{/if}
-            </div>
-            <Badge state="suggested">Not running</Badge>
-          </div>
-          {@render accessSummary(reviewPackage, permissions)}
-          {#if reviewPackage.usesSignedSession}<p class="extension-flow-note">
-              After enabling, open the source to complete its sign-in step.
-            </p>{/if}
-        {/if}
-        {#if previousPackage}
-          <div class="extension-review-update">
-            <strong>Update from {previousPackage.version} to {reviewPackage?.version}</strong>
-            <div
-              class="source-capabilities"
-              aria-label={`Capability changes from ${previousPackage.version} to ${reviewPackage?.version}`}
+        <Badge state="suggested" class="normal-case">Off</Badge>
+      </div>
+      {@render accessSummary(reviewPackage, permissions)}
+      {#if reviewPackage.usesSignedSession}<p class="extension-flow-note">
+          After you turn it on, Allstarr's sign-in helper signs it in. If it can't, the source's page shows how to
+          finish.
+        </p>{/if}
+    {/if}
+    {#if previousPackage}
+      <div class="extension-review-update">
+        <strong>Update from {previousPackage.version} to {reviewPackage?.version}</strong>
+        <div
+          class="source-capabilities"
+          aria-label={`Capability changes from ${previousPackage.version} to ${reviewPackage?.version}`}
+        >
+          {#each capabilityChanges as item}<span
+              class:ready={item.change === "added"}
+              class:removed={item.change === "removed"}
             >
-              {#each capabilityChanges as item}<span
-                  class:ready={item.change === "added"}
-                  class:removed={item.change === "removed"}
-                >
-                  {item.change === "added" ? "Adds " : item.change === "removed" ? "Drops " : ""}{capabilityLabel(
-                    item.value,
-                  )}
-                </span>{/each}
-            </div>
-          </div>
-        {/if}
-        {#if permissions.length}
-          <div class="permission-bulk">
-            <strong>{reviewNeedsPermissions ? "Choose what it can access" : "Saved access"}</strong>
-            {#if reviewNeedsPermissions}<div>
-                <Button size="sm" variant="outline" disabled={Boolean(action)} onclick={() => decideAll(true)}>
-                  Allow all
-                </Button><Button
-                  size="sm"
-                  variant="outline"
-                  disabled={Boolean(action)}
-                  onclick={() => decideAll(false)}
-                >
-                  Deny all
-                </Button>
-              </div>{/if}
-          </div>
-        {/if}
-        {#if permissions.length || permissionChanges.some(item => item.change === "removed")}
-          <ul class="extension-permissions">
-            {#each permissions as item}
-              {@const copy = permissionCopy(item.permissionKind, item.permissionValue)}
-              {@const Icon = copy.icon}
-              {@const change = permissionChanges.find(
-                entry => entry.value === `${item.permissionKind}:${item.permissionValue}`,
-              )?.change}
-              <li>
-                <span class="permission-icon" aria-hidden="true"><Icon size={18} /></span>
-                <span class="permission-copy">
-                  <strong>{copy.title}</strong>
-                  <small>{copy.detail}</small>
-                  <span class="permission-tags">
-                    {#if change === "added" && previousPackage}<em class="new">New access</em>{/if}
-                    {#if item.required}<em>Required</em>{/if}
-                  </span>
-                </span>
-                {#if reviewNeedsPermissions}<div
-                    class="permission-decision"
-                    role="group"
-                    aria-label={`Decision for ${item.permissionKind}`}
-                  >
-                    <button
-                      type="button"
-                      disabled={Boolean(action)}
-                      aria-pressed={decisions[item.id] === true}
-                      onclick={() => {
-                        decisions = { ...decisions, [item.id]: true };
-                      }}
-                    >
-                      Allow
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(action)}
-                      class="deny"
-                      aria-pressed={decisions[item.id] === false}
-                      onclick={() => {
-                        decisions = { ...decisions, [item.id]: false };
-                      }}
-                    >
-                      Deny
-                    </button>
-                  </div>{:else}<Badge state="suggested">{decisions[item.id] ? "Allowed" : "Denied"}</Badge>{/if}
-              </li>
-            {/each}
-            {#each permissionChanges.filter(item => item.change === "removed") as item}
-              {@const [kind, ...rest] = item.value.split(":")}
-              {@const copy = permissionCopy(kind, rest.join(":"))}
-              <li class="removed">
-                <span class="permission-icon" aria-hidden="true"><X size={18} /></span>
-                <span class="permission-copy">
-                  <strong>Removed access</strong>
-                  <small>No longer asks to {copy.title.charAt(0).toLowerCase() + copy.title.slice(1)}</small>
-                </span>
-              </li>
-            {/each}
-          </ul>
-        {:else}<p class="extension-flow-note">This extension asks for no permissions.</p>{/if}
-      </div>
-      {#if reviewError}<p class="notice-error" role="alert">{reviewError}</p>{/if}
-      <div class="extension-review-footer">
-        <label class="permission-confirm">
-          <Checkbox bind:checked={permissionConfirmed} /><span>I understand what this extension can access.</span>
-        </label>
-        <p class="extension-review-hint">
-          {activationRetry
-            ? "Access is saved. Try again to turn on the extension."
-            : reviewKeepOff
-              ? "Save this access and keep the extension off."
-              : reviewNeedsPermissions
-                ? "Save this access and turn on the extension."
-                : "Turn on the extension with its saved access."}
-        </p>
-        <footer class="dialog-actions">
-          <Button variant="secondary" disabled={Boolean(action)} onclick={closeReview}>Close review</Button><Button
-            disabled={!permissionConfirmed ||
-              permissions.some(item => decisions[item.id] === undefined) ||
-              Boolean(action)}
-            onclick={() => void approve()}
-          >
-            {extensionReviewAction({
-              needsPermissions: reviewNeedsPermissions,
-              update: Boolean(reviewPackage?.previousPackageId),
-              keepOff: reviewKeepOff,
-              busy: action.startsWith("review:"),
-              retry: activationRetry,
-            })}
-          </Button>
-        </footer>
-      </div>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
-
-<Dialog.Root
-  bind:open={bulkOpen}
-  onOpenChange={value => {
-    if (!value) void changed();
-  }}
->
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" /><Dialog.Content class="source-dialog extension-review-dialog">
-      <header class="dialog-heading">
-        <div>
-          <Dialog.Title>Update and review extensions</Dialog.Title><Dialog.Description>
-            Approving gives each ticked extension the access listed and turns it on. Unticked ones wait for their own
-            review, where you can also deny single permissions.
-          </Dialog.Description>
+              {item.change === "added" ? "Adds " : item.change === "removed" ? "Drops " : ""}{capabilityLabel(
+                item.value,
+              )}
+            </span>{/each}
         </div>
-      </header>
-      <div class="extension-review-body">
-        {#if bulkProgress}<div class="bulk-progress" role="status">
-            <p>{bulkProgress}</p>
-            <Progress value={null} aria-label="Extension updates" />
+      </div>
+    {/if}
+    {#if permissions.length}
+      <div class="permission-bulk">
+        <strong>{reviewNeedsPermissions ? "Choose what it can access" : "Saved access"}</strong>
+        {#if reviewNeedsPermissions}<div>
+            <Button size="sm" variant="outline" disabled={Boolean(action)} onclick={() => decideAll(true)}>
+              Allow all
+            </Button><Button size="sm" variant="outline" disabled={Boolean(action)} onclick={() => decideAll(false)}>
+              Deny all
+            </Button>
           </div>{/if}
-        {#each bulkErrors as message}<p class="notice-error" role="alert">{message}</p>{/each}
-        <ul class="bulk-review-list" aria-label="Extensions to approve">
-          {#each bulkEntries as entry (entry.item.id)}
-            {@const changes = valueChanges(
-              permissionKeys(entry.permissions),
-              permissionKeys(entry.previousPermissions),
-            )}
-            {@const added = entry.permissions.filter(item =>
-              changes.some(
-                change =>
-                  change.change === "added" && change.value === `${item.permissionKind}:${item.permissionValue}`,
-              ),
-            )}
-            {@const dropped = changes.filter(change => change.change === "removed").length}
-            <li>
-              <label class="bulk-review-choice">
-                <Checkbox bind:checked={entry.approve} aria-label={`Approve and turn on ${entry.item.displayName}`} />
-                <span>
-                  <strong>{entry.item.displayName}</strong>
-                  <small>
-                    {entry.previous
-                      ? `${entry.previous.version} → ${entry.item.version}`
-                      : `Version ${entry.item.version}`}
-                  </small>
-                </span>
-              </label>
-              {#if added.length}
-                <ul class="extension-permissions">
-                  {#each added as item (item.id)}
-                    {@const copy = permissionCopy(item.permissionKind, item.permissionValue)}
-                    {@const Icon = copy.icon}
-                    <li>
-                      <span class="permission-icon" aria-hidden="true"><Icon size={18} /></span><span
-                        class="permission-copy"
-                      >
-                        <strong>{copy.title}</strong> <small>{copy.detail}</small>{#if entry.previous}<span
-                            class="permission-tags"
-                          >
-                            <em class="new">New access</em>
-                          </span>{/if}
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-              {:else}<p class="bulk-review-note">
-                  {entry.permissions.length ? "No new access" : "Asks for no access"}
-                </p>{/if}
-              {#if dropped}<p class="bulk-review-note">
-                  No longer asks for {dropped}
-                  {dropped === 1 ? "permission" : "permissions"}.
-                </p>{/if}
-            </li>
-          {/each}
-        </ul>
       </div>
-      <div class="extension-review-footer">
-        <label class="permission-confirm">
-          <Checkbox bind:checked={bulkConfirmed} disabled={!bulkEntries.length} /><span>
-            I understand what these extensions can access.
-          </span>
-        </label>
-        <footer class="dialog-actions">
-          <Button
-            variant="secondary"
-            disabled={Boolean(action)}
-            onclick={() => {
-              bulkOpen = false;
-              void changed();
-            }}
-          >
-            Close
-          </Button><Button disabled={!bulkConfirmed || !bulkChosen || Boolean(action)} onclick={() => void applyBulk()}>
-            {action === "bulk-apply" ? "Turning on…" : `Approve ${bulkChosen}`}
-          </Button>
-        </footer>
-      </div>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+    {/if}
+    {#if permissions.length || permissionChanges.some(item => item.change === "removed")}
+      <ul class="extension-permissions">
+        {#each permissions as item}
+          {@const copy = permissionCopy(item.permissionKind, item.permissionValue)}
+          {@const Icon = copy.icon}
+          {@const change = permissionChanges.find(
+            entry => entry.value === `${item.permissionKind}:${item.permissionValue}`,
+          )?.change}
+          <li>
+            <span class="permission-icon" aria-hidden="true"><Icon size={18} /></span>
+            <span class="permission-copy">
+              <strong>{copy.title}</strong>
+              <small>{copy.detail}</small>
+              <span class="permission-tags">
+                {#if change === "added" && previousPackage}<em class="new">New access</em>{/if}
+                {#if item.required}<em>Required</em>{/if}
+              </span>
+            </span>
+            {#if reviewNeedsPermissions}<div
+                class="permission-decision"
+                role="group"
+                aria-label={`Decision for ${item.permissionKind}`}
+              >
+                <button
+                  type="button"
+                  disabled={Boolean(action)}
+                  aria-pressed={decisions[item.id] === true}
+                  onclick={() => {
+                    decisions = { ...decisions, [item.id]: true };
+                  }}
+                >
+                  Allow
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(action)}
+                  class="deny"
+                  aria-pressed={decisions[item.id] === false}
+                  onclick={() => {
+                    decisions = { ...decisions, [item.id]: false };
+                  }}
+                >
+                  Deny
+                </button>
+              </div>{:else}<Badge state="suggested">{decisions[item.id] ? "Allowed" : "Denied"}</Badge>{/if}
+          </li>
+        {/each}
+        {#each permissionChanges.filter(item => item.change === "removed") as item}
+          {@const [kind, ...rest] = item.value.split(":")}
+          {@const copy = permissionCopy(kind, rest.join(":"))}
+          <li class="removed">
+            <span class="permission-icon" aria-hidden="true"><X size={18} /></span>
+            <span class="permission-copy">
+              <strong>Removed access</strong>
+              <small>No longer asks to {copy.title.charAt(0).toLowerCase() + copy.title.slice(1)}</small>
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {:else}<p class="extension-flow-note">This extension asks for no permissions.</p>{/if}
+  </div>
+  {#if reviewError}<Notice tone="error" urgent>{reviewError}</Notice>{/if}
+  {#snippet footer()}
+    <div class="review-confirm">
+      <label class="permission-confirm">
+        <Checkbox bind:checked={permissionConfirmed} /><span>I understand what this extension can access.</span>
+      </label>
+      <p class="extension-review-hint">
+        {activationRetry
+          ? "Access is saved. Try again to turn on the extension."
+          : reviewKeepOff
+            ? "Save this access and keep the extension off."
+            : reviewNeedsPermissions
+              ? "Save this access and turn on the extension."
+              : "Turn on the extension with its saved access."}
+      </p>
+    </div>
+    <Button variant="secondary" disabled={Boolean(action)} onclick={closeReview}>Close review</Button><Button
+      disabled={!permissionConfirmed || permissions.some(item => decisions[item.id] === undefined) || Boolean(action)}
+      onclick={() => void approve()}
+    >
+      {extensionReviewAction({
+        needsPermissions: reviewNeedsPermissions,
+        update: Boolean(reviewPackage?.previousPackageId),
+        keepOff: reviewKeepOff,
+        busy: action.startsWith("review:"),
+        retry: activationRetry,
+      })}
+    </Button>
+  {/snippet}
+</AppDialog>
 
-<AlertDialog.Root
+<AppDialog
+  bind:open={bulkOpen}
+  onclose={() => void changed()}
+  title="Update and review extensions"
+  description="Approving gives each ticked extension the access listed and turns it on. Unticked ones wait for their own review, where you can also deny single permissions."
+  busy={Boolean(action)}
+  class="extension-review-dialog"
+>
+  <div class="extension-review-body">
+    {#if bulkProgress}<div class="bulk-progress" role="status">
+        <p>{bulkProgress}</p>
+        <Progress value={null} aria-label="Extension updates" />
+      </div>{/if}
+    {#each bulkErrors as message}<Notice tone="error" urgent>{message}</Notice>{/each}
+    <ul class="bulk-review-list" aria-label="Extensions to approve">
+      {#each bulkEntries as entry (entry.item.id)}
+        {@const changes = valueChanges(permissionKeys(entry.permissions), permissionKeys(entry.previousPermissions))}
+        {@const added = entry.permissions.filter(item =>
+          changes.some(
+            change => change.change === "added" && change.value === `${item.permissionKind}:${item.permissionValue}`,
+          ),
+        )}
+        {@const dropped = changes.filter(change => change.change === "removed").length}
+        <li>
+          <label class="bulk-review-choice">
+            <Checkbox bind:checked={entry.approve} aria-label={`Approve and turn on ${entry.item.displayName}`} />
+            <span>
+              <strong>{entry.item.displayName}</strong>
+              <small>
+                {entry.previous ? `${entry.previous.version} → ${entry.item.version}` : `Version ${entry.item.version}`}
+              </small>
+            </span>
+          </label>
+          {#if added.length}
+            <ul class="extension-permissions">
+              {#each added as item (item.id)}
+                {@const copy = permissionCopy(item.permissionKind, item.permissionValue)}
+                {@const Icon = copy.icon}
+                <li>
+                  <span class="permission-icon" aria-hidden="true"><Icon size={18} /></span><span
+                    class="permission-copy"
+                  >
+                    <strong>{copy.title}</strong> <small>{copy.detail}</small>{#if entry.previous}<span
+                        class="permission-tags"
+                      >
+                        <em class="new">New access</em>
+                      </span>{/if}
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {:else}<p class="bulk-review-note">
+              {entry.permissions.length ? "No new access" : "Asks for no access"}
+            </p>{/if}
+          {#if dropped}<p class="bulk-review-note">
+              No longer asks for {dropped}
+              {dropped === 1 ? "permission" : "permissions"}.
+            </p>{/if}
+        </li>
+      {/each}
+    </ul>
+  </div>
+  {#snippet footer()}
+    <div class="review-confirm">
+      <label class="permission-confirm">
+        <Checkbox bind:checked={bulkConfirmed} disabled={!bulkEntries.length} /><span>
+          I understand what these extensions can access.
+        </span>
+      </label>
+    </div>
+    <Button
+      variant="secondary"
+      disabled={Boolean(action)}
+      onclick={() => {
+        bulkOpen = false;
+        void changed();
+      }}
+    >
+      Close
+    </Button><Button disabled={!bulkConfirmed || !bulkChosen || Boolean(action)} onclick={() => void applyBulk()}>
+      {action === "bulk-apply" ? "Turning on…" : `Approve ${bulkChosen}`}
+    </Button>
+  {/snippet}
+</AppDialog>
+
+<ConfirmDialog
   bind:open={
     () => confirmOpen,
     value => {
@@ -1579,66 +1429,51 @@
       }
     }
   }
+  title={reviewAccessPackage
+    ? `Review access for ${reviewAccessPackage.displayName}?`
+    : activatePackage
+      ? `Turn on ${activatePackage.displayName}?`
+      : removePackage
+        ? `Uninstall ${removePackage.displayName}?`
+        : `Remove ${removeRegistry?.name ?? "this registry"}?`}
+  description={reviewAccessPackage
+    ? "The extension runtime will stop now and remain disabled until you save a fresh permission review and reactivate it."
+    : activatePackage
+      ? "This starts the extension with the access you approved. You can turn it off or remove it from its source page."
+      : removePackage
+        ? "The package and runtime are removed. Encrypted Source accounts remain available for a later reinstall."
+        : "You can add this registry URL again later."}
+  confirmVariant={activatePackage || reviewAccessPackage ? "default" : "destructive"}
+  confirmLabel={action
+    ? reviewAccessPackage
+      ? "Stopping…"
+      : activatePackage
+        ? "Turning on…"
+        : "Removing…"
+    : reviewAccessPackage
+      ? "Stop and review"
+      : activatePackage
+        ? "Turn on"
+        : removePackage
+          ? "Uninstall"
+          : "Remove registry"}
+  disabled={Boolean(action)}
+  confirmDisabled={Boolean(activatePackage && !activationAccessReady)}
+  closeOnConfirm={false}
+  error={dialogError}
+  onConfirm={confirm}
 >
-  <AlertDialog.Portal>
-    <AlertDialog.Overlay class="dialog-overlay" /><AlertDialog.Content
-      class={`confirm-dialog${activatePackage ? " extension-activation-dialog" : ""}`}
-    >
-      <AlertDialog.Title>
-        {reviewAccessPackage
-          ? `Review access for ${reviewAccessPackage.displayName}?`
-          : activatePackage
-            ? `Turn on ${activatePackage.displayName}?`
-            : removePackage
-              ? `Uninstall ${removePackage.displayName}?`
-              : `Remove ${removeRegistry?.name ?? "this registry"}?`}
-      </AlertDialog.Title>
-      <AlertDialog.Description>
-        {reviewAccessPackage
-          ? "The extension runtime will stop now and remain disabled until you save a fresh permission review and reactivate it."
-          : activatePackage
-            ? "This starts the extension with the access you approved. You can turn it off or remove it from its source page."
-            : removePackage
-              ? "The package and runtime are removed. Encrypted Source accounts remain available for a later reinstall."
-              : "You can add this registry URL again later."}
-      </AlertDialog.Description>
-      {#if activatePackage}
-        {@render installSteps(1)}
-        <div class="extension-activation-body">
-          {#if activationAccessLoading}<p class="extension-flow-note" role="status">Loading approved access…</p>
-          {:else if activationAccessReady}{@render accessSummary(activatePackage, activationPermissions, true)}{/if}
-          {#if activatePackage.usesSignedSession}<p class="extension-flow-note">
-              Open the source after enabling to complete sign-in.
-            </p>{/if}
-        </div>
-      {/if}
-      {#if dialogError}<p class="notice-error" role="alert">{dialogError}</p>{/if}
-      <footer class="dialog-actions">
-        <AlertDialog.Cancel class={buttonVariants({ variant: "text" })} disabled={Boolean(action)}>
-          Cancel
-        </AlertDialog.Cancel><Button
-          variant={activatePackage || reviewAccessPackage ? "default" : "destructive"}
-          disabled={Boolean(action) || Boolean(activatePackage && !activationAccessReady)}
-          onclick={() => void confirm()}
-        >
-          {action
-            ? reviewAccessPackage
-              ? "Stopping…"
-              : activatePackage
-                ? "Turning on…"
-                : "Removing…"
-            : reviewAccessPackage
-              ? "Stop and review"
-              : activatePackage
-                ? "Turn on"
-                : removePackage
-                  ? "Uninstall"
-                  : "Remove registry"}
-        </Button>
-      </footer>
-    </AlertDialog.Content>
-  </AlertDialog.Portal>
-</AlertDialog.Root>
+  {#if activatePackage}
+    <div class="extension-activation-body">
+      {@render installSteps(1)}
+      {#if activationAccessLoading}<InlineLoading label="Loading approved access" />
+      {:else if activationAccessReady}{@render accessSummary(activatePackage, activationPermissions, true)}{/if}
+      {#if activatePackage.usesSignedSession}<p class="extension-flow-note">
+          Open the source after enabling to complete sign-in.
+        </p>{/if}
+    </div>
+  {/if}
+</ConfirmDialog>
 
 <style>
   .service-rows {
@@ -1774,7 +1609,7 @@
     justify-content: space-between;
     gap: var(--space-3);
     margin: 0;
-    padding: var(--space-4) var(--space-6) 0;
+    padding: 0;
     list-style: none;
   }
   .extension-setup-steps li {
@@ -1865,25 +1700,59 @@
     overflow-wrap: anywhere;
   }
   .extension-review-hint {
-    margin: var(--space-2) 0 0;
-    padding: 0 var(--space-6);
+    margin: 0;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     line-height: 1.5;
   }
-  :global(.extension-activation-dialog) {
+  /* The dialog body already pads and spaces its parts. */
+  .extension-review-body,
+  .extension-install-form {
+    padding: 0;
+    overflow: visible;
+  }
+  .extension-install-form {
+    gap: var(--space-4);
+  }
+  .extension-registry-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .extension-registry-form,
+  .dialog-list {
+    border: 1px solid var(--color-edge);
+    background: transparent;
+  }
+  .registry-fields {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-6) var(--space-4);
+  }
+  /* The confirmation sits above the actions, on its own line. */
+  :global(.extension-review-dialog .dialog-actions) {
+    flex-wrap: wrap;
+  }
+  .review-confirm {
+    display: grid;
+    flex-basis: 100%;
+    gap: var(--space-1);
+  }
+  :global(.confirm-dialog:has(.extension-activation-body)) {
     --dialog-width: 36rem;
   }
   .extension-activation-body {
+    display: grid;
+    gap: var(--space-4);
     padding: var(--space-5) var(--space-4) 0;
   }
   .extension-activation-body > .extension-flow-note {
-    margin-top: var(--space-4);
+    margin: 0;
   }
   @media (max-width: 650px) {
     .extension-setup-steps {
       gap: var(--space-2);
-      padding: var(--space-4) var(--space-4) 0;
+    }
+    .registry-fields {
+      padding-inline: var(--space-4);
     }
     .extension-setup-steps li {
       gap: var(--space-1);
@@ -1894,9 +1763,6 @@
     }
     .extension-review-summary {
       flex-wrap: wrap;
-    }
-    .extension-review-hint {
-      padding-inline: var(--space-4);
     }
   }
 </style>

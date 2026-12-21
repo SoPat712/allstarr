@@ -80,7 +80,7 @@ for (const viewport of viewports) {
       await expect(settings).not.toContainText(
         /native playlist|hybrid|materialized|write-back|projection mode|backend/i,
       );
-      await expect(settings.locator(".playlist-settings-form")).toHaveCSS("overflow-y", "auto");
+      await expect(settings.locator(".app-dialog-body")).toHaveCSS("overflow-y", "auto");
       const importCards = settings.locator(".pl-option-static");
       await expect(importCards).toHaveCount(2);
       expect(
@@ -623,11 +623,11 @@ test("Compact panel headings keep actions aligned and contained", async ({ page 
   await mockApi(page);
 
   for (const { route, heading, actions, stacked } of [
-    { route: "#/library/playlists", heading: ".library-heading", actions: ".library-actions", stacked: false },
+    { route: "#/library/playlists", heading: ".library-heading", actions: ".page-header-actions", stacked: false },
     {
       route: "#/library/cached",
       heading: ".library-downloads-heading",
-      actions: ".library-downloads-heading-actions",
+      actions: ".page-header-actions",
       stacked: false,
     },
     {
@@ -665,7 +665,7 @@ test("Compact panel headings keep actions aligned and contained", async ({ page 
   }
 
   await page.goto("#/library/playlists");
-  const playlistActions = page.locator(".library-actions");
+  const playlistActions = page.locator(".library-heading .page-header-actions");
   await expect(playlistActions.getByRole("button", { name: "Refresh playlists", exact: true })).toBeVisible();
   await expect(playlistActions.getByRole("button", { name: "Import playlist", exact: true })).toBeVisible();
   const actionButtons = await playlistActions
@@ -862,8 +862,10 @@ test("Operational tables adapt before the workspace needs horizontal scrolling",
       await page.goto(route);
       const surface = page.locator(selector);
       await expect(surface.locator(row).first()).toBeVisible();
+      // The accounts table scrolls inside its own frame, so the frame is what must not overflow.
+      const scroller = selector === ".accounts-table-wrap" ? surface.locator(".data-table-frame") : surface;
       await expect
-        .poll(() => surface.evaluate(element => element.scrollWidth - element.clientWidth), {
+        .poll(() => scroller.evaluate(element => element.scrollWidth - element.clientWidth), {
           message: `${route} fits at ${width}px`,
         })
         .toBeLessThanOrEqual(1);

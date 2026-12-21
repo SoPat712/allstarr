@@ -1,6 +1,8 @@
 <script lang="ts">
   import { releaseInbox, type FollowedReleaseArtist, type ReleaseInboxEntry, type ReleaseTracks } from "$lib/api";
   import { formatDuration } from "$lib/playlists";
+  import { formatSize } from "$lib/format-size";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { countLabel } from "$lib/count-label";
@@ -64,11 +66,9 @@
   let keepOpen = $state(false),
     action = $state(""),
     inApps = $state(false);
-  const estimatedMegabytes = $derived(
-    Math.max(
-      1,
-      Math.round(((tracks?.tracks ?? []).reduce((sum, track) => sum + (track.durationMs ?? 0), 0) * 112.5) / 1_000_000),
-    ),
+  // CD quality FLAC runs at about 112.5 bytes a millisecond.
+  const estimatedBytes = $derived(
+    Math.max(1024 * 1024, (tracks?.tracks ?? []).reduce((sum, track) => sum + (track.durationMs ?? 0), 0) * 112.5),
   );
   $effect(() => {
     void entry?.id;
@@ -132,8 +132,11 @@
         </Button>{/if}
     </div>
     <section class="release-tracks" aria-label="Tracks">
-      <h3>Tracks</h3>
-      {#if tracks?.providerId}<p class="tracks-source">From {humanize(tracks.providerId)}</p>{/if}
+      <PageHeader
+        level={3}
+        title="Tracks"
+        description={tracks?.providerId ? `From ${humanize(tracks.providerId)}` : undefined}
+      />
       {#if tracksFailed}<p>The track list could not be loaded.</p>
       {:else if !tracks}<RowsSkeleton count={4} label="Loading tracks" />
       {:else if !tracks.tracks.length}<p>No source lists this release's tracks yet.</p>
@@ -152,7 +155,7 @@
           </Button>{/if}{/if}
     </section>
     <section class="release-sources" aria-label="Available from">
-      <h3>Available from</h3>
+      <PageHeader level={3} title="Available from" />
       {#each entry.sources ?? [] as source, index (`${index}:${source.providerId}:${source.albumId}`)}<ItemRow
           title={humanize(source.providerId)}
           subtitle={`${source.title}${source.edition ? ` · ${source.edition}` : ""}`}
@@ -187,7 +190,7 @@
     bind:open={keepOpen}
     title={`Keep ${entry.title}?`}
     confirmVariant="default"
-    description={`Keeps all ${countLabel(tracks.tracks.length, "song")} permanently, about ${estimatedMegabytes.toLocaleString()} MB at CD quality.`}
+    description={`Keeps all ${countLabel(tracks.tracks.length, "song")} permanently, about ${formatSize(estimatedBytes)} at CD quality.`}
     safe="Songs you already keep stay as they are, and nothing is downloaded twice."
     confirmLabel={`Keep ${countLabel(tracks.tracks.length, "song")}`}
     disabled={Boolean(action)}
@@ -216,6 +219,8 @@
   }
   .release-sources,
   .release-tracks {
+    display: grid;
+    gap: var(--space-2);
     margin-top: var(--space-5);
   }
   .release-footer {
@@ -277,16 +282,6 @@
     color: var(--color-ink-muted);
     font-size: 0.65rem;
     text-decoration: none;
-  }
-  .tracks-source {
-    margin: calc(-1 * var(--space-2)) 0 var(--space-2);
-    font-size: var(--text-xs) !important;
-  }
-  h3 {
-    margin-bottom: var(--space-3);
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
   }
   p {
     color: var(--color-ink-muted);

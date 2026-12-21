@@ -2,10 +2,9 @@
   import { countLabel } from "$lib/count-label";
   import { toast } from "$lib/toasts";
   import { onMount, tick } from "svelte";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
+  import { Button } from "$lib/components/ui/button";
+  import { Checkbox } from "$lib/components/ui/checkbox";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
-  import { MoreHorizontal } from "@lucide/svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import {
     home,
@@ -25,7 +24,6 @@
     expectedAuthorityForScope,
     manualMatchAuthority,
   } from "$lib/matching-api";
-  import MatchesPanel from "$lib/components/MatchesPanel.svelte";
   import MatchKindSwitch from "$lib/components/MatchKindSwitch.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
@@ -34,8 +32,12 @@
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { ChevronRight, X } from "@lucide/svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import DataTable from "$lib/components/patterns/DataTable.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import { formatCount } from "$lib/intelligence";
+  import { ChevronRight } from "@lucide/svelte";
   import {
     currentSong,
     defaultMatchFilter,
@@ -48,7 +50,6 @@
   } from "$lib/matches-presentation";
   import { installMatchSearchShortcut, takeMatchSearchRequest } from "$lib/matches-search";
   import { reportHref } from "$lib/support";
-  import BulkRematchDialog from "$lib/components/BulkRematchDialog.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
@@ -113,11 +114,18 @@
   let bulkConfirmOpen = $state(false);
 
   let dialogOpen = $state(false);
+  // The song panel loads the first time a song opens, keeping the Matches page inside its size budget.
+  let panelUsed = $state(false);
+  $effect(() => {
+    if (dialogOpen) panelUsed = true;
+  });
   let initialReviewOpened = $state(false);
   let selected = $state<MatchReviewItem | null>(null);
   let destructiveOpen = $state(false);
   let destructive = $state<DestructiveAction | null>(null);
   let rematchAllOpen = $state(false);
+  // The rematch dialog loads the first time it opens, keeping the Matches page inside its size budget.
+  let rematchAllUsed = $state(false);
 
   const provider = (providerId: string) => findProviderDefinition(providers, providerId);
 
@@ -711,61 +719,47 @@
 
 <svelte:window onkeydown={keys} />
 
+<!-- On a phone each song is one row of its own; column headings would name nothing. -->
+{#snippet noHeader()}{/snippet}
+
 {#snippet rowMenu(match: MatchReviewItem)}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger
-      class={`${buttonVariants({ variant: "text", size: "icon" })} row-menu`}
-      disabled={Boolean(action)}
-      aria-label={`More actions for ${match.title || "song"}`}
-    >
-      <MoreHorizontal size={18} aria-hidden="true" />
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={4} align="end">
-        <DropdownMenu.Item
-          class="bits-menu-item"
-          onSelect={() => {
-            openMatch(match);
-            lyricsRequest++;
-          }}
-          disabled={!match.canonicalRecordingId}
-        >
-          Wrong lyrics?
-        </DropdownMenu.Item>
-        <DropdownMenu.Item
-          class="bits-menu-item"
-          onSelect={() =>
-            (window.location.hash = reportHref({ externalSnapshotId: match.externalSnapshotId }, "/library/matches"))}
-        >
-          Report a problem
-        </DropdownMenu.Item>
-        <DropdownMenu.Item class="bits-menu-item" onSelect={() => void rematch(match)}>Rematch</DropdownMenu.Item>
-        <DropdownMenu.Item
-          class="bits-menu-item danger-item"
-          disabled={!canEditAuthorityScope(match, "personal")}
-          onSelect={() => confirm("reject", match)}
-        >
-          Nothing fits
-        </DropdownMenu.Item>
-        {#each match.manualAuthorities ?? [] as authority (authority.id)}
-          <DropdownMenu.Item
-            class="bits-menu-item"
-            disabled={!canEditAuthority(authority)}
-            onSelect={() => confirmAuthority("manual_rematch", match, authority)}
-          >
-            Clear {authorityScopeOf(authority)} and rematch
-          </DropdownMenu.Item>
-          <DropdownMenu.Item
-            class="bits-menu-item danger-item"
-            disabled={!canEditAuthority(authority)}
-            onSelect={() => confirmAuthority("manual_delete", match, authority)}
-          >
-            Clear {authorityScopeOf(authority)}
-          </DropdownMenu.Item>
-        {/each}
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu.Root>
+  <OverflowMenu
+    name={match.title || "song"}
+    disabled={Boolean(action)}
+    items={[
+      {
+        label: "Wrong lyrics?",
+        disabled: !match.canonicalRecordingId,
+        onSelect: () => {
+          openMatch(match);
+          lyricsRequest++;
+        },
+      },
+      {
+        label: "Report a problem",
+        onSelect: () =>
+          (window.location.hash = reportHref({ externalSnapshotId: match.externalSnapshotId }, "/library/matches")),
+      },
+      { label: "Rematch", onSelect: () => void rematch(match) },
+      ...(match.manualAuthorities ?? []).map(authority => ({
+        label: `Clear ${authorityScopeOf(authority)} and rematch`,
+        disabled: !canEditAuthority(authority),
+        onSelect: () => confirmAuthority("manual_rematch", match, authority),
+      })),
+      {
+        label: "Nothing fits",
+        destructive: true,
+        disabled: !canEditAuthorityScope(match, "personal"),
+        onSelect: () => confirm("reject", match),
+      },
+      ...(match.manualAuthorities ?? []).map(authority => ({
+        label: `Clear ${authorityScopeOf(authority)}`,
+        destructive: true,
+        disabled: !canEditAuthority(authority),
+        onSelect: () => confirmAuthority("manual_delete", match, authority),
+      })),
+    ]}
+  />
 {/snippet}
 
 {#if loading}
@@ -783,7 +777,7 @@
               variant="outline"
               size="sm"
               disabled={Boolean(action) || refreshing}
-              onclick={() => (rematchAllOpen = true)}
+              onclick={() => (rematchAllOpen = rematchAllUsed = true)}
             >
               Rematch songs
             </Button>{/if}
@@ -794,14 +788,14 @@
               label: `${countLabel(data.stats.total, "song")} from ${countLabel(data.stats.playlistCount, "playlist")}`,
               emphasis: true,
             },
-            { label: `${counts.needs.toLocaleString()} ${counts.needs === 1 ? "needs" : "need"} a look`, tone: "warn" },
+            { label: `${formatCount(counts.needs)} ${counts.needs === 1 ? "needs" : "need"} a look`, tone: "warn" },
             ...(threshold == null ? [] : [{ label: `Matches above ${percent(threshold)} are accepted on their own` }]),
           ]}
         />
         <div
           class="match-status-bar"
           role="img"
-          aria-label={breakdown.map(item => `${item.label}: ${item.value.toLocaleString()}`).join(", ")}
+          aria-label={breakdown.map(item => `${item.label}: ${formatCount(item.value)}`).join(", ")}
         >
           {#each breakdown as item}{#if item.value}<span style:background={item.color} style:flex-grow={item.value}
               ></span>{/if}{/each}
@@ -809,14 +803,14 @@
         <ul class="match-legend" aria-label="Status breakdown">
           {#each breakdown as item}<li>
               <span class="legend-swatch" style:background={item.color}></span>{item.label}
-              <strong>{item.value.toLocaleString()}</strong>
+              <strong>{formatCount(item.value)}</strong>
             </li>{/each}
         </ul>
       </header>
-      {#if error || providerError}<div class="degraded-banner" role="status">
-          <p>{error || providerError}</p>
-          <Button variant="text" onclick={() => void retryLoad()}>Try again</Button>
-        </div>{/if}
+      {#if error || providerError}<Notice tone="warn" class="matches-notice">
+          {error || providerError}
+          {#snippet action()}<Button variant="text" onclick={() => void retryLoad()}>Try again</Button>{/snippet}
+        </Notice>{/if}
       <div class="matches-controls">
         <FilterSegments
           options={[
@@ -880,11 +874,10 @@
       {#if counts.needs === 0}<div class="quiet-success"><EmptyState title="Nothing needs you right now" /></div>{/if}
       {#if bulkMode && visibleMatches.length}<div class="mapping-select-bar">
           <label class="select-target">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={pageChosen > 0 && pageChosen === pageIds.length}
               indeterminate={pageChosen > 0 && pageChosen < pageIds.length}
-              onchange={togglePage}
+              onCheckedChange={togglePage}
               aria-label="Select all songs on this page"
             /> Select page
           </label>
@@ -894,14 +887,20 @@
         </div>{/if}
       <div class="mapping-rows" bind:this={rowsElement}>
         {#if visibleMatches.length}
-          <table class="matches-table">
-            {#if !phoneLayout}<thead>
-                <tr>
-                  {#if bulkMode}<th class="check-cell"><span class="sr-only">Select</span></th>{/if}<th>
-                    From your playlist
-                  </th><th>Plays as</th><th>Sure</th><th>What differs</th><th><span class="sr-only">Actions</span></th>
-                </tr>
-              </thead>{/if}
+          <DataTable
+            label="Matches"
+            class="matches-table"
+            fixed
+            head={phoneLayout ? noHeader : undefined}
+            columns={[
+              ...(bulkMode ? [{ key: "select", label: "", srLabel: "Select", width: "44px" }] : []),
+              { key: "source", label: "From your playlist", width: "32%" },
+              { key: "plays", label: "Plays as", width: "20%" },
+              { key: "sure", label: "Sure", width: "84px" },
+              { key: "differs", label: "What differs" },
+              { key: "actions", label: "", srLabel: "Actions", width: "80px" },
+            ]}
+          >
             <tbody>
               {#each visibleMatches as match (match.externalSnapshotId)}
                 {@const target = rowSong(match)}{@const row = rowChips(match, target)}{@const differences =
@@ -938,11 +937,10 @@
                     </td>
                   {:else}
                     {#if bulkMode}<td class="desktop-cell check-cell">
-                        <label class="select-target">
-                          <input
-                            type="checkbox"
+                        <label class="select-target table-control">
+                          <Checkbox
                             checked={chosen.has(match.externalSnapshotId)}
-                            onchange={() => toggleChosen(match)}
+                            onCheckedChange={() => toggleChosen(match)}
                             aria-label={`Select ${match.title || "song"}`}
                           />
                         </label>
@@ -950,21 +948,22 @@
                     <td class="desktop-cell source-cell">
                       <button
                         type="button"
-                        class="open-match"
+                        class="row-button open-match"
                         aria-label={`Open match for ${match.title || "song"}`}
                         onclick={() => openMatch(match)}
-                      ></button>
-                      <div class="source-copy">
-                        <MediaArtwork url={sourceArtwork(match)} />
-                        <div>
-                          <strong>{match.title}</strong>
-                          <small>
-                            {match.artist}{match.album ? ` · ${match.album}` : ""}
-                          </small>{#if rowPlaylists(match).length}<small class="playlist-names">
-                              {rowPlaylists(match).join(", ")}
-                            </small>{/if}
-                        </div>
-                      </div>
+                      >
+                        <span class="source-copy">
+                          <MediaArtwork url={sourceArtwork(match)} />
+                          <span>
+                            <strong>{match.title}</strong>
+                            <small>
+                              {match.artist}{match.album ? ` · ${match.album}` : ""}
+                            </small>{#if rowPlaylists(match).length}<small class="playlist-names">
+                                {rowPlaylists(match).join(", ")}
+                              </small>{/if}
+                          </span>
+                        </span>
+                      </button>
                     </td>
                     <td class="desktop-cell">
                       <div class="plays-as">
@@ -989,7 +988,7 @@
                       </div>
                     </td>
                     <td class="desktop-cell actions-cell">
-                      <div class="row-actions">
+                      <div class="row-actions touch-targets">
                         {@render rowMenu(match)}<span class="row-chevron" aria-hidden="true">
                           <ChevronRight size={16} />
                         </span>
@@ -999,14 +998,14 @@
                 </tr>
               {/each}
             </tbody>
-          </table>
+          </DataTable>
         {:else}<EmptyState title="No songs in this filter" description="Try another filter or search." />{/if}
       </div>
       {#if data.pagination.totalPages > 1}<nav class="mapping-pagination" aria-label="Match review pages">
           <span>{countLabel(data.pagination.total, "song")}</span>
           <div>
             <Button variant="text" disabled={page <= 1} onclick={() => goToPage(page - 1)}>Previous</Button><span>
-              Page {page.toLocaleString()} of {data.pagination.totalPages.toLocaleString()}
+              Page {formatCount(page)} of {formatCount(data.pagination.totalPages)}
             </span><Button
               variant="text"
               disabled={page >= data.pagination.totalPages}
@@ -1057,49 +1056,53 @@
         </div>{/if}
     </article>
   </section>
-  <MatchesPanel
-    bind:open={dialogOpen}
-    match={selected}
-    {providers}
-    {backend}
-    {acceptRequest}
-    {lyricsRequest}
-    playlists={selected ? rowPlaylists(selected) : []}
-    onSaved={matchSaved}
-    onReject={(match, scope) => confirm("reject", match, scope)}
-    onRematch={rematch}
-    onPrevious={visibleMatches.findIndex(item => item.externalSnapshotId === activeId) > 0
-      ? () => moveSelected(-1)
-      : undefined}
-    onNext={visibleMatches.findIndex(item => item.externalSnapshotId === activeId) < visibleMatches.length - 1
-      ? () => moveSelected(1)
-      : undefined}
-  >
-    {#snippet authorities()}{#if selected?.manualAuthorities?.length}<section aria-label="Saved decisions">
-          <h3 class="sec-label">Saved decisions</h3>
-          {#each selected.manualAuthorities as authority}<div class="manual-authority-row">
-              <strong>{authorityLabel(authority)}</strong>
-              <small>{authority.reason} · {authorityState(selected, authority)}</small>
-              <div>
-                <Button
-                  variant="text"
-                  disabled={Boolean(action) || !canEditAuthority(authority)}
-                  onclick={() => confirmAuthority("manual_rematch", selected!, authority)}
-                >
-                  Clear {authorityScopeOf(authority)} and rematch
-                </Button>
-                <Button
-                  variant="text"
-                  disabled={Boolean(action) || !canEditAuthority(authority)}
-                  onclick={() => confirmAuthority("manual_delete", selected!, authority)}
-                >
-                  Clear {authorityScopeOf(authority)}
-                </Button>
-              </div>
-            </div>{/each}
-        </section>{/if}{/snippet}
-  </MatchesPanel>
-  <BulkRematchDialog kind="automatic" bind:open={rematchAllOpen} onQueued={rematchAllQueued} />
+  {#if panelUsed}{#await import("$lib/components/MatchesPanel.svelte") then { default: MatchesPanel }}<MatchesPanel
+        bind:open={dialogOpen}
+        match={selected}
+        {providers}
+        {backend}
+        {acceptRequest}
+        {lyricsRequest}
+        playlists={selected ? rowPlaylists(selected) : []}
+        onSaved={matchSaved}
+        onReject={(match, scope) => confirm("reject", match, scope)}
+        onRematch={rematch}
+        onPrevious={visibleMatches.findIndex(item => item.externalSnapshotId === activeId) > 0
+          ? () => moveSelected(-1)
+          : undefined}
+        onNext={visibleMatches.findIndex(item => item.externalSnapshotId === activeId) < visibleMatches.length - 1
+          ? () => moveSelected(1)
+          : undefined}
+      >
+        {#snippet authorities()}{#if selected?.manualAuthorities?.length}<section aria-label="Saved decisions">
+              <h3 class="sec-label">Saved decisions</h3>
+              {#each selected.manualAuthorities as authority}<div class="manual-authority-row">
+                  <strong>{authorityLabel(authority)}</strong>
+                  <small>{authority.reason} · {authorityState(selected, authority)}</small>
+                  <div>
+                    <Button
+                      variant="text"
+                      disabled={Boolean(action) || !canEditAuthority(authority)}
+                      onclick={() => confirmAuthority("manual_rematch", selected!, authority)}
+                    >
+                      Clear {authorityScopeOf(authority)} and rematch
+                    </Button>
+                    <Button
+                      variant="text"
+                      disabled={Boolean(action) || !canEditAuthority(authority)}
+                      onclick={() => confirmAuthority("manual_delete", selected!, authority)}
+                    >
+                      Clear {authorityScopeOf(authority)}
+                    </Button>
+                  </div>
+                </div>{/each}
+            </section>{/if}{/snippet}
+      </MatchesPanel>{/await}{/if}
+  {#if rematchAllUsed}{#await import("$lib/components/BulkRematchDialog.svelte") then { default: BulkRematchDialog }}<BulkRematchDialog
+        kind="automatic"
+        bind:open={rematchAllOpen}
+        onQueued={rematchAllQueued}
+      />{/await}{/if}
   <ConfirmDialog
     bind:open={bulkConfirmOpen}
     title={bulkConfirm === "reject"
@@ -1120,22 +1123,20 @@
     onConfirm={applyDestructive}
   />
 {/if}
-<Dialog.Root bind:open={shortcutsOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" /><Dialog.Content class="shortcuts-card">
-      <Dialog.Title>Matches shortcuts</Dialog.Title><Dialog.Description>
-        Use these keys while you are outside a text field.
-      </Dialog.Description>
-      <dl>
-        {#each [["↑ / ↓", "Previous / next song"], ["Enter", "Open song"], ["A", "Use selected version and choose scope"], ["R", "Rematch selected song"], ["/", "Focus search"], ["Esc", "Close panel"], ["?", "Show shortcuts"]] as [key, label]}<div>
-            <dt><kbd>{key}</kbd></dt>
-            <dd>{label}</dd>
-          </div>{/each}
-      </dl>
-      <Dialog.Close class="icon-button" aria-label="Close shortcuts"><X size={18} /></Dialog.Close>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+<AppDialog
+  bind:open={shortcutsOpen}
+  size="sm"
+  title="Matches shortcuts"
+  description="Use these keys while you are outside a text field."
+  closeLabel="Close shortcuts"
+>
+  <dl class="shortcut-keys">
+    {#each [["↑ / ↓", "Previous / next song"], ["Enter", "Open song"], ["A", "Use selected version and choose scope"], ["R", "Rematch selected song"], ["/", "Focus search"], ["Esc", "Close panel"], ["?", "Show shortcuts"]] as [key, label]}<div>
+        <dt><kbd>{key}</kbd></dt>
+        <dd>{label}</dd>
+      </div>{/each}
+  </dl>
+</AppDialog>
 
 <style>
   .mapping-queue {
@@ -1235,47 +1236,15 @@
   .mapping-rows {
     min-width: 0;
   }
-  .matches-table {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: collapse;
-    font-size: 0.8125rem;
-  }
-  .matches-table th {
-    text-align: left;
-    font-weight: 500;
-    color: var(--color-ink-muted);
-    padding: var(--space-2);
-    font-size: var(--text-xs);
-    border-bottom: 1px solid var(--color-edge);
-  }
-  .matches-table th:nth-last-child(5) {
-    width: 32%;
-  }
-  .matches-table th:nth-last-child(4) {
-    width: 20%;
-  }
-  .matches-table th:nth-last-child(3) {
-    width: 84px;
-  }
-  .matches-table th:last-child {
-    width: 80px;
+  .mapping-queue > :global(.matches-notice) {
+    margin-bottom: var(--space-4);
   }
   .mapping-row {
     display: table-row;
-    position: relative;
     height: 64px;
     padding: 0;
     border: 0;
     color: var(--color-ink);
-  }
-  .mapping-row td {
-    padding: var(--space-2);
-    border-bottom: 1px solid var(--color-edge);
-    vertical-align: middle;
-  }
-  .mapping-row:hover {
-    background: color-mix(in srgb, var(--color-ink) 5%, transparent);
   }
   .mapping-row.chosen {
     background: color-mix(in srgb, var(--color-signal) 9%, transparent);
@@ -1283,25 +1252,18 @@
   .mapping-row.needs-review .source-cell {
     box-shadow: inset 3px 0 var(--warning);
   }
-  .open-match {
-    position: absolute;
-    inset: 0;
+  .mapping-row .open-match {
+    display: block;
     width: 100%;
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-    z-index: 1;
-    border-radius: var(--radius-sm);
+    min-width: 0;
+    font-weight: inherit;
   }
-  .open-match:focus-visible {
+  .mapping-row .open-match:focus-visible {
+    outline: 0;
+  }
+  .mapping-row .open-match:focus-visible::after {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
-  }
-  .source-copy,
-  .plays-as,
-  .difference-chips {
-    pointer-events: none;
-    position: relative;
   }
   .source-copy {
     display: flex;
@@ -1314,7 +1276,7 @@
     height: 36px;
     flex: none;
   }
-  .source-copy > div {
+  .source-copy > span {
     min-width: 0;
   }
   .source-copy strong,
@@ -1365,17 +1327,13 @@
     color: var(--success);
     background: transparent;
   }
-  .actions-cell {
-    position: relative;
-  }
   .row-actions {
     display: flex;
     min-height: 44px;
     align-items: center;
     justify-content: flex-end;
   }
-  .row-actions :global(button),
-  :global(.row-menu) {
+  .row-actions :global(button) {
     position: relative;
     z-index: 2;
     width: 32px;
@@ -1384,22 +1342,19 @@
     padding: 0;
     color: var(--color-ink-muted);
   }
+  /* Room for the menu and the chevron side by side inside the 80px column. */
+  .mapping-row .actions-cell {
+    padding-inline: var(--space-2);
+  }
   /* A cue only: the row's own button, which covers the row, opens the match. */
   .row-chevron {
     display: inline-flex;
+    flex: none;
     width: 32px;
     height: 32px;
     align-items: center;
     justify-content: center;
     color: var(--color-ink-muted);
-  }
-  .check-cell {
-    width: 44px;
-    position: relative;
-  }
-  .check-cell .select-target {
-    position: relative;
-    z-index: 2;
   }
   .select-target {
     display: inline-flex;
@@ -1409,11 +1364,6 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-  }
-  input[type="checkbox"] {
-    accent-color: var(--color-signal);
-    width: 18px;
-    height: 18px;
   }
   .mapping-select-bar {
     display: flex;
@@ -1466,29 +1416,16 @@
     display: flex;
     flex-wrap: wrap;
   }
-  :global(.shortcuts-card) {
-    position: fixed;
-    z-index: var(--layer-dialog);
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(420px, calc(100vw - 32px));
-    background: var(--color-panel);
-    padding: var(--space-6);
-    border-radius: var(--radius-xl);
+  .shortcut-keys {
+    margin: 0;
   }
-  :global(.shortcuts-card dl > div) {
+  .shortcut-keys > div {
     display: flex;
     gap: var(--space-4);
     margin-block: var(--space-2);
   }
-  :global(.shortcuts-card dd) {
+  .shortcut-keys dd {
     margin: 0;
-  }
-  :global(.shortcuts-card > .icon-button) {
-    position: absolute;
-    top: var(--space-2);
-    right: var(--space-2);
   }
   @media (min-width: 1100px) {
     .matches-toolbar {
@@ -1502,11 +1439,10 @@
     .matches-toolbar {
       flex-wrap: wrap;
     }
-    .matches-table,
-    .matches-table tbody {
+    .mapping-rows :global(.matches-table),
+    .mapping-rows :global(.matches-table tbody) {
       display: block;
     }
-    .matches-table thead,
     .desktop-cell {
       display: none;
     }
@@ -1519,7 +1455,7 @@
       padding: 0;
       border: 0;
     }
-    .matches-table {
+    .mapping-rows :global(.matches-table) {
       table-layout: auto;
     }
     .mapping-bulk {

@@ -6,6 +6,8 @@
     description = "",
     open = $bindable(false),
     placement = "card",
+    summaryLabel,
+    ariaLabel,
     class: className = "",
     children,
   }: {
@@ -14,13 +16,17 @@
     open?: boolean;
     // "card" is a card's last row, "standalone" is a card of its own, "flush" lines up with the content around it, as in a side panel.
     placement?: "card" | "standalone" | "flush";
+    /** A fuller name for screen readers when the visible label leans on its surroundings. */
+    summaryLabel?: string;
+    /** A name for the whole fold as a group, when its summary line changes (counts, state). */
+    ariaLabel?: string;
     class?: string;
     children?: Snippet;
   } = $props();
 </script>
 
-<details class={`settings-fold ${className}`} data-placement={placement} bind:open>
-  <summary>
+<details class={`settings-fold ${className}`} data-placement={placement} aria-label={ariaLabel} bind:open>
+  <summary aria-label={summaryLabel}>
     {label}{#if description}: {description}{/if}
   </summary>
   {@render children?.()}

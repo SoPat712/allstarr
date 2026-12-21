@@ -4,6 +4,8 @@
   import { playlistRemovalConfirmation } from "$lib/playlists";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { Button } from "$lib/components/ui/button";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
 
   let {
     open = $bindable(false),
@@ -42,10 +44,10 @@
   {onConfirm}
 >
   {#if loading}
-    <p class="removal-preview-status" role="status">Checking songs added in Jellyfin…</p>
+    <div class="removal-preview-status"><InlineLoading label="Checking songs added in Jellyfin" /></div>
   {:else if previewError}
     <div class="removal-preview-error">
-      <p class="notice-error" role="alert">{previewError}</p>
+      <Notice tone="error" urgent>{previewError}</Notice>
       <Button variant="text" {disabled} onclick={() => void onRetry()}>Try again</Button>
     </div>
   {:else if preview && copy.userAddedSummary}
@@ -65,7 +67,6 @@
 </ConfirmDialog>
 
 <style>
-  .removal-preview-status,
   .removal-songs {
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
@@ -83,8 +84,8 @@
     justify-items: start;
     gap: var(--space-2);
   }
-  .removal-preview-error p {
-    margin: 0;
+  .removal-preview-error :global(.notice) {
+    justify-self: stretch;
   }
   .removal-songs {
     display: grid;

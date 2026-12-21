@@ -21,8 +21,9 @@
   import { importPhase } from "$lib/history-import";
   import { progressDetails } from "$lib/jobs";
   import { toast } from "$lib/toasts";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Dialog } from "$lib/components/ui/dialog";
+  import { Button } from "$lib/components/ui/button";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
@@ -416,10 +417,9 @@
 </script>
 
 <div class="for-you">
-  <div class="section-heading">
-    <h2>{greeting(new Date().getHours(), listenerName)}</h2>
-    <div class="page-actions"><Button onclick={() => void startMix()}>Start a mix</Button></div>
-  </div>
+  <PageHeader title={greeting(new Date().getHours(), listenerName)}>
+    {#snippet actions()}<Button onclick={() => void startMix()}>Start a mix</Button>{/snippet}
+  </PageHeader>
   <PageStatus
     items={[
       {
@@ -432,17 +432,16 @@
     ]}
   />
   {#if loading}{#each ["Made for you", "Moods"] as title}<section aria-label={`Loading ${title}`}>
-        <h2>{title}</h2>
+        <PageHeader {title} />
         <RowsSkeleton count={3} />
       </section>{/each}
   {:else}
     {#if checklist}<section class="settings-card checklist" aria-label="Get more from your mixes">
-        <header>
-          <h2>Get more from your mixes</h2>
-          <button type="button" class="icon-button" aria-label="Hide tips" onclick={hide}>
-            <X size={18} aria-hidden="true" />
-          </button>
-        </header>
+        <PageHeader level={3} title="Get more from your mixes">
+          {#snippet actions()}<button type="button" class="icon-button" aria-label="Hide tips" onclick={hide}>
+              <X size={18} aria-hidden="true" />
+            </button>{/snippet}
+        </PageHeader>
         {#if !dailyReady}<div class="check-row">
             <span>
               Listen to {remaining ? `about ${countLabel(Number(remaining), "more song")}` : "more songs"} — or import your
@@ -541,31 +540,20 @@
       await load();
     }}
   />{/if}
-<Dialog.Root bind:open={importOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" /><Dialog.Content class="source-dialog">
-      <header>
-        <div>
-          <Dialog.Title>Bring in your history</Dialog.Title><Dialog.Description>
-            Start your mixes with the music you've already played.
-          </Dialog.Description>
-        </div>
-        <Dialog.Close type="button" class="icon-button" aria-label="Close history">
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      <IntelligenceHistoryImports
-        onchanged={async () => {
-          await pending;
-          await load();
-        }}
-      />
-      <footer class="dialog-actions">
-        <Dialog.Close type="button" class={buttonVariants({ variant: "secondary" })}>Done</Dialog.Close>
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+<AppDialog
+  bind:open={importOpen}
+  title="Bring in your history"
+  description="Start your mixes with the music you've already played."
+  closeLabel="Close history"
+>
+  <IntelligenceHistoryImports
+    onchanged={async () => {
+      await pending;
+      await load();
+    }}
+  />
+  {#snippet footer()}<Button variant="secondary" onclick={() => (importOpen = false)}>Done</Button>{/snippet}
+</AppDialog>
 <ConfirmDialog
   bind:open={addAllOpen}
   title={`Add ${countLabel(addAllCards.length, "mix", "mixes")} to your apps?`}
@@ -585,25 +573,6 @@
   .for-you > :global(section) {
     min-width: 0;
   }
-  .page-actions {
-    display: flex;
-    min-width: 0;
-    max-width: 100%;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-  .section-heading,
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-  h2 {
-    font-size: 1.125rem;
-  }
   .muted {
     color: var(--color-ink-muted);
   }
@@ -613,12 +582,10 @@
   .checklist {
     padding: var(--surface-gutter);
   }
-  .checklist header {
+  /* The card already has its padding; the dismiss button stays beside the title. */
+  .checklist > :global(.page-header) {
     flex-wrap: nowrap;
     padding: 0;
-  }
-  .checklist h2 {
-    font-size: var(--text-sm);
   }
   .check-row {
     display: grid;
@@ -633,18 +600,6 @@
   }
   .check-row + .check-row {
     border-top: 1px solid var(--color-edge);
-  }
-  @media (max-width: 899px) {
-    .page-actions {
-      width: 100%;
-    }
-    .page-actions :global([data-slot="button"]) {
-      max-width: 100%;
-      height: auto;
-      min-height: var(--control-md);
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
   }
   @media (max-width: 600px) {
     .check-row {

@@ -1,8 +1,13 @@
 <script lang="ts">
   import { adminUrl } from "$lib/admin-url";
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { X } from "@lucide/svelte";
+  import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import EmptyState from "$lib/components/patterns/EmptyState.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import {
     matchReview,
     type MatchAuthorityScope,
@@ -11,7 +16,6 @@
     type ProviderDefinition,
     type PlayTraceChoice,
   } from "$lib/api";
-  import RecordingLyricsPicker from "$lib/components/RecordingLyricsPicker.svelte";
   import ArtworkSimilarity from "$lib/components/ArtworkSimilarity.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
@@ -103,6 +107,20 @@
   function providerName(providerId?: string | null) {
     if (!providerId || providerId === "local") return backend.toLowerCase() === "jellyfin" ? "Jellyfin" : backend;
     return providerDisplayName(providers, providerId);
+  }
+
+  // The song under the title: who it's by, where it came from and the facts that tell versions apart.
+  function sourceLine(item: MatchReviewItem) {
+    return [
+      item.artist || "Unknown artist",
+      providerName(item.providerId),
+      item.album,
+      formatDuration(item.durationMilliseconds),
+      item.isrc ? `ISRC ${item.isrc}` : "",
+      item.isExplicit == null ? "" : item.isExplicit ? "Explicit" : "Not explicit",
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   function candidateProvider(candidate: MatchReviewItem["candidates"][number]) {
@@ -235,466 +253,498 @@
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay match-dialog-overlay" />
-    <Dialog.Content class="match-dialog" preventScroll={false}>
-      {#if match}
-        <header class="match-header">
-          <span class="media-art mapping-art match-source-art">
-            {#if match.sourceArtworkUrl}<img src={adminUrl(match.sourceArtworkUrl)} alt="" />{:else}<ProviderMark
-                id={match.providerId}
-                definition={provider(match.providerId)}
-              />{/if}
-          </span>
-          <div class="match-header-copy">
-            <Dialog.Title>{match.title || "Unknown track"}</Dialog.Title>
-            <Dialog.Description>
-              {match.artist || "Unknown artist"} · {providerName(match.providerId)}
-            </Dialog.Description>
-            <p class="match-source-facts">
-              {#if match.album}<span>{match.album}</span>{/if}
-              <span>{formatDuration(match.durationMilliseconds)}</span>
-              {#if match.isrc}<span>ISRC {match.isrc}</span>{/if}
-              {#if match.isExplicit != null}<span>{match.isExplicit ? "Explicit" : "Not explicit"}</span>{/if}
-            </p>
+<AppDialog
+  bind:open
+  nested
+  size="lg"
+  preventScroll={false}
+  title={match?.title || "Unknown track"}
+  description={match ? sourceLine(match) : undefined}
+  closeLabel="Close match dialog"
+  class="match-review-dialog"
+>
+  {#snippet media()}
+    {#if match}<span class="media-art mapping-art match-source-art">
+        {#if match.sourceArtworkUrl}<img src={adminUrl(match.sourceArtworkUrl)} alt="" />{:else}<ProviderMark
+            id={match.providerId}
+            definition={provider(match.providerId)}
+          />{/if}
+      </span>{/if}
+  {/snippet}
+  {#if match}
+    {#if showLyrics && match.canonicalRecordingId}
+      <div class="lyrics-review">
+        <!-- Loaded when lyrics are opened, keeping the Matches page inside its size budget. -->
+        {#await import("./RecordingLyricsPicker.svelte") then { default: RecordingLyricsPicker }}<RecordingLyricsPicker
+            recordingId={match.canonicalRecordingId}
+            {providers}
+            allowHousehold={allowedAuthorityScopes(match).includes("household")}
+          />{/await}
+      </div>
+    {:else}
+      {#if !onChoose && allowedAuthorityScopes(match).includes("household")}
+        <fieldset class="authority-scope-picker" disabled={saving}>
+          <legend>Save decision for</legend>
+          <div class="authority-scope-options">
+            <label class:active={authorityScope === "personal"}>
+              <input
+                bind:group={authorityScope}
+                type="radio"
+                value="personal"
+                disabled={!canEditAuthorityScope(match, "personal")}
+              />
+              <span>
+                <strong>Only me</strong> <small>Overrides the household decision for your account.</small>
+              </span>
+            </label>
+            <label class:active={authorityScope === "household"}>
+              <input
+                bind:group={authorityScope}
+                type="radio"
+                value="household"
+                disabled={!canEditAuthorityScope(match, "household")}
+              />
+              <span>
+                <strong>Household</strong> <small>Applies when a listener has no personal decision.</small>
+              </span>
+            </label>
           </div>
-          <Dialog.Close class="icon-button" aria-label="Close match dialog">
-            <X size={18} aria-hidden="true" />
-          </Dialog.Close>
-        </header>
+        </fieldset>
+      {/if}
 
-        {#if showLyrics && match.canonicalRecordingId}
-          <div class="match-section lyrics-review">
-            <RecordingLyricsPicker
-              recordingId={match.canonicalRecordingId}
-              {providers}
-              allowHousehold={allowedAuthorityScopes(match).includes("household")}
-            />
-          </div>
-        {:else}
-          {#if !onChoose && allowedAuthorityScopes(match).includes("household")}
-            <fieldset class="match-section authority-scope-picker" disabled={saving}>
-              <legend>Save decision for</legend>
-              <div class="authority-scope-options">
-                <label class:active={authorityScope === "personal"}>
-                  <input
-                    bind:group={authorityScope}
-                    type="radio"
-                    value="personal"
-                    disabled={!canEditAuthorityScope(match, "personal")}
-                  />
-                  <span>
-                    <strong>Only me</strong> <small>Overrides the household decision for your account.</small>
-                  </span>
-                </label>
-                <label class:active={authorityScope === "household"}>
-                  <input
-                    bind:group={authorityScope}
-                    type="radio"
-                    value="household"
-                    disabled={!canEditAuthorityScope(match, "household")}
-                  />
-                  <span>
-                    <strong>Household</strong> <small>Applies when a listener has no personal decision.</small>
-                  </span>
-                </label>
-              </div>
-            </fieldset>
-          {/if}
-
-          <section class="match-section automatic-candidates" aria-labelledby="suggested-matches-heading">
-            <div class="match-section-heading">
-              <h3 id="suggested-matches-heading">Suggested matches</h3>
-              <span class="match-count">{eligibleCandidates.length}</span>
-            </div>
-            {#if eligibleCandidates.length}
-              <div class="candidate-list">
-                {#each eligibleCandidates as candidate}
-                  {@const resolution = candidateResolution(candidate, match.providerId, playbackProviders)}
-                  <article class="candidate-card">
-                    <div class="match-row">
-                      <MediaArtwork class="mapping-art" url={candidateArtwork(candidate)} fallback="♫" />
-                      <div class="candidate-copy">
-                        <strong>
-                          {#if candidate.isBestVersion && candidateProvider(candidate).toLowerCase() === "artistgrid"}<span
-                              role="img"
-                              aria-label="Best version on ArtistGrid"
-                              title="Best version on ArtistGrid"
-                            >
-                              ⭐
-                            </span>
-                          {/if}{candidate.title || candidate.backendItemId || "Indexed track"}
-                        </strong>
-                        <small>
-                          {candidate.artist || "Unknown artist"}{candidate.album ? ` · ${candidate.album}` : ""}
-                        </small>
-                        <small>
-                          {formatDuration(candidate.durationMilliseconds)}{candidate.candidateIsrc
-                            ? ` · ISRC ${candidate.candidateIsrc}`
-                            : ""}
-                        </small>
-                        <span class="candidate-provider">
-                          <ProviderMark
-                            id={candidateProvider(candidate) || backend.toLowerCase()}
-                            definition={provider(candidateProvider(candidate))}
-                          />
-                          {providerName(candidateProvider(candidate))}
-                          {#if candidate.isCurrent}<span>· Current match</span>{/if}
-                          {#if routingPreference(candidate.components)}
-                            <span>· {routingPreference(candidate.components)}</span>
-                          {/if}
-                        </span>
-                      </div>
-                      <span
-                        class="candidate-confidence match-confidence"
-                        style={`--confidence:${Math.round((candidate.confidence ?? 0) * 100)}%`}
-                        data-level={confidenceLevel(candidate.confidence)}
-                      >
-                        <strong>{matchScore(candidate.confidence)}</strong>
-                        <span class="confidence-meter" aria-hidden="true"><span></span></span>
-                        <small>match score</small>
-                      </span>
-                      {#if resolution?.targetType === "local"}
-                        <Button
-                          class="candidate-action"
-                          variant="secondary"
-                          size="sm"
-                          disabled={saving || !selectedScopeEditable}
-                          onclick={() =>
-                            void chooseLocal(resolution.libraryTrackId, "Selected from automatic candidate evidence")}
-                        >
-                          Choose candidate
-                        </Button>
-                      {:else if resolution}
-                        <Button
-                          class="candidate-action"
-                          variant="secondary"
-                          size="sm"
-                          disabled={saving || !selectedScopeEditable}
-                          onclick={() =>
-                            void chooseProvider({
-                              id: resolution.externalId,
-                              externalId: resolution.externalId,
-                              externalProvider: resolution.externalProvider,
-                              title: candidate.title || candidate.backendItemId || "Provider track",
-                            })}
-                        >
-                          Choose candidate
-                        </Button>
-                      {/if}
-                    </div>
-                    <div class="candidate-detail">
-                      <div class="score-components">
-                        {#each scoreComponents(candidate) as [name, value]}
-                          {#if name !== "priorityWindow"}
-                            <span><small>{name.replaceAll("_", " ")}</small><strong>{percent(value)}</strong></span>
-                          {/if}
-                        {/each}
-                        {#if match.sourceArtworkUrl && candidate.backendItemId}
-                          <ArtworkSimilarity source={match.sourceArtworkUrl} candidate={candidateArtwork(candidate)} />
-                        {/if}
-                      </div>
-                      {#if candidate.reasons?.length || candidate.warnings?.length}
-                        <div class="candidate-reasons">
-                          {#each candidate.reasons ?? [] as reason}<span>{evidenceLabel(reason)}</span>{/each}
-                          {#each candidate.warnings ?? [] as warning}<span class="warning">
-                              {evidenceLabel(warning)}
-                            </span>{/each}
-                        </div>
-                      {/if}
-                      <details class="candidate-evidence">
-                        <summary>Full scoring evidence</summary>
-                        <dl>
-                          <div>
-                            <dt>Candidate ID</dt>
-                            <dd>
-                              {candidate.libraryTrackId ||
-                                candidate.backendItemId ||
-                                candidateExternalId(candidate) ||
-                                "—"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>Match score</dt>
-                            <dd>{matchScore(candidate.confidence)}</dd>
-                          </div>
-                          {#if routingPreference(candidate.components)}<div>
-                              <dt>Routing preference</dt>
-                              <dd>{routingPreference(candidate.components)}</dd>
-                            </div>{/if}
-                          {#each candidateFacts(candidate) as [label, value]}
-                            <div>
-                              <dt>{label}</dt>
-                              <dd>{value}</dd>
-                            </div>
-                          {/each}
-                          {#each scoreComponents(candidate) as [name, value]}
-                            <div>
-                              <dt>{evidenceLabel(name)}</dt>
-                              <dd>{percent(value)}</dd>
-                            </div>
-                          {/each}
-                          {#each candidate.reasons ?? [] as reason}<div>
-                              <dt>Reason</dt>
-                              <dd>{evidenceLabel(reason)}</dd>
-                            </div>{/each}
-                          {#each candidate.warnings ?? [] as warning}<div>
-                              <dt>Warning</dt>
-                              <dd>{evidenceLabel(warning)}</dd>
-                            </div>{/each}
-                        </dl>
-                      </details>
-                    </div>
-                  </article>
-                {/each}
-              </div>
-            {:else}
-              <p class="match-empty">No suggestions were kept for this song. Search below to pick one yourself.</p>
-            {/if}
-          </section>
-
-          <section class="match-section match-search" aria-labelledby="find-match-heading">
-            <div class="match-section-heading">
-              <h3 id="find-match-heading">Find a different match</h3>
-            </div>
-            <p class="setting-help">
-              Match scores compare recording details. Good matches of the same version follow your streaming priority,
-              then the same album edition. Artwork and reported audio do not change the score.
-            </p>
-            <form
-              class="target-search"
-              onsubmit={event => {
-                event.preventDefault();
-                void search();
-              }}
-            >
-              <label class="field grow">
-                <span class="sr-only">Search local library and playable providers</span>
-                <input bind:value={targetQuery} required minlength="2" placeholder="Artist and title" />
-              </label>
-              <Button type="submit" disabled={loading}>
-                {loading ? "Searching…" : "Search"}
-              </Button>
-            </form>
-
-            {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
-            {#if searched && !loading}
-              <div class="provider-result-summary" aria-label="Providers with results">
-                {#each resultProviders as resultProvider}
-                  <button
-                    type="button"
-                    aria-pressed={providerFilter === resultProvider.providerId}
-                    onclick={() => {
-                      providerFilter = providerFilter === resultProvider.providerId ? "" : resultProvider.providerId;
-                    }}
-                  >
-                    <ProviderMark
-                      id={resultProvider.providerId === "local" ? backend.toLowerCase() : resultProvider.providerId}
-                      definition={provider(resultProvider.providerId)}
-                    />
-                    <span>{providerName(resultProvider.providerId)}</span>
-                    <strong>{resultProvider.count}</strong>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-            <div class="target-results">
-              {#each visibleResults as target}
-                <button
-                  type="button"
-                  class="match-row"
-                  disabled={saving || !selectedScopeEditable}
-                  onclick={() =>
-                    target.externalProvider
-                      ? void chooseProvider(target)
-                      : void chooseLocal(target.id, "Selected from indexed library search")}
-                >
-                  <MediaArtwork class="mapping-art" url={target.artworkUrl} />
-                  <span class="target-copy">
+      <section class="automatic-candidates" aria-labelledby="suggested-matches-heading">
+        <PageHeader level={3} id="suggested-matches-heading" title="Suggested matches">
+          {#snippet actions()}<span class="match-count">{eligibleCandidates.length}</span>{/snippet}
+        </PageHeader>
+        {#if eligibleCandidates.length}
+          <div class="candidate-list">
+            {#each eligibleCandidates as candidate}
+              {@const resolution = candidateResolution(candidate, match.providerId, playbackProviders)}
+              <article class="candidate-card">
+                <div class="match-row">
+                  <MediaArtwork class="mapping-art" url={candidateArtwork(candidate)} fallback="♫" />
+                  <div class="candidate-copy">
                     <strong>
-                      {#if target.isBestVersion && target.externalProvider?.toLowerCase() === "artistgrid"}<span
+                      {#if candidate.isBestVersion && candidateProvider(candidate).toLowerCase() === "artistgrid"}<span
                           role="img"
                           aria-label="Best version on ArtistGrid"
                           title="Best version on ArtistGrid"
                         >
                           ⭐
                         </span>
-                      {/if}{target.title}
+                      {/if}{candidate.title || candidate.backendItemId || "Indexed track"}
                     </strong>
-                    <small>{target.artist || "Unknown artist"} · {target.album || "Unknown album"}</small>
+                    <small>
+                      {candidate.artist || "Unknown artist"}{candidate.album ? ` · ${candidate.album}` : ""}
+                    </small>
+                    <small>
+                      {formatDuration(candidate.durationMilliseconds)}{candidate.candidateIsrc
+                        ? ` · ISRC ${candidate.candidateIsrc}`
+                        : ""}
+                    </small>
                     <span class="candidate-provider">
                       <ProviderMark
-                        id={target.externalProvider || backend.toLowerCase()}
-                        definition={provider(target.externalProvider || "")}
+                        id={candidateProvider(candidate) || backend.toLowerCase()}
+                        definition={provider(candidateProvider(candidate))}
                       />
-                      {providerName(target.externalProvider)}
-                      {#if targetRoutingPreference(target)}
-                        <span>· {targetRoutingPreference(target)}</span>
+                      {providerName(candidateProvider(candidate))}
+                      {#if candidate.isCurrent}<span>· Current match</span>{/if}
+                      {#if routingPreference(candidate.components)}
+                        <span>· {routingPreference(candidate.components)}</span>
                       {/if}
                     </span>
-                    {#if target.isExplicit != null || target.matchesSourceAlbum}
-                      <small>
-                        {target.isExplicit == null
-                          ? ""
-                          : target.isExplicit
-                            ? "Explicit"
-                            : "Not explicit"}{target.isExplicit != null && target.matchesSourceAlbum
-                          ? " · "
-                          : ""}{target.matchesSourceAlbum ? "Same album edition" : ""}
-                      </small>
-                    {/if}
-                    {#if target.warnings?.includes("limited_recording_metadata")}<small>
-                        Limited recording metadata
-                      </small>{/if}
-                    <small title={reportedAudio(target.media)}>
-                      {target.media ? "Reported audio · " : ""}{reportedAudio(target.media)}
-                    </small>
-                  </span>
-                  <span class="target-meta"><strong>{formatDuration(target.durationMilliseconds)}</strong></span>
-                  <span
-                    class="target-score match-confidence"
-                    style={`--confidence:${Math.round((target.confidence ?? 0) * 100)}%`}
-                    data-level={confidenceLevel(target.confidence)}
-                  >
-                    <strong>{matchScore(target.confidence)}</strong>
-                    <span class="confidence-meter" aria-hidden="true"><span></span></span>
-                    <small>result #{results.indexOf(target) + 1}</small>
-                  </span>
-                </button>
-                <details class="target-evidence">
-                  <summary>Evidence for {target.title}</summary>
-                  <dl>
-                    <div>
-                      <dt>Result order</dt>
-                      <dd>#{results.indexOf(target) + 1}</dd>
-                    </div>
-                    <div>
-                      <dt>Candidate ID</dt>
-                      <dd>{target.externalId || target.backendItemId || target.id}</dd>
-                    </div>
-                    <div>
-                      <dt>Match score</dt>
-                      <dd>{matchScore(target.confidence)}</dd>
-                    </div>
-                    <div>
-                      <dt>Source ISRC</dt>
-                      <dd>{match.isrc || "Not provided"}</dd>
-                    </div>
-                    {#if target.isrc}<div>
-                        <dt>ISRC</dt>
-                        <dd>{target.isrc}</dd>
-                      </div>{/if}
-                    {#if targetRoutingPreference(target)}<div>
-                        <dt>Routing preference</dt>
-                        <dd>{targetRoutingPreference(target)}</dd>
-                      </div>{/if}
-                    {#if target.isExplicit != null}<div>
-                        <dt>Explicit content</dt>
-                        <dd>{target.isExplicit ? "Explicit" : "Not explicit"}</dd>
-                      </div>{/if}
-                    {#if target.matchesSourceAlbum != null}<div>
-                        <dt>Same album edition</dt>
-                        <dd>{target.matchesSourceAlbum ? "Yes" : "No"}</dd>
-                      </div>{/if}
-                    <div>
-                      <dt>Reported audio</dt>
-                      <dd>
-                        {reportedAudio(target.media)}. Available metadata for this result; the delivered format can
-                        differ.
-                      </dd>
-                    </div>
-                    {#each scoreComponents({ components: target.components }) as [name, value]}
-                      <div>
-                        <dt>{evidenceLabel(name)}</dt>
-                        <dd>{percent(value)}</dd>
-                      </div>
-                    {/each}
-                    {#each target.reasons ?? [] as reason}<div>
-                        <dt>Reason</dt>
-                        <dd>{evidenceLabel(reason)}</dd>
-                      </div>{/each}
-                    {#each target.warnings ?? [] as warning}<div>
-                        <dt>Warning</dt>
-                        <dd>{evidenceLabel(warning)}</dd>
-                      </div>{/each}
-                  </dl>
-                </details>
-              {:else}
-                {#if searched && !loading}
-                  <div class="compact-empty">
-                    <strong>No matching candidates found</strong>
-                    <p>Try a more exact artist and title.</p>
                   </div>
-                {/if}
-              {/each}
-            </div>
-          </section>
-
-          <details class="match-section match-technical">
-            <summary>Database and identity details</summary>
-            <dl>
-              <div>
-                <dt>Source snapshot</dt>
-                <dd>{match.externalSnapshotId}</dd>
-              </div>
-              <div>
-                <dt>Source provider</dt>
-                <dd>{match.providerId}</dd>
-              </div>
-              {#if match.canonicalRecordingId}<div>
-                  <dt>Canonical recording</dt>
-                  <dd>{match.canonicalRecordingId}</dd>
-                </div>{/if}
-              {#if match.libraryTrackId}<div>
-                  <dt>Library track</dt>
-                  <dd>{match.libraryTrackId}</dd>
-                </div>{/if}
-              {#if match.algorithmVersion}<div>
-                  <dt>Algorithm</dt>
-                  <dd>{match.algorithmVersion}</dd>
-                </div>{/if}
-              {#each reviewProviderIdentities(match) as identity}
-                <div>
-                  <dt>{providerName(identity.providerId)}</dt>
-                  <dd>{identity.externalId} · {identity.verification}</dd>
+                  <span
+                    class="candidate-confidence match-confidence"
+                    style={`--confidence:${Math.round((candidate.confidence ?? 0) * 100)}%`}
+                    data-level={confidenceLevel(candidate.confidence)}
+                  >
+                    <strong>{matchScore(candidate.confidence)}</strong>
+                    <span class="confidence-meter" aria-hidden="true"><span></span></span>
+                    <small>match score</small>
+                  </span>
+                  {#if resolution?.targetType === "local"}
+                    <Button
+                      class="candidate-action"
+                      variant="secondary"
+                      size="sm"
+                      disabled={saving || !selectedScopeEditable}
+                      onclick={() =>
+                        void chooseLocal(resolution.libraryTrackId, "Selected from automatic candidate evidence")}
+                    >
+                      Choose candidate
+                    </Button>
+                  {:else if resolution}
+                    <Button
+                      class="candidate-action"
+                      variant="secondary"
+                      size="sm"
+                      disabled={saving || !selectedScopeEditable}
+                      onclick={() =>
+                        void chooseProvider({
+                          id: resolution.externalId,
+                          externalId: resolution.externalId,
+                          externalProvider: resolution.externalProvider,
+                          title: candidate.title || candidate.backendItemId || "Provider track",
+                        })}
+                    >
+                      Choose candidate
+                    </Button>
+                  {/if}
                 </div>
-              {/each}
-            </dl>
-          </details>
+                <div class="candidate-detail">
+                  <div class="score-components">
+                    {#each scoreComponents(candidate) as [name, value]}
+                      {#if name !== "priorityWindow"}
+                        <span><small>{name.replaceAll("_", " ")}</small><strong>{percent(value)}</strong></span>
+                      {/if}
+                    {/each}
+                    {#if match.sourceArtworkUrl && candidate.backendItemId}
+                      <ArtworkSimilarity source={match.sourceArtworkUrl} candidate={candidateArtwork(candidate)} />
+                    {/if}
+                  </div>
+                  {#if candidate.reasons?.length || candidate.warnings?.length}
+                    <div class="candidate-reasons">
+                      {#each candidate.reasons ?? [] as reason}<span>{evidenceLabel(reason)}</span>{/each}
+                      {#each candidate.warnings ?? [] as warning}<span class="warning">
+                          {evidenceLabel(warning)}
+                        </span>{/each}
+                    </div>
+                  {/if}
+                  <AdvancedFold placement="flush" label="Full scoring evidence">
+                    <dl>
+                      <div>
+                        <dt>Candidate ID</dt>
+                        <dd>
+                          {candidate.libraryTrackId || candidate.backendItemId || candidateExternalId(candidate) || "—"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Match score</dt>
+                        <dd>{matchScore(candidate.confidence)}</dd>
+                      </div>
+                      {#if routingPreference(candidate.components)}<div>
+                          <dt>Routing preference</dt>
+                          <dd>{routingPreference(candidate.components)}</dd>
+                        </div>{/if}
+                      {#each candidateFacts(candidate) as [label, value]}
+                        <div>
+                          <dt>{label}</dt>
+                          <dd>{value}</dd>
+                        </div>
+                      {/each}
+                      {#each scoreComponents(candidate) as [name, value]}
+                        <div>
+                          <dt>{evidenceLabel(name)}</dt>
+                          <dd>{percent(value)}</dd>
+                        </div>
+                      {/each}
+                      {#each candidate.reasons ?? [] as reason}<div>
+                          <dt>Reason</dt>
+                          <dd>{evidenceLabel(reason)}</dd>
+                        </div>{/each}
+                      {#each candidate.warnings ?? [] as warning}<div>
+                          <dt>Warning</dt>
+                          <dd>{evidenceLabel(warning)}</dd>
+                        </div>{/each}
+                    </dl>
+                  </AdvancedFold>
+                </div>
+              </article>
+            {/each}
+          </div>
+        {:else}
+          <p class="match-empty">No suggestions were kept for this song. Search below to pick one yourself.</p>
         {/if}
+      </section>
 
-        <footer class="dialog-actions match-actions">
-          <span class="match-lyrics-action">
-            <Button
-              variant="outline"
-              disabled={!match.canonicalRecordingId}
-              aria-expanded={showLyrics}
-              aria-describedby={match.canonicalRecordingId ? undefined : "match-lyrics-help"}
-              onclick={() => (showLyrics = !showLyrics)}
-            >
-              {showLyrics ? "Back to match" : "Wrong lyrics?"}
-            </Button>
-            {#if !match.canonicalRecordingId}<small id="match-lyrics-help">
-                Play or match this song, then reload its details to choose lyrics.
-              </small>{/if}
-          </span>
-          {#if showLyrics}
-            <Dialog.Close class={buttonVariants({ variant: "secondary" })}>Done</Dialog.Close>
-          {:else}
-            {#if showReject}
-              <Button
-                variant="destructive"
-                disabled={!selectedScopeEditable}
-                onclick={() => onReject?.(match!, authorityScope)}
+      <section class="match-search" aria-labelledby="find-match-heading">
+        <PageHeader
+          level={3}
+          id="find-match-heading"
+          title="Find a different match"
+          description="Match scores compare recording details. Good matches of the same version follow your streaming priority, then the same album edition. Artwork and reported audio do not change the score."
+        />
+        <form
+          class="target-search"
+          onsubmit={event => {
+            event.preventDefault();
+            void search();
+          }}
+        >
+          <Field label="Search local library and playable providers" hideLabel class="grow">
+            {#snippet children({ id, describedby })}<Input
+                {id}
+                aria-describedby={describedby}
+                bind:value={targetQuery}
+                required
+                minlength={2}
+                placeholder="Artist and title"
+              />{/snippet}
+          </Field>
+          <Button type="submit" disabled={loading}>
+            {loading ? "Searching…" : "Search"}
+          </Button>
+        </form>
+
+        {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
+        {#if searched && !loading}
+          <div class="provider-result-summary" aria-label="Providers with results">
+            {#each resultProviders as resultProvider}
+              <button
+                type="button"
+                aria-pressed={providerFilter === resultProvider.providerId}
+                onclick={() => {
+                  providerFilter = providerFilter === resultProvider.providerId ? "" : resultProvider.providerId;
+                }}
               >
-                Reject candidate
-              </Button>
+                <ProviderMark
+                  id={resultProvider.providerId === "local" ? backend.toLowerCase() : resultProvider.providerId}
+                  definition={provider(resultProvider.providerId)}
+                />
+                <span>{providerName(resultProvider.providerId)}</span>
+                <strong>{resultProvider.count}</strong>
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <div class="target-results">
+          {#each visibleResults as target}
+            <button
+              type="button"
+              class="match-row"
+              disabled={saving || !selectedScopeEditable}
+              onclick={() =>
+                target.externalProvider
+                  ? void chooseProvider(target)
+                  : void chooseLocal(target.id, "Selected from indexed library search")}
+            >
+              <MediaArtwork class="mapping-art" url={target.artworkUrl} />
+              <span class="target-copy">
+                <strong>
+                  {#if target.isBestVersion && target.externalProvider?.toLowerCase() === "artistgrid"}<span
+                      role="img"
+                      aria-label="Best version on ArtistGrid"
+                      title="Best version on ArtistGrid"
+                    >
+                      ⭐
+                    </span>
+                  {/if}{target.title}
+                </strong>
+                <small>{target.artist || "Unknown artist"} · {target.album || "Unknown album"}</small>
+                <span class="candidate-provider">
+                  <ProviderMark
+                    id={target.externalProvider || backend.toLowerCase()}
+                    definition={provider(target.externalProvider || "")}
+                  />
+                  {providerName(target.externalProvider)}
+                  {#if targetRoutingPreference(target)}
+                    <span>· {targetRoutingPreference(target)}</span>
+                  {/if}
+                </span>
+                {#if target.isExplicit != null || target.matchesSourceAlbum}
+                  <small>
+                    {target.isExplicit == null
+                      ? ""
+                      : target.isExplicit
+                        ? "Explicit"
+                        : "Not explicit"}{target.isExplicit != null && target.matchesSourceAlbum
+                      ? " · "
+                      : ""}{target.matchesSourceAlbum ? "Same album edition" : ""}
+                  </small>
+                {/if}
+                {#if target.warnings?.includes("limited_recording_metadata")}<small>
+                    Limited recording metadata
+                  </small>{/if}
+                <small title={reportedAudio(target.media)}>
+                  {target.media ? "Reported audio · " : ""}{reportedAudio(target.media)}
+                </small>
+              </span>
+              <span class="target-meta"><strong>{formatDuration(target.durationMilliseconds)}</strong></span>
+              <span
+                class="target-score match-confidence"
+                style={`--confidence:${Math.round((target.confidence ?? 0) * 100)}%`}
+                data-level={confidenceLevel(target.confidence)}
+              >
+                <strong>{matchScore(target.confidence)}</strong>
+                <span class="confidence-meter" aria-hidden="true"><span></span></span>
+                <small>result #{results.indexOf(target) + 1}</small>
+              </span>
+            </button>
+            <AdvancedFold placement="flush" class="match-result-evidence" label={`Evidence for ${target.title}`}>
+              <dl>
+                <div>
+                  <dt>Result order</dt>
+                  <dd>#{results.indexOf(target) + 1}</dd>
+                </div>
+                <div>
+                  <dt>Candidate ID</dt>
+                  <dd>{target.externalId || target.backendItemId || target.id}</dd>
+                </div>
+                <div>
+                  <dt>Match score</dt>
+                  <dd>{matchScore(target.confidence)}</dd>
+                </div>
+                <div>
+                  <dt>Source ISRC</dt>
+                  <dd>{match.isrc || "Not provided"}</dd>
+                </div>
+                {#if target.isrc}<div>
+                    <dt>ISRC</dt>
+                    <dd>{target.isrc}</dd>
+                  </div>{/if}
+                {#if targetRoutingPreference(target)}<div>
+                    <dt>Routing preference</dt>
+                    <dd>{targetRoutingPreference(target)}</dd>
+                  </div>{/if}
+                {#if target.isExplicit != null}<div>
+                    <dt>Explicit content</dt>
+                    <dd>{target.isExplicit ? "Explicit" : "Not explicit"}</dd>
+                  </div>{/if}
+                {#if target.matchesSourceAlbum != null}<div>
+                    <dt>Same album edition</dt>
+                    <dd>{target.matchesSourceAlbum ? "Yes" : "No"}</dd>
+                  </div>{/if}
+                <div>
+                  <dt>Reported audio</dt>
+                  <dd>
+                    {reportedAudio(target.media)}. Available metadata for this result; the delivered format can differ.
+                  </dd>
+                </div>
+                {#each scoreComponents({ components: target.components }) as [name, value]}
+                  <div>
+                    <dt>{evidenceLabel(name)}</dt>
+                    <dd>{percent(value)}</dd>
+                  </div>
+                {/each}
+                {#each target.reasons ?? [] as reason}<div>
+                    <dt>Reason</dt>
+                    <dd>{evidenceLabel(reason)}</dd>
+                  </div>{/each}
+                {#each target.warnings ?? [] as warning}<div>
+                    <dt>Warning</dt>
+                    <dd>{evidenceLabel(warning)}</dd>
+                  </div>{/each}
+              </dl>
+            </AdvancedFold>
+          {:else}
+            {#if searched && !loading}
+              <EmptyState title="No matching candidates found" description="Try a more exact artist and title." />
             {/if}
-            <Dialog.Close class={buttonVariants({ variant: "text" })}>Cancel</Dialog.Close>
-          {/if}
-        </footer>
+          {/each}
+        </div>
+      </section>
+
+      <AdvancedFold placement="flush" label="Database and identity details">
+        <dl>
+          <div>
+            <dt>Source snapshot</dt>
+            <dd>{match.externalSnapshotId}</dd>
+          </div>
+          <div>
+            <dt>Source provider</dt>
+            <dd>{match.providerId}</dd>
+          </div>
+          {#if match.canonicalRecordingId}<div>
+              <dt>Canonical recording</dt>
+              <dd>{match.canonicalRecordingId}</dd>
+            </div>{/if}
+          {#if match.libraryTrackId}<div>
+              <dt>Library track</dt>
+              <dd>{match.libraryTrackId}</dd>
+            </div>{/if}
+          {#if match.algorithmVersion}<div>
+              <dt>Algorithm</dt>
+              <dd>{match.algorithmVersion}</dd>
+            </div>{/if}
+          {#each reviewProviderIdentities(match) as identity}
+            <div>
+              <dt>{providerName(identity.providerId)}</dt>
+              <dd>{identity.externalId} · {identity.verification}</dd>
+            </div>
+          {/each}
+        </dl>
+      </AdvancedFold>
+    {/if}
+  {/if}
+
+  {#snippet footer()}
+    {#if match}
+      <span class="match-lyrics-action">
+        <Button
+          variant="outline"
+          disabled={!match.canonicalRecordingId}
+          aria-expanded={showLyrics}
+          aria-describedby={match.canonicalRecordingId ? undefined : "match-lyrics-help"}
+          onclick={() => (showLyrics = !showLyrics)}
+        >
+          {showLyrics ? "Back to match" : "Wrong lyrics?"}
+        </Button>
+        {#if !match.canonicalRecordingId}<small id="match-lyrics-help">
+            Play or match this song, then reload its details to choose lyrics.
+          </small>{/if}
+      </span>
+      {#if showLyrics}
+        <Button variant="secondary" onclick={() => (open = false)}>Done</Button>
+      {:else}
+        {#if showReject}
+          <Button
+            variant="destructive"
+            disabled={!selectedScopeEditable}
+            onclick={() => onReject?.(match!, authorityScope)}
+          >
+            Reject candidate
+          </Button>
+        {/if}
+        <Button variant="text" onclick={() => (open = false)}>Cancel</Button>
       {/if}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+    {/if}
+  {/snippet}
+</AppDialog>
+
+<style>
+  .authority-scope-picker {
+    min-width: 0;
+    border: 0;
+    padding: 0;
+  }
+  .match-search {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .target-results,
+  .provider-result-summary {
+    margin-top: 0;
+  }
+  .target-results > :global(.match-result-evidence) {
+    padding: 0 var(--space-4) 0 calc(3rem + 2 * var(--space-4));
+  }
+  dl {
+    display: grid;
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-xs);
+  }
+  dl > div {
+    display: grid;
+    grid-template-columns: minmax(8rem, 0.4fr) minmax(0, 1fr);
+    gap: var(--space-3);
+    padding-block: var(--space-1);
+  }
+  dt {
+    color: var(--color-ink-muted);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  :global(.match-review-dialog > footer) {
+    flex-wrap: wrap;
+  }
+  @media (max-width: 640px) {
+    .target-results > :global(.match-result-evidence) {
+      padding-left: var(--space-4);
+    }
+  }
+</style>

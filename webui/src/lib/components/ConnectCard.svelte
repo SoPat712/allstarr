@@ -4,6 +4,7 @@
   import { Copy } from "@lucide/svelte";
   import { toast } from "$lib/toasts";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import { listenerSupport, musicClientUrl, type ListenerContext } from "$lib/support";
 
   // What a music app asks for when it is added: the server address and the listener's username. An administrator
@@ -64,11 +65,11 @@
       </div>
     </header>
     {#if unset}
-      <p class="notice-info" role="status">
+      <Notice class="notice-info">
         {administrator
-          ? "Set the music-client address above. Everyone copies it from their own settings."
+          ? "Set the music-client address above, for example http://192.0.2.10:5274: this server's address and port 5274, or your HTTPS address. Everyone copies it from their own settings."
           : "No address has been set for music apps. Enter the one your administrator gave you; it only changes what you copy."}
-      </p>
+      </Notice>
     {/if}
     <div class="settings-row">
       <div><label for="connect-address"><strong>Server address</strong></label></div>

@@ -254,6 +254,16 @@ test("Sources gives each account one word and sets leftover accounts apart", asy
   await expect(leftover.getByRole("button", { name: "Remove…" })).toBeVisible();
   if (process.env.ALLSTARR_SCREENSHOT_DIR)
     await accounts.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/source-account-words.png` });
+
+  // A leftover is never used: its panel and its row menu offer no sign-in, check or switch, only removal.
+  await page.goto("#/sources/services/qobuz?from=accounts&account=qobuz-old");
+  const leftoverPanel = page.getByRole("dialog", { name: "Qobuz", exact: true });
+  await expect(leftoverPanel.getByRole("button", { name: "Remove…" }).first()).toBeVisible();
+  await expect(leftoverPanel.getByRole("button", { name: "Check again" })).toHaveCount(0);
+  await expect(leftoverPanel.getByRole("switch", { name: "Use this account" })).toHaveCount(0);
+  await page.goto("#/sources/accounts");
+  await rows.nth(2).getByRole("button", { name: "Actions for Qobuz", exact: true }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Account details", "Edit access"]);
 });
 
 test("account titles use provider definitions and keep custom labels in subtitles", async ({ page }) => {

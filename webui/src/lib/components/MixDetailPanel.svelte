@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatLocalDateTime } from "$lib/dates";
   import { countLabel } from "$lib/count-label";
+  import { formatCount } from "$lib/intelligence";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { ApiError, activityWork, mixes, taste, type MixCard, type MixDetail, type MixSong } from "$lib/api";
@@ -14,11 +15,11 @@
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import MixCover from "$lib/components/MixCover.svelte";
-  import MixTrackRows from "$lib/components/MixTrackRows.svelte";
+  import MixSongs, { type MixFeedback } from "$lib/components/MixSongs.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
-  import UiIcon from "$lib/components/UiIcon.svelte";
   let { id, administrator = false }: { id: string; administrator?: boolean } = $props();
   let detail = $state<MixDetail | null>(null),
     error = $state(""),
@@ -181,7 +182,7 @@
       );
     });
   }
-  async function feedback(row: MixSong, kind: "moreLikeThis" | "notForMe" | "neverArtist" | "seasonal", today = false) {
+  async function feedback(row: MixSong, kind: MixFeedback, today = false) {
     if (kind === "seasonal") return markSeasonal(row);
     await perform(async target => {
       const before = await taste.get();
@@ -284,17 +285,10 @@
   {#snippet header()}{#if detail}{#if preparing}Preparing songs…{:else}{detail.mix.updatedAt
           ? `Refreshed ${formatLocalDateTime(detail.mix.updatedAt)} · `
           : ""}{countLabel(detail.songs.length, "song")}{/if}{/if}{/snippet}
-  {#snippet menu()}{#if detail?.mix.kind === "custom"}<DropdownMenu.Root>
-        <DropdownMenu.Trigger class="icon-button" aria-label="Mix actions">
-          <UiIcon name="more" />
-        </DropdownMenu.Trigger><DropdownMenu.Portal>
-          <DropdownMenu.Content preventScroll={false} class="bits-menu mix-menu" align="end">
-            <DropdownMenu.Item class="bits-menu-item destructive" onSelect={() => (deleteOpen = true)}>
-              Delete mix
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>{/if}{/snippet}
+  {#snippet menu()}{#if detail?.mix.kind === "custom"}<OverflowMenu
+        name={mixName(detail.mix.name)}
+        items={[{ label: "Delete mix", destructive: true, onSelect: () => (deleteOpen = true) }]}
+      />{/if}{/snippet}
   {#if error}<ErrorState {administrator} title="Couldn't load this mix" detail={error} onretry={load} />{/if}
   {#if !detail && !error}<RowsSkeleton />{:else if detail}
     <div class="mix-summary">
@@ -354,7 +348,7 @@
           <p>{evidence.recipe.sentence}</p>
           {#if detail.mix.kind !== "external" && detail.mix.kind !== "custom"}
             <p>
-              {countLabel(evidence.livePlays, "play")} in Allstarr · {evidence.importedPlays.toLocaleString()} imported{#if evidence.listeningFrom && evidence.listeningTo}{" · "}{new Date(
+              {countLabel(evidence.livePlays, "play")} in Allstarr · {formatCount(evidence.importedPlays)} imported{#if evidence.listeningFrom && evidence.listeningTo}{" · "}{new Date(
                   evidence.listeningFrom,
                 ).toLocaleDateString()}–{new Date(evidence.listeningTo).toLocaleDateString()}{/if}
             </p>
@@ -366,7 +360,7 @@
               )} from {evidence.historicalWindow}.
             </p>{/if}
           <p>
-            Looked at {countLabel(evidence.candidates, "song")}, {evidence.qualified.toLocaleString()} fit, {evidence.shown}
+            Looked at {countLabel(evidence.candidates, "song")}, {formatCount(evidence.qualified)} fit, {evidence.shown}
             in this mix.
           </p>
           {#if detail.mix.kind !== "external"}<p>
@@ -397,15 +391,10 @@
             {nextStep.label}
           </Button>{/if}
       </div>{/if}
-    {#if detail.songs.length}<div class="songs-heading">
-        <h3>Songs</h3>
-        <span>Plays from</span>
-      </div>
-      <MixTrackRows
-        songs={detail.songs}
-        {busy}
-        onfeedback={detail.mix.kind === "external" ? undefined : feedback}
-      />{/if}
+    {#if detail.songs.length}<div class="songs">
+        <PageHeader level={3} title="Songs" />
+        <MixSongs songs={detail.songs} {busy} onfeedback={detail.mix.kind === "external" ? undefined : feedback} />
+      </div>{/if}
   {/if}
   {#snippet footer()}{#if detail}<div class="mix-footer">
         {#if detail.mix.kind !== "custom" && detail.mix.kind !== "external"}<Button
@@ -468,17 +457,10 @@
     align-items: center;
     gap: var(--space-3);
   }
-  .songs-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+  .songs {
+    display: grid;
+    gap: var(--space-2);
     margin-top: var(--space-5);
-    margin-bottom: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--color-ink-muted);
-  }
-  h3 {
-    font-weight: 600;
   }
   /* The fold shares the divider under the apps switch. */
   :global(.recipe) {
@@ -505,11 +487,5 @@
     .mix-footer :global([data-slot="button"]) {
       padding-inline: var(--space-2);
     }
-  }
-  :global(.mix-menu .bits-menu-item) {
-    min-height: 44px;
-  }
-  :global(.mix-menu .destructive) {
-    color: var(--danger);
   }
 </style>

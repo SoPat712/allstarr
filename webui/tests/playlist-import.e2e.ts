@@ -54,13 +54,13 @@ test("Import playlist separates source, import mode, destination, updates, and s
   await expect(dialog.getByRole("radio", { name: /Import once/ })).toBeChecked();
   await dialog.getByRole("radio", { name: /Keep in sync/ }).check();
   await nextPlaylistOptions(dialog);
-  await expect.poll(() => dialog.locator(".playlist-add-body").evaluate(body => body.scrollTop)).toBe(0);
+  await expect.poll(() => dialog.locator(".app-dialog-body").evaluate(body => body.scrollTop)).toBe(0);
   await expect(dialog.getByRole("radio", { name: /New playlist/ })).toBeChecked();
   await dialog.getByRole("radio", { name: /Existing playlist/ }).check();
   await expect(dialog.getByRole("radio", { name: /Road trip/ })).toBeVisible();
   await dialog.getByRole("radio", { name: /Road trip/ }).check();
   if (process.env.ALLSTARR_SCREENSHOT_DIR) {
-    await dialog.locator(".playlist-add-body").evaluate(body => body.scrollTo({ top: 0 }));
+    await dialog.locator(".app-dialog-body").evaluate(body => body.scrollTo({ top: 0 }));
     await page.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/playlist-390-appearance-choice.png` });
   }
   await nextPlaylistOptions(dialog);
@@ -73,7 +73,7 @@ test("Import playlist separates source, import mode, destination, updates, and s
   await expect(dialog.getByRole("checkbox", { name: /Keep downloaded copies/ })).not.toBeChecked();
   await dialog.getByRole("checkbox", { name: /Keep downloaded copies/ }).check();
   await expect(dialog.getByRole("button", { name: /^Import (?:\d+ songs|playlist)$/ })).toBeInViewport();
-  await expect(dialog.locator(".playlist-add-body")).toHaveCSS("overflow-y", "auto");
+  await expect(dialog.locator(".app-dialog-body")).toHaveCSS("overflow-y", "auto");
   const create = page.waitForRequest(
     request => request.method() === "POST" && request.url().endsWith("/api/admin/playlist-links"),
   );
@@ -192,6 +192,9 @@ for (const width of [390, 1280]) {
       await page.goto("#/library/playlists");
       await page.getByRole("button", { name: "Import playlist" }).click();
       const dialog = page.getByRole("dialog", { name: "Import a playlist" });
+      // With no account to list playlists from, the public sources start open and no empty account search shows.
+      await expect(dialog.locator(".other-sources")).toHaveAttribute("open", "");
+      await expect(dialog.getByLabel("Filter account playlists")).toHaveCount(0);
       await openOtherPlaylistSources(dialog);
       await dialog.getByRole("radio", { name: /Public Spotify playlist/ }).check();
       await expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
@@ -444,7 +447,12 @@ for (const width of [390, 1280]) {
       await expect(dialog.getByText("Playlist · 42 songs · from Tidal")).toBeVisible();
       await expect(dialog.getByText("A curator", { exact: true })).toBeVisible();
       await expect(dialog.getByText("Connect your music account first")).toHaveCount(0);
-      expect(await input.evaluate(element => getComputedStyle(element).fontSize)).toBe("16px");
+      // The shared text box is 16px on touch screens, so iOS doesn't zoom into it, and 14px with a mouse.
+      expect(
+        await input.evaluate(
+          element => getComputedStyle(element).fontSize === (matchMedia("(pointer: coarse)").matches ? "16px" : "14px"),
+        ),
+      ).toBe(true);
       expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       await page.screenshot({ path: `test-results/urlimport-${width}-${colorScheme}.png`, fullPage: true });
       await nextPlaylistOptions(dialog);

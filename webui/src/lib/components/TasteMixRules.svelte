@@ -14,6 +14,8 @@
   import { Switch } from "$lib/components/ui/switch";
   import SearchField from "$lib/components/SearchField.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   let {
     profile,
@@ -110,16 +112,18 @@
 </script>
 
 <section class="panel mix-rules" aria-labelledby="mix-rules-heading">
-  <h2 id="mix-rules-heading">Mix rules</h2>
+  <PageHeader level={3} id="mix-rules-heading" title="Mix rules" />
   <div class="rule-section" role="group" aria-labelledby="counting-heading">
-    <header>
-      <h3 id="counting-heading">Playlists that count</h3>
-      <small>{leftOut ? `${countLabel(leftOut, "playlist")} left out` : "Every playlist counts"}</small>
-    </header>
-    <p>
-      Songs in a playlist that doesn't count stay in your history but don't shape your mixes, taste or Recap. Use it for
-      sleep, children's or party music.
-    </p>
+    <PageHeader
+      level={3}
+      id="counting-heading"
+      title="Playlists that count"
+      description="Songs in a playlist that doesn't count stay in your history but don't shape your mixes, taste or Recap. Use it for sleep, children's or party music."
+    >
+      {#snippet status()}<small class="rule-summary">
+          {leftOut ? `${countLabel(leftOut, "playlist")} left out` : "Every playlist counts"}
+        </small>{/snippet}
+    </PageHeader>
     {#if rows.length > 6}<SearchField
         bind:value={query}
         label="Find a playlist"
@@ -157,10 +161,12 @@
             </li>{/each}
         </ul>
       {/key}
-      {#if playlistsError}<p class="notice-error" role="alert">
+      {#if playlistsError}<Notice tone="error" urgent>
           {playlistsError}
-          <Button variant="text" size="sm" onclick={() => void loadPlaylists()}>Try again</Button>
-        </p>{/if}
+          {#snippet action()}<Button variant="text" size="sm" onclick={() => void loadPlaylists()}>
+              Try again
+            </Button>{/snippet}
+        </Notice>{/if}
       {#if !query.trim() && (showAll ? filtered.length > 6 : visible.length < filtered.length)}<Button
           variant="text"
           size="sm"
@@ -171,26 +177,29 @@
     {/if}
   </div>
   <div class="rule-section" role="group" aria-labelledby="seasonal-heading">
-    <header>
-      <h3 id="seasonal-heading">Seasonal songs</h3>
-      {#if seasonal}<small>{seasonal}</small>{/if}
-    </header>
-    <p>
-      Holiday songs stay out of your mixes until their season. If one slips through, choose “Only in season” from its
-      menu in a mix.
-    </p>
+    <PageHeader
+      level={3}
+      id="seasonal-heading"
+      title="Seasonal songs"
+      description="Holiday songs stay out of your mixes until their season. If one slips through, choose “Only in season” from its menu in a mix."
+    >
+      {#snippet status()}{#if seasonal}<small class="rule-summary">{seasonal}</small>{/if}{/snippet}
+    </PageHeader>
   </div>
   <div class="rule-section" role="group" aria-labelledby="together-heading">
-    <header><h3 id="together-heading">Mixes together</h3></header>
-    <p>
-      A mix made from what you and another listener both like. It's made once you've both agreed, and either of you can
-      stop it.
-    </p>
+    <PageHeader
+      level={3}
+      id="together-heading"
+      title="Mixes together"
+      description="A mix made from what you and another listener both like. It's made once you've both agreed, and either of you can stop it."
+    />
     {#if togetherLoading}<RowsSkeleton count={2} label="Loading listeners" />
-    {:else if togetherError}<p class="notice-error" role="alert">
+    {:else if togetherError}<Notice tone="error" urgent>
         {togetherError}
-        <Button variant="text" size="sm" onclick={() => void loadTogether()}>Try again</Button>
-      </p>
+        {#snippet action()}<Button variant="text" size="sm" onclick={() => void loadTogether()}>
+            Try again
+          </Button>{/snippet}
+      </Notice>
     {:else if !listeners.length}<p class="muted">No one else listens on this server yet.</p>
     {:else}
       {#key revision}
@@ -219,33 +228,20 @@
     padding: var(--surface-gutter);
     min-width: 0;
   }
-  .mix-rules h2 {
-    font-size: 1.125rem;
-    font-weight: 600;
-  }
   .rule-section {
     display: grid;
     gap: var(--space-2);
     min-width: 0;
   }
+  /* Each rule is a part of the Mix rules card, so its title sits a step below the card's. */
+  .rule-section > :global(.page-header h3) {
+    font-size: var(--text-sm);
+  }
   .rule-section + .rule-section {
     padding-top: var(--space-4);
     border-top: 1px solid var(--color-edge);
   }
-  .rule-section header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-1) var(--space-3);
-  }
-  .rule-section h3 {
-    margin: 0;
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-  .rule-section header small,
-  .rule-section > p,
+  .rule-summary,
   .rule-copy small,
   .muted {
     color: var(--color-ink-muted);
@@ -287,8 +283,5 @@
   }
   .rule-section > :global(button) {
     justify-self: start;
-  }
-  .notice-error {
-    margin: 0;
   }
 </style>

@@ -1,10 +1,13 @@
 <script lang="ts">
   import { countLabel } from "$lib/count-label";
+  import { formatCount } from "$lib/intelligence";
   import { type PlaylistRematchPreview, type TrackRematchAllPreview, playlistLinks } from "$lib/api";
   import { bulkTrackRematch } from "$lib/matching-api";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import { Dialog } from "$lib/components/ui/dialog";
-  import { X } from "@lucide/svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
 
   type RematchKind = "playlist" | "automatic";
   type Preview = PlaylistRematchPreview | TrackRematchAllPreview;
@@ -54,7 +57,7 @@
       return {
         title: "Rematch playlist songs",
         closeLabel: "Close rematch",
-        loading: "Counting the songs in your playlists…",
+        loading: "Counting the songs in your playlists",
         errorTitle: "Allstarr couldn't count the songs to rematch",
         summary: canApply
           ? `Allstarr will look again at the ${songs(count)} in your playlists that have no match or an out-of-date one. Songs you chose yourself stay as they are.`
@@ -79,7 +82,7 @@
     return {
       title: "Rematch songs",
       closeLabel: "Close rematch",
-      loading: "Counting the songs Allstarr matched…",
+      loading: "Counting the songs Allstarr matched",
       errorTitle: "Allstarr couldn't count the songs to rematch",
       summary: canApply
         ? `Allstarr will look again at the ${songs(count)} it matched by itself. Songs you chose yourself stay as they are.`
@@ -139,71 +142,40 @@
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay match-dialog-overlay" />
-    <Dialog.Content class="source-dialog match-dialog bulk-rematch-dialog">
-      <header>
+<AppDialog bind:open title={copy.title} nested closeLabel={copy.closeLabel} busy={loading}>
+  {#if loading}
+    <InlineLoading label={copy.loading} />
+  {:else if error}
+    <Notice tone="error" urgent title={copy.errorTitle}>
+      <p>{error}</p>
+      {#snippet action()}<Button variant="secondary" onclick={() => void loadPreview()}>Try again</Button>{/snippet}
+    </Notice>
+  {:else if preview}
+    <p class="bulk-rematch-summary">
+      {copy.summary}{#if copy.note}<span>{copy.note}</span>{/if}
+    </p>
+
+    <dl class="bulk-rematch-counts" aria-label="Songs to rematch">
+      {#each copy.counts as count}
         <div>
-          <Dialog.Title>{copy.title}</Dialog.Title>
+          <dt>{count.label}</dt>
+          <dd>{formatCount(count.value)}</dd>
         </div>
-        <Dialog.Close class="icon-button" aria-label={copy.closeLabel}>
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-
-      <div class="bulk-rematch-body" aria-busy={loading}>
-        {#if loading}
-          <div class="detail-loading">{copy.loading}</div>
-        {:else if error}
-          <div class="compact-empty" role="alert">
-            <strong>{copy.errorTitle}</strong>
-            <p>{error}</p>
-            <Button variant="secondary" onclick={() => void loadPreview()}>Try again</Button>
-          </div>
-        {:else if preview}
-          <Dialog.Description class="bulk-rematch-summary">
-            {copy.summary}{#if copy.note}<span>{copy.note}</span>{/if}
-          </Dialog.Description>
-
-          <dl class="bulk-rematch-counts" aria-label="Songs to rematch">
-            {#each copy.counts as count}
-              <div>
-                <dt>{count.label}</dt>
-                <dd>{count.value.toLocaleString()}</dd>
-              </div>
-            {/each}
-          </dl>
-        {/if}
-      </div>
-
-      <footer class="dialog-actions dialog-actions--stacked">
-        <Dialog.Close class={buttonVariants({ variant: "text" })}>{copy.canApply ? "Cancel" : "Close"}</Dialog.Close>
-        {#if copy.canApply}
-          <Button disabled={applying} onclick={() => void applyRematch()}>
-            {applying ? copy.applyingLabel : copy.actionLabel}
-          </Button>
-        {/if}
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+      {/each}
+    </dl>
+  {/if}
+  {#snippet footer()}
+    <Dialog.Close class={buttonVariants({ variant: "text" })}>{copy.canApply ? "Cancel" : "Close"}</Dialog.Close>
+    {#if copy.canApply}
+      <Button disabled={applying} onclick={() => void applyRematch()}>
+        {applying ? copy.applyingLabel : copy.actionLabel}
+      </Button>
+    {/if}
+  {/snippet}
+</AppDialog>
 
 <style>
-  :global(.bulk-rematch-dialog) {
-    --dialog-width: 45rem;
-    --dialog-max-height: 53.75rem;
-  }
-
-  .bulk-rematch-body {
-    display: grid;
-    min-height: 10rem;
-    gap: var(--space-5);
-    overflow: auto;
-    padding: var(--surface-gutter);
-  }
-
-  :global(.bulk-rematch-summary) {
+  .bulk-rematch-summary {
     display: grid;
     gap: var(--space-2);
     margin: 0;
@@ -211,7 +183,7 @@
     line-height: 1.55;
   }
 
-  :global(.bulk-rematch-summary) span {
+  .bulk-rematch-summary span {
     color: var(--color-ink-muted);
   }
 

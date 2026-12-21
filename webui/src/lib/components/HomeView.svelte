@@ -35,11 +35,14 @@
   import MixShelf from "$lib/components/MixShelf.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import RecapBars from "$lib/components/RecapBars.svelte";
-  import { listeningTime, recapTimeline } from "$lib/intelligence";
+  import { formatCount, listeningTime, recapTimeline } from "$lib/intelligence";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import { Button } from "$lib/components/ui/button";
   import {
     homeSourceHealth,
     listenTrend,
+    otherPlaybackSourceWorks,
     playbackMeta,
     playbackProgress,
     playbackSourceIssues,
@@ -249,7 +252,12 @@
       ? "Lyrics come from the other sources meanwhile."
       : sourceHealth.failing.some(source => lyricsOnly(source.providerId))
         ? "Playback and lyrics fall back to the other sources."
-        : "Playback falls back to the others.",
+        : otherPlaybackSourceWorks(
+              snapshot?.providerCatalog ?? [],
+              sourceHealth.failing.map(source => source.providerId),
+            )
+          ? "Playback falls back to the others."
+          : "Streamed songs wait until a source works again. Your library still plays.",
   );
   const transientOnly = $derived(
     sourceHealth.failing.length > 0 &&
@@ -692,16 +700,23 @@
     {#if attention.length}
       {@const item = attention[0]}
       <section class="attention-banner" class:quiet={item.quiet} aria-label="Needs your attention">
-        <div title={`${item.title} · ${item.detail}${item.consequence ? " " + item.consequence : ""}`}>
-          <strong>{item.title}</strong><span class="desktop-attention">
-            {" · "}{item.detail}
-          </span>{#if item.consequence}<span class="attention-consequence">{item.consequence}</span>{/if}<span
-            class="phone-attention"
+        <Notice tone={item.quiet ? "info" : "warn"}>
+          <span
+            class="attention-line"
+            title={`${item.title} · ${item.detail}${item.consequence ? " " + item.consequence : ""}`}
           >
-            {item.key === "health:sources" ? phoneSourceNames : item.detail}
+            <strong>{item.title}</strong><span class="desktop-attention">
+              {" · "}{item.detail}
+            </span>{#if item.consequence}<span class="attention-consequence">{item.consequence}</span>{/if}<span
+              class="phone-attention"
+            >
+              {item.key === "health:sources" ? phoneSourceNames : item.detail}
+            </span>
           </span>
-        </div>
-        {#if item.href && item.action}<Button variant="outline" size="sm" href={item.href}>{item.action}</Button>{/if}
+          {#snippet action()}{#if item.href && item.action}<Button variant="outline" size="sm" href={item.href}>
+                {item.action}
+              </Button>{/if}{/snippet}
+        </Notice>
       </section>
     {/if}
     {#if administrator}<HomeSetup
@@ -718,14 +733,15 @@
 
     <div class="home-summary" class:administrator>
       <section class="week-panel panel" aria-label={administrator ? "This week" : "Your week"} aria-busy={refreshing}>
-        <header>
-          <h2>{administrator ? "This week" : "Your week"}</h2>
-          <Button variant="text" size="sm" href="#/for-you?section=recap">Open Recap</Button>
-        </header>
+        <PageHeader level={3} title={administrator ? "This week" : "Your week"}>
+          {#snippet actions()}<Button variant="text" size="sm" href="#/for-you?section=recap">
+              Open Recap
+            </Button>{/snippet}
+        </PageHeader>
         {#if snapshot.stats}
           <div class="week-numbers">
             <div>
-              <strong>{snapshot.stats.currentWeekListens.toLocaleString()}</strong><span>
+              <strong>{formatCount(snapshot.stats.currentWeekListens)}</strong><span>
                 {countNoun(snapshot.stats.currentWeekListens, "song")} finished<span class="desktop-kpi">
                   {" · "}{listenTrend(snapshot.stats.currentWeekListens, snapshot.stats.previousWeekListens)}
                 </span>
@@ -733,16 +749,16 @@
             </div>
             <div class="phone-trend">
               <strong>
-                {snapshot.stats.currentWeekListens - snapshot.stats.previousWeekListens >= 0 ? "+" : "−"}{Math.abs(
-                  snapshot.stats.currentWeekListens - snapshot.stats.previousWeekListens,
-                ).toLocaleString()}
+                {snapshot.stats.currentWeekListens - snapshot.stats.previousWeekListens >= 0 ? "+" : "−"}{formatCount(
+                  Math.abs(snapshot.stats.currentWeekListens - snapshot.stats.previousWeekListens),
+                )}
               </strong><span>on last week</span>
             </div>
             <div class="day-kpi">
               {#if !administrator && week?.estimatedTimeFromSongLengthsMilliseconds != null}<strong>
                   {listeningTime(week.estimatedTimeFromSongLengthsMilliseconds)}
                 </strong><span>listening time</span>{:else}<strong>
-                  {snapshot.stats.completedListens.toLocaleString()}
+                  {formatCount(snapshot.stats.completedListens)}
                 </strong><span>in the last 24 hours</span>{/if}
             </div>
             {#if snapshot.stats.topArtist?.name}<div>
@@ -756,11 +772,11 @@
                 class="scrobble-kpi"
               >
                 {#if !administrator && week?.newArtistCount != null}<strong>
-                    {week.newArtistCount.toLocaleString()}
+                    {formatCount(week.newArtistCount)}
                   </strong><span>
                     {countNoun(week.newArtistCount, "new artist")}
                   </span>{:else if snapshot.stats.scrobblesToday != null}<strong>
-                    {snapshot.stats.scrobblesToday.toLocaleString()}
+                    {formatCount(snapshot.stats.scrobblesToday)}
                   </strong><span>
                     {countNoun(snapshot.stats.scrobblesToday, "scrobble")}<span class="desktop-kpi">
                       {" sent"}
@@ -779,10 +795,9 @@
 
       {#if administrator || visibleActivity.length}
         <section class="recent-panel panel" aria-label="Recent activity">
-          <header>
-            <h2>Recent activity</h2>
-            <Button variant="text" size="sm" href="#/activity">View all</Button>
-          </header>
+          <PageHeader level={3} title="Recent activity">
+            {#snippet actions()}<Button variant="text" size="sm" href="#/activity">View all</Button>{/snippet}
+          </PageHeader>
           {#if visibleActivity.length}
             {#each visibleActivity as item}
               <ItemRow
@@ -883,6 +898,7 @@
   }
   .compact-playing .now-playing-title h2 {
     font-size: 1.15rem;
+    font-weight: 600;
     line-height: 1.2;
   }
   .compact-playing .now-playing-title p {
@@ -934,36 +950,17 @@
     height: 24px;
     font-size: var(--text-xs);
   }
-  .attention-banner {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    background: var(--warning-container);
-    color: var(--color-ink);
-  }
-  .attention-banner > div {
+  /* One line on a wide screen: what needs a look, why, and what happens meanwhile. */
+  .attention-line {
     display: flex;
     align-items: baseline;
     gap: 3px;
     min-width: 0;
-    flex: 1;
-    font-size: var(--text-xs);
-    white-space: nowrap;
     overflow: hidden;
+    white-space: nowrap;
   }
-  .attention-banner strong {
+  .attention-line strong {
     flex: none;
-  }
-  .attention-banner strong {
-    color: var(--warning);
-  }
-  .attention-banner.quiet {
-    background: var(--color-surface-raised);
-  }
-  .attention-banner.quiet strong {
-    color: var(--color-ink);
   }
   .attention-consequence {
     flex: none;
@@ -972,9 +969,6 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .attention-banner > :global(a) {
-    flex: none;
   }
   .phone-attention,
   .phone-kpi,
@@ -993,18 +987,10 @@
     border: 1px solid var(--color-edge);
     border-radius: var(--radius-list);
   }
-  header {
-    display: flex;
+  /* The card headers keep their action beside the title at every width. */
+  :is(.week-panel, .recent-panel) > :global(.page-header) {
+    flex-wrap: nowrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-  h2 {
-    font-size: 0.98rem;
-    font-weight: 600;
-  }
-  header :global([data-slot="button"]) {
-    flex: none;
   }
   .week-numbers {
     display: grid;
@@ -1043,7 +1029,7 @@
   .recent-panel {
     overflow: hidden;
   }
-  .recent-panel header {
+  .recent-panel > :global(.page-header) {
     padding: var(--space-2) var(--space-4);
   }
   .release-note {
@@ -1063,9 +1049,6 @@
     .home-view {
       gap: 12px;
     }
-    h2 {
-      font-size: 1.125rem;
-    }
     .home-view :global(.home-setup) {
       order: 2;
     }
@@ -1079,7 +1062,7 @@
       background: transparent;
       box-shadow: none;
     }
-    .week-panel header :global(a),
+    .week-panel :global(.page-header-actions),
     .week-chart,
     .desktop-kpi,
     .week-numbers > .day-kpi {
@@ -1092,7 +1075,7 @@
     .week-numbers {
       margin-block: 12px 0;
     }
-    .recent-panel header {
+    .recent-panel > :global(.page-header) {
       padding: 0 0 12px;
     }
     .recent-panel {
@@ -1105,16 +1088,9 @@
     .recent-panel :global(.item-row:nth-of-type(n + 3)) {
       display: none;
     }
-    .attention-banner {
-      display: grid;
-      gap: 8px;
-    }
-    .attention-banner > div {
+    .attention-line {
       display: block;
       white-space: normal;
-    }
-    .attention-banner > :global(a) {
-      justify-self: start;
     }
     .phone-attention {
       display: block;

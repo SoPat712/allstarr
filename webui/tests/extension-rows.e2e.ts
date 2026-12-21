@@ -123,7 +123,7 @@ for (const width of [1280, 320, 390, 600, 601, 1100])
       await expect(row.locator(".item-row")).toHaveCount(1);
       await expect(row.locator(".row-controls > [data-slot=button]")).toHaveCount(1);
       await expect(row.getByRole("button", { name: label, exact: true })).toBeVisible();
-      await expect(row.getByRole("button", { name: "Manage extension", exact: true })).toBeVisible();
+      await expect(row.getByRole("button", { name: /^Actions for / })).toBeVisible();
       await expect(row.locator(".row-action")).toHaveAttribute(
         "href",
         `#/sources/services/${["deezer", "lumen", "pulse", "nova", "echo", "prism"][index]}`,

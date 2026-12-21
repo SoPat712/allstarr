@@ -2,6 +2,8 @@
   import { formatLocalDateTime } from "$lib/dates";
   import { formatSize } from "$lib/format-size";
   import { countLabel, countNoun } from "$lib/count-label";
+  import { formatCount } from "$lib/intelligence";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import type { ActivityTask, MatchReviewResponse, StorageOverview } from "$lib/api";
   import type { HomeSnapshot } from "$lib/home";
   import { homeSourceHealth, nextScheduledWork, summarizeHome } from "$lib/home";
@@ -71,7 +73,7 @@
               ? "Paused"
               : "Waiting for first sync",
       tone: !stats || !total ? "neutral" : summary.unresolved ? "warn" : "ok",
-      number: stats ? summary.playable.toLocaleString() : null,
+      number: stats ? formatCount(summary.playable) : null,
       label: stats ? `${countNoun(summary.playable, "song")} in ${countLabel(summary.managed, "playlist")}` : null,
       detail:
         [
@@ -94,10 +96,10 @@
       pending: !loaded.matchStats,
       state: !matchStats ? "Not checked" : needsReview ? "Needs a look" : "Up to date",
       tone: !matchStats ? "neutral" : needsReview ? "warn" : "ok",
-      number: matchCounts ? (matchCounts.automatic + matchCounts.manual).toLocaleString() : null,
+      number: matchCounts ? formatCount(matchCounts.automatic + matchCounts.manual) : null,
       label: matchCounts ? "matched" : null,
       detail: matchCounts
-        ? `${matchCounts.automatic.toLocaleString()} by Allstarr · ${matchCounts.manual.toLocaleString()} by you · ${matchCounts.needs.toLocaleString()} ${countNoun(matchCounts.needs, "needs", "need")} a look`
+        ? `${formatCount(matchCounts.automatic)} by Allstarr · ${formatCount(matchCounts.manual)} by you · ${formatCount(matchCounts.needs)} ${countNoun(matchCounts.needs, "needs", "need")} a look`
         : null,
       empty: false,
       href: "#/library/matches",
@@ -125,8 +127,8 @@
                 ? "Working"
                 : "Library only",
           tone: sources.attention.length ? "warn" : sources.inUse.length && sources.playing.length ? "ok" : "neutral",
-          number: sources.working.toLocaleString(),
-          label: `of ${sources.inUse.length.toLocaleString()} working`,
+          number: formatCount(sources.working),
+          label: `of ${formatCount(sources.inUse.length)} working`,
           detail: sources.playing.length
             ? null
             : "Song details and lyrics work. Add an account or extension to play music you don't own.",
@@ -144,7 +146,7 @@
               : "Working"
             : "Not checked",
           tone: health.checked.length ? (health.failing.length ? "warn" : "ok") : "neutral",
-          number: snapshot.providers ? (health.checked.length - health.failing.length).toLocaleString() : null,
+          number: snapshot.providers ? formatCount(health.checked.length - health.failing.length) : null,
           label: snapshot.providers ? `of ${health.checked.length} working` : null,
           detail: null,
           empty: false,
@@ -161,7 +163,7 @@
       label: audio ? `cached${audio.maximum ? ` of ${bytes(audio.maximum)}` : ""}` : null,
       detail:
         stats?.cacheTracks != null && stats.keptTracks != null
-          ? `${stats.cacheTracks.toLocaleString()} cached · ${stats.keptTracks.toLocaleString()} kept${audio?.keptBytes != null ? ` (${bytes(audio.keptBytes)})` : ""} · oldest leave first`
+          ? `${formatCount(stats.cacheTracks)} cached · ${formatCount(stats.keptTracks)} kept${audio?.keptBytes != null ? ` (${bytes(audio.keptBytes)})` : ""} · oldest leave first`
           : null,
       empty: false,
       href: "#/library/cached",
@@ -176,12 +178,12 @@
       state: !stats
         ? "Not available"
         : stats.waitingJobs
-          ? `${stats.waitingJobs.toLocaleString()} queued`
+          ? `${formatCount(stats.waitingJobs)} queued`
           : summary.activeJobs
             ? `${summary.activeJobs} active`
             : "Idle",
       tone: summary.activeJobs ? "info" : "neutral",
-      number: stats?.completedJobsToday?.toLocaleString() ?? null,
+      number: stats?.completedJobsToday != null ? formatCount(stats.completedJobsToday) : null,
       label: stats?.completedJobsToday != null ? `${countNoun(stats.completedJobsToday, "job")} done today` : null,
       detail:
         [
@@ -249,14 +251,13 @@
 </script>
 
 <section aria-label="Your setup" class="home-setup">
-  <header>
-    <h2>Your setup</h2>
-    <span>
-      {[snapshot.status?.backendType, listeners !== null ? countLabel(listeners, "listener") : null]
-        .filter(Boolean)
-        .join(" · ")}
-    </span>
-  </header>
+  <PageHeader title="Your setup" class="setup-header">
+    {#snippet actions()}<span class="setup-context">
+        {[snapshot.status?.backendType, listeners !== null ? countLabel(listeners, "listener") : null]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>{/snippet}
+  </PageHeader>
   <div class="setup-grid">
     {#each tiles as tile (tile.title)}
       <article class="setup-tile" class:empty={tile.empty && !tile.pending}>
@@ -309,23 +310,24 @@
 </section>
 
 <style>
-  header,
   .tile-heading {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: var(--space-2);
   }
-  header {
+  .home-setup > :global(.setup-header) {
     margin-bottom: var(--space-3);
+    align-items: center;
   }
-  h2 {
-    font-size: 1.125rem;
-    font-weight: 600;
+  /* The actions stay beside the title whenever both fit, and move under it only when they don't. */
+  .home-setup > :global(.setup-header .page-header-text) {
+    flex-basis: auto;
   }
-  header > span {
+  .setup-context {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+    white-space: nowrap;
   }
   .setup-grid {
     display: grid;

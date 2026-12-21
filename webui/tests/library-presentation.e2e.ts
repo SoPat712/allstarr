@@ -1017,7 +1017,9 @@ for (const [width, theme] of [
         await expect(page.locator(".mapping-pagination")).toHaveCount(0);
       }
       if (name === "cached") {
-        await expect(page.locator(".downloads-table-scroll > table > tbody > .download-row")).toHaveCount(3);
+        await expect(
+          page.locator(".downloads-table-scroll > .data-table-frame > table > tbody > .download-row"),
+        ).toHaveCount(3);
         await expect(page.getByText("Playback cache on", { exact: true })).toHaveCount(0);
         if (width === 1280) {
           expect(

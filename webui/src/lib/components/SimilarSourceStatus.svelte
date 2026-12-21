@@ -1,6 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import { similarSources, type SimilarSourceState } from "$lib/api";
   import { similarSourceStatus } from "$lib/similar-sources";
@@ -37,16 +40,19 @@
 </script>
 
 {#if !missing}<section class="similar-status" aria-label="Similar-song sources">
-    <div class="similar-head">
-      <div>
-        <strong>How each source answered last</strong><small>
-          Asked in this order when a service has no similar songs. Resets when Allstarr restarts.
-        </small>
-      </div>
-      <RefreshButton label="Refresh similar-song sources" disabled={loading} onrefresh={() => load()} />
-    </div>
-    {#if error}<p class="similar-error" role="status">{error}</p>
-    {:else if !sources}<p class="similar-loading" role="status">Loading…</p>
+    <PageHeader
+      level={3}
+      title="How each source answered last"
+      description="Asked in this order when a service has no similar songs. Resets when Allstarr restarts."
+    >
+      {#snippet actions()}<RefreshButton
+          label="Refresh similar-song sources"
+          disabled={loading}
+          onrefresh={() => load()}
+        />{/snippet}
+    </PageHeader>
+    {#if error}<Notice tone="warn">{error}</Notice>
+    {:else if !sources}<InlineLoading label="Loading the last answers" />
     {:else}
       <ul>
         {#each sources as source (source.id)}
@@ -73,28 +79,17 @@
     border-top: 1px solid var(--color-edge);
     padding: var(--space-4);
   }
-  .similar-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-  .similar-head > div,
   li > div {
     display: grid;
     gap: 2px;
     min-width: 0;
   }
-  .similar-head strong,
   li strong {
     color: var(--color-ink);
     font-size: var(--text-sm);
     font-weight: 500;
   }
-  small,
-  .similar-error,
-  .similar-loading {
-    margin: 0;
+  small {
     color: var(--color-ink-muted);
     font-size: 0.8125rem;
     line-height: 1.125rem;

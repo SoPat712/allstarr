@@ -14,6 +14,11 @@
   import { supportError } from "$lib/support";
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
@@ -150,16 +155,13 @@
 
 <div class="history-page" class:panel-open={panelOpen}>
   <section class="settings-card history-plays" aria-labelledby="history-plays-heading">
-    <header>
-      <div>
-        <h3 id="history-plays-heading">Your plays</h3>
-        <small>
-          Songs played through Allstarr and imported history, newest first. Open a play to correct its song or time, or
-          remove it. Recap, taste and mixes follow. <a href="#/activity?view=plays">All plays in Activity</a>
-        </small>
-      </div>
-      <RefreshButton label="Refresh plays" onrefresh={load} />
-    </header>
+    <PageHeader level={3} id="history-plays-heading" title="Your plays">
+      {#snippet description()}Songs played through Allstarr and imported history, newest first. Open a play to correct
+        its song or time, or remove it. Recap, taste and mixes follow. <a href="#/activity?view=plays">
+          All plays in Activity
+        </a>{/snippet}
+      {#snippet actions()}<RefreshButton label="Refresh plays" onrefresh={load} />{/snippet}
+    </PageHeader>
     {#if loading}<div class="plays-body"><RowsSkeleton count={6} /></div>
     {:else if error}<div class="plays-body">
         <ErrorState {administrator} title="Your plays are unavailable" detail={error} onretry={load} />
@@ -199,11 +201,10 @@
           {/each}
         </div>
       {/each}
-      {#if olderError}<p class="notice-error plays-notice" role="alert">{olderError}</p>{/if}
+      {#if olderError}<div class="plays-notice"><Notice tone="error" urgent>{olderError}</Notice></div>{/if}
       {#if next}<footer>
-          <Button variant="secondary" disabled={olderBusy} onclick={() => void older()}>
-            {olderBusy ? "Loading…" : "Show more"}
-          </Button>
+          <Button variant="secondary" disabled={olderBusy} onclick={() => void older()}>Show more</Button>
+          {#if olderBusy}<InlineLoading label="Loading older plays" />{/if}
         </footer>{/if}
     {/if}
   </section>
@@ -233,41 +234,52 @@
           text={selected.matched ? "Matched to a song" : "Not matched"}
         /><StatePill text={playSourceLabel(selected.source)} filled={false} />
       </p>
-      <label class="field">
-        <span>Title</span><input
-          bind:value={draft.title}
-          required
-          maxlength="500"
-          autocomplete="off"
-          disabled={saving}
-        />
-      </label>
-      <label class="field">
-        <span>Artist</span><input
-          bind:value={draft.artist}
-          required
-          maxlength="500"
-          autocomplete="off"
-          disabled={saving}
-        />
-      </label>
-      <label class="field">
-        <span>Album</span><input bind:value={draft.album} maxlength="500" autocomplete="off" disabled={saving} /><small>
-          Optional. Leave empty when you don't know it.
-        </small>
-      </label>
-      <label class="field">
-        <span>Played at</span><input
-          type="datetime-local"
-          bind:value={draft.playedAt}
-          required
-          disabled={saving}
-        /><small>In your time zone.</small>
-      </label>
+      <Field label="Title">
+        {#snippet children({ id, describedby })}<Input
+            {id}
+            aria-describedby={describedby}
+            bind:value={draft.title}
+            required
+            maxlength={500}
+            autocomplete="off"
+            disabled={saving}
+          />{/snippet}
+      </Field>
+      <Field label="Artist">
+        {#snippet children({ id, describedby })}<Input
+            {id}
+            aria-describedby={describedby}
+            bind:value={draft.artist}
+            required
+            maxlength={500}
+            autocomplete="off"
+            disabled={saving}
+          />{/snippet}
+      </Field>
+      <Field label="Album" help="Optional. Leave empty when you don't know it.">
+        {#snippet children({ id, describedby })}<Input
+            {id}
+            aria-describedby={describedby}
+            bind:value={draft.album}
+            maxlength={500}
+            autocomplete="off"
+            disabled={saving}
+          />{/snippet}
+      </Field>
+      <Field label="Played at" help="In your time zone.">
+        {#snippet children({ id, describedby })}<Input
+            {id}
+            aria-describedby={describedby}
+            type="datetime-local"
+            bind:value={draft.playedAt}
+            required
+            disabled={saving}
+          />{/snippet}
+      </Field>
       <p class="settings-muted play-help">
         A corrected song is matched again, so Recap, taste and mixes count the right one.
       </p>
-      {#if saveError || pending.error}<p class="notice-error" role="alert">{saveError || pending.error}</p>{/if}
+      {#if saveError || pending.error}<Notice tone="error" urgent>{saveError || pending.error}</Notice>{/if}
     </form>
   {/if}
   {#snippet footer()}{#if selected}<div class="play-footer">
@@ -334,7 +346,7 @@
     border-top: 1px solid var(--color-edge);
   }
   .plays-notice {
-    margin: var(--space-2) var(--space-6);
+    padding: var(--space-2) var(--space-6);
   }
   .play-form {
     display: grid;
@@ -371,7 +383,7 @@
       justify-content: flex-start;
     }
     .plays-notice {
-      margin-inline: var(--space-4);
+      padding-inline: var(--space-4);
     }
   }
 </style>

@@ -261,7 +261,7 @@ test("A cached song past its leaving date says it is leaving soon", async ({ pag
   await mockLibrary(page);
   await page.clock.setSystemTime(new Date("2026-11-20T12:00:00Z"));
   await page.goto("/#/library/cached");
-  const table = page.locator(".downloads-table-scroll > .library-downloads-table");
+  const table = page.locator(".downloads-table-scroll > .data-table-frame > .library-downloads-table");
   const leaves = table.locator("tbody > .download-row .lifecycle-cell");
   await expect(leaves.first()).toHaveText("Leaving soon");
   await expect(leaves.filter({ hasText: /ago/ })).toHaveCount(0);
@@ -282,7 +282,7 @@ for (const viewport of [
       await page.emulateMedia({ colorScheme: viewport.theme, reducedMotion: "reduce" });
       await mockLibrary(page);
       await page.goto(`/#/library/${storage}`);
-      const table = page.locator(".downloads-table-scroll > .library-downloads-table");
+      const table = page.locator(".downloads-table-scroll > .data-table-frame > .library-downloads-table");
       await expect(
         page.getByRole("table", { name: `${storage === "cached" ? "Cached" : "Kept"} songs`, exact: true }),
       ).toBeVisible();
@@ -582,7 +582,9 @@ test("Cross-service copies share a row and song details show real playlist membe
     json(route, { playlists: [{ id: "road", name: "On the Road" }] }),
   );
   await page.goto("/#/library/cached");
-  await expect(page.locator(".downloads-table-scroll > table > tbody > .download-row")).toHaveCount(1);
+  await expect(page.locator(".downloads-table-scroll > .data-table-frame > table > tbody > .download-row")).toHaveCount(
+    1,
+  );
   await expect(page.getByRole("button", { name: "Show 2 copies of Take On Me", exact: true })).toBeVisible();
   await expect(page.locator(".download-row .source-name")).toContainText("Apple Music + Deezer");
   await page.getByRole("button", { name: "Open song details for Take On Me", exact: true }).click();

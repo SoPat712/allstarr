@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Download, MoreHorizontal } from "@lucide/svelte";
+  import { Download } from "@lucide/svelte";
   import { downloads, type ManagedDownload } from "$lib/api";
   import { Button } from "$lib/components/ui/button";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
 
   let {
     file,
@@ -78,68 +78,39 @@
         <Download size={16} data-icon="inline-start" aria-hidden="true" />Download
       </Button>{/if}
   {/if}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger
-      class="icon-button library-download-menu"
-      aria-label={`Actions for ${file.title || file.fileName}`}
-    >
-      <MoreHorizontal size={18} aria-hidden="true" />
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end" sideOffset={6}>
-        {#if cached || placement === "menu"}
-          <DropdownMenu.Item class="bits-menu-item">
-            {#snippet child({ props })}<a {...props} href={downloads.fileUrl(file.path, storage)}>Download</a>{/snippet}
-          </DropdownMenu.Item>
-        {/if}
-        {#if onadd}<DropdownMenu.Item
-            class="bits-menu-item"
-            disabled={busy || Boolean(addUnavailable)}
-            title={addUnavailable}
-            onSelect={onadd}
-          >
-            Add to library
-          </DropdownMenu.Item>{/if}
-        {#if file.removable}
-          {#if file.explicitlyKept}<DropdownMenu.Item
-              class="bits-menu-item danger-item"
-              disabled={busy}
-              onSelect={onrelease}
-            >
-              Stop keeping
-            </DropdownMenu.Item>
-          {:else}<DropdownMenu.Item class="bits-menu-item danger-item" disabled={busy || moving} onSelect={onremove}>
-              Remove
-            </DropdownMenu.Item>{/if}
-        {/if}
-        {#if !cached && file.canDeleteKeptCopy}<DropdownMenu.Item
-            class="bits-menu-item danger-item"
-            disabled={busy}
-            onSelect={ondeletion}
-          >
-            Delete kept copy…
-          </DropdownMenu.Item>{/if}
-        {#if !cached && !file.removable && !file.canDeleteKeptCopy}<DropdownMenu.Item class="bits-menu-item" disabled>
-            Protected copy
-          </DropdownMenu.Item>{/if}
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu.Root>
+  <OverflowMenu
+    name={file.title || file.fileName}
+    items={[
+      (cached || placement === "menu") && {
+        label: "Download",
+        href: downloads.fileUrl(file.path, storage),
+        onSelect: () => {},
+      },
+      onadd && {
+        label: "Add to library",
+        hint: addUnavailable || undefined,
+        disabled: busy || Boolean(addUnavailable),
+        onSelect: onadd,
+      },
+      !cached &&
+        !file.removable &&
+        !file.canDeleteKeptCopy && { label: "Protected copy", disabled: true, onSelect: () => {} },
+      file.removable &&
+        (file.explicitlyKept
+          ? { label: "Stop keeping", destructive: true, disabled: busy, onSelect: onrelease }
+          : { label: "Remove", destructive: true, disabled: busy || moving, onSelect: onremove }),
+      !cached &&
+        file.canDeleteKeptCopy && {
+          label: "Delete kept copy…",
+          destructive: true,
+          disabled: busy,
+          onSelect: ondeletion,
+        },
+    ]}
+  />
 {/if}
 
 <style>
-  :global(.library-download-menu) {
-    position: relative;
-    display: inline-flex;
-    width: var(--control-md);
-    min-width: var(--control-md);
-    height: var(--control-md);
-    min-height: var(--control-md);
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    color: var(--color-ink-muted);
-  }
   .song-panel-actions {
     display: flex;
     width: 100%;
@@ -165,12 +136,6 @@
     color: var(--danger);
   }
   @media (max-width: 899px) {
-    :global(.library-download-menu) {
-      width: 44px;
-      min-width: 44px;
-      height: 44px;
-      min-height: 44px;
-    }
     .destructive-actions,
     .primary-actions {
       min-width: 0;

@@ -2,7 +2,8 @@
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { Dialog } from "$lib/components/ui/dialog";
   import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Info, X } from "@lucide/svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import { playlistLinks, type PlaylistDetails, type PlaylistLink, type TargetPlaylist } from "$lib/api";
   import SelectField from "$lib/components/SelectField.svelte";
   import { playlistBehaviorSummary, scheduleCadence } from "$lib/playlists";
@@ -27,6 +28,8 @@
     onEditSchedule: () => void;
   } = $props();
 
+  const uid = $props.id();
+  const formId = `playlist-settings-${uid}`;
   let targetRequest = 0;
   let prepared = $state(false);
   let targetMode = $state<TargetMode>("existing");
@@ -180,150 +183,145 @@
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay match-dialog-overlay" />
-    <Dialog.Content class="source-dialog match-dialog playlist-settings-dialog pl-dialog">
-      <header>
+<AppDialog
+  bind:open
+  title="Edit playlist settings"
+  description={`Changes apply to ${sourcePlaylistName} in Allstarr. The original playlist in ${sourceName} is not changed.`}
+  size="lg"
+  nested
+  closeLabel="Close playlist settings"
+  busy={saving}
+>
+  <form id={formId} class="playlist-settings-form" onsubmit={save}>
+    {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
+
+    <Notice title="What will happen">{behaviorSummary}</Notice>
+
+    <section class="pl-section">
+      <h3 id="playlist-settings-import">Import behavior</h3>
+      <div class="pl-options pl-options-two" role="group" aria-labelledby="playlist-settings-import">
+        <div class="pl-option pl-option-static" class:active={importMode === "oneTime"}>
+          <span class="pl-option-text">
+            <strong>
+              Import once{#if importMode === "oneTime"}<span class="pl-chip">Current</span>{/if}
+            </strong> <small>Import the source playlist once and ignore later source changes.</small>
+          </span>
+        </div>
+        <div class="pl-option pl-option-static" class:active={importMode === "linked"}>
+          <span class="pl-option-text">
+            <strong>
+              Keep in sync{#if importMode === "linked"}<span class="pl-chip">Current</span>{/if}
+            </strong> <small>Keep the Allstarr playlist updated on its existing schedule.</small>
+          </span>
+        </div>
+      </div>
+      <p class="pl-help">
+        Import behavior is fixed after creation. Remove the link and import again to choose different behavior.
+      </p>
+    </section>
+
+    <section class="pl-section">
+      <h3 id="playlist-settings-destination">Destination</h3>
+      <div class="pl-options" role="radiogroup" aria-labelledby="playlist-settings-destination">
+        <label class="pl-option" class:active={targetMode === "new"}>
+          <input
+            type="radio"
+            name="settings-target-mode"
+            value="new"
+            checked={targetMode === "new"}
+            onchange={() => void chooseTargetMode("new")}
+          />
+          <span class="pl-option-text">
+            <strong>New playlist</strong>
+            <small>Create a new playlist in {targetName} and keep it owned by Allstarr.</small>
+          </span>
+        </label>
+        <label class="pl-option" class:active={targetMode === "existing"}>
+          <input
+            type="radio"
+            name="settings-target-mode"
+            value="existing"
+            checked={targetMode === "existing"}
+            onchange={() => void chooseTargetMode("existing")}
+          />
+          <span class="pl-option-text">
+            <strong>Existing playlist</strong>
+            <small>Update a playlist you already selected in {targetName}.</small>
+          </span>
+        </label>
+      </div>
+    </section>
+
+    <div class="pl-rows">
+      {#if targetMode === "existing"}
+        <div class="pl-row">
+          <div>
+            <strong>{targetName} playlist</strong>
+            <small>The playlist Allstarr updates with matched songs.</small>
+          </div>
+          <SelectField
+            bind:value={targetPlaylistId}
+            label={`Playlist in ${targetName}`}
+            options={targetPlaylists.map(item => ({ value: item.id, label: item.name }))}
+            disabled={loading}
+          />
+        </div>
+      {/if}
+      <div class="pl-row">
         <div>
-          <Dialog.Title>Edit playlist settings</Dialog.Title>
-          <Dialog.Description>
-            Changes apply to {sourcePlaylistName} in Allstarr. The original playlist in {sourceName} is not changed.
-          </Dialog.Description>
+          <strong>Update schedule</strong>
+          <small>
+            {importMode === "oneTime"
+              ? "Imported once. Later changes are ignored."
+              : details?.schedule
+                ? scheduleCadence(details.schedule.cronExpression)
+                : "Updates only when you ask."}
+          </small>
         </div>
-        <Dialog.Close class="icon-button" aria-label="Close playlist settings">
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      <form class="playlist-settings-form" onsubmit={save}>
-        <div class="playlist-settings-body">
-          {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
-
-          <div class="pl-summary" role="status">
-            <Info size={20} aria-hidden="true" />
-            <p><strong>What will happen</strong>{behaviorSummary}</p>
-          </div>
-
-          <section class="pl-section">
-            <h3 id="playlist-settings-import">Import behavior</h3>
-            <div class="pl-options pl-options-two" role="group" aria-labelledby="playlist-settings-import">
-              <div class="pl-option pl-option-static" class:active={importMode === "oneTime"}>
-                <span class="pl-option-text">
-                  <strong>
-                    Import once{#if importMode === "oneTime"}<span class="pl-chip">Current</span>{/if}
-                  </strong> <small>Import the source playlist once and ignore later source changes.</small>
-                </span>
-              </div>
-              <div class="pl-option pl-option-static" class:active={importMode === "linked"}>
-                <span class="pl-option-text">
-                  <strong>
-                    Keep in sync{#if importMode === "linked"}<span class="pl-chip">Current</span>{/if}
-                  </strong> <small>Keep the Allstarr playlist updated on its existing schedule.</small>
-                </span>
-              </div>
-            </div>
-            <p class="pl-help">
-              Import behavior is fixed after creation. Remove the link and import again to choose different behavior.
-            </p>
-          </section>
-
-          <section class="pl-section">
-            <h3 id="playlist-settings-destination">Destination</h3>
-            <div class="pl-options" role="radiogroup" aria-labelledby="playlist-settings-destination">
-              <label class="pl-option" class:active={targetMode === "new"}>
-                <input
-                  type="radio"
-                  name="settings-target-mode"
-                  value="new"
-                  checked={targetMode === "new"}
-                  onchange={() => void chooseTargetMode("new")}
-                />
-                <span class="pl-option-text">
-                  <strong>New playlist</strong>
-                  <small>Create a new playlist in {targetName} and keep it owned by Allstarr.</small>
-                </span>
-              </label>
-              <label class="pl-option" class:active={targetMode === "existing"}>
-                <input
-                  type="radio"
-                  name="settings-target-mode"
-                  value="existing"
-                  checked={targetMode === "existing"}
-                  onchange={() => void chooseTargetMode("existing")}
-                />
-                <span class="pl-option-text">
-                  <strong>Existing playlist</strong>
-                  <small>Update a playlist you already selected in {targetName}.</small>
-                </span>
-              </label>
-            </div>
-          </section>
-
-          <div class="pl-rows">
-            {#if targetMode === "existing"}
-              <div class="pl-row">
-                <div>
-                  <strong>{targetName} playlist</strong>
-                  <small>The playlist Allstarr updates with matched songs.</small>
-                </div>
-                <SelectField
-                  bind:value={targetPlaylistId}
-                  label={`Playlist in ${targetName}`}
-                  options={targetPlaylists.map(item => ({ value: item.id, label: item.name }))}
-                  disabled={loading}
-                />
-              </div>
-            {/if}
-            <div class="pl-row">
-              <div>
-                <strong>Update schedule</strong>
-                <small>
-                  {importMode === "oneTime"
-                    ? "Imported once. Later changes are ignored."
-                    : details?.schedule
-                      ? scheduleCadence(details.schedule.cronExpression)
-                      : "Updates only when you ask."}
-                </small>
-              </div>
-              {#if importMode !== "oneTime"}<Button
-                  variant="secondary"
-                  onclick={() => {
-                    open = false;
-                    onEditSchedule();
-                  }}
-                >
-                  Edit schedule
-                </Button>{/if}
-            </div>
-            <div class="pl-row pl-row-full">
-              <label class="pl-retention-toggle">
-                <Checkbox
-                  checked={trackRetention === "keepAll"}
-                  onCheckedChange={checked => {
-                    trackRetention = checked ? "keepAll" : "onDemand";
-                  }}
-                />
-                <span>
-                  <strong>Keep downloaded copies</strong>
-                  <small>
-                    Save permanent copies of external songs Allstarr can download. Local songs are already permanent.
-                  </small>
-                </span>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <footer class="dialog-actions">
-          <Dialog.Close type="button" class={buttonVariants({ variant: "text" })}>Cancel</Dialog.Close>
-          <Button
-            type="submit"
-            disabled={loading || saving || playlist?.revision !== revision || !targetSelectionValid}
+        {#if importMode !== "oneTime"}<Button
+            variant="secondary"
+            onclick={() => {
+              open = false;
+              onEditSchedule();
+            }}
           >
-            {saving ? "Saving…" : "Save settings"}
-          </Button>
-        </footer>
-      </form>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+            Edit schedule
+          </Button>{/if}
+      </div>
+      <div class="pl-row pl-row-full">
+        <label class="pl-retention-toggle">
+          <Checkbox
+            checked={trackRetention === "keepAll"}
+            onCheckedChange={checked => {
+              trackRetention = checked ? "keepAll" : "onDemand";
+            }}
+          />
+          <span>
+            <strong>Keep downloaded copies</strong>
+            <small>
+              Save permanent copies of external songs Allstarr can download. Local songs are already permanent.
+            </small>
+          </span>
+        </label>
+      </div>
+    </div>
+  </form>
+  {#snippet footer()}
+    <Dialog.Close type="button" class={buttonVariants({ variant: "text" })}>Cancel</Dialog.Close>
+    <Button
+      type="submit"
+      form={formId}
+      disabled={loading || saving || playlist?.revision !== revision || !targetSelectionValid}
+    >
+      {saving ? "Saving…" : "Save settings"}
+    </Button>
+  {/snippet}
+</AppDialog>
+
+<style>
+  .playlist-settings-form {
+    display: grid;
+    gap: var(--space-5);
+    min-width: 0;
+  }
+</style>

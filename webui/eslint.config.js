@@ -106,6 +106,36 @@ export default defineConfig(
     },
   },
   {
+    // Pages are built from the shared pieces in lib/components/patterns, so a fix to a dialog, menu, table or fold
+    // reaches every page. The pieces themselves (and the primitives under ui/) are where the raw elements live.
+    files: ["src/**/*.svelte"],
+    ignores: ["src/lib/components/patterns/**", "src/lib/components/ui/**", "src/lib/components/ConfirmDialog.svelte"],
+    rules: {
+      "svelte/no-restricted-html-elements": [
+        "error",
+        { elements: ["table"], message: "Use DataTable (lib/components/patterns) for tables." },
+        { elements: ["details"], message: "Use AdvancedFold (lib/components/patterns) for folds." },
+        { elements: ["dialog"], message: "Use AppDialog or ConfirmDialog for dialogs." },
+        { elements: ["select"], message: "Use SelectField for dropdowns." },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "SvelteElement[name.object.name='Dialog'][name.property.name=/^(Root|Content)$/]",
+          message: "Use AppDialog (lib/components/patterns) instead of building a dialog from the primitive.",
+        },
+        {
+          selector: "SvelteElement[name.object.name='AlertDialog'][name.property.name=/^(Root|Content)$/]",
+          message: "Use ConfirmDialog for confirmations.",
+        },
+        {
+          selector: "SvelteElement[name.object.name='DropdownMenu'][name.property.name='Root']",
+          message: "Use OverflowMenu (lib/components/patterns) for action menus.",
+        },
+      ],
+    },
+  },
+  {
     files: ["tests/**"],
     rules: {
       // Browser init scripts capture `this` for callbacks defined inside fake classes.

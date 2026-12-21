@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { X } from "@lucide/svelte";
   import { releaseInbox, type FollowedReleaseArtist, type ReleaseArtistCandidate } from "$lib/api";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Dialog } from "$lib/components/ui/dialog";
+  import { Button } from "$lib/components/ui/button";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import UiIcon from "$lib/components/UiIcon.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
@@ -88,127 +88,103 @@
   });
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay match-dialog-overlay" />
-    <Dialog.Content class="match-dialog release-artist-choice">
-      <header>
-        <div>
-          <Dialog.Title>Choose the right artist</Dialog.Title><Dialog.Description>
-            Find {artist.displayName} on a music service to check their new releases.
-          </Dialog.Description>
-        </div>
-        <Dialog.Close class="icon-button" aria-label="Close artist choices" disabled={saving}>
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      <div class="choice-body">
-        {#if reason}<p class="choice-reason">{reason}</p>{/if}
-        {#if loading}<RowsSkeleton count={3} label="Loading artist choices" />
-        {:else if loadError}<ErrorState
-            {administrator}
-            title="Couldn't load artists"
-            detail={loadError}
-            onretry={loadCandidates}
+<AppDialog
+  bind:open
+  nested
+  title="Choose the right artist"
+  description={`Find ${artist.displayName} on a music service to check their new releases.`}
+  closeLabel="Close artist choices"
+  busy={saving}
+  dismissible={!saving}
+>
+  {#if reason}<p class="choice-reason">{reason}</p>{/if}
+  {#if loading}<RowsSkeleton count={3} label="Loading artist choices" />
+  {:else if loadError}<ErrorState
+      {administrator}
+      title="Couldn't load artists"
+      detail={loadError}
+      onretry={loadCandidates}
+    />
+  {:else}
+    <p class="current-choice">Current choice: <strong>{currentName}</strong></p>
+    {#if !candidates.length}<p class="choice-reason">
+        No matching artists were found on your connected music services.
+      </p>{/if}
+    <fieldset class="artist-options" disabled={saving}>
+      <legend class="sr-only">Artist choices</legend>
+      {#if extraCurrent}
+        <label class="artist-option current-option" class:chosen={selection === candidateKey(extraCurrent)}>
+          <input
+            type="radio"
+            name="release-artist-choice"
+            value={candidateKey(extraCurrent)}
+            bind:group={selection}
+            aria-label={`${extraCurrent.displayName} on ${extraCurrent.serviceName}`}
+            onchange={() => (saveError = "")}
           />
-        {:else}
-          <p class="current-choice">Current choice: <strong>{currentName}</strong></p>
-          {#if !candidates.length}<p class="choice-reason">
-              No matching artists were found on your connected music services.
-            </p>{/if}
-          <fieldset class="artist-options" disabled={saving}>
-            <legend class="sr-only">Artist choices</legend>
-            {#if extraCurrent}
-              <label class="artist-option current-option" class:chosen={selection === candidateKey(extraCurrent)}>
-                <input
-                  type="radio"
-                  name="release-artist-choice"
-                  value={candidateKey(extraCurrent)}
-                  bind:group={selection}
-                  aria-label={`${extraCurrent.displayName} on ${extraCurrent.serviceName}`}
-                  onchange={() => (saveError = "")}
-                />
-                <MediaArtwork url={extraCurrent.imageUrl} class="candidate-art" />
-                <span class="candidate-copy">
-                  <strong>{extraCurrent.displayName}</strong><span class="candidate-service">
-                    {extraCurrent.serviceName}
-                  </span>
-                  {#if extraCurrent.hints.length}<span class="candidate-hints">
-                      {extraCurrent.hints.join(" · ")}
-                    </span>{/if}
-                  <span class="current-mark"><UiIcon name="check" size={16} />Current choice</span>
-                </span>
-              </label>
-              {#if candidates.length}<p class="choice-reason">Other artists</p>{/if}
-            {/if}
-            {#each candidates as candidate (candidateKey(candidate))}
-              <label class="artist-option" class:chosen={selection === candidateKey(candidate)}>
-                <input
-                  type="radio"
-                  name="release-artist-choice"
-                  value={candidateKey(candidate)}
-                  bind:group={selection}
-                  aria-label={`${candidate.displayName} on ${candidate.serviceName}`}
-                  onchange={() => (saveError = "")}
-                />
-                <MediaArtwork url={candidate.imageUrl} class="candidate-art" />
-                <span class="candidate-copy">
-                  <strong>{candidate.displayName}</strong><span class="candidate-service">{candidate.serviceName}</span>
-                  {#if candidate.hints.length}<span class="candidate-hints">{candidate.hints.join(" · ")}</span>{/if}
-                  {#if currentKey === candidateKey(candidate)}<span class="current-mark">
-                      <UiIcon name="check" size={16} />Current choice
-                    </span>{/if}
-                </span>
-              </label>
-            {/each}
-            <label class="artist-option none-option" class:chosen={selection === "none"}>
-              <input
-                type="radio"
-                name="release-artist-choice"
-                value="none"
-                bind:group={selection}
-                onchange={() => (saveError = "")}
-              />
-              <span class="candidate-copy">
-                <strong>None of these</strong><span class="candidate-hints">
-                  Keep this artist library-only, without release checks.
-                </span>
-                {#if currentKey === "none"}<span class="current-mark">
-                    <UiIcon name="check" size={16} />Current choice
-                  </span>{/if}
-              </span>
-            </label>
-          </fieldset>
-          {#if saveError}<p class="notice-error" role="alert">{saveError}</p>{/if}
-        {/if}
-      </div>
-      <footer class="dialog-actions">
-        <Dialog.Close class={buttonVariants({ variant: "text" })} disabled={saving}>Cancel</Dialog.Close>
-        <Button
-          disabled={loading || Boolean(loadError) || saving || (selection !== "none" && !selected)}
-          onclick={() => void save()}
-        >
-          {saving ? "Saving…" : "Save choice"}
-        </Button>
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+          <MediaArtwork url={extraCurrent.imageUrl} class="candidate-art" />
+          <span class="candidate-copy">
+            <strong>{extraCurrent.displayName}</strong><span class="candidate-service">
+              {extraCurrent.serviceName}
+            </span>
+            {#if extraCurrent.hints.length}<span class="candidate-hints">
+                {extraCurrent.hints.join(" · ")}
+              </span>{/if}
+            <span class="current-mark"><UiIcon name="check" size={16} />Current choice</span>
+          </span>
+        </label>
+        {#if candidates.length}<p class="choice-reason">Other artists</p>{/if}
+      {/if}
+      {#each candidates as candidate (candidateKey(candidate))}
+        <label class="artist-option" class:chosen={selection === candidateKey(candidate)}>
+          <input
+            type="radio"
+            name="release-artist-choice"
+            value={candidateKey(candidate)}
+            bind:group={selection}
+            aria-label={`${candidate.displayName} on ${candidate.serviceName}`}
+            onchange={() => (saveError = "")}
+          />
+          <MediaArtwork url={candidate.imageUrl} class="candidate-art" />
+          <span class="candidate-copy">
+            <strong>{candidate.displayName}</strong><span class="candidate-service">{candidate.serviceName}</span>
+            {#if candidate.hints.length}<span class="candidate-hints">{candidate.hints.join(" · ")}</span>{/if}
+            {#if currentKey === candidateKey(candidate)}<span class="current-mark">
+                <UiIcon name="check" size={16} />Current choice
+              </span>{/if}
+          </span>
+        </label>
+      {/each}
+      <label class="artist-option none-option" class:chosen={selection === "none"}>
+        <input
+          type="radio"
+          name="release-artist-choice"
+          value="none"
+          bind:group={selection}
+          onchange={() => (saveError = "")}
+        />
+        <span class="candidate-copy">
+          <strong>None of these</strong><span class="candidate-hints">
+            Keep this artist library-only, without release checks.
+          </span>
+          {#if currentKey === "none"}<span class="current-mark">
+              <UiIcon name="check" size={16} />Current choice
+            </span>{/if}
+        </span>
+      </label>
+    </fieldset>
+    {#if saveError}<Notice tone="error" urgent>{saveError}</Notice>{/if}
+  {/if}
+  {#snippet footer()}<Button variant="text" disabled={saving} onclick={() => (open = false)}>Cancel</Button>
+    <Button
+      disabled={loading || Boolean(loadError) || saving || (selection !== "none" && !selected)}
+      onclick={() => void save()}
+    >
+      {saving ? "Saving…" : "Save choice"}
+    </Button>{/snippet}
+</AppDialog>
 
 <style>
-  :global(.release-artist-choice) {
-    --dialog-width: 38rem;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    overflow: hidden;
-  }
-  .choice-body {
-    display: grid;
-    gap: var(--space-4);
-    min-width: 0;
-    overflow-y: auto;
-    padding: var(--surface-gutter);
-  }
   .choice-reason,
   .current-choice {
     margin: 0;
@@ -285,8 +261,5 @@
   }
   .none-option {
     grid-template-columns: 20px minmax(0, 1fr);
-  }
-  .notice-error {
-    margin: 0;
   }
 </style>

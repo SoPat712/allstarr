@@ -9,7 +9,6 @@
     type ProviderDefinition,
     type KeptCopyDeletionPreview,
   } from "$lib/api";
-  import { MoreHorizontal } from "@lucide/svelte";
   import { countLabel } from "$lib/count-label";
   import { formatSize } from "$lib/format-size";
   import { relativeTime } from "$lib/activity";
@@ -42,7 +41,8 @@
   import SongPlaylistMembership from "./SongPlaylistMembership.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import { Button } from "./ui/button";
-  import { DropdownMenu } from "./ui/dropdown-menu";
+  import OverflowMenu from "./patterns/OverflowMenu.svelte";
+  import PageHeader from "./patterns/PageHeader.svelte";
   import SearchField from "./SearchField.svelte";
   import SelectField from "./SelectField.svelte";
   import FilterSegments from "./patterns/FilterSegments.svelte";
@@ -66,7 +66,6 @@
     open = $state(false);
   let request = $state<PromotionRequest | null>(null),
     busy = $state(false);
-  let panelError = $state("");
   let selecting = $state(false),
     chosen = $state<string[]>([]),
     bulkOpen = $state(false),
@@ -193,7 +192,6 @@
   function openSong(file: ManagedDownload) {
     selected = file;
     request = null;
-    panelError = "";
     open = true;
     try {
       request = makeRequest(file);
@@ -373,9 +371,8 @@
 {/snippet}
 
 <section class="promotion-page" class:panel-open={open} aria-label="Kept songs">
-  <header class="promotion-page-heading">
-    <h2>Kept songs</h2>
-    <div class="heading-actions">
+  <PageHeader title="Kept songs" class="promotion-page-heading">
+    {#snippet actions()}
       <Button
         size="sm"
         class="rounded-full"
@@ -392,32 +389,26 @@
       >
         {selecting ? (chosen.length ? `Add ${chosen.length} to library` : "Add to library") : "Choose songs to add"}
       </Button>
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="icon-button library-download-menu" aria-label="Actions for kept songs">
-          <MoreHorizontal size={18} aria-hidden="true" />
-        </DropdownMenu.Trigger><DropdownMenu.Portal>
-          <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end" sideOffset={6}>
-            <DropdownMenu.Item class="bits-menu-item" disabled={Boolean(action)} onSelect={() => void refresh()}>
-              Refresh
-            </DropdownMenu.Item>
-            <DropdownMenu.Item class="bits-menu-item" onSelect={() => (controlsOpen = !controlsOpen)}>
-              {controlsOpen ? "Hide search and sort" : "Search and sort"}
-            </DropdownMenu.Item>
-            {#if removableFiles.length}<DropdownMenu.Item
-                class="bits-menu-item danger-item"
-                disabled={Boolean(action)}
-                onSelect={() => confirm({ kind: "all" })}
-              >
-                Remove all
-              </DropdownMenu.Item>{/if}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
-    </div>
-  </header>
+      <OverflowMenu
+        name="kept songs"
+        items={[
+          { label: "Refresh", disabled: Boolean(action), onSelect: () => void refresh() },
+          {
+            label: controlsOpen ? "Hide search and sort" : "Search and sort",
+            onSelect: () => (controlsOpen = !controlsOpen),
+          },
+          removableFiles.length > 0 && {
+            label: "Remove all",
+            destructive: true,
+            disabled: Boolean(action),
+            onSelect: () => confirm({ kind: "all" }),
+          },
+        ]}
+      />
+    {/snippet}
+  </PageHeader>
   {#if loading}<RowsSkeleton count={5} />{:else}
     {#if addHint}<p class="selection-note">{addHint}</p>{/if}
-    {#if panelError}<p role="alert" class="notice-error">{panelError}</p>{/if}
     {#if error}<ErrorState
         {administrator}
         title="Library status is unavailable"
@@ -714,24 +705,12 @@
     align-content: start;
     gap: 18px;
   }
-  .promotion-page-heading {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .heading-actions,
   .kept-copy-actions {
     display: flex;
     align-items: center;
     gap: var(--space-2);
   }
-  .heading-actions {
-    min-width: 0;
-    max-width: 100%;
-  }
-  .heading-actions :global([data-slot="button"]) {
+  .promotion-page :global(.promotion-page-heading [data-slot="button"]) {
     min-width: 0;
     max-width: 100%;
     min-height: var(--control-sm);
@@ -796,11 +775,6 @@
   .kept-copy .copy-warning {
     color: var(--warning);
   }
-  h2 {
-    margin: 0;
-    font-size: var(--text-section);
-    font-weight: 600;
-  }
   .promotion-list {
     overflow: hidden;
     border: 1px solid var(--color-edge);
@@ -835,10 +809,7 @@
     color: var(--color-ink-muted);
   }
   @media (max-width: 899px) {
-    .promotion-page-heading {
-      flex-wrap: wrap;
-    }
-    .promotion-page-heading :global([data-slot="button"]) {
+    .promotion-page :global(.promotion-page-heading [data-slot="button"]) {
       min-height: 44px;
     }
     .kept-copies,

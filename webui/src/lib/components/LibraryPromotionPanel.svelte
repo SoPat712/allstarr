@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { formatLocalDateTime } from "$lib/dates";
+  import { formatLocalDateTime, formatLocalTime } from "$lib/dates";
+  import Notice from "./patterns/Notice.svelte";
+  import Field from "./patterns/Field.svelte";
+  import { Textarea } from "./ui/input";
   import type { Snippet } from "svelte";
   import SidePanel from "./patterns/SidePanel.svelte";
   import ItemRow from "./patterns/ItemRow.svelte";
@@ -168,7 +171,7 @@
     albumOpen = false;
   });
   function time(value: string) {
-    return new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return formatLocalTime(value);
   }
   function copyReason(value?: string) {
     const best = preview?.bestCopies.find(source => source.verdict === "meets-your-floor");
@@ -259,13 +262,13 @@
             </Button>{:else}<p class="request-context">Ask an administrator to set it up.</p>{/if}{/snippet}
       </EmptyState>{/if}
     {#if loading}<RowsSkeleton count={5} />{/if}
-    {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+    {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
     {#if namingRequired}<Button variant="outline" href="#/settings/adding-to-library">
         Choose naming pattern
       </Button>{/if}
-    {#if actionError && !reasonOpen && !cancelOpen && !declineOpen}<p class="notice-error" role="alert">
+    {#if actionError && !reasonOpen && !cancelOpen && !declineOpen}<Notice tone="error" urgent>
         {actionError}
-      </p>{/if}
+      </Notice>{/if}
     {#if requestReceipt}
       <p class="request-context">
         {#if administrator}Requested by {requestReceipt.requester?.displayName || "a listener"} ·
@@ -639,9 +642,16 @@
   error={actionError}
   onConfirm={() => requestAction("decline")}
 >
-  <label class="reason-field">
-    Note (optional)<textarea bind:value={declineNote} maxlength={500} rows={3}></textarea>
-  </label>
+  <Field label="Note (optional)" class="reason-field">
+    {#snippet children({ id, describedby, invalid })}<Textarea
+        {id}
+        aria-describedby={describedby}
+        {invalid}
+        bind:value={declineNote}
+        maxlength={500}
+        rows={3}
+      />{/snippet}
+  </Field>
 </ConfirmDialog>
 <ConfirmDialog
   bind:open={cancelOpen}
@@ -665,9 +675,17 @@
   error={actionError}
   onConfirm={() => act("add-anyway")}
 >
-  <label class="reason-field">
-    Reason<textarea bind:value={reason} maxlength={500} rows={3} placeholder="Why is this copy acceptable?"></textarea>
-  </label>
+  <Field label="Reason" class="reason-field">
+    {#snippet children({ id, describedby, invalid })}<Textarea
+        {id}
+        aria-describedby={describedby}
+        {invalid}
+        bind:value={reason}
+        maxlength={500}
+        rows={3}
+        placeholder="Why is this copy acceptable?"
+      />{/snippet}
+  </Field>
 </ConfirmDialog>
 
 <style>
@@ -903,21 +921,8 @@
     margin: 0;
     overflow-wrap: anywhere;
   }
-  .reason-field {
-    display: grid;
-    gap: 8px;
-    margin-top: 16px;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-  }
-  textarea {
-    width: 100%;
-    min-height: 88px;
-    border: 1px solid var(--color-edge-strong);
-    border-radius: var(--radius-sm);
-    padding: 10px;
-    background: var(--color-panel);
-    color: var(--color-ink);
+  :global(.confirm-dialog .reason-field) {
+    margin: var(--space-4) var(--space-4) 0;
   }
   @media (max-width: 899px) {
     .promotion-step {

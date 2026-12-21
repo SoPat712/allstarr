@@ -160,7 +160,9 @@
         Nobody
       </span>{/if}{#if file.publicationState === "Imported"}<small> Imported original · read-only </small>{/if}
   </td>
-  <td class="size-cell"><span>{size}</span><span class="sr-only">Updated {relativeTime(file.lastModified)}</span></td>
+  <td class="size-cell end number">
+    <span>{size}</span><span class="sr-only">Updated {relativeTime(file.lastModified)}</span>
+  </td>
   <td class="download-actions library-download-actions">
     <LibraryDownloadActions
       {file}
@@ -185,26 +187,15 @@
     gap: 0;
     background: var(--color-panel);
   }
-  .library-download-row:hover,
-  .library-download-row:focus-within {
-    background: var(--color-panel-raised);
-  }
-  .library-download-row.selected {
+  :global(.data-table) .library-download-row.selected {
     background: color-mix(in srgb, var(--color-signal) 9%, var(--color-panel));
   }
   td {
     min-width: 0;
-    border-bottom: 1px solid var(--color-edge);
-    padding: var(--space-2) var(--space-3);
     color: var(--color-ink);
-    font-size: var(--text-sm);
-    vertical-align: middle;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .song-cell {
-    padding-left: var(--space-4);
   }
   .song-copy {
     display: flex;
@@ -315,7 +306,6 @@
     font-variant-numeric: tabular-nums;
   }
   .size-cell {
-    text-align: right;
     white-space: nowrap;
   }
   .library-download-actions {
@@ -382,7 +372,8 @@
     background: color-mix(in srgb, var(--warning) 18%, var(--color-panel));
     color: var(--warning);
   }
-  .phone-facts {
+  /* Beats the table's own "td small" rule, which would show these facts beside their columns. */
+  .library-download-row .phone-facts {
     display: none;
   }
   @media (max-width: 899px) {
@@ -392,11 +383,11 @@
       align-items: center;
       border-bottom: 1px solid var(--color-edge);
     }
-    td {
+    .library-download-row td {
       border: 0;
       padding: var(--space-3) var(--space-2);
     }
-    .song-cell {
+    .library-download-row .song-cell {
       grid-column: 1;
       grid-row: 1;
       padding-left: var(--space-3);
@@ -424,7 +415,7 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .phone-facts {
+    .library-download-row .phone-facts {
       display: block;
     }
     .kept .phone-facts {
@@ -435,7 +426,7 @@
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    .source-cell {
+    .library-download-row .source-cell {
       grid-column: 1;
       grid-row: 2;
       padding-top: var(--space-1);
@@ -448,7 +439,7 @@
     .size-cell {
       display: none;
     }
-    .quality-cell.has-warning {
+    .library-download-row .quality-cell.has-warning {
       display: flex;
       grid-column: 1 / -1;
       gap: var(--space-2);
@@ -458,7 +449,7 @@
     .quality-cell.has-warning > span:not(.quality-check-badge) {
       display: none;
     }
-    .library-download-actions {
+    .library-download-row .library-download-actions {
       display: flex;
       grid-column: 2;
       grid-row: 1 / 3;

@@ -8,6 +8,7 @@
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import LibraryDownloadRow from "$lib/components/LibraryDownloadRow.svelte";
   import LibraryDownloadTable from "$lib/components/LibraryDownloadTable.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
@@ -335,9 +336,8 @@
 {/snippet}
 
 <section class="library-downloads" class:panel-open={panelOpen} aria-busy={refreshing} aria-label={`${label} songs`}>
-  <header class="library-downloads-heading">
-    <h2>{label} songs</h2>
-    <div class="library-downloads-heading-actions">
+  <PageHeader title={`${label} songs`} class="library-downloads-heading" inline>
+    {#snippet actions()}
       <RefreshButton class="downloads-refresh" disabled={Boolean(action)} onrefresh={refresh} />
       {#if cached && bulkActionCount}<Button
           class="danger-text"
@@ -347,8 +347,8 @@
         >
           Remove all…
         </Button>{/if}
-    </div>
-  </header>
+    {/snippet}
+  </PageHeader>
   {#if loading}
     <div class="downloads-loading" role="region" aria-label={`Loading ${label} tracks`}><RowsSkeleton count={6} /></div>
   {:else if error && !data}
@@ -552,24 +552,10 @@
   .library-downloads {
     min-width: 0;
   }
-  .library-downloads-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
+  .library-downloads :global(.library-downloads-heading) {
     padding-bottom: var(--space-3);
   }
-  h2 {
-    margin: 0;
-    font-size: var(--text-section);
-  }
-  .library-downloads-heading-actions {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .library-downloads-heading-actions :global(.danger-text) {
+  .library-downloads :global(.library-downloads-heading .danger-text) {
     color: var(--danger);
   }
   .downloads-status {
@@ -635,17 +621,6 @@
     padding-block: var(--space-3);
   }
   @media (max-width: 899px) {
-    .library-downloads-heading {
-      flex-wrap: wrap;
-      padding-bottom: var(--space-3);
-    }
-    h2 {
-      font-size: var(--text-lg);
-    }
-    .library-downloads-heading-actions {
-      margin-left: auto;
-      gap: var(--space-1);
-    }
     .downloads-controls {
       padding-bottom: var(--space-3);
     }

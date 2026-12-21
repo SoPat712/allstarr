@@ -15,6 +15,7 @@
   import { Progress } from "$lib/components/ui/progress";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SegmentedNav from "$lib/components/SegmentedNav.svelte";
@@ -177,10 +178,9 @@
   </div>
 {/snippet}
 <div class="your-taste">
-  <div class="section-heading">
-    <h2>Your taste</h2>
-    <RefreshButton label="Refresh taste" disabled={action} onrefresh={load} />
-  </div>
+  <PageHeader title="Your taste">
+    {#snippet actions()}<RefreshButton label="Refresh taste" disabled={action} onrefresh={load} />{/snippet}
+  </PageHeader>
   <PageStatus
     items={[
       { label: profile?.paused ? "Learning paused" : "Your listening shapes your mixes" },
@@ -201,8 +201,7 @@
     </section>
     {#if sound}
       <section class="settings-card taste-section sound-profile" aria-labelledby="sound-heading">
-        <h2 id="sound-heading">Your sound</h2>
-        <p class="sound-summary">{soundSummary(sound)}</p>
+        <PageHeader level={3} id="sound-heading" title="Your sound" description={soundSummary(sound)} />
         <div class="sound-traits" role="list" aria-label="Compared with the rest of your library">
           {#each sound.traits as trait (trait.name)}
             <div
@@ -231,14 +230,13 @@
       </section>
     {/if}
     <section class="panel taste-section">
-      <h2>Steer your mixes</h2>
-      <p>Tap a style to hear more or less of it.</p>
+      <PageHeader level={3} title="Steer your mixes" description="Tap a style to hear more or less of it." />
       {@render chips("tag", tags)}
-      <h3>Artists</h3>
+      <PageHeader level={3} title="Artists" class="taste-artists" />
       {@render chips("artist", artists)}
     </section>
     <section class="panel taste-section" aria-label="Hidden">
-      <h2>Hidden</h2>
+      <PageHeader level={3} title="Hidden" />
       {#if profile.nudges.some(item => item.mode === "never")}<ul>
           {#each profile.nudges.filter(item => item.mode === "never") as item (`${item.kind}:${item.name}`)}<li>
               <span>{nudgeName(item)}</span><Button
@@ -253,7 +251,7 @@
         </ul>{:else}<p>Nothing hidden.</p>{/if}
     </section>
     <section class="panel taste-section" aria-label="Active nudges">
-      <h2>Active nudges</h2>
+      <PageHeader level={3} title="Active nudges" />
       <ul>
         {#each profile.nudges.filter(item => item.mode !== "never") as item (`${item.kind}:${item.name}`)}<li>
             <span>
@@ -274,7 +272,7 @@
     </section>
     <TasteMixRules {profile} busy={action} onupdate={operation => update(operation)} />
     <section class="settings-card taste-settings">
-      <header><h2>Privacy & learning</h2></header>
+      <PageHeader level={3} title="Privacy & learning" />
       {#key toggleRevision}
         <label class="settings-row">
           <div>
@@ -320,7 +318,7 @@
     <AdvancedFold placement="standalone" label="See the details" class="taste-details">
       <div class="taste-layers">
         {#each layers as layer}<section>
-            <h3>{layer.title}</h3>
+            <PageHeader level={3} title={layer.title} />
             {#each [{ title: "Styles", rows: layer.data.tags }, { title: "Artists", rows: layer.data.artists }] as group}<h4>
                 {group.title}
               </h4>
@@ -353,24 +351,21 @@
 </ConfirmDialog>
 
 <style>
+  /* The refresh icon stays beside the title on a phone. */
+  .your-taste > :global(.page-header) {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
   .your-taste {
     display: grid;
     min-width: 0;
     gap: var(--section-gap);
   }
-  .section-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
+  .taste-section > :global(.taste-artists) {
+    margin-top: var(--space-4);
   }
-  h2 {
-    font-size: 1.125rem;
-    font-weight: 600;
-  }
-  h3 {
-    font-weight: 600;
-    margin-block: var(--space-4) var(--space-2);
+  .taste-layers section {
+    padding-top: var(--space-4);
   }
   .taste-section,
   .summary {
@@ -478,9 +473,6 @@
     border-color: var(--md-sys-color-primary);
     background: var(--md-sys-color-primary);
     color: var(--md-sys-color-on-primary);
-  }
-  .sound-summary {
-    margin-top: var(--space-2);
   }
   .sound-traits {
     display: grid;

@@ -2,8 +2,12 @@
   import { tick, untrack } from "svelte";
   import { ExternalLink } from "@lucide/svelte";
   import { ApiError, extensions, type ExtensionPackage, type ExtensionSession } from "$lib/api";
-  import { AlertDialog } from "$lib/components/ui/alert-dialog";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
+  import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import { renewalFailureText, sessionReasonText, sessionSummary, verificationHost } from "$lib/extensions";
 
   // The sign-in of one extension connection, shown inside that connection's account card: its state in a sentence and
@@ -27,7 +31,6 @@
   let signOutButton = $state<HTMLElement | null>(null);
 
   const titleId = $derived(`extension-session-${item.id}-${accountId}`);
-  const grantId = $derived(`extension-session-grant-${item.id}-${accountId}`);
   const summary = $derived(session ? sessionSummary(session) : null);
   const host = $derived(verificationHost(session?.verificationUrl));
   const packageKey = $derived(`${item.id}:${item.revision}:${accountId}`);
@@ -172,25 +175,16 @@
 </script>
 
 <section class="extension-session" aria-labelledby={titleId} aria-busy={busy ? "true" : undefined}>
-  <p class="extension-session-state">
+  <div class="extension-session-state">
     <strong id={titleId}>Sign-in</strong>
-    <span>
-      {summary
-        ? `${summary.label}. ${summary.detail}`
-        : loadFailed
-          ? "Sign-in status is unavailable right now."
-          : "Checking sign-in…"}
-    </span>
-  </p>
-  {#if problem}<p class="notice-error" role="alert">{problem}</p>{:else if message}<p
-      class="extension-session-message"
-      role="status"
-    >
-      {message}
-    </p>{/if}
-  {#if session?.lastRenewalFailure}<p class="notice-error" role="status">
+    {#if summary || loadFailed}<span>
+        {summary ? `${summary.label}. ${summary.detail}` : "Sign-in status is unavailable right now."}
+      </span>{:else}<InlineLoading label="Checking sign-in" />{/if}
+  </div>
+  {#if problem}<Notice tone="error" urgent>{problem}</Notice>{:else if message}<Notice tone="ok">{message}</Notice>{/if}
+  {#if session?.lastRenewalFailure}<Notice tone="warn">
       {renewalFailureText(session.lastRenewalFailure, session.expiresAt)}
-    </p>{/if}
+    </Notice>{/if}
 
   {#if loadFailed && !session}
     <div class="extension-session-actions">
@@ -199,6 +193,10 @@
   {:else if !canManage}
     <!-- Only someone who manages this connection signs it in. -->
   {:else if session?.state === "verification_pending"}
+    <!-- The helper opens a verification of its own while it works, so these steps are only for when it can't. -->
+    {#if helperWorking}<p class="extension-session-message" role="status">
+        Allstarr's sign-in helper is working on this verification. You only need the steps below if it can't finish.
+      </p>{/if}
     <ol class="extension-session-steps">
       <li>
         {#if host}
@@ -218,16 +216,18 @@
       </li>
       <li>
         <form onsubmit={event => void complete(event)}>
-          <label for={grantId}>Sign-in link or code</label>
-          <input
-            id={grantId}
-            bind:value={grant}
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            maxlength="16384"
-            placeholder="Paste what the verification page shows"
-          />
+          <Field label="Sign-in link or code" class="grant-field">
+            {#snippet children({ id, describedby })}<Input
+                {id}
+                aria-describedby={describedby}
+                bind:value={grant}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                maxlength={16384}
+                placeholder="Paste what the verification page shows"
+              />{/snippet}
+          </Field>
           <Button type="submit" size="sm" disabled={Boolean(busy)}>
             {busy === "grant" ? "Completing…" : "Complete sign-in"}
           </Button>
@@ -264,9 +264,7 @@
       </Button>
     </div>
   {:else if session && helperWorking}
-    <p class="extension-session-message" role="status">
-      Allstarr's sign-in helper is signing in. This usually takes under a minute.
-    </p>
+    <Notice>Allstarr's sign-in helper is signing in. This usually takes under a minute.</Notice>
     <div class="extension-session-actions">
       <Button
         bind:ref={startButton}
@@ -279,9 +277,7 @@
       </Button>
     </div>
   {:else if session && helper === "failed"}
-    <p class="notice-error" role="status">
-      The sign-in helper couldn't complete the sign-in. Try it again, or verify by hand.
-    </p>
+    <Notice tone="error">The sign-in helper couldn't complete the sign-in. Try it again, or verify by hand.</Notice>
     <div class="extension-session-actions">
       <Button bind:ref={startButton} size="sm" disabled={Boolean(busy)} onclick={() => void start()}>
         {busy === "start" ? "Starting…" : "Try the helper again"}
@@ -305,22 +301,22 @@
   {/if}
 </section>
 
-<AlertDialog.Root bind:open={confirmOpen}>
-  <AlertDialog.Portal>
-    <AlertDialog.Overlay class="dialog-overlay" /><AlertDialog.Content class="confirm-dialog">
-      <AlertDialog.Title>Sign out of {item.displayName}?</AlertDialog.Title>
-      <AlertDialog.Description>
-        The extension stops using its service until you complete verification again. Its installation, permissions and
-        Source accounts stay as they are.
-      </AlertDialog.Description>
-      {#if problem}<p class="notice-error" role="alert">{problem}</p>{/if}
-      <footer class="dialog-actions">
-        <AlertDialog.Cancel class={buttonVariants({ variant: "text" })} disabled={Boolean(busy)}>
-          Cancel
-        </AlertDialog.Cancel><Button variant="destructive" disabled={Boolean(busy)} onclick={() => void signOut()}>
-          {busy === "clear" ? "Signing out…" : "Sign out"}
-        </Button>
-      </footer>
-    </AlertDialog.Content>
-  </AlertDialog.Portal>
-</AlertDialog.Root>
+<ConfirmDialog
+  bind:open={confirmOpen}
+  title={`Sign out of ${item.displayName}?`}
+  description="The extension stops using its service until you complete verification again. Its installation, permissions and Source accounts stay as they are."
+  confirmLabel={busy === "clear" ? "Signing out…" : "Sign out"}
+  disabled={Boolean(busy)}
+  closeOnConfirm={false}
+  error={confirmOpen ? problem : ""}
+  onConfirm={signOut}
+/>
+
+<style>
+  .extension-session-steps form {
+    align-items: end;
+  }
+  .extension-session-steps :global(.grant-field) {
+    flex: 1 1 14rem;
+  }
+</style>

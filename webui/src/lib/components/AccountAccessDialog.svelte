@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { X } from "@lucide/svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import { Button } from "$lib/components/ui/button";
   import { sources, type ProviderAccount } from "$lib/api";
   import { audienceLabel, supportedAudiences, sharingDescription } from "$lib/sources";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
@@ -25,6 +25,8 @@
   let confirmOpen = $state(false);
   let saving = $state(false);
   let error = $state("");
+  const uid = $props.id();
+  const formId = `access-form-${uid}`;
   const expansion = $derived(account && scope === "Shared" && account.scope !== "Shared");
 
   $effect(() => {
@@ -70,68 +72,63 @@
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class="source-dialog access-dialog">
-      {#if account}
-        <header>
-          <div>
-            <p class="eyebrow">Manage access</p>
-            <Dialog.Title>{account.sourceDisplayName || account.displayName}</Dialog.Title>
-            <Dialog.Description>Current audience: {audienceLabel(account)}</Dialog.Description>
-          </div>
-          <Dialog.Close class="icon-button" aria-label="Close access editor">
-            <X size={18} aria-hidden="true" />
-          </Dialog.Close>
-        </header>
-        <form
-          onsubmit={event => {
-            event.preventDefault();
-            submit();
-          }}
-        >
-          <fieldset class="audience-options">
-            <legend>Who can use this source connection?</legend>
-            {#if supportedAudiences(account).includes("Personal")}
-              <label class:active={scope === "Personal"}>
-                <input bind:group={scope} type="radio" aria-label="Personal" value="Personal" />
-                <span>
-                  <strong>Personal</strong> <small>Only the selected Allstarr user can use this account.</small>
-                </span>
-              </label>
-            {/if}
-            {#if supportedAudiences(account).includes("Shared")}
-              <label class:active={scope === "Shared"}>
-                <input bind:group={scope} type="radio" aria-label="Shared" value="Shared" />
-                <span><strong>Shared</strong> <small>{sharingDescription(account)}</small></span>
-              </label>
-            {/if}
-          </fieldset>
-          {#if scope === "Personal"}
-            <label class="field">
-              <span>Allstarr user</span><SelectField
-                bind:value={ownerUserId}
-                label="Allstarr user"
-                options={users.map(user => ({ value: user.id, label: user.displayName }))}
-                required
-              />
-            </label>
-          {/if}
-          <p class="credential-safety">
-            Credentials stay encrypted and hidden. Household use may consume provider limits and use this account’s
-            supported capabilities.
-          </p>
-          {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
-          <footer class="dialog-actions">
-            <Dialog.Close type="button" class={buttonVariants({ variant: "text" })}>Cancel</Dialog.Close>
-            <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save access"}</Button>
-          </footer>
-        </form>
+<AppDialog
+  bind:open
+  title={account ? account.sourceDisplayName || account.displayName : "Manage access"}
+  eyebrow={account ? "Manage access" : undefined}
+  description={account ? `Current audience: ${audienceLabel(account)}` : undefined}
+  closeLabel="Close access editor"
+  class="access-dialog"
+  busy={saving}
+>
+  {#if account}
+    <form
+      id={formId}
+      class="access-form"
+      onsubmit={event => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <fieldset class="audience-options">
+        <legend>Who can use this source connection?</legend>
+        {#if supportedAudiences(account).includes("Personal")}
+          <label class:active={scope === "Personal"}>
+            <input bind:group={scope} type="radio" aria-label="Personal" value="Personal" />
+            <span>
+              <strong>Personal</strong> <small>Only the selected Allstarr user can use this account.</small>
+            </span>
+          </label>
+        {/if}
+        {#if supportedAudiences(account).includes("Shared")}
+          <label class:active={scope === "Shared"}>
+            <input bind:group={scope} type="radio" aria-label="Shared" value="Shared" />
+            <span><strong>Shared</strong> <small>{sharingDescription(account)}</small></span>
+          </label>
+        {/if}
+      </fieldset>
+      {#if scope === "Personal"}
+        <label class="field">
+          <span>Allstarr user</span><SelectField
+            bind:value={ownerUserId}
+            label="Allstarr user"
+            options={users.map(user => ({ value: user.id, label: user.displayName }))}
+            required
+          />
+        </label>
       {/if}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+      <p class="credential-safety">
+        Credentials stay encrypted and hidden. Household use may consume provider limits and use this account’s
+        supported capabilities.
+      </p>
+      {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
+    </form>
+  {/if}
+  {#snippet footer()}
+    <Button variant="text" onclick={() => (open = false)}>Cancel</Button>
+    <Button type="submit" form={formId} disabled={saving || !account}>{saving ? "Saving…" : "Save access"}</Button>
+  {/snippet}
+</AppDialog>
 
 <ConfirmDialog
   bind:open={confirmOpen}
@@ -142,3 +139,10 @@
   disabled={saving}
   onConfirm={save}
 />
+
+<style>
+  .access-form {
+    display: grid;
+    gap: var(--space-3);
+  }
+</style>

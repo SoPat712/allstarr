@@ -15,9 +15,10 @@ test("For you actions fit with wider text at 320px", async ({ page }) => {
   const state = await mockForYou(page);
   state.cards[0].inApps = false;
   await openHome(page);
-  await widenText(page.locator(".page-actions [data-slot=button]"));
-  const title = await page.locator(".section-heading h2").first().boundingBox();
-  const actions = await page.locator(".page-actions").boundingBox();
+  const heading = page.locator(".for-you > .page-header");
+  await widenText(heading.locator(".page-header-actions [data-slot=button]"));
+  const title = await heading.locator("h2").boundingBox();
+  const actions = await heading.locator(".page-header-actions").boundingBox();
   expect(actions!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
   await expectContainedMobileGeometry(page);
   await page.getByRole("button", { name: "Open Blend 1", exact: true }).click();
@@ -523,7 +524,7 @@ for (const { width, theme } of modes) {
           ).toBe(true);
           expect(
             await banner
-              .locator("div")
+              .locator(".attention-line")
               .evaluate(element => element.clientHeight <= parseFloat(getComputedStyle(element).lineHeight) + 1),
           ).toBe(true);
           await expect(page.locator(".week-chart .grid-line")).toHaveCount(0);

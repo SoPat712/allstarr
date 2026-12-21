@@ -1,5 +1,5 @@
 <script lang="ts">
-  import DisclosureLabel from "$lib/components/DisclosureLabel.svelte";
+  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   const steps = [
     {
       value: "DataSaver",
@@ -112,17 +112,15 @@
       </button>{/each}
   </div>
   <p aria-live="polite"><strong>{current.label}</strong><span>{current.summary}</span></p>
-  {#if showDetails}<details>
-      <summary class="disclosure-summary compact">
-        <DisclosureLabel
-          title="Music source quality details"
-          description="See the exact quality requested from each provider"
-        />
-      </summary>
+  {#if showDetails}<AdvancedFold
+      label="Music source quality details"
+      description="the exact quality asked of each source"
+      placement="flush"
+    >
       <ul>
         {#each current.providers as provider}<li>{provider}</li>{/each}
       </ul>
-    </details>{/if}
+    </AdvancedFold>{/if}
 </div>
 
 <style>

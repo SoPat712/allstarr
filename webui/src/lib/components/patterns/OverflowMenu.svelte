@@ -5,13 +5,16 @@
 <script lang="ts" module>
   export type MenuAction = {
     label: string;
-    onSelect: () => void;
+    /** Not needed for an item that opens a submenu. */
+    onSelect?: () => void;
     disabled?: boolean;
     /** Removes or stops something: shown in the danger colour, last in the menu. */
     destructive?: boolean;
     /** A short line under the label, e.g. why the action is unavailable. */
     hint?: string;
     href?: string;
+    /** Opens a submenu of these choices instead of acting, e.g. "More like this" → "Today only". */
+    submenu?: MenuAction[];
   };
 </script>
 
@@ -36,6 +39,19 @@
   const ordered = $derived([...visible.filter(item => !item.destructive), ...visible.filter(item => item.destructive)]);
 </script>
 
+{#snippet label(item: MenuAction)}<span class="overflow-item">
+    <span>{item.label}</span>
+    {#if item.hint}<small>{item.hint}</small>{/if}
+  </span>{/snippet}
+
+{#snippet entry(item: MenuAction)}<DropdownMenu.Item
+    class={`bits-menu-item ${item.destructive ? "danger-item" : ""}`}
+    disabled={item.disabled}
+    onSelect={() => (item.href ? window.location.assign(item.href) : item.onSelect?.())}
+  >
+    {@render label(item)}
+  </DropdownMenu.Item>{/snippet}
+
 <DropdownMenu.Root bind:open>
   <DropdownMenu.Trigger class="icon-button overflow-trigger" aria-label={`Actions for ${name}`} {disabled}>
     <MoreHorizontal size={18} aria-hidden="true" />
@@ -46,16 +62,16 @@
         {#if item.destructive && index > 0 && !ordered[index - 1].destructive}<DropdownMenu.Separator
             class="bits-menu-separator"
           />{/if}
-        <DropdownMenu.Item
-          class={`bits-menu-item ${item.destructive ? "danger-item" : ""}`}
-          disabled={item.disabled}
-          onSelect={() => (item.href ? window.location.assign(item.href) : item.onSelect())}
-        >
-          <span class="overflow-item">
-            <span>{item.label}</span>
-            {#if item.hint}<small>{item.hint}</small>{/if}
-          </span>
-        </DropdownMenu.Item>
+        {#if item.submenu?.length}<DropdownMenu.Sub>
+            <DropdownMenu.SubTrigger class="bits-menu-item" disabled={item.disabled}>
+              {@render label(item)}
+            </DropdownMenu.SubTrigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.SubContent class="bits-menu">
+                {#each item.submenu as choice (choice.label)}{@render entry(choice)}{/each}
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Sub>{:else}{@render entry(item)}{/if}
       {/each}
     </DropdownMenu.Content>
   </DropdownMenu.Portal>

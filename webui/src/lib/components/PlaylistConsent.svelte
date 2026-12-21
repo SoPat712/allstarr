@@ -3,14 +3,17 @@
   import { countLabel } from "$lib/count-label";
   import { toast } from "$lib/toasts";
   import { onMount } from "svelte";
-  import { KeyRound, X } from "@lucide/svelte";
+  import { KeyRound } from "@lucide/svelte";
   import { auth, type PlaylistConsentStatus } from "$lib/api";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
 
   let {
     backend = "",
@@ -27,7 +30,9 @@
   let panel = $state<HTMLElement>();
   let dialogOpen = $state(false),
     removeOpen = $state(false);
-  let passwordInput = $state<HTMLInputElement>();
+  let passwordInput = $state<HTMLInputElement | null>(null);
+  const uid = $props.id();
+  const formId = `consent-form-${uid}`;
   let focusConsumed = false;
 
   $effect(() => {
@@ -139,7 +144,7 @@
     {#if !status.granted || status.needsSignIn}<Button variant="outline" onclick={() => (dialogOpen = true)}>
         {jellyfin ? "Allow editing" : "Allow Subsonic access"}
       </Button>{/if}
-    {#if error && !dialogOpen}<p class="notice-error" role="alert">{error}</p>{/if}
+    {#if error && !dialogOpen}<Notice tone="error" urgent class="consent-error">{error}</Notice>{/if}
   </section>
 {:else if loadFailed}<ErrorState
     {administrator}
@@ -148,80 +153,77 @@
     onretry={load}
   />{/if}
 
-<Dialog.Root
+<AppDialog
   bind:open={dialogOpen}
-  onOpenChange={open => {
-    if (!open) password = "";
+  size="sm"
+  class="playlist-consent-dialog"
+  title={jellyfin ? "Allow playlist editing?" : "Allow Subsonic access?"}
+  description={jellyfin
+    ? "Jellyfin needs a sign-in from you before Allstarr can reorder or remove songs in your playlists."
+    : "Lets Allstarr read your Subsonic library in the background and keep your playlists in order."}
+  closeLabel={jellyfin ? "Close playlist editing" : "Close Subsonic access"}
+  busy={pending}
+  onclose={() => (password = "")}
+  onOpenAutoFocus={event => {
+    event.preventDefault();
+    passwordInput?.focus();
   }}
 >
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" /><Dialog.Content
-      class="source-dialog playlist-consent-dialog"
-      onOpenAutoFocus={event => {
-        event.preventDefault();
-        passwordInput?.focus();
-      }}
+  <form
+    id={formId}
+    class="consent-form"
+    onsubmit={event => {
+      event.preventDefault();
+      void grant();
+    }}
+  >
+    <!-- Jellyfin hands out a sign-in token; Subsonic has none, so its password itself is what Allstarr has to keep. -->
+    {#if jellyfin}<Notice tone="info" title="Allstarr keeps a sign-in token, never your password.">
+        You enter your password once to get that token. Your password is discarded after sign-in.
+      </Notice>{:else}<Notice tone="info" title="Allstarr keeps your Subsonic password, encrypted on this server.">
+        Subsonic has no sign-in tokens, so this is how Allstarr reads your library in the background and updates your
+        playlists. Revoke it any time.
+      </Notice>{/if}
+    <Field label={jellyfin ? "Jellyfin password" : "Subsonic password"}>
+      {#snippet children({ id, describedby, invalid })}<Input
+          {id}
+          aria-describedby={describedby}
+          {invalid}
+          bind:ref={passwordInput}
+          bind:value={password}
+          type="password"
+          autocomplete="current-password"
+          required
+          maxlength={2000}
+          disabled={pending}
+        />{/snippet}
+    </Field>
+    <ul class="consent-limits">
+      <li>
+        {jellyfin
+          ? "Only for playlists Allstarr syncs for you."
+          : "Only to read your library and update the playlists Allstarr syncs for you."}
+      </li>
+      <li>Remove it any time in Sources › Accounts.</li>
+    </ul>
+    {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
+  </form>
+  {#snippet footer()}
+    <Button
+      variant="text"
+      onclick={() => {
+        password = "";
+        dialogOpen = false;
+      }}>Not now</Button
+    ><Button
+      type="submit"
+      form={formId}
+      disabled={pending || !password}
     >
-      <header>
-        <div>
-          <Dialog.Title>
-            {jellyfin ? "Allow playlist editing?" : "Allow Subsonic access?"}
-          </Dialog.Title><Dialog.Description>
-            {jellyfin
-              ? "Jellyfin needs a sign-in from you before Allstarr can reorder or remove songs in your playlists."
-              : "Lets Allstarr read your Subsonic library in the background and keep your playlists in order."}
-          </Dialog.Description>
-        </div>
-        <Dialog.Close class="icon-button" aria-label="Close"><X size={18} /></Dialog.Close>
-      </header>
-      <form
-        onsubmit={event => {
-          event.preventDefault();
-          void grant();
-        }}
-      >
-        <!-- Jellyfin hands out a sign-in token; Subsonic has none, so its password itself is what Allstarr has to keep. -->
-        <p class="consent-explanation">
-          <KeyRound size={18} aria-hidden="true" />{#if jellyfin}<span>
-              <strong>Allstarr keeps a sign-in token, never your password.</strong> You enter your password once to get that
-              token. Your password is discarded after sign-in.
-            </span>{:else}<span>
-              <strong>Allstarr keeps your Subsonic password, encrypted on this server.</strong> Subsonic has no sign-in tokens,
-              so this is how Allstarr reads your library in the background and updates your playlists. Revoke it any time.
-            </span>{/if}
-        </p>
-        <label class="field">
-          <span>{jellyfin ? "Jellyfin password" : "Subsonic password"}</span><input
-            bind:this={passwordInput}
-            bind:value={password}
-            type="password"
-            autocomplete="current-password"
-            required
-            maxlength="2000"
-            disabled={pending}
-          />
-        </label>
-        <ul class="consent-limits">
-          <li>
-            {jellyfin
-              ? "Only for playlists Allstarr syncs for you."
-              : "Only to read your library and update the playlists Allstarr syncs for you."}
-          </li>
-          <li>Remove it any time in Sources › Accounts.</li>
-        </ul>
-        {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
-        <footer class="dialog-actions">
-          <Dialog.Close class={buttonVariants({ variant: "text" })}>Not now</Dialog.Close><Button
-            type="submit"
-            disabled={pending || !password}
-          >
-            {pending ? "Allowing…" : jellyfin ? "Allow editing" : "Allow Subsonic access"}
-          </Button>
-        </footer>
-      </form>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+      {pending ? "Allowing…" : jellyfin ? "Allow editing" : "Allow Subsonic access"}
+    </Button>
+  {/snippet}
+</AppDialog>
 
 <ConfirmDialog
   bind:open={removeOpen}
@@ -272,31 +274,18 @@
   :global(.consent-remove) {
     color: var(--danger);
   }
-  .consent-explanation {
-    display: flex;
+  .consent-form {
+    display: grid;
     gap: var(--space-3);
-    align-items: flex-start;
-    margin: 0;
-    border-radius: var(--radius-md);
-    padding: var(--space-3);
-    background: var(--color-signal-muted);
-    color: var(--color-signal-text);
-    font-size: var(--text-sm);
   }
-  .consent-explanation :global(svg) {
-    flex-shrink: 0;
-  }
-  .consent-explanation strong {
-    display: block;
+  :global(.consent-error) {
+    flex-basis: 100%;
   }
   .consent-limits {
     margin: 0;
     padding-left: var(--space-5);
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
-  }
-  :global(.playlist-consent-dialog) {
-    --dialog-width: 32rem;
   }
   @media (max-width: 599px) {
     .consent-copy {

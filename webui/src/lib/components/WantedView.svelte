@@ -20,6 +20,9 @@
     wantedWaitingOn,
     type WantedFilter,
   } from "$lib/wanted";
+  import { formatCount } from "$lib/intelligence";
+  import Notice from "./patterns/Notice.svelte";
+  import PageHeader from "./patterns/PageHeader.svelte";
   import PageStatus from "./patterns/PageStatus.svelte";
   import FilterSegments from "./patterns/FilterSegments.svelte";
   import GroupedRow from "./patterns/GroupedRow.svelte";
@@ -64,14 +67,14 @@
   const statusItems = $derived(
     songs
       ? [
-          { label: `${songs.length.toLocaleString()} ${songs.length === 1 ? "song" : "songs"} wanted`, emphasis: true },
-          { label: `${playlistCount.toLocaleString()} from playlists`, hideOnPhone: true },
-          { label: `${(songs.length - playlistCount).toLocaleString()} from library additions`, hideOnPhone: true },
+          { label: `${formatCount(songs.length)} ${songs.length === 1 ? "song" : "songs"} wanted`, emphasis: true },
+          { label: `${formatCount(playlistCount)} from playlists`, hideOnPhone: true },
+          { label: `${formatCount(songs.length - playlistCount)} from library additions`, hideOnPhone: true },
           ...(counts["needs-look"]
-            ? [{ label: `${counts["needs-look"].toLocaleString()} need a look`, tone: "warn" as const }]
+            ? [{ label: `${formatCount(counts["needs-look"])} need a look`, tone: "warn" as const }]
             : []),
           ...(waitingCount
-            ? [{ label: `${waitingCount.toLocaleString()} waiting for a service`, tone: "warn" as const }]
+            ? [{ label: `${formatCount(waitingCount)} waiting for a service`, tone: "warn" as const }]
             : []),
         ]
       : [],
@@ -164,23 +167,20 @@
 </script>
 
 <section class="wanted-page" class:panel-open={open} aria-label="Wanted">
-  <div class="wanted-heading">
-    <div>
-      <h2>Still looking for</h2>
-      <p>
-        Songs that could not be played from a playlist or added to the library. Allstarr tries each one again by itself:
-        at once, after 4 hours, a day, a week, then every week.
-      </p>
-    </div>
-    {#if administrator}<div class="wanted-listener">
-        <span aria-hidden="true">Listener</span><SelectField
-          label="Listener"
-          value={listener}
-          options={listenerOptions}
-          onchange={chooseListener}
-        />
-      </div>{/if}
-  </div>
+  <PageHeader
+    title="Still looking for"
+    description="Songs that could not be played from a playlist or added to the library. Allstarr tries each one again by itself: at once, after 4 hours, a day, a week, then every week."
+    class="wanted-heading"
+  >
+    {#snippet actions()}{#if administrator}<div class="wanted-listener">
+          <span aria-hidden="true">Listener</span><SelectField
+            label="Listener"
+            value={listener}
+            options={listenerOptions}
+            onchange={chooseListener}
+          />
+        </div>{/if}{/snippet}
+  </PageHeader>
   {#if songs?.length}<PageStatus label="Wanted songs" items={statusItems} />{/if}
   {#if songs?.length}<FilterSegments
       bind:value={filter}
@@ -258,9 +258,9 @@
         <StatePill filled compact tone={cause.tone} text={cause.label} />
         <p>{selected.reason}</p>
       </div>
-      {#if waiting}<p class="wanted-waiting" role="status">
+      {#if waiting}<Notice tone="warn">
           {waiting}. Its turn was moved back an hour instead of counting as a try.
-        </p>{/if}
+        </Notice>{/if}
       <dl class="wanted-facts">
         <dt>From</dt>
         <dd>{selected.kind === "playlist" ? selected.playlistName || "A playlist" : "A library addition"}</dd>
@@ -316,32 +316,8 @@
   .wanted-page > :global(*) {
     max-width: 100%;
   }
-  .wanted-heading {
-    display: flex;
+  .wanted-page > :global(.wanted-heading) {
     width: 100%;
-    min-width: 0;
-    flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: var(--space-3) var(--space-6);
-  }
-  .wanted-heading > div:first-child {
-    display: grid;
-    min-width: 0;
-    flex: 1 1 24rem;
-    gap: var(--space-1);
-  }
-  h2 {
-    margin: 0;
-    font-size: 1.35rem;
-    font-weight: 600;
-  }
-  .wanted-heading p {
-    max-width: 44rem;
-    margin: 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    line-height: 1.5;
   }
   .wanted-listener {
     display: grid;
@@ -380,12 +356,6 @@
   .wanted-reason p {
     margin: 0;
     color: var(--color-ink);
-    font-size: var(--text-sm);
-    line-height: 1.5;
-  }
-  .wanted-waiting {
-    margin: 0;
-    color: var(--warning);
     font-size: var(--text-sm);
     line-height: 1.5;
   }

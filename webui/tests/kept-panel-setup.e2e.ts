@@ -206,10 +206,7 @@ for (const width of [1280, 390]) {
     await expect(add).toBeDisabled();
     await expect(add).toHaveAttribute("title", "Adding to your library isn't set up");
     await page.getByRole("button", { name: "Actions for Check", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Add to library", exact: true })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    await expect(page.getByRole("menuitem", { name: /^Add to library/ })).toHaveAttribute("aria-disabled", "true");
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Open song details for Check", exact: true }).click();
     const panel = page.getByRole("dialog", { name: file.album, exact: true });

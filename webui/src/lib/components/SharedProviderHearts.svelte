@@ -16,6 +16,9 @@
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { Badge } from "$lib/components/ui/badge";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   let { administrator }: { administrator: boolean } = $props();
   let members = $state<ProviderFavoriteMember[]>([]);
@@ -306,17 +309,20 @@
      doesn't carry a card most households never need. -->
 {#if administrator && (error || (loaded && !nothingToLink))}
   <section class="settings-card shared-hearts" aria-labelledby="shared-hearts-title">
-    <div class="panel-heading">
-      <div>
-        <h3 id="shared-hearts-title" class="font-semibold">Shared provider hearts</h3>
-        <p>Combine provider hearts for two profiles of the same person.</p>
-      </div>
-      <div class="panel-heading-actions">
-        <RefreshButton disabled={Boolean(action)} onrefresh={refresh} label="Refresh profiles" />
-      </div>
-    </div>
-    {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
-    {#if message}<p class="notice-info" role="status">{message}</p>{/if}
+    <PageHeader
+      level={3}
+      id="shared-hearts-title"
+      title="Shared provider hearts"
+      description="Combine provider hearts for two profiles of the same person."
+    >
+      {#snippet actions()}<RefreshButton
+          disabled={Boolean(action)}
+          onrefresh={refresh}
+          label="Refresh profiles"
+        />{/snippet}
+    </PageHeader>
+    {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
+    {#if message}<Notice tone="ok">{message}</Notice>{/if}
     {#if loaded}
       {#if !nothingToLink}
         <p class="setting-help">
@@ -340,10 +346,10 @@
               </span>
             </div>
             {#each [link.jellyfin, link.subsonic] as member}
-              {#if participation(member)}<p class="notice-info">
+              {#if participation(member)}<Notice>
                   {member.displayName || "Unnamed profile"}: {participation(member)}. Available linked profiles keep
                   their shared hearts.
-                </p>{/if}
+                </Notice>{/if}
             {/each}
             <div class="settings-row">
               <div>
@@ -366,9 +372,9 @@
                       : "Combining existing hearts"}
               </span>
             </div>
-            {#if link.union.state === "failed" || link.union.state === "cancelled"}<p class="notice-info">
+            {#if link.union.state === "failed" || link.union.state === "cancelled"}<Notice tone="warn">
                 Combining saved hearts stopped. A retry continues from the saved progress.
-              </p>{/if}
+              </Notice>{/if}
             {#if link.union.canRetry}<Button
                 variant="secondary"
                 disabled={Boolean(action)}
@@ -381,9 +387,9 @@
         {#if nextLinks}<Button variant="secondary" disabled={Boolean(action)} onclick={() => void more("links")}>
             More linked profiles
           </Button>{/if}
-        {#if polls >= 120 && active.length}<p class="notice-info" role="status">
+        {#if polls >= 120 && active.length}<Notice>
             Combining hearts is still running. Refresh its status to check again.
-          </p>{/if}
+          </Notice>{/if}
         <form
           class="hearts-form"
           aria-label="Link listener profiles"
@@ -393,32 +399,36 @@
           }}
         >
           <div class="hearts-profiles">
-            <label class="field">
-              <span>Jellyfin profile</span><SelectField
-                value={jellyfinId}
-                label="Jellyfin profile"
-                placeholder="Choose a Jellyfin profile"
-                options={options(jellyfinMembers)}
-                disabled={Boolean(action) || !jellyfinMembers.length}
-                onchange={value => {
-                  jellyfinId = value;
-                  changed();
-                }}
-              />
-            </label>
-            <label class="field">
-              <span>Subsonic profile</span><SelectField
-                value={subsonicId}
-                label="Subsonic profile"
-                placeholder="Choose a Subsonic profile"
-                options={options(subsonicMembers)}
-                disabled={Boolean(action) || !subsonicMembers.length}
-                onchange={value => {
-                  subsonicId = value;
-                  changed();
-                }}
-              />
-            </label>
+            <Field label="Jellyfin profile">
+              {#snippet children({ id, describedby })}<SelectField
+                  {id}
+                  {describedby}
+                  value={jellyfinId}
+                  label="Jellyfin profile"
+                  placeholder="Choose a Jellyfin profile"
+                  options={options(jellyfinMembers)}
+                  disabled={Boolean(action) || !jellyfinMembers.length}
+                  onchange={value => {
+                    jellyfinId = value;
+                    changed();
+                  }}
+                />{/snippet}
+            </Field>
+            <Field label="Subsonic profile">
+              {#snippet children({ id, describedby })}<SelectField
+                  {id}
+                  {describedby}
+                  value={subsonicId}
+                  label="Subsonic profile"
+                  placeholder="Choose a Subsonic profile"
+                  options={options(subsonicMembers)}
+                  disabled={Boolean(action) || !subsonicMembers.length}
+                  onchange={value => {
+                    subsonicId = value;
+                    changed();
+                  }}
+                />{/snippet}
+            </Field>
           </div>
           {#if !jellyfinMembers.length}<p class="setting-help">
               No eligible Jellyfin profile is available. Profiles must have previously signed in, be enabled, and not
@@ -479,16 +489,15 @@
 
 <style>
   .shared-hearts {
+    display: grid;
+    gap: var(--space-3);
     margin-top: var(--space-4);
     padding: var(--space-4);
     font-size: var(--text-sm);
   }
-  .shared-hearts > .panel-heading {
-    padding: 0 0 var(--space-3);
-    border: 0;
-  }
-  .shared-hearts h3 {
-    font-size: var(--text-sm);
+  /* The card already has its padding; the header doesn't add the usual card-header inset. */
+  .shared-hearts > :global(.page-header) {
+    padding: 0;
   }
   .shared-hearts p,
   .setting-help {
@@ -498,6 +507,16 @@
   .shared-hearts .setting-help {
     text-align: left;
   }
+  .shared-hearts > p {
+    margin: 0;
+  }
+  /* The card pads itself; its header needs no settings-card inset of its own. */
+  .shared-hearts > :global(.page-header) {
+    padding: 0;
+  }
+  .shared-hearts > :global([data-slot="button"]) {
+    justify-self: start;
+  }
   .hearts-form {
     display: grid;
     gap: var(--space-3);
@@ -506,10 +525,6 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
-  }
-  .hearts-profiles .field {
-    min-width: 0;
-    margin: 0;
   }
   @media (max-width: 650px) {
     .hearts-profiles {

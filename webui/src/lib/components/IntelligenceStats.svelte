@@ -5,8 +5,10 @@
   import { goto } from "$app/navigation";
   import { listeningStats, releaseInbox, type ListeningStats } from "$lib/api";
   import { toast } from "$lib/toasts";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
-  import UiIcon from "$lib/components/UiIcon.svelte";
+  import SelectField from "$lib/components/SelectField.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import { formatCount, listeningTime, recapClock, recapTimeline, yearStory } from "$lib/intelligence";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
@@ -217,23 +219,17 @@
       value={year ? "past" : period}
       onchange={selectPeriod}
     />
-    {#if year}<DropdownMenu.Root>
-        <DropdownMenu.Trigger class="year-picker" aria-label="Year in review">
-          {year} ▾
-        </DropdownMenu.Trigger><DropdownMenu.Portal>
-          <DropdownMenu.Content preventScroll={false} class="bits-menu" align="start">
-            {#each years.filter(item => item.value) as item}<DropdownMenu.Item
-                class="bits-menu-item"
-                onSelect={() => {
-                  year = item.value;
-                  void load();
-                }}
-              >
-                {item.label}
-              </DropdownMenu.Item>{/each}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>{/if}
+    {#if year}<div class="year-picker">
+        <SelectField
+          value={year}
+          label="Year in review"
+          options={years.filter(item => item.value)}
+          onchange={value => {
+            year = value;
+            void load();
+          }}
+        />
+      </div>{/if}
     <RefreshButton label="Refresh stats" onrefresh={load} />
   </div>
   {#if loading || (refreshing && loadedSelection !== selection)}<RowsSkeleton />
@@ -244,7 +240,7 @@
       onretry={load}
     />
   {:else}
-    {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+    {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
     <section class="recap-hero panel" aria-label="Summary">
       {#if heroArtist}
         <div class="hero-artist">
@@ -285,7 +281,7 @@
     </section>
     {#if story}
       <section class="panel year-story" aria-labelledby="year-story-heading">
-        <h2 id="year-story-heading">{year ? `Your ${year} story` : "Your story"}</h2>
+        <PageHeader level={3} id="year-story-heading" title={year ? `Your ${year} story` : "Your story"} />
         <div class="story-tiles" class:single={!story.first || !story.month}>
           {#if story.first}
             <article class="story-first" aria-label={story.firstLabel}>
@@ -309,7 +305,7 @@
     {/if}
     {#if comparison}
       <section class="panel comparison" aria-label="Compared with the year before">
-        <h2>Compared with {comparison.label}</h2>
+        <PageHeader level={3} title={`Compared with ${comparison.label}`} />
         <ul>
           {#if comparison.plays != null}<li class:up={comparison.plays > 0} class:down={comparison.plays < 0}>
               <strong>{changeText(comparison.plays, "plays")}</strong>
@@ -329,15 +325,13 @@
     {#if !stats.playCount}<p>No plays in this period.</p>{/if}
     {#if timeline.length > 1}
       <section class="panel chart-card" aria-label="Plays over time">
-        <header>
-          <h2>Plays over time</h2>
-          {#if busiest}<small>
-              Busiest {stats.timelineUnit === "day" ? "day" : "month"}: {busiest.label}, {countLabel(
-                busiest.value,
-                "play",
-              )}
-            </small>{/if}
-        </header>
+        <PageHeader
+          level={3}
+          title="Plays over time"
+          description={busiest
+            ? `Busiest ${stats.timelineUnit === "day" ? "day" : "month"}: ${busiest.label}, ${countLabel(busiest.value, "play")}`
+            : undefined}
+        />
         <RecapBars points={timeline} label="Plays over time" />
       </section>
     {/if}
@@ -345,19 +339,17 @@
       <div class="chart-row">
         {#if clock.length}
           <section class="panel chart-card" aria-label="When you listen">
-            <header>
-              <h2>When you listen</h2>
-              {#if busiestHour}<small>Most often around {busiestHour.label}</small>{/if}
-            </header>
+            <PageHeader
+              level={3}
+              title="When you listen"
+              description={busiestHour ? `Most often around ${busiestHour.label}` : undefined}
+            />
             <RecapBars points={clock} label="Plays by hour of the day" />
           </section>
         {/if}
         {#if stats.topGenres?.length}
           <section class="panel chart-card" aria-label="Top styles">
-            <header>
-              <h2>Top styles</h2>
-              <small>Based on songs with known styles</small>
-            </header>
+            <PageHeader level={3} title="Top styles" description="Based on songs with known styles" />
             <ol class="genres">
               {#each stats.topGenres as genre}<li>
                   <span class="genre-name">{genre.genre}</span><span class="genre-track">
@@ -373,7 +365,7 @@
       {#each lists as list}
         {@const open = expanded === list.title}
         <section class="panel" aria-label={list.title}>
-          <h2>{list.title}</h2>
+          <PageHeader level={3} title={list.title} />
           <ol>
             {#each open ? list.rows : list.rows.slice(0, 10) as row, index}<li>
                 <span class="rank">{index + 1}</span><MediaArtwork
@@ -387,28 +379,26 @@
                   </small>
                 </div>
                 {#if row.seed || row.artist}
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger class="icon-button row-menu" aria-label={`Actions for ${row.name}`}>
-                      <UiIcon name="more" />
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                      <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end">
-                        {#if row.seed}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            onSelect={() => void goto(`#/for-you?start=${encodeURIComponent(row.seed)}`)}
-                          >
-                            Start a mix from this
-                          </DropdownMenu.Item>{/if}
-                        {#if row.artist}<DropdownMenu.Item
-                            class="bits-menu-item"
-                            disabled={Boolean(following)}
-                            onSelect={() => void follow(row.artist)}
-                          >
-                            Follow {row.artist} for new releases
-                          </DropdownMenu.Item>{/if}
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
-                  </DropdownMenu.Root>
+                  {@const seed = row.seed}
+                  {@const artist = row.artist}
+                  <OverflowMenu
+                    name={row.name}
+                    items={[
+                      seed
+                        ? {
+                            label: "Start a mix from this",
+                            onSelect: () => void goto(`#/for-you?start=${encodeURIComponent(seed)}`),
+                          }
+                        : null,
+                      artist
+                        ? {
+                            label: `Follow ${artist} for new releases`,
+                            disabled: Boolean(following),
+                            onSelect: () => void follow(artist),
+                          }
+                        : null,
+                    ]}
+                  />
                 {/if}
               </li>{/each}
           </ol>
@@ -421,10 +411,11 @@
     </div>
     {#if stats.newArtists?.length}
       <section class="panel new-artists" aria-label="New to you">
-        <header>
-          <h2>New to you</h2>
-          <small>{countLabel(stats.newArtistCount ?? 0, "artist")} you hadn't played before this period</small>
-        </header>
+        <PageHeader
+          level={3}
+          title="New to you"
+          description={`${countLabel(stats.newArtistCount ?? 0, "artist")} you hadn't played before this period`}
+        />
         <ul>
           {#each stats.newArtists as artist}<li>
               <strong>{artist.artist}</strong> <small>{countLabel(artist.playCount, "play")}</small>
@@ -478,11 +469,8 @@
   .stats-toolbar {
     justify-content: flex-start;
   }
-  :global(.year-picker) {
-    min-height: 44px;
-    padding-inline: var(--space-3);
-    color: var(--color-signal-text);
-    font-size: var(--text-sm);
+  .year-picker {
+    width: 9rem;
   }
   /* A tonal top-artist tile beside six boxed numbers. */
   .recap-hero {
@@ -572,7 +560,6 @@
   footer,
   .rank,
   .stats-name small,
-  .chart-card header small,
   .new-artists small {
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
@@ -582,18 +569,6 @@
     gap: var(--space-4);
     padding: var(--surface-gutter);
     min-width: 0;
-  }
-  .chart-card header,
-  .new-artists header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-1) var(--space-3);
-  }
-  .chart-card h2,
-  .new-artists h2 {
-    margin: 0;
   }
   .chart-row {
     display: grid;
@@ -641,9 +616,10 @@
     padding: var(--surface-gutter);
     min-width: 0;
   }
-  h2 {
-    font-size: 1rem;
-    font-weight: 600;
+  .stats-lists section > :global(.page-header),
+  .comparison > :global(.page-header),
+  .year-story > :global(.page-header),
+  .new-artists > :global(.page-header) {
     margin-bottom: var(--space-4);
   }
   ol {
@@ -684,11 +660,6 @@
     min-width: 0;
     flex: 1;
   }
-  .stats-lists :global(.row-menu) {
-    flex: none;
-    width: 44px;
-    height: 44px;
-  }
   .stats-name strong,
   .stats-name small {
     display: block;
@@ -712,7 +683,7 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-  .stats-lists section :global(button) {
+  .stats-lists section > :global(button) {
     width: 100%;
     margin-top: var(--space-2);
   }

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { X } from "@lucide/svelte";
   import { releaseInbox, type FollowedReleaseArtist, type ReleaseFollowRule, type ReleaseRulePreview } from "$lib/api";
   import { releaseDate } from "$lib/intelligence";
   import { countLabel } from "$lib/count-label";
@@ -12,8 +11,10 @@
     sameRule,
     skipReason,
   } from "$lib/release-follows";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Dialog } from "$lib/components/ui/dialog";
+  import { Button } from "$lib/components/ui/button";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { Switch } from "$lib/components/ui/switch";
   import SegmentedNav from "$lib/components/SegmentedNav.svelte";
@@ -122,144 +123,115 @@
   </ul>
 {/snippet}
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay match-dialog-overlay" />
-    <Dialog.Content class="match-dialog release-rule-dialog">
-      <header>
-        <div>
-          <Dialog.Title>New releases from {artist.displayName}</Dialog.Title><Dialog.Description>
-            Choose what happens when {artist.displayName} puts out something new.
-          </Dialog.Description>
+<AppDialog
+  bind:open
+  nested
+  title={`New releases from ${artist.displayName}`}
+  description={`Choose what happens when ${artist.displayName} puts out something new.`}
+  closeLabel="Close release rule"
+  busy={saving}
+  dismissible={!saving}
+>
+  <label class="rule-row">
+    <span>
+      <strong>Use the household default</strong><small>
+        {ruleSummary(household ?? fallback)}{(household ?? fallback).action === "addToLibrary"
+          ? ""
+          : " in New releases"}.
+      </small>
+    </span>
+    <Switch bind:checked={useDefault} disabled={saving} aria-label="Use the household default" />
+  </label>
+  <fieldset class="rule-choices" disabled={useDefault || saving}>
+    <legend class="sr-only">Rule for {artist.displayName}</legend>
+    <div class="rule-group">
+      <strong id="rule-action-label">When something comes out</strong>
+      <SegmentedNav
+        variant="segments"
+        label="When something comes out"
+        items={[
+          { id: "notify", label: "List it" },
+          { id: "addToLibrary", label: "Add to my library" },
+        ]}
+        active={shown.action}
+        onchange={value => {
+          if (!useDefault) draft.action = value as ReleaseFollowRule["action"];
+        }}
+      />
+      {#if shown.action === "addToLibrary"}<small>
+          Adding starts now. Releases already out aren't added; additions follow your library's approval rules.
+        </small>{/if}
+    </div>
+    {#if shown.action === "addToLibrary"}
+      <div class="rule-group" role="group" aria-labelledby="rule-kinds-label">
+        <strong id="rule-kinds-label">Add these kinds</strong>
+        <div class="rule-kinds">
+          {#each releaseKinds as kind (kind.id)}
+            <label class="rule-check">
+              <Checkbox
+                checked={shown.types.includes(kind.id)}
+                disabled={useDefault || saving}
+                aria-label={kind.label}
+                onCheckedChange={value => toggleKind(kind.id, value === true)}
+              /><span>{kind.label}</span>
+            </label>
+          {/each}
         </div>
-        <Dialog.Close class="icon-button" aria-label="Close release rule" disabled={saving}>
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      <div class="rule-body">
-        <label class="rule-row">
-          <span>
-            <strong>Use the household default</strong><small>
-              {ruleSummary(household ?? fallback)}{(household ?? fallback).action === "addToLibrary"
-                ? ""
-                : " in New releases"}.
-            </small>
-          </span>
-          <Switch bind:checked={useDefault} disabled={saving} aria-label="Use the household default" />
-        </label>
-        <fieldset class="rule-choices" disabled={useDefault || saving}>
-          <legend class="sr-only">Rule for {artist.displayName}</legend>
-          <div class="rule-group">
-            <strong id="rule-action-label">When something comes out</strong>
-            <SegmentedNav
-              variant="segments"
-              label="When something comes out"
-              items={[
-                { id: "notify", label: "List it" },
-                { id: "addToLibrary", label: "Add to my library" },
-              ]}
-              active={shown.action}
-              onchange={value => {
-                if (!useDefault) draft.action = value as ReleaseFollowRule["action"];
-              }}
-            />
-            {#if shown.action === "addToLibrary"}<small>
-                Adding starts now. Releases already out aren't added; additions follow your library's approval rules.
-              </small>{/if}
-          </div>
-          {#if shown.action === "addToLibrary"}
-            <div class="rule-group" role="group" aria-labelledby="rule-kinds-label">
-              <strong id="rule-kinds-label">Add these kinds</strong>
-              <div class="rule-kinds">
-                {#each releaseKinds as kind (kind.id)}
-                  <label class="rule-check">
-                    <Checkbox
-                      checked={shown.types.includes(kind.id)}
-                      disabled={useDefault || saving}
-                      aria-label={kind.label}
-                      onCheckedChange={value => toggleKind(kind.id, value === true)}
-                    /><span>{kind.label}</span>
-                  </label>
-                {/each}
-              </div>
-              {#if noKinds}<small class="rule-warning" role="alert">Choose at least one kind to add.</small>{/if}
-            </div>
-          {/if}
-          <div class="rule-group" role="group" aria-labelledby="rule-include-label">
-            <strong id="rule-include-label">Also include</strong>
-            {#each releaseSwitches as item (item.id)}
-              <label class="rule-row compact">
-                <span>{item.label}</span><Switch
-                  checked={shown[item.id]}
-                  disabled={useDefault || saving}
-                  aria-label={`Include ${item.label.toLowerCase()}`}
-                  onchange={event => {
-                    draft[item.id] = event.currentTarget.checked;
-                  }}
-                />
-              </label>
-            {/each}
-          </div>
-        </fieldset>
-        <section class="rule-preview" aria-label="Preview" aria-busy={previewing}>
-          <header>
-            <h3>Preview</h3>
-            <small>From {artist.displayName}'s releases in the last year.</small>
-          </header>
-          {#if noKinds}<p class="muted">Choose a kind to see a preview.</p>
-          {:else if previewing && !preview}<RowsSkeleton count={3} label="Loading the preview" />
-          {:else if previewError}<p class="notice-error" role="alert">{previewError}</p>
-          {:else if preview?.status === "unavailable"}<p class="muted">
-              No music service could list {artist.displayName}'s releases right now, so there's nothing to preview.
-            </p>
-          {:else if groups}
-            <div class="preview-groups" class:stale={previewing}>
-              <div>
-                <h4>{groups.keptTitle} ({groups.kept.length})</h4>
-                {#if groups.kept.length}{@render rows(groups.kept, false)}{:else}<p class="muted">
-                    Nothing from the last year.
-                  </p>{/if}
-              </div>
-              <div>
-                <h4>{groups.leftTitle} ({groups.left.length})</h4>
-                {#if groups.left.length}{@render rows(groups.left, true)}{:else}<p class="muted">
-                    Nothing left out.
-                  </p>{/if}
-              </div>
-            </div>
-            <p class="sr-only" role="status">
-              {previewing
-                ? "Updating the preview"
-                : `${countLabel(groups.kept.length, "release")} ${groups.keptTitle.toLowerCase()}, ${countLabel(groups.left.length, "release")} ${groups.leftTitle.toLowerCase()}.`}
-            </p>
-          {/if}
-        </section>
-        {#if saveError}<p class="notice-error" role="alert">{saveError}</p>{/if}
+        {#if noKinds}<small class="rule-warning" role="alert">Choose at least one kind to add.</small>{/if}
       </div>
-      <footer class="dialog-actions">
-        <Dialog.Close class={buttonVariants({ variant: "text" })} disabled={saving}>Cancel</Dialog.Close>
-        <Button disabled={saving || noKinds || unchanged} onclick={() => void save()}>
-          {saving ? "Saving…" : "Save rule"}
-        </Button>
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+    {/if}
+    <div class="rule-group" role="group" aria-labelledby="rule-include-label">
+      <strong id="rule-include-label">Also include</strong>
+      {#each releaseSwitches as item (item.id)}
+        <label class="rule-row compact">
+          <span>{item.label}</span><Switch
+            checked={shown[item.id]}
+            disabled={useDefault || saving}
+            aria-label={`Include ${item.label.toLowerCase()}`}
+            onchange={event => {
+              draft[item.id] = event.currentTarget.checked;
+            }}
+          />
+        </label>
+      {/each}
+    </div>
+  </fieldset>
+  <section class="rule-preview" aria-label="Preview" aria-busy={previewing}>
+    <PageHeader level={3} title="Preview" description={`From ${artist.displayName}'s releases in the last year.`} />
+    {#if noKinds}<p class="muted">Choose a kind to see a preview.</p>
+    {:else if previewing && !preview}<RowsSkeleton count={3} label="Loading the preview" />
+    {:else if previewError}<Notice tone="error" urgent>{previewError}</Notice>
+    {:else if preview?.status === "unavailable"}<p class="muted">
+        No music service could list {artist.displayName}'s releases right now, so there's nothing to preview.
+      </p>
+    {:else if groups}
+      <div class="preview-groups" class:stale={previewing}>
+        <div>
+          <h4>{groups.keptTitle} ({groups.kept.length})</h4>
+          {#if groups.kept.length}{@render rows(groups.kept, false)}{:else}<p class="muted">
+              Nothing from the last year.
+            </p>{/if}
+        </div>
+        <div>
+          <h4>{groups.leftTitle} ({groups.left.length})</h4>
+          {#if groups.left.length}{@render rows(groups.left, true)}{:else}<p class="muted">Nothing left out.</p>{/if}
+        </div>
+      </div>
+      <p class="sr-only" role="status">
+        {previewing
+          ? "Updating the preview"
+          : `${countLabel(groups.kept.length, "release")} ${groups.keptTitle.toLowerCase()}, ${countLabel(groups.left.length, "release")} ${groups.leftTitle.toLowerCase()}.`}
+      </p>
+    {/if}
+  </section>
+  {#if saveError}<Notice tone="error" urgent>{saveError}</Notice>{/if}
+  {#snippet footer()}<Button variant="text" disabled={saving} onclick={() => (open = false)}>Cancel</Button>
+    <Button disabled={saving || noKinds || unchanged} onclick={() => void save()}>
+      {saving ? "Saving…" : "Save rule"}
+    </Button>{/snippet}
+</AppDialog>
 
 <style>
-  :global(.release-rule-dialog) {
-    --dialog-width: 40rem;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    overflow: hidden;
-  }
-  .rule-body {
-    display: grid;
-    gap: var(--space-4);
-    min-width: 0;
-    overflow-y: auto;
-    padding: var(--surface-gutter);
-  }
   .rule-choices {
     display: grid;
     gap: var(--space-4);
@@ -283,8 +255,7 @@
   }
   .rule-group small,
   .rule-row small,
-  .muted,
-  .rule-preview header small {
+  .muted {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     line-height: 1.5;
@@ -334,17 +305,6 @@
     padding-top: var(--space-4);
     border-top: 1px solid var(--color-edge);
   }
-  .rule-preview header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-1) var(--space-3);
-  }
-  .rule-preview h3 {
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
   .preview-groups {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -380,9 +340,6 @@
   .preview-list span {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-  }
-  .notice-error {
-    margin: 0;
   }
   @media (max-width: 599px) {
     .preview-groups {

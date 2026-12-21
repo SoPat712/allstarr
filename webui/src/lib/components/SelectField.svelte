@@ -14,6 +14,7 @@
     required = false,
     disabled = false,
     onchange,
+    describedby,
     class: className = "",
   }: {
     value: string;
@@ -26,6 +27,8 @@
     required?: boolean;
     disabled?: boolean;
     onchange?: (value: string) => void;
+    /** The trigger's described-by, from a surrounding Field. */
+    describedby?: string;
     class?: string;
   } = $props();
 
@@ -45,9 +48,10 @@
   <Select.Root type="single" bind:value {items} {name} {required} {disabled} onValueChange={next => onchange?.(next)}>
     <Select.Trigger
       bind:ref={trigger}
-      {id}
       class={`select-trigger touch-target ${className}`.trim()}
       aria-label={label}
+      {id}
+      aria-describedby={describedby}
     >
       <Select.Value placeholder={visiblePlaceholder} />
       <ChevronDown class="select-chevron" size={16} aria-hidden="true" />

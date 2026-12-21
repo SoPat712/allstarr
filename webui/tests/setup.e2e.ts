@@ -332,6 +332,40 @@ test("The review steps say when there is nothing to review yet", async ({ page }
   await expect(page.getByRole("link", { name: "Open Matches", exact: true })).toBeVisible();
 });
 
+test("The source order step opens both the source order and the sound quality, and the apps step opens Apps", async ({
+  page,
+}) => {
+  await guideFixture(page, false, [
+    guideSteps[0],
+    {
+      id: "routing-quality",
+      title: "Set source order and quality",
+      explanation: "Choose which service Allstarr tries first.",
+      required: false,
+      href: "#/settings/quality",
+    },
+    {
+      id: "apps",
+      title: "Connect your music apps",
+      explanation: "Set the address your listeners enter in their music apps.",
+      required: false,
+      href: "#/settings/apps",
+    },
+  ]);
+  await page.goto("#/settings/setup");
+  await page.getByRole("button", { name: /Set source order and quality Optional/ }).click();
+  await expect(page.getByRole("link", { name: "Open Music sources", exact: true })).toHaveAttribute(
+    "href",
+    "#/settings/sources",
+  );
+  await expect(page.getByRole("link", { name: "Open Sound quality", exact: true })).toHaveAttribute(
+    "href",
+    "#/settings/quality",
+  );
+  await page.getByRole("button", { name: /Connect your music apps Optional/ }).click();
+  await expect(page.getByRole("link", { name: "Open Apps", exact: true })).toHaveAttribute("href", "#/settings/apps");
+});
+
 test("Mounted import explains changes and queues originals only after review", async ({ page }) => {
   await guideFixture(page);
   let applied = false;

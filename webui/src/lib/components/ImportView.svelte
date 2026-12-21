@@ -37,12 +37,15 @@
     resourceDetails,
   } from "$lib/migration";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
+  import { Button } from "$lib/components/ui/button";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { Progress } from "$lib/components/ui/progress";
   import { Switch } from "$lib/components/ui/switch";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import { formatCount } from "$lib/intelligence";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
@@ -82,7 +85,6 @@
     sourceBusy = $state(false);
   let confirmStop = $state(false);
   let resourceOpen = $state(false);
-  let resourceDialog = $state<HTMLDivElement | null>(null);
   let resourceSaving = $state(false);
   let resourceError = $state("");
   let selectedResource = $state<MigrationReviewItem | null>(null);
@@ -563,10 +565,9 @@
 </script>
 
 <section class="settings-content import-page" aria-label="Move your music collection">
-  <header class="import-heading">
-    <div><h2>Move your music from Spotify or Apple Music</h2></div>
-    {#if runId}<RefreshButton label="Refresh import progress" onrefresh={refresh} />{/if}
-  </header>
+  <PageHeader title="Move your music from Spotify or Apple Music">
+    {#snippet actions()}{#if runId}<RefreshButton label="Refresh import progress" onrefresh={refresh} />{/if}{/snippet}
+  </PageHeader>
   <div class="import-toolbar">
     {#if !loading}
       <SegmentedNav
@@ -608,19 +609,19 @@
             <div class="import-account-heading">
               <div>
                 <h3>Account</h3>
-                <small>
-                  {accountVerified
-                    ? "Account verified"
-                    : runId
-                      ? "Connected account"
-                      : reconnect
-                        ? "Needs reconnecting"
-                        : sourceBusy
-                          ? "Busy · try again soon"
-                          : error && !busy
-                            ? "Not checked"
-                            : "Checking your account…"}
-                </small>
+                {#if !accountVerified && !runId && !reconnect && !sourceBusy && !(error && !busy)}<InlineLoading
+                    label="Checking your account"
+                  />{:else}<small>
+                    {accountVerified
+                      ? "Account verified"
+                      : runId
+                        ? "Connected account"
+                        : reconnect
+                          ? "Needs reconnecting"
+                          : sourceBusy
+                            ? "Busy · try again soon"
+                            : "Not checked"}
+                  </small>{/if}
               </div>
               {#if providerAccounts.length}<SelectField
                   value={accountId}
@@ -642,10 +643,11 @@
             {#if step > 0}<Check size={16} aria-hidden="true" />{:else}2{/if}
           </span>
           <article class="import-step-content import-section" aria-label="Choose your music">
-            <header>
-              <h3>Choose what to bring</h3>
-              {#if step > 0}<small>{countLabel(collections.length, "collection")} selected</small>{/if}
-            </header>
+            <PageHeader
+              level={3}
+              title="Choose what to bring"
+              description={step > 0 ? `${countLabel(collections.length, "collection")} selected` : undefined}
+            />
             {#if !status || runState === "choosing"}
               <section class="import-kind-counts" aria-label="Counts by kind">
                 {#each kinds as kind}
@@ -662,7 +664,7 @@
                         ? "—"
                         : choices.some(item => item.kind === kind.id && item.count == null)
                           ? "?"
-                          : kind.count.toLocaleString()}
+                          : formatCount(kind.count)}
                     </strong> <small>{kind.label}</small>
                   </label>
                 {/each}
@@ -799,13 +801,14 @@
     {#if status && (step === 1 || interrupted)}
       <article class="import-section" aria-label="Matching progress">
         <div class="import-body">
-          <h3>
-            {interrupted
+          <PageHeader
+            level={3}
+            title={interrupted
               ? runState === "waiting"
                 ? "Your move needs attention"
                 : "Your move is stopped"
               : "Matching your music…"}
-          </h3>
+          />
           <PageStatus
             label="Matching status"
             items={[
@@ -833,7 +836,7 @@
             </div>
           {/each}
           {#if status.total.review > 0}<section class="import-unsure" aria-label="Needs a look so far">
-              <h3>Needs a look so far</h3>
+              <PageHeader level={3} title="Needs a look so far" />
               {#each collections as collection}{#each (pages[collection.id] ?? []).filter(song => Boolean(song.preview) && needsReview(song)) as song (song.sourceEntryId)}
                   <ItemRow
                     title={song.metadata.title ?? "Untitled"}
@@ -863,7 +866,7 @@
     {#if status && runState === "applying"}
       <article class="import-section">
         <div class="import-body">
-          <h3>{hasResources ? "Adding your music…" : "Adding playlists and hearts…"}</h3>
+          <PageHeader level={3} title={hasResources ? "Adding your music…" : "Adding playlists and hearts…"} />
           <Progress value={null} aria-label="Adding music" />
           <div class="import-actions">
             <Button variant="outline" disabled={busy} onclick={() => (confirmStop = true)}>Stop moving</Button>
@@ -873,20 +876,20 @@
     {/if}
     {#if status && runState === "completed"}
       <article class="import-section" aria-label="Music moved">
-        <header>
-          <h3>Your music is in Allstarr</h3>
-          <ActivityOutcome state="succeeded" label="Moved" />
-        </header>
+        <PageHeader level={3} title="Your music is in Allstarr">
+          {#snippet actions()}<ActivityOutcome state="succeeded" label="Moved" />{/snippet}
+        </PageHeader>
         <div class="import-body">
           {#each collections as item}
-            <p>
-              {collectionName(item.collection.kind, item.collection.name, providerId)} — {receiptCounts[item.id] ===
-              undefined
-                ? "Checking music added…"
-                : addedCountLine(receiptCounts[item.id], item.collection.kind)}{item.collection.keepInSync
-                ? " · kept in sync"
-                : ""}
-            </p>
+            {#if receiptCounts[item.id] === undefined}<div class="import-receipt">
+                {collectionName(item.collection.kind, item.collection.name, providerId)} —
+                <InlineLoading label="Checking music added" />
+              </div>{:else}<p>
+                {collectionName(item.collection.kind, item.collection.name, providerId)} — {addedCountLine(
+                  receiptCounts[item.id],
+                  item.collection.kind,
+                )}{item.collection.keepInSync ? " · kept in sync" : ""}
+              </p>{/if}
           {/each}
           {#if remaining}<p>{remainingCountLine(remaining, hasResources)}</p>
             <Button
@@ -921,38 +924,41 @@
           {/each}
         </div>
         {#each collections as item (item.id)}
-          <details
-            class="settings-card"
-            open={expanded[item.id] ?? false}
-            ontoggle={event => {
-              expanded[item.id] = event.currentTarget.open;
-              if (event.currentTarget.open && !pages[item.id]) void loadPage(item.id);
-            }}
+          <!-- A collection's songs load the first time it is opened. -->
+          <AdvancedFold
+            placement="standalone"
+            label={collectionName(item.collection.kind, item.collection.name, providerId)}
+            description={collectionCountsLine(item.counts)}
+            bind:open={
+              () => expanded[item.id] ?? false,
+              open => {
+                expanded[item.id] = open;
+                if (open && !pages[item.id]) void loadPage(item.id);
+              }
+            }
           >
-            <summary>
-              <strong>{collectionName(item.collection.kind, item.collection.name, providerId)}</strong>
-              <small>{collectionCountsLine(item.counts)}</small>
-            </summary>
             {#if !pages[item.id]}<div class="import-body"><RowsSkeleton count={3} /></div>{/if}
             {#each (pages[item.id] ?? []).filter(needsReview) as song (song.sourceEntryId)}
-              <div class="import-song">
-                <MediaArtwork url={song.metadata.artworkUrl} />
-                <div>
-                  <strong>{song.metadata.title ?? "Untitled"}</strong>
-                  {#if song.metadata.artists?.length}<small>{song.metadata.artists.join(", ")}</small>{/if}
-                  {#if song.resource && resourceDetails(song.metadata)}<small>
-                      {resourceDetails(song.metadata)}
-                    </small>{/if}<small>{reviewReason(song)}</small>
-                </div>
-                <Button
-                  variant="secondary"
-                  aria-label={`${song.resource ? "Choose" : "Fix"} ${song.metadata.title ?? "song"}`}
-                  disabled={matchLoading || busy || resourceSaving}
-                  onclick={event => fix(song, event.currentTarget)}
-                >
-                  {song.resource ? "Choose" : "Fix"}
-                </Button>
-              </div>
+              <ItemRow
+                title={song.metadata.title ?? "Untitled"}
+                subtitle={[
+                  song.metadata.artists?.join(", "),
+                  song.resource ? resourceDetails(song.metadata) : "",
+                  reviewReason(song),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              >
+                {#snippet leading()}<MediaArtwork url={song.metadata.artworkUrl} />{/snippet}
+                {#snippet trailing()}<Button
+                    variant="secondary"
+                    aria-label={`${song.resource ? "Choose" : "Fix"} ${song.metadata.title ?? "song"}`}
+                    disabled={matchLoading || busy || resourceSaving}
+                    onclick={event => fix(song, event.currentTarget)}
+                  >
+                    {song.resource ? "Choose" : "Fix"}
+                  </Button>{/snippet}
+              </ItemRow>
             {/each}
             <div class="import-body">
               {#if pages[item.id] && !pages[item.id].some(needsReview)}<p>Nothing needs a look on this page.</p>{/if}
@@ -963,9 +969,9 @@
                 >
                   Show more
                 </Button>{/if}
-              {#if pages[item.id] && pageBusy[item.id]}<small>Loading music…</small>{/if}
+              {#if pages[item.id] && pageBusy[item.id]}<InlineLoading label="Loading music" />{/if}
             </div>
-          </details>
+          </AdvancedFold>
         {/each}
         <div class="import-body">
           <div class="import-actions">
@@ -1002,73 +1008,67 @@
   {error}
   onConfirm={() => command("cancel")}
 />
-<Dialog.Root bind:open={resourceOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay match-dialog-overlay" />
-    <Dialog.Content
-      bind:ref={resourceDialog}
-      class="match-dialog"
-      onOpenAutoFocus={event => {
-        event.preventDefault();
-        resourceDialog?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-      }}
-      onCloseAutoFocus={event => {
-        event.preventDefault();
-        (matchTrigger?.isConnected ? matchTrigger : reviewSection)?.focus({ preventScroll: true });
-      }}
-    >
-      {#if selectedResource?.resource}
-        <header>
-          <div>
-            <Dialog.Title>
-              {selectedResource.resource.kind === "saved-albums" ? "Choose an album" : "Choose an artist"}
-            </Dialog.Title>
-            <Dialog.Description>
-              {selectedResource.metadata.title}{selectedResource.metadata.artists?.length
-                ? ` · ${selectedResource.metadata.artists.join(", ")}`
-                : ""}
-            </Dialog.Description>
-          </div>
-        </header>
-        <div class="import-resource-options">
-          {#each selectedResource.resource.candidates as candidate (`${candidate.providerId}:${candidate.resourceId}`)}
-            <Button
-              variant="text"
-              size="sm"
-              class="import-resource-option"
-              aria-label={`Choose ${candidate.title}${candidate.artist ? ` by ${candidate.artist}` : ""}`}
-              disabled={resourceSaving}
-              onclick={() => saveResource(candidate)}
-            >
-              <MediaArtwork url={candidate.artworkUrl} />
-              <span>
-                <strong>{candidate.title}</strong>{#if candidate.artist}<small>
-                    {candidate.artist}
-                  </small>{/if}{#if resourceDetails(candidate)}<small>{resourceDetails(candidate)}</small>{/if}
-              </span>
-              <span class="import-resource-action">Choose</span>
-            </Button>
-          {/each}
-          {#if !selectedResource.resource.candidates.length}<p>
-              No matches found. You can skip this one and keep moving your other music.
-            </p>{/if}
-          {#if resourceError}<ErrorState
-              {administrator}
-              title="Your choice could not be saved"
-              detail={resourceError}
-            />{/if}
-        </div>
-        <footer class="dialog-actions">
-          <Dialog.Close class={buttonVariants({ variant: "text" })} disabled={resourceSaving}>
-            Cancel
-          </Dialog.Close><Button variant="outline" disabled={resourceSaving} onclick={() => saveResource()}>
-            Skip this one
-          </Button>
-        </footer>
-      {/if}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+<AppDialog
+  bind:open={resourceOpen}
+  nested
+  title={selectedResource?.resource?.kind === "saved-albums" ? "Choose an album" : "Choose an artist"}
+  description={selectedResource
+    ? `${selectedResource.metadata.title}${selectedResource.metadata.artists?.length ? ` · ${selectedResource.metadata.artists.join(", ")}` : ""}`
+    : undefined}
+  busy={resourceSaving}
+  dismissible={!resourceSaving}
+  onOpenAutoFocus={event => {
+    // The first choice takes focus, so Enter picks the best candidate; with none, the dialog's own first control does.
+    const first = document.querySelector<HTMLButtonElement>(".import-resource-options button");
+    if (!first) return;
+    event.preventDefault();
+    first.focus({ preventScroll: true });
+  }}
+  onCloseAutoFocus={event => {
+    event.preventDefault();
+    (matchTrigger?.isConnected ? matchTrigger : reviewSection)?.focus({ preventScroll: true });
+  }}
+>
+  {#if selectedResource?.resource}
+    <div class="import-resource-options">
+      {#each selectedResource.resource.candidates as candidate (`${candidate.providerId}:${candidate.resourceId}`)}
+        <Button
+          variant="text"
+          size="sm"
+          class="import-resource-option"
+          aria-label={`Choose ${candidate.title}${candidate.artist ? ` by ${candidate.artist}` : ""}`}
+          disabled={resourceSaving}
+          onclick={() => saveResource(candidate)}
+        >
+          <MediaArtwork url={candidate.artworkUrl} />
+          <span>
+            <strong>{candidate.title}</strong>{#if candidate.artist}<small>
+                {candidate.artist}
+              </small>{/if}{#if resourceDetails(candidate)}<small>{resourceDetails(candidate)}</small>{/if}
+          </span>
+          <span class="import-resource-action">Choose</span>
+        </Button>
+      {/each}
+      {#if !selectedResource.resource.candidates.length}<p>
+          No matches found. You can skip this one and keep moving your other music.
+        </p>{/if}
+      {#if resourceError}<ErrorState
+          {administrator}
+          title="Your choice could not be saved"
+          detail={resourceError}
+        />{/if}
+    </div>
+  {/if}
+  {#snippet footer()}{#if selectedResource?.resource}<Button
+        variant="text"
+        disabled={resourceSaving}
+        onclick={() => (resourceOpen = false)}
+      >
+        Cancel
+      </Button><Button variant="outline" disabled={resourceSaving} onclick={() => saveResource()}>
+        Skip this one
+      </Button>{/if}{/snippet}
+</AppDialog>
 {#if LoadedMatchDialog}<LoadedMatchDialog
     bind:open={matchOpen}
     match={selectedMatch}
@@ -1085,23 +1085,10 @@
   :global(.import-collection-details) > :last-child:not(summary) {
     margin-bottom: var(--space-2);
   }
-  .import-heading,
-  .import-section > header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-  .import-heading h2 {
-    margin: 0;
-    font-size: 1.5rem;
-    font-weight: 600;
-  }
   .import-section {
     min-width: 0;
   }
-  .import-section > header {
+  .import-section > :global(.page-header) {
     padding-bottom: var(--space-3);
   }
   .import-count-note {
@@ -1185,7 +1172,7 @@
     width: 100%;
     min-width: 0;
   }
-  .import-unsure h3 {
+  .import-unsure > :global(.page-header) {
     margin-bottom: var(--space-3);
   }
   @media (max-width: 600px) {
@@ -1198,7 +1185,6 @@
   .import-resource-options {
     display: grid;
     gap: var(--space-3);
-    padding: var(--space-4);
   }
   :global(.import-resource-option) {
     display: flex;
@@ -1298,8 +1284,14 @@
     font-size: var(--text-md);
     font-weight: 600;
   }
-  .import-step-content > header {
+  .import-step-content > :global(.page-header) {
     padding-bottom: 0;
+  }
+  .import-receipt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
   .import-account-heading {
     display: flex;
@@ -1330,8 +1322,7 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
-  .import-choice,
-  .import-song {
+  .import-choice {
     display: flex;
     min-width: 0;
     min-height: 44px;
@@ -1349,13 +1340,9 @@
     gap: var(--space-4);
     cursor: pointer;
   }
-  .import-selection > span,
-  .import-song > div {
+  .import-selection > span {
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-  .import-song > div {
-    flex: 1;
   }
   .import-sync {
     display: flex;
@@ -1415,11 +1402,8 @@
     font-weight: 600;
     line-height: 1.2;
   }
-  summary {
-    padding: var(--space-4) var(--space-6);
-    cursor: pointer;
-    min-height: 44px;
-    overflow-wrap: anywhere;
+  .import-review :global(.item-row) {
+    padding-inline: var(--space-6);
   }
   @media (max-width: 40rem) {
     .import-page {
@@ -1469,8 +1453,7 @@
     }
     .import-body,
     .import-choice,
-    .import-song,
-    summary {
+    .import-review :global(.item-row) {
       padding-left: var(--space-4);
       padding-right: var(--space-4);
     }

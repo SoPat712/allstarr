@@ -393,6 +393,7 @@
                   </button>
                 {:else}<span class="score-unavailable"></span>
                 {/if}
+                <!-- eslint-disable-next-line no-restricted-syntax -- a move menu with its own arrows icon and name, not "Actions for" -->
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger class="icon-button routing-move" aria-label={`Move ${label}`}>
                     <ArrowUpDown size={18} aria-hidden="true" />

@@ -7,6 +7,7 @@
   import { countLabel } from "$lib/count-label";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
+  import { formatCount } from "$lib/intelligence";
   import {
     smartPlaylists,
     type MixRecipeSource,
@@ -37,6 +38,10 @@
     type SmartRow,
   } from "$lib/smart-playlist-editor";
   import PageStatus from "./patterns/PageStatus.svelte";
+  import PageHeader from "./patterns/PageHeader.svelte";
+  import Field from "./patterns/Field.svelte";
+  import Notice from "./patterns/Notice.svelte";
+  import { Input, Textarea } from "./ui/input";
   import ItemRow from "./patterns/ItemRow.svelte";
   import StatePill from "./patterns/StatePill.svelte";
   import RowsSkeleton from "./patterns/RowsSkeleton.svelte";
@@ -95,7 +100,7 @@
       ? [
           { label: countLabel(playlists.length - designedCount, "smart playlist"), emphasis: true },
           ...(designedCount ? [{ label: countLabel(designedCount, "designed mix", "designed mixes") }] : []),
-          ...(hiddenCount ? [{ label: `${hiddenCount.toLocaleString()} not in your apps`, hideOnPhone: true }] : []),
+          ...(hiddenCount ? [{ label: `${formatCount(hiddenCount)} not in your apps`, hideOnPhone: true }] : []),
         ]
       : [],
   );
@@ -285,18 +290,15 @@
 </script>
 
 <section class="smart-page" class:panel-open={open} aria-label="Smart playlists">
-  <div class="smart-heading">
-    <div>
-      <h2>Smart playlists</h2>
-      <p>
-        Playlists that keep themselves up to date from rules you write, such as hearted songs you haven't played in a
-        while. Allstarr works them out again as you listen, and your apps show them as playlists.
-      </p>
-    </div>
-    {#if playlists?.length}<Button onclick={() => startNew()} disabled={!fields}>
-        <Plus size={16} aria-hidden="true" />New smart playlist
-      </Button>{/if}
-  </div>
+  <PageHeader
+    title="Smart playlists"
+    description="Playlists that keep themselves up to date from rules you write, such as hearted songs you haven't played in a while. Allstarr works them out again as you listen, and your apps show them as playlists."
+    class="smart-heading"
+  >
+    {#snippet actions()}{#if playlists?.length}<Button onclick={() => startNew()} disabled={!fields}>
+          <Plus size={16} aria-hidden="true" />New smart playlist
+        </Button>{/if}{/snippet}
+  </PageHeader>
   {#if playlists?.length}<PageStatus label="Smart playlist summary" items={statusItems} />{/if}
   {#if error}<ErrorState
       {administrator}
@@ -374,16 +376,18 @@
       void save();
     }}
   >
-    <label class="field">
-      <span>Name</span><input
-        aria-label="Name"
-        maxlength="200"
-        required
-        bind:value={draft.name}
-        placeholder="Forgotten hearts"
-        disabled={saving}
-      />
-    </label>
+    <Field label="Name">
+      {#snippet children({ id, describedby, invalid })}<Input
+          {id}
+          aria-describedby={describedby}
+          {invalid}
+          maxlength={200}
+          required
+          bind:value={draft.name}
+          placeholder="Forgotten hearts"
+          disabled={saving}
+        />{/snippet}
+    </Field>
     <div class="editor-group">
       <strong id="smart-kind-label">Kind</strong>
       <SegmentedNav
@@ -408,15 +412,18 @@
     {#if draft.kind === "recipe"}
       <fieldset class="editor-group recipe" disabled={saving}>
         <legend>Recipe</legend>
-        <label class="field compact">
-          <span>Songs</span><input
-            type="number"
-            aria-label="Songs in the mix"
-            min="10"
-            max="100"
-            bind:value={draft.recipe.size}
-          />
-        </label>
+        <Field label="Songs" class="recipe-size">
+          {#snippet children({ id, describedby, invalid })}<Input
+              {id}
+              aria-describedby={describedby}
+              {invalid}
+              type="number"
+              aria-label="Songs in the mix"
+              min={10}
+              max={100}
+              bind:value={draft.recipe.size}
+            />{/snippet}
+        </Field>
         <div class="recipe-sources" role="group" aria-label="Sources">
           {#each Object.entries(sourceLabels) as [source, label] (source)}{@const ingredient =
               draft.recipe.ingredients.find(item => item.source === source)}
@@ -428,16 +435,20 @@
                   onCheckedChange={value => setRecipeSource(source as MixRecipeSource, value === true)}
                 /><span><strong>{label.label}</strong><small>{label.detail}</small></span>
               </label>
-              {#if ingredient}<label class="share">
-                  <input
-                    type="number"
-                    min="1"
-                    max="100"
-                    aria-label={`Share for ${label.label.toLowerCase()}`}
-                    value={ingredient.share}
-                    oninput={event => setShare(source as MixRecipeSource, event.currentTarget.value)}
-                  /><span aria-hidden="true">%</span>
-                </label>{/if}
+              {#if ingredient}<span class="share">
+                  <Field label={`Share for ${label.label.toLowerCase()}`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={ingredient.share}
+                        oninput={event => setShare(source as MixRecipeSource, event.currentTarget.value)}
+                      />{/snippet}
+                  </Field><span aria-hidden="true">%</span>
+                </span>{/if}
             </div>
           {/each}
           <small class:share-warning={shareTotal(draft.recipe) !== 100} role="status">
@@ -486,13 +497,17 @@
           These rules have groups inside groups, so they're shown as written. Edit them here or start over with simple
           rules.
         </p>
-        <label class="field">
-          <span class="sr-only">Rules as JSON</span><textarea
-            aria-label="Rules as JSON"
-            rows="10"
-            spellcheck="false"
-            bind:value={draft.json}></textarea>
-        </label>
+        <Field label="Rules as JSON" hideLabel>
+          {#snippet children({ id, describedby, invalid })}<Textarea
+              {id}
+              aria-describedby={describedby}
+              {invalid}
+              rows={10}
+              spellcheck="false"
+              class="rules-json"
+              bind:value={draft.json}
+            />{/snippet}
+        </Field>
         <Button
           type="button"
           variant="text"
@@ -553,56 +568,94 @@
                 onchange={value => field && updateRow(row.key, current => withOperator(current, field, value))}
               />
               <div class="rule-value">
-                {#if kind === "text"}<input
-                    aria-label={`Rule ${index + 1} value`}
-                    maxlength="200"
-                    value={row.value}
-                    list={row.field === "version" ? "smart-versions" : undefined}
-                    oninput={event => updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
-                  />
-                {:else if kind === "number"}<input
-                    type="number"
-                    aria-label={`Rule ${index + 1} value`}
-                    value={row.value}
-                    oninput={event => updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
-                  />{#if field?.unit}<span class="unit">{field.unit}</span>{/if}
-                {:else if kind === "days"}<input
-                    type="number"
-                    min="1"
-                    aria-label={`Rule ${index + 1} days`}
-                    value={row.value}
-                    oninput={event => updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
-                  /><span class="unit">days</span>
-                {:else if kind === "date"}<input
-                    type="date"
-                    aria-label={`Rule ${index + 1} date`}
-                    value={row.value}
-                    oninput={event => updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
-                  />
-                {:else if kind === "number-range"}<input
-                    type="number"
-                    aria-label={`Rule ${index + 1} from`}
-                    value={row.value}
-                    oninput={event => updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
-                  /><span class="unit">to</span><input
-                    type="number"
-                    aria-label={`Rule ${index + 1} to`}
-                    value={row.value2}
-                    oninput={event =>
-                      updateRow(row.key, current => ({ ...current, value2: event.currentTarget.value }))}
-                  />
-                {:else if kind === "date-range"}<input
-                    type="date"
-                    aria-label={`Rule ${index + 1} from`}
-                    value={row.value}
-                    oninput={event => updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
-                  /><span class="unit">to</span><input
-                    type="date"
-                    aria-label={`Rule ${index + 1} to`}
-                    value={row.value2}
-                    oninput={event =>
-                      updateRow(row.key, current => ({ ...current, value2: event.currentTarget.value }))}
-                  />
+                {#if kind === "text"}<Field label={`Rule ${index + 1} value`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        maxlength={200}
+                        value={row.value}
+                        list={row.field === "version" ? "smart-versions" : undefined}
+                        oninput={event =>
+                          updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
+                      />{/snippet}
+                  </Field>
+                {:else if kind === "number"}<Field label={`Rule ${index + 1} value`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        type="number"
+                        value={row.value}
+                        oninput={event =>
+                          updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
+                      />{/snippet}
+                  </Field>{#if field?.unit}<span class="unit">{field.unit}</span>{/if}
+                {:else if kind === "days"}<Field label={`Rule ${index + 1} days`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        type="number"
+                        min={1}
+                        value={row.value}
+                        oninput={event =>
+                          updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
+                      />{/snippet}
+                  </Field><span class="unit">days</span>
+                {:else if kind === "date"}<Field label={`Rule ${index + 1} date`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        type="date"
+                        value={row.value}
+                        oninput={event =>
+                          updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
+                      />{/snippet}
+                  </Field>
+                {:else if kind === "number-range"}<Field label={`Rule ${index + 1} from`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        type="number"
+                        value={row.value}
+                        oninput={event =>
+                          updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
+                      />{/snippet}
+                  </Field><span class="unit">to</span><Field label={`Rule ${index + 1} to`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        type="number"
+                        value={row.value2}
+                        oninput={event =>
+                          updateRow(row.key, current => ({ ...current, value2: event.currentTarget.value }))}
+                      />{/snippet}
+                  </Field>
+                {:else if kind === "date-range"}<Field label={`Rule ${index + 1} from`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        type="date"
+                        value={row.value}
+                        oninput={event =>
+                          updateRow(row.key, current => ({ ...current, value: event.currentTarget.value }))}
+                      />{/snippet}
+                  </Field><span class="unit">to</span><Field label={`Rule ${index + 1} to`} hideLabel>
+                    {#snippet children({ id, describedby, invalid })}<Input
+                        {id}
+                        aria-describedby={describedby}
+                        {invalid}
+                        type="date"
+                        value={row.value2}
+                        oninput={event =>
+                          updateRow(row.key, current => ({ ...current, value2: event.currentTarget.value }))}
+                      />{/snippet}
+                  </Field>
                 {:else if kind === "playlist"}<SelectField
                     label={`Rule ${index + 1} playlist`}
                     value={row.value}
@@ -677,16 +730,18 @@
               }}
             />
           </label>
-          <label class="field compact">
-            <span>Keep at most</span><input
-              type="number"
-              min="1"
-              max={fields?.maximumLimit ?? 1000}
-              aria-label="Keep at most"
-              placeholder={`${(fields?.maximumLimit ?? 1000).toLocaleString()} songs`}
-              bind:value={draft.limit}
-            />
-          </label>
+          <Field label="Keep at most">
+            {#snippet children({ id, describedby, invalid })}<Input
+                {id}
+                aria-describedby={describedby}
+                {invalid}
+                type="number"
+                min={1}
+                max={fields?.maximumLimit ?? 1000}
+                placeholder={`${formatCount(fields?.maximumLimit ?? 1000)} songs`}
+                bind:value={draft.limit}
+              />{/snippet}
+          </Field>
         </div>
       </fieldset>
     {/if}
@@ -703,16 +758,16 @@
       <header>
         <h3>Preview</h3>
         {#if preview && !previewProblem}<small>
-            {preview.matched === 1 ? "1 song matches" : `${preview.matched.toLocaleString()} songs match`} now
+            {preview.matched === 1 ? "1 song matches" : `${formatCount(preview.matched)} songs match`} now
           </small>{/if}
       </header>
       {#if previewProblem}<p class="muted">{previewProblem}</p>
-      {:else if previewError}<p class="notice-error" role="alert">{previewError}</p>
+      {:else if previewError}<Notice tone="error" urgent>{previewError}</Notice>
       {:else if previewing && !preview}<RowsSkeleton count={3} label="Loading the preview" />
       {:else if preview}
         <div class:stale={previewing}>
           <p class="preview-description">{preview.description}</p>
-          {#if preview.shortfall}<p class="preview-shortfall" role="status">{preview.shortfall}</p>{/if}
+          {#if preview.shortfall}<Notice tone="warn">{preview.shortfall}</Notice>{/if}
           {#if preview.songs.length}
             <ol class="preview-songs">
               {#each preview.songs as item, index (`${index}:${item.song.id}`)}
@@ -726,7 +781,7 @@
               {/each}
             </ol>
             {#if preview.matched > preview.songs.length}<p class="muted">
-                Showing the first {preview.songs.length.toLocaleString()}.
+                Showing the first {formatCount(preview.songs.length)}.
               </p>{/if}
           {:else}<p class="muted">No songs match these rules yet.</p>{/if}
         </div>
@@ -735,7 +790,7 @@
         </p>
       {/if}
     </section>
-    {#if saveError}<p class="notice-error" role="alert">{saveError}</p>{/if}
+    {#if saveError}<Notice tone="error" urgent>{saveError}</Notice>{/if}
     <button type="submit" hidden aria-hidden="true" tabindex="-1"></button>
   </form>
   {#snippet footer()}
@@ -801,32 +856,8 @@
   .smart-page > :global(*) {
     max-width: 100%;
   }
-  .smart-heading {
-    display: flex;
+  .smart-page > :global(.smart-heading) {
     width: 100%;
-    min-width: 0;
-    flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: var(--space-3) var(--space-6);
-  }
-  .smart-heading > div {
-    display: grid;
-    min-width: 0;
-    flex: 1 1 24rem;
-    gap: var(--space-1);
-  }
-  h2 {
-    margin: 0;
-    font-size: 1.35rem;
-    font-weight: 600;
-  }
-  .smart-heading p {
-    max-width: 44rem;
-    margin: 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    line-height: 1.5;
   }
   .smart-list {
     width: 100%;
@@ -877,16 +908,8 @@
     font-size: var(--text-xs);
     line-height: 1.5;
   }
-  .field.compact input {
-    min-height: var(--control-md);
-  }
-  .field textarea {
+  .smart-editor :global(.rules-json) {
     min-height: 10rem;
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-sm);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    padding: var(--space-2) var(--space-3);
     font-family: var(--font-mono, monospace);
     font-size: var(--text-xs);
   }
@@ -926,15 +949,8 @@
     grid-column: 4;
     grid-row: 1;
   }
-  .rule-value input {
-    width: 100%;
-    min-width: 0;
-    min-height: var(--control-md);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-sm);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    padding: 0 var(--space-3);
+  .rule-value > :global(.ui-field) {
+    flex: 1 1 0;
   }
   .rule-value :global(.select-trigger) {
     width: 100%;
@@ -950,7 +966,7 @@
   .recipe {
     gap: var(--space-3);
   }
-  .recipe > .field.compact {
+  .recipe > :global(.recipe-size) {
     max-width: 12rem;
   }
   .recipe-sources {
@@ -989,14 +1005,9 @@
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
   }
-  .share input {
+  .share :global(.ui-input) {
     width: 4.5rem;
-    min-height: var(--control-md);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-sm);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    padding: 0 var(--space-2);
+    padding-inline: var(--space-2);
     text-align: right;
   }
   .share-warning {
@@ -1062,12 +1073,6 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
-  .preview-shortfall {
-    margin: 0;
-    color: var(--warning);
-    font-size: var(--text-sm);
-    line-height: 1.5;
-  }
   .preview-songs {
     display: grid;
     gap: var(--space-2);
@@ -1101,9 +1106,6 @@
   .song small {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-  }
-  .notice-error {
-    margin: 0;
   }
   .editor-footer {
     display: flex;

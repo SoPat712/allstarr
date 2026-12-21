@@ -144,7 +144,7 @@ async function openReleases(page: Page) {
 }
 
 async function openFollowConfirmation(page: Page) {
-  await page.getByRole("button", { name: "Release actions", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for new releases", exact: true }).click();
   await page.getByRole("menuitem", { name: "Follow artists from my hearts", exact: true }).click();
 }
 

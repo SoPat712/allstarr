@@ -6,7 +6,12 @@
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
+  import { Input } from "$lib/components/ui/input";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
 
   let { upcoming, onchange }: { upcoming: UpcomingRelease[]; onchange: (release: UpcomingRelease) => void } = $props();
@@ -20,7 +25,7 @@
   let resetOpen = $state(false),
     resetting = $state(false),
     resetError = $state("");
-  let addressField = $state<HTMLInputElement>();
+  let addressField = $state<HTMLInputElement | null>(null);
   const visible = $derived(showAll ? upcoming : upcoming.slice(0, 6));
   const preAdded = $derived(upcoming.filter(item => item.preAdded).length);
   const address = $derived(calendar ? calendar.url || calendar.path : "");
@@ -84,14 +89,13 @@
 </script>
 
 <section class="panel upcoming" aria-labelledby="upcoming-heading">
-  <header>
-    <h2 id="upcoming-heading">Coming up</h2>
-    <small>
-      {upcoming.length
-        ? `${countLabel(upcoming.length, "announced release")}${preAdded ? ` · ${preAdded} to add when out` : ""}`
-        : "Nothing announced yet"}
-    </small>
-  </header>
+  <PageHeader level={3} id="upcoming-heading" title="Coming up">
+    {#snippet status()}<small class="muted">
+        {upcoming.length
+          ? `${countLabel(upcoming.length, "announced release")}${preAdded ? ` · ${preAdded} to add when out` : ""}`
+          : "Nothing announced yet"}
+      </small>{/snippet}
+  </PageHeader>
   {#if upcoming.length}
     {#key revision}
       <ul class="upcoming-list">
@@ -122,14 +126,25 @@
   <AdvancedFold placement="flush" label="Subscribe in your calendar app" bind:open={calendarOpen}>
     <div class="calendar">
       <p class="muted">Your calendar app shows each announced release on its day. The address is private to you.</p>
-      {#if calendarLoading}<p class="muted" role="status">Getting your address…</p>
-      {:else if calendarError}<p class="notice-error" role="alert">
+      {#if calendarLoading}<InlineLoading label="Getting your address" />
+      {:else if calendarError}<Notice tone="error" urgent>
           {calendarError}
-          <Button variant="text" size="sm" onclick={() => void loadCalendar()}>Try again</Button>
-        </p>
+          {#snippet action()}<Button variant="text" size="sm" onclick={() => void loadCalendar()}>
+              Try again
+            </Button>{/snippet}
+        </Notice>
       {:else if calendar}
         <span class="calendar-value">
-          <input bind:this={addressField} value={address} readonly aria-label="Calendar address" spellcheck="false" />
+          <Field label="Calendar address" hideLabel class="calendar-field">
+            {#snippet children({ id, describedby })}<Input
+                bind:ref={addressField}
+                {id}
+                aria-describedby={describedby}
+                value={address}
+                readonly
+                spellcheck="false"
+              />{/snippet}
+          </Field>
           <Button variant="secondary" aria-label="Copy calendar address" onclick={() => void copy()}>
             <Copy size={16} aria-hidden="true" />Copy
           </Button>
@@ -171,18 +186,6 @@
     min-width: 0;
     padding: var(--surface-gutter);
   }
-  .upcoming header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-1) var(--space-3);
-  }
-  .upcoming h2 {
-    font-size: 1rem;
-    font-weight: 600;
-  }
-  .upcoming header small,
   .muted {
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
@@ -246,23 +249,12 @@
     gap: var(--space-2);
     min-width: 0;
   }
-  .calendar-value input {
+  .calendar-value :global(.calendar-field) {
     flex: 1;
-    min-width: 0;
-    min-height: var(--control-md);
-    padding-inline: var(--space-3);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    font-size: var(--text-sm);
   }
   .calendar :global(.calendar-reset) {
     justify-self: start;
     color: var(--danger);
-  }
-  .notice-error {
-    margin: 0;
   }
   @media (max-width: 599px) {
     .upcoming-list li {

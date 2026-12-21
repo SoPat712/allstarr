@@ -1705,76 +1705,8 @@
     overflow: auto;
   }
 
-  .track-data-table {
-    width: 100%;
-    min-width: max(100%, var(--track-table-min));
-    border-spacing: 0;
-    table-layout: fixed;
-  }
-
-  .track-position-column {
-    width: 3rem;
-  }
-
-  .track-artist-column {
-    width: 12rem;
-  }
-
-  .track-album-column {
-    width: 14rem;
-  }
-
-  .track-route-column {
-    width: 12rem;
-  }
-
-  .track-duration-column {
-    width: 4.5rem;
-  }
-
-  .track-actions-column {
-    width: 3.25rem;
-  }
-
-  .track-data-table th,
-  .track-data-table td {
-    overflow: hidden;
-    border-bottom: 1px solid var(--color-edge);
-    padding: 0.45rem 0.75rem;
-    vertical-align: middle;
-  }
-
-  .track-data-table thead th {
-    position: sticky;
-    z-index: var(--layer-content);
-    top: 0;
-    height: 2.25rem;
-    background: var(--color-panel);
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-weight: 750;
-    text-align: left;
-  }
-
-  .track-data-table .track-index {
-    text-align: center;
-  }
-
-  .track-data-table .track-duration {
-    text-align: right;
-  }
-
-  .track-data-table tbody tr {
-    height: var(--data-row-height);
-    transition: background 140ms ease;
-  }
-
-  .track-data-table tbody tr:hover,
-  .track-data-table tbody tr:focus-within {
-    background: color-mix(in srgb, var(--color-ink) 4%, transparent);
-  }
-
   .track-identity-cell {
+    overflow: hidden;
     font-weight: 400;
     text-align: left;
   }
@@ -1785,6 +1717,10 @@
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     text-align: center;
+  }
+
+  .track-duration {
+    text-align: right;
   }
 
   .track-identity {
@@ -1849,12 +1785,8 @@
     font-weight: 750;
   }
 
-  .playlist-projection-empty {
-    min-height: 12rem;
-    margin: 1rem;
-  }
-
   .track-text-cell {
+    overflow: hidden;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     text-overflow: ellipsis;
@@ -2113,75 +2045,6 @@
 }
 
 @layer components {
-  .disclosure-summary {
-    display: block;
-    min-height: var(--control-md);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--color-panel-raised) 72%, transparent);
-    padding: 0.65rem 0.8rem;
-    cursor: pointer;
-    list-style: none;
-    transition:
-      background-color 160ms ease,
-      border-color 160ms ease;
-  }
-
-  .disclosure-summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .disclosure-summary:hover {
-    border-color: var(--color-edge-strong);
-    background: var(--color-panel-raised);
-  }
-
-  .disclosure-summary:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--color-signal) 35%, transparent);
-    outline-offset: 2px;
-  }
-
-  .disclosure-summary.compact {
-    display: inline-block;
-    min-height: 2.25rem;
-    border-color: transparent;
-    background: transparent;
-    padding: 0.4rem 0.55rem;
-  }
-
-  .disclosure-label {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    color: var(--color-signal-text);
-  }
-
-  .disclosure-label > span {
-    display: grid;
-    min-width: 0;
-    gap: 0.08rem;
-  }
-
-  .disclosure-label strong {
-    font-size: var(--text-sm);
-  }
-
-  .disclosure-label small {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-weight: 500;
-  }
-
-  .disclosure-chevron {
-    flex: none;
-    transition: transform 160ms ease;
-  }
-
-  details[open] > summary .disclosure-chevron {
-    transform: rotate(180deg);
-  }
 
   .segmented-nav {
     min-width: 0;
@@ -2716,21 +2579,6 @@
     overflow-wrap: anywhere;
   }
 
-  .playlist-source-update-dialog {
-    --dialog-width: 46rem;
-    --dialog-max-height: 48rem;
-
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    overflow: hidden;
-  }
-
-  .playlist-source-update-body {
-    min-height: 12rem;
-    overflow: auto;
-    padding: 1rem;
-  }
-
   .playlist-source-update-summary {
     display: grid;
     gap: 0.55rem;
@@ -3123,12 +2971,6 @@
     --dialog-width: 46rem;
   }
 
-  .apple-manager-body {
-    display: grid;
-    gap: 1rem;
-    padding: 1rem;
-  }
-
   .apple-manager-form,
   .apple-host-action {
     display: grid;
@@ -3137,15 +2979,6 @@
     border-radius: var(--radius-md);
     background: var(--color-panel-raised);
     padding: 0.85rem;
-  }
-
-  .apple-manager-form .field {
-    display: grid;
-    gap: 0.35rem;
-  }
-
-  .apple-manager-form input {
-    min-height: var(--control-md);
   }
 
   .apple-host-action p {
@@ -3423,12 +3256,6 @@
     font-size: var(--text-xs);
   }
 
-  .audio-quality-control summary {
-    width: fit-content;
-    cursor: pointer;
-    color: var(--color-signal-text);
-  }
-
   .audio-quality-control ul {
     display: grid;
     gap: 0.25rem;
@@ -3663,16 +3490,6 @@
     line-height: 1.5;
   }
 
-  .extension-session .notice-error,
-  .extension-session-message {
-    margin: 0;
-    font-size: var(--text-xs);
-  }
-
-  .extension-session-message {
-    color: var(--color-signal-text);
-  }
-
   .extension-session-steps {
     display: grid;
     gap: var(--space-3);
@@ -3694,24 +3511,6 @@
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
-  }
-
-  .extension-session-steps label {
-    flex-basis: 100%;
-    font-size: var(--text-xs);
-    font-weight: 600;
-  }
-
-  .extension-session-steps input {
-    flex: 1 1 14rem;
-    min-width: 0;
-    min-height: var(--control-sm);
-    border: 1px solid var(--color-edge-strong);
-    border-radius: 0.65rem;
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    padding: 0 0.65rem;
-    font-size: var(--text-xs);
   }
 
   .extension-session-actions {
@@ -3801,57 +3600,28 @@
 }
 
 @layer components {
-  .pl-dialog {
-    --pl-gutter: var(--space-6);
-  }
-
-  .playlist-add-dialog,
-  .playlist-settings-dialog {
-    --dialog-width: 45rem;
-    --dialog-max-height: 56rem;
-
-    overflow: hidden;
-  }
-
-  .playlist-add-dialog {
-    display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
-  }
-
-  .playlist-settings-dialog {
+  .playlist-add-body {
     display: flex;
+    min-width: 0;
     flex-direction: column;
+    gap: 1.75rem;
   }
 
-  .pl-dialog > header {
-    padding: var(--pl-gutter) var(--pl-gutter) var(--space-5);
+  /* The dialog body scrolls, so sections keep their full height instead of shrinking to fit. */
+  .playlist-add-body > * {
+    flex-shrink: 0;
   }
 
-  .playlist-add-dialog > header {
-    border-bottom: 0;
-  }
-
-  .pl-dialog > header .icon-button {
-    margin: -0.375rem -0.5rem 0 0;
-  }
-
-  .pl-dialog [data-dialog-title] {
-    margin: 0;
-    font-size: 1.375rem;
-    line-height: 1.75rem;
-    font-weight: 600;
-  }
-
-  .pl-dialog [data-dialog-description] {
-    margin-top: var(--space-1);
-    font-size: var(--text-sm);
-    line-height: 1.25rem;
-  }
-
+  /* The steps stay in view while the body under them scrolls. */
   .playlist-add-steps {
+    position: sticky;
+    z-index: 1;
+    top: calc(-1 * var(--space-4));
     display: flex;
+    margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
     border-bottom: 1px solid var(--color-edge);
-    padding: 0 var(--pl-gutter) var(--space-5);
+    background: var(--color-panel);
+    padding: var(--space-3) var(--space-4) var(--space-4);
   }
 
   .playlist-add-steps button {
@@ -3939,39 +3709,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .playlist-add-body,
-  .playlist-settings-body {
-    display: flex;
-    min-height: 0;
-    flex-direction: column;
-    gap: 1.75rem;
-    padding: var(--pl-gutter);
-  }
-
-  .playlist-add-body {
-    overflow: auto;
-  }
-
-  .playlist-settings-body {
-    flex: none;
-  }
-
-  .pl-dialog > .playlist-settings-form {
-    display: flex;
-    min-height: 0;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 0;
-    overflow: auto;
-    padding: 0;
-  }
-
-  .pl-dialog > .playlist-settings-form > .dialog-actions {
-    position: sticky;
-    bottom: 0;
-    margin: auto 0 0;
   }
 
   .pl-section {
@@ -4149,34 +3886,6 @@
     align-self: flex-start;
   }
 
-  .pl-summary {
-    display: grid;
-    grid-template-columns: 1.25rem minmax(0, 1fr);
-    column-gap: var(--space-3);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-panel-raised);
-    padding: 0.875rem var(--space-4);
-  }
-
-  .pl-summary > svg {
-    color: var(--color-signal);
-  }
-
-  .pl-summary p {
-    margin: 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    line-height: 1.25rem;
-  }
-
-  .pl-summary strong {
-    display: block;
-    margin-bottom: 0.125rem;
-    color: var(--color-ink);
-    font-weight: 600;
-  }
-
   .pl-rows {
     border: 1px solid var(--color-edge);
     border-radius: var(--radius-lg);
@@ -4257,10 +3966,6 @@
 }
 
 @media (max-width: 650px) {
-  .pl-dialog {
-    --pl-gutter: var(--space-4);
-  }
-
   .pl-options-two,
   .pl-row {
     grid-template-columns: minmax(0, 1fr);
@@ -4274,8 +3979,7 @@
     justify-self: stretch;
   }
 
-  .playlist-add-body,
-  .playlist-settings-body {
+  .playlist-add-body {
     gap: var(--space-6);
   }
 
@@ -5607,36 +5311,6 @@
     gap: var(--space-6);
   }
 
-  .extension-registry-form > header > div {
-    display: grid;
-    gap: 0.125rem;
-  }
-
-  .extension-registry-form .settings-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
-  }
-
-  .extension-registry-form .settings-row input {
-    width: 100%;
-    min-height: var(--control-md);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    padding: 0 0.875rem;
-    font-size: var(--text-sm);
-  }
-  .extension-review-dialog {
-    --dialog-width: 36rem;
-  }
-
-  .extension-review-dialog {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
   .extension-install-form {
     display: grid;
     gap: var(--space-5);
@@ -5653,30 +5327,6 @@
     color: var(--color-ink);
     font-size: var(--text-sm);
     font-weight: 500;
-  }
-
-  .form-field > small {
-    color: var(--color-ink-muted);
-    font-size: 0.8125rem;
-  }
-
-  .form-field > input {
-    min-height: var(--control-md);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    padding: 0 0.875rem;
-    font-size: var(--text-sm);
-  }
-
-  .form-field > input:focus-visible {
-    border-color: var(--color-signal);
-    outline: 1px solid var(--color-signal);
-  }
-
-  .extension-install-form > .dialog-actions {
-    margin: 0 calc(var(--space-6) * -1) calc(var(--space-6) * -1);
   }
 
   .extension-review-body {
@@ -5859,24 +5509,6 @@
     outline-offset: -2px;
   }
 
-  .extension-review-footer {
-    border-top: 1px solid var(--color-edge);
-  }
-
-  .extension-review-footer .permission-confirm {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin: 0;
-    padding: var(--space-4) var(--space-6) 0;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-  }
-
-  .extension-review-footer .dialog-actions {
-    border-top: 0;
-  }
-
   .permission-confirm {
     display: flex;
     align-items: center;
@@ -5970,10 +5602,6 @@
     padding: var(--space-4);
   }
 
-  .extension-install-form > .dialog-actions {
-    margin: 0 calc(var(--space-4) * -1) calc(var(--space-4) * -1);
-  }
-
   .extension-permissions > li {
     grid-template-columns: 2.25rem minmax(0, 1fr);
   }
@@ -5981,10 +5609,6 @@
   .permission-decision {
     grid-column: 2;
     justify-self: start;
-  }
-
-  .extension-review-footer .permission-confirm {
-    padding: var(--space-4) var(--space-4) 0;
   }
 }
 
@@ -6256,11 +5880,6 @@
     padding: 0 var(--space-6) var(--space-3);
   }
 
-  .settings-card > .service-note {
-    max-width: 68ch;
-    padding: 0 var(--space-6) var(--space-5);
-  }
-
   /* The name keeps at least its longest word; a long state wraps inside its own column instead of covering it. */
   .service-check {
     display: grid;
@@ -6341,7 +5960,6 @@
     font-size: var(--text-sm);
   }
 
-  .service-note,
   .service-empty {
     margin: 0;
     color: var(--color-ink-muted);
@@ -6360,8 +5978,7 @@
     padding: var(--space-4);
   }
 
-  .settings-card > .service-checks,
-  .settings-card > .service-note {
+  .settings-card > .service-checks {
     padding-inline: var(--space-4);
   }
 
@@ -6398,60 +6015,6 @@
     border-top: 1px solid var(--color-edge);
     border-radius: 0;
     background: transparent;
-  }
-
-  .extension-catalog-dialog {
-    --dialog-width: 44rem;
-
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  .extension-catalog-dialog > .segmented-nav {
-    padding: var(--space-5) var(--space-6) 0;
-  }
-
-  .extension-catalog-body {
-    display: grid;
-    min-height: 0;
-    flex: 1;
-    align-content: start;
-    gap: var(--space-4);
-    overflow: auto;
-    padding: var(--space-4) var(--space-6) var(--space-6);
-  }
-
-  .extension-catalog-body .extension-install-form {
-    padding: 0;
-  }
-
-  .extension-catalog-body .extension-install-form > [data-slot="button"] {
-    justify-self: end;
-  }
-
-  .extension-catalog-body .source-list {
-    border: 1px solid var(--color-edge);
-    background: transparent;
-  }
-
-  .extension-catalog-body .extension-registry-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .extension-catalog-body .extension-registry-form {
-    border: 1px solid var(--color-edge);
-    background: transparent;
-  }
-}
-
-@media (max-width: 650px) {
-  .extension-catalog-dialog > .segmented-nav {
-    padding: var(--space-4) var(--space-4) 0;
-  }
-
-  .extension-catalog-body {
-    padding: var(--space-4);
   }
 }
 
@@ -6594,11 +6157,6 @@
   .settings-card > header:only-child {
     padding-bottom: var(--space-5);
   }
-  .inline-status {
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    margin: var(--space-3) 0;
-  }
 }
 
 @layer components {
@@ -6630,17 +6188,6 @@
   }
   .apple-checklist li > [data-slot="button"] {
     flex: none;
-  }
-  .apple-advanced > summary {
-    cursor: pointer;
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    font-weight: 600;
-  }
-  .apple-advanced {
-    border-top: 1px solid var(--color-edge);
-    padding-top: var(--space-2);
   }
   @media (max-width: 649px) {
     .apple-checklist li {
@@ -6691,16 +6238,6 @@
 @layer components {
   .match-dialog {
     --dialog-width: 50rem;
-    --match-gutter: var(--space-6);
-  }
-
-  .match-dialog > .match-header {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-4);
-    border-bottom: 1px solid var(--color-edge);
-    padding: var(--space-5) var(--match-gutter);
   }
 
   .match-source-art {
@@ -6718,54 +6255,6 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-  }
-
-  .match-header-copy {
-    min-width: 0;
-  }
-
-  .match-dialog .match-header [data-dialog-title] {
-    margin: 0;
-    font-size: 1.375rem;
-    font-weight: 600;
-    line-height: 1.25;
-  }
-
-  .match-dialog .match-header [data-dialog-description] {
-    margin-top: var(--space-1);
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-  }
-
-  .match-source-facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--space-3);
-    margin: var(--space-1) 0 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .match-section {
-    min-width: 0;
-    border-bottom: 1px solid var(--color-edge);
-    padding: var(--space-5) var(--match-gutter);
-  }
-
-  .match-section-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin-bottom: var(--space-3);
-  }
-
-  .match-section-heading h3 {
-    margin: 0;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    font-weight: 600;
   }
 
   .match-count {
@@ -7177,14 +6666,6 @@
     padding: 0 var(--space-4) var(--space-3) calc(3rem + 2 * var(--space-4));
   }
 
-  .match-technical {
-    padding-block: var(--space-4);
-  }
-
-  .match-dialog > .match-actions {
-    flex-wrap: wrap;
-  }
-
   .match-lyrics-action {
     display: flex;
     min-width: 0;
@@ -7207,17 +6688,9 @@
 }
 
 @media (max-width: 640px) {
-  .match-dialog {
-    --match-gutter: var(--space-4);
-  }
-
   .match-source-art {
     width: 3rem;
     height: 3rem;
-  }
-
-  .match-dialog .match-header [data-dialog-title] {
-    font-size: 1.2rem;
   }
 
   .match-row,
@@ -7711,7 +7184,6 @@ details[open]::details-content {
   block-size: auto;
 }
 
-.disclosure-chevron,
 summary > svg:last-child {
   transition: transform 240ms var(--ease-emphasized);
 }

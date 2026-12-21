@@ -289,7 +289,7 @@ test("A playlist in the right order offers only Update now", async ({ page }) =>
   await expect(page.getByRole("link", { name: "Allow editing" })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Fix with a new copy…", exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Update now", exact: true })).toBeVisible();
-  await panel.getByRole("button", { name: "Actions", exact: true }).click();
+  await panel.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Update now", exact: true })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /Rebuild/ })).toHaveCount(0);
 });
@@ -312,7 +312,7 @@ for (const code of ["order,removal", "credential_expired"]) {
     await expect(page.getByRole("button", { name: "Rebuild", exact: true })).toHaveCount(0);
     await expect(page.getByText(/Order in Jellyfin differs|Saved Jellyfin sign-in expired/)).toHaveCount(0);
     await page.getByRole("button", { name: "Open Evening mix playlist details" }).click();
-    await page.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: /Rebuild/ })).toHaveCount(0);
   });
 }
@@ -378,7 +378,7 @@ test("Opening a panel menu keeps the page scrollable and the panel width", async
   const panel = await openPanel(page);
   await expect(panel).toBeVisible();
   const before = (await panel.boundingBox())!.width;
-  await panel.getByRole("button", { name: "Actions", exact: true }).click();
+  await panel.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
   await expect(page.getByRole("menu")).toBeVisible();
   expect(
     await page.evaluate(() => [getComputedStyle(document.body).overflow, document.body.style.paddingRight]),

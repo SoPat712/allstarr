@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { X } from "@lucide/svelte";
   import { releaseInbox, type FollowedReleaseLabel, type FollowedReleaseLabelStatus } from "$lib/api";
   import { labelStatus } from "$lib/release-follows";
   import { toast } from "$lib/toasts";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Dialog } from "$lib/components/ui/dialog";
+  import { Button } from "$lib/components/ui/button";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
@@ -91,90 +91,67 @@
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class="source-dialog release-labels-dialog">
-      <header>
-        <div>
-          <Dialog.Title>Followed labels ({labels.length})</Dialog.Title><Dialog.Description>
-            New releases on these record labels, found through MusicBrainz, join your inbox.
-          </Dialog.Description>
-        </div>
-        <Dialog.Close class="icon-button" aria-label="Close followed labels">
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      <div class="labels-body">
-        <SearchField
-          bind:value={query}
-          label="Find a label to follow"
-          placeholder="Find a label to follow"
-          hiddenLabel
-        />
-        {#if query.trim().length >= 2}
-          <ul class="label-list found-labels" aria-label="Labels found">
-            {#each found as label (label.musicBrainzLabelId)}
-              <li>
-                <span class="label-copy">
-                  <strong>{label.name}</strong>{#if detail(label)}<small>{detail(label)}</small>{/if}
-                </span>
-                <Button
-                  variant="secondary"
-                  disabled={followed(label.musicBrainzLabelId) || Boolean(busy)}
-                  aria-label={followed(label.musicBrainzLabelId) ? `Following ${label.name}` : `Follow ${label.name}`}
-                  onclick={() => void follow(label)}
-                >
-                  {followed(label.musicBrainzLabelId) ? "Following" : "Follow"}
-                </Button>
-              </li>
-            {:else}
-              <li>
-                <span class="label-copy">
-                  <small role="status">{searching ? "Searching…" : searchError || "No labels found."}</small>
-                </span>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if loading}<RowsSkeleton count={2} label="Loading followed labels" />
-        {:else if error}<ErrorState {administrator} title="Couldn't load your labels" detail={error} {onretry} />
-        {:else if labels.length}
-          <ul class="label-list" aria-label="Labels you follow">
-            {#each labels as item (item.label.musicBrainzLabelId)}
-              <li>
-                <span class="label-copy"><strong>{item.label.name}</strong><small>{labelStatus(item)}</small></span>
-                <Button
-                  variant="text"
-                  class="destructive"
-                  disabled={Boolean(busy)}
-                  aria-label={`Unfollow ${item.label.name}`}
-                  onclick={() => void unfollow(item.label)}
-                >
-                  Unfollow
-                </Button>
-              </li>
-            {/each}
-          </ul>
-        {:else}<p class="muted">
-            You aren't following any labels yet. Labels are checked once a day for official releases from the last two
-            months.
-          </p>{/if}
-      </div>
-      <footer class="dialog-actions">
-        <Dialog.Close class={buttonVariants({ variant: "secondary" })}>Done</Dialog.Close>
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+<AppDialog
+  bind:open
+  title={`Followed labels (${labels.length})`}
+  description="New releases on these record labels, found through MusicBrainz, join your inbox."
+  closeLabel="Close followed labels"
+  class="release-labels-dialog"
+>
+  <SearchField bind:value={query} label="Find a label to follow" placeholder="Find a label to follow" hiddenLabel />
+  {#if query.trim().length >= 2}
+    <ul class="label-list found-labels" aria-label="Labels found">
+      {#each found as label (label.musicBrainzLabelId)}
+        <li>
+          <span class="label-copy">
+            <strong>{label.name}</strong>{#if detail(label)}<small>{detail(label)}</small>{/if}
+          </span>
+          <Button
+            variant="secondary"
+            disabled={followed(label.musicBrainzLabelId) || Boolean(busy)}
+            aria-label={followed(label.musicBrainzLabelId) ? `Following ${label.name}` : `Follow ${label.name}`}
+            onclick={() => void follow(label)}
+          >
+            {followed(label.musicBrainzLabelId) ? "Following" : "Follow"}
+          </Button>
+        </li>
+      {:else}
+        <li>
+          <span class="label-copy">
+            {#if searching}<InlineLoading label="Searching" />{:else}<small role="status">
+                {searchError || "No labels found."}
+              </small>{/if}
+          </span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#if loading}<RowsSkeleton count={2} label="Loading followed labels" />
+  {:else if error}<ErrorState {administrator} title="Couldn't load your labels" detail={error} {onretry} />
+  {:else if labels.length}
+    <ul class="label-list" aria-label="Labels you follow">
+      {#each labels as item (item.label.musicBrainzLabelId)}
+        <li>
+          <span class="label-copy"><strong>{item.label.name}</strong><small>{labelStatus(item)}</small></span>
+          <Button
+            variant="text"
+            class="destructive"
+            disabled={Boolean(busy)}
+            aria-label={`Unfollow ${item.label.name}`}
+            onclick={() => void unfollow(item.label)}
+          >
+            Unfollow
+          </Button>
+        </li>
+      {/each}
+    </ul>
+  {:else}<p class="muted">
+      You aren't following any labels yet. Labels are checked once a day for official releases from the last two months.
+    </p>{/if}
+  {#snippet footer()}<Button variant="secondary" onclick={() => (open = false)}>Done</Button>{/snippet}
+</AppDialog>
 
 <style>
-  .labels-body {
-    display: grid;
-    gap: var(--space-4);
-    overflow-y: auto;
-    padding: var(--surface-gutter);
-  }
   .label-list {
     display: grid;
     gap: var(--space-3);

@@ -15,3 +15,18 @@ export function formatLocalDateTime(
     ...(options.timeZone ? { timeZone: options.timeZone } : {}),
   }).format(date);
 }
+
+/** The time of day alone, e.g. "7:45 PM", for something happening today. */
+export function formatLocalTime(
+  value?: string | number | Date | null,
+  fallback = "Time unavailable",
+  options: LocalDateTimeOptions = {},
+) {
+  const date = value == null || value === "" ? null : new Date(value);
+  if (!date || !Number.isFinite(date.getTime())) return fallback;
+  return new Intl.DateTimeFormat(options.locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+  }).format(date);
+}

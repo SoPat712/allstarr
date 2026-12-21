@@ -11,6 +11,7 @@
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import SongPlaylistMembership from "$lib/components/SongPlaylistMembership.svelte";
 
   let {
@@ -68,14 +69,14 @@
     </span>
   {/snippet}
   <div class="song-details">
-    <div class="lifecycle-note" class:leaving={cached && Boolean(file.expiresAt)}>
-      <strong>
-        {cached
-          ? file.expiresAt
-            ? `Leaves the cache ${relativeTime(file.expiresAt)}.`
-            : "A temporary cached copy."
-          : "Never removed by cache cleanup."}
-      </strong>
+    <Notice
+      tone={cached && file.expiresAt ? "warn" : "info"}
+      title={cached
+        ? file.expiresAt
+          ? `Leaves the cache ${relativeTime(file.expiresAt)}.`
+          : "A temporary cached copy."
+        : "Never removed by cache cleanup."}
+    >
       <p>
         {cached
           ? "Keep this copy to save it permanently."
@@ -87,11 +88,8 @@
                 ? "Household interests protect this copy."
                 : "This copy has no active household references."}
       </p>
-    </div>
-    {#if warning}<div class="quality-note">
-        <strong>{warning.label}</strong>
-        <p>{warning.detail}</p>
-      </div>{/if}
+    </Notice>
+    {#if warning}<Notice tone="warn" title={warning.label}><p>{warning.detail}</p></Notice>{/if}
     {#if lowerQuality}<p class="lower-quality">This copy is below CD quality.</p>{/if}
     <dl aria-label="Song facts">
       <dt>Played from</dt>
@@ -176,32 +174,6 @@
   .song-details {
     display: grid;
     gap: var(--space-5);
-  }
-  .lifecycle-note,
-  .quality-note {
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    padding: var(--space-3);
-    background: var(--color-panel-raised);
-    font-size: var(--text-sm);
-    line-height: 1.5;
-  }
-  .lifecycle-note.leaving,
-  .quality-note {
-    border-color: color-mix(in srgb, var(--warning) 30%, var(--color-edge));
-    background: color-mix(in srgb, var(--warning) 7%, var(--color-panel));
-  }
-  .lifecycle-note.leaving strong {
-    color: var(--warning);
-  }
-  .lifecycle-note strong,
-  .quality-note strong {
-    font-weight: 600;
-  }
-  .lifecycle-note p,
-  .quality-note p {
-    margin: var(--space-1) 0 0;
-    color: var(--color-ink-muted);
   }
   .lower-quality {
     margin: 0;

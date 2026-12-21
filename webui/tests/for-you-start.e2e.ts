@@ -82,7 +82,8 @@ test("Library songs show while services are still searching", async ({ page }) =
   expect(asked.map(url => url.searchParams.get("answer"))).toEqual(["fast"]);
   finish();
   await expect(pending).toBeHidden();
-  await expect(mix.getByRole("button")).toHaveText([/Golden hour/, /Lucid dreams/]);
+  await expect(mix.getByRole("button")).toHaveCount(2);
+  await expect(mix.locator(".seed-results .item-row")).toHaveText([/Golden hour/, /Lucid dreams/]);
 });
 test("A late service answer for an earlier search is dropped", async ({ page }) => {
   await mockForYou(page);
@@ -116,14 +117,16 @@ test("A late service answer for an earlier search is dropped", async ({ page }) 
   await search.fill("gold");
   await expect(mix.getByRole("status").filter({ hasText: "Still searching services…" })).toBeVisible();
   await search.fill("golden");
-  await expect(mix.getByRole("button")).toHaveText([/Golden hour/, /Golden days/]);
+  await expect(mix.getByRole("button")).toHaveCount(2);
+  await expect(mix.locator(".seed-results .item-row")).toHaveText([/Golden hour/, /Golden days/]);
   const late = page.waitForResponse(
     response => new URL(response.url()).searchParams.get("query") === "gold" && response.url().includes("/provider?"),
   );
   finish();
   await (await late).finished();
   await page.evaluate(() => new Promise(requestAnimationFrame));
-  await expect(mix.getByRole("button")).toHaveText([/Golden hour/, /Golden days/]);
+  await expect(mix.getByRole("button")).toHaveCount(2);
+  await expect(mix.locator(".seed-results .item-row")).toHaveText([/Golden hour/, /Golden days/]);
 });
 test("Picking a library song before services answer keeps the list closed", async ({ page }) => {
   await mockForYou(page);

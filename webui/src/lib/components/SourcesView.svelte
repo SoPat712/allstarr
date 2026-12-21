@@ -14,8 +14,12 @@
   import { toast } from "$lib/toasts";
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
-  import { ChevronRight, LockKeyhole, MoreHorizontal, PackagePlus, Plus, Radio } from "@lucide/svelte";
+  import { ChevronRight, LockKeyhole, PackagePlus, Plus, Radio } from "@lucide/svelte";
+  import DataTable from "$lib/components/patterns/DataTable.svelte";
+  import OverflowMenu, { type MenuAction } from "$lib/components/patterns/OverflowMenu.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import { Input } from "$lib/components/ui/input";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { Badge } from "$lib/components/ui/badge";
@@ -46,10 +50,9 @@
   import ConnectivityBars from "$lib/components/ConnectivityBars.svelte";
   import SourceUseSettings from "$lib/components/SourceUseSettings.svelte";
   import ProviderArtwork from "$lib/components/ProviderArtwork.svelte";
-  import PlaylistConsent from "$lib/components/PlaylistConsent.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import { fieldValue } from "$lib/settings";
-  import { relativeTime } from "$lib/activity";
+  import { dayLabel, relativeTime } from "$lib/activity";
   import { sessionSummary } from "$lib/extensions";
   import { deliveryCounts, deliveryBreakdown } from "$lib/source-deliveries";
   import {
@@ -567,16 +570,20 @@
   function sourceFact(item: ProviderDefinition) {
     return `${sourceOriginLabel(item)} · ${sourceState(item)}`;
   }
+  // When the panel's summary says the service was last checked; the check history below agrees with it.
+  function panelCheckedAt(item: ProviderDefinition) {
+    const state = sourceStatus(item, accounts, health);
+    if (item.useMode === "off" || state === "disabled") return null;
+    return sourceMetrics(item, inUseChecks(item)).checkedAt;
+  }
   // The panel's summary: the service's state and when it was last checked. The header already names its origin.
   function panelSentence(item: ProviderDefinition) {
     const state = sourceStatus(item, accounts, health);
     const line = ["healthy", "degraded"].includes(state)
       ? sourceWorkLine(item) || sourceState(item)
       : sourceState(item);
-    const checkedAt = sourceMetrics(item, inUseChecks(item)).checkedAt;
-    return checkedAt && item.useMode !== "off" && state !== "disabled"
-      ? `${line} Checked ${relativeTime(checkedAt)}.`.replace(/([^.])\s+Checked/, "$1. Checked")
-      : line;
+    const checkedAt = panelCheckedAt(item);
+    return checkedAt ? `${line} Checked ${relativeTime(checkedAt)}.`.replace(/([^.])\s+Checked/, "$1. Checked") : line;
   }
   // A service whose only connections are ones its extension made by itself: nobody signs in to it.
   const automaticOnly = (item: ProviderDefinition) => {
@@ -896,6 +903,28 @@
     accessOpen = true;
   }
 
+  function askRemove(account: ProviderAccount) {
+    removal = account;
+    removeOpen = true;
+  }
+
+  // An account row's menu. A leftover connection is never used, so it has nothing to sign in to, check or switch.
+  function accountActions(account: ProviderAccount): MenuAction[] {
+    const using = account.canManage && !account.leftover;
+    const items: (MenuAction | false | null | undefined)[] = [
+      {
+        label: "Account details",
+        onSelect: () => (window.location.hash = servicePath(account.providerId, account.id)),
+      },
+      using && editsSignIn(account) && { label: "Edit sign-in", onSelect: () => configure(account) },
+      account.canChangeAudience && { label: "Edit access", onSelect: () => manageAccess(account) },
+      administrator && using && { label: "Check again", onSelect: () => void test(account) },
+      using && { label: account.enabled ? "Turn off" : "Turn on", onSelect: () => void toggle(account) },
+      using && { label: "Remove…", destructive: true, onSelect: () => askRemove(account) },
+    ];
+    return items.filter((item): item is MenuAction => Boolean(item));
+  }
+
   async function toggle(account: ProviderAccount) {
     if (action) return;
     action = account.id;
@@ -1124,77 +1153,20 @@
   </dl>
 {/snippet}
 
-{#snippet accountItems(account: ProviderAccount)}
-  <DropdownMenu.Item
-    class="bits-menu-item"
-    onSelect={() => (window.location.hash = servicePath(account.providerId, account.id))}
-  >
-    Account details
-  </DropdownMenu.Item>
-  {#if account.canManage && editsSignIn(account)}<DropdownMenu.Item
-      class="bits-menu-item"
-      onSelect={() => configure(account)}
-    >
-      Edit sign-in
-    </DropdownMenu.Item>{/if}
-  {#if account.canChangeAudience}<DropdownMenu.Item class="bits-menu-item" onSelect={() => manageAccess(account)}>
-      Edit access
-    </DropdownMenu.Item>{/if}
-  {#if administrator && account.canManage && !account.leftover}<DropdownMenu.Item
-      class="bits-menu-item"
-      onSelect={() => void test(account)}
-    >
-      Check again
-    </DropdownMenu.Item>{/if}
-  {#if account.canManage && !account.leftover}<DropdownMenu.Item
-      class="bits-menu-item"
-      onSelect={() => void toggle(account)}
-    >
-      {account.enabled ? "Turn off" : "Turn on"}
-    </DropdownMenu.Item><DropdownMenu.Separator /><DropdownMenu.Item
-      class="bits-menu-item danger-item"
-      onSelect={() => {
-        removal = account;
-        removeOpen = true;
-      }}
-    >
-      Remove…
-    </DropdownMenu.Item>{/if}
-{/snippet}
-
-{#snippet accountMenu(group: ProviderAccount[], label: string)}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger
-      class="icon-button"
-      aria-label={`Actions for ${group.length > 1 ? `${label} accounts` : group[0].displayName}`}
-      disabled={Boolean(action)}
-    >
-      <MoreHorizontal size={18} aria-hidden="true" />
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-        {#if group.length === 1}{@render accountItems(group[0])}
-        {:else}{#each group as item, index (item.id)}{#if index}<DropdownMenu.Separator />{/if}<DropdownMenu.Group>
-              <DropdownMenu.GroupHeading class="bits-menu-heading">
-                {item.displayName}
-              </DropdownMenu.GroupHeading>{@render accountItems(item)}
-            </DropdownMenu.Group>{/each}{/if}
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu.Root>
-{/snippet}
-
 {#snippet accountList()}
   {#if filteredAccounts.length}
     <div class="accounts-table-wrap">
-      <table class="accounts-table" aria-label="Accounts">
-        <thead>
-          <tr>
-            <th>Account</th><th class="shared-column">Who can use it</th><th>State</th><th>
-              <span class="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead><tbody>
+      <DataTable
+        label="Accounts"
+        class="accounts-table"
+        columns={[
+          { key: "account", label: "Account" },
+          { key: "audience", label: "Who can use it", wide: true, class: "audience-column" },
+          { key: "state", label: "State" },
+          { key: "actions", label: "", srLabel: "Actions", align: "end" },
+        ]}
+      >
+        <tbody>
           {#each filteredAccounts as account (account.id)}
             {@const name = providerDisplayName(providers, account.providerId)}
             {@const definition = provider(account.providerId)}
@@ -1209,44 +1181,46 @@
             <tr class:account-selected={focusAccount === account.id} id={`connection-${account.id}`}>
               <td data-label="Account">
                 <a
-                  class="account-opener"
+                  class="row-button account-opener"
                   href={servicePath(account.providerId, account.id)}
                   data-sveltekit-keepfocus
                   data-sveltekit-noscroll
                   aria-label={`Open ${name} account${detail ? `, ${detail}` : ""}`}
                 >
                   <ProviderArtwork id={account.providerId} {definition} decorative /><span class="account-name">
-                    <strong>{name}</strong>{#if detail}<small>{detail}</small>{/if}
+                    <strong>{name}</strong>{#if detail}<small>{detail}</small>{/if}{#if !account.leftover}<span
+                        class="audience-inline"
+                      >
+                        {accountAudience(account, currentUserId)}
+                      </span>{/if}
                   </span>
                 </a>
               </td>
-              <td data-label="Who can use it">{account.leftover ? "" : accountAudience(account, currentUserId)}</td>
+              <td data-label="Who can use it" class="wide audience-column">
+                {account.leftover ? "" : accountAudience(account, currentUserId)}
+              </td>
               <td data-label="State">
-                <StatePill tone={sourceWordTone(state)} text={state} />{#if state.endsWith(" waiting")}<small
-                    class="waiting-detail"
-                  >
+                <StatePill tone={sourceWordTone(state)} text={state} />{#if state.endsWith(" waiting")}<small>
                     {waitingDetail([account])}
-                  </small>{:else if account.retryAt && state !== "Working"}<small class="waiting-detail">
+                  </small>{:else if account.retryAt && state !== "Working"}<small>
                     {retryLine(account.retryAt)}
-                  </small>{:else if !account.enabled && importReasons[account.providerId.toLowerCase()]}<small
-                    class="waiting-detail"
-                  >
+                  </small>{:else if !account.enabled && importReasons[account.providerId.toLowerCase()]}<small>
                     Left off after the Allstarr 2 import: {importReasons[account.providerId.toLowerCase()]}
                   </small>{/if}
               </td>
-              <td>
-                <div class="account-menus">
-                  {#if account.canManage || account.canChangeAudience}{@render accountMenu([account], name)}{:else}<span
-                      class="muted"
-                    >
-                      Read only
-                    </span>{/if}
-                </div>
+              <td class="end">
+                {#if account.canManage || account.canChangeAudience}<span class="table-control">
+                    <OverflowMenu
+                      name={account.displayName}
+                      items={accountActions(account)}
+                      disabled={Boolean(action)}
+                    />
+                  </span>{:else}<small>Read only</small>{/if}
               </td>
             </tr>
           {/each}
         </tbody>
-      </table>
+      </DataTable>
     </div>
   {:else}<EmptyState
       title={listedAccounts.length ? "No accounts in this view" : "No accounts connected"}
@@ -1332,11 +1306,11 @@
       <div>
         <label for={field.key}>
           <strong>{source.id === "apple-musickit" ? "Optional playback gateway URL" : field.label}</strong>
-        </label>{#if source.id === "apple-musickit"}<small>
+        </label>{#if source.id === "apple-musickit"}<small id={`${field.key}-help`}>
             {(config.appleDownload as { endpointManagedByDeployment?: boolean })?.endpointManagedByDeployment
               ? "Configured by deployment."
               : "Leave blank to use the bundled gateway."}
-          </small>{:else if field.helpText}<small>
+          </small>{:else if field.helpText}<small id={`${field.key}-help`}>
             {field.helpText}
           </small>{/if}{#if field.ownership === "deployment"}<small>Deployment-owned</small>{/if}
       </div>
@@ -1366,9 +1340,10 @@
         </span>
       {:else}
         <div class="source-setting-control">
-          <input
+          <Input
             id={field.key}
             name={field.key}
+            aria-describedby={source.id === "apple-musickit" || field.helpText ? `${field.key}-help` : undefined}
             type={field.sensitive
               ? "password"
               : field.type === "number"
@@ -1461,19 +1436,17 @@
 
     {#if usesAccounts}
       <section class="settings-card service-accounts" aria-labelledby="service-accounts-title">
-        <header>
-          <div>
-            <h3 id="service-accounts-title">
-              {panelAccount ? "This account" : automaticOnly(source) ? "Connection" : "Accounts"}
-            </h3>
-            <!-- An automatic connection says what it is on its own card. -->
-            {#if !automaticOnly(source) && !panelAccount}<small>
-                {sourceNeedsAccount(source)
-                  ? "This service needs an account to work."
-                  : "Optional accounts unlock more of this service."}
-              </small>{/if}
-          </div>
-        </header>
+        <!-- An automatic connection says what it is on its own card. -->
+        <PageHeader
+          level={3}
+          id="service-accounts-title"
+          title={panelAccount ? "This account" : automaticOnly(source) ? "Connection" : "Accounts"}
+          description={automaticOnly(source) || panelAccount
+            ? undefined
+            : sourceNeedsAccount(source)
+              ? "This service needs an account to work."
+              : "Optional accounts unlock more of this service."}
+        />
         {#each sourceAccounts as account (account.id)}
           {@const capabilities = health.filter(item => item.providerAccountId === account.id)}
           {@const accountCts = measurements.find(item => item.providerAccountId === account.id)}
@@ -1531,44 +1504,21 @@
                 </span>
                 <span class="service-account-state">
                   <StatePill tone={sourceWordTone(word)} text={word} />
-                  {#if account.canChangeAudience || (account.canManage && !panelAccount)}
-                    <DropdownMenu.Root>
-                      <DropdownMenu.Trigger
-                        class="icon-button"
-                        disabled={Boolean(action)}
-                        aria-label={`Actions for ${account.displayName}`}
-                      >
-                        <MoreHorizontal size={18} aria-hidden="true" />
-                      </DropdownMenu.Trigger>
-                      <DropdownMenu.Portal>
-                        <DropdownMenu.Content preventScroll={false} class="bits-menu" sideOffset={6} align="end">
-                          {#if account.canChangeAudience}<DropdownMenu.Item
-                              class="bits-menu-item"
-                              onSelect={() => manageAccess(account)}
-                            >
-                              Edit access
-                            </DropdownMenu.Item>{/if}
-                          <!-- In an account's own panel its switch and Remove sit in the panel itself. -->
-                          {#if account.canManage && !panelAccount}<DropdownMenu.Item
-                              class="bits-menu-item"
-                              disabled={Boolean(action)}
-                              onSelect={() => void toggle(account)}
-                            >
-                              {account.enabled ? "Turn off" : "Turn on"}
-                            </DropdownMenu.Item><DropdownMenu.Separator /><DropdownMenu.Item
-                              class="bits-menu-item danger-item"
-                              disabled={Boolean(action)}
-                              onSelect={() => {
-                                removal = account;
-                                removeOpen = true;
-                              }}
-                            >
-                              Remove
-                            </DropdownMenu.Item>{/if}
-                        </DropdownMenu.Content>
-                      </DropdownMenu.Portal>
-                    </DropdownMenu.Root>
-                  {/if}
+                  <!-- In an account's own panel its switch and Remove sit in the panel itself. -->
+                  {#if account.canChangeAudience || (account.canManage && !panelAccount)}<OverflowMenu
+                      name={account.displayName}
+                      disabled={Boolean(action)}
+                      items={[
+                        account.canChangeAudience && { label: "Edit access", onSelect: () => manageAccess(account) },
+                        account.canManage &&
+                          !panelAccount && {
+                            label: account.enabled ? "Turn off" : "Turn on",
+                            onSelect: () => void toggle(account),
+                          },
+                        account.canManage &&
+                          !panelAccount && { label: "Remove", destructive: true, onSelect: () => askRemove(account) },
+                      ]}
+                    />{/if}
                 </span>
               </header>
               <!-- With one account the service's summary already says what works from its checks; several accounts, an
@@ -1592,11 +1542,12 @@
                 </p>
               {/if}
               {#if signInNeeded && account.enabled}
-                <div class="account-sign-in" role="status">
-                  <LockKeyhole size={20} aria-hidden="true" />
-                  <div><strong>{signInNeeded.title}</strong> <small>{signInNeeded.detail}</small></div>
-                  {#if account.canManage}<Button size="sm" onclick={() => signIn(account)}>Sign in</Button>{/if}
-                </div>
+                <Notice tone="warn" title={signInNeeded.title} class="account-sign-in">
+                  {signInNeeded.detail}
+                  {#snippet action()}{#if account.canManage}<Button size="sm" onclick={() => signIn(account)}>
+                        Sign in
+                      </Button>{/if}{/snippet}
+                </Notice>
               {/if}
               {#if capabilities.length}
                 <ul class="service-checks" aria-label={`Checks for ${account.displayName}`}>
@@ -1620,9 +1571,9 @@
                 </ul>
               {/if}
               {#if capabilities.some(item => item.reasonCode === "apple-web-token-unavailable")}
-                <p class="service-note" role="status">
+                <Notice tone="warn">
                   Apple's web-player token couldn't be fetched. Run this account's test again later.
-                </p>
+                </Notice>
               {/if}
               {#if shownFields.length || accountCts}
                 <dl class="service-settings">
@@ -1683,12 +1634,12 @@
 
     {#if (source.runtimeCapabilities ?? []).length && !sourceAccounts.length}
       <section class="settings-card" aria-labelledby="service-checks-title">
-        <header>
-          <div>
-            <h3 id="service-checks-title">Checks</h3>
-            <small>What this service can do right now.</small>
-          </div>
-        </header>
+        <PageHeader
+          level={3}
+          id="service-checks-title"
+          title="Checks"
+          description="What this service can do right now."
+        />
         <ul class="service-checks">
           {#each groupSourceChecks(source.runtimeCapabilities ?? []) as group}
             {@const check = group.checks[0]}
@@ -1707,22 +1658,17 @@
           {/each}
         </ul>
         {#if (source.runtimeCapabilities ?? []).some(item => item.reasonCode === "apple-download-gateway-update-required")}
-          <p class="service-note" role="status">
+          <Notice tone="warn" class="card-notice">
             The Apple download gateway runs an older version than Allstarr supports. Update the gateway, then refresh
             this page. Catalog and playlists keep working meanwhile.
-          </p>
+          </Notice>
         {/if}
       </section>
     {/if}
 
     {#if source.id === "apple-musickit"}
       <section class="settings-card apple-checklist" aria-label="Apple Music setup">
-        <header>
-          <div>
-            <h3>Apple Music setup</h3>
-            <small>Use the same Apple account for steps 1 and 2.</small>
-          </div>
-        </header>
+        <PageHeader level={3} title="Apple Music setup" description="Use the same Apple account for steps 1 and 2." />
         <ol>
           <li>
             <div>
@@ -1751,10 +1697,10 @@
               {#if appleStatus?.account?.maskedIdentifier}<p>
                   Signed-in account: {appleStatus.account.maskedIdentifier}
                 </p>{/if}
-              {#if appleLoginState.includes("mismatch")}<p class="notice-error">
+              {#if appleLoginState.includes("mismatch")}<Notice tone="error">
                   Use the same Apple account for steps 1 and 2, then test again.
-                </p>{/if}
-              {#if appleStatusError}<p class="service-note">{appleStatusError}</p>{/if}
+                </Notice>{/if}
+              {#if appleStatusError}<Notice tone="warn">{appleStatusError}</Notice>{/if}
             </div>
             {#if administrator}<Button variant="secondary" onclick={() => (appleDownloadOpen = true)}>
                 {appleStatus?.logged_in ? "Manage Apple Music sign-in" : "Sign in to Apple Music"}
@@ -1774,12 +1720,11 @@
             if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
           }}
         >
-          <header>
-            <div>
-              <h3>Server settings</h3>
-              <small>Shared by everyone. Changes save as you make them.</small>
-            </div>
-          </header>
+          <PageHeader
+            level={3}
+            title="Server settings"
+            description="Shared by everyone. Changes save as you make them."
+          />
           {#if source.id === "apple-musickit"}
             <AdvancedFold label="Advanced server settings">
               {@render serverFields(source, source.configSchema ?? [])}
@@ -1894,7 +1839,12 @@
             onchanged={() => deliveryRefresh++}
           />{/await}
       </div>
-      <PlaylistConsent {backend} {administrator} focus={initialSection === "playlist-editing"} />
+      <!-- Loaded only on Accounts, keeping the Sources page inside its size budget. -->
+      {#await import("$lib/components/PlaylistConsent.svelte") then { default: PlaylistConsent }}<PlaylistConsent
+          {backend}
+          {administrator}
+          focus={initialSection === "playlist-editing"}
+        />{/await}
       <SearchField hiddenLabel bind:value={search} label="Search accounts" placeholder="Search accounts" />
       {@render accountList()}
       <p class="source-filter-note">
@@ -1994,9 +1944,10 @@
               <dt>Added by</dt>
               <dd>{panelAccount.creatorDisplayName || panelAccount.ownerDisplayName || "Allstarr"}</dd>
               <dt>Connected</dt>
-              <dd>{new Date(panelAccount.createdAt).toLocaleDateString()}</dd>
+              <dd>{dayLabel(panelAccount.createdAt, new Date(), { weekday: false })}</dd>
             </dl>
-            {#if panelAccount.canManage}
+            <!-- A leftover connection is never used: nothing to switch on or check, only to remove. -->
+            {#if panelAccount.canManage && !panelAccount.leftover}
               <div class="account-send-setting">
                 <div>
                   <strong>
@@ -2020,16 +1971,20 @@
                 {@render servicePage(pageSource)}
               </AdvancedFold>{/if}
           {:else if pageSource}
-            <div class="source-summary" data-tone={sourceTone(pageSource)} role="status">
+            <Notice
+              tone={({ stop: "error", warn: "warn" } as const)[sourceTone(pageSource) as "stop" | "warn"] ?? "info"}
+              class="source-summary"
+            >
               <StatePill tone={sourceTone(pageSource)} text={sourceLabel(pageSource)} />
               <p>{panelSentence(pageSource)}</p>
               {#if needsSetup.includes(pageSource) && providerHealth(pageSource.id).some(check => !check.canAttempt && check.enabled && check.supported && !isPausedCheck(check))}<p>
                   Allstarr skips what's paused here until it works again. Your other sources fill in.
                 </p>{/if}
-            </div>
+            </Notice>
             {#if administrator}
               {#key pageSource.id}{#await import("$lib/components/SourceHealthHistory.svelte") then { default: SourceHealthHistory }}<SourceHealthHistory
                     checksSupported={sourceHasChecks(pageSource, providerHealth(pageSource.id))}
+                    lastCheckedAt={panelCheckedAt(pageSource)}
                     providerId={pageSource.id}
                     statuses={providerHealth(pageSource.id)}
                     automatic={pageSource.useMode !== "manualOnly" && pageSource.useMode !== "off"}
@@ -2091,7 +2046,7 @@
                   Accounts
                 </Button>{/if}
             {/if}
-            {#if administrator && pageSource && (!panelAccount || !["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId))}<Button
+            {#if administrator && pageSource && !panelAccount?.leftover && (!panelAccount || !["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId))}<Button
                 disabled={Boolean(action) ||
                   checkingAll ||
                   (panelAccount ? !panelAccount.canManage : !canCheckSource(pageSource))}
@@ -2167,12 +2122,6 @@
 {/if}
 
 <style>
-  :global(.bits-menu-heading) {
-    padding: 0.5rem 0.7rem 0.25rem;
-    color: var(--color-ink-muted);
-    font-size: 0.6875rem;
-    font-weight: 500;
-  }
   #scrobble-problems:has(:global(.delivery-groups[hidden])) {
     display: none;
   }
@@ -2225,6 +2174,7 @@
   }
   .accounts-table-wrap {
     container-type: inline-size;
+    background: var(--color-panel);
   }
   .service-rows .source-row {
     display: block;
@@ -2234,29 +2184,17 @@
   .source-row + .source-row {
     border-top: 1px solid var(--color-edge);
   }
-  .accounts-table {
-    width: 100%;
-    border-collapse: collapse;
-    background: var(--color-panel);
-    font-size: var(--text-sm);
-    table-layout: fixed;
+  .account-selected {
+    background: var(--color-panel-raised);
   }
-  .accounts-table th:first-child {
-    width: 40%;
+  .source-filter-note {
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
   }
-  .account-menus {
-    display: flex;
-    flex-wrap: wrap;
-    position: relative;
-    z-index: 1;
+  :global(.card-notice) {
+    margin: 0 var(--space-6) var(--space-5);
   }
-  .accounts-table th:last-child {
-    width: calc(44px + var(--space-3) * 2);
-  }
-  .accounts-table td {
-    overflow-wrap: anywhere;
-  }
-  .accounts-table td[data-label="State"] :global(.state-pill) {
+  .accounts-table-wrap :global(td .state-pill) {
     max-width: 100%;
     white-space: normal;
   }
@@ -2265,100 +2203,22 @@
     min-width: 0;
   }
   .account-name small {
-    font-size: var(--text-xs);
-  }
-  .account-opener strong {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .accounts-table th {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-weight: 500;
-    text-align: left;
-  }
-  .accounts-table th,
-  .accounts-table td {
-    padding: var(--space-2) var(--space-3);
-    border-bottom: 1px solid var(--color-edge);
-  }
-  .accounts-table tbody tr {
-    position: relative;
-  }
-  .accounts-table tbody tr:last-child td {
-    border-bottom: 0;
-  }
-  .accounts-table tbody tr:hover,
-  .account-selected {
-    background: var(--color-panel-raised);
+    font-weight: 400;
   }
   .account-opener {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-height: 44px;
-    color: var(--color-ink);
-  }
-  .account-opener::after {
-    position: absolute;
-    inset: 0;
-    content: "";
-  }
-  .accounts-table td:last-child {
-    position: relative;
-    pointer-events: none;
-  }
-  .accounts-table td:last-child :global(button) {
-    pointer-events: auto;
   }
   .account-opener :global(.provider-art) {
     width: 28px;
     height: 28px;
     flex-shrink: 0;
   }
-  .accounts-table small {
-    display: block;
-    color: var(--color-ink-muted);
-  }
-  .accounts-table .waiting-detail {
-    margin-top: var(--space-1);
-    font-size: var(--text-xs);
-  }
-  .source-filter-note,
-  .muted {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-  }
   .source-panel-content {
     display: grid;
     min-width: 0;
     gap: var(--space-5);
-  }
-  .source-summary {
-    display: grid;
-    gap: var(--space-2);
-    border-radius: var(--radius-md);
-    padding: var(--space-3);
-    background: var(--color-panel-raised);
-  }
-  .source-summary[data-tone="stop"] {
-    background: var(--md-sys-color-error-container);
-    color: var(--md-sys-color-on-error-container);
-  }
-  .source-summary[data-tone="warn"] {
-    background: var(--warning-container);
-    color: var(--on-warning-container);
-  }
-  .source-summary[data-tone="stop"] p,
-  .source-summary[data-tone="warn"] p {
-    color: inherit;
-  }
-  .source-summary p {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--color-ink-muted);
   }
   .source-facts {
     display: grid;
@@ -2450,29 +2310,6 @@
     flex-wrap: wrap;
   }
   /* One sign-in banner per account, in place of a sentence on every check. */
-  .account-sign-in {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-md);
-    background: var(--warning-container);
-    color: var(--on-warning-container, var(--color-ink));
-  }
-  .account-sign-in > div {
-    display: grid;
-    min-width: 0;
-    gap: 2px;
-  }
-  .account-sign-in strong {
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-  .account-sign-in small {
-    font-size: var(--text-xs);
-    opacity: 0.9;
-  }
   .source-panel-content :global(.extension-row) {
     display: flex;
     flex-wrap: wrap;
@@ -2515,61 +2352,19 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  /* Beside a docked panel the table keeps its rows and drops the audience column; only phones get stacked rows. */
-  @container (min-width: 600px) and (max-width: 700px) {
-    .accounts-table .shared-column,
-    .accounts-table td[data-label="Who can use it"] {
+  /* Beside a docked panel or on a phone the table drops the audience column, and each account names it under its name. */
+  @container (max-width: 700px) {
+    .accounts-table-wrap :global(.audience-column) {
       display: none;
     }
-  }
-  @container (max-width: 599px) {
-    .accounts-table,
-    .accounts-table tbody,
-    .accounts-table tr,
-    .accounts-table td {
+    .accounts-table-wrap .audience-inline {
       display: block;
     }
-    .accounts-table td:empty {
-      display: none;
-    }
-    .accounts-table thead {
-      display: none;
-    }
-    .accounts-table tr {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      padding: var(--space-3);
-      border-bottom: 1px solid var(--color-edge);
-    }
-    .accounts-table tr:last-child {
-      border: 0;
-    }
-    .accounts-table td {
-      padding: var(--space-1);
-      border: 0;
-      min-width: 0;
-    }
-    .accounts-table td:first-child {
-      grid-column: 1;
-    }
-    .accounts-table td:nth-child(2),
-    .accounts-table td:nth-child(3),
-    .accounts-table td:nth-child(4) {
-      grid-column: 1;
-      padding-left: calc(28px + var(--space-4));
-      color: var(--color-ink-muted);
-      font-size: var(--text-xs);
-    }
-    .accounts-table td:nth-child(5) {
-      grid-column: 2;
-      grid-row: 1;
-      align-self: center;
-    }
-    .accounts-table td:last-child {
-      grid-column: 2;
-      grid-row: 2 / 5;
-      justify-self: end;
-    }
+  }
+  .audience-inline {
+    display: none;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
   }
   @media (max-width: 599px) {
     .source-toolbar {
@@ -2589,7 +2384,7 @@
     gap: var(--space-2);
   }
 
-  .source-setting-control input {
+  .source-setting-control :global(.ui-input) {
     flex: 1 1 12rem;
     min-width: 0;
   }

@@ -290,7 +290,7 @@ test("Playlist views and revisioned settings stay keyboard-safe", async ({ page 
   await expect(settings.getByRole("alert")).toContainText("resource changed");
   listRevision = 2;
   await page
-    .locator(".library-actions")
+    .locator(".library-heading .page-header-actions")
     .getByRole("button", { name: "Refresh playlists" })
     .evaluate(button => (button as HTMLButtonElement).click());
   await expect(settings.getByRole("alert")).toContainText("changed while you were editing");
@@ -359,7 +359,7 @@ for (const viewport of [
     await expect(preview.getByRole("definition")).toHaveCount(4);
     await expect(preview.getByText("Local only")).toBeVisible();
     await expect(preview).not.toContainText(/write-back|hybrid|native playlist/i);
-    await expect(preview.locator(".playlist-source-update-body")).toHaveCSS("overflow", "auto");
+    await expect(preview.locator(".app-dialog-body")).toHaveCSS("overflow", "auto");
     await expect(preview.getByRole("button", { name: "Update Spotify" })).toBeInViewport();
     if (process.env.ALLSTARR_SCREENSHOT_DIR)
       await page.screenshot({
@@ -443,7 +443,7 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
     item => item.method() === "GET" && item.url().endsWith("/api/admin/playlist-links/rematch/preview"),
   );
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
-  await page.getByRole("button", { name: "Actions", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Test playlist", exact: true }).click();
   await page.getByRole("menuitem", { name: "Rematch playlist songs", exact: true }).click();
   await rematchPreview;
   const rematchDialog = page.getByRole("dialog", { name: "Rematch playlist songs" });
@@ -571,7 +571,7 @@ test("Playlist dialog keeps Actions and close controls independent at desktop an
     await expect(close).toHaveAttribute("aria-label", "Close");
 
     const { actionBox, closeBox } = await dialog.evaluate(element => ({
-      actionBox: element.querySelector('[aria-label="Actions"]')!.getBoundingClientRect().toJSON(),
+      actionBox: element.querySelector('[aria-label="Actions for Test playlist"]')!.getBoundingClientRect().toJSON(),
       closeBox: element.querySelector('[aria-label="Close"]')!.getBoundingClientRect().toJSON(),
     }));
     expect(
@@ -644,7 +644,9 @@ test("Passive playlist refresh keeps mutation controls enabled while detail read
   await expect.poll(() => detailRequests).toBe(2);
   await expect(page.getByRole("button", { name: "Refresh playlists" })).toBeEnabled();
   await expect(
-    page.getByRole("dialog", { name: "Test playlist" }).getByRole("button", { name: "Actions", exact: true }),
+    page
+      .getByRole("dialog", { name: "Test playlist" })
+      .getByRole("button", { name: "Actions for Test playlist", exact: true }),
   ).toBeEnabled();
   expect(postRequests).toBe(0);
 

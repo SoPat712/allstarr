@@ -2,20 +2,14 @@
   import { countLabel } from "$lib/count-label";
   import { formatSize } from "$lib/format-size";
   import { tick, untrack } from "svelte";
-  import { Dialog } from "$lib/components/ui/dialog";
   import { Button, buttonVariants } from "$lib/components/ui/button";
-  import {
-    ChevronDown,
-    CircleAlert,
-    CircleCheck,
-    Download,
-    Music2,
-    Play,
-    ScrollText,
-    Search,
-    SearchX,
-    X,
-  } from "@lucide/svelte";
+  import { Input } from "$lib/components/ui/input";
+  import { ChevronDown, CircleCheck, Download, Music2, Play, ScrollText } from "@lucide/svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import SelectField from "$lib/components/SelectField.svelte";
   import { adminUrl } from "$lib/admin-url";
   import {
     ApiError,
@@ -517,39 +511,29 @@
 
 {#snippet status(target: Tab, value: ProviderTryResult | undefined, success: string)}
   {#if running === target && picking !== target}
-    <div class="try-outcome" data-tone="busy" role="status">
-      <span class="try-spinner" aria-hidden="true"></span>
-      <div>
-        <strong>
-          {target === "download"
-            ? `Downloading from ${name}…`
-            : target === "streaming"
-              ? `Starting playback on ${name}…`
-              : `Asking ${name}…`}
-        </strong>{#if target === "download"}<small>This can take a minute.</small>{/if}
-      </div>
+    <div class="try-busy">
+      <InlineLoading
+        label={target === "download"
+          ? `Downloading from ${name}`
+          : target === "streaming"
+            ? `Starting playback on ${name}`
+            : `Asking ${name}`}
+      />{#if target === "download"}<small>This can take a minute.</small>{/if}
     </div>
   {:else if errors[target]}
-    <div class="try-outcome" data-tone="error" role="alert">
-      <CircleAlert size={20} aria-hidden="true" />
-      <div><strong>{errors[target]}</strong></div>
-    </div>
+    <Notice tone="error" urgent title={errors[target]} />
   {:else if value && !value.succeeded}
     {@const missing = value.reasonCode === "not_found"}
-    <div class="try-outcome" data-tone={missing ? "neutral" : "error"} role="alert">
-      {#if missing}<SearchX size={20} aria-hidden="true" />{:else}<CircleAlert size={20} aria-hidden="true" />{/if}
-      <div>
-        <strong>{failure(value)}</strong>
-        {#if missing && hints[target]}<small>
-            {target === "lyrics" && spicyLyrics
-              ? "Check the Spotify track link or ID, or try another song."
-              : hints[target]}
-          </small>{/if}
-        <small class="try-outcome-meta">
-          {elapsed(value.elapsedMs)}{value.reasonCode ? ` · ${value.reasonCode}` : ""}
-        </small>
-      </div>
-    </div>
+    <Notice tone={missing ? "info" : "error"} urgent={!missing} title={failure(value)}>
+      {#if missing && hints[target]}<p>
+          {target === "lyrics" && spicyLyrics
+            ? "Check the Spotify track link or ID, or try another song."
+            : hints[target]}
+        </p>{/if}
+      <p class="try-outcome-meta">
+        {elapsed(value.elapsedMs)}{value.reasonCode ? ` · ${value.reasonCode}` : ""}
+      </p>
+    </Notice>
   {:else if value}
     <p class="try-summary" role="status">
       <CircleCheck size={18} aria-hidden="true" /><strong>{success}</strong> <span>in {elapsed(value.elapsedMs)}</span>
@@ -560,554 +544,518 @@
 {#snippet picker(target: Tab)}
   {#if canSearchSongs}
     <form class="try-searchbar" onsubmit={event => submitPick(event, target)}>
-      <Search size={20} aria-hidden="true" />
-      <label class="sr-only" for={`try-pick-${target}`}>Song</label>
-      <input
-        id={`try-pick-${target}`}
-        type="search"
-        placeholder={`Search ${name} for a song`}
-        value={pickQuery[target] ?? ""}
-        oninput={event => (pickQuery = { ...pickQuery, [target]: event.currentTarget.value })}
-        disabled={Boolean(running)}
-      />
+      <Field label="Song" hideLabel id={`try-pick-${target}`}>
+        {#snippet children({ id, describedby, invalid })}<Input
+            {id}
+            aria-describedby={describedby}
+            {invalid}
+            type="search"
+            placeholder={`Search ${name} for a song`}
+            value={pickQuery[target] ?? ""}
+            oninput={event => (pickQuery = { ...pickQuery, [target]: event.currentTarget.value })}
+            disabled={Boolean(running)}
+          />{/snippet}
+      </Field>
       <Button type="submit" variant="secondary" disabled={Boolean(running) || !pickQuery[target]?.trim()}>
         {picking === target ? "Searching…" : "Find"}
       </Button>
     </form>
-    {#if picking === target}<div class="try-outcome" data-tone="busy" role="status">
-        <span class="try-spinner" aria-hidden="true"></span>
-        <div><strong>Searching {name}…</strong></div>
-      </div>{/if}
+    {#if picking === target}<InlineLoading label={`Searching ${name}`} />{/if}
     {#if picks[target]?.length}
       <ul class="try-list" aria-label="Songs to test">
         {#each picks[target]!.slice(0, 5) as track}{@render trackRow(track, [target])}{/each}
       </ul>
     {:else if picks[target] && !errors[target]}
-      <div class="try-outcome" data-tone="neutral" role="status">
-        <SearchX size={20} aria-hidden="true" />
-        <div><strong>{name} found no songs for that search.</strong></div>
-      </div>
+      <Notice title={`${name} found no songs for that search.`} />
     {/if}
   {/if}
 {/snippet}
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class="source-dialog try-dialog" preventScroll={false}>
-      <header>
-        <div class="try-heading">
-          <span class="try-mark"><ProviderMark id={provider.id} definition={provider} /></span>
-          <div>
-            <Dialog.Title>Test {name}</Dialog.Title>
-            <Dialog.Description>{accountLine}</Dialog.Description>
-          </div>
-        </div>
-        <Dialog.Close class="icon-button" aria-label="Close"><X size={20} aria-hidden="true" /></Dialog.Close>
-      </header>
+<AppDialog
+  bind:open
+  size="lg"
+  class="try-dialog"
+  title={`Test ${name}`}
+  description={accountLine}
+  preventScroll={false}
+>
+  {#snippet media()}<span class="try-mark"><ProviderMark id={provider.id} definition={provider} /></span>{/snippet}
+  {#if catalogError}
+    <Notice tone="error" urgent title={catalogError} />
+  {:else if !catalog}
+    <InlineLoading label={`Loading what ${name} can do`} />
+  {:else if !tabs.length}
+    <Notice title={`${name} has nothing to try yet.`}>Turn on one of its features first.</Notice>
+  {:else}
+    {#if tabs.length > 1}<SegmentedNav
+        variant="segments"
+        items={tabs}
+        active={tab}
+        label={`${name} features`}
+        class="route-tabs try-tabs"
+        onchange={id => (tab = id as Tab)}
+      />{/if}
 
-      {#if catalogError}
-        <div class="try-body">
-          <div class="try-outcome" data-tone="error" role="alert">
-            <CircleAlert size={20} aria-hidden="true" />
-            <div><strong>{catalogError}</strong></div>
-          </div>
-        </div>
-      {:else if !catalog}
-        <div class="try-body">
-          <div class="try-outcome" data-tone="busy" role="status">
-            <span class="try-spinner" aria-hidden="true"></span>
-            <div><strong>Loading what {name} can do…</strong></div>
-          </div>
-        </div>
-      {:else if !tabs.length}
-        <div class="try-body">
-          <div class="try-outcome" data-tone="neutral" role="status">
-            <SearchX size={20} aria-hidden="true" />
-            <div><strong>{name} has nothing to try yet.</strong> <small>Turn on one of its features first.</small></div>
-          </div>
-        </div>
-      {:else}
-        {#if tabs.length > 1}<SegmentedNav
-            variant="segments"
-            items={tabs}
-            active={tab}
-            label={`${name} features`}
-            class="route-tabs try-tabs"
-            onchange={id => (tab = id as Tab)}
-          />{/if}
-
-        <div class="try-body" role="tabpanel" aria-label={tabLabels[tab]}>
-          {#if tab === "metadata" && current}
-            <form class="try-search" onsubmit={submitMetadata}>
-              <div class="try-searchbar">
-                <Search size={20} aria-hidden="true" />
-                <input
+    <div class="try-body" role="tabpanel" aria-label={tabLabels[tab]}>
+      {#if tab === "metadata" && current}
+        <form class="try-search" onsubmit={submitMetadata}>
+          <div class="try-searchbar">
+            <Field label={lookup === "track" ? `${name} song ID` : lookup === "isrc" ? "ISRC" : "Search"} hideLabel>
+              {#snippet children({ id, describedby, invalid })}<Input
+                  {id}
+                  aria-describedby={describedby}
+                  {invalid}
                   type="search"
                   bind:value={query}
                   disabled={Boolean(running)}
-                  aria-label={lookup === "track" ? `${name} song ID` : lookup === "isrc" ? "ISRC" : "Search"}
                   placeholder={lookup === "track"
                     ? `Paste a ${name} song ID`
                     : lookup === "isrc"
                       ? "ISRC, for example USQX91300108"
                       : `Search ${name}`}
-                />
-                <Button type="submit" disabled={Boolean(running) || !query.trim()}>
-                  {running === "metadata" ? "Searching…" : lookup === "search" ? "Search" : "Look up"}
-                </Button>
-              </div>
-              {#if finds.length > 1}
-                <ThreeDetentSwitch
-                  label="Find"
-                  options={finds.map(item => ({ value: item.id, label: item.label }))}
-                  value={find}
-                  disabled={Boolean(running)}
-                  onchange={choose}
-                />
-              {/if}
-            </form>
-            {@render status("metadata", result, result?.succeeded ? `${resultCountLabel(result)} found` : "")}
-            {#if result?.succeeded}
-              {#if result.tracks?.length}
-                <ul class="try-list" aria-label="Results">
-                  {#each result.tracks as track}{@render trackRow(
-                      track,
-                      (["lyrics", "streaming", "download"] as Tab[]).filter(item =>
-                        capabilities.some(entry => entry.capability === item),
-                      ),
-                    )}{/each}
-                </ul>
-              {:else if result.albums?.length}
-                <ul class="try-list" aria-label="Results">
-                  {#each result.albums as album}
-                    <li class="try-row">
-                      <MediaArtwork class="try-art" url={album.artworkUrl} fallback="◎" /><span class="try-row-copy">
-                        <strong><span>{album.title}</span></strong>
-                        <small>
-                          {album.artists.join(", ")}{album.year ? ` · ${album.year}` : ""}{album.trackCount
-                            ? ` · ${countLabel(album.trackCount, "song")}`
-                            : ""}
-                        </small><small class="try-ids"><span>ID {album.id}</span></small>
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-              {:else if result.artists?.length}
-                <ul class="try-list" aria-label="Results">
-                  {#each result.artists as artist}
-                    <li class="try-row">
-                      <MediaArtwork class="try-art try-art--round" url={artist.artworkUrl} fallback="♫" /><span
-                        class="try-row-copy"
-                      >
-                        <strong><span>{artist.name}</span></strong>
-                        <small class="try-ids"><span>ID {artist.id}</span></small>
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-              {:else}
-                <div class="try-outcome" data-tone="neutral" role="status">
-                  <SearchX size={20} aria-hidden="true" />
-                  <div><strong>{name} returned no results.</strong> <small>{hints.metadata}</small></div>
-                </div>
-              {/if}
-            {/if}
-          {:else if tab === "lyrics"}
-            {#if spicyLyrics}
-              <form
-                class="try-searchbar"
-                onsubmit={event => {
-                  event.preventDefault();
-                  directLyrics();
-                }}
-              >
-                <Search size={20} aria-hidden="true" />
-                <label class="sr-only" for="try-spicy-track">Spotify track link or ID</label>
-                <input
-                  id="try-spicy-track"
+                />{/snippet}
+            </Field>
+            <Button type="submit" disabled={Boolean(running) || !query.trim()}>
+              {running === "metadata" ? "Searching…" : lookup === "search" ? "Search" : "Look up"}
+            </Button>
+          </div>
+          {#if finds.length > 1}
+            <ThreeDetentSwitch
+              label="Find"
+              options={finds.map(item => ({ value: item.id, label: item.label }))}
+              value={find}
+              disabled={Boolean(running)}
+              onchange={choose}
+            />
+          {/if}
+        </form>
+        {@render status("metadata", result, result?.succeeded ? `${resultCountLabel(result)} found` : "")}
+        {#if result?.succeeded}
+          {#if result.tracks?.length}
+            <ul class="try-list" aria-label="Results">
+              {#each result.tracks as track}{@render trackRow(
+                  track,
+                  (["lyrics", "streaming", "download"] as Tab[]).filter(item =>
+                    capabilities.some(entry => entry.capability === item),
+                  ),
+                )}{/each}
+            </ul>
+          {:else if result.albums?.length}
+            <ul class="try-list" aria-label="Results">
+              {#each result.albums as album}
+                <li class="try-row">
+                  <MediaArtwork class="try-art" url={album.artworkUrl} fallback="◎" /><span class="try-row-copy">
+                    <strong><span>{album.title}</span></strong>
+                    <small>
+                      {album.artists.join(", ")}{album.year ? ` · ${album.year}` : ""}{album.trackCount
+                        ? ` · ${countLabel(album.trackCount, "song")}`
+                        : ""}
+                    </small><small class="try-ids"><span>ID {album.id}</span></small>
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {:else if result.artists?.length}
+            <ul class="try-list" aria-label="Results">
+              {#each result.artists as artist}
+                <li class="try-row">
+                  <MediaArtwork class="try-art try-art--round" url={artist.artworkUrl} fallback="♫" /><span
+                    class="try-row-copy"
+                  >
+                    <strong><span>{artist.name}</span></strong>
+                    <small class="try-ids"><span>ID {artist.id}</span></small>
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <Notice title={`${name} returned no results.`}>{hints.metadata}</Notice>
+          {/if}
+        {/if}
+      {:else if tab === "lyrics"}
+        {#if spicyLyrics}
+          <form
+            class="try-searchbar"
+            onsubmit={event => {
+              event.preventDefault();
+              directLyrics();
+            }}
+          >
+            <Field label="Spotify track link or ID" hideLabel>
+              {#snippet children({ id, describedby, invalid })}<Input
+                  {id}
+                  aria-describedby={describedby}
+                  {invalid}
                   type="text"
                   bind:value={lyricTrackId}
                   placeholder="Spotify track link or ID"
                   maxlength={500}
                   autocomplete="off"
                   disabled={Boolean(running)}
-                />
-                <Button type="submit" variant="secondary" disabled={Boolean(running) || !lyricTrackId.trim()}>
-                  Get lyrics
-                </Button>
-              </form>
-              <p class="try-facts">Paste a Spotify track link, URI or ID. A Spotify account is not needed.</p>
-            {:else}
-              <div class="try-lyric-query">
-                <form class="try-searchbar" onsubmit={findLyrics}>
-                  <Search size={20} aria-hidden="true" />
-                  <label class="sr-only" for="try-lyric-song">Song</label>
-                  <input
-                    id="try-lyric-song"
+                />{/snippet}
+            </Field>
+            <Button type="submit" variant="secondary" disabled={Boolean(running) || !lyricTrackId.trim()}>
+              Get lyrics
+            </Button>
+          </form>
+          <p class="try-facts">Paste a Spotify track link, URI or ID. A Spotify account is not needed.</p>
+        {:else}
+          <div class="try-lyric-query">
+            <form class="try-searchbar" onsubmit={findLyrics}>
+              <Field
+                label="Song"
+                hideLabel
+                id="try-lyric-song"
+                error={lyricNeedsArtist ? "This source needs the artist too" : undefined}
+              >
+                {#snippet children({ id, describedby, invalid })}<Input
+                    {id}
+                    aria-describedby={describedby}
+                    {invalid}
                     type="search"
                     bind:value={lyricTitle}
                     oninput={() => (lyricTrackId = "")}
                     placeholder="Song title, or artist and title"
                     maxlength={500}
                     disabled={Boolean(running)}
-                    aria-describedby={lyricNeedsArtist ? "try-lyric-artist-needed" : undefined}
-                    aria-invalid={lyricNeedsArtist || undefined}
-                  />
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    disabled={Boolean(running) || (!lyricTitle.trim() && !lyricIsrc.trim())}
+                  />{/snippet}
+              </Field>
+              <Button
+                type="submit"
+                variant="secondary"
+                disabled={Boolean(running) || (!lyricTitle.trim() && !lyricIsrc.trim())}
+              >
+                {picking === "lyrics" ? "Searching…" : canFindLyrics && lyricTitle.trim() ? "Find" : "Get lyrics"}
+              </Button>
+            </form>
+            <div class="try-lyric-actions">
+              <Button
+                variant="text"
+                size="sm"
+                aria-expanded={lyricDetailsOpen}
+                aria-controls="try-lyric-details"
+                onclick={toggleLyricDetails}
+              >
+                <ChevronDown class={lyricDetailsOpen ? "try-chevron-open" : ""} aria-hidden="true" />More details
+              </Button>
+              <Button
+                variant="link"
+                disabled={Boolean(running) || (!lyricTitle.trim() && !lyricIsrc.trim())}
+                onclick={directLyrics}
+              >
+                Use what I typed
+              </Button>
+            </div>
+          </div>
+          {#if lyricDetailsOpen}
+            <div id="try-lyric-details" class="try-fields try-fields--two">
+              <Field label="Artist">
+                {#snippet children({ id, describedby, invalid })}<Input
+                    {id}
+                    aria-describedby={describedby}
+                    {invalid}
+                    bind:value={lyricArtist}
+                    oninput={() => (lyricTrackId = "")}
+                    maxlength={500}
+                    disabled={Boolean(running)}
+                    placeholder="Daft Punk"
+                  />{/snippet}
+              </Field>
+              <Field label="Album">
+                {#snippet children({ id, describedby, invalid })}<Input
+                    {id}
+                    aria-describedby={describedby}
+                    {invalid}
+                    bind:value={lyricAlbum}
+                    maxlength={500}
+                    disabled={Boolean(running)}
+                    placeholder="Random Access Memories"
+                  />{/snippet}
+              </Field>
+              <Field label="Length">
+                {#snippet children({ id, describedby, invalid })}<Input
+                    {id}
+                    aria-describedby={describedby}
+                    {invalid}
+                    bind:value={lyricDuration}
+                    inputmode="numeric"
+                    maxlength={12}
+                    disabled={Boolean(running)}
+                    placeholder="6:09"
+                  />{/snippet}
+              </Field>
+              <Field label="ISRC">
+                {#snippet children({ id, describedby, invalid })}<Input
+                    {id}
+                    aria-describedby={describedby}
+                    {invalid}
+                    bind:value={lyricIsrc}
+                    maxlength={20}
+                    disabled={Boolean(running)}
+                    placeholder="USQX91300108"
+                  />{/snippet}
+              </Field>
+            </div>
+          {/if}
+          {#if !result && !picks.lyrics && !running && !errors.lyrics}
+            <div class="try-search">
+              <p class="try-facts">Try a song you know has lyrics</p>
+              <div class="try-chips try-suggestions" aria-label="Songs to try">
+                {#each suggestions as song}
+                  <button
+                    type="button"
+                    class="try-chip"
+                    onclick={() => {
+                      lyricTitle = song.title;
+                      lyricArtist = song.artist;
+                      lyricAlbum = "";
+                      lyricDuration = "";
+                      lyricIsrc = "";
+                      lyricTrackId = "";
+                      void run("lyrics", { operation: "lyrics", ...song });
+                    }}
                   >
-                    {picking === "lyrics" ? "Searching…" : canFindLyrics && lyricTitle.trim() ? "Find" : "Get lyrics"}
-                  </Button>
-                </form>
-                {#if lyricNeedsArtist}<p id="try-lyric-artist-needed" class="try-lyric-error" role="alert">
-                    This source needs the artist too
-                  </p>{/if}
-                <div class="try-lyric-actions">
-                  <Button
-                    variant="text"
-                    size="sm"
-                    aria-expanded={lyricDetailsOpen}
-                    aria-controls="try-lyric-details"
-                    onclick={toggleLyricDetails}
-                  >
-                    <ChevronDown class={lyricDetailsOpen ? "try-chevron-open" : ""} aria-hidden="true" />More details
-                  </Button>
-                  <Button
-                    variant="link"
-                    disabled={Boolean(running) || (!lyricTitle.trim() && !lyricIsrc.trim())}
-                    onclick={directLyrics}
-                  >
-                    Use what I typed
-                  </Button>
-                </div>
+                    {song.title} · {song.artist}
+                  </button>
+                {/each}
               </div>
-              {#if lyricDetailsOpen}
-                <div id="try-lyric-details" class="try-fields try-fields--two">
-                  <label class="try-field">
-                    <span>Artist</span><input
-                      bind:value={lyricArtist}
-                      oninput={() => (lyricTrackId = "")}
-                      maxlength={500}
-                      disabled={Boolean(running)}
-                      placeholder="Daft Punk"
-                    />
-                  </label>
-                  <label class="try-field">
-                    <span>Album</span><input
-                      bind:value={lyricAlbum}
-                      maxlength={500}
-                      disabled={Boolean(running)}
-                      placeholder="Random Access Memories"
-                    />
-                  </label>
-                  <label class="try-field">
-                    <span>Length</span><input
-                      bind:value={lyricDuration}
-                      inputmode="numeric"
-                      maxlength={12}
-                      disabled={Boolean(running)}
-                      placeholder="6:09"
-                    />
-                  </label>
-                  <label class="try-field">
-                    <span>ISRC</span><input
-                      bind:value={lyricIsrc}
-                      maxlength={20}
-                      disabled={Boolean(running)}
-                      placeholder="USQX91300108"
-                    />
-                  </label>
-                </div>
-              {/if}
-              {#if !result && !picks.lyrics && !running && !errors.lyrics}
-                <div class="try-search">
-                  <p class="try-facts">Try a song you know has lyrics</p>
-                  <div class="try-chips try-suggestions" aria-label="Songs to try">
-                    {#each suggestions as song}
-                      <button
-                        type="button"
-                        class="try-chip"
-                        onclick={() => {
-                          lyricTitle = song.title;
-                          lyricArtist = song.artist;
-                          lyricAlbum = "";
-                          lyricDuration = "";
-                          lyricIsrc = "";
-                          lyricTrackId = "";
-                          void run("lyrics", { operation: "lyrics", ...song });
-                        }}
-                      >
-                        {song.title} · {song.artist}
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-              {#if picking === "lyrics"}<div class="try-outcome" data-tone="busy" role="status">
-                  <span class="try-spinner" aria-hidden="true"></span>
-                  <div><strong>Finding songs…</strong></div>
-                </div>{/if}
-              {#if picks.lyrics?.length}
-                <ul class="try-list" aria-label="Songs to test">
-                  {#each picks.lyrics as track}{@render trackRow(track, ["lyrics"], lyricSearchProviderId)}{/each}
-                </ul>
-              {:else if picks.lyrics && !errors.lyrics}
-                <div class="try-outcome" data-tone="neutral" role="status">
-                  <SearchX size={20} aria-hidden="true" />
-                  <div>
-                    <strong>No matching songs found.</strong> <small>Use what you typed, or try another title.</small>
-                  </div>
-                </div>
-              {/if}
-            {/if}
-            {#if !lyricNeedsArtist && !result?.succeeded}{@render status("lyrics", result, "")}{/if}
-            {#if result?.succeeded && result.lyrics}
-              <section class="try-card try-lyrics" aria-label="Lyrics" style="min-height: min-content">
-                <header class="try-summary" role="status">
-                  <CircleCheck size={18} aria-hidden="true" /><strong>
-                    {countLabel(result.lyrics.lineCount, "line")} found
-                  </strong> <span>in {elapsed(result.elapsedMs)}</span>
-                </header>
-                <div style="display: grid; gap: var(--space-3); min-width: 0">
-                  <p class="try-facts">
-                    <span class="try-pill">
-                      {result.lyrics.format === "word"
-                        ? "Word-timed"
-                        : result.lyrics.format === "line"
-                          ? "Line-timed"
-                          : "Plain text"}
+            </div>
+          {/if}
+          {#if picking === "lyrics"}<InlineLoading label="Finding songs" />{/if}
+          {#if picks.lyrics?.length}
+            <ul class="try-list" aria-label="Songs to test">
+              {#each picks.lyrics as track}{@render trackRow(track, ["lyrics"], lyricSearchProviderId)}{/each}
+            </ul>
+          {:else if picks.lyrics && !errors.lyrics}
+            <Notice title="No matching songs found.">Use what you typed, or try another title.</Notice>
+          {/if}
+        {/if}
+        {#if !lyricNeedsArtist && !result?.succeeded}{@render status("lyrics", result, "")}{/if}
+        {#if result?.succeeded && result.lyrics}
+          <section class="try-card try-lyrics" aria-label="Lyrics" style="min-height: min-content">
+            <header class="try-summary" role="status">
+              <CircleCheck size={18} aria-hidden="true" /><strong>
+                {countLabel(result.lyrics.lineCount, "line")} found
+              </strong> <span>in {elapsed(result.elapsedMs)}</span>
+            </header>
+            <div style="display: grid; gap: var(--space-3); min-width: 0">
+              <p class="try-facts">
+                <span class="try-pill">
+                  {result.lyrics.format === "word"
+                    ? "Word-timed"
+                    : result.lyrics.format === "line"
+                      ? "Line-timed"
+                      : "Plain text"}
+                </span>
+                {#if result.lyrics.source}<span>
+                    From {lyricsSourceDisplayName([...providerDefinitions, provider], result.lyrics.source)}
+                  </span>{/if}
+                {#if result.lyrics.language}<span>Language: {result.lyrics.language}</span>{/if}
+              </p>
+              <LyricsAttribution sourceId={result.lyrics.source} attribution={result.lyrics.attribution} />
+            </div>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (The lyrics scroll region supports keyboard scrolling.) -->
+            <div class="try-lyric-scroll" role="region" aria-label="Lyric lines" tabindex="0">
+              <ol class="try-lyric-lines" class:untimed={result.lyrics.format === "plain"}>
+                {#each result.lyrics.lines as line}
+                  <li>
+                    {#if result.lyrics.format !== "plain"}<time>{stamp(line.startMs)}</time>{/if}<span>
+                      {line.text || " "}
                     </span>
-                    {#if result.lyrics.source}<span>
-                        From {lyricsSourceDisplayName([...providerDefinitions, provider], result.lyrics.source)}
-                      </span>{/if}
-                    {#if result.lyrics.language}<span>Language: {result.lyrics.language}</span>{/if}
-                  </p>
-                  <LyricsAttribution sourceId={result.lyrics.source} attribution={result.lyrics.attribution} />
-                </div>
-                <!-- svelte-ignore a11y_no_noninteractive_tabindex (The lyrics scroll region supports keyboard scrolling.) -->
-                <div class="try-lyric-scroll" role="region" aria-label="Lyric lines" tabindex="0">
-                  <ol class="try-lyric-lines" class:untimed={result.lyrics.format === "plain"}>
-                    {#each result.lyrics.lines as line}
-                      <li>
-                        {#if result.lyrics.format !== "plain"}<time>{stamp(line.startMs)}</time>{/if}<span>
-                          {line.text || " "}
-                        </span>
-                      </li>
-                    {/each}
-                  </ol>
-                </div>
-              </section>
-            {/if}
-          {:else if tab === "playlist"}
-            <form
-              class="try-searchbar"
-              onsubmit={event => {
-                event.preventDefault();
-                if (playlistUrl.trim()) void run("playlist", { operation: "playlist", url: playlistUrl.trim() });
-              }}
-            >
-              <Search size={20} aria-hidden="true" />
-              <input
+                  </li>
+                {/each}
+              </ol>
+            </div>
+          </section>
+        {/if}
+      {:else if tab === "playlist"}
+        <form
+          class="try-searchbar"
+          onsubmit={event => {
+            event.preventDefault();
+            if (playlistUrl.trim()) void run("playlist", { operation: "playlist", url: playlistUrl.trim() });
+          }}
+        >
+          <Field label="Playlist link or ID" hideLabel>
+            {#snippet children({ id, describedby, invalid })}<Input
+                {id}
+                aria-describedby={describedby}
+                {invalid}
                 inputmode="url"
                 autocomplete="off"
-                aria-label="Playlist link or ID"
                 bind:value={playlistUrl}
                 disabled={Boolean(running)}
                 placeholder={`Paste a ${name} playlist link or ID`}
-              />
-              <Button type="submit" disabled={Boolean(running) || !playlistUrl.trim()}>
-                {running === "playlist" ? "Opening…" : "Open"}
-              </Button>
-            </form>
-            {#if operation("playlist", "mine")}<div class="try-actions">
-                <Button
-                  variant="secondary"
-                  disabled={Boolean(running)}
-                  onclick={() => void run("playlist", { operation: "mine" })}
-                >
-                  Show my playlists
-                </Button>
-              </div>{/if}
-            {@render status(
-              "playlist",
-              result,
-              result?.playlist
-                ? `${countLabel(result.tracks?.length ?? 0, "song")} loaded`
-                : result
-                  ? `${resultCountLabel(result)} found`
-                  : "",
-            )}
-            {#if result?.succeeded && result.playlist}
-              <div class="try-playlist-head">
-                <MediaArtwork class="try-art try-art--large" url={result.playlist.artworkUrl} fallback="♫" />
-                <span>
-                  <strong>{result.playlist.title}</strong>
-                  <small>
-                    {result.playlist.owner ? `By ${result.playlist.owner} · ` : ""}{countLabel(
-                      result.playlist.trackCount ?? result.tracks?.length ?? 0,
-                      "song",
-                    )}{(result.playlist.trackCount ?? 0) > (result.tracks?.length ?? 0)
-                      ? `, first ${result.tracks?.length ?? 0} shown`
-                      : ""}
-                  </small>
-                </span>
-              </div>
-              {#if result.tracks?.length}<ul class="try-list" aria-label="Playlist songs">
-                  {#each result.tracks as track}{@render trackRow(track, [])}{/each}
-                </ul>{/if}
-            {:else if result?.succeeded && result.playlists}
-              {#if result.playlists.length}
-                <ul class="try-list" aria-label="Your playlists">
-                  {#each result.playlists as playlist}
-                    <li class="try-row">
-                      <MediaArtwork class="try-art" url={playlist.artworkUrl} fallback="♫" /><span class="try-row-copy">
-                        <strong><span>{playlist.title}</span></strong>
-                        <small>
-                          {playlist.owner ? `${playlist.owner} · ` : ""}{playlist.trackCount == null
-                            ? "? songs"
-                            : countLabel(playlist.trackCount, "song")}
-                        </small><small class="try-ids"><span>ID {playlist.id}</span></small>
-                      </span>
-                      <span class="try-row-end">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={Boolean(running)}
-                          onclick={() => {
-                            playlistUrl = playlist.id;
-                            void run("playlist", { operation: "playlist", url: playlist.id });
-                          }}
-                        >
-                          Open
-                        </Button>
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-              {:else}<div class="try-outcome" data-tone="neutral" role="status">
-                  <SearchX size={20} aria-hidden="true" />
-                  <div><strong>This account has no playlists on {name}.</strong></div>
-                </div>{/if}
-            {/if}
-          {:else if tab === "streaming" || tab === "download"}
-            <div class="try-quality">
-              <label class="try-field">
-                <span>Quality</span>
-                <select bind:value={quality} disabled={Boolean(running)}>
-                  <option value="high-resolution">Hi-res</option>
-                  <option value="lossless">Lossless</option>
-                  <option value="lossy">Lossy</option>
-                  <option value="any">Whatever is available</option>
-                </select>
-              </label>
-              {#if tab === "streaming"}<Button
-                  variant="secondary"
-                  disabled={Boolean(running)}
-                  onclick={() => void run("streaming", { operation: "stream", quality })}
-                >
-                  <Play aria-hidden="true" />Play a sample song
-                </Button>{/if}
-            </div>
-            {@render picker(tab)}
-            {#if !canSearchSongs && tab === "download"}
-              <form
-                class="try-searchbar"
-                onsubmit={event => {
-                  event.preventDefault();
-                  const id = pickQuery.download?.trim();
-                  if (id) void run("download", { operation: "download", trackId: id, quality });
-                }}
-              >
-                <Download size={20} aria-hidden="true" />
-                <input
-                  aria-label={`${name} song ID`}
+              />{/snippet}
+          </Field>
+          <Button type="submit" disabled={Boolean(running) || !playlistUrl.trim()}>
+            {running === "playlist" ? "Opening…" : "Open"}
+          </Button>
+        </form>
+        {#if operation("playlist", "mine")}<div class="try-actions">
+            <Button
+              variant="secondary"
+              disabled={Boolean(running)}
+              onclick={() => void run("playlist", { operation: "mine" })}
+            >
+              Show my playlists
+            </Button>
+          </div>{/if}
+        {@render status(
+          "playlist",
+          result,
+          result?.playlist
+            ? `${countLabel(result.tracks?.length ?? 0, "song")} loaded`
+            : result
+              ? `${resultCountLabel(result)} found`
+              : "",
+        )}
+        {#if result?.succeeded && result.playlist}
+          <div class="try-playlist-head">
+            <MediaArtwork class="try-art try-art--large" url={result.playlist.artworkUrl} fallback="♫" />
+            <span>
+              <strong>{result.playlist.title}</strong>
+              <small>
+                {result.playlist.owner ? `By ${result.playlist.owner} · ` : ""}{countLabel(
+                  result.playlist.trackCount ?? result.tracks?.length ?? 0,
+                  "song",
+                )}{(result.playlist.trackCount ?? 0) > (result.tracks?.length ?? 0)
+                  ? `, first ${result.tracks?.length ?? 0} shown`
+                  : ""}
+              </small>
+            </span>
+          </div>
+          {#if result.tracks?.length}<ul class="try-list" aria-label="Playlist songs">
+              {#each result.tracks as track}{@render trackRow(track, [])}{/each}
+            </ul>{/if}
+        {:else if result?.succeeded && result.playlists}
+          {#if result.playlists.length}
+            <ul class="try-list" aria-label="Your playlists">
+              {#each result.playlists as playlist}
+                <li class="try-row">
+                  <MediaArtwork class="try-art" url={playlist.artworkUrl} fallback="♫" /><span class="try-row-copy">
+                    <strong><span>{playlist.title}</span></strong>
+                    <small>
+                      {playlist.owner ? `${playlist.owner} · ` : ""}{playlist.trackCount == null
+                        ? "? songs"
+                        : countLabel(playlist.trackCount, "song")}
+                    </small><small class="try-ids"><span>ID {playlist.id}</span></small>
+                  </span>
+                  <span class="try-row-end">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={Boolean(running)}
+                      onclick={() => {
+                        playlistUrl = playlist.id;
+                        void run("playlist", { operation: "playlist", url: playlist.id });
+                      }}
+                    >
+                      Open
+                    </Button>
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {:else}<Notice title={`This account has no playlists on ${name}.`} />{/if}
+        {/if}
+      {:else if tab === "streaming" || tab === "download"}
+        <div class="try-quality">
+          <label class="field try-quality-field">
+            <span>Quality</span>
+            <SelectField
+              bind:value={quality}
+              label="Quality"
+              disabled={Boolean(running)}
+              options={[
+                { value: "high-resolution", label: "Hi-res" },
+                { value: "lossless", label: "Lossless" },
+                { value: "lossy", label: "Lossy" },
+                { value: "any", label: "Whatever is available" },
+              ]}
+            />
+          </label>
+          {#if tab === "streaming"}<Button
+              variant="secondary"
+              disabled={Boolean(running)}
+              onclick={() => void run("streaming", { operation: "stream", quality })}
+            >
+              <Play aria-hidden="true" />Play a sample song
+            </Button>{/if}
+        </div>
+        {@render picker(tab)}
+        {#if !canSearchSongs && tab === "download"}
+          <form
+            class="try-searchbar"
+            onsubmit={event => {
+              event.preventDefault();
+              const id = pickQuery.download?.trim();
+              if (id) void run("download", { operation: "download", trackId: id, quality });
+            }}
+          >
+            <Field label={`${name} song ID`} hideLabel>
+              {#snippet children({ id, describedby, invalid })}<Input
+                  {id}
+                  aria-describedby={describedby}
+                  {invalid}
                   placeholder={`Paste a ${name} song ID`}
                   value={pickQuery.download ?? ""}
                   oninput={event => (pickQuery = { ...pickQuery, download: event.currentTarget.value })}
                   disabled={Boolean(running)}
-                />
-                <Button type="submit" disabled={Boolean(running) || !pickQuery.download?.trim()}>Download</Button>
-              </form>
-            {/if}
-            {@render status(tab, result, tab === "streaming" ? "Playback started" : "Downloaded")}
-            {#if result?.succeeded && result.media}
-              {@const media = result.media}
-              <section
-                class="try-card try-media"
-                aria-label={media.kind === "download" ? "Downloaded file" : "Playback"}
-              >
-                <div class="try-media-title">
-                  <span class="try-media-icon" aria-hidden="true">
-                    {#if media.kind === "download"}<Download size={20} />{:else}<Music2 size={20} />{/if}
-                  </span>
-                  <strong>{media.fileName ?? picks[tab]?.[0]?.title ?? "Sample song"}</strong>
-                </div>
-                <audio controls preload="metadata" src={adminUrl(media.url)}></audio>
-                <dl class="try-media-facts">
-                  {#each audioFacts(media) as [label, value]}<div>
-                      <dt>{label}</dt>
-                      <dd>{value}</dd>
-                    </div>{/each}
-                </dl>
-                {#if media.kind === "download"}
-                  <div class="try-media-actions">
-                    <small>The file is kept for 15 minutes, then deleted.</small>
-                    <a
-                      class={buttonVariants({ variant: "default" })}
-                      href={adminUrl(`${media.url}?download=1`)}
-                      download={media.fileName ?? ""}
-                    >
-                      <Download aria-hidden="true" />Save file
-                    </a>
-                  </div>
-                {/if}
-              </section>
-            {/if}
-          {:else if tab === "scrobbling"}
-            <div class="try-card try-explain-card">
-              <p>Checks that {account ? account.displayName : "this account"} is accepted. No listen is sent.</p>
-              <Button disabled={Boolean(running)} onclick={() => void run("scrobbling", { operation: "check" })}>
-                {running === "scrobbling" ? "Checking…" : "Check account"}
-              </Button>
+                />{/snippet}
+            </Field>
+            <Button type="submit" disabled={Boolean(running) || !pickQuery.download?.trim()}>Download</Button>
+          </form>
+        {/if}
+        {@render status(tab, result, tab === "streaming" ? "Playback started" : "Downloaded")}
+        {#if result?.succeeded && result.media}
+          {@const media = result.media}
+          <section class="try-card try-media" aria-label={media.kind === "download" ? "Downloaded file" : "Playback"}>
+            <div class="try-media-title">
+              <span class="try-media-icon" aria-hidden="true">
+                {#if media.kind === "download"}<Download size={20} />{:else}<Music2 size={20} />{/if}
+              </span>
+              <strong>{media.fileName ?? picks[tab]?.[0]?.title ?? "Sample song"}</strong>
             </div>
-            {@render status("scrobbling", result, "Account accepted")}
-          {/if}
+            <audio controls preload="metadata" src={adminUrl(media.url)}></audio>
+            <dl class="try-media-facts">
+              {#each audioFacts(media) as [label, value]}<div>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>{/each}
+            </dl>
+            {#if media.kind === "download"}
+              <div class="try-media-actions">
+                <small>The file is kept for 15 minutes, then deleted.</small>
+                <a
+                  class={buttonVariants({ variant: "default" })}
+                  href={adminUrl(`${media.url}?download=1`)}
+                  download={media.fileName ?? ""}
+                >
+                  <Download aria-hidden="true" />Save file
+                </a>
+              </div>
+            {/if}
+          </section>
+        {/if}
+      {:else if tab === "scrobbling"}
+        <div class="try-card try-explain-card">
+          <p>Checks that {account ? account.displayName : "this account"} is accepted. No listen is sent.</p>
+          <Button disabled={Boolean(running)} onclick={() => void run("scrobbling", { operation: "check" })}>
+            {running === "scrobbling" ? "Checking…" : "Check account"}
+          </Button>
         </div>
+        {@render status("scrobbling", result, "Account accepted")}
       {/if}
+    </div>
+  {/if}
 
-      <footer class="dialog-actions">
-        <Dialog.Close class={buttonVariants({ variant: "secondary" })}>Done</Dialog.Close>
-      </footer>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+  {#snippet footer()}<Button variant="secondary" onclick={() => (open = false)}>Done</Button>{/snippet}
+</AppDialog>
 
 <style>
   :global {
     @layer components {
-      .try-dialog {
-        --dialog-width: 44rem;
-        --dialog-max-height: 54rem;
-
-        display: grid;
-        grid-template-rows: auto minmax(0, 1fr) auto;
-        overflow: hidden;
-      }
-
-      .try-dialog:has(> .segmented-nav) {
-        grid-template-rows: auto auto minmax(0, 1fr) auto;
-      }
-
-      .try-heading {
-        display: flex;
-        min-width: 0;
-        align-items: center;
-        gap: var(--space-4);
-      }
-
       .try-mark {
         display: grid;
         flex-shrink: 0;
@@ -1127,19 +1075,12 @@
         font-size: var(--text-md);
       }
 
-      .try-dialog > .segmented-nav {
-        padding: var(--space-2) var(--space-6) 0;
-      }
-
       .try-body {
         display: grid;
         align-content: start;
         gap: var(--space-4);
         min-height: min(24rem, 45dvh);
         min-width: 0;
-        scroll-padding-top: 8rem;
-        overflow: auto;
-        padding: var(--space-5) var(--space-6) var(--space-6);
       }
 
       .try-lyric-query {
@@ -1167,12 +1108,6 @@
         transform: rotate(180deg);
       }
 
-      .try-lyric-error {
-        margin: 0;
-        color: var(--color-danger);
-        font-size: var(--text-sm);
-      }
-
       .try-lyrics {
         min-width: 0;
         max-height: 22.5rem;
@@ -1190,7 +1125,7 @@
         overflow-wrap: anywhere;
       }
 
-      /* Search bar: one pill holding the icon, the field and the action. */
+      /* A search or lookup row: the field and its action side by side. */
       .try-search {
         display: grid;
         gap: var(--space-3);
@@ -1199,49 +1134,17 @@
       .try-searchbar {
         display: flex;
         min-width: 0;
-        align-items: center;
-        gap: var(--space-3);
-        min-height: 3.5rem;
-        border-radius: 999px;
-        background: var(--color-surface-raised);
-        padding: 0.375rem 0.375rem 0.375rem var(--space-5);
-        color: var(--color-ink-muted);
-        transition: box-shadow 120ms ease;
+        align-items: flex-start;
+        gap: var(--space-2);
       }
 
-      .try-searchbar:focus-within {
-        box-shadow: inset 0 0 0 2px var(--color-signal);
-      }
-
-      .try-searchbar > svg {
-        flex-shrink: 0;
-      }
-
-      .try-searchbar > input {
+      .try-searchbar > .ui-field {
         flex: 1 1 auto;
-        min-width: 0;
-        height: 2.75rem;
-        border: 0;
-        background: transparent;
-        padding: 0;
-        color: var(--color-ink);
-        font: inherit;
-        font-size: var(--text-md);
-        outline: none;
-        box-shadow: none;
-      }
-
-      .try-searchbar > input::placeholder {
-        color: var(--color-ink-muted);
-      }
-
-      .try-searchbar > input::-webkit-search-cancel-button {
-        display: none;
       }
 
       .try-searchbar > button {
         flex-shrink: 0;
-        min-height: 2.75rem;
+        min-height: var(--control-md);
       }
 
       /* Filter chips (Material 3): outlined, filled with a check when selected. */
@@ -1281,7 +1184,6 @@
         outline-offset: 2px;
       }
 
-      /* Outlined text fields. */
       .try-fields {
         display: grid;
         gap: var(--space-4);
@@ -1291,62 +1193,12 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
-      .try-field {
-        display: grid;
-        min-width: 0;
-        gap: var(--space-2);
-      }
-
-      .try-field > span {
-        color: var(--color-ink);
-        font-size: var(--text-sm);
-        font-weight: 600;
-        line-height: 1.25rem;
-      }
-
-      .try-field > span > em {
-        color: var(--color-ink-muted);
-        font-style: normal;
-        font-weight: 400;
-      }
-
-      .try-field :is(input, select) {
-        width: 100%;
-        min-width: 0;
-        height: 3rem;
-        border: 1px solid var(--color-edge-strong);
-        border-radius: var(--radius-sm);
-        background: transparent;
-        padding: 0 var(--space-4);
-        color: var(--color-ink);
-        font: inherit;
-        font-size: var(--text-md);
-      }
-
-      .try-field :is(input, select):focus {
-        border-color: var(--color-signal);
-        outline: none;
-        box-shadow: inset 0 0 0 1px var(--color-signal);
-      }
-
-      .try-field input::placeholder {
-        color: var(--color-ink-muted);
-        opacity: 0.7;
-      }
-
-      .try-form-end,
       .try-actions {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: flex-end;
         gap: var(--space-3);
-      }
-
-      .try-form-end > small {
-        margin-right: auto;
-        color: var(--color-ink-muted);
-        font-size: var(--text-sm);
       }
 
       .try-quality {
@@ -1357,64 +1209,32 @@
         gap: var(--space-3);
       }
 
-      .try-quality > .try-field {
+      .try-quality > .try-quality-field {
         flex: 0 1 15rem;
+        min-width: 0;
       }
 
       .try-quality > button {
-        min-height: 3rem;
+        min-height: var(--control-md);
       }
 
-      /* Outcomes: busy, nothing found and errors read as tonal cards; success is one line. */
-      .try-outcome {
-        display: flex;
-        align-items: flex-start;
-        gap: var(--space-3);
-        margin: 0;
-        border-radius: var(--radius-md);
-        background: var(--color-surface-raised);
-        padding: var(--space-4);
-        color: var(--color-ink);
-      }
-
-      .try-outcome > svg,
-      .try-outcome > .try-spinner {
-        flex-shrink: 0;
-        margin-top: 0.0625rem;
-        color: var(--color-ink-muted);
-      }
-
-      .try-outcome > div {
+      /* Outcomes: busy is one line, nothing found and errors are notices, success is one line. */
+      .try-busy {
         display: grid;
-        min-width: 0;
-        gap: 0.125rem;
+        gap: var(--space-1);
       }
 
-      .try-outcome strong {
-        font-size: var(--text-sm);
-        font-weight: 600;
-        line-height: 1.25rem;
-      }
-
-      .try-outcome small {
-        color: var(--color-ink-muted);
-        font-size: var(--text-sm);
-        line-height: 1.25rem;
-      }
-
-      .try-outcome .try-outcome-meta {
-        font-size: 0.8125rem;
+      .try-busy > small,
+      .try-outcome-meta {
+        color: inherit;
+        font-size: var(--text-xs);
         font-variant-numeric: tabular-nums;
+        opacity: 0.85;
       }
 
-      .try-outcome[data-tone="error"] {
-        background: var(--md-sys-color-error-container);
-        color: var(--md-sys-color-on-error-container);
-      }
-
-      .try-outcome[data-tone="error"] > svg,
-      .try-outcome[data-tone="error"] small {
-        color: var(--md-sys-color-on-error-container);
+      .try-busy > small {
+        color: var(--color-ink-muted);
+        opacity: 1;
       }
 
       .try-summary {
@@ -1437,27 +1257,6 @@
 
       .try-summary > span {
         color: var(--color-ink-muted);
-      }
-
-      .try-spinner {
-        width: 1.25rem;
-        height: 1.25rem;
-        border: 2px solid var(--color-edge-strong);
-        border-top-color: var(--color-signal);
-        border-radius: 50%;
-        animation: try-spin 800ms linear infinite;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .try-spinner {
-          animation-duration: 2400ms;
-        }
-      }
-
-      @keyframes try-spin {
-        to {
-          transform: rotate(360deg);
-        }
       }
 
       /* Lists. */
@@ -1748,24 +1547,9 @@
       .try-lyrics {
         max-height: 50dvh;
       }
-      .try-dialog .dialog-actions {
-        padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
-      }
     }
 
     @media (max-width: 760px) {
-      .try-dialog > .segmented-nav {
-        padding: var(--space-2) var(--space-4) 0;
-      }
-
-      .try-body {
-        padding: var(--space-4);
-      }
-
-      .try-searchbar {
-        padding-left: var(--space-4);
-      }
-
       .try-chips {
         flex-wrap: nowrap;
         margin: 0 calc(var(--space-4) * -1);
@@ -1822,9 +1606,8 @@
         font-size: var(--text-sm);
       }
 
-      .try-quality > .try-field,
-      .try-quality > button,
-      .try-form-end > button {
+      .try-quality > .try-quality-field,
+      .try-quality > button {
         flex: 1 1 100%;
       }
     }

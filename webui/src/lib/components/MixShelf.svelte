@@ -4,6 +4,7 @@
   import { Check, Plus } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import MixCover from "$lib/components/MixCover.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   let {
     title,
     cards,
@@ -41,18 +42,20 @@
 </script>
 
 <section aria-label={title}>
-  <header class:expandable={Boolean(onseeall)}>
-    <h2>{title}</h2>
-    <div class="shelf-actions">
-      {#if onaddall && available.length}<Button variant="text" size="sm" disabled={Boolean(busy)} onclick={onaddall}>
+  <PageHeader {title} class="shelf-header">
+    {#snippet actions()}{#if onaddall && available.length}<Button
+          variant="text"
+          size="sm"
+          disabled={Boolean(busy)}
+          onclick={onaddall}
+        >
           Add all to apps
         </Button>{/if}
       {#if onseeall}<Button variant="text" aria-expanded={expanded} onclick={onseeall}>
           {expanded ? "Show less" : seeAllLabel}
         </Button>
-      {:else if seeAll}<Button variant="text" size="sm" href={seeAll}>{seeAllLabel}</Button>{/if}
-    </div>
-  </header>
+      {:else if seeAll}<Button variant="text" size="sm" href={seeAll}>{seeAllLabel}</Button>{/if}{/snippet}
+  </PageHeader>
   <div class="mix-shelf" class:expanded style={`--shelf-columns: ${Math.max(1, Math.floor(columns))}`}>
     {#each cards as card, index (`${index}:${card.id}`)}
       <div class="mix-card" role="group" aria-label={mixName(card.name)}>
@@ -118,21 +121,13 @@
     container-type: inline-size;
     min-width: 0;
   }
-  header,
-  .shelf-actions {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  header {
+  section > :global(.shelf-header) {
     margin-bottom: var(--space-3);
+    align-items: center;
   }
-  header.expandable {
-    flex-wrap: wrap;
-  }
-  h2 {
-    font-size: 1.125rem;
+  /* The actions stay beside the title whenever both fit, and move under it only when they don't. */
+  section > :global(.shelf-header .page-header-text) {
+    flex-basis: auto;
   }
   .mix-shelf {
     display: grid;
