@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { ArrowDown, ArrowUp } from "@lucide/svelte";
   import type { DownloadSort } from "$lib/downloads";
 
   type Sort = DownloadSort | "lifecycle";
@@ -44,6 +45,16 @@
         >
           {#if onsort}<button type="button" onclick={() => onsort?.(column.key)}>
               {column.key === "lifecycle" ? (kept ? "Kept by" : "Leaves cache") : column.label}
+              <!-- The sorted column shows which way it runs; pressing it again flips the arrow. -->
+              {#if order(column.key) === "ascending"}<ArrowUp
+                  class="sort-arrow"
+                  size={14}
+                  aria-hidden="true"
+                />{:else if order(column.key) === "descending"}<ArrowDown
+                  class="sort-arrow"
+                  size={14}
+                  aria-hidden="true"
+                />{/if}
             </button>{:else}{column.key === "lifecycle" ? (kept ? "Kept by" : "Leaves cache") : column.label}{/if}
         </th>{/each}
       <th class="actions-heading" scope="col"><span class="sr-only">Actions</span></th>
@@ -68,6 +79,9 @@
     font-weight: 600;
   }
   th button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
     min-height: var(--control-sm);
     border: 0;
     padding: 0;
@@ -84,6 +98,9 @@
   th[aria-sort="descending"] button {
     color: var(--color-signal-text);
     font-weight: 600;
+  }
+  .size-heading button {
+    flex-direction: row-reverse;
   }
   .song-heading {
     padding-left: var(--space-4);

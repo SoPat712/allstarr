@@ -510,6 +510,22 @@ test("cached filters remember their selection and bulk removal confirms exact co
   expect(mutations).toHaveLength(0);
 });
 
+test("The sorted cached column shows an arrow that flips when pressed again", async ({ page }) => {
+  await mockLibrary(page);
+  await page.goto("/#/library/cached");
+  const table = page.locator("table.library-downloads-table");
+  const source = table.locator("th", { hasText: "Source" });
+  await source.getByRole("button").click();
+  await expect(source).toHaveAttribute("aria-sort", "ascending");
+  await expect(source.locator(".sort-arrow")).toBeVisible();
+  await expect(table.locator("th .sort-arrow")).toHaveCount(1);
+  const first = await source.locator(".sort-arrow").innerHTML();
+  await source.getByRole("button").click();
+  await expect(source).toHaveAttribute("aria-sort", "descending");
+  await expect(source.locator(".sort-arrow")).toBeVisible();
+  expect(await source.locator(".sort-arrow").innerHTML()).not.toBe(first);
+});
+
 test("cache off, loading, empty and error states stay useful", async ({ page }) => {
   await mockLibrary(page, { cacheOff: true, empty: true, delay: true });
   await page.goto("/#/library/cached");
