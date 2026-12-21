@@ -63,7 +63,7 @@ public sealed class MixCoverListedResponseTests
         service.RememberListed(owner, [mix]);
         Assert.Null(await service.TryCreateListedResponseAsync(mix, owner, listed, new DefaultHttpContext()));
 
-        service.RememberListedVersion(mix, owner, listed, linked);
+        await service.RememberListedVersionAsync(mix, owner, listed, linked);
         Assert.IsType<FileContentResult>(await service.TryCreateListedResponseAsync(mix, owner, listed, new DefaultHttpContext()));
         Assert.Equal(1, fetches);
         Assert.Null(await service.TryCreateListedResponseAsync(mix, Guid.NewGuid(), listed, new DefaultHttpContext()));

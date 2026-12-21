@@ -54,7 +54,7 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
             }
             var made = await covers.CreateResponseAsync(input, HttpContext, version, owner: user.Id);
             if (version != null && made is FileContentResult or StatusCodeResult { StatusCode: 304 })
-                covers.RememberListedVersion(id, user.Id, version, input);
+                await covers.RememberListedVersionAsync(id, user.Id, version, input);
             return made;
         }, token);
         return result is OkObjectResult { Value: IActionResult response } ? response : result;

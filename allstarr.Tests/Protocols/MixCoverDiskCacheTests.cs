@@ -56,8 +56,90 @@ public sealed class MixCoverDiskCacheTests(ITestOutputHelper output) : IDisposab
         var second = Assert.IsType<FileContentResult>(await Service().CreateResponseAsync(input, new DefaultHttpContext(), owner: owner));
         Assert.Equal(first.FileContents, second.FileContents);
         Assert.Equal(1, fetches);
-        await Service().CreateResponseAsync(input with { Generation = 2 }, new DefaultHttpContext(), owner: owner);
+        // The picture is the service's artwork: a new generation or song count shows the same one, new artwork is fetched.
+        await Service().CreateResponseAsync(input with { Generation = 2, Count = 30 }, new DefaultHttpContext(), owner: owner);
+        Assert.Equal(1, fetches);
+        await Service().CreateResponseAsync(input with { ServiceArtwork = "new-art" }, new DefaultHttpContext(), owner: owner);
         Assert.Equal(2, fetches);
+    }
+
+    [Fact]
+    public async Task ListedServiceCoverVersionSurvivesRestartWithoutReadingTheMixOrTheService()
+    {
+        var id = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        // The dashboard list gives out the version of the saved card; the cover route draws the input its playlist link
+        // completes, which has another version.
+        var listedInput = new MixCoverInput(id.ToString(), 1, "external", Source: "spotify", Name: "Discover Weekly", Count: 30,
+            Art: [], ServiceArtwork: "/api/admin/playlist-sources/account/playlists/weekly/artwork?revision=7");
+        var listed = MixCoverImageService.Version(listedInput);
+        var drawn = listedInput with { SourcePlaylistId = "weekly" };
+        Assert.NotEqual(listed, MixCoverImageService.Version(drawn));
+        var picture = Picture();
+        var fetches = 0;
+        using (var cache = Cache())
+        {
+            var original = new MixCoverImageService(_ => throw new InvalidOperationException("Unexpected render"), cache: cache,
+                serviceArt: (_, _, _) =>
+                {
+                    fetches++;
+                    return Task.FromResult<ResolvedMediaAsset?>(new(picture, "image/png", "hash", null, null, false));
+                });
+            Assert.IsType<FileContentResult>(await original.CreateResponseAsync(drawn, new DefaultHttpContext(), listed, owner));
+            await original.RememberListedVersionAsync(id, owner, listed, drawn);
+            await cache.FlushWritesAsync();
+        }
+        Assert.Equal(1, fetches);
+
+        using var restartedCache = Cache();
+        var restarted = new MixCoverImageService(_ => throw new InvalidOperationException("Unexpected render"),
+            (_, _) => throw new InvalidOperationException("Unexpected artwork read"), cache: restartedCache,
+            serviceArt: (_, _, _) => throw new InvalidOperationException("Unexpected service read"));
+        restarted.RememberListed(owner, [id]);
+        for (var read = 0; read < 3; read++)
+        {
+            var context = new DefaultHttpContext();
+            var result = Assert.IsType<FileContentResult>(await restarted.TryCreateListedResponseAsync(id, owner, listed, context));
+            Assert.Equal(picture, result.FileContents);
+            Assert.Equal("private, max-age=300", context.Response.Headers.CacheControl);
+        }
+        Assert.Null(await restarted.TryCreateListedResponseAsync(id, Guid.NewGuid(), listed, new DefaultHttpContext()));
+        Assert.Null(await restarted.TryCreateCachedResponseAsync(Guid.NewGuid(), owner, listed, new DefaultHttpContext()));
+    }
+
+    [Fact]
+    public async Task ServiceCoverListedWithAnotherInputFindsItsKeptPictureOnEveryRead()
+    {
+        // Apps' mix list remembers each cover input under the version it gives out, while the cover itself is drawn from
+        // the mix read on its own, whose count and generation can differ. Both name the same service artwork, so the
+        // list's version must find the picture the cover route kept instead of missing on every read.
+        var id = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var drawn = new MixCoverInput(id.ToString(), 3, "external", Source: "spotify", SourcePlaylistId: "weekly", Name: "Discover Weekly",
+            Count: 30, Art: [], ServiceArtwork: "/api/admin/playlist-sources/account/playlists/weekly/artwork?revision=7");
+        var listedInput = drawn with { Generation = 2, Count = 28 };
+        var listed = MixCoverImageService.Version(listedInput);
+        var picture = Picture();
+        var fetches = 0;
+        using (var cache = Cache())
+        {
+            var original = new MixCoverImageService(_ => throw new InvalidOperationException("Unexpected render"), cache: cache,
+                serviceArt: (_, _, _) =>
+                {
+                    fetches++;
+                    return Task.FromResult<ResolvedMediaAsset?>(new(picture, "image/png", "hash", null, null, false));
+                });
+            await MixCoverImageService.RememberInputAsync(cache, listedInput, owner);
+            Assert.IsType<FileContentResult>(await original.CreateResponseAsync(drawn, new DefaultHttpContext(), listed, owner));
+            await cache.FlushWritesAsync();
+        }
+        using var restartedCache = Cache();
+        var restarted = new MixCoverImageService(_ => throw new InvalidOperationException("Unexpected render"), cache: restartedCache,
+            serviceArt: (_, _, _) => throw new InvalidOperationException("Unexpected service read"));
+        for (var read = 0; read < 3; read++)
+            Assert.Equal(picture, Assert.IsType<FileContentResult>(
+                await restarted.TryCreateCachedResponseAsync(id, owner, listed, new DefaultHttpContext())).FileContents);
+        Assert.Equal(1, fetches);
     }
 
     [Theory]

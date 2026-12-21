@@ -69,11 +69,10 @@ public sealed class MixCoverImageService
     // How long a mix the dashboard just listed may show its kept cover without the mix being read again.
     internal static readonly TimeSpan ListedFor = TimeSpan.FromMinutes(10);
 
-    // Which mixes were just listed, and which version a listed cover URL shows. Both last minutes and only save work, so
-    // they stay in this process: a restart just reads each mix once more.
+    // Which mixes were just listed. It lasts minutes and only saves work, so it stays in this process: after a restart
+    // the dashboard lists the mixes again before it asks for their covers.
     private readonly MemoryCache _listed = new(new MemoryCacheOptions { SizeLimit = 20_000 });
     private sealed record ListedKey(Guid Id, Guid Owner);
-    private sealed record ListedVersionKey(Guid Id, Guid Owner, string Version);
 
     // The dashboard lists a listener's mixes and then asks for every cover. Reading a mix again for each cover (its saved
     // document is close to a megabyte, a service mix also asks the media server) made a page of 100 covers take seconds,
@@ -85,28 +84,28 @@ public sealed class MixCoverImageService
     }
 
     // A service mix's cover is read apart from its card (and one saved without its source playlist gets it from the
-    // playlist link), so the cover it shows has another version than the URL the list gave out. The URL's version leads
-    // to it for a while. Only service covers do this: they are kept for minutes, never as a version's lasting picture.
-    public void RememberListedVersion(Guid id, Guid owner, string listedVersion, MixCoverInput input)
+    // playlist link), so the input it is drawn from has another version than the URL the list gave out. The URL's
+    // version is kept on disk beside the inputs, pointing at the input that was drawn, so after a restart the listed URL
+    // still finds its picture without reading the mix or asking the service. Only service covers do this: their picture
+    // is the service's artwork, which both inputs name.
+    public async Task RememberListedVersionAsync(Guid id, Guid owner, string listedVersion, MixCoverInput input)
     {
-        var version = Version(input);
-        if (_cache != null && input.ServiceArtwork != null && version != listedVersion)
-            _listed.Set(new ListedVersionKey(id, owner, listedVersion), version,
-                new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = ListedFor });
+        if (_cache != null && input.ServiceArtwork != null && input.Id == id.ToString() && Version(input) != listedVersion)
+            await _cache.SetAsync(InputKey(input.Id, owner, listedVersion), input, TimeSpan.FromDays(365));
     }
 
     public async Task<IActionResult?> TryCreateListedResponseAsync(Guid id, Guid owner, string version, HttpContext context)
     {
         if (_cache == null || !_listed.TryGetValue(new ListedKey(id, owner), out _)) return null;
-        var shown = _listed.Get<string>(new ListedVersionKey(id, owner, version));
-        return await TryCreateCachedResponseAsync(id, owner, shown ?? version, context);
+        return await TryCreateCachedResponseAsync(id, owner, version, context);
     }
 
     public async Task<IActionResult?> TryCreateCachedResponseAsync(Guid id, Guid owner, string version, HttpContext context)
     {
+        // A service input may be kept under the version its list gave out (see RememberListedVersionAsync).
         if (_cache == null || await _cache.GetAsync<MixCoverInput>(InputKey(id.ToString(), owner, version)) is not { } input ||
-            input.Id != id.ToString() || Version(input) != version) return null;
-        var key = CacheKey(input, context, input.ServiceArtwork != null ? owner : null);
+            input.Id != id.ToString() || (Version(input) != version && input.ServiceArtwork == null)) return null;
+        var key = input.ServiceArtwork != null ? ServiceKey(input, context, owner) : CacheKey(input, context);
         if (await _cache.GetAsync<MediaAssetSource>(key) is not { } image) return null;
         RequestTiming.Current?.NoteCache(true);
         if (input.ServiceArtwork != null)
@@ -136,7 +135,7 @@ public sealed class MixCoverImageService
     {
         if (input.ServiceArtwork != null)
         {
-            var key = CacheKey(input, context, owner, cacheVariant);
+            var key = ServiceKey(input, context, owner, cacheVariant);
             MediaAssetSource? asset;
             try { asset = owner.HasValue && _serviceArt != null ? await LoadServiceAsync(input, owner.Value, key) : null; }
             catch (TimeoutException)
@@ -211,7 +210,17 @@ public sealed class MixCoverImageService
     }
 
     private static string CacheKey(MixCoverInput input, HttpContext context, Guid? owner = null, string? variant = null) =>
-        CacheKeyBuilder.BuildImageVariantKey(GetTag(input), owner, variant,
+        ImageKey(GetTag(input), context, owner, variant);
+
+    // A service cover is the service's artwork for its owner, so only the artwork's address (which names the account,
+    // the playlist and the artwork revision) picks the kept picture. The rest of the input (song count, generation, a
+    // source filled in from the playlist link) differs between the list, the cover route and the warm-up, and made each
+    // of them keep and look for the same picture under a key of its own.
+    private static string ServiceKey(MixCoverInput input, HttpContext context, Guid? owner, string? variant = null) =>
+        ImageKey("mix-service-cover-v1:" + input.ServiceArtwork, context, owner, variant);
+
+    private static string ImageKey(string identity, HttpContext context, Guid? owner, string? variant) =>
+        CacheKeyBuilder.BuildImageVariantKey(identity, owner, variant,
             context.Request.Query["tag"], context.Request.Query["maxWidth"], context.Request.Query["maxHeight"],
             context.Request.Query["fillWidth"], context.Request.Query["fillHeight"], context.Request.Query["width"],
             context.Request.Query["height"], context.Request.Query["quality"], context.Request.Query["format"]);
