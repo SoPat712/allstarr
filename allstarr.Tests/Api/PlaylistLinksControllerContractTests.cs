@@ -422,7 +422,7 @@ public sealed partial class PlaylistLinksControllerContractTests
         var playback = File.ReadAllText(FindRepositoryFile(
             "allstarr", "Core", "Playlists", "PlaylistVirtualizationService.cs"));
 
-        Assert.Contains("projections.ReadByLinkIdsAsync", source, StringComparison.Ordinal);
+        Assert.Contains("projections.ReadSummariesByLinkIdsAsync", source, StringComparison.Ordinal);
         Assert.Contains("projections.ReadByLinkIdAsync", source, StringComparison.Ordinal);
         Assert.Contains("playlists.ReadPreviewAsync", source, StringComparison.Ordinal);
         Assert.Contains("virtualization.ReadAsync", source, StringComparison.Ordinal);

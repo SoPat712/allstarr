@@ -547,17 +547,17 @@ public sealed partial class PlaylistLinksController(
             links = links.Where(link => !unlinked.Contains(PlaylistAppRemoval.Key(link.Id))).ToArray();
             var sharedIds = (await PlaylistAppRemoval.SharedDestinations(db).Select(item => item.Id)
                 .ToArrayAsync(cancellationToken)).ToHashSet();
-            var projectionsByLink = await projections.ReadByLinkIdsAsync(
+            var summariesByLink = await projections.ReadSummariesByLinkIdsAsync(
                 session.IsAdministrator ? null : session.AllstarrUserId,
                 links.Select(item => item.Id).ToArray(),
                 cancellationToken, session.AllstarrUserId);
             var kinds = await PlaylistSourceKinds.LatestAsync(db, links.Select(item => item.Id).ToArray(), cancellationToken);
             var firstSyncs = await PlaylistFirstSync.ReadAsync(db,
-                links.Where(link => !projectionsByLink.ContainsKey(link.Id)).ToArray(), cancellationToken);
+                links.Where(link => !summariesByLink.ContainsKey(link.Id)).ToArray(), cancellationToken);
             return Ok(new
             {
                 playlistLinks = links.Select(link =>
-                    ToListDto(link, projectionsByLink.GetValueOrDefault(link.Id),
+                    ToListDto(link, summariesByLink.GetValueOrDefault(link.Id),
                         !removedKeys.Contains(PlaylistAppRemoval.Key(link.Id)),
                         link.OwnerUserId == session.AllstarrUserId && !sharedIds.Contains(link.Id),
                         kinds.GetValueOrDefault(link.Id), firstSyncs.GetValueOrDefault(link.Id)))
@@ -1478,7 +1478,7 @@ public sealed partial class PlaylistLinksController(
     private static object ToDto(PlaylistLinkRecord value, Guid? initialJobId = null, int? retentionQueued = null, int skippedItemCount = 0, bool restoredToApps = false) => new { id = value.Id, enabled = value.Enabled, providerAccountId = value.ProviderAccountId, sourceProviderId = value.SourceProviderId, sourcePlaylistId = value.SourcePlaylistId, followNewest = value.SourceProviderId == "listenbrainz" && value.SourcePlaylistId.StartsWith("createdfor:", StringComparison.Ordinal), targetProtocol = value.TargetProtocol, targetBackendInstanceId = value.TargetBackendInstanceId, mode = value.Mode.ToString().ToLowerInvariant(), projectionMode = value.ProjectionMode.ToString().ToLowerInvariant(), materializationMode = value.MaterializationMode.ToString().ToLowerInvariant(), importMode = LowerCamel(value.ImportMode.ToString()), trackRetention = LowerCamel(value.TrackRetention.ToString()), scheduleId = value.ScheduleId, targetPlaylistId = value.TargetPlaylistId, targetCredentialReferenceId = value.TargetCredentialReferenceId, mirrorStaleEntries = value.MirrorStaleEntries, preserveManualEntries = value.PreserveManualEntries, syncName = value.SyncName, syncDescription = value.SyncDescription, syncArtwork = value.SyncArtwork, ruleVersion = value.RuleVersion, policyVersion = value.PolicyVersion, revision = value.Revision, virtualPlaylistId = PlaylistVirtualizationService.CreateProtocolId(value.Id), initialJobId, retentionQueued, skippedItemCount, restoredToApps };
     private static string MixArtworkUrl(Guid id, int generation) => $"/api/admin/mixes/{id}/cover?v={generation}";
 
-    private object ToListDto(PlaylistLinkRecord value, DurablePlaylistProjection? projection, bool inApps, bool ownCopy, string? kind = null, PlaylistFirstSyncStatus? firstSync = null) => new
+    private object ToListDto(PlaylistLinkRecord value, DurablePlaylistSummary? summary, bool inApps, bool ownCopy, string? kind = null, PlaylistFirstSyncStatus? firstSync = null) => new
     {
         id = value.Id,
         enabled = value.Enabled,
@@ -1486,10 +1486,10 @@ public sealed partial class PlaylistLinksController(
         countsTowardLibrary = PlaylistSourceKinds.CountsTowardLibrary(value.CountsTowardLibrary, kind),
         inApps,
         canRemoveFromApps = ownCopy && inApps && PlaylistAppRemoval.CanRemove(value),
-        name = PlaylistVirtualizationService.DisplayName(value.SourceProviderId, projection?.Name ?? firstSync?.Name ?? "Playlist"),
-        description = projection?.Description,
-        artworkUrl = PersonalMixService.IsExternalLink(value) ? MixArtworkUrl(value.Id, projection?.SnapshotVersion ?? 0) :
-            projection?.ArtworkReferenceKey == null ? null :
+        name = PlaylistVirtualizationService.DisplayName(value.SourceProviderId, summary?.Name ?? firstSync?.Name ?? "Playlist"),
+        description = summary?.Description,
+        artworkUrl = PersonalMixService.IsExternalLink(value) ? MixArtworkUrl(value.Id, summary?.SnapshotVersion ?? 0) :
+            summary?.ArtworkReferenceKey == null ? null :
             SourceArtworkUrl(value.ProviderAccountId, value.SourceProviderId, value.SourcePlaylistId),
         providerAccountId = value.ProviderAccountId,
         sourceProviderId = value.SourceProviderId,
@@ -1514,45 +1514,45 @@ public sealed partial class PlaylistLinksController(
         ruleVersion = value.RuleVersion,
         policyVersion = value.PolicyVersion,
         revision = value.Revision,
-        lastRunAt = projection?.CompletedAt,
-        lastRunState = projection?.SyncState?.ToString().ToLowerInvariant(),
-        lastRunCode = projection?.SyncFailureCode,
-        materializationVerification = projection?.VerificationCode == null ? null : new
+        lastRunAt = summary?.CompletedAt,
+        lastRunState = summary?.SyncState?.ToString().ToLowerInvariant(),
+        lastRunCode = summary?.SyncFailureCode,
+        materializationVerification = summary?.VerificationCode == null ? null : new
         {
-            code = projection.VerificationCode,
-            plannedTrackCount = projection.PlannedTargetTrackCount,
-            plannedDurationMs = projection.PlannedTargetDurationMilliseconds,
-            reportedTrackCount = projection.VerifiedTargetTrackCount,
-            reportedDurationMs = projection.VerifiedTargetDurationMilliseconds,
-            verifiedAt = projection.VerifiedAt
+            code = summary.VerificationCode,
+            plannedTrackCount = summary.PlannedTargetTrackCount,
+            plannedDurationMs = summary.PlannedTargetDurationMilliseconds,
+            reportedTrackCount = summary.VerifiedTargetTrackCount,
+            reportedDurationMs = summary.VerifiedTargetDurationMilliseconds,
+            verifiedAt = summary.VerifiedAt
         },
-        trackCount = projection?.TotalCount ?? 0,
-        matchedCount = projection?.MatchedCount ?? 0,
-        unmatchedCount = projection?.MissingCount ?? 0,
-        playableCount = projection?.PlayableCount ?? 0,
-        materializedCount = projection?.MaterializedCount ?? 0,
-        routeCoverage = projection?.RouteCounts.Select(item => new
+        trackCount = summary?.Counts.Total ?? 0,
+        matchedCount = summary?.Counts.Matched ?? 0,
+        unmatchedCount = summary?.Counts.Missing ?? 0,
+        playableCount = summary?.Counts.Playable ?? 0,
+        materializedCount = summary?.MaterializedCount ?? 0,
+        routeCoverage = summary?.Counts.RouteCounts.Select(item => new
         {
             providerId = item.Key,
             count = item.Value
         }).ToArray() ?? [],
         metrics = new
         {
-            total = projection?.TotalCount ?? 0,
-            matched = projection?.MatchedCount ?? 0,
-            unresolved = projection?.MissingCount ?? 0,
-            review = projection?.ReviewCount ?? 0,
-            rejected = projection?.RejectedCount ?? 0,
-            playable = projection?.PlayableCount ?? 0,
-            materialized = projection?.MaterializedCount ?? 0,
-            snapshotId = projection?.SnapshotId,
-            snapshotVersion = projection?.SnapshotVersion,
-            runId = projection?.RunId,
-            generation = projection?.Generation
+            total = summary?.Counts.Total ?? 0,
+            matched = summary?.Counts.Matched ?? 0,
+            unresolved = summary?.Counts.Missing ?? 0,
+            review = summary?.Counts.Review ?? 0,
+            rejected = summary?.Counts.Rejected ?? 0,
+            playable = summary?.Counts.Playable ?? 0,
+            materialized = summary?.MaterializedCount ?? 0,
+            snapshotId = summary?.SnapshotId,
+            snapshotVersion = summary?.SnapshotVersion,
+            runId = summary?.RunId,
+            generation = summary?.Generation
         },
         virtualPlaylistId = PlaylistVirtualizationService.CreateProtocolId(value.Id),
         // Set only while no snapshot is published; the counts above are then unknown, not zero.
-        firstSync = ToFirstSyncDto(projection == null ? firstSync : null)
+        firstSync = ToFirstSyncDto(summary == null ? firstSync : null)
     };
     private static object? ToFirstSyncDto(PlaylistFirstSyncStatus? value) => value == null ? null : new
     {

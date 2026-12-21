@@ -95,26 +95,88 @@ public sealed record DurablePlaylistProjection(
     public IReadOnlyList<DurablePlaylistSourceEntryProjection> SourceEntries { get; init; } = [];
     public bool HasNewerSourceGeneration => LatestSourceSnapshotVersion > SnapshotVersion;
     public DurablePlaylistReconciliation? Reconciliation { get; init; }
+    public PlaylistProjectionCounts Counts => PlaylistProjectionCounts.From(Entries, TargetProtocol);
     public int TotalCount => Entries.Count;
-    public int LocalCount => Entries.Count(item => item.RouteKind == "local");
-    public int ExternalCount => Entries.Count(item => item.RouteKind == "external");
-    public int MissingCount => TotalCount - LocalCount - ExternalCount;
-    public int MatchedCount => Entries.Count(item =>
-        item.MatchState is TrackMatchState.Accepted or TrackMatchState.Pinned);
-    public int ReviewCount => Entries.Count(item =>
-        item.MatchState is TrackMatchState.Suggested or TrackMatchState.Ambiguous);
-    public int RejectedCount => Entries.Count(item => item.MatchState == TrackMatchState.Rejected);
-    public int PlayableCount => LocalCount + ExternalCount;
-    public IReadOnlyDictionary<string, int> RouteCounts => Entries
-        .GroupBy(item => item.RouteProviderId ??
-            (item.RouteKind == "local" ? TargetProtocol :
-                item.RouteKind == "unmatched" ? "unresolved" : item.RouteKind),
-            StringComparer.OrdinalIgnoreCase)
-        .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+    public int LocalCount => Counts.Local;
+    public int ExternalCount => Counts.External;
+    public int MissingCount => Counts.Missing;
+    public int MatchedCount => Counts.Matched;
+    public int ReviewCount => Counts.Review;
+    public int RejectedCount => Counts.Rejected;
+    public int PlayableCount => Counts.Playable;
+    public IReadOnlyDictionary<string, int> RouteCounts => Counts.RouteCounts;
     public int UnknownDurationCount => Entries.Count(item => !item.DurationMilliseconds.HasValue);
     public long? DurationMilliseconds => Entries.Any(item => item.DurationMilliseconds.HasValue)
         ? Entries.Sum(item => item.DurationMilliseconds ?? 0)
         : null;
+}
+
+// What a playlist's counts are made of: each song's route and review state. An opened playlist counts its projected
+// songs and the playlist list counts the same routes without building the songs, so both use these rules.
+public sealed record PlaylistProjectionCounts(
+    int Total,
+    int Local,
+    int External,
+    int Matched,
+    int Review,
+    int Rejected,
+    IReadOnlyDictionary<string, int> RouteCounts)
+{
+    public int Missing => Total - Local - External;
+    public int Playable => Local + External;
+
+    public static PlaylistProjectionCounts From(IEnumerable<DurablePlaylistEntryProjection> entries, string targetProtocol)
+    {
+        var counts = new Builder(targetProtocol);
+        foreach (var entry in entries) counts.Add(entry.RouteKind, entry.RouteProviderId, entry.MatchState);
+        return counts.Build();
+    }
+
+    public sealed class Builder(string targetProtocol)
+    {
+        private readonly Dictionary<string, int> routes = new(StringComparer.OrdinalIgnoreCase);
+        private int total, local, external, matched, review, rejected;
+
+        public void Add(string routeKind, string? routeProviderId, TrackMatchState? matchState)
+        {
+            total++;
+            if (routeKind == "local") local++;
+            else if (routeKind == "external") external++;
+            if (matchState is TrackMatchState.Accepted or TrackMatchState.Pinned) matched++;
+            else if (matchState is TrackMatchState.Suggested or TrackMatchState.Ambiguous) review++;
+            else if (matchState == TrackMatchState.Rejected) rejected++;
+            var route = routeProviderId ??
+                (routeKind == "local" ? targetProtocol : routeKind == "unmatched" ? "unresolved" : routeKind);
+            routes[route] = routes.GetValueOrDefault(route) + 1;
+        }
+
+        public PlaylistProjectionCounts Build() =>
+            new(total, local, external, matched, review, rejected, new Dictionary<string, int>(routes, StringComparer.OrdinalIgnoreCase));
+    }
+}
+
+// A published playlist as the playlist list shows it: its sync state and counts, without its songs.
+public sealed record DurablePlaylistSummary(
+    Guid LinkId,
+    Guid SnapshotId,
+    int SnapshotVersion,
+    string Name,
+    string? Description,
+    string? ArtworkReferenceKey,
+    DateTimeOffset? CompletedAt,
+    PlaylistSyncState? SyncState,
+    string? SyncFailureCode,
+    Guid? RunId,
+    long? Generation,
+    int MaterializedCount,
+    PlaylistProjectionCounts Counts)
+{
+    public int? PlannedTargetTrackCount { get; init; }
+    public long? PlannedTargetDurationMilliseconds { get; init; }
+    public int? VerifiedTargetTrackCount { get; init; }
+    public long? VerifiedTargetDurationMilliseconds { get; init; }
+    public string? VerificationCode { get; init; }
+    public DateTimeOffset? VerifiedAt { get; init; }
 }
 
 public static class PlaylistProjectionSelector
@@ -242,7 +304,36 @@ public sealed class DurablePlaylistProjectionReader(
         Guid? viewerUserId = null, bool preferLocalCopies = true)
     {
         var result = new Dictionary<Guid, DurablePlaylistProjection>();
-        if (playlistLinkIds.Count == 0) return result;
+        await ReadPublishedAsync(ownerUserId, playlistLinkIds, viewerUserId, preferLocalCopies, result, null, cancellationToken);
+        return result;
+    }
+
+    /// <summary>
+    /// Reads each published playlist's sync state and counts for the playlist list. Every song is routed exactly as
+    /// <see cref="ReadByLinkIdsAsync"/> routes it, but no song is built: no titles, lengths or source rows.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, DurablePlaylistSummary>> ReadSummariesByLinkIdsAsync(
+        Guid? ownerUserId,
+        IReadOnlyCollection<Guid> playlistLinkIds,
+        CancellationToken cancellationToken = default,
+        Guid? viewerUserId = null)
+    {
+        var result = new Dictionary<Guid, DurablePlaylistSummary>();
+        await ReadPublishedAsync(ownerUserId, playlistLinkIds, viewerUserId, true, null, result, cancellationToken);
+        return result;
+    }
+
+    // Fills either full projections or summaries, never both: a summary skips everything only the songs need.
+    private async Task ReadPublishedAsync(
+        Guid? ownerUserId,
+        IReadOnlyCollection<Guid> playlistLinkIds,
+        Guid? viewerUserId,
+        bool preferLocalCopies,
+        Dictionary<Guid, DurablePlaylistProjection>? result,
+        Dictionary<Guid, DurablePlaylistSummary>? summaries,
+        CancellationToken cancellationToken)
+    {
+        if (playlistLinkIds.Count == 0) return;
         await using var database = await factory.CreateDbContextAsync(cancellationToken);
         var requestedIds = playlistLinkIds.Distinct().ToArray();
         var query = database.PlaylistSourceSnapshots.AsNoTracking().Where(item =>
@@ -251,7 +342,7 @@ public sealed class DurablePlaylistProjectionReader(
         var snapshots = await query.GroupBy(item => item.PlaylistLinkId)
             .Select(group => group.OrderByDescending(item => item.SnapshotVersion)
                 .ThenByDescending(item => item.RetrievedAt).First()).ToArrayAsync(cancellationToken);
-        if (snapshots.Length == 0) return result;
+        if (snapshots.Length == 0) return;
         var linkIds = snapshots.Select(item => item.PlaylistLinkId).ToArray();
         var snapshotIds = snapshots.Select(item => item.Id).ToArray();
         var links = await database.PlaylistLinks.AsNoTracking()
@@ -278,17 +369,21 @@ public sealed class DurablePlaylistProjectionReader(
             .ToDictionary(item => item.Id, item => sourceIndex.ById[item.ProviderTrackIdentityId!.Value]);
         var matchIds = entries.Where(item => item.PublishedTrackMatchId.HasValue)
             .Select(item => item.PublishedTrackMatchId!.Value).Distinct().ToArray();
-        var matches = await PlaylistMatchReads.WithoutLibraryCandidates(database.TrackMatches.AsNoTracking()
-            .Where(item => EF.Parameter(matchIds).Contains(item.Id))).ToArrayAsync(cancellationToken);
+        var matchQuery = database.TrackMatches.AsNoTracking().Where(item => EF.Parameter(matchIds).Contains(item.Id));
+        // Counting reads no candidates up front: only a rejection can depend on them, and those are read below.
+        var matches = await (summaries != null ? PlaylistMatchReads.WithoutCandidates(matchQuery)
+            : PlaylistMatchReads.WithoutLibraryCandidates(matchQuery)).ToArrayAsync(cancellationToken);
         var canonicalIds = scopedSources.Values.Select(item => item.CanonicalRecordingId)
             .Concat(matches.Where(item => item.CanonicalRecordingId.HasValue).Select(item => item.CanonicalRecordingId!.Value))
             .Distinct().ToArray();
-        var identities = await database.ProviderTrackIdentities.AsNoTracking()
+        var identityQuery = database.ProviderTrackIdentities.AsNoTracking()
             .Where(item => EF.Parameter(canonicalIds).Contains(item.CanonicalRecordingId) &&
                 item.ResourceKind == ProviderResourceKind.Track &&
-                (item.Verification == ProviderIdentityVerification.Verified || item.Verification == ProviderIdentityVerification.Pinned))
-            .ToArrayAsync(cancellationToken);
-        var durations = await database.CanonicalRecordings.AsNoTracking()
+                (item.Verification == ProviderIdentityVerification.Verified || item.Verification == ProviderIdentityVerification.Pinned));
+        var identities = await (summaries != null ? RoutingColumns(identityQuery) : identityQuery).ToArrayAsync(cancellationToken);
+        var identitiesByRecording = identities.ToLookup(item => item.CanonicalRecordingId);
+        // Lengths are only shown with the songs.
+        var durations = summaries != null ? new Dictionary<Guid, long?>() : await database.CanonicalRecordings.AsNoTracking()
             .Where(item => EF.Parameter(canonicalIds).Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.DurationMilliseconds, cancellationToken);
         // Only current-generation terminal runs and aggregate summary metadata are needed by list callers.
@@ -311,7 +406,7 @@ public sealed class DurablePlaylistProjectionReader(
             .GroupBy(item => new { item.PlaylistLinkId, item.OwnerUserId })
             .Select(group => new { group.Key.PlaylistLinkId, group.Key.OwnerUserId, CompletedAt = group.Max(item => item.CompletedAt) })
             .ToArrayAsync(cancellationToken);
-        var versions = await database.PlaylistSourceSnapshots.AsNoTracking()
+        var versions = summaries != null ? [] : await database.PlaylistSourceSnapshots.AsNoTracking()
             .Where(item => EF.Parameter(linkIds).Contains(item.PlaylistLinkId))
             .GroupBy(item => new { item.PlaylistLinkId, item.OwnerUserId })
             .Select(group => new { group.Key.PlaylistLinkId, group.Key.OwnerUserId, Version = group.Max(item => item.SnapshotVersion) })
@@ -325,6 +420,7 @@ public sealed class DurablePlaylistProjectionReader(
                 ? await providerGateway.GetPlayableProviderOrderAsync(actor, cancellationToken) : [];
             var overrideRecords = await ManualTrackOverrides.LoadAsync(database, viewer, external, cancellationToken);
             var overrides = ManualTrackOverrides.Index(external, overrideRecords, viewer);
+            if (summaries != null) await WithRejectionCandidatesAsync(database, entries, matches, overrides, cancellationToken);
             var viewerRoutes = new Dictionary<(string Backend, string Protocol), TrackRouteLibrary>();
             foreach (var snapshot in viewerSnapshots)
             {
@@ -344,7 +440,7 @@ public sealed class DurablePlaylistProjectionReader(
                 var currentCanonicalIds = currentSources.Values.Select(item => item.CanonicalRecordingId)
                     .Concat(currentMatches.Values.Where(item => item.CanonicalRecordingId.HasValue)
                         .Select(item => item.CanonicalRecordingId!.Value)).ToHashSet();
-                var currentIdentities = identities.Where(item => currentCanonicalIds.Contains(item.CanonicalRecordingId)).ToArray();
+                var currentIdentities = currentCanonicalIds.SelectMany(id => identitiesByRecording[id]).ToArray();
                 var currentOverrides = overrides.Where(item => currentExternal.ContainsKey(item.Key)).ToDictionary();
                 IReadOnlyList<string> currentOrder = providerOrder ?? new[] { link.SourceProviderId }
                     .Concat(currentIdentities.Select(item => item.ProviderId))
@@ -361,17 +457,42 @@ public sealed class DurablePlaylistProjectionReader(
                 var identityIndex = new RecordingProviderIdentities(currentIdentities);
                 var entryMatches = currentEntries.Select(entry =>
                     entry.PublishedTrackMatchId is { } id ? currentMatches.GetValueOrDefault(id) : null).ToArray();
+                var run = runs.SingleOrDefault(item => item.PlaylistSourceSnapshotId == snapshot.Id &&
+                    item.PlaylistLinkId == link.Id && item.OwnerUserId == snapshot.OwnerUserId);
+                var completedAt = completed.SingleOrDefault(item =>
+                    item.PlaylistLinkId == link.Id && item.OwnerUserId == snapshot.OwnerUserId)?.CompletedAt;
+                if (summaries != null)
+                {
+                    // Each song is routed as below; a service song's candidates only add its length, so they aren't read.
+                    var counts = new PlaylistProjectionCounts.Builder(link.TargetProtocol);
+                    for (var index = 0; index < currentEntries.Length; index++)
+                    {
+                        var route = RouteEntry(currentExternal[currentEntries[index].ExternalMetadataSnapshotId], currentSources,
+                            identityIndex, currentOrder, entryMatches[index], currentOverrides, currentRoutes, policy, preferLocalCopies);
+                        counts.Add(RouteKindName(route), RouteProviderId(route), route.Classification.ReviewState);
+                    }
+                    summaries[link.Id] = new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name, snapshot.Description,
+                        snapshot.ArtworkReferenceKey, completedAt, run?.State, run?.ConflictCode, run?.Id, run?.Generation,
+                        run == null ? 0 : materialized.GetValueOrDefault(run.Id), counts.Build())
+                    {
+                        PlannedTargetTrackCount = run?.PlannedTargetTrackCount,
+                        PlannedTargetDurationMilliseconds = run?.PlannedTargetDurationMilliseconds,
+                        VerifiedTargetTrackCount = run?.VerifiedTargetTrackCount,
+                        VerifiedTargetDurationMilliseconds = run?.VerifiedTargetDurationMilliseconds,
+                        VerificationCode = run?.VerificationCode,
+                        VerifiedAt = run?.VerifiedAt
+                    };
+                    continue;
+                }
                 DurablePlaylistEntryProjection Project(int index) => ProjectEntry(currentEntries[index],
                     currentExternal[currentEntries[index].ExternalMetadataSnapshotId], currentSources, identityIndex, currentOrder,
                     entryMatches[index], currentOverrides, currentRoutes, policy, durations, preferLocalCopies);
                 var projected = await WithServiceRouteCandidatesAsync(database, entryMatches,
                     Enumerable.Range(0, currentEntries.Length).Select(Project).ToArray(), Project, cancellationToken);
-                var run = runs.SingleOrDefault(item => item.PlaylistSourceSnapshotId == snapshot.Id &&
-                    item.PlaylistLinkId == link.Id && item.OwnerUserId == snapshot.OwnerUserId);
-                result[link.Id] = new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name,
+                result![link.Id] = new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name,
                     link.SourceProviderId, link.SourcePlaylistId, link.ProviderAccountId, link.TargetProtocol,
                     link.TargetPlaylistId, snapshot.ArtworkReferenceKey, snapshot.RetrievedAt,
-                    completed.SingleOrDefault(item => item.PlaylistLinkId == link.Id && item.OwnerUserId == snapshot.OwnerUserId)?.CompletedAt,
+                    completedAt,
                     run?.State, projected, run?.PlannedTargetTrackCount, run?.PlannedTargetDurationMilliseconds,
                     run?.VerifiedTargetTrackCount, run?.VerifiedTargetDurationMilliseconds, run?.VerificationCode, run?.VerifiedAt)
                 {
@@ -388,15 +509,14 @@ public sealed class DurablePlaylistProjectionReader(
                 };
             }
         }
-        return result;
     }
 
     internal async Task<(int PlayableTracks, int UnresolvedTracks)> ReadHomeCountsAsync(
         Guid? ownerUserId, IReadOnlyCollection<Guid> playlistLinkIds, Guid viewerUserId,
         CancellationToken cancellationToken = default)
     {
-        var projections = await ReadByLinkIdsAsync(ownerUserId, playlistLinkIds, cancellationToken, viewerUserId);
-        return (projections.Values.Sum(item => item.PlayableCount), projections.Values.Sum(item => item.MissingCount));
+        var summaries = await ReadSummariesByLinkIdsAsync(ownerUserId, playlistLinkIds, cancellationToken, viewerUserId);
+        return (summaries.Values.Sum(item => item.Counts.Playable), summaries.Values.Sum(item => item.Counts.Missing));
     }
 
     internal Task<BackendLibraryAccessContext> ResolveRetentionAccessAsync(Guid ownerUserId,
@@ -1078,6 +1198,48 @@ public sealed class DurablePlaylistProjectionReader(
         { SourceEntryId = entry.Id, SourceAddedAt = entry.SourceAddedAt };
     }
 
+    // The identity columns a song's routes are chosen from (DurableProviderRouteSelector); a count reads no others.
+    private static IQueryable<ProviderTrackIdentityRecord> RoutingColumns(IQueryable<ProviderTrackIdentityRecord> query) =>
+        query.Select(item => new ProviderTrackIdentityRecord
+        {
+            Id = item.Id,
+            CanonicalRecordingId = item.CanonicalRecordingId,
+            ProviderId = item.ProviderId,
+            ResourceKind = item.ResourceKind,
+            Scope = item.Scope,
+            ExternalId = item.ExternalId,
+            Verification = item.Verification,
+            VerificationMethod = item.VerificationMethod,
+            DecisionVersion = item.DecisionVersion,
+            VerifiedAt = item.VerifiedAt
+        });
+
+    // Routing reads a match's candidates only to tell whether the listener's rejection of a library copy still holds
+    // for a match without a library copy (TrackMatchOverridePolicy.IsEffectiveRejection). A count reads them just for
+    // songs with such a rejection instead of every unmatched song's candidate list.
+    private static async Task WithRejectionCandidatesAsync(
+        AllstarrDbContext database,
+        IEnumerable<PlaylistSourceEntryRecord> entries,
+        IReadOnlyList<TrackMatchRecord> matches,
+        IReadOnlyDictionary<Guid, ManualTrackOverrideLayers> overrides,
+        CancellationToken cancellationToken)
+    {
+        if (overrides.Count == 0) return;
+        var withoutLibraryCopy = matches.Where(item => item.LibraryTrackId == null).ToDictionary(item => item.Id);
+        var ids = entries.Where(entry => entry.PublishedTrackMatchId is { } id && withoutLibraryCopy.ContainsKey(id) &&
+                RejectsLibraryCopy(overrides.GetValueOrDefault(entry.ExternalMetadataSnapshotId)?.Effective))
+            .Select(entry => entry.PublishedTrackMatchId!.Value).Distinct().ToArray();
+        if (ids.Length == 0) return;
+        var lists = await database.TrackMatches.AsNoTracking()
+            .Where(item => EF.Parameter(ids).Contains(item.Id))
+            .Select(item => new { item.Id, item.CandidateResultsJson })
+            .ToArrayAsync(cancellationToken);
+        foreach (var item in lists) withoutLibraryCopy[item.Id].CandidateResultsJson = item.CandidateResultsJson;
+    }
+
+    private static bool RejectsLibraryCopy(ManualTrackOverrideRecord? manual) =>
+        manual?.Decision == ManualOverrideDecision.Reject && manual.LibraryTrackId.HasValue;
+
     // Library matches arrive without their candidate lists (PlaylistMatchReads.WithoutLibraryCandidates). A song whose
     // library match still plays from a service, because this listener cannot use the library copy, takes its length
     // from that list, so only those songs read it and are projected again.
@@ -1118,10 +1280,8 @@ public sealed class DurablePlaylistProjectionReader(
         EffectiveProviderPolicySnapshot? providerPolicy = null,
         IReadOnlyDictionary<Guid, long?>? recordingDurations = null, bool preferLocalCopies = true)
     {
-        var manual = overrides.GetValueOrDefault(external.Id)?.Effective;
-        var identity = sourceIdentities.GetValueOrDefault(external.Id);
-        var route = TrackRouteProjector.Project(
-            external, match, manual, identity, library, identities, providerOrder, providerPolicy, preferLocalCopies);
+        var route = RouteEntry(external, sourceIdentities, identities, providerOrder, match, overrides, library,
+            providerPolicy, preferLocalCopies);
         var classification = route.Classification;
         var local = route.LibraryTrack;
         var backendItemId = local?.BackendItemId;
@@ -1134,12 +1294,7 @@ public sealed class DurablePlaylistProjectionReader(
         var externalId = hasExternal
             ? primaryRoute!.ExternalId
             : external.ExternalIdHash;
-        var routeKind = classification.RouteKind switch
-        {
-            TrackRouteKind.Local => "local",
-            TrackRouteKind.External => "external",
-            _ => "unmatched"
-        };
+        var routeKind = RouteKindName(route);
         return new(
             entry.SourcePosition,
             external.Id,
@@ -1160,10 +1315,37 @@ public sealed class DurablePlaylistProjectionReader(
             classification.ReviewState,
             backendItemId,
             routeKind,
-            routeKind == "local" ? local!.Protocol : primaryRoute?.ProviderId,
+            RouteProviderId(route),
             classification.ProviderRoutes)
         { SourceEntryId = entry.Id, CanonicalRecordingId = route.CanonicalRecordingId, SourceAddedAt = entry.SourceAddedAt };
     }
+
+    // How one published song plays for this listener. Projected songs and the playlist list's counts both route through
+    // here, so the list can't count a song differently from the opened playlist.
+    private static TrackRouteProjection RouteEntry(
+        ExternalMetadataSnapshotRecord external,
+        IReadOnlyDictionary<Guid, ProviderTrackIdentityRecord> sourceIdentities,
+        IReadOnlyList<ProviderTrackIdentityRecord> identities,
+        IReadOnlyList<string> providerOrder,
+        TrackMatchRecord? match,
+        IReadOnlyDictionary<Guid, ManualTrackOverrideLayers> overrides,
+        TrackRouteLibrary library,
+        EffectiveProviderPolicySnapshot? providerPolicy,
+        bool preferLocalCopies) =>
+        TrackRouteProjector.Project(external, match, overrides.GetValueOrDefault(external.Id)?.Effective,
+            sourceIdentities.GetValueOrDefault(external.Id), library, identities, providerOrder, providerPolicy, preferLocalCopies);
+
+    private static string RouteKindName(TrackRouteProjection route) => route.Classification.RouteKind switch
+    {
+        TrackRouteKind.Local => "local",
+        TrackRouteKind.External => "external",
+        _ => "unmatched"
+    };
+
+    private static string? RouteProviderId(TrackRouteProjection route) =>
+        route.Classification.RouteKind == TrackRouteKind.Local
+            ? route.LibraryTrack!.Protocol
+            : route.Classification.PrimaryProviderRoute?.ProviderId;
 
     private static EntryMetadata ReadMetadata(string payload)
     {
