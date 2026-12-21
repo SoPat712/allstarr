@@ -321,7 +321,8 @@ export function accountAudience(
 // A service that said "too many requests" isn't broken: it asked Allstarr to wait, and Allstarr tries again on its own.
 export function retryLine(retryAt: string, now = new Date()) {
   const at = new Date(retryAt);
-  if (Number.isNaN(at.getTime()) || at <= now) return "The service asked Allstarr to slow down. Allstarr tries again soon.";
+  if (Number.isNaN(at.getTime()) || at <= now)
+    return "The service asked Allstarr to slow down. Allstarr tries again soon.";
   const sameDay = at.toDateString() === now.toDateString();
   const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const day = sameDay ? "" : `${at.toLocaleDateString([], { weekday: "long" })} `;
@@ -393,8 +394,7 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 export function workSentence(working: string[], failing: string[], paused: string[] = []) {
   const names = (ids: string[]) => listLabel([...new Set(ids.map(checkName))]);
   const parts: string[] = [];
-  if (paused.length)
-    parts.push(`The service paused ${names(paused)} for a while.`);
+  if (paused.length) parts.push(`The service paused ${names(paused)} for a while.`);
   if (failing.length)
     parts.push(`${capitalized(names(failing))} ${failing.length === 1 ? "isn't" : "aren't"} working.`);
   if (working.length)

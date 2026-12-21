@@ -2614,12 +2614,15 @@
     color: var(--color-ink-muted);
   }
 
+  /* As wide as its longest option (never narrower than the field), so words never break in the middle. */
   .select-content {
     z-index: var(--layer-menu);
-    width: var(--bits-select-anchor-width);
+    width: max-content;
+    min-width: var(--bits-select-anchor-width);
+    max-width: min(22rem, var(--bits-select-content-available-width, calc(100vw - 2rem)));
     max-height: min(24rem, var(--bits-select-content-available-height));
     overflow: auto;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     border: 1px solid var(--color-edge);
     border-radius: var(--radius-md);
     background: var(--color-surface-raised);

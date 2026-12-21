@@ -506,6 +506,31 @@ for (const count of [1, 2, 32]) {
   });
 }
 
+for (const width of [390, 1280])
+  test(`The source kind menu fits its words at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await fixture(page, [
+      ...["download", "enrichment", "health", "lyrics", "metadata", "playlist", "scrobbling", "streaming"].map(
+        (kind, index) => ({ id: `kind-${index}`, name: `Kind ${index}`, categories: [kind] }),
+      ),
+    ]);
+    await page.goto("#/sources/services");
+    await page.locator('.select-trigger[aria-label="Source kind"]').click();
+    const options = page.getByRole("option");
+    await expect(options.first()).toBeVisible();
+    // Each option is one line: the menu grows to its longest word instead of breaking words in the middle.
+    const heights = await options.evaluateAll(items =>
+      items.map(item => {
+        const label = item.querySelector("span")!;
+        return label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight);
+      }),
+    );
+    for (const lines of heights) expect(lines).toBeLessThan(1.5);
+    const menu = await page.locator(".select-content").boundingBox();
+    expect(menu!.x).toBeGreaterThanOrEqual(0);
+    expect(menu!.x + menu!.width).toBeLessThanOrEqual(width);
+  });
+
 test("Sources rows and the panel say what isn't working in words", async ({ page }) => {
   await fixture(page);
   await page.goto("#/sources/services");
