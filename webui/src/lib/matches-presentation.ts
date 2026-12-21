@@ -262,19 +262,10 @@ export const candidateReason = (candidate: Pick<MatchCandidate, "reasons" | "war
   [...(candidate.warnings ?? []), ...(candidate.reasons ?? [])].slice(0, 2).map(evidenceSentence).join(" · ") ||
   "Compare the recording details before choosing";
 
-export function filterCounts(stats: MatchReviewResponse["stats"]) {
-  return {
-    needs: (stats.ambiguous ?? Math.max(0, stats.review - stats.suggested)) + stats.suggested + stats.unresolved,
-    automatic: stats.automatic ?? Math.max(0, stats.accepted - (stats.manualMatches ?? 0)),
-    manual: stats.manualMatches ?? 0,
-    rejected: stats.manualRejections ?? stats.rejected,
-    all: stats.total,
-  };
-}
 export function defaultMatchFilter(stats: MatchReviewResponse["stats"], saved = "", search = ""): MatchFilter {
   if (search) return "all";
   if (Object.hasOwn(filterStates, saved)) return saved as MatchFilter;
-  return filterCounts(stats).needs > 0 ? "needs" : "all";
+  return stats.filters.needs > 0 ? "needs" : "all";
 }
 export function currentSong(
   match: MatchReviewItem,

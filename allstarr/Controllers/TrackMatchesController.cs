@@ -382,13 +382,24 @@ public sealed class TrackMatchesController(
                     item.HasManualMatch,
                     item.HasManualRejection)),
                 attention = allRows.Count(item => item.State is
-                    TrackMatchState.Suggested or TrackMatchState.Ambiguous)
+                    TrackMatchState.Suggested or TrackMatchState.Ambiguous),
+                // Each Matches filter counts exactly the songs it lists, so its chip, the page's breakdown and Home agree.
+                filters = new
+                {
+                    needs = FilterCount("needs"),
+                    automatic = FilterCount("automatic"),
+                    manual = FilterCount("manual_matches"),
+                    rejected = FilterCount("manual_rejections"),
+                    all = allRows.Length
+                }
             },
             pagination = new { page, pageSize, total, totalPages = Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)) }
         };
         if (summaryKey != null)
             await applicationCache!.SetStringAsync(summaryKey, JsonSerializer.Serialize(response), TimeSpan.FromSeconds(60));
         return Ok(response);
+
+        int FilterCount(string filter) => allRows.Count(row => InState(row, filter, playlistSearch));
     }
 
     [HttpGet("selection")]

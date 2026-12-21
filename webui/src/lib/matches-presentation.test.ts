@@ -5,7 +5,6 @@ import {
   defaultMatchFilter,
   differenceChips,
   evidenceSentence,
-  filterCounts,
   formatConfidence,
   hasOwnArtwork,
   keyboardCommand,
@@ -187,24 +186,15 @@ describe("plain language evidence", () => {
 });
 
 describe("match filters and ordering", () => {
-  it("combines review, unsure and no match without rejections", () => {
-    const stats = {
-      total: 12,
-      review: 3,
-      suggested: 2,
-      ambiguous: 1,
-      unresolved: 4,
-      accepted: 4,
-      manualMatches: 1,
-      manualRejections: 1,
-    } as Parameters<typeof filterCounts>[0];
-    expect(filterCounts(stats)).toMatchObject({ needs: 7, automatic: 3, manual: 1, rejected: 1, all: 12 });
-  });
   it("defaults to work needing attention, otherwise All, and honors saved choices", () => {
-    const stats = { total: 2, review: 0, suggested: 0, unresolved: 0 } as Parameters<typeof filterCounts>[0];
+    const filters = { needs: 0, automatic: 2, manual: 0, rejected: 0, all: 2 };
+    const stats = { total: 2, review: 0, suggested: 0, unresolved: 0, filters } as Parameters<
+      typeof defaultMatchFilter
+    >[0];
+    const needing = { ...stats, filters: { ...filters, needs: 1 } };
     expect(defaultMatchFilter(stats)).toBe("all");
-    expect(defaultMatchFilter({ ...stats, unresolved: 1 })).toBe("needs");
-    expect(defaultMatchFilter({ ...stats, unresolved: 1 }, "automatic")).toBe("automatic");
+    expect(defaultMatchFilter(needing)).toBe("needs");
+    expect(defaultMatchFilter(needing, "automatic")).toBe("automatic");
     expect(defaultMatchFilter(stats, "stale")).toBe("all");
     expect(defaultMatchFilter(stats, "manual", "Song")).toBe("all");
   });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { expectContainedMobileGeometry, touchTarget } from "./mobile-geometry";
-import { trackMatchSearch, trackMatchStateFilter } from "./track-matches-fixtures";
+import { trackMatchFilterCounts, trackMatchSearch, trackMatchStateFilter } from "./track-matches-fixtures";
 
 const playlistNames = ["First playlist", "Second playlist"];
 const makeSong = (id: string, state: string, confidence: number | null) => ({
@@ -151,6 +151,7 @@ async function fixture(page: Page, options: { needs?: boolean; administrator?: b
           unresolved: needs ? 1 : 0,
           rejected: 0,
           attention: needs ? 2 : 0,
+          filters: trackMatchFilterCounts(songs),
         },
         pagination: { page, pageSize, total: rows.length, totalPages: Math.max(1, Math.ceil(rows.length / pageSize)) },
       };
@@ -185,7 +186,7 @@ for (const width of [390, 1280])
       await expect(status).toContainText("Matches above 88% are accepted on their own");
       await expect(page.getByRole("img", { name: /^Matched by Allstarr:/ })).toHaveAttribute(
         "aria-label",
-        "Matched by Allstarr: 2, Chosen by you: 0, Needs a look: 2, No match: 1",
+        "Matched by Allstarr: 2, Chosen by you: 0, Needs a look: 3, No match: 0",
       );
       await expect(page.getByRole("radio", { name: "Needs a look 3", exact: true })).toHaveAttribute(
         "aria-checked",
@@ -681,6 +682,7 @@ test("Match status and legend format large counts and put rematch before filters
             unresolved: 0,
             rejected: 0,
             attention: 1,
+            filters: { needs: 1, automatic: 4991, manual: 7, rejected: 0, all: 4999 },
           },
           pagination: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
         },

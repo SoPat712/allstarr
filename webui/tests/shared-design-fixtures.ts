@@ -473,6 +473,7 @@ export async function panelFixture(page: Page) {
           unresolved: 0,
           rejected: 0,
           attention: 1,
+          filters: { needs: 1, automatic: 1, manual: 0, rejected: 0, all: 2 },
         },
         pagination: { page: 1, pageSize: 50, total: rows.length, totalPages: 1 },
       });

@@ -43,8 +43,9 @@
   const health = $derived(homeSourceHealth(snapshot));
   const backup = $derived(storage?.backups?.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]);
   const cacheShare = $derived(audio?.maximum ? Math.min(1, audio.bytes / audio.maximum) : null);
-  // The badge, the detail and the link all count the same unsure matches, so they never disagree.
-  const needsReview = $derived(matchStats?.attention ?? 0);
+  // The badge, the detail, the link and the Matches page all read the server's filter counts, so they never disagree.
+  const matchCounts = $derived(matchStats?.filters ?? null);
+  const needsReview = $derived(matchCounts?.needs ?? 0);
   const total = $derived(summary.playable + summary.unresolved);
   const next = $derived(nextScheduledWork(tasks));
   const stats = $derived(snapshot.stats);
@@ -93,23 +94,21 @@
       pending: !loaded.matchStats,
       state: !matchStats ? "Not checked" : needsReview ? "Needs a look" : "Up to date",
       tone: !matchStats ? "neutral" : needsReview ? "warn" : "ok",
-      number: matchStats?.matched?.toLocaleString() ?? null,
-      label: matchStats ? "matched" : null,
-      detail:
-        matchStats?.automatic != null && matchStats.manualMatches != null && matchStats.attention != null
-          ? `${matchStats.automatic.toLocaleString()} by Allstarr · ${matchStats.manualMatches.toLocaleString()} by you · ${matchStats.attention.toLocaleString()} ${countNoun(matchStats.attention, "needs", "need")} a look`
-          : null,
+      number: matchCounts ? (matchCounts.automatic + matchCounts.manual).toLocaleString() : null,
+      label: matchCounts ? "matched" : null,
+      detail: matchCounts
+        ? `${matchCounts.automatic.toLocaleString()} by Allstarr · ${matchCounts.manual.toLocaleString()} by you · ${matchCounts.needs.toLocaleString()} ${countNoun(matchCounts.needs, "needs", "need")} a look`
+        : null,
       empty: false,
       href: "#/library/matches",
       link: needsReview ? `Review ${countLabel(needsReview, "song")}` : "Open matches",
-      gauge:
-        matchStats?.automatic != null && matchStats.manualMatches != null
-          ? [
-              segment("By Allstarr", matchStats.automatic, "info"),
-              segment("By you", matchStats.manualMatches, "accent"),
-              segment("Needs a look", matchStats.attention, "warn"),
-            ]
-          : [],
+      gauge: matchCounts
+        ? [
+            segment("By Allstarr", matchCounts.automatic, "info"),
+            segment("By you", matchCounts.manual, "accent"),
+            segment("Needs a look", matchCounts.needs, "warn"),
+          ]
+        : [],
     },
     // The same counts as the Services page; only if its accounts or checks could not be read, the sources Allstarr checked.
     // Song details and lyrics services work without any account; only a streaming source plays music nobody here owns,

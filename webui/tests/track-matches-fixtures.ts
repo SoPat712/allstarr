@@ -15,6 +15,18 @@ export function trackMatchStateFilter(state: string | null, item: MatchRow) {
   return item.state === state;
 }
 
+// Like the server, each filter counts the songs that filter lists.
+export function trackMatchFilterCounts(items: MatchRow[]) {
+  const count = (state: string) => items.filter(item => trackMatchStateFilter(state, item)).length;
+  return {
+    needs: count("needs"),
+    automatic: count("automatic"),
+    manual: count("manual_matches"),
+    rejected: count("manual_rejections"),
+    all: items.length,
+  };
+}
+
 export function trackMatchSearch(term: string | null, item: MatchRow) {
   if (!term) return true;
   const lower = term.toLocaleLowerCase();

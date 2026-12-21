@@ -156,6 +156,7 @@ async function fixture(page: Page, administrator = true) {
           unresolved: 0,
           rejected: 0,
           attention: 0,
+          filters: { needs: 0, automatic: 0, manual: 0, rejected: 0, all: 0 },
         },
         pagination: { page: 1, pageSize: 50, total: 0, totalPages: 1 },
       };

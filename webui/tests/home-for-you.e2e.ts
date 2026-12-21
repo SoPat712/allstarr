@@ -228,6 +228,7 @@ async function homeFixture(page: Page, admin: boolean, playing = true, todayCoun
           review: 1,
           rejected: 0,
           accepted: 4998,
+          filters: { needs: 1, automatic: 4992, manual: 6, rejected: 0, all: 4999 },
         },
         pagination: { page: 1, pageSize: 50, total: 0, totalPages: 1 },
       },
@@ -281,7 +282,7 @@ test("Home fills setup tiles while mixes take ten seconds", async ({ page }) => 
   const tile = (title: string) =>
     page.locator(".setup-tile").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
   try {
-    await expect(tile("Matches")).toContainText("4,999 matched");
+    await expect(tile("Matches")).toContainText("4,998 matched");
     await expect(tile("Storage")).toContainText("600 MB cached of 2 GB");
     await expect(tile("Backups")).toContainText("Verified");
     expect(mixesPending).toBe(true);
@@ -330,7 +331,7 @@ for (const fails of [false, true])
         await expect(page.locator(".setup-tile").filter({ hasText: "Matches" })).toContainText("Not checked");
         await expect(page.locator(".setup-tile").filter({ hasText: "Backups" })).toContainText("Not available");
         await expect(page.getByText("Your mixes start here", { exact: true })).toBeVisible();
-      } else await expect(page.locator(".setup-tile").filter({ hasText: "Matches" })).toContainText("4,999 matched");
+      } else await expect(page.locator(".setup-tile").filter({ hasText: "Matches" })).toContainText("4,998 matched");
     } finally {
       release();
     }
@@ -450,7 +451,7 @@ for (const { width, theme } of modes) {
         const matches = page
           .locator(".setup-tile")
           .filter({ has: page.getByRole("heading", { name: "Matches", exact: true }) });
-        await expect(matches.locator(".tile-value")).toContainText("4,999 matched");
+        await expect(matches.locator(".tile-value")).toContainText("4,998 matched");
         await expect(matches.locator(".match-gauge .status-gauge > span")).toHaveCount(3);
         await expect(matches).toContainText("4,992 by Allstarr · 6 by you · 1 needs a look");
         // The badge and the link count the same unsure matches, and the banner leaves the link to the card.

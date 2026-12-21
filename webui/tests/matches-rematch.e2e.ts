@@ -134,6 +134,7 @@ test("Chosen by you and No match tabs expose explicit rematch and delete control
           attention: 0,
           manualMatches: 1,
           manualRejections: 1,
+          filters: { needs: 0, automatic: 0, manual: 1, rejected: 1, all: 2 },
         },
         pagination: { page: 1, pageSize: 50, total: visible ? 1 : 0, totalPages: 1 },
       }),
@@ -294,6 +295,7 @@ test("Match review pages from cache and acts on several selected songs", async (
             review: 3,
             rejected: 0,
             attention: 3,
+            filters: { needs: 3, automatic: 0, manual: 0, rejected: 0, all: 3 },
           },
         },
       });

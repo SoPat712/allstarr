@@ -139,6 +139,24 @@ public sealed class TrackMatchListPresentationTests
         Assert.Equal("Quiet", payload.GetProperty("title").GetString());
     }
 
+    [Theory]
+    [Trait("Category", "Sqlite")]
+    [InlineData(null)]
+    [InlineData("night")]
+    public async Task EachFilterCountMatchesTheSongsThatFilterLists(string? search)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.SeedRefreshAsync();
+        var controller = fixture.Controller();
+        var filters = Json(await controller.List(search: search, pageSize: 1)).GetProperty("stats").GetProperty("filters");
+        foreach (var (name, state) in new[] { ("needs", "needs"), ("automatic", "automatic"), ("manual", "manual_matches"), ("rejected", "manual_rejections"), ("all", "") })
+            Assert.Equal(Json(await controller.List(state: state, search: search, pageSize: 1)).GetProperty("pagination").GetProperty("total").GetInt32(),
+                filters.GetProperty(name).GetInt32());
+        // A playlist search lists the song Allstarr found no match for under No match, so its count includes it too.
+        Assert.Equal(search == null ? 0 : 1, filters.GetProperty("rejected").GetInt32());
+        Assert.True(filters.GetProperty("needs").GetInt32() > 0);
+    }
+
     [Fact]
     [Trait("Category", "Sqlite")]
     public async Task NewestSortPutsARowWithNoDecisionLast()

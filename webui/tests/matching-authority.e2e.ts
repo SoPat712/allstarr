@@ -139,6 +139,7 @@ async function mockMatching(page: Page, options: AuthorityOptions) {
           attention: 1,
           manualMatches: 1,
           manualRejections: 0,
+          filters: { needs: 1, automatic: 0, manual: 1, rejected: 0, all: 1 },
         },
         pagination: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
       });
@@ -212,6 +213,7 @@ test("match review hides unlabeled and internal rows while keeping saved manual 
         attention: 1,
         manualMatches: 3,
         manualRejections: 0,
+        filters: { needs: 1, automatic: 0, manual: 3, rejected: 0, all: 4 },
       },
       pagination: { page: 1, pageSize: 50, total: 4, totalPages: 1 },
     }),

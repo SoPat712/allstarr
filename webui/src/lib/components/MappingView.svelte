@@ -39,7 +39,6 @@
   import {
     currentSong,
     defaultMatchFilter,
-    filterCounts,
     filterStates,
     keyboardCommand,
     matchPill,
@@ -137,12 +136,13 @@
     backendLibraryId,
   });
   const rowPlaylists = (match: MatchReviewItem) => match.playlistNames ?? [];
-  const counts = $derived(data ? filterCounts(data.stats) : { needs: 0, automatic: 0, manual: 0, rejected: 0, all: 0 });
+  // The server counts each filter's songs; the chips, the breakdown and the status line all read those counts.
+  const counts = $derived(data?.stats.filters ?? { needs: 0, automatic: 0, manual: 0, rejected: 0, all: 0 });
   const breakdown = $derived([
     { label: "Matched by Allstarr", value: counts.automatic, color: "var(--color-signal)" },
     { label: "Chosen by you", value: counts.manual, color: "var(--md-sys-color-tertiary)" },
-    { label: "Needs a look", value: data?.stats.review ?? 0, color: "var(--warning)" },
-    { label: "No match", value: data?.stats.unresolved ?? 0, color: "var(--danger)" },
+    { label: "Needs a look", value: counts.needs, color: "var(--warning)" },
+    { label: "No match", value: counts.rejected, color: "var(--danger)" },
   ]);
 
   let threshold = $state<number | null>(null);
@@ -302,13 +302,7 @@
       matches: data.matches.filter(item => item.externalSnapshotId !== match.externalSnapshotId),
       stats: {
         ...data.stats,
-        suggested: Math.max(0, data.stats.suggested - (wasVisible && match.state === "suggested" ? 1 : 0)),
-        ambiguous: Math.max(0, (data.stats.ambiguous ?? 0) - (wasVisible && match.state === "ambiguous" ? 1 : 0)),
-        attention: Math.max(
-          0,
-          data.stats.attention - (wasVisible && ["suggested", "ambiguous"].includes(match.state) ? 1 : 0),
-        ),
-        unresolved: Math.max(0, data.stats.unresolved - (wasVisible && match.state === "unresolved" ? 1 : 0)),
+        filters: { ...data.stats.filters, needs: Math.max(0, data.stats.filters.needs - (wasVisible ? 1 : 0)) },
       },
       pagination: {
         ...data.pagination,

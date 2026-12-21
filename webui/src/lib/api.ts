@@ -1364,6 +1364,8 @@ export type MatchReviewResponse = {
     manualRejections?: number;
     automatic?: number;
     attention: number;
+    // How many songs each Matches filter lists; every count the Matches page and Home show comes from here.
+    filters: { needs: number; automatic: number; manual: number; rejected: number; all: number };
   };
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
 };

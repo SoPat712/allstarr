@@ -767,6 +767,7 @@ test("report review keeps saved-match links and hides unavailable lyric actions"
         unresolved: 0,
         rejected: 0,
         attention: 0,
+        filters: { needs: 0, automatic: 1, manual: 0, rejected: 0, all: 1 },
       },
       pagination: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
     }),

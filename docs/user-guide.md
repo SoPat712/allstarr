@@ -133,7 +133,7 @@ Songs come from your libraries, and from service songs you've hearted or played.
 
 ### Matches
 
-**Matches** shows how each song from your imported playlists plays. Use the filters **Needs a look**, **Matched by Allstarr**, **Chosen by you**, **Rejected** and **All**, or search by song, artist, album or playlist.
+**Matches** shows how each song from your imported playlists plays. Use the filters **Needs a look**, **Matched by Allstarr**, **Chosen by you**, **No match** and **All**, or search by song, artist, album or playlist. The bar above them, its legend and the Matches card on Home count the same songs each filter lists.
 
 Open a song to compare it with what actually plays, then:
 

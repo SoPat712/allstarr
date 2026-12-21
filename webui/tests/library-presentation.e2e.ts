@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { trackMatchSearch, trackMatchStateFilter } from "./track-matches-fixtures";
+import { trackMatchFilterCounts, trackMatchSearch, trackMatchStateFilter } from "./track-matches-fixtures";
 import { appearance, mockForYou } from "./for-you-fixtures";
 import { mkdir } from "node:fs/promises";
 
@@ -278,6 +278,7 @@ async function matchesFixture(page: Page) {
             unresolved: needs ? 1 : 0,
             rejected: 0,
             attention: needs ? 2 : 0,
+            filters: trackMatchFilterCounts(songs),
           },
           pagination: {
             page: pageNo,
@@ -1008,7 +1009,7 @@ for (const [width, theme] of [
       if (name === "matches") {
         await expect(page.getByRole("img", { name: /^Matched by Allstarr:/ })).toHaveAttribute(
           "aria-label",
-          /No match: 1/,
+          /Needs a look: 3, No match: 0$/,
         );
         await expect(
           page.locator(".match-title").getByRole("button", { name: "Rematch songs", exact: true }),

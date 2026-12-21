@@ -530,6 +530,7 @@ async function mockImport(page: Page, accounts = [account], withCollections = fa
           review: 1,
           rejected: 0,
           attention: 1,
+          filters: { needs: 1, automatic: 0, manual: 0, rejected: 0, all: 1 },
         },
         pagination: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
       });
