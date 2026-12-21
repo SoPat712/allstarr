@@ -30,6 +30,8 @@ public sealed class BackendIdentityResolver(
     IHostApplicationLifetime? lifetime = null)
 {
     public const string HttpContextPrincipalItemKey = "allstarr.principal";
+    /// <summary>How close the stored last-seen time is kept to the listener's latest request.</summary>
+    internal static readonly TimeSpan LastSeenPrecision = TimeSpan.FromMinutes(1);
     private readonly ConcurrentDictionary<BackendIdentityDescriptor, PendingResolution> _pending = new();
 
     private sealed class PendingResolution
@@ -65,6 +67,9 @@ public sealed class BackendIdentityResolver(
         var work = pending.Work.Value;
         var existing = await pending.Existing.Task.WaitAsync(cancellationToken);
         if (existing == null) return await work.WaitAsync(cancellationToken);
+        // A caller that names neither a new name nor a role (a signed stream link) changes only when the user was last
+        // seen, so it has nothing to wait for: a song's first byte must not wait on that write.
+        if (descriptor.DisplayName == null && descriptor.IsAdministrator == null) return existing;
         try
         {
             return await work.WaitAsync(TimeSpan.FromMilliseconds(200), cancellationToken);
@@ -169,9 +174,14 @@ public sealed class BackendIdentityResolver(
             DisplayName = string.IsNullOrWhiteSpace(descriptor.DisplayName) ? user.DisplayName : descriptor.DisplayName.Trim(),
             IsAdministrator = descriptor.IsAdministrator ?? user.IsAdmin
         });
+        var renamed = !string.IsNullOrWhiteSpace(descriptor.DisplayName) && user.DisplayName != descriptor.DisplayName.Trim();
+        var role = descriptor.IsAdministrator is { } changedRole && user.IsAdmin != changedRole;
+        // Every request of a listener resolves them; when only the time they were last seen would change, and it changed
+        // a moment ago, the write would only compete with the writes that matter.
+        if (!renamed && !role && now - user.LastSeenAt < LastSeenPrecision) return ToPrincipal(user);
         db.Database.SetCommandTimeout(1);
         await db.Database.ExecuteSqlRawAsync("PRAGMA busy_timeout=100;", cancellationToken);
-        if (!string.IsNullOrWhiteSpace(descriptor.DisplayName)) user.DisplayName = descriptor.DisplayName.Trim();
+        if (renamed) user.DisplayName = descriptor.DisplayName!.Trim();
         if (descriptor.IsAdministrator is { } isAdministrator) user.IsAdmin = isAdministrator;
         user.LastSeenAt = now;
         user.UpdatedAt = now;

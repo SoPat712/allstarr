@@ -378,6 +378,52 @@ public sealed class PlayTracesTests
     }
 
     [Fact]
+    public async Task AStartsFirstByteDoesNotWaitForItsTraceAndItsRecordStillCarriesIt()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var snapshot = await fixture.SnapshotAsync(fixture.Listener);
+        // The trace's reads cannot begin until the song's bytes are sent.
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var traces = new PlayTraceService(new HeldFactory(fixture.Factory, sent.Task), fixture.Clock, fixture.Reports);
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        var media = new ProviderMediaFormat("audio/flac", "flac", "flac", 900000, 44100, 16, 2);
+        using var upstream = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+        var routed = new ProtocolProviderStream(upstream, new("fixture", new("https://media.example.test/audio"),
+            fixture.Clock.GetUtcNow().AddHours(1), true, true, media, ProviderStreamRetryBehavior.DoNotRetry), "deezer", "123", IsCached: true, SelectionReason: "replay:managed-cache")
+        { FileFacts = new() { Measured = new(media, DurationSeconds: 220) } };
+        gateway.Setup(item => item.OpenStreamAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "123", ProviderAudioQuality.Any, null, false)).ReturnsAsync(routed);
+        var opener = new ProviderStreamOpener(gateway.Object, new(), timings: fixture.Store, traces: traces);
+        var http = new DefaultHttpContext(); http.Request.Method = "GET"; http.Response.Body = new MemoryStream();
+        http.Request.Path = "/Audio/ext-deezer-song-123/stream";
+        await new PlaybackStartTimingMiddleware(async context =>
+        {
+            var result = Assert.IsType<FileStreamResult>(await opener.OpenAsync(context, fixture.Context(fixture.Listener), "deezer", "123", ProviderAudioQuality.Any));
+            await result.FileStream.CopyToAsync(context.Response.Body);
+            await result.FileStream.DisposeAsync();
+            sent.SetResult();
+        }, fixture.Store, fixture.Clock).InvokeAsync(http);
+        Assert.Equal(new byte[] { 1, 2, 3 }, ((MemoryStream)http.Response.Body).ToArray());
+        var trace = Assert.Single(await fixture.Service().ListAsync(fixture.Listener, 10, default));
+        Assert.Equal(snapshot, trace.Resolution.ExternalSnapshotId);
+        Assert.Equal("Catalog song", trace.Request.Presented.Title);
+        // What the source choice noted before the trace was read stays.
+        Assert.Equal("replay:managed-cache", trace.Resolution.Route);
+        Assert.Equal("deezer", trace.Resolution.Provider);
+        Assert.True(trace.Resolution.Cached);
+        gateway.VerifyAll(); gateway.VerifyNoOtherCalls();
+    }
+
+    private sealed class HeldFactory(IDbContextFactory<AllstarrDbContext> inner, Task held) : IDbContextFactory<AllstarrDbContext>
+    {
+        public AllstarrDbContext CreateDbContext() => inner.CreateDbContext();
+        public async Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+        {
+            await held.WaitAsync(cancellationToken);
+            return await inner.CreateDbContextAsync(cancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task WrongSongReportUsesFrozenPlayAndExistingIdempotence()
     {
         await using var fixture = await Fixture.CreateAsync();

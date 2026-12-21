@@ -108,6 +108,41 @@ public sealed class PlatformIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RepeatedRequests_RecordLastSeenOncePerMinuteButApplyEveryChange()
+    {
+        var clock = new MovingClock(new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var resolver = new BackendIdentityResolver(_factory, _state, Options(), clock);
+        var created = await resolver.ResolveAsync(new("jellyfin", "seen-listener", "Listener"));
+        async Task<UserRecord> Stored()
+        {
+            await using var db = await _factory.CreateDbContextAsync();
+            return await db.Users.AsNoTracking().SingleAsync();
+        }
+
+        // A listener's stream links and requests seconds apart only repeat the last-seen time.
+        clock.UtcNow = clock.UtcNow.AddSeconds(30);
+        Assert.Equal(created!.UserId, (await resolver.ResolveAsync(new("jellyfin", "seen-listener")))!.UserId);
+        Assert.Equal(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero), (await Stored()).LastSeenAt);
+
+        // A new name or role is stored at once.
+        var renamed = await resolver.ResolveAsync(new("jellyfin", "seen-listener", "Renamed Listener", true));
+        Assert.Equal("Renamed Listener", renamed!.DisplayName);
+        var stored = await Stored();
+        Assert.Equal(("Renamed Listener", true, clock.UtcNow), (stored.DisplayName, stored.IsAdmin, stored.LastSeenAt));
+
+        // A minute on, the last-seen time moves again; the request does not wait for that write.
+        clock.UtcNow = clock.UtcNow.AddMinutes(2);
+        await resolver.ResolveAsync(new("jellyfin", "seen-listener"));
+        for (var wait = 0; wait < 100 && (await Stored()).LastSeenAt != clock.UtcNow; wait++) await Task.Delay(20);
+        Assert.Equal(clock.UtcNow, (await Stored()).LastSeenAt);
+    }
+
+    private sealed class MovingClock(DateTimeOffset now) : IPlatformClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = now;
+    }
+
+    [Fact]
     public async Task SamePrincipalOnDifferentBackendInstances_RemainsDistinct()
     {
         var resolver = Resolver(Options());

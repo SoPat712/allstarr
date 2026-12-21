@@ -56,6 +56,8 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
     private double? headers, firstByte, sending;
     private IDisposable? selecting;
     private Task pendingRecords = Task.CompletedTask;
+    private Task pendingTraces = Task.CompletedTask;
+    private bool presentedByCatalog;
     private int? status;
     private string? refusal, answerCode, range;
     private bool answered;
@@ -111,6 +113,27 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
     /// <summary>Records written in the background for this start; the final record waits for them so it stays last.</summary>
     internal Task PendingRecords { get { lock (sync) return pendingRecords; } }
     internal void Recording(Task write) { lock (sync) pendingRecords = Task.WhenAll(pendingRecords, write); }
+    /// <summary>
+    /// Set by the owner of the final record, which waits for <see cref="PendingTraces"/> before taking it: a play's trace
+    /// (what was asked for and how it matched) is then read beside the start instead of before its first byte.
+    /// </summary>
+    internal bool TracesInBackground { get; set; }
+    /// <summary>Trace reads still running for this start, in the order they began.</summary>
+    internal Task PendingTraces { get { lock (sync) return pendingTraces; } }
+    /// <summary>Runs a trace read after the ones before it, so a later read's answer is the one kept.</summary>
+    internal Task Tracing(Func<Task> read)
+    {
+        lock (sync)
+        {
+            var earlier = pendingTraces;
+            return pendingTraces = Task.Run(async () =>
+            {
+                try { await earlier; }
+                catch (Exception error) when (error is not OutOfMemoryException) { }
+                await read();
+            });
+        }
+    }
     public void Select(string source, bool fromCache, string? scope)
     {
         lock (sync)
@@ -179,12 +202,20 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
                 PlayTraceText.Clean(context.Client.ClientId), PlayTraceText.Clean(context.Client.DeviceName), new()), new());
         }
     }
-    public void Present(Song song)
+    /// <summary>The song as the catalog presents it; it stands over what the play's trace read gives.</summary>
+    public void Present(Song song) => Present(song, fromCatalog: true);
+
+    /// <summary>The song as the play's stored details give it, unless the catalog's presentation is already known.</summary>
+    internal void PresentTraced(Song song) => Present(song, fromCatalog: false);
+
+    private void Present(Song song, bool fromCatalog)
     {
         lock (sync)
         {
+            if (!fromCatalog && presentedByCatalog) return;
             if (!closed && play != null)
             {
+                presentedByCatalog |= fromCatalog;
                 var metadata = PlayTraceText.Metadata(song);
                 if (song.CanonicalRecordingId.HasValue) play = play with { Resolution = play.Resolution with { CanonicalRecordingId = song.CanonicalRecordingId } };
                 var artwork = play.Resolution.ExternalSnapshotId is { } snapshot && metadata.Artwork != null
@@ -198,13 +229,18 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
         lock (sync)
         {
             if (closed || play == null) return;
+            // A trace read can land after the source was chosen; what it does not know (the source, its route and
+            // account) stays as the choice left it.
             var selected = resolution with
             {
                 CanonicalRecordingId = resolution.CanonicalRecordingId ?? play.Resolution.CanonicalRecordingId,
                 State = PlayTraceText.Reference(resolution.State),
-                Provider = PlayTraceText.Reference(resolution.Provider),
+                Provider = PlayTraceText.Reference(resolution.Provider) ?? play.Resolution.Provider,
                 Route = ProblemRoute(resolution.Route) ?? play.Resolution.Route,
-                AccountLabel = PlayTraceText.Clean(resolution.AccountLabel),
+                AccountLabel = PlayTraceText.Clean(resolution.AccountLabel) ?? play.Resolution.AccountLabel,
+                Cached = resolution.Cached ?? play.Resolution.Cached,
+                Quality = PlayTraceText.Reference(resolution.Quality) ?? play.Resolution.Quality,
+                ExternalId = PlayTraceText.Reference(resolution.ExternalId) ?? play.Resolution.ExternalId,
                 Score = resolution.Score is { } score && double.IsFinite(score) ? Math.Clamp(score, 0, 1) : null
             };
             play = play with { Resolution = selected };

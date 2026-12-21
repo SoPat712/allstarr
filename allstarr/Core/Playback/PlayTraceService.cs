@@ -103,12 +103,21 @@ public sealed class PlayTraceService(IDbContextFactory<AllstarrDbContext> factor
         catch (JsonException) { return null; }
     }
 
+    /// <summary>An account's name for a play's trace. Names rarely change, and a start asks before its first byte, so a
+    /// name read a moment ago answers.</summary>
     internal async Task<string?> AccountLabelAsync(Guid accountId, CancellationToken token)
     {
+        if (accountLabels.TryGetValue(accountId, out var known) && clock.GetUtcNow() - known.At < AccountLabelKept) return known.Label;
         await using var db = await factory.CreateDbContextAsync(token);
-        return PlayTraceText.Clean(await db.ProviderAccounts.AsNoTracking().Where(item => item.Id == accountId)
+        var label = PlayTraceText.Clean(await db.ProviderAccounts.AsNoTracking().Where(item => item.Id == accountId)
             .Select(item => item.DisplayName).SingleOrDefaultAsync(token));
+        if (accountLabels.Count >= 1000) accountLabels.Clear();
+        accountLabels[accountId] = (clock.GetUtcNow(), label);
+        return label;
     }
+
+    private static readonly TimeSpan AccountLabelKept = TimeSpan.FromMinutes(5);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (DateTimeOffset At, string? Label)> accountLabels = new();
 
     internal async Task<ManualTrackOverrideRecord?> AuthorityAsync(AdminAuthSession session, Guid snapshotId, string scope, CancellationToken token)
     {
@@ -119,7 +128,23 @@ public sealed class PlayTraceService(IDbContextFactory<AllstarrDbContext> factor
         return await ManualTrackOverrides.ForSource(db, snapshot).AsNoTracking().SingleOrDefaultAsync(item => item.OwnerUserId == owner && item.RevokedAt == null, token);
     }
 
-    internal async Task CaptureAsync(PlaybackStartTimings timing, ProtocolExecutionContext context, string provider, string externalId, bool resolutionOnly = false)
+    /// <summary>
+    /// Notes what a play asked for and how it matched. When the start's final record waits for it, it is read beside the
+    /// start, so the song's first byte never waits for it; otherwise it is read before this returns.
+    /// </summary>
+    internal Task CaptureAsync(PlaybackStartTimings timing, ProtocolExecutionContext context, string provider, string externalId, bool resolutionOnly = false)
+    {
+        if (context.Principal == null) return Task.CompletedTask;
+        if (!timing.TracesInBackground) return ReadTraceAsync(timing, context, provider, externalId, resolutionOnly);
+        timing.Tracing(async () =>
+        {
+            try { await ReadTraceAsync(timing, context, provider, externalId, resolutionOnly); }
+            catch (Exception error) when (error is not OutOfMemoryException) { }
+        });
+        return Task.CompletedTask;
+    }
+
+    private async Task ReadTraceAsync(PlaybackStartTimings timing, ProtocolExecutionContext context, string provider, string externalId, bool resolutionOnly)
     {
         if (context.Principal == null) return;
         provider = ProviderRuntimeStatusKey.CreateAccountFree(provider, "metadata").Provider;
@@ -153,7 +178,7 @@ public sealed class PlayTraceService(IDbContextFactory<AllstarrDbContext> factor
         {
             if (recording != null)
             {
-                if (!resolutionOnly) timing.Present(new Song
+                if (!resolutionOnly) timing.PresentTraced(new Song
                 {
                     Title = recording.Title,
                     Duration = recording.DurationMilliseconds is > 0 ? (int)(recording.DurationMilliseconds / 1000) : null,
@@ -170,7 +195,7 @@ public sealed class PlayTraceService(IDbContextFactory<AllstarrDbContext> factor
                 .Select(item => (Guid?)item.CanonicalRecordingId).SingleOrDefaultAsync(token) : null;
         var layers = await ManualTrackOverrides.ReadAsync(db, snapshot, user, token);
         var authority = layers.Effective;
-        if (!resolutionOnly) timing.Present(Metadata(snapshot.PayloadJson));
+        if (!resolutionOnly) timing.PresentTraced(Metadata(snapshot.PayloadJson));
         timing.Resolve(new(recording?.Id ?? decision?.CanonicalRecordingId ?? identityRecording, snapshot.Id, decision?.Id,
             authority == null ? decision?.State.ToString().ToLowerInvariant() : authority.Decision == ManualOverrideDecision.Pin ? "pinned" : "rejected",
             decision != null && double.IsFinite(decision.Confidence) ? Math.Clamp(decision.Confidence, 0, 1) : null,

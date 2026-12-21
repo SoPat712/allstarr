@@ -8,7 +8,7 @@ public sealed class PlaybackStartTimingMiddleware(RequestDelegate next, Playback
 {
     public async Task InvokeAsync(HttpContext context)
     {
-        using var timing = new PlaybackStartTimings(clock);
+        using var timing = new PlaybackStartTimings(clock) { TracesInBackground = true };
         timing.Enter();
         var original = context.Response.Body;
         var body = new TimingBody(original, timing, store, context.Response);
@@ -33,6 +33,9 @@ public sealed class PlaybackStartTimingMiddleware(RequestDelegate next, Playback
             {
                 // An error that escapes is answered further out, so its status is known only once headers went out.
                 timing.Answer(!escaped || context.Response.HasStarted ? context.Response.StatusCode : null, body.ErrorCode());
+                // The play's trace was read beside the start; the final record carries it. Each read gives up within a second.
+                try { await timing.PendingTraces.WaitAsync(TimeSpan.FromSeconds(3)); }
+                catch (Exception error) when (error is not OutOfMemoryException) { }
                 var final = timing.Snapshot(outcome, complete: true);
                 try { await timing.PendingRecords.WaitAsync(TimeSpan.FromSeconds(3)); }
                 catch (Exception error) when (error is not OutOfMemoryException) { }
