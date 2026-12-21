@@ -119,9 +119,14 @@ public sealed class ProviderPlaylistSourceGateway(
             SourceKind = await SourceKindAsync(capability, providerContext, link, result.Snapshot.SourceOwnerId)
         };
         if (identities == null) return collected;
-        var identityContext = link.ProviderAccountId.HasValue ? providerContext : new ProviderExecutionContext(
-            actor, providerContext.ProviderId, null, providerContext.Policy, "playlist-source-identity",
-            providerContext.CorrelationId, providerContext.Deadline, cancellationToken);
+        // Remembering each song is bookkeeping with its own time, not the source read's: a playlist of a thousand songs
+        // can take longer than the read allows. Songs it doesn't reach stay unresolved for this run, as a playlist
+        // file's songs are, and the next sync picks up where this one stopped, since remembered songs are kept.
+        var identityDeadline = clock.UtcNow.Add(IdentityBudget);
+        var identityContext = new ProviderExecutionContext(
+            actor, providerContext.ProviderId, link.ProviderAccountId.HasValue ? providerContext.Account : null,
+            providerContext.Policy, link.ProviderAccountId.HasValue ? providerContext.OperationId : "playlist-source-identity",
+            providerContext.CorrelationId, identityDeadline, cancellationToken);
         var remembered = new Dictionary<ProviderExternalResourceId, Guid?>();
         var entries = new List<CollectedPlaylistSourceEntry>(collected.Entries.Count);
         foreach (var entry in collected.Entries)
@@ -134,6 +139,11 @@ public sealed class ProviderPlaylistSourceGateway(
             }
             if (!remembered.TryGetValue(track, out var recordingId))
             {
+                if (identityDeadline - clock.UtcNow < IdentityReserve)
+                {
+                    entries.Add(entry);
+                    continue;
+                }
                 try
                 {
                     recordingId = await identities.RememberSourceAsync(identityContext, track,
@@ -146,12 +156,20 @@ public sealed class ProviderPlaylistSourceGateway(
                     // Ambiguous identity leaves this entry unresolved, not the entire snapshot.
                     recordingId = null;
                 }
+                catch (TimeoutException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    entries.Add(entry);
+                    continue;
+                }
                 remembered.Add(track, recordingId);
             }
             entries.Add(entry with { CanonicalRecordingId = recordingId });
         }
         return collected with { Entries = entries };
     }
+
+    internal static readonly TimeSpan IdentityBudget = TimeSpan.FromMinutes(4);
+    internal static readonly TimeSpan IdentityReserve = TimeSpan.FromSeconds(15);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid Account, long Revision), string> SourceUsers = new();
 
@@ -373,9 +391,10 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
             : link.ImportMode != PlaylistImportMode.OneTime && link.MaterializationMode == PlaylistMaterializationMode.Recreate
                 ? PlaylistPlanMode.Recreate
                 : PlaylistPlanMode.Reconcile;
-        var owned = await initial.PlaylistTargetMemberships.AsNoTracking()
+        var ownedEntries = await initial.PlaylistTargetMemberships.AsNoTracking()
             .Where(item => item.PlaylistLinkId == link.Id && (item.Active || item.RemovalConfirmedAt == null))
-            .Select(item => item.TargetEntryId).ToListAsync(cancellationToken);
+            .Select(item => new PlaylistOwnedEntry(item.TargetEntryId, item.LibraryTrackId)).ToListAsync(cancellationToken);
+        var owned = ownedEntries.Select(item => item.TargetEntryId).ToList();
         var rules = new PlaylistPlanningRules(
             link.RuleVersion, request.Generation, link.PreserveManualEntries, link.MirrorStaleEntries,
             owned, PlaylistDestinationChange.TakesName(link), PlaylistDestinationChange.TakesDescription(link), link.SyncArtwork);
@@ -448,6 +467,15 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                         cancellationToken);
             }
 
+            var claims = before != null && plan.Mode == PlaylistPlanMode.Reconcile && link.ImportMode != PlaylistImportMode.OneTime
+                ? await FindTargetClaimsAsync(currentDb, link, plan, before, ownedEntries, cancellationToken)
+                : PlaylistTargetClaims.None;
+            var mirrorStale = link.MirrorStaleEntries && link.ImportMode != PlaylistImportMode.OneTime;
+            // What this write may take out: another copy of a source song always, and when the link mirrors removals, the
+            // songs it owns that the source no longer lists and library copies of songs that now stream.
+            var removable = (mirrorStale ? owned.Concat(claims.Replaced).Concat(claims.Streamed) : claims.Replaced)
+                .ToHashSet(StringComparer.Ordinal);
+
             var write = await target.WriteAsync(targetContext, new BackendPlaylistWriteRequest(
                 plan.Mode == PlaylistPlanMode.Recreate ? BackendPlaylistWriteMode.Recreate : BackendPlaylistWriteMode.Reconcile,
                 new BackendPlaylistMetadata(plan.Metadata.Name ?? before?.Name ?? snapshot.Name,
@@ -458,7 +486,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                     : plan.OrderedBackendItemIds, plan.IdempotencyKey,
                 before?.BackendPlaylistId ?? link.TargetPlaylistId,
                 before?.NativeRevision, before?.Fingerprint,
-                owned, link.MirrorStaleEntries && link.ImportMode != PlaylistImportMode.OneTime)
+                removable, removable.Count > 0)
             { PreserveExistingOrder = link.ImportMode == PlaylistImportMode.OneTime }, cancellationToken);
             if (!write.IsSuccess || write.Value == null)
             {
@@ -476,7 +504,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                 return await RecordFailureAsync(runId, link, plan,
                     write.Status == BackendPlaylistTargetStatus.Conflict ? PlaylistSyncState.Conflicted : PlaylistSyncState.Failed,
                     write.ErrorCode ?? write.Status.ToString(), before, backendWriteAttempted: true,
-                    cancellationToken, recoveryId, recovered);
+                    cancellationToken, recoveryId, recovered, removable);
             }
 
             var receipt = artworkIssue == null
@@ -496,7 +524,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
 
             return await PersistSuccessAsync(
                 runId, link, plan, before, receipt,
-                verificationError, cancellationToken);
+                verificationError, removable, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -1452,7 +1480,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
     private async Task<PlaylistOrchestrationResult> PersistSuccessAsync(
         Guid runId, PlaylistLinkRecord link, PlaylistMaterializationPlan plan,
         BackendPlaylistSnapshot? before,
-        BackendPlaylistWriteReceipt receipt, string? verificationError,
+        BackendPlaylistWriteReceipt receipt, string? verificationError, IReadOnlySet<string> removable,
         CancellationToken cancellationToken)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
@@ -1478,7 +1506,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
             .Where(item => item.PlaylistLinkId == link.Id)
             .ToListAsync(cancellationToken);
         var verification = await VerifyMaterializationAsync(
-            db, link, plan, before, receipt.Snapshot, memberships, verificationError,
+            db, link, plan, before, receipt.Snapshot, removable, verificationError,
             cancellationToken);
         var state = plan.HasSkips ||
                     receipt.UnsupportedMetadataFields.Count > 0 ||
@@ -1500,7 +1528,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
         run.VerifiedAt = _clock.UtcNow;
         run.CompletedAt = _clock.UtcNow;
         run.Revision++;
-        PersistMembershipEvidence(db, run.Id, link, plan, before, receipt.Snapshot, memberships,
+        PersistMembershipEvidence(db, run.Id, link, plan, before, receipt.Snapshot, memberships, removable,
             verificationError == null, requireObservedAdditions: false);
         trackedLink.TargetPlaylistId = receipt.Snapshot.BackendPlaylistId; trackedLink.UpdatedAt = _clock.UtcNow; trackedLink.Revision++;
         await db.SaveChangesAsync(cancellationToken); await transaction.CommitAsync(cancellationToken);
@@ -1513,22 +1541,27 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
     private void PersistMembershipEvidence(
         AllstarrDbContext db, Guid runId, PlaylistLinkRecord link, PlaylistMaterializationPlan plan,
         BackendPlaylistSnapshot? before, BackendPlaylistSnapshot after,
-        IReadOnlyCollection<PlaylistTargetMembershipRecord> memberships, bool removalVerified,
-        bool requireObservedAdditions)
+        IReadOnlyCollection<PlaylistTargetMembershipRecord> memberships, IReadOnlySet<string> removable,
+        bool removalVerified, bool requireObservedAdditions)
     {
-        var presentIds = after.Members.Select(item => item.BackendItemId).ToHashSet(StringComparer.Ordinal);
+        var afterCounts = EntryCounts(after.Members);
+        var beforeCounts = before?.BackendPlaylistId == after.BackendPlaylistId
+            ? EntryCounts(before.Members)
+            : new Dictionary<string, int>(StringComparer.Ordinal);
         var included = plan.Entries.Where(item => item.Status == PlaylistPreviewEntryStatus.Included && item.LibraryTrackId.HasValue).ToArray();
-        var membershipByLibraryTrack = memberships.ToDictionary(item => item.LibraryTrackId);
-        var preexistingIds = before?.BackendPlaylistId == after.BackendPlaylistId
-            ? before.Members.Select(item => item.BackendItemId).ToHashSet(StringComparer.Ordinal)
-            : new HashSet<string>(StringComparer.Ordinal);
+        // One membership per media-server item; a library merge can leave two pointing at one library song.
+        var membershipByEntry = memberships.GroupBy(item => item.TargetEntryId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.OrderByDescending(item => item.Active)
+                .ThenBy(item => item.RemovalConfirmedAt.HasValue).ThenByDescending(item => item.UpdatedAt).First(), StringComparer.Ordinal);
+        var includedEntryIds = included.Select(item => item.BackendItemId!).ToHashSet(StringComparer.Ordinal);
         var includedLibraryTrackIds = included.Select(item => item.LibraryTrackId!.Value).ToHashSet();
         foreach (var entry in included.Where(item => !requireObservedAdditions ||
-                     presentIds.Contains(item.BackendItemId!)))
+                     afterCounts.ContainsKey(item.BackendItemId!)))
         {
-            membershipByLibraryTrack.TryGetValue(entry.LibraryTrackId!.Value, out var membership);
-            // Existing manual entries, including manually re-added former sync entries, stay manual.
-            if (preexistingIds.Contains(entry.BackendItemId!) &&
+            membershipByEntry.TryGetValue(entry.BackendItemId!, out var membership);
+            // A linked playlist's order is the sync's: a song already in it that is a source entry's library copy is
+            // claimed like one the sync added. A one-time import only adds, so what was there stays the listener's.
+            if (link.ImportMode == PlaylistImportMode.OneTime && beforeCounts.ContainsKey(entry.BackendItemId!) &&
                 (membership == null || (!membership.Active && membership.RemovalConfirmedAt.HasValue))) continue;
             if (membership == null)
             {
@@ -1542,23 +1575,51 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                     CreatedAt = _clock.UtcNow
                 };
                 db.PlaylistTargetMemberships.Add(membership);
-                membershipByLibraryTrack.Add(membership.LibraryTrackId, membership);
+                membershipByEntry.Add(membership.TargetEntryId, membership);
             }
+            membership.LibraryTrackId = entry.LibraryTrackId!.Value;
             membership.LastKnownPosition = entry.TargetPosition!.Value; membership.Active = true;
             membership.RemovalConfirmedAt = null;
             membership.UpdatedAt = _clock.UtcNow; membership.Revision++;
         }
-        if (link.MirrorStaleEntries)
-            foreach (var stale in memberships.Where(item =>
-                         (item.Active || item.RemovalConfirmedAt == null) && !includedLibraryTrackIds.Contains(item.LibraryTrackId)))
-            {
-                var removed = removalVerified &&
-                              !presentIds.Contains(stale.TargetEntryId);
-                stale.Active = !removed;
-                stale.RemovalConfirmedAt = removed ? _clock.UtcNow : null;
-                stale.UpdatedAt = _clock.UtcNow;
-                stale.Revision++;
-            }
+        // An owned entry the plan no longer writes is stale when the link mirrors removals, when this write was asked to
+        // take it out, or when its library song is now written as another item.
+        foreach (var stale in memberships.Where(item =>
+                     (item.Active || item.RemovalConfirmedAt == null) && !includedEntryIds.Contains(item.TargetEntryId) &&
+                     (link.MirrorStaleEntries || removable.Contains(item.TargetEntryId) ||
+                      includedLibraryTrackIds.Contains(item.LibraryTrackId))))
+        {
+            // The listener may have their own copy of the same song, which stays: one entry fewer is the removal.
+            var left = afterCounts.GetValueOrDefault(stale.TargetEntryId);
+            var removed = removalVerified &&
+                          (left == 0 || left < beforeCounts.GetValueOrDefault(stale.TargetEntryId));
+            stale.Active = !removed;
+            stale.RemovalConfirmedAt = removed ? _clock.UtcNow : null;
+            stale.UpdatedAt = _clock.UtcNow;
+            stale.Revision++;
+        }
+    }
+
+    private static Dictionary<string, int> EntryCounts(IEnumerable<BackendPlaylistMember> members) =>
+        members.GroupBy(item => item.BackendItemId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+
+    private static async Task<PlaylistTargetClaims> FindTargetClaimsAsync(
+        AllstarrDbContext db, PlaylistLinkRecord link, PlaylistMaterializationPlan plan, BackendPlaylistSnapshot before,
+        IReadOnlyCollection<PlaylistOwnedEntry> owned, CancellationToken cancellationToken)
+    {
+        var targetIds = before.Members.Select(item => item.BackendItemId).ToArray();
+        if (targetIds.Length == 0) return PlaylistTargetClaims.None;
+        var itemIds = targetIds.Concat(plan.Entries.Select(item => item.BackendItemId).OfType<string>())
+            .Distinct(StringComparer.Ordinal).ToArray();
+        // Songs the media server has since lost still say which recording they were.
+        var tracks = await db.LibraryTracks.AsNoTracking()
+            .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId && itemIds.Contains(item.BackendItemId))
+            .ToListAsync(cancellationToken);
+        var tracksByItem = tracks.GroupBy(item => item.BackendItemId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.OrderBy(item => LibraryTrackRecord.IsGone(item.IndexedAt))
+                .ThenByDescending(item => item.CanonicalRecordingId.HasValue).ThenBy(item => item.Id).First(), StringComparer.Ordinal);
+        return PlaylistTargetClaim.Find(plan.Entries, targetIds, tracksByItem, owned);
     }
 
     private static async Task<MaterializationVerification> VerifyMaterializationAsync(
@@ -1567,21 +1628,17 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
         PlaylistMaterializationPlan plan,
         BackendPlaylistSnapshot? before,
         BackendPlaylistSnapshot after,
-        IReadOnlyCollection<PlaylistTargetMembershipRecord> memberships,
+        IReadOnlySet<string> removable,
         string? verificationError,
         CancellationToken cancellationToken)
     {
-        var planned = plan.OrderedBackendItemIds.ToHashSet(StringComparer.Ordinal);
-        var syncOwned = memberships
-            .Where(item => item.Active || item.RemovalConfirmedAt == null)
-            .Select(item => item.TargetEntryId)
-            .ToHashSet(StringComparer.Ordinal);
+        // The planned songs, then every other entry that was there, the listener's extra copies of a song included; a
+        // song the write was asked to take out is one entry fewer.
+        var consumed = plan.OrderedBackendItemIds.Concat(removable).ToHashSet(StringComparer.Ordinal);
         var expectedIds = plan.OrderedBackendItemIds
             .Concat((before?.Members ?? [])
                 .Select(item => item.BackendItemId)
-                .Where(item => !planned.Contains(item))
-                .Where(item => link.ImportMode == PlaylistImportMode.OneTime || !link.MirrorStaleEntries || !syncOwned.Contains(item)))
-            .Distinct(StringComparer.Ordinal)
+                .Where(item => !consumed.Remove(item)))
             .ToArray();
         var durations = await db.LibraryTracks.AsNoTracking()
             .Where(item =>
@@ -1651,7 +1708,8 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
     private async Task<PlaylistOrchestrationResult> RecordFailureAsync(
         Guid runId, PlaylistLinkRecord link, PlaylistMaterializationPlan plan, PlaylistSyncState state, string code,
         BackendPlaylistSnapshot? before, bool backendWriteAttempted, CancellationToken cancellationToken,
-        string? recoveryPlaylistId = null, BackendPlaylistSnapshot? recovered = null)
+        string? recoveryPlaylistId = null, BackendPlaylistSnapshot? recovered = null,
+        IReadOnlySet<string>? removable = null)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -1673,6 +1731,7 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
                 var memberships = await db.PlaylistTargetMemberships
                     .Where(item => item.PlaylistLinkId == link.Id).ToListAsync(cancellationToken);
                 PersistMembershipEvidence(db, run.Id, link, plan, before, recovered, memberships,
+                    removable ?? new HashSet<string>(StringComparer.Ordinal),
                     removalVerified: true, requireObservedAdditions: true);
             }
             trackedLink.TargetPlaylistId = recoveryPlaylistId;

@@ -48,7 +48,7 @@ The import only recognises known settings; it never copies unknown keys.
 | Shared service accounts | Deezer, Qobuz and Spotify sign-ins are stored encrypted as Shared accounts, then tested. An account is switched on only when a check that needs the sign-in passed. Otherwise it stays off, and the reason says what happened: the sign-in was rejected or has expired, the service couldn't be reached, it limited requests, or it has no check. An example value from version 2's sample file, such as `your-deezer-arl-token`, counts as not set. |
 | Personal service accounts | Last.fm and ListenBrainz sign-ins are attached only to the administrator who runs the import, and turned on only after a successful connection check. |
 | Media-server identity | Taken from the verified signed-in administrator. Imported user IDs never grant access. |
-| Spotify playlists | Each entry in `SPOTIFY_IMPORT_PLAYLISTS` becomes a playlist link for the importing administrator, linked to the media-server playlist named in the entry, with its schedule. It uses source order and keeps songs you added by hand. An entry that lacks a Spotify account is listed for review instead. |
+| Spotify playlists | Each entry in `SPOTIFY_IMPORT_PLAYLISTS` becomes a playlist link for the importing administrator, linked to the media-server playlist named in the entry, with its schedule. It uses source order, including for songs already in that playlist, and keeps the songs that aren't in the source after the source's songs. An entry that lacks a Spotify account is listed for review instead. |
 | Extension registries | Imported off, without fetching or installing anything. |
 | Obsolete or unknown | Reported and left behind. |
 

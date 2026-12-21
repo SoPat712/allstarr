@@ -348,9 +348,11 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
             if (Conflicts(request, current))
                 return new(BackendPlaylistTargetStatus.Conflict, UpstreamStatus: currentResult.UpstreamStatus, ErrorCode: "target-revision-conflict");
 
-            var desired = BuildFinalOrder(current, request);
+            // Every entry as the write leaves it, extra copies of a song included; moves place each song's first entry.
+            var wanted = request.FinalOrder(current.Members.Select(member => member.BackendItemId));
+            var desired = wanted.Distinct(StringComparer.Ordinal).ToArray();
             var metadataMatches = current.Name == request.Metadata.Name && current.Description == request.Metadata.Description;
-            if (current.Members.Select(member => member.BackendItemId).SequenceEqual(desired) && metadataMatches && request.Metadata.Artwork == null)
+            if (current.Members.Select(member => member.BackendItemId).SequenceEqual(wanted) && metadataMatches && request.Metadata.Artwork == null)
                 return Success(current, changed: false, []);
 
             // Jellyfin resolves reorder and removal permissions from the caller's user, so a server
@@ -363,6 +365,8 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
                 .Where(member => !request.PreserveExistingOrder && request.RemoveStaleSyncOwnedItems &&
                                  staleOwned.Contains(member.BackendItemId) &&
                                  !request.OrderedBackendItemIds.Contains(member.BackendItemId, StringComparer.Ordinal))
+                // The sync added the song once; another copy of it is the listener's.
+                .DistinctBy(member => member.BackendItemId, StringComparer.Ordinal)
                 .ToArray();
             var remaining = current.Members.Select(member => member.BackendItemId).ToList();
             if (staleMembers.Length > 0 && !actsAsUser)
@@ -392,16 +396,21 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
             var afterMembership = await ReadAsync(context, current.BackendPlaylistId, cancellationToken);
             if (!afterMembership.IsSuccess)
                 return ConvertFailure<BackendPlaylistWriteReceipt, BackendPlaylistSnapshot>(afterMembership, current.BackendPlaylistId);
-            var desiredSet = desired.ToHashSet(StringComparer.Ordinal);
+            // Jellyfin leaves out a song it no longer has without an error, so a planned song can be missing here. The
+            // songs that are there are still put in order; the missing one shows as a count the sync couldn't verify.
+            // Stopping instead would leave the songs just added at the end, and unowned once the next sync finds them.
+            var landed = afterMembership.Value!.Members.Select(member => member.BackendItemId).ToHashSet(StringComparer.Ordinal);
+            var placed = desired.Where(landed.Contains).ToArray();
+            var desiredSet = placed.ToHashSet(StringComparer.Ordinal);
             if (!request.PreserveExistingOrder && !actsAsUser)
             {
                 if (!afterMembership.Value!.Members.Select(member => member.BackendItemId)
-                        .Where(desiredSet.Contains).SequenceEqual(desired))
+                        .Where(desiredSet.Contains).SequenceEqual(placed))
                     unsupported.Add("order");
             }
             else if (!request.PreserveExistingOrder)
             {
-                foreach (var movePlan in PlanMoves(afterMembership.Value!.Members, desired))
+                foreach (var movePlan in PlanMoves(afterMembership.Value!.Members, placed))
                 {
                     var move = await SendAsync(context, HttpMethod.Post,
                         $"Playlists/{Escape(current.BackendPlaylistId)}/Items/{Escape(movePlan.EntryId)}/Move/{movePlan.TargetIndex}",
@@ -550,18 +559,6 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
 
     private static long? MillisecondsFromTicks(long? ticks) =>
         ticks > 0 ? ticks / TimeSpan.TicksPerMillisecond : null;
-
-    private static IReadOnlyList<string> BuildFinalOrder(
-        BackendPlaylistSnapshot current,
-        BackendPlaylistWriteRequest request)
-    {
-        var requested = request.OrderedBackendItemIds.ToHashSet(StringComparer.Ordinal);
-        var syncOwned = request.SyncOwnedBackendItemIds.ToHashSet(StringComparer.Ordinal);
-        var preserved = current.Members.Select(member => member.BackendItemId)
-            .Where(id => !requested.Contains(id))
-            .Where(id => !request.RemoveStaleSyncOwnedItems || !syncOwned.Contains(id));
-        return request.OrderedBackendItemIds.Concat(preserved).Distinct(StringComparer.Ordinal).ToArray();
-    }
 
     internal static IReadOnlyList<(IReadOnlyList<string> Ids, int Position)> PlanInserts(
         IReadOnlyList<string> current,

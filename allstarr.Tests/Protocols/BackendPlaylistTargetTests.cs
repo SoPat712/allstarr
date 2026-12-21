@@ -930,6 +930,8 @@ public sealed partial class BackendPlaylistTargetTests
         private readonly string _initialId;
         public bool EmptyNewPlaylistArtwork { get; set; }
         public HashSet<string> MissingItemIds { get; } = [];
+        // Jellyfin 10.11 has no insert position: every add lands at the end and only a move puts it in place.
+        public bool AppendsEveryAdd { get; set; }
         public Dictionary<string, string> ItemTypes { get; } = [];
 
         public Dictionary<string, PlaylistState> Playlists { get; } = [];
@@ -1044,10 +1046,11 @@ public sealed partial class BackendPlaylistTargetTests
                 if (!query.ContainsKey("Ids")) return new(EditProbeStatus);
                 MutationCount++;
                 var members = Playlists[path.Split('/')[1]].Members;
-                var position = query.TryGetValue("position", out var positions)
+                var position = !AppendsEveryAdd && query.TryGetValue("position", out var positions)
                     ? Math.Clamp(int.Parse(positions.Single()), 0, members.Count)
                     : members.Count;
-                members.InsertRange(position, SplitCsv(query, "Ids"));
+                // Jellyfin leaves out, without an error, a song it does not have.
+                members.InsertRange(position, SplitCsv(query, "Ids").Where(id => !MissingItemIds.Contains(id)));
                 return new(HttpStatusCode.NoContent);
             }
             if (request.Method == HttpMethod.Post && path.Contains("/Move/", StringComparison.Ordinal))

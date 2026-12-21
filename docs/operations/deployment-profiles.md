@@ -177,7 +177,7 @@ Each Spotify playlist becomes a playlist link owned by the administrator who ran
 - The first sync of each playlist starts about 15 minutes after the import, one playlist every two minutes. After that, each follows its schedule.
 - Until its first sync, a playlist shows only the songs already in the media-server playlist.
 - A sync writes the songs you own into the media-server playlist. Streamed songs appear in the playlist when apps open it through Allstarr. The playlist's name, description and cover stay as they are.
-- Songs you added to the playlist yourself stay. The old "local tracks first or last" rule is gone; songs follow the source order.
+- Songs follow the source order, including songs that were already in the media-server playlist. Songs that aren't in the source stay, after the source's songs. The old "local tracks first or last" rule is gone.
 - An old entry without a media-server playlist id is linked to the playlist with exactly that name, when there is exactly one. With none or several, it is listed under **Needs you after the import** and is not imported.
 - A playlist whose Spotify account did not pass its check is imported paused, with the reason. Sign in to Spotify again in **Sources → Accounts**, then resume the playlist in **Library → Playlists**; it syncs right away.
 - A playlist that needed something the import couldn't find, such as a Spotify account, is listed under **Needs you after the import** and is not imported. Connect the account and run the import again, or add the playlist with **Import playlist** in **Library → Playlists**.

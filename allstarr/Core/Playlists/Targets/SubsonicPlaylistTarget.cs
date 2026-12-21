@@ -299,7 +299,7 @@ public sealed class SubsonicPlaylistTarget : IBackendPlaylistTarget
             var current = currentResult.Value!;
             if (Conflicts(request, current))
                 return new(BackendPlaylistTargetStatus.Conflict, UpstreamStatus: currentResult.UpstreamStatus, ErrorCode: "target-revision-conflict");
-            var desired = BuildFinalOrder(current, request);
+            var desired = request.FinalOrder(current.Members.Select(member => member.BackendItemId));
             var membershipMatches = current.Members.Select(member => member.BackendItemId).SequenceEqual(desired);
             var metadataMatches = MetadataMatches(current, request.Metadata);
             if (membershipMatches && metadataMatches)
@@ -445,18 +445,6 @@ public sealed class SubsonicPlaylistTarget : IBackendPlaylistTarget
 
     private static long? MillisecondsFromSeconds(long? seconds) =>
         seconds > 0 && seconds <= long.MaxValue / 1000 ? seconds * 1000 : null;
-
-    private static IReadOnlyList<string> BuildFinalOrder(
-        BackendPlaylistSnapshot current,
-        BackendPlaylistWriteRequest request)
-    {
-        var requested = request.OrderedBackendItemIds.ToHashSet(StringComparer.Ordinal);
-        var syncOwned = request.SyncOwnedBackendItemIds.ToHashSet(StringComparer.Ordinal);
-        var preserved = current.Members.Select(member => member.BackendItemId)
-            .Where(id => !requested.Contains(id))
-            .Where(id => !request.RemoveStaleSyncOwnedItems || !syncOwned.Contains(id));
-        return request.OrderedBackendItemIds.Concat(preserved).Distinct(StringComparer.Ordinal).ToArray();
-    }
 
     private static BackendPlaylistTargetResult<T> ConvertFailure<T>(HttpResult result, string? recoveryId = null) =>
         new(MapStatus(result.Status, result.ErrorCode), UpstreamStatus: result.Status, ErrorCode: result.ErrorCode ?? $"upstream-{(int)result.Status}", RecoveryPlaylistId: recoveryId);

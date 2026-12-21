@@ -158,8 +158,10 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             var link = await verify.PlaylistLinks.SingleAsync();
             Assert.Equal(targetId, link.TargetPlaylistId);
             Assert.Equal(existing ? PlaylistDestinationMode.Existing : PlaylistDestinationMode.New, link.DestinationMode);
-            Assert.Equal([_trackTwo], await verify.PlaylistTargetMemberships.Where(item => item.Active)
-                .Select(item => item.LibraryTrackId).ToListAsync());
+            // The song the listener already had is the source's first song, so the sync claims it once it sees it there.
+            Assert.Equal((existing ? new[] { _trackOne, _trackTwo } : [_trackTwo]).Order(),
+                (await verify.PlaylistTargetMemberships.Where(item => item.Active)
+                    .Select(item => item.LibraryTrackId).ToListAsync()).Order());
         }
         _target.WriteStatus = BackendPlaylistTargetStatus.Success;
         await _service.RunAsync(Context(), new(_link, 1101));
@@ -169,8 +171,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         await ConfirmEmptySourceAsync();
         await _service.RunAsync(Context(), new(_link, 1102));
         var after = await _target.ReadAsync(new("backend", "principal"), targetId, default);
-        Assert.Equal(existing ? ["local-1", "manual"] : new[] { "manual" },
-            after.Value!.Members.Select(item => item.BackendItemId));
+        Assert.Equal(["manual"], after.Value!.Members.Select(item => item.BackendItemId));
         Assert.Equal(existing ? 0 : 1, _target.CreateCalls);
     }
 
@@ -198,8 +199,9 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         await _service.RunAsync(Context(), new(_link, 1103));
         Assert.Equal(_target.RecoveryPlaylistId, _target.LastWrite!.BackendPlaylistId);
         Assert.Equal(1, _target.CreateCalls);
+        // The rerun reads the song in the playlist and only then claims it, as the source's song it is.
         await using var final = await _factory.CreateDbContextAsync();
-        Assert.Empty(await final.PlaylistTargetMemberships.ToListAsync());
+        Assert.Equal("local-1", Assert.Single(await final.PlaylistTargetMemberships.ToListAsync()).TargetEntryId);
     }
 
     [Theory]
@@ -1661,7 +1663,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
     [InlineData(false, true)]
     [InlineData(true, true)]
     [Trait("Lane", "ReleaseCritical")]
-    public async Task UpgradePreservesAManuallyReaddedFormerSyncSong(bool sourceStillContainsSong, bool confirmationMigrationAlreadyApplied)
+    public async Task UpgradeKeepsAManuallyReaddedFormerSyncSongUnlessTheSourceListsIt(bool sourceStillContainsSong, bool confirmationMigrationAlreadyApplied)
     {
         await using (var setup = await _factory.CreateDbContextAsync())
         {
@@ -1691,16 +1693,17 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         await _service.RunAsync(Context(), new(_link, 1063));
         Assert.Empty(_target.LastWrite!.SyncOwnedBackendItemIds);
         await using (var verify = await _factory.CreateDbContextAsync())
-            Assert.Empty(await verify.PlaylistTargetMemberships.Where(item => item.Active).ToListAsync());
+            Assert.Equal(sourceStillContainsSong ? 1 : 0, await verify.PlaylistTargetMemberships.CountAsync(item => item.Active));
         var after = await _target.ReadAsync(new BackendPlaylistTargetContext("backend", "principal"), "target-created", default);
         Assert.Equal(["local-1"], after.Value!.Members.Select(item => item.BackendItemId));
 
+        // Once the source lists the song again the sync owns it, so it follows the source out; otherwise it stays.
         _source.Snapshot = Snapshot("after-upgrade-source-removed");
         if (sourceStillContainsSong) await ConfirmEmptySourceAsync();
         await _service.RunAsync(Context(), new(_link, 1064));
-        Assert.Empty(_target.LastWrite!.SyncOwnedBackendItemIds);
+        Assert.Equal(sourceStillContainsSong ? new[] { "local-1" } : [], _target.LastWrite!.SyncOwnedBackendItemIds);
         var final = await _target.ReadAsync(new BackendPlaylistTargetContext("backend", "principal"), "target-created", default);
-        Assert.Equal(["local-1"], final.Value!.Members.Select(item => item.BackendItemId));
+        Assert.Equal(sourceStillContainsSong ? [] : new[] { "local-1" }, final.Value!.Members.Select(item => item.BackendItemId));
     }
 
     [Theory]
@@ -1741,7 +1744,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
     }
 
     [Fact]
-    public async Task SyncDoesNotReclaimASongManuallyReaddedAfterItsOwnedCopyWasRemoved()
+    public async Task SyncReclaimsASongReaddedByHandOnceTheSourceListsItAgain()
     {
         await using (var setup = await _factory.CreateDbContextAsync())
         {
@@ -1757,12 +1760,12 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         _source.Snapshot = Snapshot("manual-reappears", Entry(0, "one-again", "source-1", "One"));
         await _service.RunAsync(Context(), new(_link, 1013));
         await using (var verify = await _factory.CreateDbContextAsync())
-            Assert.Empty(await verify.PlaylistTargetMemberships.Where(item => item.Active).ToListAsync());
+            Assert.Equal("local-1", Assert.Single(await verify.PlaylistTargetMemberships.Where(item => item.Active).ToListAsync()).TargetEntryId);
         _source.Snapshot = Snapshot("remove-source-again");
         await ConfirmEmptySourceAsync();
         await _service.RunAsync(Context(), new(_link, 1014));
         var after = await _target.ReadAsync(new BackendPlaylistTargetContext("backend", "principal"), "target-created", default);
-        Assert.Equal(["local-1"], after.Value!.Members.Select(item => item.BackendItemId));
+        Assert.Empty(after.Value!.Members);
     }
 
     [Theory]
@@ -1794,7 +1797,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
     }
 
     [Fact]
-    public async Task SyncNeverClaimsOrRemovesAPreexistingManualSong()
+    public async Task SyncClaimsAPreexistingSourceSongButNeverAManualOne()
     {
         await using (var setup = await _factory.CreateDbContextAsync())
         {
@@ -1803,23 +1806,25 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             link.MirrorStaleEntries = true;
             await setup.SaveChangesAsync();
         }
-        _target.Seed("existing", ["local-1"]);
+        _target.Seed("existing", ["manual", "local-1"]);
         _source.Snapshot = Snapshot("with-both",
             Entry(0, "first", "source-1", "One"), Entry(1, "second", "source-2", "Two"));
         await _service.RunAsync(Context(), new(_link, 1001));
+        var synced = await _target.ReadAsync(new BackendPlaylistTargetContext("backend", "principal"), "existing", default);
+        Assert.Equal(["local-1", "local-2", "manual"], synced.Value!.Members.Select(item => item.BackendItemId));
         await using (var verify = await _factory.CreateDbContextAsync())
         {
             var owned = await verify.PlaylistTargetMemberships.Where(item => item.Active).ToListAsync();
-            Assert.Equal("local-2", Assert.Single(owned).TargetEntryId);
+            Assert.Equal(["local-1", "local-2"], owned.Select(item => item.TargetEntryId).Order());
         }
 
         _source.Snapshot = Snapshot("removed-both");
         await ConfirmEmptySourceAsync();
         await _service.RunAsync(Context(), new(_link, 1002));
 
-        Assert.Equal(["local-2"], _target.LastWrite!.SyncOwnedBackendItemIds);
+        Assert.Equal(["local-1", "local-2"], _target.LastWrite!.SyncOwnedBackendItemIds.Order());
         var after = await _target.ReadAsync(new BackendPlaylistTargetContext("backend", "principal"), "existing", default);
-        Assert.Equal(["local-1"], after.Value!.Members.Select(item => item.BackendItemId));
+        Assert.Equal(["manual"], after.Value!.Members.Select(item => item.BackendItemId));
         await using var final = await _factory.CreateDbContextAsync();
         Assert.Empty(await final.PlaylistTargetMemberships.Where(item => item.Active).ToListAsync());
     }
@@ -3000,11 +3005,14 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             WriteStarted?.TrySetResult();
             if (WriteBlock != null)
                 await WriteBlock.WaitAsync(cancellationToken);
-            var retained = (LastSnapshot?.BackendPlaylistId == request.BackendPlaylistId ? LastSnapshot?.Members ?? [] : [])
-                .Select(item => item.BackendItemId)
-                .Where(id => IgnoreRemovals || !request.RemoveStaleSyncOwnedItems || !request.SyncOwnedBackendItemIds.Contains(id));
+            var current = (LastSnapshot?.BackendPlaylistId == request.BackendPlaylistId ? LastSnapshot?.Members ?? [] : [])
+                .Select(item => item.BackendItemId).ToArray();
+            var written = IgnoreRemovals
+                ? new BackendPlaylistWriteRequest(request.Mode, request.Metadata, request.OrderedBackendItemIds,
+                    request.IdempotencyKey).FinalOrder(current)
+                : request.FinalOrder(current);
             LastSnapshot = WriteStatus == BackendPlaylistTargetStatus.Success
-                ? Backend(request.BackendPlaylistId ?? "target-created", request.OrderedBackendItemIds.Concat(retained).Distinct())
+                ? Backend(request.BackendPlaylistId ?? "target-created", written)
                 : FailedWriteMembers == null ? null : Backend(RecoveryPlaylistId!, FailedWriteMembers);
             var receipt = WriteStatus != BackendPlaylistTargetStatus.Success || LastSnapshot == null
                 ? null

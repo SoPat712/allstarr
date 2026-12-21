@@ -205,6 +205,18 @@ public sealed record BackendPlaylistWriteRequest
     public IReadOnlyList<string> SyncOwnedBackendItemIds { get; }
     public bool RemoveStaleSyncOwnedItems { get; }
     public string? RecoveryPlaylistId { get; }
+
+    /// <summary>
+    /// The playlist this write asks for, given what it holds now: the requested songs in order, then everything else in
+    /// its current order. A requested song uses its first entry; a sync-owned song being removed loses one entry. Any other
+    /// copy of a song stays, since the sync only ever adds a song once and the rest were put there by the listener.
+    /// </summary>
+    public IReadOnlyList<string> FinalOrder(IEnumerable<string> currentItemIds)
+    {
+        var consumed = OrderedBackendItemIds.ToHashSet(StringComparer.Ordinal);
+        if (RemoveStaleSyncOwnedItems) consumed.UnionWith(SyncOwnedBackendItemIds);
+        return OrderedBackendItemIds.Concat(currentItemIds.Where(id => !consumed.Remove(id))).ToArray();
+    }
 }
 
 public sealed record BackendPlaylistTargetResult<T>(

@@ -456,8 +456,18 @@ public sealed class PlaylistVirtualizationService(
         if (own && authorizedTarget != null)
         {
             static string Key(string id) => id.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
-            var shown = tracks.Where(item => item.RouteKind == TrackRouteKind.Local).Select(item => Key(item.BackendItemId)).ToHashSet(StringComparer.Ordinal);
-            var added = ToTargetVirtualTracks(authorizedTarget).Where(item => shown.Add(Key(item.BackendItemId))).ToArray();
+            // Each source song shown stands for its one entry in the playlist; any other copy is the listener's and shows
+            // after the source's songs, as it sits in the playlist itself.
+            var shown = tracks.Where(item => item.RouteKind == TrackRouteKind.Local)
+                .GroupBy(item => Key(item.BackendItemId), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, _ => 1, StringComparer.Ordinal);
+            var added = ToTargetVirtualTracks(authorizedTarget).Where(item =>
+            {
+                var key = Key(item.BackendItemId);
+                if (shown.GetValueOrDefault(key) == 0) return true;
+                shown[key]--;
+                return false;
+            }).ToArray();
             if (added.Length > 0)
             {
                 // A song the media server no longer has may linger in its playlist; it is not a song to show.
