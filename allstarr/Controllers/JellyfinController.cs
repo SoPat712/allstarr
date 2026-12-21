@@ -496,11 +496,11 @@ public partial class JellyfinController : ControllerBase
             : null;
         if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId) || PlaylistIdHelper.IsExternalPlaylist(itemId))
         {
-            var cover = await _virtualPlaylistProtocolAdapter.GetMixCoverAsync(
+            var found = await _virtualPlaylistProtocolAdapter.GetMixCoverAsync(
                 HttpContext.GetProtocolExecutionContext(), itemId, HttpContext.RequestAborted);
-            if (cover != null)
+            if (found is { } cover)
                 return imageType.Equals("Primary", StringComparison.OrdinalIgnoreCase) && imageIndex == 0
-                    ? await _mixCoverImages.CreateResponseAsync(cover, HttpContext, cacheVariant: imageKey) : MissingExternalImage();
+                    ? await _mixCoverImages.CreateResponseAsync(cover.Input, HttpContext, owner: cover.Owner, cacheVariant: imageKey) : MissingExternalImage();
         }
 
         if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId))

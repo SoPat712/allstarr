@@ -1003,9 +1003,9 @@ public partial class SubsonicController : ControllerBase
         var mixCoverId = _virtualPlaylistProtocolAdapter.TryParseMixCoverId(id, out var mixPlaylistId);
         if (mixCoverId || _virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(id) || PlaylistIdHelper.IsExternalPlaylist(id))
         {
-            var cover = await _virtualPlaylistProtocolAdapter.GetMixCoverAsync(
+            var found = await _virtualPlaylistProtocolAdapter.GetMixCoverAsync(
                 CurrentProtocolContext, mixCoverId ? mixPlaylistId : id, HttpContext.RequestAborted);
-            if (cover != null) return await _mixCoverImages.CreateResponseAsync(cover, HttpContext);
+            if (found is { } cover) return await _mixCoverImages.CreateResponseAsync(cover.Input, HttpContext, owner: cover.Owner);
             if (mixCoverId) return NotFound();
         }
 

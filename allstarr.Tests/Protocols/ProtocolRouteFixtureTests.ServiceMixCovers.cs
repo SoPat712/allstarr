@@ -102,7 +102,7 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     private static async Task SeedServiceMixCoverAsync(ProtocolFactory factory, Guid owner, string backend,
-        string provider, string sourceId, Guid link, Guid account, int count)
+        string provider, string sourceId, Guid link, Guid account, int count, string? artwork = null)
     {
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var snapshot = Guid.NewGuid();
@@ -132,6 +132,7 @@ public sealed partial class ProtocolRouteFixtureTests
             SnapshotVersion = 1,
             ProviderRevision = "1",
             Name = "Weekly songs",
+            ArtworkReferenceKey = artwork,
             PayloadSha256 = new('b', 64),
             CorrelationId = "cover-fixture",
             PublishedAt = DateTimeOffset.UtcNow

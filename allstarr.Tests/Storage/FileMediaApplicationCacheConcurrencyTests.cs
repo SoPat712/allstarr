@@ -95,6 +95,63 @@ public sealed class FileMediaApplicationCacheConcurrencyTests(ITestOutputHelper 
         }
     }
 
+    [Fact]
+    public async Task BurstOfWritesPastTheQueueKeepsEveryEntry()
+    {
+        const string read = "artwork:payload:v1:burst-read";
+        var keys = Enumerable.Range(0, 200).Select(index => $"artwork:payload:v1:burst-write-{index}").ToArray();
+        using (var cache = Cache())
+        {
+            Assert.True(await cache.SetStringAsync(read, "read"));
+            await cache.FlushWritesAsync();
+            // Each read from disk queues its last-use update, so these take half of the write queue.
+            for (var index = 0; index < 64; index++) Assert.Equal("read", await cache.GetStringAsync(read));
+            var accepted = await Task.WhenAll(keys.Select(key => cache.SetStringAsync(key, "value " + key)))
+                .WaitAsync(TimeSpan.FromSeconds(60));
+            output.WriteLine($"Accepted {accepted.Count(item => item)} of {keys.Length} writes after 64 reads.");
+            Assert.All(accepted, Assert.True);
+            await cache.FlushWritesAsync().WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        using var reopened = Cache();
+        foreach (var key in keys) Assert.Equal("value " + key, await reopened.GetStringAsync(key));
+    }
+
+    [Fact]
+    public async Task FullQueueWritesTheNewestValueAndRemovalDirectly()
+    {
+        const string key = "artwork:payload:v1:newest";
+        const string removed = "artwork:payload:v1:removed";
+        using var memory = new MemoryApplicationCache(new SystemPlatformClock());
+        using (var cache = Cache())
+        {
+            var hybrid = new HybridApplicationCache(memory, cache);
+            Assert.True(await cache.SetStringAsync(key, "first"));
+            Assert.True(await cache.SetStringAsync(removed, "to remove"));
+            await cache.FlushWritesAsync();
+            var gate = (SemaphoreSlim)typeof(FileMediaApplicationCache).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cache)!;
+            await gate.WaitAsync();
+            Task<bool> newest, removal;
+            try
+            {
+                // With the writer held, an older value of the key waits in the queue and fillers take the rest of it.
+                Assert.True(await cache.SetStringAsync(key, "older"));
+                for (var index = 0; index < 127; index++)
+                    Assert.True(await cache.SetStringAsync($"artwork:payload:v1:filler-{index}", "filler"));
+                newest = cache.SetStringAsync(key, "newest");
+                removal = hybrid.DeleteAsync(removed);
+            }
+            finally { gate.Release(); }
+            Assert.True(await newest.WaitAsync(TimeSpan.FromSeconds(30)));
+            Assert.True(await removal.WaitAsync(TimeSpan.FromSeconds(30)));
+            await cache.FlushWritesAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal("newest", await cache.GetStringAsync(key));
+            Assert.Null(await cache.GetStringAsync(removed));
+        }
+        using var reopened = Cache();
+        Assert.Equal("newest", await reopened.GetStringAsync(key));
+        Assert.Null(await reopened.GetStringAsync(removed));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);

@@ -106,7 +106,8 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
                int.TryParse(value[(separator + 7)..], out var generation) && generation >= 0;
     }
 
-    public async Task<MixCoverInput?> GetMixCoverAsync(
+    // The owner comes back only for the listener's own service-artwork cover.
+    public async Task<(MixCoverInput Input, Guid? Owner)?> GetMixCoverAsync(
         ProtocolExecutionContext context, string id, CancellationToken cancellationToken)
     {
         VirtualPlaylistReadModel? playlist;
@@ -116,7 +117,7 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
             playlist = await playlists.ReadBySourceAsync(context, provider, sourceId, cancellationToken);
         }
         else playlist = await playlists.ReadAsync(context, id, cancellationToken);
-        return playlist?.MixCover;
+        return playlist?.MixCover is { } cover ? (cover, playlist.CoverOwnerFor(context)) : null;
     }
 
     private static string? CoverReference(VirtualPlaylistReadModel playlist) => playlist.MixCover is { } cover

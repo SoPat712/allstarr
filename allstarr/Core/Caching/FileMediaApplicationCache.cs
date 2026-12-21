@@ -226,7 +226,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
     }
 
     public Task<bool> SetStringAsync(string key, string value, TimeSpan? expiry = null) =>
-        Task.FromResult(QueueWrite(key, value, expiry));
+        WriteAsync(key, value, expiry);
 
     private async Task<bool> PersistEntryAsync(PendingWrite write)
     {
@@ -252,6 +252,8 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         await WaitForWriteAsync();
         try
         {
+            // A newer write of this key owns it now; this older value must not land after it.
+            if (IsSuperseded(write)) return true;
             if (write.ExpiresAt <= _clock.UtcNow) return false;
             var paths = PathsFor(key);
             Directory.CreateDirectory(paths.Directory);
@@ -303,11 +305,12 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         return await DeleteEntryAsync(key);
     }
 
-    private async Task<bool> DeleteEntryAsync(string key)
+    private async Task<bool> DeleteEntryAsync(string key, PendingWrite? write = null)
     {
         await WaitForWriteAsync();
         try
         {
+            if (write != null && IsSuperseded(write)) return false;
             var paths = PathsFor(key);
             var existed = File.Exists(paths.Payload) || File.Exists(paths.Metadata);
             DeleteFiles(key, paths);
@@ -936,8 +939,8 @@ public sealed partial class HybridApplicationCache(
         var saved = inMemory && await metadata.SetStringAsync(key, value, lifetime);
         var listener = httpContextAccessor?.HttpContext?.GetProtocolExecutionContext()?.Actor?.EffectiveUserId;
         if (ApplicationCachePayloadPolicy.IsRestartSafe(key))
-            media.QueueWrite(key, saved ? value : null, lifetime, listener);
-        else if (!inMemory) saved = media.QueueWrite(key, value, lifetime);
+            await media.WriteAsync(key, saved ? value : null, lifetime, listener);
+        else if (!inMemory) saved = await media.WriteAsync(key, value, lifetime);
         if (saved) NotifyWritten(key);
         return saved;
     }
@@ -957,7 +960,7 @@ public sealed partial class HybridApplicationCache(
         if (!ApplicationCachePayloadPolicy.IsValidKey(key)) return false;
         var inMemory = ApplicationCachePayloadPolicy.IsMemoryEligible(key);
         var deleted = inMemory && await metadata.DeleteAsync(key);
-        if (!inMemory || ApplicationCachePayloadPolicy.IsRestartSafe(key)) deleted |= media.QueueWrite(key, null);
+        if (!inMemory || ApplicationCachePayloadPolicy.IsRestartSafe(key)) deleted |= await media.WriteAsync(key, null);
         return deleted;
     }
     public async Task<bool> ExistsAsync(string key) => await GetStringAsync(key) is not null;

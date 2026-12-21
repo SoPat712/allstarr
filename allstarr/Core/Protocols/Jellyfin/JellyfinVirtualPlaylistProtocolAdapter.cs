@@ -402,20 +402,22 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
         return null;
     }
 
-    public async Task<MixCoverInput?> GetMixCoverAsync(
+    // The owner comes back only for the listener's own service-artwork cover; a tokenless image loader gets none.
+    public async Task<(MixCoverInput Input, Guid? Owner)?> GetMixCoverAsync(
         ProtocolExecutionContext? context, string id, CancellationToken cancellationToken)
     {
         using var resolving = RequestTiming.Current?.Stage("resolve");
         if (context == null)
         {
             if (!PlaylistVirtualizationService.TryParseProtocolId(id, out var linkId)) return null;
-            return (personalMixes == null ? null : await personalMixes.PublishedCoverAsync(linkId, cancellationToken))
+            var published = (personalMixes == null ? null : await personalMixes.PublishedCoverAsync(linkId, cancellationToken))
                 ?? (smartPlaylists == null ? null : await smartPlaylists.PublishedCoverAsync(linkId, cancellationToken));
+            return published == null ? null : (published, null);
         }
         var playlist = PlaylistIdHelper.IsExternalPlaylist(id)
             ? await ReadCoverBySourceAsync(context, id, cancellationToken)
             : await ReadViewAsync(context, id, cancellationToken);
-        return playlist?.MixCover;
+        return playlist?.MixCover is { } cover ? (cover, playlist.CoverOwnerFor(context)) : null;
     }
 
     private Task<VirtualPlaylistReadModel?> ReadCoverBySourceAsync(

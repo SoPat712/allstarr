@@ -59,6 +59,9 @@ public sealed record VirtualPlaylistReadModel(
     public string? BackendOwner { get; init; }
     public bool? BackendPublic { get; init; }
     public allstarr.Core.Music.MixCoverInput? MixCover { get; init; }
+    // A cover that is the service's own artwork is read with its owner's service account, so the owner is kept only
+    // when the owner is the one reading the playlist. Anyone else gets no owner and the service is never asked.
+    public Guid? CoverOwner { get; init; }
     // Yours, Feed or Followed for synced playlists, Mix for Allstarr's own mixes, Smart for smart playlists.
     public string? PlaylistKind { get; init; }
     public MixDetails? Mix { get; init; }
@@ -68,6 +71,10 @@ public sealed record VirtualPlaylistReadModel(
 
     // Mixes and smart playlists are Allstarr's own: apps play them but can't change or delete them.
     public bool IsAllstarrReadOnly() => PlaylistKind is MixKind or SmartKind;
+
+    // The owner whose service account may read this cover for the listener making the request.
+    public Guid? CoverOwnerFor(ProtocolExecutionContext context) =>
+        CoverOwner is { } owner && context.Actor?.EffectiveUserId == owner ? owner : null;
 }
 
 // What apps show for a mix published as a playlist: its kind (daily-1, discover-weekly, external…), its section on
@@ -524,7 +531,8 @@ public sealed class PlaylistVirtualizationService(
         return result with
         {
             Tracks = uniqueTracks,
-            MixCover = cover
+            MixCover = cover,
+            CoverOwner = cover?.ServiceArtwork != null && link.OwnerUserId == actor.EffectiveUserId ? link.OwnerUserId : null
         };
     }
 
