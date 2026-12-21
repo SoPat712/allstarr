@@ -156,7 +156,9 @@ async function openImport(page: Page) {
   await page.goto("/#/library/playlists");
   await page.getByRole("button", { name: "Import playlist", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Import a playlist" });
-  await dialog.getByText("Other playlist sources", { exact: true }).click();
+  // With only a Last.fm account there are no account playlists to list, so the public sources start open.
+  const other = dialog.locator("details.other-sources");
+  await expect(other).toHaveAttribute("open", "");
   await expect(dialog.getByRole("radio", { name: /Public ListenBrainz playlist/ })).toBeVisible();
   return dialog;
 }

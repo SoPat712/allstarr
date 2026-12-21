@@ -970,6 +970,7 @@
   <Dialog.Root bind:open={mobileMenuOpen}>
     <Dialog.Portal>
       <Dialog.Overlay class="dialog-overlay" />
+      <!-- eslint-disable-next-line no-restricted-syntax -- the phone navigation drawer, as above -->
       <Dialog.Content
         class="source-dialog mobile-menu-sheet"
         onCloseAutoFocus={event => {
