@@ -109,7 +109,10 @@ Open a playlist to see its songs and details. Its **Actions** menu has:
 
 **Remove from apps**, at the bottom of a playlist Allstarr keeps in sync with Jellyfin, stops syncing and takes the playlist out of your music apps. The source playlist, your matches and your settings stay. The confirmation lists any songs you added yourself in Jellyfin. **Undo**, or importing the same playlist again with **Keep in sync**, brings it back with its name, artwork, order and the songs you added.
 
-When a sync removes songs, it only removes songs it added itself. Songs you added stay put.
+In a playlist Allstarr keeps in sync, the source sets the order. A song that's in the source playlist takes its place in the source's order, even if it was in your media-server playlist before you linked it or you added it from an app. If the playlist has another file of that song but not the one Allstarr matched, Allstarr swaps it for the matched one, so each source song appears once.
+
+- **Drop songs the source drops** takes a song out once the source no longer has it. A song that now plays from a service instead of your library also leaves the media-server playlist; your apps still play it in its place through Allstarr.
+- **Keep songs added in your app** keeps the songs that aren't in the source. They stay after the source's songs, in the order you put them. A second copy of a song that's in the source counts as one of yours.
 
 Who can see an imported playlist follows your media server's playlist permissions. Each listener plays external songs through the accounts available to them, so a song can be playable for one person and not for another. To change sharing, use your media-server app; Allstarr doesn't keep its own share list.
 
@@ -318,7 +321,7 @@ A quick bit of vocabulary: a service is something Allstarr can talk to, and an a
 Open a service to see:
 
 - **Use this source**: **Everyone** sets the household default, and each listener can override it under **Just you**.
-- **Last 30 checks**, and under **Automatic routing**, any pause after repeated failures, with **Resume now**. Other sources keep playing during a pause.
+- **Last 30 checks**, and under **Automatic routing**, any pause after repeated failures, with **Resume now**. An extension whose sign-in has to be verified again is paused after its first refusal, for five minutes or until the sign-in helper (or you, from its **Sign-in** section) verifies it and its next check passes. Other sources keep playing during a pause, and a song found at another source plays from there.
 - **Settings, accounts and tests**: **Connect account**, **Measure playback start** and any **Server settings**.
 
 Every service and account says one word: **Working**, **Partly working**, **Sign in needed**, **Not working**, **Off** or **Not checked yet**, with a line saying what does and doesn't work ("Streaming isn't working. Metadata and Playlists work."). Who can use an account reads **Everyone in the household**, **Only you** or **Only** and a name.

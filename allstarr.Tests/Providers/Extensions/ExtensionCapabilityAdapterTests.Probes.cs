@@ -104,7 +104,8 @@ public sealed partial class ExtensionCapabilityAdapterTests
     [InlineData("return {success:false,error_type:'rate_limited',error_message:'Upstream busy',retry_after_seconds:77};", "rate-limited", 77)]
     [InlineData("return {success:false,error_type:'RATE_LIMIT_EXCEEDED',error_message:'Upstream busy',retry_after_seconds:77};", "rate-limited", 77)]
     [InlineData("throw Object.assign(new Error('Upstream busy'),{code:'RATE_LIMITED',retryAfterMs:77000});", "rate-limited", 77)]
-    [InlineData("return {success:false,needsVerification:true};", "verification-required", 0)]
+    // A sign-in to verify again pauses the source until the sign-in helper has had time to verify it.
+    [InlineData("return {success:false,needsVerification:true};", "verification-required", 300)]
     public async Task DownloadFailure_PreservesStructuredFailureReason(string failure, string expected, int retrySeconds)
     {
         var (outcome, observed) = await RunDeclaredQualityDownload(MixedQualityOptions,

@@ -108,10 +108,18 @@ public sealed record ProviderError
         "media-tools-unavailable",
         "Download processing requires ffmpeg and ffprobe on the server.");
 
+    public const string VerificationRequiredCode = "verification-required";
+
+    // The source's sign-in (its signed session) has to be verified again before it plays or downloads any song, so the
+    // source is paused, not the song. The sign-in helper usually verifies it within a minute and its check then ends the
+    // pause; without the helper it waits for an administrator, and the source is asked again after this wait.
+    internal static readonly TimeSpan VerificationRetryAfter = TimeSpan.FromMinutes(5);
+
     public static ProviderError DownloadVerificationRequired() => new(
         ProviderErrorKind.CapabilityUnavailable,
-        "verification-required",
-        "The download service requires verification.");
+        VerificationRequiredCode,
+        "The download service requires verification.",
+        VerificationRetryAfter);
 
     public static ProviderError BlockedByChallenge() => new(
         ProviderErrorKind.CapabilityUnavailable,

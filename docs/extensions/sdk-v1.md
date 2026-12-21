@@ -216,7 +216,8 @@ error from the provider) is retried at most twice. Each wait follows the
 response's `Retry-After` or the error's retry delay, defaults to one second, is
 capped at 120 seconds and is skipped when it would outlast the invocation's
 remaining time. Provider authentication errors retain the session; gateway
-session-invalid or verification-required responses start verification.
+session-invalid or verification-required responses start verification, and with
+the verifier on they queue it at once (at most once a minute per connection).
 Error-contract fields are returned to the script with the response.
 
 A sign-in belongs to the extension ID and the registry the package came from; packages installed from a direct link without a catalog share one sign-in. Updates from the same registry keep it; a package with the same ID from another source starts signed out. Uninstalling the last package of that source deletes its session, and uninstalling the last package of the extension deletes all of its runtime state.

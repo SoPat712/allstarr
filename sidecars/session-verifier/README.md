@@ -28,7 +28,14 @@ hand, you'll need to set both yourself. `./allstarr.sh enable sessions` removes 
 ## When it runs
 
 For extensions, Allstarr queues a verification when an extension is turned on, when a saved sign-in has expired or
-its renewal runs out within the next hour, and when an administrator chooses **Sign in**. The extension's page only
+its renewal runs out within the next hour, and when an administrator chooses **Sign in**. It also queues one at once
+when the service refuses a sign-in before its expiry, for example a download that answers **Verification required**:
+the service can drop a sign-in early, so the expiry it gave isn't trusted once a request has been refused. Refusals
+ask at most once a minute per connection however many songs fail together, and nothing new is queued while a
+verification is waiting or running, or while earlier failed ones for the same sign-in are backing off. Until the
+sign-in works again the source is paused for five minutes (its next passing check ends the pause sooner), so search
+and playback use your other sources' copies. A download refused this way waits for that verification while the play
+still has time, and is tried once more if it succeeds. The extension's page only
 offers the verification page by hand after the helper couldn't finish, or when the helper is off. The work is a
 durable job tied to the exact package and connection revision, with three attempts five minutes apart. After a
 restart, Allstarr checks the connection again. Signing out, removing the extension, or changing the account or the

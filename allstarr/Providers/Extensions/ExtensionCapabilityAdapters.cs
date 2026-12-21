@@ -221,6 +221,9 @@ public abstract class ExtensionCapabilityAdapterBase : IProviderUrlCapability, I
     protected static ProviderOutcome<T> Failure<T>(ProviderErrorKind kind) =>
         ProviderOutcome<T>.Failure(new ProviderError(kind));
 
+    private protected Func<Guid, DateTimeOffset, CancellationToken, Task<bool>>? SignedSessionVerificationWait =>
+        _sandbox.SignedSessionVerificationWait;
+
     private protected Task<ExtensionBoundedHttpPayload> FetchBytesAsync(
         Uri uri,
         int maximumBytes,
@@ -360,14 +363,37 @@ public sealed class ExtensionDownloadCapabilityAdapter : ExtensionCapabilityAdap
     public Task<ProviderOutcome<ProviderDownloadedArtifact>> DownloadAsync(ProviderExecutionContext context, ProviderDownloadRequest request, IProgress<ProviderDownloadProgress>? progress = null) =>
         DownloadAsync(context, request, prepareForStreaming: false, progress);
 
-    internal Task<ProviderOutcome<ProviderDownloadedArtifact>> DownloadAsync(
+    // A retry after the sign-in helper verified the connection needs at least this much of the request left, and a
+    // download waits no longer than the helper's usual run for it.
+    internal static readonly TimeSpan VerifiedRetryReserve = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan LongestVerificationWait = TimeSpan.FromSeconds(60);
+
+    internal async Task<ProviderOutcome<ProviderDownloadedArtifact>> DownloadAsync(
         ProviderExecutionContext context, ProviderDownloadRequest request, bool prepareForStreaming, IProgress<ProviderDownloadProgress>? progress = null,
         ExtensionProgressiveTransfer? progressive = null, DateTimeOffset? resolutionDeadline = null)
     {
         context.RequireResourceOwner(request.TrackId, ProviderResourceKind.Track);
         context.RequireIdempotencyKey();
-        if (artifacts == null || maximumArtifactBytes < 1)
-            return Task.FromResult(Failure<ProviderDownloadedArtifact>(ProviderErrorKind.CapabilityUnavailable));
+        if (artifacts is not { } resolver || maximumArtifactBytes < 1)
+            return Failure<ProviderDownloadedArtifact>(ProviderErrorKind.CapabilityUnavailable);
+        var outcome = await DownloadOnceAsync(resolver, context, request, prepareForStreaming, progress, progressive, resolutionDeadline);
+        // A refused sign-in is the connection's, not the song's: when the sign-in helper verifies it (or just has) in
+        // time, the download is tried once more before the play moves to another source.
+        if (outcome.Error?.Code == ProviderError.VerificationRequiredCode && context.Account != null &&
+            SignedSessionVerificationWait is { } wait && !context.CancellationToken.IsCancellationRequested &&
+            await wait(context.Account.AccountId, Min(context.Deadline - VerifiedRetryReserve, DateTimeOffset.UtcNow + LongestVerificationWait),
+                context.CancellationToken) &&
+            context.Deadline - DateTimeOffset.UtcNow > VerifiedRetryReserve / 2)
+            outcome = await DownloadOnceAsync(resolver, context, request, prepareForStreaming, progress, progressive, resolutionDeadline);
+        return outcome;
+    }
+
+    private static DateTimeOffset Min(DateTimeOffset left, DateTimeOffset right) => left < right ? left : right;
+
+    private Task<ProviderOutcome<ProviderDownloadedArtifact>> DownloadOnceAsync(ProviderDownloadArtifactResolver resolver,
+        ProviderExecutionContext context, ProviderDownloadRequest request, bool prepareForStreaming, IProgress<ProviderDownloadProgress>? progress,
+        ExtensionProgressiveTransfer? progressive, DateTimeOffset? resolutionDeadline)
+    {
         ExtensionArtifactInvocationScope? artifactScope = null;
         return InvokeAsync(context, "download", new { trackId = request.TrackId.Value, request.DurableJobId, workspaceId = request.Workspace.WorkspaceId, requestedQuality = request.RequestedQuality.ToString(), prepareForStreaming, context.IdempotencyKey }, value =>
         {
@@ -383,7 +409,7 @@ public sealed class ExtensionDownloadCapabilityAdapter : ExtensionCapabilityAdap
         }, requireAccount: accountRequired, openInvocationScope: () =>
         {
             artifactScope = ExtensionArtifactInvocationScope.Open(
-                artifacts, request.Workspace, request.DurableJobId, ProviderId, maximumArtifactBytes, context.CancellationToken);
+                resolver, request.Workspace, request.DurableJobId, ProviderId, maximumArtifactBytes, context.CancellationToken);
             artifactScope.SetProgressive(progressive);
             return artifactScope;
         }, resolutionDeadline: resolutionDeadline);

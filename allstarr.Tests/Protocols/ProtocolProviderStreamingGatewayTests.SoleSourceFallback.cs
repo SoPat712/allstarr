@@ -134,6 +134,45 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.SourceStarts);
     }
 
+    // A community source whose sign-in has to be verified again refuses at once. The play moves to another source's
+    // copy of the same recording, as for any other refusal.
+    [Fact]
+    public async Task SoleSourceFallback_SourceNeedingVerificationMovesToAnotherSourceWithinTheRequest()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(200), failure: ProviderError.DownloadVerificationRequired());
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Equal("matched", Assert.Single(fixture.Links).ExternalId.Value);
+        Assert.Equal(1, fixture.SourceStarts);
+        Assert.Contains(fixture.Log.Lines, line => line.StartsWith("Playback moved from community-source to qobuz (verification-required)", StringComparison.Ordinal));
+    }
+
+    // With no other copy, the refusal is the 503 an app skips the song on, with the source's wait as Retry-After, not a
+    // 502; a second play within the wait gets the same answer at once without asking the source again.
+    [Fact]
+    public async Task SoleSourceFallback_SourceNeedingVerificationWithNoOtherCopyAnswersWhenToAskAgain()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(200), found: false, failure: ProviderError.DownloadVerificationRequired());
+
+        var error = await Assert.ThrowsAsync<ProtocolProviderUnavailableException>(() => fixture.Open(TimeSpan.FromSeconds(30)));
+
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, error.StatusCode);
+        Assert.Equal(ProviderError.VerificationRetryAfter, error.RetryAfter);
+        Assert.False(error.Lasting);
+        Assert.Equal(503, allstarr.Controllers.JellyfinController.MapExternalStreamException(error).statusCode);
+        Assert.Empty(fixture.Links);
+
+        var started = Stopwatch.StartNew();
+        var again = await Assert.ThrowsAsync<ProtocolProviderUnavailableException>(() => fixture.Open(TimeSpan.FromSeconds(30)));
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        Assert.Equal(ProviderError.VerificationRetryAfter, again.RetryAfter);
+        Assert.Equal(1, fixture.SourceStarts);
+    }
+
     // A source known to start slowly is not waited on for the usual hedge delay: another source that has the song
     // is found as the play begins and starts at once.
     [Fact]
@@ -168,7 +207,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         private readonly ProtocolProviderGateway gateway;
         private readonly Mock<IProviderStreamingCapability> source;
 
-        internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false, bool sourceKnown = true)
+        internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false, bool sourceKnown = true,
+            ProviderError? failure = null)
         {
             source = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
             source.As<IProviderDownloadStreamingCapability>();
@@ -182,7 +222,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     catch (OperationCanceledException)
                     { return ProviderOutcome<ProviderStreamLease>.Failure(new ProviderError(ProviderErrorKind.Canceled)); }
                     // What the community download source answers once its download stops by its time limit.
-                    return ProviderOutcome<ProviderStreamLease>.Failure(ProviderError.ServiceUnavailable());
+                    return ProviderOutcome<ProviderStreamLease>.Failure(failure ?? ProviderError.ServiceUnavailable());
                 });
             var household = Streaming("qobuz", (_, _) => Task.FromResult(AudioResponse()));
             var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);

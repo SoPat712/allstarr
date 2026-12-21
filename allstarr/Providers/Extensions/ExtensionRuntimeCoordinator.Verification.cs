@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Storage;
 using allstarr.Services.Common;
@@ -29,6 +30,104 @@ public sealed partial class ExtensionRuntimeCoordinator
             : jobs.OrderByDescending(job => job.CompletedAt ?? job.CreatedAt).FirstOrDefault()?.State == DurableJobState.Failed
                 ? "failed" : "ready";
         return view with { Helper = helper };
+    }
+
+    // A refused sign-in asks the helper once in this time per connection, however many songs fail at once; the queued
+    // job's own checks (one at a time, failures backing off) decide the rest.
+    internal static readonly TimeSpan VerificationRequestSpacing = TimeSpan.FromMinutes(1);
+    // A verification that finished this recently still counts for a download refused just before it was saved.
+    internal static readonly TimeSpan RecentVerification = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan VerificationPollInterval = TimeSpan.FromSeconds(1);
+    private readonly Dictionary<(Guid Package, Guid Account), DateTimeOffset> _verificationRequests = [];
+
+    // Called from inside a signed request, which holds the connection's session gate: the request is made apart from it.
+    private void RequestSessionVerificationSoon(Guid packageId, Guid accountId)
+    {
+        if (_sessionVerification?.Enabled != true || _sessionJobs == null || !TakeVerificationRequest(packageId, accountId)) return;
+        _ = Task.Run(async () =>
+        {
+            try { await RequestSessionVerificationAsync(packageId, accountId, spaced: false, _stopping.Token); }
+            catch (Exception exception) when (exception is not OperationCanceledException || !_stopping.IsCancellationRequested)
+            {
+                // The renewal check queues it on its next tick instead.
+                _logger.LogWarning("The sign-in helper could not be asked to verify an extension sign-in ({ErrorType})", exception.GetType().Name);
+            }
+        });
+    }
+
+    private bool TakeVerificationRequest(Guid packageId, Guid accountId)
+    {
+        var now = _timeProvider.GetUtcNow();
+        lock (_verificationRequests)
+        {
+            if (_verificationRequests.TryGetValue((packageId, accountId), out var last) && now - last < VerificationRequestSpacing) return false;
+            _verificationRequests[(packageId, accountId)] = now;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Queues the sign-in helper for a connection whose sign-in a service refused, unless a verification is already
+    /// queued or running, or earlier ones for the same sign-in failed and are backing off.
+    /// </summary>
+    internal async Task<bool> RequestSessionVerificationAsync(Guid packageId, Guid accountId, bool spaced, CancellationToken cancellationToken)
+    {
+        if (_sessionVerification?.Enabled != true || _sessionJobs == null || spaced && !TakeVerificationRequest(packageId, accountId)) return false;
+        var package = await GetPackageAsync(packageId, cancellationToken);
+        if (package.State != ExtensionPackageState.Active || !_sandboxes.TryGetValue(packageId, out var sandbox) ||
+            !sandbox.HasSignedSession) return false;
+        ProviderAccountRecord? account;
+        await using (var db = await _factory.CreateDbContextAsync(cancellationToken))
+        {
+            // The same connections the renewal check verifies.
+            account = await db.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(item => item.Id == accountId &&
+                item.ProviderId == package.ExtensionId && item.Enabled &&
+                (item.OwnerUserId == null || db.Users.Any(user => user.Id == item.OwnerUserId && user.Enabled)), cancellationToken);
+            if (account == null || ProviderAccountSettings.IsRemoved(account) ||
+                (await ExtensionAccountLeftovers.FindAsync(db, [account], cancellationToken)).ContainsKey(account.Id)) return false;
+        }
+        using var scope = sandbox.OpenSignedSessionAccount(accountId);
+        await EnqueueSessionVerificationAsync(package, account, sandbox.SignedSessionClient, cancellationToken);
+        return true;
+    }
+
+    /// <summary>
+    /// A download refused because its sign-in needs verifying: asks the helper, then waits, until <paramref name="until"/>
+    /// at most, for its verification to finish. True when the helper signed the connection in, now or moments ago.
+    /// Work waiting out a retry or a back-off would not finish in time, so it is not waited for.
+    /// </summary>
+    internal async Task<bool> WaitForSessionVerificationAsync(Guid packageId, Guid accountId, DateTimeOffset until,
+        CancellationToken cancellationToken)
+    {
+        if (_sessionVerification?.Enabled != true || _sessionJobs == null) return false;
+        var asked = _timeProvider.GetUtcNow();
+        try { await RequestSessionVerificationAsync(packageId, accountId, spaced: false, cancellationToken); }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogDebug("The sign-in helper could not be asked before a retry ({ErrorType})", exception.GetType().Name);
+        }
+        var prefix = $"{packageId:N}:";
+        while (true)
+        {
+            DurableJobState state;
+            DateTimeOffset availableAt;
+            DateTimeOffset? completedAt;
+            await using (var db = await _factory.CreateDbContextAsync(cancellationToken))
+            {
+                var latest = await db.Jobs.AsNoTracking().Where(item => item.Type == ExtensionSessionVerificationJobHandler.Type &&
+                        item.ProviderAccountId == accountId && item.IdempotencyKey.StartsWith(prefix))
+                    .OrderByDescending(item => item.CreatedAt)
+                    .Select(item => new { item.State, item.AvailableAt, item.CompletedAt }).FirstOrDefaultAsync(cancellationToken);
+                if (latest == null) return false;
+                (state, availableAt, completedAt) = (latest.State, latest.AvailableAt, latest.CompletedAt);
+            }
+            var now = _timeProvider.GetUtcNow();
+            if (state == DurableJobState.Succeeded) return completedAt >= asked - RecentVerification;
+            if (state is DurableJobState.Failed or DurableJobState.Cancelled or DurableJobState.RetryScheduled ||
+                state == DurableJobState.Pending && availableAt > now + VerificationPollInterval ||
+                now + VerificationPollInterval >= until) return false;
+            await Task.Delay(VerificationPollInterval, _timeProvider, cancellationToken);
+        }
     }
 
     /// <param name="now">An administrator is waiting: earlier failures do not delay this attempt.</param>

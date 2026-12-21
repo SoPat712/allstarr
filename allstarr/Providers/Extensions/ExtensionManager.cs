@@ -1207,6 +1207,15 @@ public class ExtensionSandbox
     public bool HasSignedSession => _hostBridge.HasSignedSession;
     internal ExtensionSignedSessionClient SignedSessionClient => _hostBridge.SignedSessionClient;
 
+    /// <summary>Asks the sign-in helper to verify a connection whose sign-in a signed request found refused.</summary>
+    internal Action<Guid>? SignedSessionVerificationNeeded { set => _hostBridge.VerificationNeeded = value; }
+
+    /// <summary>
+    /// Waits, until the given time at most, for the sign-in helper's verification of a connection to finish; true when
+    /// it signed the connection in, so a refused download is worth one more try.
+    /// </summary>
+    internal Func<Guid, DateTimeOffset, CancellationToken, Task<bool>>? SignedSessionVerificationWait { get; set; }
+
     private Func<ProviderAccountContext, CancellationToken, Task<bool>>? _signedAccountValidator;
 
     public void BindSignedSessionAccounts(Guid defaultAccountId,
@@ -1557,13 +1566,19 @@ public partial class ExtensionHostBridge
             _accountSessionFactory = (accountId, adopt) => new ExtensionSignedSessionClient(
                 signedSession, httpClientFactory, sessionProtector, permissions.NetworkOrigins,
                 Path.Combine(sourceDirectory, "accounts", accountId.ToString("N")),
-                extensionId ?? signedSession.Namespace, adopt ? sourceDirectory : null, timeProvider, executionOptions, permissions.SessionLogSink, networkRequestTimeout);
+                extensionId ?? signedSession.Namespace, adopt ? sourceDirectory : null, timeProvider, executionOptions, permissions.SessionLogSink, networkRequestTimeout)
+            {
+                VerificationNeeded = () => _verificationNeeded?.Invoke(accountId)
+            };
         }
         LoadStorage();
     }
 
     public bool HasSignedSession => _signedSession != null;
     internal ExtensionSignedSessionClient SignedSessionClient => RequireSignedSession();
+    private Action<Guid>? _verificationNeeded;
+    /// <summary>Told which connection's sign-in a signed request found needing verification again.</summary>
+    internal Action<Guid>? VerificationNeeded { set => _verificationNeeded = value; }
     internal Task<ExtensionSessionView?> RefreshSessionIfDueAsync(CancellationToken cancellationToken) =>
         RequireSignedSession().RefreshDueAsync(cancellationToken);
     public object SessionStatus() => RequireSignedSession().Status();

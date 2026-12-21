@@ -414,6 +414,10 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         {
             var account = await EnsureDefaultSessionAccountAsync(package, manifest.DisplayName, cancellationToken);
             sandbox.BindSignedSessionAccounts(account.Id, SessionAccountIsCurrentAsync);
+            var packageId = package.Id;
+            sandbox.SignedSessionVerificationNeeded = accountId => RequestSessionVerificationSoon(packageId, accountId);
+            sandbox.SignedSessionVerificationWait = (accountId, until, token) =>
+                WaitForSessionVerificationAsync(packageId, accountId, until, token);
         }
         if (manifest.Capabilities.SelectMany(item => item.Hooks).Any(hook =>
                 !(downloadBackedStreaming && hook is "getStreamLease" or "probeStream") &&

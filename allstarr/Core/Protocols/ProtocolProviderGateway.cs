@@ -2559,7 +2559,7 @@ public sealed partial class ProtocolProviderGateway(
                 item.ProviderId.Equals(providerId, StringComparison.Ordinal) &&
                 item.ReasonCode != "capability-unavailable"))
         {
-            ThrowRejectedRoute(plan.Decision.Candidates.First(item => item.ProviderId == providerId));
+            ThrowRejectedRoute(plan.Decision.Candidates.First(item => item.ProviderId == providerId), capability: capability);
         }
         return (candidate, plan);
     }
@@ -2707,7 +2707,8 @@ public sealed partial class ProtocolProviderGateway(
 
     internal static readonly TimeSpan TransientRetryAfter = TimeSpan.FromSeconds(15);
 
-    private void ThrowRejectedRoute(ProviderRouteCandidateDecision rejection, bool quiet = false, bool playback = false)
+    private void ThrowRejectedRoute(ProviderRouteCandidateDecision rejection, bool quiet = false, bool playback = false,
+        ProviderCapabilityKind capability = ProviderCapabilityKind.Streaming)
     {
         PlaybackStartTimings.Current?.Refuse(rejection.ReasonCode);
         if (rejection.ProviderId == ProviderIds.AppleMusicKit &&
@@ -2727,9 +2728,12 @@ public sealed partial class ProtocolProviderGateway(
             throw new ProtocolProviderUnavailableException(ProviderError.AppleDownloadSignInRequired());
         }
         // These clear by themselves, so an app is told when to ask again; a source that is off or has no account isn't.
+        // A paused source says how long its pause has left, so an app doesn't come back again and again within it.
         if (rejection.ReasonCode is "health-degraded" or "health-unavailable" or "health-unauthorized" or
             "circuit-open" or "sidecar-not-ready" or "rate-limit-budget-exhausted")
-            throw new ProtocolProviderUnavailableException(new(ProviderErrorKind.CapabilityUnavailable, TransientRetryAfter));
+            throw new ProtocolProviderUnavailableException(new(ProviderErrorKind.CapabilityUnavailable,
+                rejection.ReasonCode == "circuit-open" && outcomes?.GetPauseRemaining(rejection.ProviderId, rejection.ProviderAccountId,
+                    capability) is { } remaining && remaining > TransientRetryAfter ? remaining : TransientRetryAfter));
         if (playback && !ListenerDenials.Contains(rejection.ReasonCode))
             throw new ProtocolProviderUnavailableException(ProviderError.NoPlayableSource());
         throw new UnauthorizedAccessException("The provider route is not available to this user.");
@@ -2748,6 +2752,9 @@ public sealed partial class ProtocolProviderGateway(
             HttpStatusCode.RequestedRangeNotSatisfiable),
         { Code: "audio-profile-unavailable" } => new ProviderAudioProfileException(error.SafeMessage),
         { Code: "apple-download-sign-in-required" } => new ProtocolProviderUnavailableException(error),
+        // A source that paused itself for a known wait (its sign-in needs verifying again, say) answers 503 with that
+        // wait, so an app skips the song now and asks again later instead of reading a 502 as a broken server.
+        { Kind: ProviderErrorKind.CapabilityUnavailable, RetryAfter: not null } => new ProtocolProviderUnavailableException(error),
         _ => error.Kind switch
         {
             ProviderErrorKind.NotFound => new FileNotFoundException(error.SafeMessage),

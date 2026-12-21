@@ -82,6 +82,27 @@ internal sealed class ExtensionSignedSessionClient
     private SessionRecord? _storageUnavailableRecord;
     internal bool SupportsAutomaticVerification => ExtensionSessionVerificationClient.Supports(_config.BaseUrl.AbsoluteUri);
 
+    /// <summary>
+    /// Called when a signed request finds the sign-in needs verifying again (the service refused or dropped it, or there
+    /// is none), so the sign-in helper is asked at once rather than at the next renewal check. It runs while this
+    /// client's gate is held, so it must only start work, never wait on this client.
+    /// </summary>
+    internal Action? VerificationNeeded { get; set; }
+
+    private void NoteVerificationNeeded()
+    {
+        try { VerificationNeeded?.Invoke(); }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        { _logSink?.Invoke("warning", "session.verification-request-failed", "The sign-in helper could not be asked to verify the sign-in."); }
+    }
+
+    // The helper's job decides whether a verification is due; asking when one isn't costs one lookup.
+    private object VerificationAnswer(SessionResult bootstrap)
+    {
+        NoteVerificationNeeded();
+        return HostResponse(bootstrap);
+    }
+
     public ExtensionSignedSessionClient(
         ExtensionSignedSessionConfig config,
         IHttpClientFactory clients,
@@ -723,7 +744,7 @@ internal sealed class ExtensionSignedSessionClient
                 {
                     var bootstrap = await BeginVerificationAsync(limit, call: "signed_fetch");
                     record = Load();
-                    if (!HasUsableSession(record)) return HostResponse(bootstrap);
+                    if (!HasUsableSession(record)) return VerificationAnswer(bootstrap);
                 }
                 if (RefreshDue(record))
                 {
@@ -732,7 +753,7 @@ internal sealed class ExtensionSignedSessionClient
                     {
                         var bootstrap = await BeginVerificationAsync(limit, call: "signed_fetch");
                         record = Load();
-                        if (!HasUsableSession(record)) return HostResponse(bootstrap);
+                        if (!HasUsableSession(record)) return VerificationAnswer(bootstrap);
                     }
                 }
                 try
@@ -756,12 +777,16 @@ internal sealed class ExtensionSignedSessionClient
                         var reset = contract.GatewayAction(response.StatusCode).Length > 0;
                         if (reset)
                         {
+                            // The service dropped a sign-in before its stated expiry: the helper verifies it again now.
                             ResetRecord(record, "signed_fetch", response.StatusCode, contract);
-                            return HostResponse(await BeginVerificationAsync(limit, call: "signed_fetch"));
+                            return VerificationAnswer(await BeginVerificationAsync(limit, call: "signed_fetch"));
                         }
                         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.PreconditionRequired ||
                             (int)response.StatusCode >= 500 || response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests)
+                        {
                             RetainSession(record, "signed_fetch", ResponseReason(response.StatusCode, "verification_required"), response.StatusCode, contract);
+                            if (_lastRenewalFailure == "verification_required") NoteVerificationNeeded();
+                        }
                         else if (response.Response.IsSuccessStatusCode)
                         {
                             if (record.RenewalExpiresAt != null) Save(record with { RenewalExpiresAt = null });
