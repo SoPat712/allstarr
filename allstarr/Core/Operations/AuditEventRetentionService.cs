@@ -69,6 +69,7 @@ public sealed class AuditEventRetentionService(
                     .Where(item => item.CreatedAt < cutoff)
                     .OrderBy(item => item.CreatedAt)
                     .ThenBy(item => item.Id)
+                    .Select(item => item.Id)
                     .Take(batchSize)
                     .ToListAsync(cancellationToken);
 
@@ -77,9 +78,7 @@ public sealed class AuditEventRetentionService(
                     break;
                 }
 
-                database.AuditEvents.RemoveRange(candidates);
-                await database.SaveChangesAsync(cancellationToken);
-                deleted += candidates.Count;
+                deleted += await DeleteAsync(database, candidates, cancellationToken);
 
                 if (candidates.Count < batchSize)
                 {
@@ -99,6 +98,7 @@ public sealed class AuditEventRetentionService(
                         .OrderBy(item => item.Category == JobHistoryCategory || item.Category == "managed-storage" ? 0 : 1)
                         .ThenBy(item => item.CreatedAt)
                         .ThenBy(item => item.Id)
+                        .Select(item => item.Id)
                         .Take(take)
                         .ToListAsync(cancellationToken);
 
@@ -107,10 +107,8 @@ public sealed class AuditEventRetentionService(
                         break;
                     }
 
-                    database.AuditEvents.RemoveRange(candidates);
-                    await database.SaveChangesAsync(cancellationToken);
-                    database.ChangeTracker.Clear();
-                    deleted += candidates.Count;
+                    deleted += await DeleteAsync(database, candidates, cancellationToken);
+                    // A row another owner removed meanwhile still leaves the table that much smaller.
                     overflow -= candidates.Count;
                 }
             }
@@ -160,13 +158,12 @@ public sealed class AuditEventRetentionService(
                 .Where(item => categories.Contains(item.Category) && item.CreatedAt < cutoff)
                 .OrderBy(item => item.CreatedAt)
                 .ThenBy(item => item.Id)
+                .Select(item => item.Id)
                 .Take(batchSize)
                 .ToListAsync(cancellationToken);
             if (candidates.Count == 0) break;
 
-            database.AuditEvents.RemoveRange(candidates);
-            await database.SaveChangesAsync(cancellationToken);
-            deleted += candidates.Count;
+            deleted += await DeleteAsync(database, candidates, cancellationToken);
             if (candidates.Count < batchSize) break;
         }
         return deleted;
@@ -193,6 +190,12 @@ public sealed class AuditEventRetentionService(
         }
         return deleted;
     }
+
+    // Other owners, such as provider checks and coverage, prune their own rows at the same time. Deleting by id lets a
+    // row one of them removed first simply be gone; removing loaded rows instead failed the whole run, which left the
+    // cleanup until the next interval.
+    private static Task<int> DeleteAsync(AllstarrDbContext database, IReadOnlyList<Guid> ids, CancellationToken cancellationToken) =>
+        database.AuditEvents.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken);
 
     private static IQueryable<DurableJobRecord> DeletableJobs(AllstarrDbContext database) =>
         database.Jobs.Where(job =>

@@ -246,6 +246,31 @@ public sealed class AuditEventRetentionServiceTests : IAsyncLifetime
         Assert.Empty(await context.AuditEvents.Where(item => item.Category == category).ToListAsync());
     }
 
+    [Fact]
+    public async Task PruneNowAsync_FinishesWhenAnotherOwnerRemovesSomeOfTheSameRowsFirst()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AllstarrDbContext>();
+            db.AuditEvents.AddRange(Event(now.AddDays(-40), "checked-a", "provider-check"), Event(now.AddDays(-40), "checked-b", "provider-check"),
+                Event(now.AddDays(-40), "expired"), Event(now.AddDays(-1), "recent"));
+            await db.SaveChangesAsync();
+            // Stands in for another owner pruning its own rows at the same moment: whichever of the two goes first takes
+            // the other with it, so the retention run finds one of them already gone.
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER prune_alongside AFTER DELETE ON audit_events WHEN OLD.Action IN ('checked-a', 'checked-b') " +
+                "BEGIN DELETE FROM audit_events WHERE Action IN ('checked-a', 'checked-b'); END");
+        }
+
+        await Worker(retentionDays: 30, maximumRows: 1000).PruneNowAsync();
+
+        await using var verification = provider.CreateAsyncScope();
+        var remaining = await verification.ServiceProvider.GetRequiredService<AllstarrDbContext>()
+            .AuditEvents.AsNoTracking().Select(item => item.Action).ToListAsync();
+        Assert.Equal(["recent"], remaining);
+    }
+
     private AuditEventRetentionService Worker(int retentionDays, int maximumRows)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
