@@ -27,6 +27,7 @@ public sealed partial class RecordingKeptFilesTests
         if (existing) await PlaylistService().PublishAsync(PlaylistRequest(payload));
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
         var providers = new Mock<IProviderRegistry>(MockBehavior.Strict);
+        providers.Setup(item => item.ResolveProviderId(It.IsAny<string>())).Returns<string>(id => id);
         string? purpose = null;
         if (!existing)
         {

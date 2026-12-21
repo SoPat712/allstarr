@@ -239,6 +239,7 @@ public sealed partial class RecordingKeptFilesTests
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
         router.Setup(item => item.PlanAsync<IProviderDownloadCapability>(It.IsAny<ProviderRouteRequest>())).ReturnsAsync(plan);
         var registry = new Mock<IProviderRegistry>(MockBehavior.Strict);
+        registry.Setup(item => item.ResolveProviderId(It.IsAny<string>())).Returns<string>(id => id);
         registry.Setup(item => item.FindByCapability(ProviderCapabilityKind.Download, true)).Returns([descriptor]);
         return new(router.Object, registry.Object, artifacts, clock, NullLogger<ManagedTrackDownloadService>.Instance);
     }

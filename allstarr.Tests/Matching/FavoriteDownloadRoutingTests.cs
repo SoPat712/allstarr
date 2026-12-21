@@ -109,6 +109,7 @@ public sealed class FavoriteDownloadRoutingTests : IAsyncLifetime
         router.Setup(item => item.PlanAsync<IProviderDownloadCapability>(It.IsAny<ProviderRouteRequest>()))
             .ReturnsAsync(plan);
         var providers = new Mock<IProviderRegistry>(MockBehavior.Strict);
+        providers.Setup(item => item.ResolveProviderId(It.IsAny<string>())).Returns<string>(id => id);
         providers.Setup(item => item.FindByCapability(ProviderCapabilityKind.Download, true))
             .Returns([Descriptor("deezer")]);
         var output = new StringWriter();

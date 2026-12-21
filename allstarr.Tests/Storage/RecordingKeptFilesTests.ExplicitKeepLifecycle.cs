@@ -51,6 +51,7 @@ public sealed partial class RecordingKeptFilesTests
         if (existing) await DisableSourceAccountAsync();
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
         var providers = new Mock<IProviderRegistry>(MockBehavior.Strict);
+        providers.Setup(item => item.ResolveProviderId(It.IsAny<string>())).Returns<string>(id => id);
         var collection = new ServiceCollection().AddLogging();
         collection.AddProviderDownloadArtifacts(new ConfigurationBuilder().Build());
         collection.AddSingleton<IProviderRouter>(router.Object);

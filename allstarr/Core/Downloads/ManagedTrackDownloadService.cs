@@ -87,6 +87,13 @@ public sealed class ManagedTrackDownloadService(
     {
         ArgumentNullException.ThrowIfNull(command);
         ValidateScope(command);
+        // Song ids and stored rows may name a service by an older or catalog spelling ("apple-download"); its account,
+        // its place in the order and its songs' ratings are kept under the registered name.
+        command = command with
+        {
+            ProviderId = providers.ResolveProviderId(command.ProviderId ?? string.Empty),
+            ProviderPriority = command.ProviderPriority?.Select(providers.ResolveProviderId).Distinct(StringComparer.Ordinal).ToArray()
+        };
 
         if (string.IsNullOrWhiteSpace(command.ExternalTrackId) ||
             string.IsNullOrWhiteSpace(command.ProviderId))
@@ -112,7 +119,7 @@ public sealed class ManagedTrackDownloadService(
         {
             var stored = identities == null ? [] : await identities.GetStoredSongsAsync(actor,
                 $"ext-{command.ProviderId}-song-{command.ExternalTrackId}", cancellationToken);
-            var evidence = stored.Where(song => song.ExternalProvider == command.ProviderId && song.ExternalId == command.ExternalTrackId).ToArray();
+            var evidence = stored.Where(song => IsFrom(song, command.ProviderId) && song.ExternalId == command.ExternalTrackId).ToArray();
             if (evidence.Length == 0 || evidence.Any(song => !Core.Music.CleanRecordingPolicy.IsVerifiedClean(song)))
                 return ManagedTrackDownloadResult.Failure("managed_download_clean_required", "Only verified clean recordings can be downloaded for this listener.");
         }
@@ -459,6 +466,9 @@ public sealed class ManagedTrackDownloadService(
             "Authorized download providers were exhausted.");
     }
 
+    private bool IsFrom(allstarr.Models.Domain.Song song, string providerId) =>
+        song.ExternalProvider is { } stored && providers.ResolveProviderId(stored) == providerId;
+
     // The rating comes from what is stored for that exact service song, or else from the service's own catalog entry,
     // read before anything is fetched. A song the service does not rate counts as not clean.
     private async Task<bool> IsVerifiedCleanAsync(ProviderActorContext actor, ProviderExternalResourceId track,
@@ -466,7 +476,7 @@ public sealed class ManagedTrackDownloadService(
     {
         var stored = identities == null ? [] : (await identities.GetStoredSongsAsync(actor,
                 $"ext-{track.ProviderId}-song-{track.Value}", cancellationToken))
-            .Where(song => song.ExternalProvider == track.ProviderId && song.ExternalId == track.Value).ToArray();
+            .Where(song => IsFrom(song, track.ProviderId) && song.ExternalId == track.Value).ToArray();
         if (stored.Length > 0) return stored.All(Core.Music.CleanRecordingPolicy.IsVerifiedClean);
         try
         {

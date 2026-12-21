@@ -50,7 +50,9 @@ public sealed partial class ManagedTrackDownloadBindingTests
         identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new allstarr.Models.Domain.Song { ExternalProvider = fixture.ProviderId, ExternalId = "track", ExplicitContentLyrics = rating }]);
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
-        var service = new ManagedTrackDownloadService(router.Object, Mock.Of<IProviderRegistry>(MockBehavior.Strict), fixture.Resolver,
+        var providers = new Mock<IProviderRegistry>(MockBehavior.Strict);
+        providers.Setup(item => item.ResolveProviderId(It.IsAny<string>())).Returns<string>(id => id);
+        var service = new ManagedTrackDownloadService(router.Object, providers.Object, fixture.Resolver,
             TestClock.Instance, NullLogger<ManagedTrackDownloadService>.Instance, policies.Object, identities: identities.Object);
         var result = await service.ExecuteAsync(Command(fixture, "recording-keep", "track"));
         Assert.False(result.Succeeded);
@@ -91,6 +93,38 @@ public sealed partial class ManagedTrackDownloadBindingTests
             Assert.Equal("managed_download_clean_required", result.ErrorCode);
             Assert.Equal(0, capability.CheckAvailabilityCalls);
         }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task ASongNamedByAnOlderSpellingOfItsServiceDownloadsUnderTheRegisteredName(bool storedUnderAlias, bool cleanOnly)
+    {
+        const string alias = "older-service-name";
+        await using var fixture = await ProviderDownloadArtifactBindingTests.BindingFixture.CreateAsync(accountBound: true);
+        var capability = new RecordingDownloadCapability(fixture.Resolver);
+        var song = Track(fixture.ProviderId, "track");
+        var identities = new Mock<ITrackIdentityService>(MockBehavior.Strict);
+        identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), $"ext-{fixture.ProviderId}-song-track",
+            It.IsAny<CancellationToken>())).ReturnsAsync([new allstarr.Models.Domain.Song
+            {
+                ExternalProvider = storedUnderAlias ? alias : fixture.ProviderId,
+                ExternalId = "track",
+                ExplicitContentLyrics = 0
+            }]);
+        var service = Service(fixture, capability, Plan(fixture, capability, song, song, Account(fixture, 0)),
+            cleanOnly ? CleanOnly(fixture) : null, identities.Object, alias: alias);
+
+        var result = await service.ExecuteAsync(Command(fixture, "recording-keep", "track") with
+        {
+            ProviderId = alias,
+            ProviderPriority = [alias, fixture.ProviderId]
+        });
+
+        Assert.True(result.Succeeded, result.ErrorCode);
+        Assert.Equal(1, capability.DownloadCalls);
     }
 
     [Theory]
@@ -200,6 +234,7 @@ public sealed partial class ManagedTrackDownloadBindingTests
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
         router.Setup(item => item.PlanAsync<IProviderDownloadCapability>(It.IsAny<ProviderRouteRequest>())).ReturnsAsync(empty);
         var providers = new Mock<IProviderRegistry>(MockBehavior.Strict);
+        providers.Setup(item => item.ResolveProviderId(It.IsAny<string>())).Returns<string>(id => id);
         providers.Setup(item => item.FindByCapability(ProviderCapabilityKind.Download, true)).Returns([Descriptor(fixture.ProviderId, true)]);
         var service = new ManagedTrackDownloadService(router.Object, providers.Object, fixture.Resolver, TestClock.Instance,
             NullLogger<ManagedTrackDownloadService>.Instance);
@@ -392,7 +427,8 @@ public sealed partial class ManagedTrackDownloadBindingTests
         ProviderDownloadArtifactBindingTests.BindingFixture fixture,
         RecordingDownloadCapability capability,
         ProviderRoutePlan<IProviderDownloadCapability> plan, IEffectiveProviderPolicyResolver? policies = null, ITrackIdentityService? identities = null,
-        Func<ProviderRouteRequest, ProviderRoutePlan<IProviderMetadataCapability>>? catalog = null, IDownloadPacing? pacing = null, IProviderDownloadGuards? guards = null)
+        Func<ProviderRouteRequest, ProviderRoutePlan<IProviderMetadataCapability>>? catalog = null, IDownloadPacing? pacing = null, IProviderDownloadGuards? guards = null,
+        string? alias = null)
     {
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
         router.Setup(item => item.EvaluateFallback(It.IsAny<ProviderRoutePlan<IProviderDownloadCapability>>(), It.IsAny<int>(),
@@ -415,6 +451,7 @@ public sealed partial class ManagedTrackDownloadBindingTests
         var providers = new Mock<IProviderRegistry>(MockBehavior.Strict);
         providers.Setup(item => item.FindByCapability(ProviderCapabilityKind.Download, true))
             .Returns([Descriptor(fixture.ProviderId, plan.Candidates[0].Context.Account != null)]);
+        providers.Setup(item => item.ResolveProviderId(It.IsAny<string>())).Returns<string>(id => id == alias ? fixture.ProviderId : id);
         return new ManagedTrackDownloadService(
             router.Object,
             providers.Object,
