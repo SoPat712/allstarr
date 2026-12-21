@@ -49,11 +49,13 @@ public sealed partial class PersonalMixService
         return SameName(user.DisplayName) || SameName(account.DisplayName) ? null : person;
     }
 
+    // Mix views, the six-hourly pass and a pass's next batch all ask for this work, so a listener's service account
+    // keeps one preparation waiting at a time: a later request joins it rather than queuing another copy.
     private Task QueueServiceFeedPreparationAsync(Guid owner, ProviderAccountRecord account, int offset,
-        DateTimeOffset generation, CancellationToken token) => jobQueue == null ? Task.CompletedTask :
-        jobQueue.EnqueueAsync(new DurableJobEnqueueRequest<ServiceFeedPrepareRequest>(FeedPrepareJobType,
+        DateTimeOffset generation, CancellationToken token, DateTimeOffset? availableAt = null) => jobQueue == null ? Task.CompletedTask :
+        jobQueue.EnqueueOneWaitingPerAccountAsync(new DurableJobEnqueueRequest<ServiceFeedPrepareRequest>(FeedPrepareJobType,
             $"service-feed-prepare-v2:{account.Id:N}:{account.Revision}:{generation.UtcTicks}:{offset}", new(account.Id, offset),
-            owner, Priority: -1000, AvailableAt: generation, ProviderAccountId: account.Id, Capability: "playlist"), token);
+            owner, Priority: -1000, AvailableAt: availableAt ?? generation, ProviderAccountId: account.Id, Capability: "playlist"), token);
 
     internal async Task PrepareServiceFeedsAsync(Guid owner, ServiceFeedPrepareRequest request, CancellationToken token)
     {
@@ -67,10 +69,13 @@ public sealed partial class PersonalMixService
         var generation = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == owner && item.ProviderAccountId == account.Id &&
                 item.ResourceKind == "service-feeds" && item.ExternalIdHash == feedKey).OrderByDescending(item => item.RetrievedAt).Select(item => item.RetrievedAt).FirstOrDefaultAsync(token);
         if (generation == default) return;
-        await QueueServiceFeedPreparationAsync(owner, account, 0, generation + FeedWindow, token);
-        // The next batch is queued first, so a playlist that keeps failing holds back only its own batch.
+        // The next batch is queued first, so a playlist that keeps failing holds back only its own batch. It queues
+        // from now, behind other accounts' preparation that is already due: one account at a time prepares, and a
+        // long pass would otherwise keep the rest waiting until it finished.
         if (request.Offset + 3 < cards.Length)
-            await QueueServiceFeedPreparationAsync(owner, account, request.Offset + 3, generation, token);
+            await QueueServiceFeedPreparationAsync(owner, account, request.Offset + 3, generation, token, clock.UtcNow);
+        // The next six-hourly pass; while a batch is still to come it joins that one, and the last batch queues it.
+        await QueueServiceFeedPreparationAsync(owner, account, 0, generation + FeedWindow, token);
         var linked = await ExternalLinks(db, user).Where(item => item.Enabled && item.SourceProviderId == account.ProviderId &&
             (item.ProviderAccountId == account.Id || item.ProviderAccountId == null)).Select(item => item.SourcePlaylistId).ToArrayAsync(token);
         // A pass that found the services away searches no more; the next six-hourly pass carries on, and the matches and
@@ -97,6 +102,15 @@ public sealed partial class PersonalMixService
             try { prepared = await ServiceFeedSongsAsync(user, card, pass, token); }
             catch (PlaylistSourceUnavailableException error) when (error.Error?.Kind == ProviderErrorKind.NotFound)
             { prepared = card with { Songs = [], Readiness = new(false, "Your service playlist is unavailable. We'll try again later.") }; }
+            // A service that refuses the feed, such as Last.fm reads without Pro or a private profile, gives the same
+            // answer in two minutes, so retrying only fills Activity. The feed keeps the songs it had and is asked
+            // again at the next pass; one never prepared says why it is empty.
+            catch (PlaylistSourceUnavailableException error) when (!IsPassingFeedFailure(error.Error))
+            {
+                logger?.LogDebug("Service feed for {Provider} is unavailable ({Code}) until the next pass", account.ProviderId, error.Code);
+                if (saved != null) continue;
+                prepared = card with { Songs = [], Readiness = new(false, error.Error?.SafeMessage ?? "Your service playlist is unavailable. We'll try again later.") };
+            }
             var json = JsonSerializer.Serialize(prepared, DocumentJson);
             var version = (saved?.SnapshotVersion ?? 0) + 1;
             db.ExternalMetadataSnapshots.Add(new()
@@ -128,6 +142,10 @@ public sealed partial class PersonalMixService
             }
         }
     }
+
+    // Only a busy or briefly unreachable service is worth asking again soon.
+    internal static bool IsPassingFeedFailure(ProviderError? error) =>
+        error?.Kind is null or ProviderErrorKind.RateLimited or ProviderErrorKind.TransientFailure or ProviderErrorKind.Canceled;
 
     private static string FeedSongKey(Song song) => Hash((song.ExternalProvider ?? "") + ":" + (song.ExternalId ?? song.Id));
 
@@ -296,6 +314,7 @@ public sealed class ServiceFeedPreparationJobHandler(PersonalMixService mixes) :
         var request = context.Claim.Payload.Deserialize<ServiceFeedPrepareRequest>()!;
         if (request.AccountId != context.Claim.ProviderAccountId) return DurableJobCompletion.Failure("mix-account-mismatch", "The service connection changed.");
         try { await mixes.PrepareServiceFeedsAsync(owner, request, cancellationToken); return DurableJobCompletion.Success(); }
+        // Only a busy or briefly unreachable service gets here; a refusal finishes the pass quietly.
         catch (PlaylistSourceUnavailableException error)
         { return DurableJobCompletion.Retry("service-feed-unavailable", error.Message, error.Error?.RetryAfter ?? TimeSpan.FromMinutes(2)); }
     }

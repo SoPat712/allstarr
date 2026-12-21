@@ -313,7 +313,8 @@ public sealed partial class PersonalMixServiceTests
         capability.Setup(item => item.GetPlaylistTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderPlaylistTracksRequest>()))
             .ThrowsAsync(new ArgumentException("A song name the service sent could not be read."));
         Assert.Equal(4, (await service.ListCardsAsync(owner)).Count(item => item.Kind == "external"));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.PrepareServiceFeedsAsync(owner, new(account, 0), default));
+        var claim = await queue.ClaimNextAsync("feed-fixture", [PersonalMixService.FeedPrepareJobType]);
+        await Assert.ThrowsAsync<ArgumentException>(() => new ServiceFeedPreparationJobHandler(service).ExecuteAsync(new(claim!, null!), default));
         await using var read = factory.CreateDbContext();
         Assert.Contains(await read.Jobs.Where(item => item.Type == PersonalMixService.FeedPrepareJobType).ToArrayAsync(),
             item => item.IdempotencyKey.EndsWith(":3", StringComparison.Ordinal));
