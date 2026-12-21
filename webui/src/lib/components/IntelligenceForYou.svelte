@@ -468,7 +468,7 @@
             </Button>
           </div>{/if}
       </section>{/if}
-    {#if error}<ErrorState title="Couldn't load your mixes" detail={error} onretry={load} />{/if}
+    {#if error}<ErrorState {administrator} title="Couldn't load your mixes" detail={error} onretry={load} />{/if}
     {#if !error && !made.some(item => item.readiness.ready)}<EmptyState
         title="Your mixes will appear here"
         description="Allstarr makes them from what you listen to. Play some music, or import your listening history to start right away."
@@ -532,6 +532,7 @@
   {/if}
 </div>
 {#if startOpen && StartMixDialog}<StartMixDialog
+    {administrator}
     appsAllowed={cards.some(card => card.appsAllowed)}
     initialQuery={startQuery}
     onclose={() => (startOpen = false)}

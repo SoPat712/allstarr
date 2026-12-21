@@ -30,12 +30,12 @@
     downloadQualityLabel as qualityLine,
     filterDownloads,
     groupDownloadSongs,
-    formatDownloadSize as formatSize,
     lowerDownloadQuality as lowerQuality,
     qualityWarning,
     type DownloadSort,
   } from "$lib/downloads";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
+  import { formatSize } from "$lib/format-size";
   import { pathValue } from "$lib/settings";
   import { newReportRequestId as newRequestId } from "$lib/support";
   import { findProviderDefinition, providerDisplayName } from "$lib/sources";
@@ -353,7 +353,7 @@
     <div class="downloads-loading" role="region" aria-label={`Loading ${label} tracks`}><RowsSkeleton count={6} /></div>
   {:else if error && !data}
     <div class="downloads-state">
-      <ErrorState title={`${label} songs are unavailable`} detail={error} onretry={refresh} />
+      <ErrorState administrator title={`${label} songs are unavailable`} detail={error} onretry={refresh} />
     </div>
   {:else if data}
     <div class="downloads-status">
@@ -386,7 +386,7 @@
       />
     </div>
     {#if error}<div class="downloads-state">
-        <ErrorState title="Managed audio may be stale" detail={error} onretry={refresh} />
+        <ErrorState administrator title="Managed audio may be stale" detail={error} onretry={refresh} />
       </div>{/if}
     <div class="downloads-controls">
       <FilterSegments

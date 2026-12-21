@@ -1,5 +1,5 @@
 import { formatLocalDateTime } from "./dates";
-import { formatDownloadSize } from "./downloads";
+import { formatSize } from "./format-size";
 import type { PromotionAllowanceStatus } from "./library-promotion-api";
 import type { PromotionAllowance } from "./promotion-profile-api";
 
@@ -27,7 +27,7 @@ export function allowanceSummary(allowance: PromotionAllowance | undefined | nul
     allowance.requests != null
       ? `${allowance.requests.toLocaleString()} ${allowance.requests === 1 ? "addition" : "additions"}`
       : null,
-    allowance.storageBytes != null ? `${formatDownloadSize(allowance.storageBytes)} of files` : null,
+    allowance.storageBytes != null ? `${formatSize(allowance.storageBytes)} of files` : null,
   ].filter(Boolean);
   return `${parts.join(" and ")} per listener every ${periodLabel(allowance.periodDays)}`;
 }
@@ -47,11 +47,11 @@ export function storageOptions(current: number | null) {
   const sizes = [1, 5, 10, 25, 50, 100, 250].map(value => value * GiB);
   const options = [
     { value: "", label: "No storage limit" },
-    ...sizes.map(value => ({ value: String(value), label: formatDownloadSize(value) })),
+    ...sizes.map(value => ({ value: String(value), label: formatSize(value) })),
   ];
   return current == null || sizes.includes(current)
     ? options
-    : [...options, { value: String(current), label: formatDownloadSize(current) }];
+    : [...options, { value: String(current), label: formatSize(current) }];
 }
 
 /** Reads the additions field: blank is no limit; anything else must be a whole number in range. */
@@ -94,7 +94,7 @@ export function allowanceMeter(
       label: "Storage",
       used: status.usedBytes,
       limit: status.storageBytes,
-      text: `${formatDownloadSize(status.usedBytes)} of ${formatDownloadSize(status.storageBytes)}`,
+      text: `${formatSize(status.usedBytes)} of ${formatSize(status.storageBytes)}`,
       tone: status.usedBytes >= status.storageBytes ? "warn" : "info",
     });
   const notes: string[] = [];

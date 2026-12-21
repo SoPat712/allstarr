@@ -79,7 +79,12 @@
       </div>
       <RefreshButton label="Refresh support bundle" disabled={loading} onrefresh={() => load()} />
     </header>
-    {#if error}<ErrorState title="The support bundle could not be prepared" detail={error} onretry={() => load()} />
+    {#if error}<ErrorState
+        administrator
+        title="The support bundle could not be prepared"
+        detail={error}
+        onretry={() => load()}
+      />
     {:else if !preview}<RowsSkeleton count={3} />
     {:else}
       <ul class="bundle-parts" aria-label="Support bundle parts">

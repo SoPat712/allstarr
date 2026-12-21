@@ -129,7 +129,7 @@ Allstarr needs your permission before it can reorder or remove songs in your med
 - The **Preview** below the rules shows how many songs match right now and the first 50, and it changes as you edit. A song you marked **Never** stays out.
 - **Designed mix** makes a fresh mix of 10 to 100 songs every day, or on one weekday, at an hour you choose, from shares of sources: artists you follow, similar artists, rediscoveries, hearted songs, your most played lately and songs you haven't played. In a designed mix the rules only keep songs out and are never loosened. When too few songs fit, **Widen the sources** borrows from the other sources.
 
-Songs come from your libraries, and from service songs you've hearted or played. A smart playlist is worked out again when you save it, when your apps next list your playlists after you play or heart songs or the library changes (at most every 5 minutes), and once a day. **Refresh now** does it right away. With **Show in my apps** on, Jellyfin and Subsonic apps list it as a playlist you can play but can't change there. This switch doesn't depend on the household setting for adding mixes. Smart playlists are yours alone, up to 50 per listener.
+Songs come from your libraries, and from service songs you've hearted or played. A smart playlist is worked out again when you save it, when your apps next list your playlists after you play or heart songs or the library changes (at most every 5 minutes), and once a day. **Refresh now** does it right away. With **In your apps** on, Jellyfin and Subsonic apps list it as a playlist you can play but can't change there. This switch doesn't depend on the household setting for adding mixes. Smart playlists are yours alone, up to 50 per listener.
 
 ### Matches
 
@@ -386,7 +386,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 **Mixes and discovery**
 
 - **AudioMuse** connects sound analysis. Choose **Set up** and enter its address and API key. Mood mixes, mixes started from a library song, and **Your sound** in Your taste all use it. See [AudioMuse](operations/audiomuse.md).
-- **Let listeners add mixes to their apps** is on by default. It only covers mixes; each smart playlist has its own **Show in my apps** switch.
+- **Let listeners add mixes to their apps** is on by default. It only covers mixes; each smart playlist has its own **In your apps** switch.
 - Similar-song fallbacks from Last.fm, ListenBrainz and Deezer, used in that order when a service has no suggestions. They also supply the tag charts behind mood and daily mixes. ListenBrainz and Deezer need no account. **How each source answered last** shows whether each one is working, resting after too many requests, refusing, or needs an account; it starts fresh when Allstarr restarts.
 
 **History and scrobbling**

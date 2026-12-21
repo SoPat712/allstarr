@@ -19,6 +19,8 @@
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
 
+  let { administrator = false }: { administrator?: boolean } = $props();
+
   let stats = $state<ListeningStats | null>(null),
     before = $state<ListeningStats | null>(null);
   let period = $state("all"),
@@ -236,6 +238,7 @@
   </div>
   {#if loading || (refreshing && loadedSelection !== selection)}<RowsSkeleton />
   {:else if !stats || (error && loadedSelection !== selection)}<ErrorState
+      {administrator}
       title="Your stats are unavailable"
       detail={error}
       onretry={load}

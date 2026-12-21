@@ -2,7 +2,7 @@
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import { formatLocalDateTime } from "$lib/dates";
-  import { formatDownloadSize } from "$lib/downloads";
+  import { formatSize } from "$lib/format-size";
   import { onMount } from "svelte";
   import {
     ApiError,
@@ -157,9 +157,7 @@
     return formatLocalDateTime(value, "Not available");
   }
   function size(value?: number | null) {
-    return typeof value === "number" && Number.isFinite(value) && value > 0
-      ? `${(value / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`
-      : "Size unavailable";
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? formatSize(value) : "Size unavailable";
   }
   function message(cause: unknown, fallback: string) {
     if (cause instanceof ApiError) {
@@ -363,7 +361,7 @@
               ? `Next ${date(status.nextRunAt)}`
               : "Next backup time not known yet",
         },
-        ...(data?.databaseBytes == null ? [] : [{ label: `${formatDownloadSize(data.databaseBytes)} database` }]),
+        ...(data?.databaseBytes == null ? [] : [{ label: `${formatSize(data.databaseBytes)} database` }]),
       ]}
     />
     {#if error}<ErrorState

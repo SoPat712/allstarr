@@ -834,7 +834,7 @@
 {#if loading}
   <section aria-label="Loading playlists" aria-busy="true"><RowsSkeleton count={8} /></section>
 {:else if error && !playlistCount}
-  <ErrorState title="Playlists could not load" detail={error} onretry={() => void refresh()} />
+  <ErrorState {administrator} title="Playlists could not load" detail={error} onretry={() => void refresh()} />
 {:else}
   <section class="library-playlists" class:panel-open={detailOpen} aria-busy={refreshing || passiveRefreshing}>
     <article class="library-list">

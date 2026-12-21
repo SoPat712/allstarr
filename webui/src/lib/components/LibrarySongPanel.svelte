@@ -1,5 +1,6 @@
 <script lang="ts">
   import { countLabel } from "$lib/count-label";
+  import { formatSize } from "$lib/format-size";
   import { adminUrl } from "$lib/admin-url";
   import type { ManagedDownload, ProviderDefinition } from "$lib/api";
   import { relativeTime } from "$lib/activity";
@@ -130,7 +131,7 @@
         {#if file.referenceCount != null}<dt>References</dt>
           <dd>{countLabel(file.referenceCount, "household reference")}</dd>{/if}
         <dt>File size</dt>
-        <dd>{countLabel(file.size, "byte")}</dd>
+        <dd>{formatSize(file.size)}</dd>
         <dt>Filename</dt>
         <dd class="file-value">{file.fileName}</dd>
         <dt>Path</dt>

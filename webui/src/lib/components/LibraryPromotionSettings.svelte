@@ -37,7 +37,7 @@
   import PromotionNamingBuilder from "$lib/components/PromotionNamingBuilder.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
-  import { formatDownloadSize } from "$lib/downloads";
+  import { formatSize } from "$lib/format-size";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
 
   // inline: shown inside Settings › Library, where the page already explains what these are for.
@@ -552,7 +552,7 @@
                   <div>
                     <strong>{row.name}</strong><code title={row.backendPath}>{row.backendPath}</code>
                     {#if row.mapped}<small>Allstarr writes to <code title={row.path}>{row.path}</code></small>{/if}
-                    {#if row.freeBytes != null}<small>{formatDownloadSize(row.freeBytes)} free</small>{/if}
+                    {#if row.freeBytes != null}<small>{formatSize(row.freeBytes)} free</small>{/if}
                   </div>
                   <StatePill compact tone={row.tone} text={row.state} />
                   {#if row.action}<Button

@@ -1,5 +1,4 @@
 import type { ManagedDownload } from "./api";
-import { formatSize } from "./format-size";
 import { relativeTime } from "./activity";
 
 const leavingSoon = "Leaving soon",
@@ -101,9 +100,6 @@ export function qualityWarning(file: ManagedDownload) {
     };
   return null;
 }
-
-/** Sizes of kept and cached songs use the dashboard's one size format. */
-export const formatDownloadSize = formatSize;
 
 export function lowerDownloadQuality(file: ManagedDownload) {
   return (

@@ -226,12 +226,12 @@ test("Lists smart playlists and edits one with a live preview", async ({ page })
   const status = page.getByRole("region", { name: "Smart playlist summary" });
   await expect(status).toContainText("2 smart playlists");
   await expect(status).toContainText("1 designed mix");
-  await expect(status).toContainText("1 kept out of your apps");
+  await expect(status).toContainText("1 not in your apps");
   const rows = page.locator(".smart-list .item-row");
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText("42 songs · updated 2 hours ago");
   await expect(rows.nth(0)).toContainText("In your apps");
-  await expect(rows.nth(1)).toContainText("Not in apps");
+  await expect(rows.nth(1)).toContainText("Not in your apps");
   await expect(rows.nth(2)).toContainText("Designed mix");
 
   await page.getByRole("button", { name: "Edit Forgotten hearts" }).click();

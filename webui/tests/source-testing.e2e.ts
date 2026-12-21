@@ -277,7 +277,7 @@ test("Source test panel searches one source and sends a result to lyrics, playba
   await dialog.getByRole("button", { name: "Download Get Lucky (feat. Pharrell Williams and Nile Rodgers)" }).click();
   await expect(dialog.getByRole("link", { name: "Save file" })).toHaveAttribute("href", /download-ticket\?download=1$/);
   await expect(dialog.locator(".try-media-facts")).toContainText("24-bit / 96 kHz");
-  await expect(dialog.locator(".try-media-facts")).toContainText("44.0 MB");
+  await expect(dialog.locator(".try-media-facts")).toContainText("44 MB");
 });
 
 test("Sources without an account can be tested in detail", async ({ page }) => {

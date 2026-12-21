@@ -20,6 +20,8 @@
   import SegmentedNav from "$lib/components/SegmentedNav.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import TasteMixRules from "$lib/components/TasteMixRules.svelte";
+
+  let { administrator = false }: { administrator?: boolean } = $props();
   let profile = $state<TasteProfile | null>(null),
     loading = $state(true),
     error = $state("");
@@ -185,7 +187,7 @@
       { label: profile ? countLabel(profile.nudges.length, "active choice") : "Loading your taste" },
     ]}
   />
-  {#if error}<ErrorState title="Couldn't load your taste" detail={error} onretry={load} />{/if}
+  {#if error}<ErrorState {administrator} title="Couldn't load your taste" detail={error} onretry={load} />{/if}
   {#if loading}<RowsSkeleton label="Loading your taste" />{:else if profile}
     <section class="settings-card summary">
       <p>

@@ -18,7 +18,14 @@
     onclose,
     initialQuery = "",
     appsAllowed = false,
-  }: { onsaved: () => Promise<void>; onclose: () => void; initialQuery?: string; appsAllowed?: boolean } = $props();
+    administrator = false,
+  }: {
+    onsaved: () => Promise<void>;
+    onclose: () => void;
+    initialQuery?: string;
+    appsAllowed?: boolean;
+    administrator?: boolean;
+  } = $props();
   let query = $state(""),
     results = $state<MixSeed[]>([]),
     searching = $state(false),
@@ -210,7 +217,12 @@
               <MixSongs songs={preview.songs.slice(0, 3)} />
             </div>
             {#if !preview.readiness.ready}<p class="muted">{preview.readiness.message}</p>{/if}{/if}
-          {#if error}<ErrorState title="The preview could not be loaded" detail={error} onretry={loadPreview} />{/if}
+          {#if error}<ErrorState
+              {administrator}
+              title="The preview could not be loaded"
+              detail={error}
+              onretry={loadPreview}
+            />{/if}
           <div class="mix-options">
             <label class="name-field">Mix name<input bind:value={name} disabled={saving} maxlength="200" /></label>
             <label class="add-option">

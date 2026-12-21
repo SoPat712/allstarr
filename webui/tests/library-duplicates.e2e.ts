@@ -227,10 +227,14 @@ test("Lists duplicate songs with their evidence, plan and counts, and filters th
   await expect(page.getByRole("tab", { name: "Duplicates" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "Duplicate songs", exact: true })).toBeVisible();
   const status = page.getByRole("region", { name: "Duplicate totals", exact: true });
-  await expect(status).toContainText("3 songs with more than one copy");
   await expect(status).toContainText("2 copies Allstarr can move aside");
   await expect(status).toContainText("2 copies kept for you to decide");
-  await expect(status).toContainText("1 in the holding folder");
+  // Songs and held copies are counted once, on their filter chips.
+  await expect(status).not.toContainText("songs with more than one copy");
+  await expect(status).not.toContainText("holding folder");
+  const chips = page.getByRole("radiogroup", { name: "Duplicate filters" });
+  await expect(chips.getByRole("radio", { name: "All 3", exact: true })).toBeVisible();
+  await expect(chips.getByRole("radio", { name: "Held copies 1", exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
   const blue = rows(page).filter({ hasText: "Blue morning" });
   await expect(blue).toContainText("North · 3 copies");
@@ -295,7 +299,11 @@ test("A group's panel shows every copy, and moving copies aside asks first and s
   await expect(panel).toHaveCount(0);
   await expect(rows(page).filter({ hasText: "Blue morning" })).toContainText("North · 2 copies");
   await expect(rows(page).filter({ hasText: "Blue morning" })).toContainText("Kept for you to decide");
-  await expect(page.getByRole("region", { name: "Duplicate totals" })).toContainText("2 in the holding folder");
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Duplicate filters" })
+      .getByRole("radio", { name: "Held copies 2", exact: true }),
+  ).toBeVisible();
 });
 
 test("A group that changed since the list was made is not moved", async ({ page }) => {

@@ -20,7 +20,7 @@
     {#if segment.percentage > 0}<span
         data-tone={segment.tone}
         style:width={`${segment.percentage}%`}
-        title={`${segment.label}: ${segment.value}`}
+        title={`${segment.label}: ${segment.text ?? segment.value}`}
       ></span>{/if}
   {/each}
 </div>

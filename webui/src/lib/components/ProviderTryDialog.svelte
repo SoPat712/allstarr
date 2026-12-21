@@ -1,5 +1,6 @@
 <script lang="ts">
   import { countLabel } from "$lib/count-label";
+  import { formatSize } from "$lib/format-size";
   import { tick, untrack } from "svelte";
   import { Dialog } from "$lib/components/ui/dialog";
   import { Button, buttonVariants } from "$lib/components/ui/button";
@@ -402,11 +403,6 @@
     return `${Math.floor(ms / 60000)}:${`${Math.floor(ms / 1000) % 60}`.padStart(2, "0")}.${`${Math.floor((ms % 1000) / 10)}`.padStart(2, "0")}`;
   }
 
-  function size(bytes: number | null) {
-    if (bytes == null) return null;
-    return bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  }
-
   function elapsed(ms: number) {
     return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
   }
@@ -440,7 +436,7 @@
       media.seekMode ? ["Seeking", humanize(media.seekMode)] : null,
       format ? ["Format", format] : null,
       media.kind === "download" ? ["Quality check", qualityCheck] : null,
-      media.sizeBytes != null ? ["Size", size(media.sizeBytes)] : null,
+      media.sizeBytes != null ? ["Size", formatSize(media.sizeBytes)] : null,
       media.durationSeconds ? ["Length", clock(media.durationSeconds)] : null,
     ].filter((item): item is [string, string] => Boolean(item?.[1]));
   }

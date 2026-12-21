@@ -32,8 +32,10 @@
     onConfigure,
     onloaded,
     onchanged,
+    administrator = false,
   }: {
     accounts: ProviderAccount[];
+    administrator?: boolean;
     accountId?: string;
     targetId?: string;
     refreshKey?: string;
@@ -160,7 +162,12 @@
   aria-busy={busy}
   hidden={!loading && !error && !visible.length && !hasMore && !accountId}
 >
-  {#if error}<ErrorState title="Listens could not be loaded" detail={error} onretry={() => load()} />{/if}
+  {#if error}<ErrorState
+      {administrator}
+      title="Listens could not be loaded"
+      detail={error}
+      onretry={() => load()}
+    />{/if}
   {#if loading}<RowsSkeleton count={1} />
   {:else if !visible.length && accountId}
     <EmptyState

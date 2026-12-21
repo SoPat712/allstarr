@@ -43,7 +43,12 @@
 </script>
 
 <div class="settings-stack">
-  {#if error}<ErrorState title="The server connection needs attention" detail={error} onretry={load} />{/if}
+  {#if error}<ErrorState
+      administrator
+      title="The server connection needs attention"
+      detail={error}
+      onretry={load}
+    />{/if}
   {#if !config && !error}<RowsSkeleton count={2} />{:else if config}
     <section class="settings-card" aria-label="Media-server connection">
       <header><h3>{backend}</h3></header>

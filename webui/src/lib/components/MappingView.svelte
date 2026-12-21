@@ -777,7 +777,7 @@
 {#if loading}
   <section class="mapping-page" aria-label="Loading match review"><RowsSkeleton count={8} /></section>
 {:else if error && !data}
-  <ErrorState title="Matches could not load" detail={error} onretry={retryLoad} />
+  <ErrorState {administrator} title="Matches could not load" detail={error} onretry={retryLoad} />
 {:else if data}
   <section class="mapping-page" class:panel-open={dialogOpen} aria-busy={refreshing}>
     <article class="mapping-queue">

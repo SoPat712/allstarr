@@ -438,6 +438,7 @@
     </div>
   </div>
   {#if error}<ErrorState
+      {administrator}
       title="Couldn't load new releases"
       detail={error}
       onretry={async () => {
@@ -692,6 +693,7 @@
   />{/if}
 <ReleaseLabelsDialog
   bind:open={labelsOpen}
+  {administrator}
   {labels}
   loading={labelsLoading}
   error={labelsError}
@@ -700,6 +702,7 @@
 />
 {#if choiceOpen && choiceTarget}<ReleaseArtistChoice
     bind:open={choiceOpen}
+    {administrator}
     artist={choiceTarget}
     reason={artistReason(choiceTarget)}
     onsave={(providerId, artistId) => chooseArtist(choiceTarget!, providerId, artistId)}

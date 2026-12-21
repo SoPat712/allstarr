@@ -236,6 +236,7 @@
               initialAccount: routeQuery.get("account") ?? "",
               initialRun: routeQuery.get("run") ?? "",
               currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
+              administrator,
             }
           : route === "/library/playlists"
             ? {
@@ -264,52 +265,56 @@
                       }
                     : route === "/library/wanted"
                       ? { administrator, currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "" }
-                      : route === "/for-you"
-                        ? {
-                            initialSection: routeQuery.get("section") ?? "for-you",
-                            administrator,
-                            initialMix: routeQuery.get("mix") ?? "",
-                            initialImport: routeQuery.get("import") === "1",
-                            initialRelease: routeQuery.get("release") ?? "",
-                            listenerId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
-                            listenerName: session?.user?.name ?? "",
-                          }
-                        : route.startsWith("/integrations")
+                      : route === "/library/smart"
+                        ? { administrator }
+                        : route === "/for-you"
                           ? {
-                              section: route.split("/")[2] || "services",
-                              backend: session?.backend ?? "",
-                              currentUserId: session?.user?.allstarrUserId ?? "",
+                              initialSection: routeQuery.get("section") ?? "for-you",
                               administrator,
-                              initialSource: routeQuery.get("source") ?? "",
-                              initialSection: routeQuery.get("section") ?? "data",
-                              initialConnect: routeQuery.get("connect") === "1",
-                              serviceId:
-                                route.split("/")[2] === "services" ? decodeURIComponent(route.split("/")[3] ?? "") : "",
-                              from: routeQuery.get("from") ?? "",
-                              focusAccount: routeQuery.get("account") ?? "",
+                              initialMix: routeQuery.get("mix") ?? "",
+                              initialImport: routeQuery.get("import") === "1",
+                              initialRelease: routeQuery.get("release") ?? "",
+                              listenerId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
+                              listenerName: session?.user?.name ?? "",
                             }
-                          : route.startsWith("/settings")
+                          : route.startsWith("/integrations")
                             ? {
-                                section: route.split("/")[2] ?? "",
-                                initialPanel: routeQuery.get("provider") ?? "",
+                                section: route.split("/")[2] || "services",
+                                backend: session?.backend ?? "",
+                                currentUserId: session?.user?.allstarrUserId ?? "",
                                 administrator,
-                                onOpenSetup: reopenSetup,
-                                onboardingState,
-                                onSetupChanged: (value: OnboardingState) => {
-                                  onboardingState = value;
-                                },
+                                initialSource: routeQuery.get("source") ?? "",
+                                initialSection: routeQuery.get("section") ?? "data",
+                                initialConnect: routeQuery.get("connect") === "1",
+                                serviceId:
+                                  route.split("/")[2] === "services"
+                                    ? decodeURIComponent(route.split("/")[3] ?? "")
+                                    : "",
+                                from: routeQuery.get("from") ?? "",
+                                focusAccount: routeQuery.get("account") ?? "",
                               }
-                            : route === "/activity"
+                            : route.startsWith("/settings")
                               ? {
+                                  section: route.split("/")[2] ?? "",
+                                  initialPanel: routeQuery.get("provider") ?? "",
                                   administrator,
-                                  currentUserId: session?.user?.allstarrUserId ?? "",
-                                  initialView: routeQuery.get("view") ?? "events",
-                                  initialReportId: routeQuery.get("report") ?? "",
-                                  initialJobId: routeQuery.get("job") ?? "",
+                                  onOpenSetup: reopenSetup,
+                                  onboardingState,
+                                  onSetupChanged: (value: OnboardingState) => {
+                                    onboardingState = value;
+                                  },
                                 }
-                              : route === "/report"
-                                ? { query: routeQuery, administrator }
-                                : {},
+                              : route === "/activity"
+                                ? {
+                                    administrator,
+                                    currentUserId: session?.user?.allstarrUserId ?? "",
+                                    initialView: routeQuery.get("view") ?? "events",
+                                    initialReportId: routeQuery.get("report") ?? "",
+                                    initialJobId: routeQuery.get("job") ?? "",
+                                  }
+                                : route === "/report"
+                                  ? { query: routeQuery, administrator }
+                                  : {},
   );
 
   async function loadOnboarding(current: Session) {

@@ -61,7 +61,7 @@
   const selectedIndex = $derived(visible.findIndex(group => group.key === selectedKey));
   const tabCounts = $derived(filterCounts(groups ?? [], held ?? []));
   const plan = $derived(confirming ? quarantinePlan(confirming) : null);
-  const status = $derived(statusItems({ groups: groups?.length ?? 0, ...counts, held: tabCounts.held }));
+  const status = $derived(statusItems({ groups: groups?.length ?? 0, ...counts }));
 
   async function loadGroups() {
     const current = ++revision;
@@ -254,6 +254,7 @@
   {/snippet}
   {#if filter === "held"}
     {#if heldError}<ErrorState
+        administrator
         title="The holding folder list is unavailable"
         detail={heldError}
         onretry={loadHeld}
@@ -271,7 +272,12 @@
       />
     {/if}
   {:else}
-    {#if error}<ErrorState title="The duplicate list is unavailable" detail={error} onretry={loadGroups} />{/if}
+    {#if error}<ErrorState
+        administrator
+        title="The duplicate list is unavailable"
+        detail={error}
+        onretry={loadGroups}
+      />{/if}
     {#if loading && !groups}<RowsSkeleton count={5} label="Loading duplicate songs" />
     {:else if visible.length}
       <div class="dupe-list" role="list" aria-label="Songs with more than one copy">

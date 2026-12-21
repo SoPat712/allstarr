@@ -28,7 +28,7 @@ public static class SetupGuide
         new HashSet<string>(["original-media", "deployment"], StringComparer.Ordinal);
 
     // A new installation never ran version 2, so its guide has no import step: anyone who still has an old .env file
-    // to bring over finds the same import under Settings, Backups and health. Steps keep version 2 out of their text.
+    // to bring over finds the same import on Settings, Setup guide. Steps keep version 2 out of their text.
     public static IReadOnlyList<SetupGuideStep> NewInstallSteps { get; } = Array.AsReadOnly(Steps
         .Where(step => !UpgradeOnlySteps.Contains(step.Id) && step.Id != OnboardingStateService.LegacyEnvironmentStep)
         .Select(step => step.Id switch

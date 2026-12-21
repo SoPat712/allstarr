@@ -70,7 +70,8 @@
           error = "Sync settings saved. Refresh before changing other playlist settings.";
         }
       }
-      toast.success(
+      toast.saved(
+        `playlist-sync:${playlist.id}`,
         undo ? "Sync settings restored." : "Sync settings saved.",
         undo
           ? undefined
@@ -112,7 +113,8 @@
     try {
       const saved = await playlistLinks.setCountsTowardLibrary(previous.id, previous.revision, countsTowardLibrary);
       onPlaylist({ ...previous, ...saved });
-      toast.success(
+      toast.saved(
+        `playlist-library:${previous.id}`,
         undo
           ? "Library setting restored."
           : countsTowardLibrary
@@ -156,7 +158,8 @@
         ...changes,
       });
       onPlaylist({ ...previous, ...saved });
-      toast.success(
+      toast.saved(
+        `playlist-settings:${previous.id}`,
         undo ? "Playlist settings restored." : "Playlist settings saved.",
         undo
           ? undefined

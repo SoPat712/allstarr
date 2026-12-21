@@ -15,7 +15,7 @@
   } = $props();
 
   const shares = $derived(segmentShares(segments));
-  const segmentLabel = $derived(shares.map(segment => `${segment.label}: ${segment.value}`).join(", "));
+  const segmentLabel = $derived(shares.map(segment => `${segment.label}: ${segment.text ?? segment.value}`).join(", "));
 </script>
 
 <section class="page-status" aria-label={label}>
@@ -35,7 +35,7 @@
         <li data-tone={segment.tone}>
           <span class="legend-swatch" aria-hidden="true"></span>
           <span>{segment.label}</span>
-          <span class="legend-count">{segment.value}</span>
+          <span class="legend-count">{segment.text ?? segment.value}</span>
         </li>
       {/each}
     </ul>

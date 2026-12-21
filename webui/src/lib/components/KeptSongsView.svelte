@@ -11,13 +11,13 @@
   } from "$lib/api";
   import { MoreHorizontal } from "@lucide/svelte";
   import { countLabel } from "$lib/count-label";
+  import { formatSize } from "$lib/format-size";
   import { relativeTime } from "$lib/activity";
   import { formatDuration } from "$lib/playlists";
   import {
     compareKeptBy,
     downloadQualityLabel,
     filterDownloads,
-    formatDownloadSize,
     groupDownloadSongs,
     keptByText,
     lowerDownloadQuality,
@@ -114,7 +114,7 @@
   const bulkSize = $derived(
     removableFiles.length === files.length
       ? (data?.totalSizeFormatted ?? "0 B")
-      : formatDownloadSize(removableFiles.reduce((sum, file) => sum + file.size, 0)),
+      : formatSize(removableFiles.reduce((sum, file) => sum + file.size, 0)),
   );
   const availableProviders = $derived(
     [...new Set(files.map(file => file.provider).filter((value): value is string => Boolean(value)))].toSorted(),
@@ -348,7 +348,7 @@
     ]}
     warnings={warnings(copies)}
     lowerQuality={copies.some(lowerDownloadQuality)}
-    size={formatDownloadSize(copies.reduce((total, copy) => total + copy.size, 0))}
+    size={formatSize(copies.reduce((total, copy) => total + copy.size, 0))}
     lifecycle={keptByText(file.keptBy)}
     inLibrary={copies.some(copy => context?.items.some(item => item.path === copy.path && item.inLibrary))}
     selected={open && copies.some(copy => copy.path === selectedFile?.path)}
@@ -418,7 +418,12 @@
   {#if loading}<RowsSkeleton count={5} />{:else}
     {#if addHint}<p class="selection-note">{addHint}</p>{/if}
     {#if panelError}<p role="alert" class="notice-error">{panelError}</p>{/if}
-    {#if error}<ErrorState title="Library status is unavailable" detail={error} onretry={refresh} />{/if}
+    {#if error}<ErrorState
+        {administrator}
+        title="Library status is unavailable"
+        detail={error}
+        onretry={refresh}
+      />{/if}
     <PageStatus
       label="Kept totals"
       items={[

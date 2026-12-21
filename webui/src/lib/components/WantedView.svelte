@@ -187,7 +187,7 @@
       label="Wanted song filters"
       options={wantedFilterLabels.map(item => ({ id: item.id, label: item.label, count: counts[item.id] }))}
     />{/if}
-  {#if error}<ErrorState title="The wanted list is unavailable" detail={error} onretry={refresh} />{/if}
+  {#if error}<ErrorState {administrator} title="The wanted list is unavailable" detail={error} onretry={refresh} />{/if}
   {#if loading && !songs}<RowsSkeleton count={5} label="Loading wanted songs" />
   {:else if groups.length}
     <div class="wanted-list">

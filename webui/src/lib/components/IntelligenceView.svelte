@@ -86,6 +86,7 @@
 <SegmentedNav variant="tabs" label="For you sections" items={sections} {active} />
 <div class="intelligence-content" class:panel-open={Boolean(initialMix)}>
   {#if error}<ErrorState
+      {administrator}
       title="Couldn't load this page"
       detail={error}
       onretry={async () => {

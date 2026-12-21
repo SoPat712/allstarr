@@ -493,7 +493,7 @@
     try {
       await change.run();
       if (sourceUndo === change) sourceUndo = null;
-      toast.success("Source setting restored.");
+      toast.saved(`sources:${change.providerId}`, "Source setting restored.");
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "The source setting could not be restored.");
     } finally {
@@ -1543,6 +1543,7 @@
 
     {#if !panelAccount && ["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(source.id)}
       {#key source.id}{#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups
+            {administrator}
             {accounts}
             targetId={source.id}
             onConfigure={configure}
@@ -1693,6 +1694,7 @@
   </section>
 {:else if !schema}
   <ErrorState
+    {administrator}
     title={`${accountsPage ? "Accounts" : "Services"} could not be loaded`}
     detail={error}
     onretry={refresh}
@@ -1754,10 +1756,16 @@
           </Button>{/if}
       </div>
     </header>
-    {#if error}<ErrorState title="Source readiness may be stale." detail={error} onretry={refresh} />{/if}
+    {#if error}<ErrorState
+        {administrator}
+        title="Source readiness may be stale."
+        detail={error}
+        onretry={refresh}
+      />{/if}
     {#if accountsPage}
       <div id="scrobble-problems" bind:this={deliverySection} tabindex="-1">
         {#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups
+            {administrator}
             {accounts}
             showRefresh={false}
             onConfigure={configure}
@@ -1769,7 +1777,7 @@
             onchanged={() => deliveryRefresh++}
           />{/await}
       </div>
-      <PlaylistConsent {backend} focus={initialSection === "playlist-editing"} />
+      <PlaylistConsent {backend} {administrator} focus={initialSection === "playlist-editing"} />
       <SearchField hiddenLabel bind:value={search} label="Search accounts" placeholder="Search accounts" />
       {@render accountList()}
       <p class="source-filter-note">
@@ -1851,6 +1859,7 @@
           {#if panelAccount}
             {#if ["lastfm", "listenbrainz", "multi-scrobbler", "koito"].includes(panelAccount.providerId)}
               {#await import("$lib/components/SourceDeliveryGroups.svelte") then { default: SourceDeliveryGroups }}<SourceDeliveryGroups
+                  {administrator}
                   {accounts}
                   accountId={panelAccount.id}
                   onConfigure={configure}

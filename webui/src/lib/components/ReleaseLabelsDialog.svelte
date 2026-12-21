@@ -16,9 +16,11 @@
     error = "",
     onretry,
     onchanged,
+    administrator = false,
   }: {
     open: boolean;
     labels: FollowedReleaseLabelStatus[];
+    administrator?: boolean;
     loading?: boolean;
     error?: string;
     onretry: () => Promise<void>;
@@ -136,7 +138,7 @@
           </ul>
         {/if}
         {#if loading}<RowsSkeleton count={2} label="Loading followed labels" />
-        {:else if error}<ErrorState title="Couldn't load your labels" detail={error} {onretry} />
+        {:else if error}<ErrorState {administrator} title="Couldn't load your labels" detail={error} {onretry} />
         {:else if labels.length}
           <ul class="label-list" aria-label="Labels you follow">
             {#each labels as item (item.label.musicBrainzLabelId)}

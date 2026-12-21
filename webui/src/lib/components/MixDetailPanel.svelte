@@ -295,7 +295,7 @@
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>{/if}{/snippet}
-  {#if error}<ErrorState title="Couldn't load this mix" detail={error} onretry={load} />{/if}
+  {#if error}<ErrorState {administrator} title="Couldn't load this mix" detail={error} onretry={load} />{/if}
   {#if !detail && !error}<RowsSkeleton />{:else if detail}
     <div class="mix-summary">
       <PageStatus

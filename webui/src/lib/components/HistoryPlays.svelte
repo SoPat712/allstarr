@@ -23,6 +23,8 @@
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
 
+  let { administrator = false }: { administrator?: boolean } = $props();
+
   // Every play in the listener's history, newest first: correct the song or time of one, or remove it.
   let plays = $state<HistoryPlay[]>([]),
     next = $state<string | null>(null);
@@ -160,7 +162,7 @@
     </header>
     {#if loading}<div class="plays-body"><RowsSkeleton count={6} /></div>
     {:else if error}<div class="plays-body">
-        <ErrorState title="Your plays are unavailable" detail={error} onretry={load} />
+        <ErrorState {administrator} title="Your plays are unavailable" detail={error} onretry={load} />
       </div>
     {:else if !plays.length}
       <div class="plays-body">

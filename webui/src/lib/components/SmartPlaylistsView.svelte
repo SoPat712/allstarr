@@ -50,6 +50,8 @@
   import { Checkbox } from "./ui/checkbox";
   import { Switch } from "./ui/switch";
 
+  let { administrator = false }: { administrator?: boolean } = $props();
+
   let playlists = $state<SmartPlaylistCard[] | null>(null),
     fields = $state<SmartPlaylistFields | null>(null);
   let loading = $state(true),
@@ -93,9 +95,7 @@
       ? [
           { label: countLabel(playlists.length - designedCount, "smart playlist"), emphasis: true },
           ...(designedCount ? [{ label: countLabel(designedCount, "designed mix", "designed mixes") }] : []),
-          ...(hiddenCount
-            ? [{ label: `${hiddenCount.toLocaleString()} kept out of your apps`, hideOnPhone: true }]
-            : []),
+          ...(hiddenCount ? [{ label: `${hiddenCount.toLocaleString()} not in your apps`, hideOnPhone: true }] : []),
         ]
       : [],
   );
@@ -298,7 +298,12 @@
       </Button>{/if}
   </div>
   {#if playlists?.length}<PageStatus label="Smart playlist summary" items={statusItems} />{/if}
-  {#if error}<ErrorState title="Your smart playlists are unavailable" detail={error} onretry={refresh} />{/if}
+  {#if error}<ErrorState
+      {administrator}
+      title="Your smart playlists are unavailable"
+      detail={error}
+      onretry={refresh}
+    />{/if}
   {#if loading && !playlists}<RowsSkeleton count={4} label="Loading smart playlists" />
   {:else if playlists?.length}
     <div class="smart-list">
@@ -321,7 +326,7 @@
               {cardSummary(card, value => relativeTime(value, "just now"))}
             </span>{/snippet}
           {#snippet pill()}
-            {#if !card.inApps}<StatePill compact filled={false} text="Not in apps" />
+            {#if !card.inApps}<StatePill compact filled={false} text="Not in your apps" />
             {:else if card.kind === "recipe"}<StatePill compact tone="info" text="Designed mix" />
             {:else}<StatePill compact tone="ok" text="In your apps" />{/if}
           {/snippet}
@@ -687,10 +692,10 @@
     {/if}
 
     <label class="editor-switch">
-      <span><strong>Show in my apps</strong><small>As a playlist you can play but not edit there.</small></span><Switch
+      <span><strong>In your apps</strong><small>As a playlist you can play but not edit there.</small></span><Switch
         bind:checked={draft.inApps}
         disabled={saving}
-        aria-label="Show in my apps"
+        aria-label="In your apps"
       />
     </label>
 

@@ -184,13 +184,13 @@ for (const width of [1280, 390]) {
       );
       await page.goto("/#/settings/storage");
       await expect(page.getByText("3 MB database", { exact: true })).toBeVisible();
-      await expect(page.getByLabel("Status breakdown").getByText("Database (MB)", { exact: true })).toBeVisible();
+      await expect(page.getByLabel("Status breakdown").getByText("Database", { exact: true })).toBeVisible();
       await capture(page, "storage", width);
       if (width === 390) await expectContainedMobileGeometry(page);
       await page.route("**/api/admin/storage", route => route.fulfill({ json: { ...storage, databaseBytes: null } }));
       await page.reload();
       await expect(page.getByText("1 MB kept", { exact: true })).toBeVisible();
-      await expect(page.getByLabel("Status breakdown").getByText("Database (MB)", { exact: true })).toHaveCount(0);
+      await expect(page.getByLabel("Status breakdown").getByText("Database", { exact: true })).toHaveCount(0);
     });
 
     test(`Backups show measured database and archive sizes at ${width}`, async ({ page }) => {

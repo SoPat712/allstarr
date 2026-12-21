@@ -1,5 +1,6 @@
 export type StatusTone = "neutral" | "good" | "warn" | "stop" | "info" | "accent" | "empty";
-export type StatusSegment = { label: string; value: number; tone: StatusTone };
+/** `text` is how the value reads in the legend when the plain number would not (a size, say). */
+export type StatusSegment = { label: string; value: number; tone: StatusTone; text?: string };
 export type FilterOption = { id: string; label: string; count?: number };
 type FilterStorage = Pick<Storage, "getItem" | "setItem">;
 

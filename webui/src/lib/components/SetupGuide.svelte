@@ -308,6 +308,7 @@
     </div>
   {/if}
   {#if error}{#await import("./patterns/ErrorState.svelte") then { default: ErrorState }}<ErrorState
+        administrator
         title="This step could not be saved"
         detail={error}
         onretry={async () => {

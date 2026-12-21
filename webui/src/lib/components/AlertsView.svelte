@@ -552,6 +552,7 @@
       />{/if}
     {#if administrator && data.thresholds}
       {#if changed}<ErrorState
+          {administrator}
           title="Alert settings changed elsewhere"
           detail="Your edits are kept. Reload the saved values before changing them."
           onretry={() => load(true)}

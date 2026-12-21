@@ -67,7 +67,7 @@
       url={artist?.imageUrl}
       fallback={artist?.name.trim()[0]?.toUpperCase() ?? "?"}
     />{/snippet}
-  {#if error}<ErrorState title="This artist could not load" detail={error} {onretry} />
+  {#if error}<ErrorState administrator title="This artist could not load" detail={error} {onretry} />
   {:else if !artist || (loading && !artist.services.length)}<RowsSkeleton count={3} />
   {:else}
     <div class="artist-links">

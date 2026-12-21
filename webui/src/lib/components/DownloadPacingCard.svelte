@@ -78,7 +78,8 @@
     try {
       pacing = await saveDownloadPacing(id, rule);
       forget(id);
-      toast.success(
+      toast.saved(
+        `download-pacing:${id}`,
         rule ? `${service.name} pacing saved.` : `${service.name} uses its default pacing again.`,
         undo
           ? {
@@ -163,7 +164,7 @@
   </header>
   {#if loading}<div class="pacing-body"><RowsSkeleton count={2} label="Loading download pacing" /></div>
   {:else if error && !pacing}<div class="pacing-body">
-      <ErrorState title="Download pacing is unavailable" detail={error} onretry={load} />
+      <ErrorState administrator title="Download pacing is unavailable" detail={error} onretry={load} />
     </div>
   {:else if pacing}
     {#if pacing.stopped.length}

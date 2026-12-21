@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatLocalDateTime } from "$lib/dates";
   import { countLabel } from "$lib/count-label";
+  import { formatSize } from "$lib/format-size";
   import type { CacheDiagnostics, CacheMaintenancePreview, CacheTierUsage } from "$lib/api";
   import { humanize } from "$lib/sources";
   import { Button } from "$lib/components/ui/button";
@@ -30,10 +31,7 @@
   const coalescingRatio = $derived(misses ? (snapshot?.activity.coalescedRequests ?? 0) / misses : 0);
 
   function bytes(value?: number | null) {
-    if (!value) return "0 B";
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    const power = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
-    return `${(value / 1024 ** power).toFixed(power ? 1 : 0)} ${units[power]}`;
+    return formatSize(value ?? 0);
   }
 
   function duration(seconds: number) {

@@ -58,7 +58,8 @@
     currentUserId,
     initialAccount = "",
     initialRun = "",
-  }: { currentUserId: string; initialAccount?: string; initialRun?: string } = $props();
+    administrator = false,
+  }: { currentUserId: string; initialAccount?: string; initialRun?: string; administrator?: boolean } = $props();
   let accounts = $state<ProviderAccount[]>([]);
   let providerId = $state("spotify");
   let accountId = $state("");
@@ -581,6 +582,7 @@
   {#if loading}<RowsSkeleton count={5} />
   {:else}
     {#if error}<ErrorState
+        {administrator}
         title={accounts.length ? "Your import needs attention" : "Your accounts could not load"}
         detail={error}
         onretry={!accounts.length ? load : runId && runState !== "choosing" ? refresh : findMusic}
@@ -824,6 +826,7 @@
                 )} · {item.counts.accepted} of {item.counts.selected} found
               </small>
               {#if item.collection.error}<ErrorState
+                  {administrator}
                   title="This collection needs attention"
                   detail={migrationError(item.collection.error, status.run.providerId)}
                 />{/if}
@@ -1049,7 +1052,11 @@
           {#if !selectedResource.resource.candidates.length}<p>
               No matches found. You can skip this one and keep moving your other music.
             </p>{/if}
-          {#if resourceError}<ErrorState title="Your choice could not be saved" detail={resourceError} />{/if}
+          {#if resourceError}<ErrorState
+              {administrator}
+              title="Your choice could not be saved"
+              detail={resourceError}
+            />{/if}
         </div>
         <footer class="dialog-actions">
           <Dialog.Close class={buttonVariants({ variant: "text" })} disabled={resourceSaving}>

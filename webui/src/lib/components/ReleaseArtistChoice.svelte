@@ -14,10 +14,12 @@
     artist,
     reason = "",
     onsave,
+    administrator = false,
   }: {
     open: boolean;
     artist: FollowedReleaseArtist;
     reason?: string;
+    administrator?: boolean;
     onsave: (providerId: string | null, artistId: string | null) => Promise<void>;
   } = $props();
   let current = $state<FollowedReleaseArtist | null>(null),
@@ -103,7 +105,12 @@
       <div class="choice-body">
         {#if reason}<p class="choice-reason">{reason}</p>{/if}
         {#if loading}<RowsSkeleton count={3} label="Loading artist choices" />
-        {:else if loadError}<ErrorState title="Couldn't load artists" detail={loadError} onretry={loadCandidates} />
+        {:else if loadError}<ErrorState
+            {administrator}
+            title="Couldn't load artists"
+            detail={loadError}
+            onretry={loadCandidates}
+          />
         {:else}
           <p class="current-choice">Current choice: <strong>{currentName}</strong></p>
           {#if !candidates.length}<p class="choice-reason">

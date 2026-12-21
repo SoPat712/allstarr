@@ -121,7 +121,8 @@
     action = listener.id;
     try {
       listener.preferences = await listeningPreferences.saveLock(listener.id, locked, listener.preferences.revision);
-      toast.success(
+      toast.saved(
+        "listeners:clean",
         "Listener settings saved.",
         undo
           ? {
@@ -174,7 +175,7 @@
     try {
       const saved = await sources.setListenerTrust(listener.id, trusted);
       listener.isTrustedListener = saved.isTrustedListener;
-      toast.success("Listener library permission saved.");
+      toast.saved("listeners:trust", "Listener library permission saved.");
     } catch {
       listener.isTrustedListener = previous;
       toast.error("Listener library permission could not be saved. Try again.");
@@ -203,19 +204,24 @@
 <div class="settings-stack">
   <PageStatus
     items={[
-      { label: countLabel(listeners.length, "listener") },
+      // The filter chips count listeners and locked ones; the status line adds only what they don't.
       { label: countLabel(listeners.filter(listener => listener.isAdministrator).length, "administrator") },
-      { label: `${lockedCount} locked to clean` },
     ]}
   />
   {#if loading}<RowsSkeleton />
   {:else if error && !listeners.length}<ErrorState
+      administrator
       title="Listeners could not be loaded"
       detail={error}
       onretry={load}
     />
   {:else}
-    {#if error}<ErrorState title="Some listener details are unavailable" detail={error} onretry={load} />{/if}
+    {#if error}<ErrorState
+        administrator
+        title="Some listener details are unavailable"
+        detail={error}
+        onretry={load}
+      />{/if}
     <div class="settings-toolbar">
       <FilterSegments
         bind:value={filter}
@@ -313,6 +319,7 @@
           <div><strong>{ownAccounts(current.id).length}</strong> <small>Own accounts</small></div>
         </div>
         {#if current.error}<ErrorState
+            administrator
             title="Some listener details are unavailable"
             detail={current.error}
             onretry={load}
@@ -325,6 +332,7 @@
             />{:else}<EmptyState title="No plays yet" description="This listener’s recent plays appear here." />{/each}
         </section>
         {#if policyError}<ErrorState
+            administrator
             title="Library approval settings could not be loaded"
             detail={policyError}
             onretry={loadPolicy}

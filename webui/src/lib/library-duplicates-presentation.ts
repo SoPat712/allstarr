@@ -178,11 +178,11 @@ export function heldWhen(
     : `Moved aside ${formatLocalDateTime(entry.quarantinedAt, "at an unknown time", options)}`;
 }
 
-export function statusItems(counts: { groups: number; canQuarantine: number; leftForYou: number; held: number }) {
+/** The filter chips already count songs and held copies, so the status line counts only the copies in each group. */
+export function statusItems(counts: { groups: number; canQuarantine: number; leftForYou: number }) {
+  if (!counts.groups) return [{ label: "No songs with more than one copy right now" }];
   return [
-    { label: `${countLabel(counts.groups, "song")} with more than one copy`, emphasis: true },
     { label: `${countLabel(counts.canQuarantine, "copy", "copies")} Allstarr can move aside` },
     { label: `${countLabel(counts.leftForYou, "copy", "copies")} kept for you to decide` },
-    ...(counts.held ? [{ label: `${counts.held.toLocaleString()} in the holding folder` }] : []),
   ];
 }

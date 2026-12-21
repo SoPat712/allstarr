@@ -517,6 +517,7 @@
   <RowsSkeleton label="Loading Home" />
 {:else if completelyUnavailable}
   <ErrorState
+    {administrator}
     title="Home could not be loaded"
     detail={snapshot?.failures[0] ?? "The server did not answer."}
     onretry={refresh}
@@ -541,6 +542,7 @@
       ]}
     />
     {#if snapshot.failures.length}<ErrorState
+        {administrator}
         title="Some live data is unavailable"
         detail={snapshot.failures.join(" · ")}
         onretry={refresh}
@@ -679,6 +681,7 @@
         {/each}
       {:else if snapshot.nowPlaying === undefined || snapshot.failures.some( failure => failure.startsWith("Now playing:") )}
         <ErrorState
+          {administrator}
           title="Playback status unavailable"
           detail="Allstarr could not read the current playback status."
           onretry={refresh}

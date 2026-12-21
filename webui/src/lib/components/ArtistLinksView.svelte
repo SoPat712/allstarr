@@ -235,7 +235,7 @@
       hiddenLabel
     />
   </div>
-  {#if error}<ErrorState title="Artists could not load" detail={error} onretry={() => refresh()} />{/if}
+  {#if error}<ErrorState administrator title="Artists could not load" detail={error} onretry={() => refresh()} />{/if}
   {#if loading && !data}<RowsSkeleton count={6} />
   {:else if rows.length}
     <div class="artist-list">

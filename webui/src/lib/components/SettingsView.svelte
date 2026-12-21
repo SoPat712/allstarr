@@ -2,6 +2,7 @@
   import { goto } from "$app/navigation";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { countLabel } from "$lib/count-label";
+  import { formatSize } from "$lib/format-size";
   import { storageSegments as measuredStorageSegments } from "$lib/storage-usage";
   import { onMount } from "svelte";
   import { toast } from "$lib/toasts";
@@ -333,8 +334,6 @@
       .filter(field => /BackupRetention/.test(field.valuePath ?? "") || sectionFor("cache").includes(field))
       .filter(field => !["CACHE_DURATION_HOURS", "CACHE_SEARCH_BUDGET_MILLISECONDS"].includes(field.key)),
   );
-  const bytes = (value: number) =>
-    `${(value / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
   const audioMaximum = $derived(
     Number((config.cache as Record<string, unknown> | undefined)?.audioMaximumGiB ?? 2) * 1024 ** 3,
   );
@@ -345,10 +344,10 @@
       label:
         cacheAudioBytes === null
           ? "Cached song usage unavailable"
-          : `${bytes(cacheAudioBytes)} cached of ${bytes(audioMaximum)}`,
+          : `${formatSize(cacheAudioBytes)} cached of ${formatSize(audioMaximum)}`,
     },
-    { label: keptAudioBytes === null ? "Kept song usage unavailable" : `${bytes(keptAudioBytes)} kept` },
-    ...(databaseBytes === null ? [] : [{ label: `${bytes(databaseBytes)} database` }]),
+    { label: keptAudioBytes === null ? "Kept song usage unavailable" : `${formatSize(keptAudioBytes)} kept` },
+    ...(databaseBytes === null ? [] : [{ label: `${formatSize(databaseBytes)} database` }]),
   ]);
   const storageSegments = $derived(
     measuredStorageSegments(cacheAudioBytes, keptAudioBytes, audioMaximum, databaseBytes),

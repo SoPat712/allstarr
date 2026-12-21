@@ -414,8 +414,18 @@
       },
     ]}
   />
-  {#if error}<ErrorState title="Library additions are unavailable" detail={error} onretry={() => refresh()} />{/if}
-  {#if requestError}<ErrorState title="Requests are unavailable" detail={requestError} onretry={() => refresh()} />{/if}
+  {#if error}<ErrorState
+      {administrator}
+      title="Library additions are unavailable"
+      detail={error}
+      onretry={() => refresh()}
+    />{/if}
+  {#if requestError}<ErrorState
+      {administrator}
+      title="Requests are unavailable"
+      detail={requestError}
+      onretry={() => refresh()}
+    />{/if}
   {#if loading && !data}<RowsSkeleton count={5} />{:else if rows.length || pendingVisible || waitingVisible}<div
       class="promotion-list"
     >

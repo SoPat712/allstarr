@@ -49,7 +49,7 @@ test("Adding a mix is one click and the same place removes it", async ({ page })
   await expect(page.getByRole("dialog").getByText("✓ In your apps", { exact: true })).toBeVisible();
   // One wording everywhere: no separate switch label or Playlists link.
   await expect(page.getByRole("dialog").getByRole("link", { name: "Manage in Playlists" })).toHaveCount(0);
-  await expect(page.getByRole("dialog").getByRole("switch", { name: "Show in my apps" })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("switch", { name: "In your apps" })).toHaveCount(0);
   expect(state.calls.filter(call => call.path.endsWith("/in-apps"))).toEqual([
     { path: "/api/admin/mixes/daily-1/in-apps", method: "POST", body: null },
   ]);

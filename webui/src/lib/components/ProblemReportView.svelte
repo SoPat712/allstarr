@@ -272,7 +272,7 @@
               onCheckedChange={value => void includePlaying(value === true)}
             /><span>Include what was playing</span>
           </label>{/if}
-        {#if error}<ErrorState title="The report could not be saved." detail={error} />{/if}
+        {#if error}<ErrorState {administrator} title="The report could not be saved." detail={error} />{/if}
         <footer>
           <span class="report-note-hint">
             {#if !selector}Reporting one song? Use its report action to include the song details.{/if}

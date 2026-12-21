@@ -12,7 +12,11 @@
   import { Dialog } from "$lib/components/ui/dialog";
   import { Button, buttonVariants } from "$lib/components/ui/button";
 
-  let { backend = "", focus = false }: { backend?: string; focus?: boolean } = $props();
+  let {
+    backend = "",
+    focus = false,
+    administrator = false,
+  }: { backend?: string; focus?: boolean; administrator?: boolean } = $props();
   const jellyfin = $derived(backend.toLowerCase() === "jellyfin");
   let status = $state<PlaylistConsentStatus | null>(null);
   let password = $state("");
@@ -138,6 +142,7 @@
     {#if error && !dialogOpen}<p class="notice-error" role="alert">{error}</p>{/if}
   </section>
 {:else if loadFailed}<ErrorState
+    {administrator}
     title={jellyfin ? "Playlist editing unavailable" : "Subsonic access unavailable"}
     detail={error}
     onretry={load}

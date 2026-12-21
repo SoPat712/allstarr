@@ -185,14 +185,13 @@ describe("duplicate presentation", () => {
     );
   });
 
-  it("summarises the page counts", () => {
-    expect(statusItems({ groups: 2, canQuarantine: 1, leftForYou: 3, held: 0 }).map(item => item.label)).toEqual([
-      "2 songs with more than one copy",
+  it("counts copies once and leaves songs and held copies to the filter chips", () => {
+    expect(statusItems({ groups: 2, canQuarantine: 1, leftForYou: 3 }).map(item => item.label)).toEqual([
       "1 copy Allstarr can move aside",
       "3 copies kept for you to decide",
     ]);
-    expect(statusItems({ groups: 1, canQuarantine: 0, leftForYou: 0, held: 4 }).at(-1)?.label).toBe(
-      "4 in the holding folder",
-    );
+    expect(statusItems({ groups: 0, canQuarantine: 0, leftForYou: 0 }).map(item => item.label)).toEqual([
+      "No songs with more than one copy right now",
+    ]);
   });
 });
