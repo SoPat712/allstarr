@@ -420,15 +420,20 @@
     const tracks = filterTracks(projectedTracks, trackQuery, routeFilter, trackSort);
     return trackReversed ? tracks.toReversed() : tracks;
   });
-  // The track table sorts from its headers; a second click on the same column reverses it. Time runs longest first.
+  // The track table sorts from its headers: a second press reverses the order and a third goes back to the playlist's
+  // own order, which has no header while "#" is hidden. Time runs longest first.
   const trackSortDirection = $derived((trackSort === "duration") !== trackReversed ? "descending" : "ascending");
   function sortTracks(key: string) {
     if (!["position", "title", "route", "duration"].includes(key)) return;
-    if (trackSort === key) trackReversed = !trackReversed;
-    else {
+    if (trackSort !== key) {
       trackSort = key as TrackSort;
       trackReversed = false;
-    }
+    } else if (trackReversed) resetTrackSort();
+    else trackReversed = true;
+  }
+  function resetTrackSort() {
+    trackSort = "position";
+    trackReversed = false;
   }
   const selected = $derived(playlists.find(playlist => playlist.id === selectedId));
   const visibleTrackColumnCount = $derived(trackColumnOptions.filter(column => trackColumns[column.id]).length);
@@ -555,6 +560,7 @@
       exportError = "";
       trackQuery = "";
       routeFilter = "all";
+      resetTrackSort();
     }
     detailOpen = true;
     detailLoading = changingPlaylist || !details;
@@ -860,6 +866,7 @@
 
   function setTrackColumn(column: TrackColumn, visible: boolean) {
     trackColumns = { ...trackColumns, [column]: visible };
+    if (!visible && trackSort === column) resetTrackSort();
     localStorage.setItem("allstarr.playlist-track-columns", JSON.stringify(trackColumns));
   }
 

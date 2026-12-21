@@ -416,7 +416,7 @@
             ...availableProviders.map(value => ({ value, label: providerName(value) })),
           ]}
         />
-        <!-- The table sorts from its headers; below 900px it shows none, so its orders are offered here. -->
+        <!-- The table sorts from its headers; where a narrow layout hides some or all of them, its orders are offered here. -->
         <SelectField
           bind:value={sort}
           class="headerless-sort"
@@ -567,6 +567,7 @@
     padding-block: var(--space-4);
   }
   .downloads-controls {
+    container: downloads / inline-size;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -595,9 +596,12 @@
     font-size: 0.8125rem;
     white-space: nowrap;
   }
+  /* The same width at which LibraryDownloadTable drops its "Leaves cache" and Size headers. */
   @media (min-width: 900px) {
-    .downloads-search-sort :global(.select-root:has(.headerless-sort)) {
-      display: none;
+    @container downloads (width > 1000px) {
+      .downloads-search-sort :global(.select-root:has(.headerless-sort)) {
+        display: none;
+      }
     }
   }
   .downloads-table-scroll {

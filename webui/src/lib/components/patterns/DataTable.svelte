@@ -156,7 +156,11 @@
               class:wide={column.wide}
               aria-sort={column.sortable && onsort ? direction(column.key) : undefined}
             >
-              {#if column.sortable && onsort}<button type="button" class="sort" onclick={() => onsort?.(column.key)}>
+              {#if column.sortable && onsort}<button
+                  type="button"
+                  class="sort touch-target"
+                  onclick={() => onsort?.(column.key)}
+                >
                   <span>{column.label}</span>
                   {#if direction(column.key) === "ascending"}<ArrowUp
                       class="sort-arrow"
@@ -326,6 +330,12 @@
   th[aria-sort="ascending"] .sort,
   th[aria-sort="descending"] .sort {
     color: var(--color-signal-text);
+  }
+  /* These scoped styles outrank the shared touch-target height, so it is repeated here. */
+  @media (max-width: 899px), (pointer: coarse) {
+    .sort {
+      min-height: 40px;
+    }
   }
   @media (max-width: 650px) {
     .column-edge {

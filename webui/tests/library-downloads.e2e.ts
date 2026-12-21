@@ -329,16 +329,16 @@ for (const viewport of [
       await expectSubtleSelection(selected, selected.locator("strong"));
       await expectSingleRowFooter(panel);
       if (viewport.width === 1280) {
-        // Search and source; the table's headers sort it at this width.
+        const docked = (await panel.getAttribute("data-mode")) === "docked";
+        // A docked panel hides some sortable headers, so the sort list joins search and source.
         await expectToolbarLayout(
           page.locator(".downloads-search-sort"),
           page.getByRole("radiogroup", {
             includeHidden: true,
             name: `${storage === "cached" ? "Cached" : "Kept"} song filters`,
           }),
-          2,
+          docked ? 3 : 2,
         );
-        const docked = (await panel.getAttribute("data-mode")) === "docked";
         await expect(table.locator(".lifecycle-heading")).toBeVisible({ visible: !docked });
         await expect(table.locator(".size-heading")).toBeVisible({ visible: !docked });
         await expect(table.locator(".source-heading")).toBeVisible({ visible: !docked });
@@ -532,6 +532,11 @@ test("The sorted cached column shows an arrow that flips when pressed again", as
   expect(await source.locator(".sort-arrow").innerHTML()).not.toBe(first);
   // The headers are the sort control while they show; a phone, which shows none, gets the same orders in one list.
   await expect(page.getByRole("button", { name: "Sort songs", exact: true })).toHaveCount(0);
+  // A narrowed window drops the "Leaves cache" and Size headers, so the list comes back with those orders.
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(table.locator("thead")).toBeVisible();
+  await expect(table.locator("th.lifecycle-heading")).toHaveCSS("visibility", "hidden");
+  await expect(page.getByRole("button", { name: "Sort songs", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(table.locator("thead")).toBeHidden();
   await page.getByRole("button", { name: "Sort songs", exact: true }).click();

@@ -280,7 +280,9 @@ test("Playlist routes use provider artwork and shared control surfaces", async (
   await track.getByRole("button", { name: "Track", exact: true }).click();
   await expect(track).toHaveAttribute("aria-sort", "descending");
   await expect(first).toContainText("Local song");
-  await number.getByRole("button", { name: "#", exact: true }).click();
+  // A third press goes back to the playlist's own order.
+  await track.getByRole("button", { name: "Track", exact: true }).click();
+  await expect(track).toHaveAttribute("aria-sort", "none");
   await expect(number).toHaveAttribute("aria-sort", "ascending");
   await expect(first).toContainText("Local song");
   await number.getByRole("button", { name: "#", exact: true }).click();

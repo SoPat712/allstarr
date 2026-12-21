@@ -475,7 +475,9 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await expect(dialog.getByText("Needs a look", { exact: true })).toBeVisible();
   await expect(dialog.getByText("No automatic updates", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Show 1 song that needs a look" }).click();
-  await expect(dialog.getByRole("button", { name: "Plays from" })).toContainText("Needs a look (1)");
+  await expect(
+    dialog.getByLabel("Plays from", { exact: true }).and(dialog.locator("[data-select-trigger]")),
+  ).toContainText("Needs a look (1)");
   const mobileReview = dialog.getByRole("button", { name: "Open mapping details for Test song" });
   await expect.poll(async () => (await mobileReview.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
   await mobileReview.click();
@@ -487,7 +489,9 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   await expect(mobileReview).toBeFocused();
   await dialog.getByRole("button", { name: "Close" }).click();
   await openPlaylist.click();
-  await expect(dialog.getByRole("button", { name: "Plays from" })).toContainText("Plays from anywhere");
+  await expect(
+    dialog.getByLabel("Plays from", { exact: true }).and(dialog.locator("[data-select-trigger]")),
+  ).toContainText("Plays from anywhere");
   await expect(dialog.getByRole("button", { name: "Actions" })).toBeInViewport();
   await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
   await expect(page.getByRole("menuitem", { name: "Update now" })).toBeVisible();

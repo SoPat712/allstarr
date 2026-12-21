@@ -446,7 +446,7 @@
             },
           ]}
         />
-        <!-- The table sorts from its headers; below 900px it shows none, so its orders are offered here. -->
+        <!-- The table sorts from its headers; where a narrow layout hides some or all of them, its orders are offered here. -->
         <div class="kept-search-sort">
           <SearchField
             bind:value={query}
@@ -716,6 +716,7 @@
     overflow-wrap: anywhere;
   }
   .kept-controls {
+    container: downloads / inline-size;
     display: grid;
     min-width: 0;
     gap: var(--space-3);
@@ -732,9 +733,12 @@
   .kept-search-sort :global(.select-root) {
     min-width: 0;
   }
+  /* The same width at which LibraryDownloadTable drops its "Kept by" and Size headers. */
   @media (min-width: 900px) {
-    .kept-search-sort :global(:is(.select-root:has(.headerless-sort), .headerless-sort)) {
-      display: none;
+    @container downloads (width > 1000px) {
+      .kept-search-sort :global(:is(.select-root:has(.headerless-sort), .headerless-sort)) {
+        display: none;
+      }
     }
   }
   .kept-copy {
