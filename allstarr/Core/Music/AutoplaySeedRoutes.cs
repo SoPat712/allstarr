@@ -76,6 +76,29 @@ public sealed class AutoplaySeedRoutes(IDbContextFactory<AllstarrDbContext> fact
     internal void Remember<T>(string key, T value, TimeSpan duration) where T : class =>
         cache.Set(key, value, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = duration });
 
+    internal void Forget(string key) => cache.Remove(key);
+
+    private readonly Dictionary<string, Task> running = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Work a page asks for but need not wait on, such as a service's similar songs: it runs on after the page that
+    /// started it, within its own budget, and a page asking for the same key while it runs joins it. It runs apart from
+    /// the request, so it must not use the request's own objects, and the request's timing does not count it.
+    /// </summary>
+    internal Task<T> Continue<T>(string key, Func<Task<T>> work)
+    {
+        lock (running)
+        {
+            if (running.TryGetValue(key, out var started)) return (Task<T>)started;
+            Task<T> task;
+            using (ExecutionContext.SuppressFlow()) task = Task.Run(work);
+            running[key] = task;
+            task.ContinueWith(_ => { lock (running) running.Remove(key); }, CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return task;
+        }
+    }
+
     private static string Key(Guid user, string source) => $"route:{user:N}:{source}";
 
     private IReadOnlyList<string> AutomaticProviders(ProtocolExecutionContext context)
