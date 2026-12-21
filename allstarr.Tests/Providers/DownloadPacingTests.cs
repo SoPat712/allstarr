@@ -143,6 +143,131 @@ public sealed class DownloadPacingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DownloadsBehindACancelledOneMoveUpInOrderAndTheirJobsWakeForTheNewTurns()
+    {
+        var pacing = Pacing("""{"deezer":{"gapSeconds":60,"dailyLimit":0}}""");
+        await pacing.ClaimAsync("deezer", Account, Guid.NewGuid(), default);
+        var listener = await AddListenerAsync("first");
+        var otherListener = await AddListenerAsync("second");
+        var (cancelled, second, third) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await WaitAsync(pacing, cancelled, listener);
+        await WaitAsync(pacing, second, listener);
+        await WaitAsync(pacing, third, listener);
+        // The addition sleeps until its earliest download starts; another listener's addition waits for its own.
+        var (addition, stranger, failing) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var far = clock.UtcNow.AddSeconds(180);
+        await AddJobAsync(addition, DurableJobState.RetryScheduled, listener, far, "promotion_download_waiting_turn");
+        await AddJobAsync(stranger, DurableJobState.RetryScheduled, otherListener, far, "promotion_download_waiting_turn");
+        await AddJobAsync(failing, DurableJobState.RetryScheduled, listener, far, "managed_download_temporary_failure");
+        await SetStateAsync(cancelled, DurableJobState.Cancelled);
+
+        await pacing.MoveUpAsync(default);
+
+        Assert.Equal(clock.UtcNow.AddSeconds(60), await AvailableAtAsync(second));
+        Assert.Equal(clock.UtcNow.AddSeconds(120), await AvailableAtAsync(third));
+        Assert.Equal(clock.UtcNow.AddSeconds(60), await AvailableAtAsync(addition));
+        Assert.Equal(far, await AvailableAtAsync(stranger));
+        Assert.Equal(far, await AvailableAtAsync(failing));
+        clock.UtcNow = clock.UtcNow.AddSeconds(60);
+        Assert.False((await pacing.ClaimAsync("deezer", Account, third, default)).Admitted);
+        Assert.True((await pacing.ClaimAsync("deezer", Account, second, default)).Admitted);
+    }
+
+    [Fact]
+    public async Task ARunningDownloadBeingStoppedNoLongerHoldsATurn()
+    {
+        var pacing = Pacing("""{"deezer":{"gapSeconds":60,"dailyLimit":0}}""");
+        await pacing.ClaimAsync("deezer", Account, Guid.NewGuid(), default);
+        var (stopping, later) = (Guid.NewGuid(), Guid.NewGuid());
+        await WaitAsync(pacing, stopping, null);
+        await WaitAsync(pacing, later, null);
+        await SetStateAsync(stopping, DurableJobState.Running, clock.UtcNow);
+
+        await pacing.MoveUpAsync(default);
+
+        Assert.Equal(clock.UtcNow.AddSeconds(60), await AvailableAtAsync(later));
+    }
+
+    [Fact]
+    public async Task ALooserLimitWakesWaitingDownloadsAndATighterOneNeverMovesATurnBack()
+    {
+        const string daily = """{"qobuz":{"gapSeconds":0,"dailyLimit":1}}""";
+        var pacing = Pacing(daily);
+        await pacing.ClaimAsync("qobuz", Account, Guid.NewGuid(), default);
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        await WaitAsync(pacing, first, null);
+        await WaitAsync(pacing, second, null);
+        Assert.Equal(clock.UtcNow.AddDays(1), await AvailableAtAsync(first));
+        Assert.Equal(clock.UtcNow.AddDays(2), await AvailableAtAsync(second));
+
+        await pacing.MoveUpAsync(default);
+        Assert.Equal(clock.UtcNow.AddDays(1), await AvailableAtAsync(first));
+        Assert.Equal(clock.UtcNow.AddDays(2), await AvailableAtAsync(second));
+
+        // Two a day: one more may start now, and the next once the first start is a day old.
+        await Pacing("""{"qobuz":{"gapSeconds":0,"dailyLimit":2}}""").MoveUpAsync(default);
+        Assert.Equal(clock.UtcNow, await AvailableAtAsync(first));
+        Assert.Equal(clock.UtcNow.AddDays(1), await AvailableAtAsync(second));
+
+        await Pacing(daily).MoveUpAsync(default);
+        Assert.Equal(clock.UtcNow.AddDays(1), await AvailableAtAsync(second));
+
+        var off = Pacing("""{"qobuz":{"gapSeconds":0,"dailyLimit":0}}""");
+        await off.MoveUpAsync(default);
+        Assert.Equal(clock.UtcNow, await AvailableAtAsync(second));
+        Assert.True((await off.ClaimAsync("qobuz", Account, second, default)).Admitted);
+    }
+
+    private async Task WaitAsync(DownloadPacing pacing, Guid job, Guid? owner)
+    {
+        var until = (await pacing.ClaimAsync(await ServiceAsync(), Account, job, default)).WaitUntil;
+        Assert.NotNull(until);
+        await AddJobAsync(job, DurableJobState.RetryScheduled, owner, until, "managed_download_waiting_turn");
+    }
+
+    // The service the test's first download started on.
+    private async Task<string> ServiceAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.Set<DownloadPacingSlotRecord>().Select(item => item.ProviderId).FirstAsync();
+    }
+
+    private async Task<Guid> AddListenerAsync(string name)
+    {
+        var id = Guid.NewGuid();
+        await using var db = await factory.CreateDbContextAsync();
+        db.Users.Add(new()
+        {
+            Id = id,
+            BackendType = "jellyfin",
+            BackendInstanceId = "backend",
+            BackendPrincipalId = name,
+            DisplayName = name,
+            Enabled = true,
+            CreatedAt = clock.UtcNow,
+            UpdatedAt = clock.UtcNow,
+            LastSeenAt = clock.UtcNow
+        });
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private async Task SetStateAsync(Guid id, DurableJobState state, DateTimeOffset? cancellationRequestedAt = null)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var job = await db.Jobs.SingleAsync(item => item.Id == id);
+        job.State = state;
+        job.CancellationRequestedAt = cancellationRequestedAt;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<DateTimeOffset> AvailableAtAsync(Guid id)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return (await db.Jobs.SingleAsync(item => item.Id == id)).AvailableAt;
+    }
+
+    [Fact]
     public void UnreadableOrOutOfRangeRulesFallBackToTheDefaults()
     {
         var rules = DownloadPacingSettings.Parse("""{"qobuz":{"gapSeconds":-5,"dailyLimit":10},"Deezer":{"gapSeconds":5,"dailyLimit":1},"deezer":{"gapSeconds":5,"dailyLimit":1}}""");
@@ -152,7 +277,7 @@ public sealed class DownloadPacingTests : IAsyncLifetime
         Assert.Empty(DownloadPacingSettings.Parse("not json"));
     }
 
-    private async Task AddJobAsync(Guid id, DurableJobState state)
+    private async Task AddJobAsync(Guid id, DurableJobState state, Guid? owner = null, DateTimeOffset? availableAt = null, string? error = null)
     {
         await using var db = await factory.CreateDbContextAsync();
         db.Jobs.Add(new DurableJobRecord
@@ -164,7 +289,9 @@ public sealed class DownloadPacingTests : IAsyncLifetime
             RequestFingerprint = id.ToString("N"),
             CorrelationId = id.ToString("N"),
             State = state,
-            AvailableAt = clock.UtcNow,
+            OwnerUserId = owner,
+            LastErrorCode = error,
+            AvailableAt = availableAt ?? clock.UtcNow,
             CreatedAt = clock.UtcNow,
             UpdatedAt = clock.UtcNow
         });

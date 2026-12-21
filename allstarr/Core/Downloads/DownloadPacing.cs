@@ -107,6 +107,12 @@ public interface IDownloadPacing
 
     /// <summary>Gives an admitted start back when nothing was fetched from the service after all.</summary>
     Task ReleaseAsync(DownloadPacingTicket ticket, CancellationToken token);
+
+    /// <summary>
+    /// Moves waiting downloads into turns that came free, after a limit was relaxed or a waiting download was
+    /// cancelled, and wakes their jobs for the new times. A turn never moves back.
+    /// </summary>
+    Task MoveUpAsync(CancellationToken token) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -158,17 +164,7 @@ public sealed class DownloadPacing(IDbContextFactory<AllstarrDbContext> factory,
                 return new(key, mine.Id, null);
             }
 
-            var next = now;
-            if (rule.GapSeconds > 0 && started.Count > 0 && started[^1] + gap > next) next = started[^1] + gap;
-            var queued = turns.Where(item => item < (mine?.SlotAt ?? DateTimeOffset.MaxValue)).ToList();
-            if (rule.GapSeconds > 0 && queued.Count > 0 && queued[^1] + gap > next) next = queued[^1] + gap;
-            if (rule.DailyLimit > 0)
-            {
-                // Waiting turns count against the day as if they had started, so the queue spreads over days.
-                var counted = started.Where(item => item > now - Day).Concat(queued).Order().ToList();
-                if (counted.Count >= rule.DailyLimit && counted[counted.Count - rule.DailyLimit] + Day > next)
-                    next = counted[counted.Count - rule.DailyLimit] + Day;
-            }
+            var next = NextTurn(rule, started, turns.Where(item => item < (mine?.SlotAt ?? DateTimeOffset.MaxValue)).ToList(), now);
             if (mine != null && mine.SlotAt > next) next = mine.SlotAt;
             if (next <= now) next = now.AddSeconds(1);
             mine ??= Add(db, key, providerId, accountId, jobId, next);
@@ -177,6 +173,24 @@ public sealed class DownloadPacing(IDbContextFactory<AllstarrDbContext> factory,
             return new(key, mine.Id, next);
         }
         finally { gate.Release(); }
+    }
+
+    // The earliest time a download may start behind these starts and the turns queued before it, both in time order.
+    private static DateTimeOffset NextTurn(DownloadPacingRule rule, List<DateTimeOffset> started, List<DateTimeOffset> queued,
+        DateTimeOffset now)
+    {
+        var next = now;
+        var gap = TimeSpan.FromSeconds(Math.Max(0, rule.GapSeconds));
+        if (rule.GapSeconds > 0 && started.Count > 0 && started[^1] + gap > next) next = started[^1] + gap;
+        if (rule.GapSeconds > 0 && queued.Count > 0 && queued[^1] + gap > next) next = queued[^1] + gap;
+        if (rule.DailyLimit > 0)
+        {
+            // Waiting turns count against the day as if they had started, so the queue spreads over days.
+            var counted = started.Where(item => item > now - Day).Concat(queued).Order().ToList();
+            if (counted.Count >= rule.DailyLimit && counted[counted.Count - rule.DailyLimit] + Day > next)
+                next = counted[counted.Count - rule.DailyLimit] + Day;
+        }
+        return next;
     }
 
     public async Task ReleaseAsync(DownloadPacingTicket ticket, CancellationToken token)
@@ -190,6 +204,70 @@ public sealed class DownloadPacing(IDbContextFactory<AllstarrDbContext> factory,
         }
         finally { gate.Release(); }
     }
+
+    public async Task MoveUpAsync(CancellationToken token)
+    {
+        var rules = await RulesAsync(token);
+        await gate.WaitAsync(token);
+        try
+        {
+            var now = clock.UtcNow;
+            await using var db = await factory.CreateDbContextAsync(token);
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await DropFinishedTurnsAsync(db, null, token);
+            var rows = await db.Set<DownloadPacingSlotRecord>().ToListAsync(token);
+            foreach (var account in rows.GroupBy(item => item.PacingKey))
+                MoveUp(DownloadPacingSettings.Effective(rules, account.First().ProviderId), account, now);
+            await db.SaveChangesAsync(token);
+            await WakeAsync(db, rows.Where(item => item.StartedAt == null && item.SlotAt >= now - TurnGrace).ToList(), now, token);
+            await transaction.CommitAsync(token);
+        }
+        finally { gate.Release(); }
+    }
+
+    // Waiting downloads keep their order; each takes the earliest turn behind the ones before it.
+    private static void MoveUp(DownloadPacingRule rule, IEnumerable<DownloadPacingSlotRecord> rows, DateTimeOffset now)
+    {
+        var account = rows.ToList();
+        var started = account.Where(item => item.StartedAt != null).Select(item => item.StartedAt!.Value).Order().ToList();
+        var queued = new List<DateTimeOffset>();
+        foreach (var row in account.Where(item => item.StartedAt == null && item.SlotAt >= now - TurnGrace)
+                     .OrderBy(item => item.SlotAt).ThenBy(item => item.Id))
+        {
+            var turn = NextTurn(rule, started, queued, now);
+            if (turn < row.SlotAt) row.SlotAt = turn;
+            queued.Add(row.SlotAt);
+        }
+    }
+
+    // A waiting job sleeps until the turn it was given, so one whose turn moved up is woken for the new time. The
+    // listener's additions sleep until their earliest download's turn and are woken with it.
+    private static async Task WakeAsync(AllstarrDbContext db, List<DownloadPacingSlotRecord> waiting, DateTimeOffset now, CancellationToken token)
+    {
+        if (waiting.Count == 0) return;
+        var asleep = await db.Jobs.AsNoTracking().Where(item => item.State == DurableJobState.RetryScheduled &&
+                item.CancellationRequestedAt == null && item.AvailableAt > now &&
+                item.LastErrorCode != null && item.LastErrorCode.EndsWith(WaitingTurnSuffix))
+            .Select(item => new { item.Id, item.OwnerUserId, item.AvailableAt }).ToListAsync(token);
+        var turns = waiting.GroupBy(item => item.DurableJobId).ToDictionary(group => group.Key, group => group.Min(item => item.SlotAt));
+        var earliest = asleep.Where(item => turns.ContainsKey(item.Id)).ToLookup(item => item.OwnerUserId, item => turns[item.Id]);
+        foreach (var job in asleep)
+        {
+            DateTimeOffset at;
+            if (turns.TryGetValue(job.Id, out var turn)) at = turn;
+            else if (earliest.Contains(job.OwnerUserId)) at = earliest[job.OwnerUserId].Min();
+            else continue;
+            if (at >= job.AvailableAt) continue;
+            // Only a job that still waits is touched; one that was claimed meanwhile asks for its turn itself.
+            await db.Jobs.Where(item => item.Id == job.Id && item.State == DurableJobState.RetryScheduled &&
+                    item.CancellationRequestedAt == null && item.AvailableAt == job.AvailableAt)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.AvailableAt, at)
+                    .SetProperty(item => item.UpdatedAt, now).SetProperty(item => item.Revision, item => item.Revision + 1), token);
+        }
+    }
+
+    // Keeps, hearts, playlist copies and additions each name their wait themselves; every name ends the same way.
+    internal const string WaitingTurnSuffix = "_waiting_turn";
 
     public async Task<IReadOnlyList<DownloadPacingStatus>> StatusAsync(CancellationToken token)
     {
@@ -233,8 +311,8 @@ public sealed class DownloadPacing(IDbContextFactory<AllstarrDbContext> factory,
         db.Set<DownloadPacingSlotRecord>()
             .Where(item => item.StartedAt == null && (key == null || item.PacingKey == key) &&
                 db.Jobs.Any(job => job.Id == item.DurableJobId &&
-                    (job.State == DurableJobState.Cancelled || job.State == DurableJobState.Failed ||
-                     job.State == DurableJobState.Succeeded)))
+                    (job.CancellationRequestedAt != null || job.State == DurableJobState.Cancelled ||
+                     job.State == DurableJobState.Failed || job.State == DurableJobState.Succeeded)))
             .ExecuteDeleteAsync(token);
 
     private static DownloadPacingSlotRecord Add(AllstarrDbContext db, string key, string providerId, Guid? accountId, Guid jobId,

@@ -54,7 +54,7 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
     allstarr.Core.ClientEvents.IClientEventPublisher? events = null,
     BackendLibraryCatalogScannerResolver? scanners = null, TimeProvider? time = null,
     IProtocolProviderGateway? providers = null, allstarr.Core.Notifications.IListenerNotifications? notifications = null,
-    ILogger<LibraryPromotionService>? logger = null) : IDurableJobHandler
+    ILogger<LibraryPromotionService>? logger = null, IDownloadPacing? pacing = null) : IDurableJobHandler
 {
     public const string JobType = "library.promote";
     private static readonly string[] Steps = ["Copy complete original", "MusicBrainz tags and cover", "Quality screen", "Place in library", "Request library refresh"];
@@ -263,9 +263,23 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
             }
             await SynchronizeRequestsForRunAsync(run.Id, token);
             await PublishRunAsync(run, token);
+            await GiveTurnsBackAsync(run.Id, token);
             return run;
         }
         finally { if (entered) gate.Release(); }
+    }
+
+    // The cancelled songs may have held turns on a paced account for hours ahead; the downloads behind them move up.
+    // The addition is already cancelled, so a busy database here only leaves the turns to the next download that asks.
+    private async Task GiveTurnsBackAsync(Guid runId, CancellationToken token)
+    {
+        if (pacing == null) return;
+        try { await pacing.MoveUpAsync(token); }
+        catch (Exception error) when (error is DbUpdateException or System.Data.Common.DbException)
+        {
+            logger?.LogWarning("The download turns of cancelled addition {RunId} could not be given back yet ({Kind})",
+                runId, error.GetType().Name);
+        }
     }
 
     // The library files of this addition's songs whose move into place the host cut short, taken over now, by song. A file

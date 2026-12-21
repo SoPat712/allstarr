@@ -92,6 +92,8 @@ public sealed class DownloadPacingController(DownloadPacing pacing, IProviderReg
         else rules[provider] = rule;
         await settings.ApplyBatchAsync([new(DownloadPacingSettings.SettingKey, DownloadPacingSettings.Serialize(rules), current.Revision)],
             "admin-ui", Session()?.AllstarrUserId, token);
+        // Downloads already waiting follow the new pacing instead of sleeping until the turns the old one gave them.
+        await pacing.MoveUpAsync(token);
         return await Get(token);
     }
 
