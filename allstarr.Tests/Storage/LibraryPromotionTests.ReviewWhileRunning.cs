@@ -39,14 +39,14 @@ public sealed partial class LibraryPromotionTests
         var pass = Task.Run(() => ExecuteBatchAsync(batch));
         await holding.Task;
 
-        var resuming = batch.ResumeAsync(Context, held.Id);
-        var resumeAnswered = await Task.WhenAny(resuming, Task.Delay(TimeSpan.FromSeconds(30)));
         var skipping = batch.ReviewAsync(Context, held.Id, recordingId, "skip", null);
         var skipAnswered = await Task.WhenAny(skipping, Task.Delay(TimeSpan.FromSeconds(30)));
+        var resuming = batch.ResumeAsync(Context, held.Id);
+        var resumeAnswered = await Task.WhenAny(resuming, Task.Delay(TimeSpan.FromSeconds(30)));
         release.TrySetResult();
         await pass;
 
-        // Nothing is left to resume while the song waits for its review; the answer says so at once.
+        // Nothing is left to resume once the only song is skipped; the answer says so at once.
         Assert.Same(resuming, resumeAnswered);
         Assert.Equal(PromotionFailure.NotResumable, (await Assert.ThrowsAsync<PromotionException>(() => resuming)).Failure);
         Assert.Same(skipping, skipAnswered);

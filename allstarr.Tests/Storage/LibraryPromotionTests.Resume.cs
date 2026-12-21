@@ -93,6 +93,62 @@ public sealed partial class LibraryPromotionTests
         Assert.Equal("Placed", Assert.Single(result.Tracks, track => track.RecordingId == second).Outcome);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Resume_AsksTheServicesAgainForASongNoSourceHad(bool downloaded)
+    {
+        await SaveBatchProfileAsync();
+        var second = Guid.NewGuid();
+        var catalog = new Mock<IPromotionCatalog>();
+        catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), recordingId, "album", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new Song { CanonicalRecordingId = recordingId, Title = "Absent", Artist = "Artist", Album = "Album", Track = 1 },
+                new Song { CanonicalRecordingId = second, Title = "Ready", Artist = "Artist", Album = "Album", Track = 2 }
+            });
+        var source = await WaveSourceAsync();
+        // A download that finished without a copy good enough, or no source to ask at all.
+        var download = downloaded ? (await queue.EnqueueAsync(new DurableJobEnqueueRequest<Guid>(PromotionAcquisition.JobType,
+            "finished-download", Guid.NewGuid(), owner))).JobId : (Guid?)null;
+        if (download != null)
+            await using (var db = factory.CreateDbContext())
+            {
+                (await db.Jobs.SingleAsync(item => item.Id == download)).State = DurableJobState.Succeeded;
+                await db.SaveChangesAsync();
+            }
+        var available = false;
+        var attempts = new List<(Guid? Job, int Attempt)>();
+        var acquisition = new Mock<IPromotionAcquisition>();
+        acquisition.Setup(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(), It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid, Guid, PromotionTrack, PromotionProfile, CancellationToken>((_, _, track, _, _) =>
+            {
+                if (track.RecordingId == second || available)
+                {
+                    if (track.RecordingId == recordingId) attempts.Add((track.AcquisitionJobId, track.SourceAttempt));
+                    return Task.FromResult(new PromotionAcquisitionResult(source, false, "Verified source."));
+                }
+                track.AcquisitionJobId = download;
+                return Task.FromResult(new PromotionAcquisitionResult(null, false, "No authorized download identity remains for this recording."));
+            });
+        var batch = BatchService(catalog.Object, acquisition.Object);
+        var run = await batch.StartAsync(Context, Request() with { ArtifactId = Guid.Empty });
+        await ExecuteBatchAsync(batch);
+        var held = await batch.GetAsync(Context, run.Id);
+        Assert.Equal("Needs review", held.Outcome);
+        Assert.Equal("Needs review", Assert.Single(held.Tracks, track => track.RecordingId == recordingId).Outcome);
+
+        available = true;
+        await batch.ResumeAsync(Context, run.Id);
+        await ExecuteBatchAsync(batch);
+
+        var done = await batch.GetAsync(Context, run.Id);
+        Assert.Equal("Placed", done.Outcome);
+        Assert.All(done.Tracks, track => Assert.Equal("Placed", track.Outcome));
+        // The spent download is not read again; the song is asked for under a new attempt.
+        Assert.Equal(((Guid?)null, downloaded ? 1 : 0), Assert.Single(attempts));
+    }
+
     [Fact]
     public async Task AlbumPreview_ShowsTheFolderChoiceAnyOfItsSongsNeeds()
     {

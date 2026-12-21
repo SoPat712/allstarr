@@ -10,7 +10,8 @@ public sealed partial class LibraryPromotionService
 {
     // Picks an addition up where it stopped, as the same addition: songs already in the library folder are neither
     // fetched nor written again. It applies to an addition that failed or was cancelled, that holds songs the library
-    // folder would not take, or whose songs the library did not confirm.
+    // folder would not take or that no source had, or whose songs the library did not confirm. The wanted list tries
+    // held songs again through here.
     public async Task<PromotionRunRecord> ResumeAsync(ProtocolExecutionContext context, Guid id, CancellationToken token = default)
     {
         using (await ChangeAsync(context, id, token))
@@ -34,7 +35,8 @@ public sealed partial class LibraryPromotionService
             await ProjectHandoverAsync(db, run, token);
             var unconfirmed = run.Tracks.Where(track => track.Steps.Any(step => step.Name is "Refresh" or "Handover" &&
                 step.Outcome is nameof(DurableJobState.Failed) or nameof(DurableJobState.Cancelled))).Select(track => track.RecordingId).ToHashSet();
-            var held = album.Tracks.Where(track => track.Outcome == "Needs review" && track.Step == "Placement").ToArray();
+            var held = album.Tracks.Where(track => track.Outcome == "Needs review" &&
+                (track.Step == "Placement" || run.Outcome == "Needs review" && Unsourced(track))).ToArray();
             if (!stopped && held.Length == 0 && unconfirmed.Count == 0) throw new PromotionException(PromotionFailure.NotResumable);
 
             CarryAlbumRefresh(album);
@@ -88,11 +90,18 @@ public sealed partial class LibraryPromotionService
         }
     }
 
+    // A song is held here when every download source was tried and none had it, or had it good enough. A service may
+    // have it by now. Sources turned down for this song, such as one with another version of it, stay turned down.
+    private static bool Unsourced(PromotionTrack track) =>
+        track is { Outcome: "Needs review", Step: "Acquire", ArtifactId: null, ManagedFileId: null };
+
     // A song left mid-way is set to go on from its last finished step. A song already in the library folder only has
     // its finishing left; one whose private copy is gone is fetched again, from the same download when that finished.
     private async Task ResumeTrackAsync(AllstarrDbContext db, PromotionRunRecord run, PromotionTrack track, CancellationToken token)
     {
-        track.Steps.RemoveAll(step => step.Outcome == "Cancelled" || step.Name == "Placement" && step.Outcome == "Needs review");
+        var unsourced = Unsourced(track);
+        track.Steps.RemoveAll(step => step.Outcome == "Cancelled" ||
+            step.Name is "Placement" or "Acquire" && step.Outcome == "Needs review");
         track.Reason = "Resumed; waiting for its next step.";
         if (track.ManagedFileId != null)
         {
@@ -115,9 +124,10 @@ public sealed partial class LibraryPromotionService
         }
         if (track.ArtifactId == null && track.AcquisitionJobId is { } download && await db.Jobs.AsNoTracking().AnyAsync(item =>
                 item.Id == download && (item.State == DurableJobState.Failed || item.State == DurableJobState.Cancelled ||
-                    item.CancellationRequestedAt != null), token))
+                    item.CancellationRequestedAt != null || unsourced && item.State == DurableJobState.Succeeded), token))
         {
-            // A download that was stopped, or is being stopped, is started again under a new attempt.
+            // A download that was stopped, is being stopped, or finished without a copy that could be used is started
+            // again under a new attempt.
             track.AcquisitionJobId = null;
             track.SourceAttempt++;
         }
