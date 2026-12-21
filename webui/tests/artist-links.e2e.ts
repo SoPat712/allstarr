@@ -272,8 +272,8 @@ test("Not the same can be saved just for you, and a decided artist explains itse
   await page.goto("#/library/matches?view=artists");
   await page.getByRole("button", { name: "Open Addison Rae", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Addison Rae", exact: true });
-  await clickWhenStable(panel.getByRole("button", { name: /^Same artist: Household; choose scope$/ }));
-  await chooseMenuItem(page, "Just me", { role: "menuitemradio" });
+  await clickWhenStable(panel.getByRole("button", { name: /^Same artist: Everyone in the household; choose scope$/ }));
+  await chooseMenuItem(page, "Only you", { role: "menuitemradio" });
   await panel
     .getByRole("region", { name: "Not linked yet" })
     .getByRole("button", { name: "Not the same", exact: true })

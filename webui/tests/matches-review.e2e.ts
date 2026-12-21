@@ -291,7 +291,7 @@ for (const width of [390, 1280])
     });
   }
 
-for (const scope of ["For me", "For the household"])
+for (const scope of ["Only you", "Everyone in the household"])
   test(`Matches chooses a preview ${scope}`, async ({ page }) => {
     const writes = await fixture(page);
     await page.goto("#/library/matches");
@@ -306,7 +306,7 @@ for (const scope of ["For me", "For the household"])
       targetType: "provider",
       externalProvider: "apple-download",
       externalId: "better-One",
-      authorityScope: scope === "For me" ? "personal" : "household",
+      authorityScope: scope === "Only you" ? "personal" : "household",
       expectedAuthority: null,
     });
     await expect(panel).toBeHidden();
@@ -357,7 +357,9 @@ test("Matches keyboard avoids text fields and confirms scope for acceptance", as
   await page.keyboard.press("a");
   const scope = page.getByRole("alertdialog", { name: "Use this version?" });
   await expect(scope).toBeVisible();
-  await expect(scope.getByRole("button", { name: "Save version for" })).toContainText("For me");
+  await expect(
+    scope.getByRole("radiogroup", { name: "Save version for" }).getByRole("radio", { name: "Only you", exact: true }),
+  ).toBeChecked();
   await scope.getByRole("button", { name: "Use version", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0].authorityScope).toBe("personal");

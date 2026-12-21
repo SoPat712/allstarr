@@ -136,6 +136,11 @@ export default defineConfig(
           selector: "SvelteElement[name.object.name='DropdownMenu'][name.property.name='Root']",
           message: "Use OverflowMenu (lib/components/patterns) for action menus.",
         },
+        {
+          selector: "SvelteElement[name.name='input'] SvelteAttribute[key.name='type'] > SvelteLiteral[value='radio']",
+          message:
+            "Use ChoiceGroup (lib/components/patterns) for radio choices, or ScopeChoice for a personal-or-household choice.",
+        },
       ],
     },
   },

@@ -9,6 +9,7 @@
   import Field from "$lib/components/patterns/Field.svelte";
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
+  import ChoiceGroup from "$lib/components/patterns/ChoiceGroup.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import AppMark from "$lib/components/patterns/AppMark.svelte";
   let { onReady }: { onReady: () => Promise<void> } = $props();
@@ -131,23 +132,20 @@
             {found.length === 1 ? "Found a media server" : "Found media servers"}
           </h2>
           <p class="text-sm text-ink-muted">Choose one to fill in its address, or type another below.</p>
-          <div class="pl-options" role="radiogroup" aria-labelledby="found-title">
-            {#each found as candidate (candidate.url)}
-              <label class="pl-option" class:active={backend === candidate.backend && url === candidate.url}>
-                <input
-                  type="radio"
-                  name="found-media-server"
-                  value={candidate.url}
-                  checked={backend === candidate.backend && url === candidate.url}
-                  disabled={busy}
-                  onchange={() => choose(candidate)}
-                />
-                <span class="pl-option-text">
-                  <strong>{candidateName(candidate)}</strong> <small>{candidateDetail(candidate)}</small>
-                </span>
-              </label>
-            {/each}
-          </div>
+          <ChoiceGroup
+            labelledby="found-title"
+            value={found.find(candidate => backend === candidate.backend && url === candidate.url)?.url ?? ""}
+            onchange={value => {
+              const candidate = found.find(item => item.url === value);
+              if (candidate) choose(candidate);
+            }}
+            disabled={busy}
+            options={found.map(candidate => ({
+              value: candidate.url,
+              label: candidateName(candidate),
+              description: candidateDetail(candidate),
+            }))}
+          />
         </section>
       {/if}
       <form

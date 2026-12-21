@@ -269,7 +269,7 @@ test("A listener compares their own play and saves a personal version", async ({
   );
   await expect(comparison.locator("p").first().locator(".play-difference")).toHaveCount(0);
   await expect(comparison.locator("p").last().locator(".play-difference")).toHaveCount(3);
-  await expect(row.getByRole("group", { name: "Change it for" })).toHaveCount(0);
+  await expect(row.getByRole("radiogroup", { name: "Change it for" })).toHaveCount(0);
   await choose(page, row);
   await expect.poll(() => fixture.writes.length).toBe(1);
   expect(fixture.writes[0]).toEqual({
@@ -295,10 +295,10 @@ test("A listener compares their own play and saves a personal version", async ({
 test("An administrator saves a streaming version for everyone", async ({ page }) => {
   const fixture = await mockPlays(page, { administrator: true });
   const row = await openPlay(page);
-  const scope = row.getByRole("group", { name: "Change it for" });
-  await expect(scope.getByRole("button", { name: "Just me" })).toHaveAttribute("aria-pressed", "true");
-  await scope.getByRole("button", { name: "Everyone", exact: true }).click();
-  await expect(scope.getByRole("button", { name: "Everyone", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const scope = row.getByRole("radiogroup", { name: "Change it for" });
+  await expect(scope.getByRole("radio", { name: "Only you", exact: true })).toBeChecked();
+  await scope.getByRole("radio", { name: "Everyone in the household", exact: true }).click();
+  await expect(scope.getByRole("radio", { name: "Everyone in the household", exact: true })).toBeChecked();
   await choose(page, row, "streaming");
   await expect.poll(() => fixture.writes.length).toBe(1);
   expect(fixture.writes[0]).toEqual({
@@ -502,8 +502,8 @@ for (const width of [390, 1280])
       await shot("report");
       await form.getByRole("button", { name: "Cancel", exact: true }).click();
       await panel
-        .getByRole("group", { name: "Change it for" })
-        .getByRole("button", { name: "Everyone", exact: true })
+        .getByRole("radiogroup", { name: "Change it for" })
+        .getByRole("radio", { name: "Everyone in the household", exact: true })
         .click();
       await expectPlayGeometry(page, width);
       await shot("scope");

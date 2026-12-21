@@ -2999,53 +2999,11 @@
     grid-column: 1 / -1;
   }
 
-  .audience-options {
-    display: grid;
-    gap: 0.45rem;
-    margin: 0;
-    border: 0;
-    padding: 0;
-  }
-
-  .audience-options legend {
-    margin-bottom: 0.4rem;
-    font-size: var(--text-xs);
-    font-weight: 750;
-  }
-
-  .audience-options label {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.65rem;
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    padding: 0.7rem;
-  }
-
-  .audience-options label.active {
-    border-color: color-mix(in srgb, var(--color-signal) 35%, transparent);
-    background: var(--color-signal-muted);
-  }
-
-  .audience-options label > span {
-    display: grid;
-    gap: 0.2rem;
-  }
-
-  .audience-options strong {
-    font-size: var(--text-xs);
-  }
-
-  .audience-options small,
   .credential-safety {
+    margin: 0;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     line-height: 1.5;
-  }
-
-  .credential-safety {
-    margin: 0;
   }
 }
 
@@ -3695,10 +3653,6 @@
       background-color var(--motion-standard);
   }
 
-  .pl-option:hover {
-    border-color: var(--color-edge-strong);
-  }
-
   .pl-option.active {
     border-color: var(--color-signal);
     background: color-mix(in srgb, var(--color-signal) 8%, transparent);
@@ -3707,48 +3661,6 @@
   .pl-option-static {
     grid-template-columns: minmax(0, 1fr);
     cursor: default;
-  }
-
-  .pl-option-media {
-    grid-template-columns: 1.25rem 2.5rem minmax(0, 1fr);
-    align-items: center;
-  }
-
-  .pl-option :is(.provider-mark, .media-art) {
-    width: 2.5rem;
-    height: 2.5rem;
-    flex: none;
-  }
-
-  .pl-option input[type="radio"] {
-    display: grid;
-    width: 1.25rem;
-    height: 1.25rem;
-    min-height: 0;
-    margin: 0;
-    place-items: center;
-    border: 2px solid var(--color-edge-strong);
-    border-radius: 50%;
-    background: transparent;
-    appearance: none;
-    cursor: pointer;
-  }
-
-  .pl-option input[type="radio"]:checked {
-    border-color: var(--color-signal);
-  }
-
-  .pl-option input[type="radio"]:checked::before {
-    width: 0.625rem;
-    height: 0.625rem;
-    border-radius: 50%;
-    background: var(--color-signal);
-    content: "";
-  }
-
-  .pl-option input[type="radio"]:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
   }
 
   .pl-option-text {
@@ -3894,7 +3806,6 @@
 }
 
 @media (max-width: 760px) {
-  .pl-option input[type="radio"],
   .pl-retention-toggle [data-slot="checkbox"] {
     min-height: 0;
   }
@@ -6125,69 +6036,6 @@
     margin: 0;
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
-  }
-
-  .authority-scope-picker {
-    margin: 0;
-    border-inline: 0;
-    border-top: 0;
-  }
-
-  .authority-scope-picker legend {
-    float: left;
-    width: 100%;
-    margin-bottom: var(--space-3);
-    padding: 0;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-
-  .authority-scope-options {
-    display: grid;
-    clear: both;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
-  }
-
-  .authority-scope-options label {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: var(--space-3);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    padding: var(--space-3) var(--space-4);
-  }
-
-  .authority-scope-options label.active {
-    border-color: var(--color-signal);
-    background: var(--color-signal-muted);
-  }
-
-  .authority-scope-options input {
-    margin-top: 0.2rem;
-    accent-color: var(--color-signal);
-  }
-
-  .authority-scope-options strong,
-  .authority-scope-options small {
-    display: block;
-    overflow-wrap: anywhere;
-  }
-
-  .authority-scope-options strong {
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-
-  .authority-scope-options small {
-    margin-top: 2px;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    line-height: 1.4;
   }
 
   .candidate-list {

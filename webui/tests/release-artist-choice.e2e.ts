@@ -152,7 +152,7 @@ for (const width of [390, 1280])
       await expect(dialog.getByRole("radio", { name: "Willow on Deezer", exact: true })).toBeVisible();
       await expect(dialog.getByText("Current choice: None of these", { exact: true })).toBeVisible();
       const targets = await dialog
-        .locator(".artist-option")
+        .getByRole("radio")
         .evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
       expect(targets.every(height => height >= 44)).toBe(true);
       await screenshot(page, testInfo, "artist-choices", width);
@@ -178,11 +178,9 @@ for (const width of [390, 1280])
       await reopened.getByRole("button", { name: "Change artist for Willow", exact: true }).click();
       await expect(dialog.getByText("Current choice: Willow · Deezer", { exact: true })).toBeVisible();
       await expect(dialog.getByRole("radio", { name: "Willow on Deezer", exact: true })).toBeChecked();
-      await expect(
-        dialog
-          .locator(".artist-option")
-          .filter({ has: page.getByRole("radio", { name: "Willow on Deezer", exact: true }) }),
-      ).toContainText("Current choice");
+      await expect(dialog.getByRole("radio", { name: "Willow on Deezer", exact: true })).toContainText(
+        "Current choice",
+      );
       await screenshot(page, testInfo, "artist-choice-confirmed", width);
       await dialog.getByRole("radio", { name: /^None of these/ }).check();
       await dialog.getByRole("button", { name: "Save choice", exact: true }).click();
@@ -200,7 +198,7 @@ for (const width of [390, 1280])
       const persisted = await openFollowing(page);
       await persisted.getByRole("button", { name: "Change artist for Willow", exact: true }).click();
       await expect(dialog.getByRole("radio", { name: /^None of these/ })).toBeChecked();
-      await expect(dialog.locator(".none-option")).toContainText("Current choice");
+      await expect(dialog.getByRole("radio", { name: /^None of these/ })).toContainText("Current choice");
       await expect(dialog.getByText("Current choice: None of these", { exact: true })).toBeVisible();
       await screenshot(page, testInfo, "artist-choice-none", width);
     });
@@ -226,8 +224,8 @@ test("A current release artist outside search results stays selectable", async (
   await expect(current).toBeChecked();
   await expect(dialog.getByRole("radio")).toHaveCount(candidates.length + 2);
   await expect(dialog.getByText("Current choice: Willow Ensemble · Qobuz", { exact: true })).toBeVisible();
-  await expect(dialog.locator(".current-option")).toContainText("Current choice");
-  await expect(dialog.locator(".current-option img")).toHaveAttribute("src", state.currentChoice.imageUrl!);
+  await expect(current).toContainText("Current choice");
+  await expect(current.locator("img")).toHaveAttribute("src", state.currentChoice.imageUrl!);
   await expect(dialog.getByRole("button", { name: "Save choice", exact: true })).toBeEnabled();
   await screenshot(page, testInfo, "artist-choice-outside-results", 1280);
   await dialog.getByRole("button", { name: "Save choice", exact: true }).click();

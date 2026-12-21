@@ -11,6 +11,7 @@
   import Field from "$lib/components/patterns/Field.svelte";
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
+  import ChoiceGroup from "$lib/components/patterns/ChoiceGroup.svelte";
   import {
     playlistLinks,
     json,
@@ -156,6 +157,37 @@
   const orderedAccounts = $derived(orderPlaylistSources(accounts, providerOrder));
   const playlistAccounts = $derived(accounts.some(item => item.providerId.toLowerCase() !== "lastfm"));
   const selectedAccount = $derived(accounts.find(item => item.id === accountId));
+  // The playlists an account lists, with Spotify's Liked Songs first; one already in your apps can't be added twice.
+  const sourceChoices = $derived([
+    ...(selectedAccount?.providerId === "spotify"
+      ? [
+          {
+            value: "liked-songs",
+            label: "Liked Songs",
+            description: "Saved songs from this Spotify account.",
+            artworkUrl: undefined as string | null | undefined,
+            disabled: false,
+          },
+        ]
+      : []),
+    ...sourcePlaylists.map(playlist => {
+      const alreadyAdded = existingPlaylists.some(
+        item =>
+          item.enabled &&
+          item.providerAccountId === accountId &&
+          item.sourcePlaylistId === playlist.id &&
+          item.sourceProviderId === selectedAccount?.providerId,
+      );
+      const songs = playlist.trackCount == null ? "? songs" : countLabel(playlist.trackCount, "song");
+      return {
+        value: playlist.id,
+        label: playlist.name,
+        description: `${playlist.owner || "Unknown owner"} · ${songs}${alreadyAdded ? " · Already in your apps" : ""}`,
+        artworkUrl: playlist.artworkUrl as string | null | undefined,
+        disabled: alreadyAdded,
+      };
+    }),
+  ]);
   const isLastfmAccount = $derived(selectedAccount?.providerId.toLowerCase() === "lastfm");
   const hasLastfmAccount = $derived(accounts.some(item => item.providerId.toLowerCase() === "lastfm"));
   const selectedTarget = $derived(targets.find(item => item.id === targetId));
@@ -854,38 +886,36 @@
             </Notice>{/if}
           {#if chartsLoading && !charts.length}<RowsSkeleton count={4} />
           {:else if charts.length}
-            <div class="pl-options chart-grid" role="radiogroup" aria-label="Charts">
-              {#each shownCharts as chart (chart.id)}
-                {@const followed = chartFollowed(existingPlaylists, chart.id)}
-                {@const service = chartService(chart.id)}
-                <label
-                  class="pl-option pl-option-media"
-                  class:active={publicProviderId === chartsProviderId && sourcePlaylistId === chart.id}
-                  class:disabled={followed}
-                >
-                  <input
-                    type="radio"
-                    name="playlist-chart"
-                    value={chart.id}
-                    checked={publicProviderId === chartsProviderId && sourcePlaylistId === chart.id}
-                    disabled={followed}
-                    onchange={() => chooseChart(chart)}
-                  />
-                  <ProviderMark id={service.id} label={service.label} />
-                  <span class="pl-option-text">
-                    <strong>{chart.name}</strong>
-                    <small>
-                      {[
-                        chart.trackCount == null ? "" : countLabel(chart.trackCount, "song"),
-                        followed ? "Already in your apps" : service.label,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </small>
-                  </span>
-                </label>
-              {:else}<p class="pl-help">No charts match “{chartQuery.trim()}”.</p>{/each}
-            </div>
+            {#if shownCharts.length}<ChoiceGroup
+                class="chart-grid"
+                label="Charts"
+                hideLabel
+                layout="inline"
+                value={publicProviderId === chartsProviderId ? sourcePlaylistId : ""}
+                onchange={value => {
+                  const chart = shownCharts.find(item => item.id === value);
+                  if (chart) chooseChart(chart);
+                }}
+                options={shownCharts.map(chart => {
+                  const followed = chartFollowed(existingPlaylists, chart.id);
+                  const service = chartService(chart.id);
+                  return {
+                    value: chart.id,
+                    label: chart.name,
+                    description: [
+                      chart.trackCount == null ? "" : countLabel(chart.trackCount, "song"),
+                      followed ? "Already in your apps" : service.label,
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                    disabled: followed,
+                    service,
+                  };
+                })}
+              >
+                {#snippet media(option)}<ProviderMark id={option.service.id} label={option.service.label} />{/snippet}
+              </ChoiceGroup>
+            {:else}<p class="pl-help">No charts match “{chartQuery.trim()}”.</p>{/if}
             {#if chartsCursor}<Button
                 class="pl-more"
                 variant="secondary"
@@ -1019,43 +1049,35 @@
         <AdvancedFold label="Other playlist sources" placement="flush" class="other-sources" open={!playlistAccounts}>
           <section class="pl-section">
             <h3 id="playlist-add-account">Import from</h3>
-            <div class="pl-options pl-options-two" role="radiogroup" aria-labelledby="playlist-add-account">
-              {#each publicProviders as provider}
-                <label class="pl-option pl-option-media" class:active={publicProviderId === provider.id}>
-                  <input
-                    type="radio"
-                    name="playlist-source-account"
-                    value={`public:${provider.id}`}
-                    checked={publicProviderId === provider.id}
-                    onchange={() => choosePublicProvider(provider.id)}
-                  />
-                  <ProviderMark id={provider.id} definition={definition(provider.id)} />
-                  <span class="pl-option-text">
-                    <strong>Public {provider.displayName} playlist</strong>
-                    <small>Paste a playlist link. No account needed.</small>
-                  </span>
-                </label>
-              {/each}
-              {#each orderedAccounts as account}
-                <label class="pl-option pl-option-media" class:active={accountId === account.id}>
-                  <input
-                    type="radio"
-                    name="playlist-source-account"
-                    value={account.id}
-                    checked={accountId === account.id}
-                    onchange={() => void chooseAccount(account.id)}
-                  />
-                  <ProviderMark
-                    id={account.providerId}
-                    definition={definition(account.providerId)}
-                    label={accountTitle(account)}
-                  />
-                  <span class="pl-option-text">
-                    <strong>{accountTitle(account)}</strong> <small>{accountDetail(account)}</small>
-                  </span>
-                </label>
-              {/each}
-            </div>
+            <ChoiceGroup
+              labelledby="playlist-add-account"
+              layout="inline"
+              value={publicProviderId ? `public:${publicProviderId}` : accountId}
+              onchange={value => {
+                if (value.startsWith("public:")) choosePublicProvider(value.slice("public:".length));
+                else void chooseAccount(value);
+              }}
+              options={[
+                ...publicProviders.map(provider => ({
+                  value: `public:${provider.id}`,
+                  label: `Public ${provider.displayName} playlist`,
+                  description: "Paste a playlist link. No account needed.",
+                  providerId: provider.id,
+                })),
+                ...orderedAccounts.map(account => ({
+                  value: account.id,
+                  label: accountTitle(account),
+                  description: accountDetail(account),
+                  providerId: account.providerId,
+                })),
+              ]}
+            >
+              {#snippet media(option)}<ProviderMark
+                  id={option.providerId}
+                  definition={definition(option.providerId)}
+                  label={option.label}
+                />{/snippet}
+            </ChoiceGroup>
             {#if blocked}<p class="pl-help">
                 {blocked} shared {blocked === 1 ? "account is" : "accounts are"} hidden by deployment policy.
               </p>{/if}
@@ -1120,32 +1142,24 @@
                 <h3 id="playlist-add-lastfm">Choose your Last.fm tracks</h3>
                 <p class="pl-help">Use music from your connected personal account.</p>
               </div>
-              <div class="pl-options" role="radiogroup" aria-labelledby="playlist-add-lastfm">
-                <label class="pl-option" class:active={sourcePlaylistId === "loved"}>
-                  <input bind:group={sourcePlaylistId} type="radio" name="playlist-source" value="loved" />
-                  <span class="pl-option-text">
-                    <strong>Loved tracks</strong> <small>Songs you have loved on Last.fm.</small>
-                  </span>
-                </label>
-                <label class="pl-option" class:active={sourcePlaylistId.startsWith("top:")}>
-                  <input
-                    type="radio"
-                    name="playlist-source"
-                    value={`top:${lastfmPeriod}:50`}
-                    checked={sourcePlaylistId.startsWith("top:")}
-                    onchange={() => (sourcePlaylistId = `top:${lastfmPeriod}:50`)}
-                  />
-                  <span class="pl-option-text">
-                    <strong>Top tracks</strong> <small>Your 50 most played songs for the selected period.</small>
-                  </span>
-                </label>
-                <label class="pl-option" class:active={sourcePlaylistId === "similar"}>
-                  <input bind:group={sourcePlaylistId} type="radio" name="playlist-source" value="similar" />
-                  <span class="pl-option-text">
-                    <strong>Similar tracks</strong> <small>Recommendations based on your listening.</small>
-                  </span>
-                </label>
-              </div>
+              <ChoiceGroup
+                labelledby="playlist-add-lastfm"
+                value={sourcePlaylistId.startsWith("top:") ? `top:${lastfmPeriod}:50` : sourcePlaylistId}
+                onchange={value => (sourcePlaylistId = value)}
+                options={[
+                  { value: "loved", label: "Loved tracks", description: "Songs you have loved on Last.fm." },
+                  {
+                    value: `top:${lastfmPeriod}:50`,
+                    label: "Top tracks",
+                    description: "Your 50 most played songs for the selected period.",
+                  },
+                  {
+                    value: "similar",
+                    label: "Similar tracks",
+                    description: "Recommendations based on your listening.",
+                  },
+                ]}
+              />
               {#if sourcePlaylistId.startsWith("top:")}
                 <SelectField
                   value={lastfmPeriod}
@@ -1180,44 +1194,16 @@
                   />
                   <Button variant="secondary" type="submit" disabled={loading}>Search</Button>
                 </form>{/if}
-              <div class="pl-options" role="radiogroup" aria-labelledby="playlist-add-source">
-                {#if selectedAccount?.providerId === "spotify"}
-                  <label class="pl-option pl-option-media" class:active={sourcePlaylistId === "liked-songs"}>
-                    <input bind:group={sourcePlaylistId} type="radio" name="playlist-source" value="liked-songs" />
-                    <LikedSongsArt class="playlist-art" />
-                    <span class="pl-option-text">
-                      <strong>Liked Songs</strong> <small>Saved songs from this Spotify account.</small>
-                    </span>
-                  </label>
-                {/if}
-                {#each sourcePlaylists as playlist}
-                  {@const alreadyAdded = existingPlaylists.some(
-                    item =>
-                      item.enabled &&
-                      item.providerAccountId === accountId &&
-                      item.sourcePlaylistId === playlist.id &&
-                      item.sourceProviderId === selectedAccount?.providerId,
-                  )}
-                  <label class="pl-option pl-option-media" class:active={sourcePlaylistId === playlist.id}>
-                    <input
-                      bind:group={sourcePlaylistId}
-                      type="radio"
-                      name="playlist-source"
-                      value={playlist.id}
-                      disabled={alreadyAdded}
-                    />
-                    <MediaArtwork class="playlist-art" url={playlist.artworkUrl} fallback="♫" />
-                    <span class="pl-option-text">
-                      <strong>{playlist.name}</strong>
-                      <small>
-                        {playlist.owner || "Unknown owner"} · {playlist.trackCount == null
-                          ? "? songs"
-                          : countLabel(playlist.trackCount, "song")}{alreadyAdded ? " · Already in your apps" : ""}
-                      </small>
-                    </span>
-                  </label>
-                {:else}{#if !loading}<p class="pl-help">No playlists found.</p>{/if}{/each}
-              </div>
+              {#if sourceChoices.length}<ChoiceGroup
+                  labelledby="playlist-add-source"
+                  bind:value={sourcePlaylistId}
+                  options={sourceChoices}
+                >
+                  {#snippet media(option)}{#if option.value === "liked-songs"}<LikedSongsArt
+                        class="playlist-art"
+                      />{:else}<MediaArtwork class="playlist-art" url={option.artworkUrl} fallback="♫" />{/if}{/snippet}
+                </ChoiceGroup>
+              {:else if !loading}<p class="pl-help">No playlists found.</p>{/if}
               {#if publicListTruncated}<p class="pl-help">
                   Only the first 1,000 public playlists can be listed. You can paste another playlist link above.
                 </p>{/if}
@@ -1248,28 +1234,23 @@
           </p>
         </div>
         {#if initialSource}<p class="pl-help">Importing {sourcePlaylistName} from {sourceName}.</p>{/if}
-        <div class="pl-options" role="radiogroup" aria-labelledby="playlist-add-import">
-          <label class="pl-option" class:active={importMode === "oneTime"}>
-            <input
-              bind:group={importMode}
-              type="radio"
-              name="playlist-import-mode"
-              value="oneTime"
-              disabled={followNewest}
-            />
-            <span class="pl-option-text">
-              <strong>Import once</strong>
-              <small>Take a snapshot now and ignore later changes from {sourceName}.</small>
-            </span>
-          </label>
-          <label class="pl-option" class:active={importMode === "linked"}>
-            <input bind:group={importMode} type="radio" name="playlist-import-mode" value="linked" />
-            <span class="pl-option-text">
-              <strong>Keep in sync</strong>
-              <small>Check {sourceName} for changes on the schedule you choose.</small>
-            </span>
-          </label>
-        </div>
+        <ChoiceGroup
+          labelledby="playlist-add-import"
+          bind:value={importMode}
+          options={[
+            {
+              value: "oneTime" as ImportMode,
+              label: "Import once",
+              description: `Take a snapshot now and ignore later changes from ${sourceName}.`,
+              disabled: followNewest,
+            },
+            {
+              value: "linked" as ImportMode,
+              label: "Keep in sync",
+              description: `Check ${sourceName} for changes on the schedule you choose.`,
+            },
+          ]}
+        />
         {#if followNewestKind}
           <label class="pl-retention-toggle">
             <Checkbox
@@ -1293,56 +1274,47 @@
           <h3 id="playlist-add-destination">Destination</h3>
           <p class="pl-help">Find this playlist and its playable songs in your apps through Allstarr.</p>
         </div>
-        <div class="pl-options pl-options-two" role="radiogroup" aria-labelledby="playlist-add-destination">
-          <label class="pl-option" class:active={targetMode === "new"}>
-            <input
-              bind:group={targetMode}
-              type="radio"
-              name="playlist-target-mode"
-              value="new"
-              onchange={() => void chooseTargetMode("new")}
-            />
-            <span class="pl-option-text">
-              <strong>New playlist</strong> <small>Shows in your apps using the source name.</small>
-            </span>
-          </label>
-          <label class="pl-option" class:active={targetMode === "existing"}>
-            <input
-              bind:group={targetMode}
-              type="radio"
-              name="playlist-target-mode"
-              value="existing"
-              disabled={chosenPlaylists.length > 1}
-              onchange={() => void chooseTargetMode("existing")}
-            />
-            <span class="pl-option-text">
-              <strong>Existing playlist</strong>
-              <small>Keep the playable songs in a playlist you already manage.</small>
-            </span>
-          </label>
-        </div>
+        <ChoiceGroup
+          labelledby="playlist-add-destination"
+          layout="inline"
+          value={targetMode}
+          onchange={value => void chooseTargetMode(value)}
+          options={[
+            {
+              value: "new" as TargetMode,
+              label: "New playlist",
+              description: "Shows in your apps using the source name.",
+            },
+            {
+              value: "existing" as TargetMode,
+              label: "Existing playlist",
+              description: "Keep the playable songs in a playlist you already manage.",
+              disabled: chosenPlaylists.length > 1,
+            },
+          ]}
+        />
       </section>
       {#if targets.length !== 1}
         <section class="pl-section">
           <h3 id="playlist-add-target">Media server</h3>
-          <div class="pl-options pl-options-two" role="radiogroup" aria-labelledby="playlist-add-target">
-            {#each targets as target}
-              <label class="pl-option pl-option-media" class:active={targetId === target.id}>
-                <input
-                  type="radio"
-                  name="playlist-target"
-                  value={target.id}
-                  checked={targetId === target.id}
-                  onchange={() => void chooseTarget(target.id)}
-                />
-                <ProviderMark id={target.protocol} definition={definition(target.protocol)} />
-                <span class="pl-option-text">
-                  <strong>{target.displayName}</strong>
-                  <small>{definition(target.protocol)?.name ?? target.protocol}</small>
-                </span>
-              </label>
-            {:else}<Notice tone="error">No media server is connected to this music library.</Notice>{/each}
-          </div>
+          {#if targets.length}<ChoiceGroup
+              labelledby="playlist-add-target"
+              layout="inline"
+              value={targetId}
+              onchange={value => void chooseTarget(value)}
+              options={targets.map(target => ({
+                value: target.id,
+                label: target.displayName,
+                description: definition(target.protocol)?.name ?? target.protocol,
+                protocol: target.protocol,
+              }))}
+            >
+              {#snippet media(option)}<ProviderMark
+                  id={option.protocol}
+                  definition={definition(option.protocol)}
+                />{/snippet}
+            </ChoiceGroup>
+          {:else}<Notice tone="error">No media server is connected to this music library.</Notice>{/if}
         </section>
       {/if}
       {#if targetId && targetMode === "existing"}
@@ -1366,24 +1338,23 @@
             />
             <Button variant="secondary" type="submit" disabled={loading}>Search</Button>
           </form>
-          <div class="pl-options" role="radiogroup" aria-labelledby="playlist-add-target-playlist">
-            {#each targetPlaylists as playlist}
-              <label class="pl-option pl-option-media" class:active={targetPlaylistId === playlist.id}>
-                <input bind:group={targetPlaylistId} type="radio" name="playlist-target-playlist" value={playlist.id} />
-                <MediaArtwork class="playlist-art" url={playlist.artworkUrl} fallback="♫" />
-                <span class="pl-option-text">
-                  <strong>{playlist.name}</strong>
-                  <small>
-                    {playlist.trackCount == null
-                      ? "? songs"
-                      : countLabel(playlist.trackCount, "song")}{playlist.description
-                      ? ` · ${playlist.description}`
-                      : ""}
-                  </small>
-                </span>
-              </label>
-            {:else}{#if !loading}<p class="pl-help">No playlists you can change were found.</p>{/if}{/each}
-          </div>
+          {#if targetPlaylists.length}<ChoiceGroup
+              labelledby="playlist-add-target-playlist"
+              bind:value={targetPlaylistId}
+              options={targetPlaylists.map(playlist => ({
+                value: playlist.id,
+                label: playlist.name,
+                description: `${playlist.trackCount == null ? "? songs" : countLabel(playlist.trackCount, "song")}${playlist.description ? ` · ${playlist.description}` : ""}`,
+                artworkUrl: playlist.artworkUrl,
+              }))}
+            >
+              {#snippet media(option)}<MediaArtwork
+                  class="playlist-art"
+                  url={option.artworkUrl}
+                  fallback="♫"
+                />{/snippet}
+            </ChoiceGroup>
+          {:else if !loading}<p class="pl-help">No playlists you can change were found.</p>{/if}
         </section>
       {/if}
     {/if}
@@ -1478,15 +1449,9 @@
     justify-items: start;
     gap: var(--space-3);
   }
-  .chart-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  }
-  .chart-grid .pl-option strong {
-    overflow-wrap: anywhere;
-  }
-  .chart-grid .pl-option.disabled {
-    cursor: default;
-    opacity: 0.7;
+  /* Charts sit in as many columns as fit, each wide enough for a chart name. */
+  :global(.chart-grid) {
+    --choice-min-width: 15rem;
   }
   .account-playlists {
     display: grid;

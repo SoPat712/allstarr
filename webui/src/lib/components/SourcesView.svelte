@@ -2107,6 +2107,7 @@
       bind:open={accessOpen}
       account={selectedAccount}
       users={audienceUsers}
+      {currentUserId}
       onSaved={completed}
     />{/if}
 

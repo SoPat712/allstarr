@@ -11,7 +11,6 @@ import {
   routes,
   stateRoutes,
   chooseMenuItem,
-  chooseOption,
   openFirstMapping,
 } from "./app-api-mocks";
 
@@ -297,7 +296,7 @@ for (const viewport of viewports) {
       await chooseMenuItem(page, "Edit access", { exact: false });
       const access = page.locator(".access-dialog");
       await expect(access).toBeVisible();
-      await access.getByRole("radio", { name: "Personal" }).check();
+      await access.getByRole("radio", { name: /^Only / }).check();
       await access.getByRole("button", { name: "Allstarr user" }).click();
       const ownerOptions = page.getByRole("listbox");
       await waitForSettledOptions(ownerOptions, "Listener");
@@ -313,7 +312,7 @@ for (const viewport of viewports) {
         .click();
       await chooseMenuItem(page, "Edit access", { exact: false });
       await expect(page.getByRole("radio", { name: "One library" })).toHaveCount(0);
-      await page.getByRole("radio", { name: "Shared" }).check();
+      await page.getByRole("radio", { name: "Everyone in the household", exact: true }).check();
       await page.getByRole("button", { name: "Save access" }).click();
       await expect(
         page.getByRole("alertdialog", { name: "Share this connection with household users?" }),
@@ -341,12 +340,11 @@ for (const viewport of viewports) {
       await page.goto("#/integrations/accounts?source=spotify&connect=1");
       const dialog = page.locator(".connect-source-dialog");
       await expect(dialog).toBeVisible();
-      const audience = dialog.getByRole("button", { name: "Who can use it?" });
-      await expect(audience).toContainText("Just me");
-      await audience.click();
-      await expect(page.getByRole("option", { name: "Shared", exact: true })).toHaveCount(0);
-      await expect(page.getByRole("option", { name: "One library" })).toHaveCount(0);
-      await chooseOption(page, "Just me");
+      const audience = dialog.getByRole("radiogroup", { name: "Who can use it?" });
+      await expect(audience.getByRole("radio")).toHaveCount(1);
+      await expect(audience.getByRole("radio", { name: "Only you", exact: true })).toBeChecked();
+      await expect(audience.getByRole("radio", { name: "Everyone in the household", exact: true })).toHaveCount(0);
+      await expect(audience.getByRole("radio", { name: "One library" })).toHaveCount(0);
       await dialog.getByLabel("Spotify session cookie").fill("fixture-only-cookie");
       await dialog.getByRole("button", { name: /^(Connect|Save changes)$/ }).click();
       await expect(dialog).toBeHidden();

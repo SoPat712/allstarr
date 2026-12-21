@@ -4,6 +4,8 @@
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import Field from "$lib/components/patterns/Field.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
+  import ScopeChoice from "$lib/components/patterns/ScopeChoice.svelte";
+  import type { ScopeKind } from "$lib/components/patterns/helpers";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { Input, Textarea } from "$lib/components/ui/input";
@@ -313,6 +315,24 @@
         {/each}
       </div>
       {#if !account}
+        <ScopeChoice
+          label="Who can use it?"
+          bind:value={scope}
+          personal="Personal"
+          household="Shared"
+          scopes={supportedAudiences(selected)
+            .filter(value => administrator || value === "Personal")
+            .map((value): ScopeKind => (value === "Shared" ? "household" : "personal"))}
+          person={administrator && ownerUserId && ownerUserId !== currentUserId
+            ? users.find(user => user.id === ownerUserId)?.displayName
+            : undefined}
+          descriptions={{
+            personal: administrator
+              ? "Only the selected owner can use this provider connection."
+              : "Only you can use this provider connection.",
+            household: sharingDescription(selected),
+          }}
+        />
         {#if administrator && scope === "Personal" && users.length > 0}
           <label class="field">
             <span>Account owner</span><SelectField
@@ -339,26 +359,6 @@
               />{/snippet}
           </Field>
         </AdvancedFold>
-        <label class="field">
-          <span>Who can use it?</span>
-          <SelectField
-            name="scope"
-            label="Who can use it?"
-            bind:value={scope}
-            options={[
-              ...supportedAudiences(selected)
-                .filter(value => administrator || value === "Personal")
-                .map(value => ({ value, label: value === "Shared" ? "Everyone in the house" : "Just me" })),
-            ]}
-          />
-          <small>
-            {scope === "Shared"
-              ? sharingDescription(selected)
-              : administrator
-                ? "Only the selected owner can use this provider connection."
-                : "Only you can use this provider connection."}
-          </small>
-        </label>
         {#if scope === "Shared"}
           <label class="toggle-line">
             <Checkbox name="confirmShare" required /><span>

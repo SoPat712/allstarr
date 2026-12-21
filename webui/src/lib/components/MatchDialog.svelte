@@ -10,6 +10,7 @@
   import Field from "$lib/components/patterns/Field.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import ScopeChoice from "$lib/components/patterns/ScopeChoice.svelte";
   import {
     matchReview,
     type MatchAuthorityScope,
@@ -285,33 +286,16 @@
       </div>
     {:else}
       {#if !onChoose && allowedAuthorityScopes(match).includes("household")}
-        <fieldset class="authority-scope-picker" disabled={saving}>
-          <legend>Save decision for</legend>
-          <div class="authority-scope-options">
-            <label class:active={authorityScope === "personal"}>
-              <input
-                bind:group={authorityScope}
-                type="radio"
-                value="personal"
-                disabled={!canEditAuthorityScope(match, "personal")}
-              />
-              <span>
-                <strong>Only me</strong> <small>Overrides the household decision for your account.</small>
-              </span>
-            </label>
-            <label class:active={authorityScope === "household"}>
-              <input
-                bind:group={authorityScope}
-                type="radio"
-                value="household"
-                disabled={!canEditAuthorityScope(match, "household")}
-              />
-              <span>
-                <strong>Household</strong> <small>Applies when a listener has no personal decision.</small>
-              </span>
-            </label>
-          </div>
-        </fieldset>
+        <ScopeChoice
+          label="Save decision for"
+          bind:value={authorityScope}
+          disabled={saving}
+          disabledScopes={(["personal", "household"] as const).filter(id => !canEditAuthorityScope(match!, id))}
+          descriptions={{
+            personal: "Overrides the household decision for your account.",
+            household: "Applies when a listener has no personal decision.",
+          }}
+        />
       {/if}
 
       <section class="automatic-candidates" aria-labelledby="suggested-matches-heading">
@@ -644,11 +628,6 @@
 </AppDialog>
 
 <style>
-  .authority-scope-picker {
-    min-width: 0;
-    border: 0;
-    padding: 0;
-  }
   .match-search {
     display: grid;
     gap: var(--space-3);

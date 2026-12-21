@@ -23,7 +23,7 @@ Use Google Material 3 as the interaction and visual grammar, but adapt it to All
 ## Shared components
 
 - Keep the existing Svelte, Bits UI, Tailwind, shadcn-style primitives, and Lucide stack. Don't add Material Web and end up duplicating the control layer.
-- Routes compose shared Button, Checkbox, Select, Dialog, Menu, Tabs, Badge, Progress, Skeleton, Tooltip, and table patterns. They do not restyle raw controls.
+- Routes compose shared Button, Checkbox, ChoiceGroup, Select, Dialog, Menu, Tabs, Badge, Progress, Skeleton, Tooltip, and table patterns. They do not restyle raw controls.
 - Page-level patterns such as side panels, page status bars, empty and error states, advanced folds and row skeletons live in `webui/src/lib/components/patterns/`. Reuse them before writing route CSS.
 - Each pattern has exactly one component, and pages don't rebuild it:
   - `DataTable` for every table: column list, sortable headers with a direction arrow, the action column and the narrow-screen layout.
@@ -31,6 +31,8 @@ Use Google Material 3 as the interaction and visual grammar, but adapt it to All
   - `AppDialog` for every dialog (sizes sm, md, lg); `ConfirmDialog` for every confirmation.
   - `OverflowMenu` for every "⋯" menu, named "Actions for …", destructive actions last.
   - `Notice` for every inline message (info, ok, warn, error).
+  - `ChoiceGroup` for every set of answers where one applies (`ui/radio-group` underneath): a card per answer with its label and description, stacked or side by side, arrow keys to move. Artwork or a service mark goes in its `media` slot.
+  - `ScopeChoice` whenever something applies to one listener or the whole household. Its two answers read the way Sources → Accounts describes an account: **Only you** (or **Only Alex** for someone else) and **Everyone in the household**. Menus that pick a scope use the same words (`scopeLabel`).
   - `PageHeader` for every section header; `InlineLoading` for a part of a page that is loading.
   - `Facts` (with `Fact` for a value that needs markup) for every label and value list. The grid layout keeps labels in one column as wide as the longest label and wraps a long value in its own column, with each label above its value on phones; `inline` puts the facts on one line; `tiles` is for counts and measurements; `dense` packs technical details closer; `code` marks identifiers and paths.
   - `CopyButton` for every copy action, and `copyText` for a copy from a menu. Both fall back to the browser's copy command where the Clipboard API is missing, as it is on a dashboard opened over plain HTTP, and highlight the value when nothing could be copied.

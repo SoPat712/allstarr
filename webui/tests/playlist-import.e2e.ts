@@ -41,7 +41,7 @@ test("Import playlist separates source, import mode, destination, updates, and s
   await expect(add).toBeFocused();
   await add.click();
   await openOtherPlaylistSources(dialog);
-  const sourceGroups = dialog.getByRole("radiogroup", { name: "Import from" }).locator(".pl-option-text strong");
+  const sourceGroups = dialog.getByRole("radiogroup", { name: "Import from" }).locator(".choice-text strong");
   await expect(sourceGroups).toHaveCount(5);
   expect(await sourceGroups.allTextContents()).toEqual(["Jellyfin", "Subsonic", "Spotify", "Lumen Audio", "Qobuz"]);
   await openOtherPlaylistSources(dialog);
@@ -243,7 +243,7 @@ test("Liked Songs uses the selected Spotify account", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Import a playlist" });
   await openOtherPlaylistSources(dialog);
   await dialog.getByRole("radio", { name: /Spotify/ }).check();
-  const liked = dialog.locator("label", { has: page.getByRole("radio", { name: /Liked Songs/ }) });
+  const liked = dialog.getByRole("radio", { name: /Liked Songs/ });
   await expect(liked.locator(".liked-songs-art svg")).toBeVisible();
   await liked.screenshot({ path: test.info().outputPath("liked-songs-option.png") });
   await dialog.getByRole("radio", { name: /Liked Songs/ }).check();

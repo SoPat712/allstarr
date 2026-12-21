@@ -244,7 +244,7 @@ for (const width of [390, 1280])
           },
         },
       });
-      await picker.getByRole("radio", { name: "Household", exact: true }).check();
+      await picker.getByRole("radio", { name: "Everyone in the household", exact: true }).check();
       await expect(picker.getByRole("textbox", { name: "Lyrics preview" })).toHaveValue("Shared plain words");
       await expect(picker.getByRole("button", { name: /LRCLIB.*Plain/ })).toHaveAttribute("aria-pressed", "true");
       await expect(best).toHaveAttribute("aria-pressed", "false");
@@ -283,7 +283,7 @@ test("Recording lyrics conflict reloads the preview without repeating a write", 
     .click();
   await chooseMenuItem(page, "Wrong lyrics?");
   const picker = page.getByRole("region", { name: "Lyrics sources" });
-  await expect(picker.getByRole("radio", { name: "Household", exact: true })).toHaveCount(0);
+  await expect(picker.getByRole("radio", { name: "Everyone in the household", exact: true })).toHaveCount(0);
   await picker.getByRole("button", { name: /LRCLIB.*Plain/ }).click();
   await picker.getByRole("button", { name: "Use this source for this recording", exact: true }).click();
   await expect.poll(fixture.reads).toBe(2);

@@ -48,12 +48,13 @@
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
   import SplitButton from "$lib/components/patterns/SplitButton.svelte";
+  import { scopeLabel } from "$lib/components/patterns/helpers";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import ArtworkSimilarity from "$lib/components/ArtworkSimilarity.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
-  import SelectField from "$lib/components/SelectField.svelte";
+  import ScopeChoice from "$lib/components/patterns/ScopeChoice.svelte";
 
   let {
     open = $bindable(false),
@@ -159,7 +160,7 @@
     match
       ? allowedAuthorityScopes(match).map(id => ({
           id,
-          label: id === "personal" ? "For me" : "For the household",
+          label: scopeLabel(id),
           disabled: !canEditAuthorityScope(match, id),
         }))
       : [],
@@ -640,10 +641,12 @@
   {error}
   onConfirm={choose}
 >
-  <SelectField
+  <ScopeChoice
     bind:value={scope}
     label="Save version for"
-    options={scopes.map(item => ({ value: item.id, label: item.label, disabled: item.disabled }))}
+    layout="stack"
+    scopes={scopes.map(item => item.id)}
+    disabledScopes={scopes.filter(item => item.disabled).map(item => item.id)}
   />
 </ConfirmDialog>
 

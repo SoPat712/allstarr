@@ -1,5 +1,6 @@
 import { json } from "./api-client";
 import { countLabel } from "./count-label";
+import { scopeLabel } from "./components/patterns/helpers";
 
 export type ArtistLinkState = "songs" | "same" | "not-same" | "candidate";
 export type ArtistLinkScope = "household" | "you";
@@ -53,8 +54,8 @@ export const artistLinks = {
 };
 
 export const artistScopes = [
-  { id: "household", label: "Household" },
-  { id: "you", label: "Just me" },
+  { id: "household", label: scopeLabel("household") },
+  { id: "you", label: scopeLabel("personal") },
 ] as const;
 
 export function artistPill(status: ArtistLinkStatus) {

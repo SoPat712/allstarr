@@ -28,6 +28,7 @@
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
+  import ScopeChoice from "$lib/components/patterns/ScopeChoice.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
@@ -523,25 +524,7 @@
         </div>
         {#if detail.resolution.externalSnapshotId}
           {#if administrator}
-            <div class="play-scope" inert={actionBusy || matchLoading}>
-              <span>Change it for</span>
-              <div class="seg play-audience" role="group" aria-label="Change it for">
-                <button
-                  type="button"
-                  aria-pressed={authorityScope === "personal"}
-                  onclick={() => (authorityScope = "personal")}
-                >
-                  Just me
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={authorityScope === "household"}
-                  onclick={() => (authorityScope = "household")}
-                >
-                  Everyone
-                </button>
-              </div>
-            </div>
+            <ScopeChoice label="Change it for" bind:value={authorityScope} disabled={actionBusy || matchLoading} />
           {/if}
           <div class="play-actions">
             <Button
@@ -727,21 +710,9 @@
   .play-actions :global(button) {
     min-height: 44px;
   }
-  .play-scope,
   .play-report {
     width: 100%;
     min-width: 0;
-  }
-  .play-scope {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    color: var(--color-ink-muted);
-    font-size: 0.8125rem;
-  }
-  .play-audience button {
-    min-height: 44px;
   }
   .play-report {
     display: grid;

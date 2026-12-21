@@ -10,6 +10,7 @@ import type {
 } from "./api";
 
 import { humanize } from "./activity";
+import { scopeLabel } from "./components/patterns/helpers";
 import type { UpdateEvent } from "./live-updates.svelte";
 export { humanize };
 
@@ -321,9 +322,9 @@ export function accountAudience(
   account: { scope: string; ownerUserId?: string | null; ownerDisplayName?: string | null },
   currentUserId = "",
 ) {
-  if (account.scope === "Shared") return "Everyone in the household";
-  if (currentUserId && account.ownerUserId === currentUserId) return "Only you";
-  return account.ownerDisplayName ? `Only ${account.ownerDisplayName}` : "Only you";
+  if (account.scope === "Shared") return scopeLabel("household");
+  if (currentUserId && account.ownerUserId === currentUserId) return scopeLabel("personal");
+  return scopeLabel("personal", account.ownerDisplayName);
 }
 
 // When a pause ends, in words: "at 6:30 PM", "Sunday at 9:00 AM", or "" when the time has passed or is unknown.

@@ -759,14 +759,14 @@ test("listener uses personal authority and cannot choose or edit household", asy
   await dialog.locator(".evidence details summary").click();
   await expect(dialog.locator(".evidence details")).toContainText("versionTags");
   await expect(dialog.locator(".candidate-reasons")).toContainText("Title matches exactly");
-  await expect(dialog.locator(".split-trigger")).toContainText("For me");
+  await expect(dialog.locator(".split-trigger")).toContainText("Only you");
   await dialog.locator(".split-trigger").click();
-  await expect(page.getByRole("menuitemradio", { name: "For the household", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("menuitemradio", { name: "For me", exact: true })).toHaveAttribute(
+  await expect(page.getByRole("menuitemradio", { name: "Everyone in the household", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitemradio", { name: "Only you", exact: true })).toHaveAttribute(
     "aria-checked",
     "true",
   );
-  await chooseMenuItem(page, "For me", { role: "menuitemradio" });
+  await chooseMenuItem(page, "Only you", { role: "menuitemradio" });
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await openFirstMapping(page);
   await dialog.getByRole("button", { name: "Use Jellyfin version", exact: true }).click();
@@ -814,13 +814,13 @@ test("administrator household save binds the household row while personal is eff
   await page.goto("#/library/mappings");
   await openFirstMapping(page);
   const dialog = page.getByRole("dialog", { name: "Layered song" });
-  await expect(dialog.locator(".split-trigger")).toContainText("For the household");
+  await expect(dialog.locator(".split-trigger")).toContainText("Everyone in the household");
   await dialog.locator(".split-trigger").click();
-  await expect(page.getByRole("menuitemradio", { name: "For the household", exact: true })).toHaveAttribute(
+  await expect(page.getByRole("menuitemradio", { name: "Everyone in the household", exact: true })).toHaveAttribute(
     "aria-checked",
     "true",
   );
-  await chooseMenuItem(page, "For the household", { role: "menuitemradio" });
+  await chooseMenuItem(page, "Everyone in the household", { role: "menuitemradio" });
   await dialog.locator(".candidate-card .row-action").click();
   expect(requestBody).toBeNull();
   await dialog.getByRole("button", { name: "Use Jellyfin version", exact: true }).click();

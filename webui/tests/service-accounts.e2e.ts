@@ -1157,14 +1157,14 @@ for (const width of [390, 1280])
         await page.getByRole("button", { name: "Actions for Lumen account", exact: true }).click();
         await chooseMenuItem(page, "Edit access");
         const dialog = page.locator(".access-dialog");
-        await expect(dialog.getByRole("radio", { name: /^Personal/ })).toBeVisible();
-        await expect(dialog.getByRole("radio", { name: /^Shared/ })).toBeVisible();
+        await expect(dialog.getByRole("radio", { name: /^Only / })).toBeVisible();
+        await expect(dialog.getByRole("radio", { name: "Everyone in the household", exact: true })).toBeVisible();
         await expect(dialog).toContainText(account.sharingDescription);
         if (providerId === "apple-musickit" || providerId === "lastfm") {
-          await dialog.getByRole("radio", { name: "Shared", exact: true }).focus();
+          await dialog.getByRole("radio", { name: "Everyone in the household", exact: true }).focus();
           await page.screenshot({ path: `test-results/household-${providerId}-${width}-${theme}.png`, fullPage: true });
         }
-        await dialog.getByRole("radio", { name: /^Shared/ }).check();
+        await dialog.getByRole("radio", { name: "Everyone in the household", exact: true }).check();
         await dialog.getByRole("button", { name: "Save access", exact: true }).click();
         await page.getByRole("button", { name: "Share with household", exact: true }).click();
         await expect(dialog).toBeHidden();
@@ -1174,8 +1174,10 @@ for (const width of [390, 1280])
       await page.reload();
       await page.getByRole("button", { name: "Actions for Lumen account", exact: true }).click();
       await chooseMenuItem(page, "Edit access");
-      await expect(page.locator(".access-dialog").getByRole("radio", { name: /^Shared/ })).toHaveCount(0);
-      await expect(page.locator(".access-dialog").getByRole("radio", { name: /^Personal/ })).toBeVisible();
+      await expect(
+        page.locator(".access-dialog").getByRole("radio", { name: "Everyone in the household", exact: true }),
+      ).toHaveCount(0);
+      await expect(page.locator(".access-dialog").getByRole("radio", { name: /^Only / })).toBeVisible();
       await page.screenshot({ path: `test-results/account-audience-${width}-${theme}.png`, fullPage: true });
     });
   }
@@ -1271,14 +1273,14 @@ for (const width of [390, 1280])
         }).toPass();
       };
       await editAccess();
-      await dialog.getByRole("radio", { name: "Personal", exact: true }).check();
+      await dialog.getByRole("radio", { name: /^Only / }).check();
       await dialog.getByRole("button", { name: "Save access", exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(audienceWrites.at(-1)).toMatchObject({ scope: "Personal", ownerUserId: "user" });
       await expect(audience).toContainText("Only you");
       await expect(panel.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
       await editAccess();
-      await dialog.getByRole("radio", { name: "Shared", exact: true }).check();
+      await dialog.getByRole("radio", { name: "Everyone in the household", exact: true }).check();
       await dialog.getByRole("button", { name: "Save access", exact: true }).click();
       await page.getByRole("button", { name: "Share with household", exact: true }).click();
       await expect(dialog).toBeHidden();

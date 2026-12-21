@@ -15,6 +15,9 @@ import AppMark from "./AppMark.svelte";
 import Facts from "./Facts.svelte";
 import Fact from "./Fact.svelte";
 import CopyButton from "./CopyButton.svelte";
+import ChoiceGroup from "./ChoiceGroup.svelte";
+import ScopeChoice from "./ScopeChoice.svelte";
+import { scopeLabel } from "./helpers";
 
 describe("shared pattern accessibility", () => {
   it("shows plain status text with a strong total and separate legend markers", () => {
@@ -296,5 +299,90 @@ describe("copy button", () => {
     expect(html).toContain('title="Copy username"');
     expect(html).toContain('data-size="icon"');
     expect(html).not.toContain("Copy</button>");
+  });
+});
+
+describe("choice group", () => {
+  const formats = [
+    { value: "m3u8", label: "M3U8", description: "A playlist file music players open." },
+    { value: "csv", label: "CSV", description: "A spreadsheet." },
+    { value: "json", label: "JSON", disabled: true },
+  ];
+  const radios = (html: string) => html.match(/<button[^>]*role="radio"[^>]*>/g) ?? [];
+
+  it("labels one radio group with a radio per answer and a single tab stop on the chosen one", () => {
+    const html = render(ChoiceGroup, { props: { label: "File format", options: formats, value: "csv" } }).body;
+    const group = html.match(/<div[^>]*role="radiogroup"[^>]*>/)?.[0] ?? "";
+    const labelId = group.match(/aria-labelledby="([^"]+)"/)?.[1];
+    expect(labelId).toBeTruthy();
+    expect(html).toMatch(new RegExp(`<span[^>]*id="${labelId}"[^>]*>File format</span>`));
+    expect(radios(html)).toHaveLength(3);
+    expect(radios(html).filter(radio => radio.includes('aria-checked="true"'))).toHaveLength(1);
+    expect(radios(html)[1]).toContain('aria-checked="true"');
+    expect(radios(html).filter(radio => radio.includes('tabindex="0"'))).toEqual([radios(html)[1]]);
+    expect(radios(html)[2]).toMatch(/\sdisabled/);
+    expect(html).not.toContain('type="radio"');
+  });
+
+  it("names each answer by its label and describes it by its description", () => {
+    const html = render(ChoiceGroup, { props: { label: "File format", options: formats, value: "m3u8" } }).body;
+    const first = radios(html)[0] ?? "";
+    const name = first.match(/aria-labelledby="([^"]+)"/)?.[1];
+    const description = first.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(html).toMatch(new RegExp(`<strong[^>]*id="${name}"[^>]*>M3U8</strong>`));
+    expect(html).toMatch(new RegExp(`<small[^>]*id="${description}"[^>]*>A playlist file music players open.</small>`));
+    expect(radios(html)[2]).not.toContain("aria-describedby");
+  });
+
+  it("reuses a page heading as the group's name and adds help text", () => {
+    const html = render(ChoiceGroup, {
+      props: { labelledby: "destination-heading", help: "Pick one.", options: formats, value: "m3u8" },
+    }).body;
+    expect(html).toContain('aria-labelledby="destination-heading"');
+    expect(html).toMatch(/aria-describedby="[^"]+-help"/);
+    expect(html).toContain("Pick one.");
+    expect(html).not.toContain("choice-label");
+  });
+
+  it("leaves every answer unchecked when the value matches none of them", () => {
+    const html = render(ChoiceGroup, { props: { label: "File format", options: formats, value: "flac" } }).body;
+    expect(html).not.toContain('aria-checked="true"');
+  });
+
+  it("lays answers out side by side only when asked", () => {
+    expect(render(ChoiceGroup, { props: { label: "A", options: formats } }).body).toContain('data-layout="stack"');
+    expect(render(ChoiceGroup, { props: { label: "A", options: formats, layout: "inline" } }).body).toContain(
+      'data-layout="inline"',
+    );
+  });
+});
+
+describe("scope choice", () => {
+  it("words the two scopes the way Sources → Accounts does", () => {
+    expect(scopeLabel("personal")).toBe("Only you");
+    expect(scopeLabel("personal", "Alex")).toBe("Only Alex");
+    expect(scopeLabel("household")).toBe("Everyone in the household");
+  });
+
+  it("offers only you and everyone in the household, saved as the caller's values", () => {
+    const html = render(ScopeChoice, {
+      props: { label: "Who can use it?", value: "Shared", personal: "Personal", household: "Shared" },
+    }).body;
+    expect(html).toContain(">Only you</strong>");
+    expect(html).toContain(">Everyone in the household</strong>");
+    expect(html).toMatch(
+      /data-value="Personal"[^>]*aria-checked="false"|aria-checked="false"[^>]*data-value="Personal"/,
+    );
+    expect(html).toMatch(/data-value="Shared"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-value="Shared"/);
+  });
+
+  it("names the owner, limits the answers and disables the ones a listener can't pick", () => {
+    const owner = render(ScopeChoice, { props: { label: "Who", person: "Alex", scopes: ["personal"] } }).body;
+    expect(owner).toContain(">Only Alex</strong>");
+    expect(owner).not.toContain("Everyone in the household");
+    const locked = render(ScopeChoice, {
+      props: { label: "Save for", value: "personal", disabledScopes: ["household"] },
+    }).body;
+    expect(locked.match(/<button[^>]*role="radio"[^>]*>/g)?.[1]).toMatch(/\sdisabled/);
   });
 });

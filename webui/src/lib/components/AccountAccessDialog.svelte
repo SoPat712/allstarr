@@ -6,16 +6,20 @@
   import { audienceLabel, supportedAudiences, sharingDescription } from "$lib/sources";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
+  import ScopeChoice from "$lib/components/patterns/ScopeChoice.svelte";
+  import { scopeLabel, type ScopeKind } from "$lib/components/patterns/helpers";
 
   let {
     open = $bindable(false),
     account,
     users,
+    currentUserId = "",
     onSaved,
   }: {
     open: boolean;
     account: ProviderAccount | null;
     users: { id: string; displayName: string }[];
+    currentUserId?: string;
     onSaved: (message: string) => void | Promise<void>;
   } = $props();
 
@@ -28,6 +32,15 @@
   const uid = $props.id();
   const formId = `access-form-${uid}`;
   const expansion = $derived(account && scope === "Shared" && account.scope !== "Shared");
+  const audienceScopes = $derived(
+    account
+      ? supportedAudiences(account).map((audience): ScopeKind => (audience === "Shared" ? "household" : "personal"))
+      : [],
+  );
+  // The personal answer names the chosen owner ("Only Alex"), or "Only you" for the person reading.
+  const ownerName = $derived(
+    ownerUserId && ownerUserId !== currentUserId ? users.find(user => user.id === ownerUserId)?.displayName : undefined,
+  );
 
   $effect(() => {
     if (!open) {
@@ -62,8 +75,9 @@
       await sources.setAudience(account, scope, scope === "Personal" ? ownerUserId : null);
       confirmOpen = false;
       open = false;
-      const selected = users.find(user => user.id === ownerUserId);
-      await onSaved(`Access changed to ${scope === "Shared" ? "Shared" : (selected?.displayName ?? "Personal")}.`);
+      await onSaved(
+        `Access changed: ${scope === "Shared" ? scopeLabel("household") : scopeLabel("personal", ownerName)}.`,
+      );
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Access could not be updated.";
     } finally {
@@ -90,23 +104,19 @@
         submit();
       }}
     >
-      <fieldset class="audience-options">
-        <legend>Who can use this source connection?</legend>
-        {#if supportedAudiences(account).includes("Personal")}
-          <label class:active={scope === "Personal"}>
-            <input bind:group={scope} type="radio" aria-label="Personal" value="Personal" />
-            <span>
-              <strong>Personal</strong> <small>Only the selected Allstarr user can use this account.</small>
-            </span>
-          </label>
-        {/if}
-        {#if supportedAudiences(account).includes("Shared")}
-          <label class:active={scope === "Shared"}>
-            <input bind:group={scope} type="radio" aria-label="Shared" value="Shared" />
-            <span><strong>Shared</strong> <small>{sharingDescription(account)}</small></span>
-          </label>
-        {/if}
-      </fieldset>
+      <ScopeChoice
+        label="Who can use this source connection?"
+        bind:value={scope}
+        personal="Personal"
+        household="Shared"
+        scopes={audienceScopes}
+        person={ownerName}
+        layout="stack"
+        descriptions={{
+          personal: "Only the selected Allstarr user can use this account.",
+          household: sharingDescription(account),
+        }}
+      />
       {#if scope === "Personal"}
         <label class="field">
           <span>Allstarr user</span><SelectField

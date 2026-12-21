@@ -33,7 +33,6 @@
   import LikedSongsArt from "$lib/components/patterns/LikedSongsArt.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
-  import TrackRoutes from "$lib/components/TrackRoutes.svelte";
   import { reportHref } from "$lib/support";
   import {
     auth,
@@ -284,6 +283,12 @@
   );
 
   // Only shown where a playlist differs from its group: a feed whose songs fill the library, or your own that doesn't.
+  // Where each song plays from shows only in an opened playlist's song table, so it loads with the first one.
+  let trackRoutesModule: Promise<typeof import("$lib/components/TrackRoutes.svelte").default> | undefined;
+  const loadTrackRoutes = () =>
+    (trackRoutesModule ??= import("$lib/components/TrackRoutes.svelte").then(module => module.default));
+  const trackRoutes = $derived(details ? loadTrackRoutes() : undefined);
+
   // A service's saved songs (Spotify Liked Songs) have no cover of their own; they show the shared Liked Songs art.
   const savedSongs = (playlist: { sourcePlaylistId?: string | null }) => playlist.sourcePlaylistId === "liked-songs";
 
@@ -1450,7 +1455,11 @@
                       {/if}
                       {#if trackColumns.route}
                         <td>
-                          <TrackRoutes {track} {providers} backend={details.targetProtocol} />
+                          {#await trackRoutes then TrackRoutes}<TrackRoutes
+                              {track}
+                              {providers}
+                              backend={details.targetProtocol}
+                            />{/await}
                         </td>
                       {/if}
                       {#if trackColumns.duration}

@@ -3,6 +3,7 @@
   import { Dialog } from "$lib/components/ui/dialog";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import ChoiceGroup from "$lib/components/patterns/ChoiceGroup.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import { playlistLinks, type PlaylistDetails, type PlaylistLink, type TargetPlaylist } from "$lib/api";
   import SelectField from "$lib/components/SelectField.svelte";
@@ -222,34 +223,23 @@
 
     <section class="pl-section">
       <h3 id="playlist-settings-destination">Destination</h3>
-      <div class="pl-options" role="radiogroup" aria-labelledby="playlist-settings-destination">
-        <label class="pl-option" class:active={targetMode === "new"}>
-          <input
-            type="radio"
-            name="settings-target-mode"
-            value="new"
-            checked={targetMode === "new"}
-            onchange={() => void chooseTargetMode("new")}
-          />
-          <span class="pl-option-text">
-            <strong>New playlist</strong>
-            <small>Create a new playlist in {targetName} and keep it owned by Allstarr.</small>
-          </span>
-        </label>
-        <label class="pl-option" class:active={targetMode === "existing"}>
-          <input
-            type="radio"
-            name="settings-target-mode"
-            value="existing"
-            checked={targetMode === "existing"}
-            onchange={() => void chooseTargetMode("existing")}
-          />
-          <span class="pl-option-text">
-            <strong>Existing playlist</strong>
-            <small>Update a playlist you already selected in {targetName}.</small>
-          </span>
-        </label>
-      </div>
+      <ChoiceGroup
+        labelledby="playlist-settings-destination"
+        value={targetMode}
+        onchange={value => void chooseTargetMode(value)}
+        options={[
+          {
+            value: "new" as TargetMode,
+            label: "New playlist",
+            description: `Create a new playlist in ${targetName} and keep it owned by Allstarr.`,
+          },
+          {
+            value: "existing" as TargetMode,
+            label: "Existing playlist",
+            description: `Update a playlist you already selected in ${targetName}.`,
+          },
+        ]}
+      />
     </section>
 
     <div class="pl-rows">

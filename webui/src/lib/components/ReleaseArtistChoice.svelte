@@ -4,6 +4,7 @@
   import { Button } from "$lib/components/ui/button";
   import AppDialog from "$lib/components/patterns/AppDialog.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
+  import ChoiceGroup from "$lib/components/patterns/ChoiceGroup.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import UiIcon from "$lib/components/UiIcon.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
@@ -44,6 +45,16 @@
     candidates.find(candidate => candidateKey(candidate) === selection) ??
       (currentChoice && candidateKey(currentChoice) === selection ? currentChoice : undefined),
   );
+  // The current choice comes first when the search didn't find it again; "None of these" is always last.
+  const choices = $derived([
+    ...[...(extraCurrent ? [extraCurrent] : []), ...candidates].map(candidate => ({
+      value: candidateKey(candidate),
+      label: `${candidate.displayName} on ${candidate.serviceName}`,
+      candidate: candidate as ReleaseArtistCandidate | null,
+      current: candidate === extraCurrent || currentKey === candidateKey(candidate),
+    })),
+    { value: "none", label: "None of these", candidate: null, current: currentKey === "none" },
+  ]);
   const currentName = $derived(
     currentKey === "none"
       ? "None of these"
@@ -110,69 +121,32 @@
     {#if !candidates.length}<p class="choice-reason">
         No matching artists were found on your connected music services.
       </p>{/if}
-    <fieldset class="artist-options" disabled={saving}>
-      <legend class="sr-only">Artist choices</legend>
-      {#if extraCurrent}
-        <label class="artist-option current-option" class:chosen={selection === candidateKey(extraCurrent)}>
-          <input
-            type="radio"
-            name="release-artist-choice"
-            value={candidateKey(extraCurrent)}
-            bind:group={selection}
-            aria-label={`${extraCurrent.displayName} on ${extraCurrent.serviceName}`}
-            onchange={() => (saveError = "")}
-          />
-          <MediaArtwork url={extraCurrent.imageUrl} class="candidate-art" />
-          <span class="candidate-copy">
-            <strong>{extraCurrent.displayName}</strong><span class="candidate-service">
-              {extraCurrent.serviceName}
+    <ChoiceGroup
+      class="artist-options"
+      label="Artist choices"
+      hideLabel
+      options={choices}
+      bind:value={selection}
+      disabled={saving}
+      onchange={() => (saveError = "")}
+    >
+      {#snippet media(option)}{#if option.candidate}<MediaArtwork
+            url={option.candidate.imageUrl}
+            class="candidate-art"
+          />{/if}{/snippet}
+      {#snippet body(option)}<span class="candidate-copy">
+          {#if option.candidate}<strong>{option.candidate.displayName}</strong><span class="candidate-service">
+              {option.candidate.serviceName}
             </span>
-            {#if extraCurrent.hints.length}<span class="candidate-hints">
-                {extraCurrent.hints.join(" · ")}
+            {#if option.candidate.hints.length}<span class="candidate-hints">
+                {option.candidate.hints.join(" · ")}
               </span>{/if}
-            <span class="current-mark"><UiIcon name="check" size={16} />Current choice</span>
-          </span>
-        </label>
-        {#if candidates.length}<p class="choice-reason">Other artists</p>{/if}
-      {/if}
-      {#each candidates as candidate (candidateKey(candidate))}
-        <label class="artist-option" class:chosen={selection === candidateKey(candidate)}>
-          <input
-            type="radio"
-            name="release-artist-choice"
-            value={candidateKey(candidate)}
-            bind:group={selection}
-            aria-label={`${candidate.displayName} on ${candidate.serviceName}`}
-            onchange={() => (saveError = "")}
-          />
-          <MediaArtwork url={candidate.imageUrl} class="candidate-art" />
-          <span class="candidate-copy">
-            <strong>{candidate.displayName}</strong><span class="candidate-service">{candidate.serviceName}</span>
-            {#if candidate.hints.length}<span class="candidate-hints">{candidate.hints.join(" · ")}</span>{/if}
-            {#if currentKey === candidateKey(candidate)}<span class="current-mark">
-                <UiIcon name="check" size={16} />Current choice
-              </span>{/if}
-          </span>
-        </label>
-      {/each}
-      <label class="artist-option none-option" class:chosen={selection === "none"}>
-        <input
-          type="radio"
-          name="release-artist-choice"
-          value="none"
-          bind:group={selection}
-          onchange={() => (saveError = "")}
-        />
-        <span class="candidate-copy">
-          <strong>None of these</strong><span class="candidate-hints">
-            Keep this artist library-only, without release checks.
-          </span>
-          {#if currentKey === "none"}<span class="current-mark">
-              <UiIcon name="check" size={16} />Current choice
+          {:else}<strong>None of these</strong><span class="candidate-hints">
+              Keep this artist library-only, without release checks.
             </span>{/if}
-        </span>
-      </label>
-    </fieldset>
+          {#if option.current}<span class="current-mark"><UiIcon name="check" size={16} />Current choice</span>{/if}
+        </span>{/snippet}
+    </ChoiceGroup>
     {#if saveError}<Notice tone="error" urgent>{saveError}</Notice>{/if}
   {/if}
   {#snippet footer()}<Button variant="text" disabled={saving} onclick={() => (open = false)}>Cancel</Button>
@@ -197,42 +171,8 @@
     color: var(--color-ink);
     font-weight: 600;
   }
-  .artist-options {
-    display: grid;
-    gap: var(--space-2);
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  .artist-option {
-    display: grid;
-    grid-template-columns: 20px 52px minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 44px;
-    padding: var(--space-3);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-lg);
-    cursor: pointer;
-  }
-  .artist-option.chosen {
-    border-color: var(--color-signal-text);
-    background: var(--color-signal-muted);
-  }
-  .artist-option:focus-within {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-  .artist-option input {
-    width: 20px;
-    height: 20px;
-    margin: 0;
-    accent-color: var(--color-signal-text);
-  }
-  .artist-option :global(.candidate-art) {
-    width: 52px;
-    height: 52px;
+  /* Artists are round, as everywhere else in the dashboard. */
+  :global(.artist-options .candidate-art) {
     border-radius: 50%;
     overflow: hidden;
   }
@@ -258,8 +198,5 @@
     gap: var(--space-1);
     color: var(--color-signal-text);
     font-size: var(--text-xs);
-  }
-  .none-option {
-    grid-template-columns: 20px minmax(0, 1fr);
   }
 </style>

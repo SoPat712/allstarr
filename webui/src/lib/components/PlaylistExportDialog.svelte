@@ -12,6 +12,7 @@
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import AppDialog from "$lib/components/patterns/AppDialog.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
+  import ChoiceGroup from "$lib/components/patterns/ChoiceGroup.svelte";
 
   // Saves a synced playlist's songs, in order, as a file another player or spreadsheet can read.
   let { open = $bindable(false), playlist }: { open?: boolean; playlist: { id: string; name: string } | null } =
@@ -64,15 +65,7 @@
       void download();
     }}
   >
-    <fieldset class="pl-options" disabled={busy}>
-      <legend>File format</legend>
-      {#each playlistExportFormats as option (option.value)}
-        <label class="pl-option" class:active={format === option.value}>
-          <input type="radio" name="playlist-export-format" value={option.value} bind:group={format} />
-          <span class="pl-option-text"><strong>{option.label}</strong> <small>{option.description}</small></span>
-        </label>
-      {/each}
-    </fieldset>
+    <ChoiceGroup label="File format" options={playlistExportFormats} bind:value={format} disabled={busy} />
     {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
   </form>
   {#snippet footer()}
@@ -85,18 +78,5 @@
   .export-body {
     display: grid;
     gap: var(--space-4);
-  }
-  .export-body fieldset {
-    min-width: 0;
-    margin: 0;
-    border: 0;
-    padding: 0;
-  }
-  .export-body legend {
-    margin-bottom: var(--space-2);
-    padding: 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    font-weight: 600;
   }
 </style>

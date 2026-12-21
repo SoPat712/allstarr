@@ -686,7 +686,7 @@ for (const width of [320, 390, 1280])
       await expect(done).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(close).toBeFocused();
-      await dialog.getByRole("radio", { name: "Household", exact: true }).check();
+      await dialog.getByRole("radio", { name: "Everyone in the household", exact: true }).check();
       await expect(dialog.getByRole("textbox", { name: "Lyrics preview" })).toHaveValue("Shared fixture words");
       expect(fixture.scopes).toEqual(["personal", "household"]);
       if (width < 768) {
@@ -943,7 +943,7 @@ for (const width of [320, 390, 1280])
       expect(fixture.reads).toEqual([snapshotId]);
       expect(fixture.writes).toEqual([]);
       expect(fixture.state.updates).toEqual([]);
-      await dialog.getByRole("radio", { name: /^Household/ }).check();
+      await dialog.getByRole("radio", { name: /^Everyone in the household/ }).check();
       if (width < 768) await expectContainedMobileGeometry(page);
       await page.screenshot({ path: `test-results/report-match-${width}-${theme}.png` });
       await dialog.getByRole("button", { name: "Choose candidate", exact: true }).click();

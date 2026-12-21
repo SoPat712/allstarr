@@ -16,6 +16,7 @@
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import ScopeChoice from "$lib/components/patterns/ScopeChoice.svelte";
 
   let {
     recordingId,
@@ -122,15 +123,12 @@
     description="Preview the available words, then choose a source for this recording. This saves a source preference; its words may change later."
   />
   {#if allowHousehold}
-    <fieldset disabled={saving}>
-      <legend>Save lyrics choice for</legend>
-      <label>
-        <input type="radio" bind:group={scope} value="personal" onchange={() => (actionError = "")} /> Only me
-      </label>
-      <label>
-        <input type="radio" bind:group={scope} value="household" onchange={() => (actionError = "")} /> Household
-      </label>
-    </fieldset>
+    <ScopeChoice
+      label="Save lyrics choice for"
+      bind:value={scope}
+      disabled={saving}
+      onchange={() => (actionError = "")}
+    />
   {/if}
   <p class="lyrics-help">
     {scope === "household"
@@ -236,32 +234,6 @@
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
     line-height: 1.5;
-  }
-  fieldset {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-  legend {
-    margin-bottom: var(--space-2);
-    font-size: var(--text-sm);
-    font-weight: 700;
-  }
-  label {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding-inline: var(--space-3);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-  }
-  input {
-    accent-color: var(--color-signal);
   }
   .lyrics-comparison {
     display: grid;

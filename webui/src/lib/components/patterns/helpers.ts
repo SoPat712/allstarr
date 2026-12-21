@@ -2,6 +2,10 @@ export type StatusTone = "neutral" | "good" | "warn" | "stop" | "info" | "accent
 /** `text` is how the value reads in the legend when the plain number would not (a size, say). */
 export type StatusSegment = { label: string; value: number; tone: StatusTone; text?: string };
 export type FilterOption = { id: string; label: string; count?: number };
+/** One answer in a ChoiceGroup: `label` names it, `description` says what picking it does. */
+export type ChoiceOption = { value: string; label: string; description?: string; disabled?: boolean };
+/** Who a choice applies to: the listener alone, or everyone in the household. */
+export type ScopeKind = "personal" | "household";
 type FilterStorage = Pick<Storage, "getItem" | "setItem">;
 
 export function segmentShares(segments: readonly StatusSegment[]) {
@@ -66,4 +70,10 @@ const developerText =
 export function isDeveloperError(text?: string | null): boolean {
   const value = text?.trim() ?? "";
   return Boolean(value) && (developerText.test(value) || !/\s/.test(value));
+}
+
+/** The one wording for a personal-or-household choice, the words Sources → Accounts uses for an account's audience. */
+export function scopeLabel(kind: ScopeKind, person?: string | null): string {
+  if (kind === "household") return "Everyone in the household";
+  return person ? `Only ${person}` : "Only you";
 }
