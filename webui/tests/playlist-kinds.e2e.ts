@@ -67,8 +67,8 @@ const playlists = [
   },
 ];
 
-async function fixture(page: Page) {
-  const items = playlists.map(item => ({ ...item }));
+async function fixture(page: Page, extra: Record<string, unknown>[] = []) {
+  const items = [...playlists, ...extra].map(item => ({ ...item })) as typeof playlists;
   const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
   await page.route("**/*", async route => {
     const request = route.request(),
@@ -184,3 +184,26 @@ for (const [width, scheme] of [
     await expect(page.locator(".playlist-row", { hasText: "Today's Top Hits" })).not.toContainText("in your library");
   });
 }
+
+test("A linked Liked Songs playlist shows the Liked Songs art, in the list and in its panel", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("allstarr.library.playlists.filter", "all"));
+  await fixture(page, [
+    {
+      ...base,
+      id: "22222222-2222-4222-8222-222222222209",
+      name: "Liked Songs",
+      sourcePlaylistId: "liked-songs",
+      targetPlaylistId: "favorites",
+      artworkUrl: null,
+      playlistKind: "yours",
+      countsTowardLibrary: true,
+    },
+  ]);
+  await page.goto("/#/library/playlists");
+  const row = page.locator(".playlist-row", { has: page.locator("h3", { hasText: "Liked Songs" }) });
+  await expect(row.locator(".liked-songs-art")).toBeVisible();
+  await expect(page.locator(".playlist-row", { hasText: "Road trip" }).locator(".liked-songs-art")).toHaveCount(0);
+  await page.getByRole("button", { name: "Open Liked Songs playlist details" }).click();
+  await expect(page.locator(".hero-art.liked-songs-art")).toBeVisible();
+});

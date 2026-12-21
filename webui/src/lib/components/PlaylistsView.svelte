@@ -28,6 +28,7 @@
 
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import MixCover from "$lib/components/MixCover.svelte";
+  import LikedSongsArt from "$lib/components/patterns/LikedSongsArt.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import TrackRoutes from "$lib/components/TrackRoutes.svelte";
@@ -281,6 +282,9 @@
   );
 
   // Only shown where a playlist differs from its group: a feed whose songs fill the library, or your own that doesn't.
+  // A service's saved songs (Spotify Liked Songs) have no cover of their own; they show the shared Liked Songs art.
+  const savedSongs = (playlist: { sourcePlaylistId?: string | null }) => playlist.sourcePlaylistId === "liked-songs";
+
   function libraryNote(item: PlaylistLink) {
     const own = (item.playlistKind ?? "yours") === "yours";
     const counts = item.countsTowardLibrary ?? own;
@@ -986,7 +990,10 @@
                 attention={needsLook(playlist)}
                 onclick={event => void loadDetails(playlist.id, event.currentTarget as HTMLElement)}
               >
-                {#snippet leading()}<MediaArtwork class="playlist-art" url={playlist.artworkUrl} />{/snippet}
+                {#snippet leading()}{#if savedSongs(playlist)}<LikedSongsArt class="playlist-art" />{:else}<MediaArtwork
+                      class="playlist-art"
+                      url={playlist.artworkUrl}
+                    />{/if}{/snippet}
                 {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill
                       tone={needsLook(playlist)
                         ? "warn"
@@ -1114,7 +1121,11 @@
             ]}
           />
         {/if}{/snippet}
-      {#snippet artwork()}<MediaArtwork class="hero-art" url={details?.artworkUrl} loading="eager" />{/snippet}
+      {#snippet artwork()}{#if selected && savedSongs(selected)}<LikedSongsArt class="hero-art" />{:else}<MediaArtwork
+            class="hero-art"
+            url={details?.artworkUrl}
+            loading="eager"
+          />{/if}{/snippet}
       {#snippet footer()}{#if selected}<div class="playlist-panel-footer">
             {#if isServiceMix(selected) || canRemovePlaylistFromApps(selected)}<Button
                 variant="destructive-text"
