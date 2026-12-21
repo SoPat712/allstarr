@@ -416,8 +416,10 @@
             ...availableProviders.map(value => ({ value, label: providerName(value) })),
           ]}
         />
+        <!-- The table sorts from its headers; below 900px it shows none, so its orders are offered here. -->
         <SelectField
           bind:value={sort}
+          class="headerless-sort"
           label="Sort songs"
           options={[
             { value: "lifecycle", label: cached ? "Leaves soonest" : "Kept by" },
@@ -425,7 +427,6 @@
             { value: "provider", label: "Source" },
             { value: "quality", label: "Quality" },
             { value: "size", label: "Size" },
-            { value: "updated", label: "Newest" },
           ]}
           onchange={() => (reversed = false)}
         />
@@ -593,6 +594,11 @@
     padding-inline: var(--space-2);
     font-size: 0.8125rem;
     white-space: nowrap;
+  }
+  @media (min-width: 900px) {
+    .downloads-search-sort :global(.select-root:has(.headerless-sort)) {
+      display: none;
+    }
   }
   .downloads-table-scroll {
     container: downloads / inline-size;

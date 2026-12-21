@@ -35,7 +35,7 @@
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import AppDialog from "$lib/components/patterns/AppDialog.svelte";
-  import DataTable from "$lib/components/patterns/DataTable.svelte";
+  import DataTable, { type SortDirection } from "$lib/components/patterns/DataTable.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
   import { formatCount } from "$lib/intelligence";
@@ -98,7 +98,7 @@
   let searchInput = $state("");
   let search = $state("");
   let backendLibraryId = $state("");
-  let sort = $state("confidence_asc");
+  let sort = $state<MatchSort>("confidence_asc");
   let page = $state(1);
   let loading = $state(true);
   let refreshing = $state(false);
@@ -146,6 +146,31 @@
     backendLibraryId,
   });
   const rowPlaylists = (match: MatchReviewItem) => match.playlistNames ?? [];
+  // The table sorts from its headers. A click on another column starts with its first order (Sure: least sure
+  // first, the review order); a second click on the same column reverses it.
+  const sortOrders = {
+    source: ["title", "title_desc"],
+    plays: ["plays", "plays_desc"],
+    sure: ["confidence_asc", "confidence_desc"],
+  } as const;
+  type SortColumn = keyof typeof sortOrders;
+  type MatchSort = (typeof sortOrders)[SortColumn][number];
+  const tableSort = $derived.by((): { key: string; direction: SortDirection } | undefined => {
+    const column = (Object.keys(sortOrders) as SortColumn[]).find(key =>
+      (sortOrders[key] as readonly string[]).includes(sort),
+    );
+    return column ? { key: column, direction: sortOrders[column][0] === sort ? "ascending" : "descending" } : undefined;
+  });
+  function setSort(next: MatchSort) {
+    sort = next;
+    page = 1;
+    void load();
+  }
+  function sortByColumn(column: string) {
+    if (!Object.hasOwn(sortOrders, column)) return;
+    const [first, second] = sortOrders[column as SortColumn];
+    setSort(sort === first ? second : first);
+  }
   // The server counts each filter's songs; the chips, the breakdown and the status line all read those counts.
   const counts = $derived(data?.stats.filters ?? { needs: 0, automatic: 0, manual: 0, rejected: 0, all: 0 });
   const breakdown = $derived([
@@ -845,21 +870,20 @@
               void load();
             }}
           />
-          <SelectField
-            bind:value={sort}
-            label="Sort matches"
-            options={[
-              { value: "confidence_asc", label: "Least sure first" },
-              { value: "confidence_desc", label: "Most sure first" },
-              { value: "newest", label: "Newest" },
-              { value: "title", label: "Title" },
-              { value: "playlist", label: "Playlist" },
-            ]}
-            onchange={() => {
-              page = 1;
-              void load();
-            }}
-          />
+          <!-- Phones show no column headers, so the header orders are offered here instead. -->
+          {#if phoneLayout}<SelectField
+              value={sort}
+              label="Sort matches"
+              options={[
+                { value: "confidence_asc", label: "Least sure first" },
+                { value: "confidence_desc", label: "Most sure first" },
+                { value: "title", label: "Title A–Z" },
+                { value: "title_desc", label: "Title Z–A" },
+                { value: "plays", label: "Plays as A–Z" },
+                { value: "plays_desc", label: "Plays as Z–A" },
+              ]}
+              onchange={value => setSort(value as MatchSort)}
+            />{/if}
           <Button
             variant="outline"
             aria-pressed={bulkMode}
@@ -894,11 +918,13 @@
             class="matches-table"
             fixed
             head={phoneLayout ? noHeader : undefined}
+            sort={tableSort}
+            onsort={sortByColumn}
             columns={[
               ...(bulkMode ? [{ key: "select", label: "", srLabel: "Select", width: "44px" }] : []),
-              { key: "source", label: "From your playlist", width: "32%" },
-              { key: "plays", label: "Plays as", width: "20%" },
-              { key: "sure", label: "Sure", width: "84px" },
+              { key: "source", label: "From your playlist", width: "32%", sortable: true },
+              { key: "plays", label: "Plays as", width: "20%", sortable: true },
+              { key: "sure", label: "Sure", width: "84px", sortable: true },
               { key: "differs", label: "What differs" },
               { key: "actions", label: "", srLabel: "Actions", width: "80px" },
             ]}

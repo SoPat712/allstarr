@@ -220,9 +220,9 @@ test("Playlist routes use provider artwork and shared control surfaces", async (
       return [s.minHeight, s.borderRadius, s.borderColor, s.backgroundColor, s.fontSize];
     }),
   );
-  expect(styles).toHaveLength(3);
+  // The route filter and the column picker; the track table sorts from its headers.
+  expect(styles).toHaveLength(2);
   expect(styles[1]).toEqual(styles[0]);
-  expect(styles[2]).toEqual(styles[0]);
   const rows = await controls.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().y));
   expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(1);
   expect(
@@ -240,7 +240,7 @@ test("Playlist routes use provider artwork and shared control surfaces", async (
   expect(
     Math.max(...controlBoxes.map(box => box.height)) - Math.min(...controlBoxes.map(box => box.height)),
   ).toBeLessThanOrEqual(1);
-  expect(controlBoxes[2].width).toBeLessThanOrEqual(140);
+  expect(controlBoxes[1].width).toBeLessThanOrEqual(140);
   expect(
     (await panel.getByRole("searchbox", { name: "Filter tracks", exact: true }).boundingBox())!.width,
   ).toBeGreaterThanOrEqual(200);
@@ -265,4 +265,28 @@ test("Playlist routes use provider artwork and shared control surfaces", async (
   await expect(popover.getByText("Apple Music", { exact: true })).toBeVisible();
   for (const image of await popover.locator(".provider-art img").all()) await expect(image).toBeVisible();
   await capture(page, "routes-1280");
+  await page.keyboard.press("Escape");
+
+  // The track table sorts from its headers: a second press reverses the order, and # is the playlist's own order.
+  const tracks = panel.locator("table.track-data-table");
+  const first = tracks.locator("tbody > tr").first();
+  const number = tracks.getByRole("columnheader", { name: "#", exact: true });
+  const track = tracks.getByRole("columnheader", { name: "Track", exact: true });
+  await expect(number).toHaveAttribute("aria-sort", "ascending");
+  await track.getByRole("button", { name: "Track", exact: true }).click();
+  await expect(track).toHaveAttribute("aria-sort", "ascending");
+  await expect(number).toHaveAttribute("aria-sort", "none");
+  await expect(first).toContainText("External song");
+  await track.getByRole("button", { name: "Track", exact: true }).click();
+  await expect(track).toHaveAttribute("aria-sort", "descending");
+  await expect(first).toContainText("Local song");
+  await number.getByRole("button", { name: "#", exact: true }).click();
+  await expect(number).toHaveAttribute("aria-sort", "ascending");
+  await expect(first).toContainText("Local song");
+  await number.getByRole("button", { name: "#", exact: true }).click();
+  await expect(number).toHaveAttribute("aria-sort", "descending");
+  await expect(first).toContainText("External song");
+  for (const name of ["Plays from", "Time"])
+    await expect(tracks.getByRole("columnheader", { name, exact: true }).getByRole("button")).toHaveText(name);
+  await expect(panel.getByRole("button", { name: "Sort tracks", exact: true })).toHaveCount(0);
 });

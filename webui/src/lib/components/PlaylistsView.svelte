@@ -174,6 +174,7 @@
   let trackQuery = $state("");
   let routeFilter = $state<TrackRouteFilter>("all");
   let trackSort = $state<TrackSort>("position");
+  let trackReversed = $state(false);
   let loading = $state(true);
   let detailLoading = $state(false);
   let detailError = $state("");
@@ -415,20 +416,40 @@
         .join(", ") || "No changes"
     );
   });
-  const visibleTracks = $derived(filterTracks(projectedTracks, trackQuery, routeFilter, trackSort));
+  const visibleTracks = $derived.by(() => {
+    const tracks = filterTracks(projectedTracks, trackQuery, routeFilter, trackSort);
+    return trackReversed ? tracks.toReversed() : tracks;
+  });
+  // The track table sorts from its headers; a second click on the same column reverses it. Time runs longest first.
+  const trackSortDirection = $derived((trackSort === "duration") !== trackReversed ? "descending" : "ascending");
+  function sortTracks(key: string) {
+    if (!["position", "title", "route", "duration"].includes(key)) return;
+    if (trackSort === key) trackReversed = !trackReversed;
+    else {
+      trackSort = key as TrackSort;
+      trackReversed = false;
+    }
+  }
   const selected = $derived(playlists.find(playlist => playlist.id === selectedId));
   const visibleTrackColumnCount = $derived(trackColumnOptions.filter(column => trackColumns[column.id]).length);
   const trackTableColumns = $derived.by(() => {
     const columns: (DataColumn | false)[] = [
-      trackColumns.position && { key: "position", label: "#", width: "3rem", class: "track-index" },
-      { key: "title", label: "Track" },
+      trackColumns.position && {
+        key: "position",
+        label: "#",
+        width: "3.75rem",
+        class: "track-index",
+        sortable: true,
+      },
+      { key: "title", label: "Track", sortable: true },
       trackColumns.artist && { key: "artist", label: "Artist", width: "12rem" },
       trackColumns.album && { key: "album", label: "Album", width: "14rem" },
-      trackColumns.route && { key: "route", label: "Plays from", width: "12rem" },
+      trackColumns.route && { key: "route", label: "Plays from", width: "12rem", sortable: true },
       trackColumns.duration && {
         key: "duration",
         label: "Time",
-        width: "4.5rem",
+        width: "5rem",
+        sortable: true,
         align: "end",
         class: "track-duration",
       },
@@ -438,11 +459,11 @@
   });
   const trackTableMinWidth = $derived(
     20 +
-      (trackColumns.position ? 3 : 0) +
+      (trackColumns.position ? 3.75 : 0) +
       (trackColumns.artist ? 12 : 0) +
       (trackColumns.album ? 14 : 0) +
       (trackColumns.route ? 12 : 0) +
-      (trackColumns.duration ? 4.5 : 0),
+      (trackColumns.duration ? 5 : 0),
   );
 
   $effect(() => {
@@ -1376,16 +1397,6 @@
                   { value: "review", label: `Needs a look (${details.reviewCount})` },
                 ]}
               />
-              <SelectField
-                bind:value={trackSort}
-                label="Sort tracks"
-                options={[
-                  { value: "position", label: "Playlist order" },
-                  { value: "title", label: "Title" },
-                  { value: "duration", label: "Duration" },
-                  { value: "route", label: "Route" },
-                ]}
-              />
               <Popover.Root>
                 <Popover.Trigger
                   class="select-trigger track-column-trigger"
@@ -1414,6 +1425,8 @@
               <DataTable
                 label={`${details.name} tracks`}
                 columns={trackTableColumns}
+                sort={{ key: trackSort, direction: trackSortDirection }}
+                onsort={sortTracks}
                 fixed
                 class="track-data-table"
                 frameClass="track-scroll"

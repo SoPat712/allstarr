@@ -21,8 +21,8 @@ export async function expectSubtleSelection(row: Locator, title: Locator) {
   await expect(title).toHaveCSS("color", expected.ink);
 }
 
-export async function expectToolbarLayout(toolbar: Locator, filters: Locator) {
-  const controls = toolbar.locator("input, .select-trigger");
+export async function expectToolbarLayout(toolbar: Locator, filters: Locator, count = 3) {
+  const controls = toolbar.locator("input:visible, .select-trigger:visible");
   const boxes = await controls.evaluateAll(elements =>
     elements.map(element => {
       const box = element.getBoundingClientRect();
@@ -30,7 +30,7 @@ export async function expectToolbarLayout(toolbar: Locator, filters: Locator) {
       return { y: box.y + box.height / 2, clipped: label ? label.scrollWidth > label.clientWidth : false };
     }),
   );
-  expect(boxes).toHaveLength(3);
+  expect(boxes).toHaveLength(count);
   expect(Math.max(...boxes.map(box => box.y)) - Math.min(...boxes.map(box => box.y))).toBeLessThanOrEqual(1);
   expect(boxes.some(box => box.clipped)).toBe(false);
   const filterBox = await filters.boundingBox(),

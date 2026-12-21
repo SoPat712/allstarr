@@ -42,7 +42,8 @@ public sealed class TrackMatchesController(
     RecordingOdesliEnrichmentQueue? enrichment = null,
     ILogger<TrackMatchesController>? logger = null,
     TrackMatchReviewMemo? reviewMemo = null,
-    IBackendLibraryAccessResolver? libraryAccess = null) : ControllerBase
+    IBackendLibraryAccessResolver? libraryAccess = null,
+    IProviderRegistry? providerRegistry = null) : ControllerBase
 {
     public sealed record ResolveTrackMatchRequest(
         string TargetType,
@@ -312,7 +313,8 @@ public sealed class TrackMatchesController(
         if (!TrySession(out var session, out var error)) return error!;
         if (page < 1 || pageSize is < 1 or > 200) return BadRequest(new { error = "Page and pageSize are outside the supported range" });
         if (!IsStateFilter(state)) return BadRequest(new { error = "State is not a valid match state" });
-        if (sort is not (null or "" or "confidence_desc" or "confidence_asc" or "title" or "newest" or "playlist"))
+        if (sort is not (null or "" or "confidence_desc" or "confidence_asc" or "title" or "title_desc" or "plays" or "plays_desc" or
+            "newest" or "playlist"))
             return BadRequest(new { error = "Sort is not supported" });
 
         var userId = session!.AllstarrUserId!.Value;
@@ -348,6 +350,11 @@ public sealed class TrackMatchesController(
             "confidence_desc" => filteredRows.OrderByDescending(Sureness),
             "confidence_asc" => filteredRows.OrderBy(Sureness),
             "title" => filteredRows.OrderBy(row => row.Title(), titles),
+            "title_desc" => filteredRows.OrderByDescending(row => row.Title(), titles),
+            // Plays as: by the service each song plays from, as the page names it; songs with no match yet come last either way.
+            "plays" => filteredRows.OrderBy(row => row.PlaysFrom == null).ThenBy(PlaysAs, titles).ThenBy(row => row.Title(), titles),
+            "plays_desc" => filteredRows.OrderBy(row => row.PlaysFrom == null).ThenByDescending(PlaysAs, titles)
+                .ThenBy(row => row.Title(), titles),
             "newest" => filteredRows.OrderByDescending(row => row.DecidedAt),
             "playlist" => filteredRows.OrderBy(row => row.PlaylistNames.Count == 0)
                 .ThenBy(row => string.Join(", ", row.PlaylistNames), titles).ThenBy(row => row.Title(), titles),
@@ -356,7 +363,8 @@ public sealed class TrackMatchesController(
         // Ties keep the order songs to review come in: needing a look before no match, then least sure first.
         if (ordered != null && string.Equals(state, "needs", StringComparison.OrdinalIgnoreCase))
             ordered = ordered.ThenBy(row => row.State == TrackMatchState.Unresolved);
-        if (ordered != null && sort is "title" or "newest" or "playlist") ordered = ordered.ThenBy(Sureness);
+        if (ordered != null && sort is "title" or "title_desc" or "plays" or "plays_desc" or "newest" or "playlist")
+            ordered = ordered.ThenBy(Sureness);
         var rows = (ordered ?? filteredRows).ToArray();
         var total = rows.Length;
         var pageRows = rows.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
@@ -411,6 +419,16 @@ public sealed class TrackMatchesController(
         return Ok(response);
 
         int FilterCount(string filter) => allRows.Count(row => InState(row, filter, playlistSearch));
+
+        // The name the page shows under Plays as: the media server for a library song, otherwise the service's own name.
+        string PlaysAs(MatchRow row) => row.PlaysFrom switch
+        {
+            null => "",
+            "local" => session!.BackendType,
+            var id => ProviderContractValidation.IsProviderId(id) && providerRegistry?.TryGet(id, out var descriptor) == true
+                ? descriptor!.DisplayName
+                : id
+        };
     }
 
     [HttpGet("selection")]
@@ -1484,7 +1502,8 @@ public sealed class TrackMatchesController(
             snapshot.ProviderId,
             TargetLookup,
             track,
-            decision?.Id);
+            decision?.Id,
+            route != null ? AppleMusicClient.NormalizeProviderId(route.ProviderId) : track != null ? "local" : null);
     }
 
     private static (string? Title, string? Artist, string? Album, string? ArtworkUrl, string? Isrc, long? DurationMilliseconds, bool? IsExplicit, string? DurationProvenance) Metadata(string json)
@@ -1729,7 +1748,9 @@ public sealed class TrackMatchesController(
         string ProviderId,
         Func<TrackMatchRecord?, TrackMatchTargetLookup?> TargetLookup,
         LibraryTrackRecord? LocalTrack = null,
-        Guid? DecisionId = null);
+        Guid? DecisionId = null,
+        // Where the song plays from now: a service id, "local" for a library song, or nothing while it has no match.
+        string? PlaysFrom = null);
 
     private sealed record RowLibrary(IReadOnlyDictionary<Guid, LibraryTrackRecord> Tracks)
     {

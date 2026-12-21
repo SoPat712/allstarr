@@ -1,14 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
-import {
-  responses,
-  routeRelease,
-  mockApi,
-  chooseMenuItem,
-  chooseOption,
-  openFirstMapping,
-  clickWhenStable,
-} from "./app-api-mocks";
+import { responses, routeRelease, mockApi, chooseMenuItem, openFirstMapping, clickWhenStable } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -248,8 +240,11 @@ test("Matches deep links preserve full title, provider search and review decisio
   });
   await expect(panel).toBeHidden();
   const request = page.waitForRequest(request => new URL(request.url()).searchParams.get("sort") === "confidence_desc");
-  await page.getByRole("button", { name: "Sort matches", exact: true }).click();
-  await chooseOption(page, "Most sure first");
+  // Least sure first is the default, so the Sure header's first press asks for most sure first.
+  await page
+    .getByRole("columnheader", { name: "Sure", exact: true })
+    .getByRole("button", { name: "Sure", exact: true })
+    .click();
   await request;
   await page.getByRole("radio", { name: "Needs a look 1", exact: true }).click();
   await expect(page.locator(".mapping-row")).toHaveCount(1);

@@ -446,6 +446,7 @@
             },
           ]}
         />
+        <!-- The table sorts from its headers; below 900px it shows none, so its orders are offered here. -->
         <div class="kept-search-sort">
           <SearchField
             bind:value={query}
@@ -461,6 +462,7 @@
             ]}
           /><SelectField
             bind:value={sort}
+            class="headerless-sort"
             label="Sort songs"
             options={[
               { value: "lifecycle", label: "Kept by" },
@@ -468,10 +470,16 @@
               { value: "provider", label: "Source" },
               { value: "quality", label: "Quality" },
               { value: "size", label: "Size" },
-              { value: "updated", label: "Newest" },
             ]}
             onchange={() => (reversed = false)}
-          /><Button variant="text" aria-pressed={reversed} onclick={() => (reversed = !reversed)}>Reverse order</Button>
+          /><Button
+            class="headerless-sort"
+            variant="text"
+            aria-pressed={reversed}
+            onclick={() => (reversed = !reversed)}
+          >
+            Reverse order
+          </Button>
         </div>
       </div>{/if}
     {#if selecting}<p class="selection-note">
@@ -723,6 +731,11 @@
   }
   .kept-search-sort :global(.select-root) {
     min-width: 0;
+  }
+  @media (min-width: 900px) {
+    .kept-search-sort :global(:is(.select-root:has(.headerless-sort), .headerless-sort)) {
+      display: none;
+    }
   }
   .kept-copy {
     min-width: 0;

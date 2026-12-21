@@ -288,12 +288,14 @@ for (const viewport of [
       ).toBeVisible();
       await expectPageSurface(page.locator(".library-downloads"));
       if (viewport.width === 1280) {
+        // Search and source; the table's headers sort it at this width.
         await expectToolbarLayout(
           page.locator(".downloads-search-sort"),
           page.getByRole("radiogroup", {
             includeHidden: true,
             name: `${storage === "cached" ? "Cached" : "Kept"} song filters`,
           }),
+          2,
         );
         await expect(
           table.getByRole("columnheader", { name: storage === "cached" ? "Leaves cache" : "Kept by", exact: true }),
@@ -327,12 +329,14 @@ for (const viewport of [
       await expectSubtleSelection(selected, selected.locator("strong"));
       await expectSingleRowFooter(panel);
       if (viewport.width === 1280) {
+        // Search and source; the table's headers sort it at this width.
         await expectToolbarLayout(
           page.locator(".downloads-search-sort"),
           page.getByRole("radiogroup", {
             includeHidden: true,
             name: `${storage === "cached" ? "Cached" : "Kept"} song filters`,
           }),
+          2,
         );
         const docked = (await panel.getAttribute("data-mode")) === "docked";
         await expect(table.locator(".lifecycle-heading")).toBeVisible({ visible: !docked });
@@ -384,12 +388,14 @@ for (const viewport of [
       if (viewport.width === 1280) {
         await expect(table.getByRole("columnheader", { name: "Size", exact: true })).toBeVisible();
         await expect(table.getByRole("columnheader", { name: "Source", exact: true })).toBeVisible();
+        // Search and source; the table's headers sort it at this width.
         await expectToolbarLayout(
           page.locator(".downloads-search-sort"),
           page.getByRole("radiogroup", {
             includeHidden: true,
             name: `${storage === "cached" ? "Cached" : "Kept"} song filters`,
           }),
+          2,
         );
       }
     });
@@ -524,6 +530,13 @@ test("The sorted cached column shows an arrow that flips when pressed again", as
   await expect(source).toHaveAttribute("aria-sort", "descending");
   await expect(source.locator(".sort-arrow")).toBeVisible();
   expect(await source.locator(".sort-arrow").innerHTML()).not.toBe(first);
+  // The headers are the sort control while they show; a phone, which shows none, gets the same orders in one list.
+  await expect(page.getByRole("button", { name: "Sort songs", exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(table.locator("thead")).toBeHidden();
+  await page.getByRole("button", { name: "Sort songs", exact: true }).click();
+  await expect(page.getByRole("option")).toHaveText(["Leaves soonest", "Song", "Source", "Quality", "Size"]);
+  await page.keyboard.press("Escape");
 });
 
 test("cache off, loading, empty and error states stay useful", async ({ page }) => {
