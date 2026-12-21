@@ -33,6 +33,9 @@ public sealed class ArtistServicePages(IProtocolProviderGateway providers, Strea
     /// <summary>How long a visit waits for services that have not answered for this artist before.</summary>
     internal TimeSpan FirstWait { get; init; } = TimeSpan.FromMilliseconds(700);
 
+    /// <summary>How long a gathering waits to learn which of the listener's other services have this artist.</summary>
+    internal TimeSpan LinkWait { get; init; } = Budget / 2;
+
     /// <param name="links">The service artists already known to be this artist, the page's own first.</param>
     /// <param name="discover">
     /// For an artist that is only on services: also look for it on the listener's other services, which join when they
@@ -107,7 +110,8 @@ public sealed class ArtistServicePages(IProtocolProviderGateway providers, Strea
         async Task<T> TryAsync<T>(Func<Task<T>> read, T otherwise)
         {
             try { return await read(); }
-            // One service failing leaves the others' answers on the page; the page is gathered again sooner.
+            // One service failing, or the other services not found in time, leaves the others' answers on the page;
+            // the page is gathered again sooner.
             catch (Exception error) when (error is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested)
             {
                 whole = false;
@@ -119,7 +123,7 @@ public sealed class ArtistServicePages(IProtocolProviderGateway providers, Strea
         {
             var first = known[0];
             var services = links.Select(link => ServiceCatalog.Of(link.Provider)).ToHashSet(StringComparer.Ordinal);
-            foreach (var (provider, artistId) in await TryAsync(() => catalog.LinksAsync(context, first.Provider, first.ArtistId, name, Budget / 2),
+            foreach (var (provider, artistId) in await TryAsync(() => catalog.LinksAsync(context, first.Provider, first.ArtistId, name, LinkWait),
                          (IReadOnlyList<(string Provider, string ArtistId)>)[]))
                 if (services.Add(ServiceCatalog.Of(provider))) links.Add(new(provider, artistId, "albums"));
         }

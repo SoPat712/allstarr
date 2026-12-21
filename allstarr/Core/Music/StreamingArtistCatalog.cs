@@ -41,13 +41,14 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
 
     /// <summary>
     /// The same artist on the listener's other services, by the shared-album rule above, as provider and artist id.
-    /// Empty when there is none, or when finding out takes longer than <paramref name="wait"/>.
+    /// Empty when there is none. Finding out taking longer than <paramref name="wait"/>, or a service that could not be
+    /// checked, throws instead, so a caller that keeps the answer asks again soon rather than keeping a page without them.
     /// </summary>
     public async Task<IReadOnlyList<(string Provider, string ArtistId)>> LinksAsync(ProtocolExecutionContext context, string provider,
         string artistId, string name, TimeSpan wait)
     {
         if (string.IsNullOrWhiteSpace(name)) return [];
-        var linked = await LinkedAsync(context, provider, artistId, name, OwnAsync(context, provider, artistId), wait);
+        var linked = await LinkedAsync(context, provider, artistId, name, OwnAsync(context, provider, artistId), wait, unfinishedThrows: true);
         return linked.Select(link => (link.Provider, link.ArtistId)).ToArray();
     }
 
@@ -60,7 +61,7 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
     }
 
     private async Task<IReadOnlyList<Link>> LinkedAsync(ProtocolExecutionContext context, string provider, string artistId,
-        string name, Task<List<Album>> own, TimeSpan? wait = null)
+        string name, Task<List<Album>> own, TimeSpan? wait = null, bool unfinishedThrows = false)
     {
         var key = $"{context.Actor?.EffectiveUserId}|{Service(provider)}|{artistId}";
         var now = (clock ?? TimeProvider.System).GetUtcNow();
@@ -77,9 +78,9 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
         }
         // A slow first visit shows this service's albums; the links finish in the background for the next one.
         try { return await work.WaitAsync(wait ?? FirstWait, context.CancellationToken); }
-        catch (TimeoutException) { return []; }
-        catch (OperationCanceledException) when (!context.CancellationToken.IsCancellationRequested) { return []; }
-        catch (Exception error) when (error is not OperationCanceledException) { return []; }
+        catch (TimeoutException) when (!unfinishedThrows) { return []; }
+        catch (OperationCanceledException) when (!unfinishedThrows && !context.CancellationToken.IsCancellationRequested) { return []; }
+        catch (Exception error) when (!unfinishedThrows && error is not OperationCanceledException) { return []; }
     }
 
     private async Task<IReadOnlyList<Link>> DiscoverAsync(ProtocolExecutionContext context, string provider, string name,

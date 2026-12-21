@@ -77,6 +77,48 @@ public sealed class StreamingArtistCatalogTests
         Assert.Equal(["ext-deezer-album-dz1", "ext-deezer-album-dz2", "ext-applemusic-album-a2"], (await pending).Select(album => album.Id));
     }
 
+    [Fact]
+    public async Task LinksNotFoundInTimeAreReportedSoTheyAreNotKeptAsNone()
+    {
+        var gateway = Gateway();
+        var apple = new TaskCompletionSource<List<Album>>();
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "applemusic", "apple")).Returns(apple.Task);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "namesake")).ReturnsAsync([]);
+        var catalog = new StreamingArtistCatalog(gateway.Object);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => catalog.LinksAsync(_context, "deezer", "grimes", "Grimes", TimeSpan.FromMilliseconds(100)));
+        apple.SetResult([Album("applemusic", "a1", "Visions")]);
+
+        Assert.Equal([("applemusic", "apple")], await catalog.LinksAsync(_context, "deezer", "grimes", "Grimes", TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task AnArtistPageWhoseOtherServicesWereNotFoundInTimeIsGatheredAgainSoon()
+    {
+        var gateway = Gateway();
+        var apple = new TaskCompletionSource<List<Album>>();
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "applemusic", "apple")).Returns(apple.Task);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "namesake")).ReturnsAsync([]);
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var pages = new ArtistServicePages(gateway.Object, new StreamingArtistCatalog(gateway.Object), clock)
+        { LinkWait = TimeSpan.FromMilliseconds(100) };
+        ArtistServiceLink[] links = [new("deezer", "grimes", "id")];
+
+        var (first, _) = await pages.ReadAsync(_context, "Grimes", links, discover: true);
+        Assert.Equal(["deezer"], first!.Links.Select(link => link.Provider));
+        apple.SetResult([Album("applemusic", "a1", "Visions")]);
+        // Well inside the ten minutes a whole page is kept, but past the minute a cut-short one is.
+        clock.Advance(TimeSpan.FromMinutes(2));
+
+        var shown = first.Links;
+        for (var attempt = 0; attempt < 50 && shown.Count < 2; attempt++)
+        {
+            shown = (await pages.ReadAsync(_context, "Grimes", links, discover: true)).Value!.Links;
+            if (shown.Count < 2) await Task.Delay(50);
+        }
+        Assert.Equal(["deezer", "applemusic"], shown.Select(link => link.Provider));
+    }
+
     private static Task<Artist?> Grimes() => Task.FromResult<Artist?>(
         new Artist { Id = "ext-deezer-artist-grimes", Name = "Grimes", ExternalProvider = "deezer", ExternalId = "grimes" });
 
