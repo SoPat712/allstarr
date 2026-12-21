@@ -120,6 +120,66 @@ public sealed class ListeningStatsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ALibraryDuetTaggedAsOneArtistCountsForEachArtistKnownElsewhere()
+    {
+        (string Item, string Artist)[] songs = [("duet", "Beyoncé & Dolly Parton"), ("solo", "Beyoncé"), ("band", "Simon & Garfunkel"),
+            ("half", "Beyoncé & Unknown Guest"), ("list", "Tyler, The Creator & Dolly Parton"), ("tyler", "Tyler, The Creator")];
+        await using (var db = factory.CreateDbContext())
+        {
+            db.LibraryTracks.AddRange(songs.Append(("unplayed", "Dolly Parton")).Append(("hidden", "Unknown Guest")).Select(song => new LibraryTrackRecord
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = owner,
+                Protocol = "jellyfin",
+                BackendInstanceId = "backend",
+                BackendLibraryId = song.Item1 == "hidden" ? "private" : "music",
+                BackendItemId = song.Item1,
+                Title = song.Item1,
+                Artist = song.Item2,
+                IndexedAt = clock.UtcNow
+            }));
+            await db.SaveChangesAsync();
+        }
+        await Add(songs.Select(song =>
+        {
+            var play = Play("2025-01-01T12:00:00Z");
+            (play.TrackReference, play.Title, play.Artist) = (song.Item, song.Item, song.Artist);
+            return play;
+        }).ToArray());
+        var permitted = new Mock<allstarr.Core.Protocols.IBackendLibraryAccessResolver>();
+        permitted.Setup(item => item.ResolveUserAsync(owner, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new allstarr.Core.Protocols.BackendLibraryAccessContext(Execution(), new(true, ["music"])));
+        var body = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Items = songs.Select(song => new { Id = song.Item, ArtistItems = new[] { new { Name = song.Artist, Id = "artist-" + song.Item } } })
+        });
+        using var jellyfin = Jellyfin(new Answer(body));
+        stats.Dispose();
+        stats = new(factory, clock, jellyfin: jellyfin, libraryAccess: permitted.Object, http: new HttpContextAccessor { HttpContext = new DefaultHttpContext() })
+        { FreshWait = TimeSpan.FromMinutes(1) };
+
+        var top = (await stats.GetAsync(Execution(), null, 2025, default)).TopArtists.ToDictionary(item => item.Artist, item => item.PlayCount);
+
+        // The duet and the "Tyler, The Creator" song count for both of their artists; a name only a hidden library has
+        // splits nothing, and the band is one artist.
+        Assert.Equal(new Dictionary<string, long>
+        {
+            ["Beyoncé"] = 2,
+            ["Dolly Parton"] = 2,
+            ["Tyler, The Creator"] = 2,
+            ["Simon & Garfunkel"] = 1,
+            ["Beyoncé & Unknown Guest"] = 1
+        }.OrderBy(item => item.Key, StringComparer.Ordinal), top.OrderBy(item => item.Key, StringComparer.Ordinal));
+    }
+
+    private sealed class Answer(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") });
+    }
+
+    [Fact]
     public async Task EmptyHistoryReturnsCoverageAndEmptyTops()
     {
         var result = await stats.GetAsync(Session(), "all", null, default);
@@ -469,10 +529,10 @@ public sealed class ListeningStatsTests : IAsyncLifetime
     }
 
     // The recaps here read no library tracks, so the media server is never called.
-    private static allstarr.Services.Jellyfin.JellyfinProxyService Jellyfin()
+    private static allstarr.Services.Jellyfin.JellyfinProxyService Jellyfin(HttpMessageHandler? answers = null)
     {
         var clients = new Mock<IHttpClientFactory>();
-        clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient());
+        clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => answers == null ? new HttpClient() : new HttpClient(answers, disposeHandler: false));
         var cache = new DisabledApplicationCache();
         return new(clients.Object, Microsoft.Extensions.Options.Options.Create(new allstarr.Models.Settings.JellyfinSettings { Url = "http://media.test" }),
             new HttpContextAccessor(), Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Services.Jellyfin.JellyfinProxyService>.Instance, cache,

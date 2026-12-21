@@ -36,11 +36,12 @@ public sealed partial class ListeningStatsService
         var tracks = Array.Empty<LibraryTrackRecord>();
         var native = new Dictionary<string, ListeningArtist[]>(StringComparer.OrdinalIgnoreCase);
         var nativeCovers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        BackendLibraryAccessContext? access = null;
         if (scope.Protocol == "jellyfin" && jellyfin != null && libraryAccess != null && sources.Length > 0)
         {
             var candidates = await db.LibraryTracks.AsNoTracking().Where(item => item.Protocol == scope.Protocol && item.BackendInstanceId == scope.BackendInstanceId &&
                 (trackIds.Contains(item.Id) || references.Contains(item.BackendItemId) || item.CanonicalRecordingId != null && recordings.Contains(item.CanonicalRecordingId.Value))).ToArrayAsync(token);
-            var access = candidates.Length == 0 ? null : await libraryAccess.ResolveUserAsync(scope.OwnerUserId, token);
+            access = candidates.Length == 0 ? null : await libraryAccess.ResolveUserAsync(scope.OwnerUserId, token);
             if (access?.Context != null) tracks = candidates.Where(item => LibraryTrackAccess.Allows(item, access.Context, access.Access)).ToArray();
             foreach (var batch in tracks.Select(item => item.BackendItemId).Distinct().Chunk(100))
             {
@@ -82,6 +83,7 @@ public sealed partial class ListeningStatsService
         var byLocalRecording = tracks.Where(item => item.CanonicalRecordingId != null).ToLookup(item => item.CanonicalRecordingId!.Value);
         var result = new Dictionary<(string, Guid?, string?), ListeningArtist[]>();
         var covers = new Dictionary<(string, Guid?, string?), (string? Library, string? Url)>();
+        var tagged = new HashSet<(string, Guid?, string?)>();
         foreach (var source in sources)
         {
             token.ThrowIfCancellationRequested();
@@ -121,6 +123,7 @@ public sealed partial class ListeningStatsService
                 }
                 catch (JsonException) { }
             var key = (source.TrackReference, source.CanonicalRecordingId, source.Artist);
+            if (track != null && credits.Length == 1 && CombinedNames().IsMatch(credits[0].Name)) tagged.Add(key);
             var libraryCover = track == null ? null : nativeCovers.GetValueOrDefault(track.BackendItemId);
             covers[key] = (libraryCover, coverUrl);
             credits = credits.Select(item => item with { LibraryCover = item.LibraryCover ?? libraryCover, CoverUrl = item.CoverUrl ?? coverUrl }).ToArray();
@@ -128,13 +131,41 @@ public sealed partial class ListeningStatsService
                 .Select(item => item with { Name = item.Name.Trim() }).DistinctBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
         }
         var known = result.Values.SelectMany(items => items).Select(item => item.Name).Append("Tyler, The Creator").Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(name => Regex.IsMatch(name, @", | & | feat\. | ft\. | x ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            .Where(name => CombinedNames().IsMatch(name))
             .OrderByDescending(name => name.Length).ToArray();
         foreach (var key in result.Where(item => item.Value.Length == 0).Select(item => item.Key).ToArray())
             result[key] = SplitArtistNames(key.Item3, known).Select(name => new ListeningArtist(name,
                 LibraryCover: covers[key].Library, CoverUrl: covers[key].Url)).ToArray();
+        await SeparateDuetsAsync(db, result, tagged, known, access, token);
         return result;
     }
+
+    // A library song tagged "First & Second" is one artist to the media server, though it's a duet of two. It counts for
+    // each of them only when every name is an artist elsewhere, in the listener's plays or their library: a band whose
+    // own name reads like a list ("Simon & Garfunkel") has no such parts and stays whole.
+    private static async Task SeparateDuetsAsync(AllstarrDbContext db, Dictionary<(string, Guid?, string?), ListeningArtist[]> credits,
+        HashSet<(string, Guid?, string?)> tagged, string[] known, BackendLibraryAccessContext? access, CancellationToken token)
+    {
+        var duets = tagged.Where(key => credits[key].Length == 1).Select(key => (Key: key, Credit: credits[key][0]))
+            .Select(item => (item.Key, item.Credit, Names: SplitArtistNames(item.Credit.Name,
+                known.Where(name => name.Length < item.Credit.Name.Length).ToArray()))).Where(item => item.Names.Length > 1).ToArray();
+        if (duets.Length == 0) return;
+        var artists = credits.Values.SelectMany(items => items).GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.FirstOrDefault(item => item.Id != null) ?? group.First(), StringComparer.OrdinalIgnoreCase);
+        var missing = duets.SelectMany(item => item.Names).Where(name => !artists.ContainsKey(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var library = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (access != null)
+            foreach (var batch in missing.Chunk(500))
+                library.UnionWith(await LibraryTrackAccess.Query(db, access).Where(item => batch.Contains(item.Artist))
+                    .Select(item => item.Artist).Distinct().ToArrayAsync(token));
+        foreach (var (key, credit, names) in duets)
+            if (names.All(name => artists.ContainsKey(name) || library.Contains(name)))
+                credits[key] = names.Select(name => new ListeningArtist(artists.GetValueOrDefault(name)?.Name ?? name,
+                    artists.GetValueOrDefault(name)?.Id, credit.LibraryCover, credit.CoverUrl)).ToArray();
+    }
+
+    [GeneratedRegex(@", | & | feat\. | ft\. | x ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CombinedNames();
 
     internal static async Task<(ExternalMetadataSnapshotRecord Snapshot, ProviderTrackIdentityRecord Identity)[]> ArtistMetadataAsync(
         AllstarrDbContext db, IntelligenceScope scope, Guid[] recordings, Guid[] identities, CancellationToken token)
@@ -228,7 +259,7 @@ public sealed partial class ListeningStatsService
         var protectedText = value ?? "";
         for (var index = 0; index < known.Count; index++)
             protectedText = protectedText.Replace(known[index], $"\u0001{index}\u0002", StringComparison.OrdinalIgnoreCase);
-        return Regex.Split(protectedText, @", | & | feat\. | ft\. | x ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+        return CombinedNames().Split(protectedText)
             .Select(name => Regex.Replace(name, "\u0001(\\d+)\u0002", match => known[int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)]).Trim())
             .Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
