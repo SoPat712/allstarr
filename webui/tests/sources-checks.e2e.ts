@@ -516,6 +516,7 @@ for (const width of [390, 1280])
           name: `Kind ${index}`,
           implementationOrigin: "builtin",
           categories: [kind],
+          runtimeCapabilities: [],
         }),
       ),
     ]);
