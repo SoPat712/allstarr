@@ -2359,10 +2359,8 @@
     }
   }
   /* Beside a docked panel or on a phone the table drops the audience column, and each account names it under its name. */
-  @container (max-width: 700px) {
-    .accounts-table-wrap :global(.audience-column) {
-      display: none;
-    }
+  /* On a phone the audience column steps aside (it is a wide column) and the account cell says it instead. */
+  @media (max-width: 650px) {
     .accounts-table-wrap .audience-inline {
       display: block;
     }

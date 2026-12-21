@@ -328,12 +328,6 @@
     border-radius: var(--radius-lg);
     container-type: inline-size;
   }
-  /* Beside an open task panel the list is narrow; the schedule is in the panel, so its column steps aside. */
-  @container (max-width: 44rem) {
-    .tasks-table :global(.cadence) {
-      display: none;
-    }
-  }
   .kind-row th {
     background: var(--color-panel-raised);
     color: var(--color-ink-muted);

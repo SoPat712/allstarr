@@ -15,7 +15,6 @@
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
-  import PlaylistSyncSettings from "$lib/components/PlaylistSyncSettings.svelte";
   import { Button } from "$lib/components/ui/button";
   import { ChevronDown, MoreHorizontal, Server } from "@lucide/svelte";
   import DataTable, { type DataColumn } from "$lib/components/patterns/DataTable.svelte";
@@ -1220,17 +1219,17 @@
             <Button variant="text" size="sm" href="#/library/matches">Open in Matches</Button>
           </span>
         </div>
-        {#key selected.id}<PlaylistSyncSettings
-            playlist={selected}
-            {administrator}
-            schedule={details.schedule ?? null}
-            sourceName={providerName(selected.sourceProviderId)}
-            {targetName}
-            onPlaylist={value => (playlists = playlists.map(item => (item.id === value.id ? value : item)))}
-            onSchedule={(value, id) => {
-              if (details?.id === id) details = { ...details, schedule: value };
-            }}
-          />{/key}
+        {#key selected.id}{#await import("$lib/components/PlaylistSyncSettings.svelte") then { default: PlaylistSyncSettings }}<PlaylistSyncSettings
+              playlist={selected}
+              {administrator}
+              schedule={details.schedule ?? null}
+              sourceName={providerName(selected.sourceProviderId)}
+              {targetName}
+              onPlaylist={value => (playlists = playlists.map(item => (item.id === value.id ? value : item)))}
+              onSchedule={(value, id) => {
+                if (details?.id === id) details = { ...details, schedule: value };
+              }}
+            />{/await}{/key}
         <dl class="playlist-panel-facts">
           <dt>Last synced</dt>
           <dd>{relativeTime(selected.lastRunAt, "Not yet")}</dd>
