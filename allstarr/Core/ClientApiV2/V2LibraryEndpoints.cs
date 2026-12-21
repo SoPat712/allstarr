@@ -23,17 +23,10 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
         {
             PlaylistLibraryId = mix.PlaylistId,
             Coverage = mix.Coverage,
-            ArtworkUrls = (mix.ArtworkUrls ?? []).Select(Artwork).OfType<string>().ToArray()
+            // The mix list names its song covers by media-server image path; v2 serves the same images under its artwork route.
+            ArtworkUrls = (mix.ArtworkUrls ?? []).Select(url => V2ArtworkUrls.FromImagePath(url)?.Url).OfType<string>().ToArray()
         }).ToArray()));
     });
-
-    // The mix list names its song covers by media-server image path; v2 serves the same images under its artwork route.
-    private static string? Artwork(string url)
-    {
-        var match = System.Text.RegularExpressions.Regex.Match(url, @"^/Items/(?<id>[^/?]+)/Images/Primary(?:\?tag=(?<tag>[^&]+))?");
-        return match.Success ? V2ArtworkUrls.For(Uri.UnescapeDataString(match.Groups["id"].Value),
-            match.Groups["tag"].Success ? Uri.UnescapeDataString(match.Groups["tag"].Value) : null)?.Url : null;
-    }
 
     // Rows come straight from the stored mix, as fast as the media-server list, for apps that read facts separately.
     public Task<V2Result> MixRowsAsync(HttpContext http, ProtocolExecutionContext execution, string id) => ExecuteAsync(async () =>

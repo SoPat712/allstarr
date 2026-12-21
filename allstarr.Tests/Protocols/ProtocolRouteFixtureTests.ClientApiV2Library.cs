@@ -95,6 +95,9 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(songs.Select(song => song.GetProperty("id").GetString()), rows.Select(row => row.GetProperty("id").GetString()));
         Assert.Equal(songs.Select(song => song.GetProperty("libraryItemId").ToString()), rows.Select(row => row.GetProperty("libraryItemId").ToString()));
         Assert.Equal(["Service song", "Library song"], rows.Select(row => row.GetProperty("title").GetString()));
+        // A row and its full track name one cover, so an app keeps one picture for the song.
+        Assert.Equal(songs.Select(song => song.GetProperty("artwork").GetProperty("url").GetString()),
+            rows.Select(row => row.GetProperty("artwork").GetProperty("url").GetString()));
         Assert.All(rows, row => Assert.False(row.TryGetProperty("saved", out _)));
         await AssertV2LibraryBatchAsync(client, rowsPath, rowsResponse);
         await AssertV2LibraryBatchAsync(client, path, tracks);

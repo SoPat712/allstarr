@@ -352,6 +352,19 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
     private static IReadOnlyList<V2SearchSource> Own(V2SearchHit hit, string source) =>
         V2Ids.IsValidSource(source, V2IdKind.Track) ? [new(hit.Source, hit.SourceName, V2Ids.TrackSource(source))] : [];
 
+    // A service album often comes without an artist id, so its media-server item has no AlbumArtists entry; the album's
+    // own credits still name the artist, with an id when the service gave one.
+    private static IReadOnlyList<V2Ref> AlbumArtists(JsonElement item, Album? album)
+    {
+        var credits = V2TrackReader.Refs(item, "AlbumArtists");
+        if (credits.Count > 0 || album == null) return credits;
+        // The item's AlbumArtist is the album's artist as this listener sees service names.
+        if (!string.IsNullOrWhiteSpace(album.Artist) && Text(item, "AlbumArtist") is { Length: > 0 } shown)
+            return [new V2Ref(V2Ids.ArtistRef(album.ArtistId), shown)];
+        return album.Artists.Where(artist => !string.IsNullOrWhiteSpace(artist.Name))
+            .Select(artist => new V2Ref(V2Ids.ArtistRef(artist.Id), artist.Name.Trim())).ToArray();
+    }
+
     private static KeyValuePair<string, V2SearchHit>? Project(RankedSearchRow row, V2Track? track)
     {
         var item = JsonSerializer.SerializeToElement(row.Item);
@@ -378,7 +391,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             "track" => hit with { Track = track, AlsoOn = Copies(V2IdKind.Track, V2Ids.TrackSource) },
             "album" => hit with
             {
-                Album = new(id, row.Edition == null ? name : $"{name} ({row.Edition})", V2TrackReader.Refs(item, "AlbumArtists"),
+                Album = new(id, row.Edition == null ? name : $"{name} ({row.Edition})", AlbumArtists(item, row.Album),
                     V2TrackReader.Int(item, "ProductionYear"), external, artwork)
                 { Explicit = row.Album?.IsExplicit, SongCount = SongCount(item, row.Album) },
                 AlsoOn = Copies(V2IdKind.Album, V2Ids.Album)

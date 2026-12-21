@@ -140,7 +140,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         if (artists.Length == 0 && !string.IsNullOrWhiteSpace(album.Artist))
             artists = [new(V2Ids.ArtistRef(album.ArtistId), album.Artist)];
         return new(V2Ids.Album(source), album.Title, artists, album.Year, true,
-            V2ArtworkUrls.For(source, JellyfinItemArtwork.AlbumImageTag(source, false)))
+            V2ArtworkUrls.ForServiceAlbum(source))
         { Explicit = album.IsExplicit, SongCount = album.SongCount is > 0 ? album.SongCount : album.Songs.Count is > 0 and var listed ? listed : null };
     }
 

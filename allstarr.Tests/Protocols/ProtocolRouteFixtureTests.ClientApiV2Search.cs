@@ -135,7 +135,12 @@ public sealed partial class ProtocolRouteFixtureTests
         var result = new SearchResult
         {
             Songs = [V2BatchSong("known")],
-            Albums = [new() { Id = "ext-deezer-album-7", Title = "Stored album", Artist = "Stored artist", ArtistId = "ext-deezer-artist-9", Year = 2020 }],
+            Albums =
+            [
+                new() { Id = "ext-deezer-album-7", Title = "Stored album", Artist = "Stored artist", ArtistId = "ext-deezer-artist-9", Year = 2020 },
+                // Services often name an album's artist without an artist id.
+                new() { Id = "ext-deezer-album-6", Title = "Stored bunny", Artist = "Willie J Healey", Year = 2024 }
+            ],
             Artists = [new() { Id = "ext-deezer-artist-9", Name = "Stored artist" }]
         };
         var gateway = SearchV2Gateway(result, [new() { Id = "ext-deezer-playlist-8", Name = "Stored playlist", CuratorName = "Curator", Provider = "deezer", TrackCount = 4 }]);
@@ -177,6 +182,14 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains(sections["songs"]!.AsArray(), hit => hit!["track"]!["libraryItemId"]?.GetValue<string>() == "native1");
         Assert.Contains(sections["albums"]!.AsArray(), hit => hit!["album"]!["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-7"));
         Assert.Contains(sections["albums"]!.AsArray(), hit => hit!["album"]!["year"]?.GetValue<int>() == 2021);
+        // Every album names its artist, whether or not the service gave the artist an id.
+        Assert.All(sections["albums"]!.AsArray(), hit => Assert.NotEmpty(hit!["album"]!["artists"]!.AsArray()));
+        var unlinked = sections["albums"]!.AsArray().Single(hit => hit!["album"]!["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-6"))!["album"]!;
+        // Named as the item names service artists for this listener, like the linked album's artist.
+        Assert.StartsWith("Willie J Healey", unlinked["artists"]![0]!["name"]!.GetValue<string>());
+        Assert.Null(unlinked["artists"]![0]!["id"]);
+        Assert.StartsWith("Stored artist", sections["albums"]!.AsArray().Single(hit =>
+            hit!["album"]!["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-7"))!["album"]!["artists"]![0]!["name"]!.GetValue<string>());
         Assert.Contains(sections["artists"]!.AsArray(), hit => hit!["artist"]!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-9"));
         // Albums, artists and playlists carry the id their pages open by: the media server's, or the service's older one.
         Assert.Equal("ext-deezer-album-7", Assert.Single(sections["albums"]!.AsArray().Single(hit =>

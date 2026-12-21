@@ -200,7 +200,8 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = ClientDetailsFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
             ? Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal)
                 ? """{"Id":"other"}""" : JsonSerializer.Serialize(new { Id = "listener", Policy = new { IsAdministrator = administrator } }))
-            : Json(200, """{"Items":[{"Id":"native","Type":"Audio"},{"Id":"unplayed","Type":"Audio"},{"Id":"album","Type":"MusicAlbum"}]}"""), services =>
+            // The media server names every song it lists; a song with no title is not a track.
+            : Json(200, """{"Items":[{"Id":"native","Type":"Audio","Name":"Own play"},{"Id":"unplayed","Type":"Audio","Name":"Unplayed song"},{"Id":"album","Type":"MusicAlbum","Name":"Album"}]}"""), services =>
         {
             services.RemoveAll<ILibraryIndexService>();
             services.AddSingleton(index.Object);

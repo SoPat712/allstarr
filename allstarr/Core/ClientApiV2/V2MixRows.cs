@@ -165,13 +165,16 @@ public sealed class V2RowIdMemo(TimeProvider? clock = null)
 }
 
 /// <summary>A mix's songs as light rows read from the stored mix, for apps that read listener facts separately.</summary>
-public sealed class V2MixRowsReader(MixReader mixes, V2RowIds rowIds, LibraryProviderResolver libraryProviders)
+public sealed class V2MixRowsReader(MixReader mixes, V2RowIds rowIds, LibraryProviderResolver libraryProviders,
+    V2TrackReader? tracks = null, V2RowRefs? rowRefs = null)
 {
     public async Task<V2MixRows> ReadAsync(HttpContext http, ProtocolExecutionContext execution, Guid mixId)
     {
         var mix = await mixes.ItemsAsync(http, execution, mixId);
         var ids = await rowIds.ResolveAsync(execution, mix.Items.Select(item => item.ItemId));
         var libraryProvider = ids.Values.Any(id => id.LibraryItemId != null) ? await libraryProviders.ResolveAsync(http, execution) : null;
+        var copies = await CopyArtworkAsync(http, execution, mix.Items.Select(item => item.ItemId).Where(V2RowIds.IsExternal)
+            .Where(source => ids[source].LibraryItemId != null).Distinct(StringComparer.Ordinal).ToDictionary(source => source, source => ids[source].LibraryItemId!));
         var rows = new List<V2MixRow>();
         foreach (var item in mix.Items)
         {
@@ -184,24 +187,36 @@ public sealed class V2MixRowsReader(MixReader mixes, V2RowIds rowIds, LibraryPro
                 : string.IsNullOrWhiteSpace(item.Artist) ? [] : [new(V2Ids.ArtistRef(item.ArtistId), item.Artist)];
             rows.Add(new(row.Id, row.Aliases, row.LibraryItemId, item.Title, artists,
                 string.IsNullOrWhiteSpace(item.Album) ? null : new(Valid(item.AlbumId, V2IdKind.Album) ? V2Ids.Album(item.AlbumId!) : null, item.Album),
-                item.DurationMs, Artwork(item.ArtworkUrl), !inLibrary, provider == null ? null : Provider(provider)));
+                item.DurationMs, copies.TryGetValue(item.ItemId, out var copy) ? copy : V2ArtworkUrls.FromImagePath(item.ArtworkUrl), !inLibrary, provider == null ? null : Provider(provider)));
         }
         return new(V2Ids.Mix(mixId), mix.UpdatedAt, rows);
     }
 
-    // A stored cover is the media server's image address for an item; the native form names the same item and tag.
-    private static V2Artwork? Artwork(string? url)
+    /// <summary>
+    /// A service song the listener has in the library shows the library copy's picture, as its track read does, so the row
+    /// and the track name one cover. The copies' refs are read once and kept with the ones history rows keep.
+    /// </summary>
+    private async Task<Dictionary<string, V2Artwork?>> CopyArtworkAsync(HttpContext http, ProtocolExecutionContext execution,
+        Dictionary<string, string> copies)
     {
-        if (string.IsNullOrWhiteSpace(url) || !url.StartsWith("/Items/", StringComparison.Ordinal)) return null;
-        var path = url.Split('?', 2);
-        var parts = path[0].Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 4 || parts[2] != "Images" || parts[3] != "Primary") return null;
-        var tag = path.Length > 1 ? Tag(path[1]) : null;
-        return V2ArtworkUrls.For(Uri.UnescapeDataString(parts[1]), tag);
+        var result = new Dictionary<string, V2Artwork?>(StringComparer.Ordinal);
+        if (copies.Count == 0 || tracks == null) return result;
+        var owner = execution.RequireActor().EffectiveUserId!.Value;
+        string Kept(string source) => source + "\n" + copies[source];
+        var unread = new List<string>();
+        foreach (var source in copies.Keys)
+            if (rowRefs?.Get(owner, Kept(source)) is { } known) result[source] = known.Artwork;
+            else unread.Add(source);
+        if (unread.Count == 0) return result;
+        var read = await tracks.LibraryRefsAsync(http, execution, unread.Select(source => copies[source]).Distinct(StringComparer.Ordinal).ToArray());
+        foreach (var source in unread)
+        {
+            if (read.GetValueOrDefault(copies[source]) is not { } local) continue;
+            result[source] = local.Artwork;
+            rowRefs?.Set(owner, Kept(source), new(local.Artists, local.Album, local.Artwork));
+        }
+        return result;
     }
-
-    private static string? Tag(string query) =>
-        Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(query).TryGetValue("tag", out var tag) ? tag.ToString() : null;
 
     private static V2Provider Provider(ItemDetailsProvider source)
     {

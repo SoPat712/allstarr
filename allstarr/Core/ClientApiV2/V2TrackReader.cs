@@ -277,11 +277,13 @@ public sealed class V2TrackReader(
         if (local.MusicBrainzRecording is { Length: > 0 } musicBrainz) externalIds["musicbrainzRecording"] = musicBrainz;
         var album = LibraryAlbum(local);
         var albumArtwork = V2ArtworkUrls.For(local.AlbumId, local.AlbumImageTag);
+        // Named by the item's own id as the media server writes it, so every spelling of the song gives one url.
+        var artwork = V2ArtworkUrls.ForLibrarySong(local.ItemId, local.ImageTag, local.AlbumId, local.AlbumImageTag);
         var format = local.Format;
         if (format == null && item.Audio is { } audio) format = FormatOf(null, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, null);
         var built = Compose(TrackId(target, item.CanonicalRecordingId), item, target, externalIds, local.Title, local.Artists,
             local.AlbumArtists, album, local.Disc, local.Track, local.DurationMs, local.Year,
-            V2ArtworkUrls.For(target, local.ImageTag) ?? albumArtwork, format, local.TrackGain, null);
+            artwork, format, local.TrackGain, null);
         if (built == null) return null;
         if (album != null && albums != null)
             albums.TryAdd(album.Id!, new(album.Id!, album.Name, built.AlbumArtists, local.Year, false, albumArtwork));
@@ -312,7 +314,7 @@ public sealed class V2TrackReader(
         V2Ref[] albumArtists = albumArtistName == null ? [] : [new(ArtistId(song.ArtistId), albumArtistName)];
         var album = song.AlbumId is { } albumId && V2Ids.IsValidSource(albumId, V2IdKind.Album) && !string.IsNullOrWhiteSpace(song.Album)
             ? new V2AlbumRef(V2Ids.Album(albumId), song.Album) : null;
-        var artwork = V2ArtworkUrls.For(target, JellyfinItemArtwork.PrimaryImageTag(target, false));
+        var artwork = V2ArtworkUrls.ForServiceSong(target, song.ExternalProvider, song.ExternalId);
         var duration = song.PreciseDuration is { TotalMilliseconds: > 0 } precise ? (long)precise.TotalMilliseconds
             : song.Duration is > 0 ? song.Duration.Value * 1000L : (long?)null;
         var format = item.Audio is { } audio
@@ -323,8 +325,7 @@ public sealed class V2TrackReader(
             song.ReplayGain?.TrackGain, song.ReplayGain?.AlbumGain);
         if (built == null) return null;
         if (album != null && albums != null)
-            albums.TryAdd(album.Id!, new(album.Id!, album.Name, albumArtists, song.Year, true,
-                V2ArtworkUrls.For(song.AlbumId, JellyfinItemArtwork.AlbumImageTag(song.AlbumId!, false))));
+            albums.TryAdd(album.Id!, new(album.Id!, album.Name, albumArtists, song.Year, true, V2ArtworkUrls.ForServiceAlbum(song.AlbumId)));
         return built with { Transitions = V2TrackTransitions.From(song.Transitions) };
     }
 
@@ -352,7 +353,7 @@ public sealed class V2TrackReader(
         ids = ids.Where(readable.Contains).ToArray();
         return ids.Length == 0 ? new Dictionary<string, LibraryRefs>() : (await ReadLibraryAsync(http, execution, ids)).ToDictionary(pair => pair.Key,
             pair => new LibraryRefs(pair.Value.Artists, LibraryAlbum(pair.Value),
-                V2ArtworkUrls.For(pair.Key, pair.Value.ImageTag) ?? V2ArtworkUrls.For(pair.Value.AlbumId, pair.Value.AlbumImageTag)), StringComparer.Ordinal);
+                V2ArtworkUrls.ForLibrarySong(pair.Value.ItemId, pair.Value.ImageTag, pair.Value.AlbumId, pair.Value.AlbumImageTag)), StringComparer.Ordinal);
     }
 
     private static V2AlbumRef? LibraryAlbum(LibraryItem local) =>
@@ -405,7 +406,7 @@ public sealed class V2TrackReader(
                 .Select(artist => new V2Ref(ArtistId(artist.Id), artist.Name!)).ToArray()
             : [];
 
-    private sealed record LibraryItem(string Title, IReadOnlyList<V2Ref> Artists, IReadOnlyList<V2Ref> AlbumArtists, string? AlbumId,
+    private sealed record LibraryItem(string ItemId, string Title, IReadOnlyList<V2Ref> Artists, IReadOnlyList<V2Ref> AlbumArtists, string? AlbumId,
         string? Album, string? AlbumImageTag, string? ImageTag, int? Disc, int? Track, long? DurationMs, int? Year, V2Format? Format,
         double? TrackGain, string? MusicBrainzRecording, string? SourceVersion)
     {
@@ -418,7 +419,7 @@ public sealed class V2TrackReader(
                 ? normalization.GetDouble() : (double?)null;
             var musicBrainz = element.TryGetProperty("ProviderIds", out var providers) && providers.ValueKind == JsonValueKind.Object
                 ? String(providers, "MusicBrainzTrack") ?? String(providers, "MusicBrainzRecording") : null;
-            return new(String(element, "Name") ?? "", Refs(element, "ArtistItems"), Refs(element, "AlbumArtists"), String(element, "AlbumId"),
+            return new(String(element, "Id") ?? id, String(element, "Name") ?? "", Refs(element, "ArtistItems"), Refs(element, "AlbumArtists"), String(element, "AlbumId"),
                 String(element, "Album"), String(element, "AlbumPrimaryImageTag"), imageTag, Int(element, "ParentIndexNumber"),
                 Int(element, "IndexNumber"), ticks / TimeSpan.TicksPerMillisecond, Int(element, "ProductionYear"), ReadFormat(element), gain,
                 musicBrainz, String(element, "DateModified"));

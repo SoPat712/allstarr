@@ -1,4 +1,9 @@
 using System.Text;
+using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApi;
+using allstarr.Services.Jellyfin;
+using allstarr.Services.Local;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace allstarr.Core.ClientApiV2;
 
@@ -24,6 +29,44 @@ public static class V2ArtworkUrls
             return null;
         var key = Convert.ToBase64String(Encoding.UTF8.GetBytes(itemId + "\n" + tag)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         return new(PathPrefix + key);
+    }
+
+    /// <summary>
+    /// A library song's picture: its own when it has one, otherwise its album's. <paramref name="itemId"/> is the id the
+    /// media server gave the item, not the spelling a caller asked by, so every spelling of the song names one url.
+    /// </summary>
+    internal static V2Artwork? ForLibrarySong(string itemId, string? tag, string? albumId, string? albumTag) =>
+        For(itemId, tag) ?? For(albumId, albumTag);
+
+    /// <summary>
+    /// A service song's cover, named by the service song it is: a song read by its recording names the service song
+    /// its details came from, so every route that returns the song gives one url, before and after it has a recording.
+    /// </summary>
+    internal static V2Artwork? ForServiceSong(string itemId, string? provider, string? externalId)
+    {
+        var parsed = LocalLibraryService.ParseExternalResource(itemId);
+        var id = parsed is { isExternal: true, provider: "allstarr" } && !string.IsNullOrWhiteSpace(provider) && provider != "allstarr" &&
+            !string.IsNullOrWhiteSpace(externalId) ? ClientCatalogIds.Resource(provider, ProviderResourceKind.Track, externalId)
+            : ClientCatalogIds.Normalize(itemId);
+        return For(id, id == null ? null : JellyfinItemArtwork.PrimaryImageTag(id, false));
+    }
+
+    /// <summary>A service album's cover, the same url wherever the album is named.</summary>
+    internal static V2Artwork? ForServiceAlbum(string? albumId)
+    {
+        var id = ClientCatalogIds.Normalize(albumId);
+        return For(id, id == null ? null : JellyfinItemArtwork.AlbumImageTag(id, false));
+    }
+
+    /// <summary>The url for a stored media-server image path (<c>/Items/{id}/Images/Primary?tag=</c>), or null for any other.</summary>
+    internal static V2Artwork? FromImagePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !path.StartsWith("/Items/", StringComparison.Ordinal)) return null;
+        var split = path.Split('?', 2);
+        var parts = split[0].Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 4 || parts[2] != "Images" || parts[3] != "Primary") return null;
+        var tag = split.Length > 1 && QueryHelpers.ParseQuery(split[1]).TryGetValue("tag", out var value) ? value.ToString() : null;
+        return For(Uri.UnescapeDataString(parts[1]), tag);
     }
 
     /// <summary>Turns an artwork key and requested width into the image route path and query, or null for anything invalid.</summary>
