@@ -278,8 +278,8 @@ public sealed class DurablePlaylistProjectionReader(
             .ToDictionary(item => item.Id, item => sourceIndex.ById[item.ProviderTrackIdentityId!.Value]);
         var matchIds = entries.Where(item => item.PublishedTrackMatchId.HasValue)
             .Select(item => item.PublishedTrackMatchId!.Value).Distinct().ToArray();
-        var matches = await database.TrackMatches.AsNoTracking()
-            .Where(item => EF.Parameter(matchIds).Contains(item.Id)).ToArrayAsync(cancellationToken);
+        var matches = await PlaylistMatchReads.WithoutLibraryCandidates(database.TrackMatches.AsNoTracking()
+            .Where(item => EF.Parameter(matchIds).Contains(item.Id))).ToArrayAsync(cancellationToken);
         var canonicalIds = scopedSources.Values.Select(item => item.CanonicalRecordingId)
             .Concat(matches.Where(item => item.CanonicalRecordingId.HasValue).Select(item => item.CanonicalRecordingId!.Value))
             .Distinct().ToArray();
@@ -358,10 +358,14 @@ public sealed class DurablePlaylistProjectionReader(
                     currentRoutes = await RouteLibraryAsync(database, access, link.TargetBackendInstanceId, link.TargetProtocol, cancellationToken);
                     viewerRoutes.Add(libraryScope, currentRoutes);
                 }
-                var projected = currentEntries.Select(entry => ProjectEntry(entry, currentExternal[entry.ExternalMetadataSnapshotId],
-                    currentSources, currentIdentities, currentOrder,
-                    entry.PublishedTrackMatchId is { } id ? currentMatches.GetValueOrDefault(id) : null,
-                    currentOverrides, currentRoutes, policy, durations, preferLocalCopies)).ToArray();
+                var identityIndex = new RecordingProviderIdentities(currentIdentities);
+                var entryMatches = currentEntries.Select(entry =>
+                    entry.PublishedTrackMatchId is { } id ? currentMatches.GetValueOrDefault(id) : null).ToArray();
+                DurablePlaylistEntryProjection Project(int index) => ProjectEntry(currentEntries[index],
+                    currentExternal[currentEntries[index].ExternalMetadataSnapshotId], currentSources, identityIndex, currentOrder,
+                    entryMatches[index], currentOverrides, currentRoutes, policy, durations, preferLocalCopies);
+                var projected = await WithServiceRouteCandidatesAsync(database, entryMatches,
+                    Enumerable.Range(0, currentEntries.Length).Select(Project).ToArray(), Project, cancellationToken);
                 var run = runs.SingleOrDefault(item => item.PlaylistSourceSnapshotId == snapshot.Id &&
                     item.PlaylistLinkId == link.Id && item.OwnerUserId == snapshot.OwnerUserId);
                 result[link.Id] = new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name,
@@ -799,9 +803,9 @@ public sealed class DurablePlaylistProjectionReader(
             .Select(item => item.PublishedTrackMatchId!.Value)
             .Distinct()
             .ToArray();
-        var publishedMatches = await database.TrackMatches.AsNoTracking()
+        var publishedMatches = await PlaylistMatchReads.WithoutLibraryCandidates(database.TrackMatches.AsNoTracking()
             .Where(item => publishedMatchIds.Contains(item.Id) &&
-                           item.OwnerUserId == ownerUserId)
+                           item.OwnerUserId == ownerUserId))
             .ToDictionaryAsync(item => item.Id, cancellationToken);
         var matchedCanonicalIdsForIdentities = publishedMatches.Values
             .Where(item => item.CanonicalRecordingId.HasValue)
@@ -828,18 +832,21 @@ public sealed class DurablePlaylistProjectionReader(
         var recordingDurations = await database.CanonicalRecordings.AsNoTracking()
             .Where(item => matchedCanonicalIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.DurationMilliseconds, cancellationToken);
-        var projectedEntries = entries.Select(entry => ProjectEntry(
-                entry,
-                external[entry.ExternalMetadataSnapshotId],
-                scopedSourceIdentities,
-                identities,
-                providerOrder,
-                entry.PublishedTrackMatchId is { } matchId
-                    ? publishedMatches.GetValueOrDefault(matchId)
-                    : null,
-                overrides,
-                routes, providerPolicy, recordingDurations))
-            .ToArray();
+        var identityIndex = new RecordingProviderIdentities(identities);
+        var entryMatches = entries.Select(entry => entry.PublishedTrackMatchId is { } matchId
+            ? publishedMatches.GetValueOrDefault(matchId)
+            : null).ToArray();
+        DurablePlaylistEntryProjection Project(int index) => ProjectEntry(
+            entries[index],
+            external[entries[index].ExternalMetadataSnapshotId],
+            scopedSourceIdentities,
+            identityIndex,
+            providerOrder,
+            entryMatches[index],
+            overrides,
+            routes, providerPolicy, recordingDurations);
+        var projectedEntries = await WithServiceRouteCandidatesAsync(database, entryMatches,
+            Enumerable.Range(0, entries.Count).Select(Project).ToArray(), Project, cancellationToken);
         if (!includeHistory)
             return new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name,
                 link.SourceProviderId, link.SourcePlaylistId, link.ProviderAccountId, link.TargetProtocol,
@@ -1069,6 +1076,34 @@ public sealed class DurablePlaylistProjectionReader(
                 sourceExternalId),
             ReadSourceMetadata(external.PayloadJson))
         { SourceEntryId = entry.Id, SourceAddedAt = entry.SourceAddedAt };
+    }
+
+    // Library matches arrive without their candidate lists (PlaylistMatchReads.WithoutLibraryCandidates). A song whose
+    // library match still plays from a service, because this listener cannot use the library copy, takes its length
+    // from that list, so only those songs read it and are projected again.
+    private static async Task<DurablePlaylistEntryProjection[]> WithServiceRouteCandidatesAsync(
+        AllstarrDbContext database,
+        IReadOnlyList<TrackMatchRecord?> matches,
+        DurablePlaylistEntryProjection[] projected,
+        Func<int, DurablePlaylistEntryProjection> project,
+        CancellationToken cancellationToken)
+    {
+        var missing = Enumerable.Range(0, projected.Length)
+            .Where(index => projected[index].RouteKind == "external" && matches[index] is { LibraryTrackId: not null })
+            .ToArray();
+        if (missing.Length == 0) return projected;
+        var ids = missing.Select(index => matches[index]!.Id).Distinct().ToArray();
+        var lists = await database.TrackMatches.AsNoTracking()
+            .Where(item => ids.Contains(item.Id))
+            .Select(item => new { item.Id, item.CandidateResultsJson })
+            .ToDictionaryAsync(item => item.Id, item => item.CandidateResultsJson, cancellationToken);
+        foreach (var index in missing)
+        {
+            var match = matches[index]!;
+            match.CandidateResultsJson = lists.GetValueOrDefault(match.Id) ?? match.CandidateResultsJson;
+            projected[index] = project(index);
+        }
+        return projected;
     }
 
     private static DurablePlaylistEntryProjection ProjectEntry(

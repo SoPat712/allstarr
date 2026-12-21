@@ -43,6 +43,26 @@ public sealed record TrackRouteProjection(
         LibraryTrack == null ? Classification.PrimaryProviderRoute : null;
 }
 
+// Provider identities grouped by recording once for projecting many songs: each song looks up its own recording's
+// identities instead of scanning every identity of the playlist, which made a long playlist quadratic.
+public sealed class RecordingProviderIdentities : IReadOnlyList<ProviderTrackIdentityRecord>
+{
+    private readonly ProviderTrackIdentityRecord[] all;
+    private readonly ILookup<Guid, ProviderTrackIdentityRecord> byRecording;
+
+    public RecordingProviderIdentities(IEnumerable<ProviderTrackIdentityRecord> identities)
+    {
+        all = identities.ToArray();
+        byRecording = all.ToLookup(item => item.CanonicalRecordingId);
+    }
+
+    public ProviderTrackIdentityRecord[] For(Guid recordingId) => byRecording[recordingId].ToArray();
+    public int Count => all.Length;
+    public ProviderTrackIdentityRecord this[int index] => all[index];
+    public IEnumerator<ProviderTrackIdentityRecord> GetEnumerator() => ((IEnumerable<ProviderTrackIdentityRecord>)all).GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
 // The listener's library arranged once for projecting many songs, so each song doesn't rescan all of it.
 public sealed class TrackRouteLibrary(IEnumerable<LibraryTrackRecord> tracks)
 {
@@ -115,11 +135,9 @@ public static class TrackRouteProjector
         EffectiveProviderPolicySnapshot? providerPolicy = null, bool preferLocalCopies = true)
     {
         var canonicalId = decision?.CanonicalRecordingId ?? sourceIdentity?.CanonicalRecordingId;
-        var identities = canonicalId.HasValue
-            ? providerIdentities
-                .Where(item => item.CanonicalRecordingId == canonicalId.Value)
-                .ToArray()
-            : [];
+        var identities = !canonicalId.HasValue ? []
+            : providerIdentities is RecordingProviderIdentities grouped ? grouped.For(canonicalId.Value)
+            : providerIdentities.Where(item => item.CanonicalRecordingId == canonicalId.Value).ToArray();
         var providerOrder = (providerPriority ?? identities.Select(item => item.ProviderId).ToArray())
             .Select(providerId => providerId.Trim().ToLowerInvariant())
             .Distinct(StringComparer.Ordinal)

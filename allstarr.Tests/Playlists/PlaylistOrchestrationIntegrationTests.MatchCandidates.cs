@@ -49,6 +49,46 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     }
 
     [Fact]
+    public async Task OpenedPlaylistsLeaveLibraryMatchCandidateListsInTheDatabase()
+    {
+        _source.Snapshot = Snapshot("slim-projection",
+            Entry(0, "one", "source-1", "One"), Entry(1, "two", "source-2", "Two"));
+        await _service.RunAsync(Context(), new(_link, 1));
+        await using (var db = await _factory.CreateDbContextAsync())
+            Assert.Contains(await db.TrackMatches.AsNoTracking().ToListAsync(),
+                item => item.LibraryTrackId != null && item.CandidateResultsJson.Length > 2);
+        var probe = new MatchColumnProbe();
+        var factory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
+            .UseSqlite(_database.ConnectionString).AddInterceptors(new SqlitePragmaInterceptor(), probe).Options);
+        var access = new TestBackendLibraryAccess(factory, "music");
+        var reader = new DurablePlaylistProjectionReader(factory, access);
+
+        var detail = Assert.IsType<DurablePlaylistProjection>(await reader.ReadByLinkIdAsync(_user, _link));
+        var bulk = (await reader.ReadByLinkIdsAsync(_user, [_link]))[_link];
+
+        // Songs that play the library copy never read their candidate lists; service matches still bring theirs.
+        Assert.Contains(detail.Entries, item => item.RouteKind == "local");
+        Assert.Equal(detail.LocalCount, bulk.LocalCount);
+        var candidateReads = probe.Sql.Where(MatchColumnProbe.LoadsCandidateLists).ToArray();
+        Assert.NotEmpty(candidateReads);
+        Assert.All(candidateReads, sql => Assert.Contains("\"LibraryTrackId\" IS NULL", sql, StringComparison.Ordinal));
+
+        // A listener who cannot use the library copy is routed to a service and gets the same answer as before, with
+        // the list read for just that song.
+        access.Permissions[_user] = new(true, []);
+        probe.Sql.Clear();
+        var restricted = Assert.IsType<DurablePlaylistProjection>(await reader.ReadByLinkIdAsync(_user, _link));
+        var restrictedBulk = (await reader.ReadByLinkIdsAsync(_user, [_link]))[_link];
+        Assert.DoesNotContain(restricted.Entries, item => item.RouteKind == "local");
+        output.WriteLine($"Restricted projection: {restricted.ExternalCount} service songs, {probe.Sql.Count(MatchColumnProbe.LoadsCandidateLists)} candidate reads.");
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(restricted with { Reconciliation = null }),
+            System.Text.Json.JsonSerializer.Serialize(restrictedBulk));
+        if (restricted.ExternalCount > 0)
+            Assert.Contains(probe.Sql, sql => MatchColumnProbe.LoadsCandidateLists(sql) &&
+                !sql.Contains("\"LibraryTrackId\" IS NULL", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task CandidateProbeSeesAFullMatchRead()
     {
         var probe = new MatchColumnProbe();
